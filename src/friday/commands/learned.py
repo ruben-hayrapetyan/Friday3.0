@@ -1,6 +1,7 @@
 """Learned durations and the learned energy map, wired (DESIGN §21.7): the nightly fit, and what new items and the
 planner take from it. Results are kept in `kv` (`learned_durations`, `learned_energy`), each with whether you
-approved it; in `auto` mode it is used without asking. Both learn from default-pace days only.
+approved it; in `auto` mode it is used without asking. Lengths learn from every day but a break (a task takes as
+long on a Push day as any other, 23 Nov); the energy map from default-pace days only.
 """
 
 import json
@@ -61,6 +62,13 @@ def default_pace_days(conn: sqlite3.Connection, settings: dict[str, Any], user_i
     return is_default
 
 
+def not_on_break(conn: sqlite3.Connection, user_id: int) -> Any:
+    """The days lengths learn from: all but a break's (23 Nov, your answer "Count every day": Push and Easy days were
+    left out, and what you timed then "didn't count")."""
+    on_break = break_dates(conn, user_id)
+    return lambda day: day not in on_break
+
+
 def learn_nightly(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
     """Refit both; the server's nightly job and the simulator run this."""
     settings = load_settings(conn, user_id)
@@ -87,8 +95,8 @@ def keep(conn: sqlite3.Connection, user_id: int, name: str, value: dict[str, Any
 
 def timed_to_learn(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int, user_id: int) -> tuple[list, int]:
     """The timed finished things lengths are learned from, oldest first, and how many timed ones are set aside: done
-    on a break or a day on another pace than your usual one. Insights counts these too (22 Nov: a tester with 14 timed
-    was told Friday needed a few more, the count reading every timed thing and the learner only these)."""
+    on a break (any pace counts since 23 Nov: "Count every day"). Insights counts these too (22 Nov: a tester with 14
+    timed was told Friday needed a few more, the count reading every timed thing and the learner only these)."""
     est, tz, day_start = settings["estimate"], settings["time"].timezone, settings["time"].grid_spec().day_start
     since = format_utc(now_utc - est.window_days * 1440)
     timed = rows(
@@ -99,7 +107,7 @@ def timed_to_learn(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: 
     )
     if tz is None:
         return timed, 0
-    is_default = default_pace_days(conn, settings, user_id)
+    is_default = not_on_break(conn, user_id)  # every day but a break's (23 Nov, "Count every day")
     found = [r for r in timed if is_default(planning_date(parse_utc(r["completed_utc"]), tz, day_start))]
     return found, len(timed) - len(found)
 

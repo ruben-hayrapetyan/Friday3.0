@@ -7,7 +7,8 @@ export interface LengthsSoFar {
   aside?: number
 }
 
-const aside = (n: number) => (n ? ` ${n} timed on a break or at another pace ${n === 1 ? "doesn't" : "don't"} count.` : "")
+// on a break only: every pace counts (23 Nov, "Count every day": Push and Easy days were said not to count)
+const aside = (n: number) => (n ? ` ${n} timed on a break ${n === 1 ? "doesn't" : "don't"} count.` : "")
 
 /** Insights' "So far" row. */
 export function soFarWords({ have = 0, need = 5, aside: off = 0 }: LengthsSoFar): string {
