@@ -122,14 +122,16 @@ def test_nothing_is_learned_before_friday_knows_your_timezone(tmp_path: Path) ->
 
 
 def test_using_what_isnt_learned_yet_says_so(app: App) -> None:
-    assert app.do("learn_module", module="energy", use=True)["message"] == "Nothing learned yet"
+    # and keeps your choice (23 Nov: "Nothing learned yet" saved nothing, so the switch sprang back off)
+    said = app.do("learn_module", module="energy", use=True)["message"]
+    assert said == "On: Friday uses your good and bad hours once it has learned them"
 
 
 # 22 Nov (a user's tester): "Adjust new estimates automatically" with too few finished things changed nothing, and
 # Friday replanned anyway. A change that writes nothing, or only how new items are estimated, asks for no new plan.
 def test_the_switch_with_nothing_learned_doesnt_replan(app: App) -> None:
     out = app.full("learn_module", payload={"module": "durations", "use": True}, provisional=False)
-    assert out.result["message"] == "Nothing learned yet"
+    assert out.result["message"] == "On: Friday adjusts new estimates once it has learned how long things take"
     assert out.generation is None and out._placing is None
 
 
