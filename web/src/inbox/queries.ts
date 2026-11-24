@@ -4,12 +4,12 @@
 // subcategories of inbox, simplify it and make everything just a message the user needs to deal with").
 
 import { useQuery } from "@tanstack/react-query"
-import { useMemo } from "react"
+import { useEffect, useMemo } from "react"
 import { query, type Schemas } from "@/api/client"
 import { useStatus } from "@/hooks/queries"
 import { addDays } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
-import { useAnswers } from "./answers"
+import { type Answer, settled, unanswer, useAnswers } from "./answers"
 import { useAsks } from "./asks"
 import { type Message, messagesOf, waitingCount } from "./messages"
 
@@ -57,9 +57,24 @@ export function useInboxMessages(answered: Schemas["SuggestionOut"][] = NONE): M
 }
 
 /** How many things wait in the Inbox: its badge in the sidebar, the window's title and the Plan's tray. */
+/** The answers that still hold against the server's list (answers.ts `settled`); one it lists as waiting again is let
+ * go, so it's waiting here too. */
+export function useLiveAnswers(): Answer[] {
+  const all = useAnswers()
+  const inbox = useInbox()
+  const live = useMemo(() => {
+    const listed = new Set((inbox.data?.suggestions ?? []).map((s) => s.id))
+    return settled(all, listed, inbox.dataUpdatedAt)
+  }, [all, inbox.data, inbox.dataUpdatedAt])
+  useEffect(() => {
+    for (const r of all) if (!live.includes(r)) unanswer(r.s.id)
+  }, [all, live])
+  return live
+}
+
 export function useInboxCount(): number {
   // and work archived at its due, until you've seen it (20 Nov, H232: "Archive it, say so")
-  const answers = useAnswers()
+  const answers = useLiveAnswers()
   const answered = useMemo(() => answers.map((r) => r.s), [answers]) // answered at once, while Friday saves them
   return waitingCount(useInboxMessages(answered)) + (useInbox().data?.archived?.length ?? 0)
 }

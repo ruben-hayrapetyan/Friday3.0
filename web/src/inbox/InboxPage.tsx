@@ -27,8 +27,8 @@ import { GapPane, SleepPane } from "./DayPanes"
 import { DecisionPane } from "./Decisions"
 import { type Message, nextAfter, rowOf, shownFields, waitingCount } from "./messages"
 import { Actions, After, Pane } from "./Pane"
-import { type Answer, answer, forgetTaken, unanswer, useAnswers } from "./answers"
-import { useDuplicates, useInbox, useInboxMessages, useToReview } from "./queries"
+import { type Answer, answer, forgetTaken, unanswer } from "./answers"
+import { useDuplicates, useInbox, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
 import { SourceText } from "./SourceText"
 import { AgainPane, CopiesPane } from "./TaskPanes"
 import { updateSays } from "./updateSays"
@@ -46,7 +46,9 @@ const typing = (e: KeyboardEvent) =>
   (e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable]")) || !!document.querySelector('[aria-modal="true"]')
 
 export function InboxPage() {
-  const resolved = useAnswers() // kept outside the page: answered stays answered while Friday saves it (answers.ts)
+  // kept outside the page: answered stays answered while Friday saves it, and until the server lists it waiting again
+  // (an Undo, from its toast, ⌘Z or anywhere: answers.ts `settled`)
+  const resolved = useLiveAnswers()
   const answered = useMemo(() => resolved.map((r) => r.s), [resolved])
   const messages = useInboxMessages(answered)
   const inbox = useInbox().data

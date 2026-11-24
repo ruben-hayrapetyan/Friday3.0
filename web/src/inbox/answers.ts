@@ -10,6 +10,7 @@ export interface Answer {
   s: Schemas["SuggestionOut"]
   accepted: boolean
   commandId: number | null // null while Friday saves it
+  savedAt?: number // when Friday said it had it (ms)
 }
 
 let answers: Answer[] = []
@@ -22,7 +23,16 @@ const changed = (next: Answer[]) => {
 export const answersNow = (): Answer[] => answers
 
 export function answer(rs: Answer[]): void {
-  changed([...answers.filter((r) => !rs.some((x) => x.s.id === r.s.id)), ...rs])
+  const now = Date.now()
+  const saved = rs.map((r) => (r.commandId !== null && r.savedAt === undefined ? { ...r, savedAt: now } : r))
+  changed([...answers.filter((r) => !saved.some((x) => x.s.id === r.s.id)), ...saved])
+}
+
+/** What's still answered against the server's list: an answer while Friday saves it, and once saved, until a list
+ * fetched after that still has it waiting. Then it waits again: you undid it, from its toast, ⌘Z or anywhere (23 Nov,
+ * found debugging 0.6.6: an undone accept stayed "Accepted" all session and the Inbox's count was one short). */
+export function settled(rs: Answer[], listed: Set<number>, listedAt: number): Answer[] {
+  return rs.filter((r) => r.commandId === null || !listed.has(r.s.id) || listedAt <= (r.savedAt ?? 0))
 }
 
 export function unanswer(id: number): void {

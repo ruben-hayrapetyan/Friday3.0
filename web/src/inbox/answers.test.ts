@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { answer, answersNow, forgetTaken, unanswer } from "./answers"
+import { answer, answersNow, forgetTaken, settled, unanswer } from "./answers"
 import type { Schemas } from "@/api/client"
 
 const s = (id: number) => ({ id }) as Schemas["SuggestionOut"]
@@ -27,5 +27,23 @@ describe("suggestions answered in the Inbox", () => {
     answer([{ s: s(3), accepted: true, commandId: null }])
     unanswer(3)
     expect(answersNow()).toEqual([])
+  })
+})
+
+// 23 Nov, found debugging 0.6.6: Undo (its toast, ⌘Z, a history view) put a suggestion back on the server's list, and
+// the Inbox kept it "Accepted": the server's list wins once Friday has the answer.
+describe("an answer against the server's list", () => {
+  const r = (id: number, commandId: number | null, savedAt?: number) => ({ s: s(id), accepted: true, commandId, savedAt })
+  it("holds while Friday saves it, whatever the list says", () => {
+    expect(settled([r(1, null)], new Set([1]), 5_000)).toHaveLength(1)
+  })
+  it("holds against a list fetched before Friday had it", () => {
+    expect(settled([r(1, 7, 6_000)], new Set([1]), 5_000)).toHaveLength(1)
+  })
+  it("lets go when a list fetched after still has it waiting: you undid it", () => {
+    expect(settled([r(1, 7, 4_000)], new Set([1]), 5_000)).toEqual([])
+  })
+  it("holds when the list no longer has it", () => {
+    expect(settled([r(1, 7, 4_000)], new Set([2]), 5_000)).toHaveLength(1)
   })
 })
