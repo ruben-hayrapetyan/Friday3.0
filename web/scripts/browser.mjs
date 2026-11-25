@@ -51,7 +51,7 @@ export async function serveSample({ case: who = "alex", ready = true, prefix = "
   const setup = await (await fetch(`${base}/api/q/setup`)).json()
   if (!setup.done) await post("setup_save", { ...setup.answers, brief: false })
   await post("tour_offered", {})
-  return { base, stop: () => (end(), rmSync(folder, { recursive: true, force: true, maxRetries: 5 })) }
+  return { base, folder, stop: () => (end(), rmSync(folder, { recursive: true, force: true, maxRetries: 5 })) }
 }
 
 /** Ends a process started `detached` and everything it started. */
@@ -95,8 +95,17 @@ export async function openChrome() {
       msg.error ? fail(new Error(msg.error.message)) : done(msg.result)
     } else for (const l of listeners) l(msg)
   }
+  // Chrome gone (its DevTools socket closed): what still waits on it fails, rather than waiting forever (24 Nov: a
+  // browser test run hung an hour and a half on one)
+  let closed = null
+  socket.onclose = () => {
+    closed = new Error("Chrome's DevTools connection closed")
+    for (const [, fail] of pending.values()) fail(closed)
+    pending.clear()
+  }
   const send = (method, params = {}, sessionId) =>
     new Promise((done, fail) => {
+      if (closed) return fail(closed)
       const id = ++next
       pending.set(id, [done, fail])
       socket.send(JSON.stringify({ id, method, params, sessionId }))
@@ -110,14 +119,16 @@ export async function openChrome() {
   // to one server: a few pages on, a page load waited a minute behind them. The page talks to the server directly.
   await page("Network.enable")
   await page("Network.setBypassServiceWorker", { bypass: true })
-  // A state's made-up answers (`answer`): the page's questions to /api/q/<name> answered here, the rest let through.
+  // A state's made-up answers (`answer`): the page's questions to /api/q/<name> (and, keyed "c/<name>", its commands
+  // to /api/c/<name>) answered here, the rest let through.
   let answers = {}
   // a page asking before it's left (What if's changes not kept) would hold everything: it's answered yes
   listeners.add((msg) => msg.method === "Page.javascriptDialogOpening" && msg.sessionId === sessionId && page("Page.handleJavaScriptDialog", { accept: true }).catch(() => {}))
   listeners.add((msg) => {
     if (msg.method !== "Fetch.requestPaused" || msg.sessionId !== sessionId) return
     const { requestId, request } = msg.params
-    const name = new URL(request.url).pathname.replace(/^\/api\/q\//, "")
+    // a query by its name; a command as "c/<name>"
+    const name = new URL(request.url).pathname.replace(/^\/api\/q\//, "").replace(/^\/api\/c\//, "c/")
     if (name in answers) {
       const body = Buffer.from(JSON.stringify(answers[name])).toString("base64")
       page("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body }).catch(() => {})
@@ -125,7 +136,8 @@ export async function openChrome() {
   })
   const answer = async (given) => {
     answers = given ?? {}
-    if (given) await page("Fetch.enable", { patterns: [{ urlPattern: "*/api/q/*" }] })
+    const commands = Object.keys(answers).some((k) => k.startsWith("c/")) ? [{ urlPattern: "*/api/c/*" }] : []
+    if (given) await page("Fetch.enable", { patterns: [{ urlPattern: "*/api/q/*" }, ...commands] })
     else await page("Fetch.disable")
   }
   const close = () => {
@@ -161,11 +173,13 @@ export const SETTLE = `new Promise((done) => {
 
 // In the page: press the button (or link, switch, menu item) named `name`, the first one showing; "Plan…" is the one
 // that opens a menu (aria-expanded), not the page of that name; "a|b" is whichever of them shows.
-export const CLICK = (said) => `(() => {
+export const CLICK = (said, within = null) => `(() => {
+  const root = ${within ? `document.querySelector(${JSON.stringify(within)})` : "document"}
+  if (!root) return false
   const menu = ${JSON.stringify(said)}.endsWith("…")
   const name = ${JSON.stringify(said)}.replace(/…$/, "")
   const named = (el) => (el.getAttribute("aria-label") || el.textContent || "").replace(/\\s+/g, " ").trim()
-  const all = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], [role=option]")]
+  const all = [...root.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], [role=option]")]
   const showing = all.filter((el) => el.getBoundingClientRect().width > 0 && (!menu || el.hasAttribute("aria-expanded")))
   const names = name.split("|")
   const el = showing.find((el) => names.includes(named(el))) || showing.find((el) => names.some((n) => named(el).startsWith(n)))
