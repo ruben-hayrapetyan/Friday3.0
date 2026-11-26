@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { nowMin } from "@/hooks/useClock"
 import { fromMin } from "@/lib/time"
-import { started, stopped, timerStarted } from "./instant"
+import { mealRoutine, started, stopped, timerStarted } from "./instant"
 
 type Status = Schemas["StatusOut"]
 const timer = (item_id: number) => ({ item_id, title: `T${item_id}`, started: "2026-11-02T09:00", minutes: 5, elapsed_s: 300 })
@@ -96,5 +96,35 @@ describe("the Now bar the moment you start", () => {
     const client = planned()
     timerStarted(client, { id: 7 })
     expect(now(client)?.current).toMatchObject({ item_id: 7, title: "Math 1920 HW 11" })
+  })
+})
+
+// 25 Nov, the user: Start on Dinner timed it and logged no meal. With meals tracked, Start on a meal's routine is that
+// meal eaten, shown at once as eating, with no timer the server's answer then takes back.
+describe("start on a meal's routine", () => {
+  const client = () => {
+    const c = new QueryClient()
+    c.setQueryData(["meals"], { on: true, eating: null, next: "dinner", days: [], learned: [], changes: [], min_days: 4 })
+    c.setQueryData(["status"], { timer: null, alongside: [] })
+    c.setQueryData(["items", { status: "todo" }], [
+      { id: 7, title: "Dinner", preset: "Routine", series_id: 3 },
+      { id: 8, title: "Essay", preset: "Assignment", series_id: null },
+    ])
+    return c
+  }
+
+  it("shows eating that meal, and no timer", () => {
+    const c = client()
+    timerStarted(c, { id: 7 })
+    expect((c.getQueryData(["meals"]) as { eating: { kind: string } }).eating.kind).toBe("dinner")
+    expect((c.getQueryData(["status"]) as { timer: unknown }).timer).toBeNull()
+  })
+
+  it("times anything else, and a meal's routine when meals aren't tracked", () => {
+    const c = client()
+    timerStarted(c, { id: 8 })
+    expect((c.getQueryData(["status"]) as { timer: { item_id: number } }).timer.item_id).toBe(8)
+    c.setQueryData(["meals"], { on: false })
+    expect(mealRoutine(c, 7)).toBeNull()
   })
 })
