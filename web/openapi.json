@@ -16758,6 +16758,16 @@
       ],
       "title": "Pace"
      },
+     "vacation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VacationDay"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "sleep": {
       "anyOf": [
        {
@@ -24074,6 +24084,17 @@
        }
       ],
       "title": "Series"
+     },
+     "rule": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule"
      },
      "free": {
       "type": "boolean",
@@ -31480,6 +31501,11 @@
      "hard": {
       "type": "boolean",
       "title": "Hard"
+     },
+     "ticked": {
+      "type": "boolean",
+      "title": "Ticked",
+      "default": false
      }
     },
     "additionalProperties": false,
