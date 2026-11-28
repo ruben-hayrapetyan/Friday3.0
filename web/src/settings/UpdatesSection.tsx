@@ -78,7 +78,7 @@ function TestUserField({ status }: { status: UpdateStatus }) {
     toast({ message: "You're no longer a test user. You keep the version you have.", action: had ? { label: "Undo", run: () => void act("update_test_join", { code: had }) } : undefined })
   }
   return (
-    <Field name="Test user" note="Test users get new versions before everyone else. Open the invite you were sent, or paste it here.">
+    <Field name="Test user" note={user ? "Test users get new versions before everyone else; while you're one, Friday looks every hour." : "Test users get new versions before everyone else. Open the invite you were sent, or paste it here."}>
       {user ? (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>

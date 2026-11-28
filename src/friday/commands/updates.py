@@ -38,6 +38,7 @@ from friday.sync import updates as net
 
 log = logging.getLogger("friday.updates")
 DAY_MIN = 24 * 60
+HOUR_MIN = 60
 
 
 @dataclass
@@ -162,10 +163,13 @@ def check(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
 
 
 def due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
-    """At launch (once each run) and once a day after (H208)."""
+    """At launch (once each run) and once a day after (H208); a test user's Friday every hour, so being removed in the
+    hub, or a version released to test users, shows within the hour, not the next day (28 Nov, the user: someone
+    removed as a test user still saw "test user" in their Friday)."""
     run = run_for(conn)
     last = kv_get(conn, "update_checked", None, user_id)
-    return bool(feed_url()) and (not run.looked or last is None or now_utc - last >= DAY_MIN)
+    every = HOUR_MIN if test_code(conn, user_id) or test_key(conn, user_id) else DAY_MIN
+    return bool(feed_url()) and (not run.looked or last is None or now_utc - last >= every)
 
 
 def put_off(conn: sqlite3.Connection, newest: str | None, now_utc: int, user_id: int) -> bool:
