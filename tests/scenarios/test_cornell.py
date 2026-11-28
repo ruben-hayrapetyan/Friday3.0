@@ -293,8 +293,11 @@ def test_open_items_take_an_hour_a_day_not_every_free_afternoon(planned: dict[st
 def test_work_due_weeks_away_is_paced_not_scattered_in_half_hours(planned: dict[str, Planned]) -> None:
     v = planned["elena"].verdict()
     items = {i["id"]: i for i in planned["elena"].ask("items")}
+    # under an hour only when that's all the item is (28 Nov: a 45-minute run, past the fine week, had been saved as an
+    # hour, a half-hour slot holding its last quarter hour; it's saved as 45 minutes now)
     far = [s for item_id, found in v.sittings.items() for s in found
-           if items[item_id]["due"] and items[item_id]["due"] > "2026-11-02" and s.minutes < 60]  # fmt: skip
+           if items[item_id]["due"] and items[item_id]["due"] > "2026-11-02" and s.minutes < 60
+           and s.minutes < (items[item_id]["duration_min"] or 0)]  # fmt: skip
     assert far == []
 
 

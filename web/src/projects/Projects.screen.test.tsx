@@ -156,31 +156,56 @@ describe("projects", () => {
   })
 
   // 19 Nov, a user's notes: "then" / "any time" between two steps read as the upper one's; your choice: say it on the
-  // waiting step, naming the one above: "after <step>" or "doesn't wait"
-  it("chains the steps in their order, each saying it comes after the one above, and one stops waiting with a click", async () => {
-    // 17 Nov, your choice: a project's order is its chain; no "Waits on" of its own
+  // waiting step, naming what it waits for: "after <step>" or "doesn't wait". 28 Nov: a click opens the steps above
+  // it to tick, any number or none ("one subtask waits on many things (or vice versa)")
+  it("chains the steps in their order, each saying it comes after the one above; unticking it, the step doesn't wait", async () => {
     const { user, client } = await page()
     await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
     await live(client, () => expect(step("Rehearse")).toBeTruthy())
     expect(screen.queryByText("Waits on")).toBeNull()
     const rehearse = await itemNamed("Rehearse")
-    const link = screen.getByRole("button", { name: /^Rehearse waits: after .+\. Make it not wait$/ })
-    const above = /^Rehearse waits: after (.+)\. Make it not wait$/.exec(link.getAttribute("aria-label") ?? "")?.[1] as string
+    const link = screen.getByRole("button", { name: /^Rehearse waits: after .+\. Change what it waits for$/ })
+    const above = /^Rehearse waits: after (.+)\. Change what it waits for$/.exec(link.getAttribute("aria-label") ?? "")?.[1] as string
     expect(link.textContent).toBe(`after ${above}`)
     // 20 Nov, a user's notes: "dependence relationship between sub-tasks is placed directly on the separating line":
     // the line is drawn above the link, and its step's row draws none of its own under it
     expect(link.classList.contains("fr-row")).toBe(true)
-    const row = link.nextElementSibling as HTMLElement
+    const row = link.closest("[data-step-waits]")?.nextElementSibling as HTMLElement
     expect(row.hasAttribute("data-step-row") && row.style.boxShadow).toBe("none")
     expect(link.style.marginBottom).not.toBe("-8px")
     await user.click(link)
-    // at once, before the server answers
-    expect(screen.getByRole("button", { name: `Rehearse doesn't wait for ${above}. Make it wait` }).textContent).toBe("doesn't wait")
-    expect((await waitForSent("step_any_time")).body).toEqual({ id: rehearse.id, any_time: true })
-    await waitFor(async () => expect((await friday.q<{ item: { id: number }; any_time: number[] }[]>("projects")).find((x) => x.item.id === rehearse.parent_id)?.any_time).toContain(rehearse.id))
-    await user.click(screen.getByRole("button", { name: `Rehearse doesn't wait for ${above}. Make it wait` }))
-    expect((await waitForSent("step_any_time")).body).toEqual({ id: rehearse.id, any_time: false })
-    expect(await screen.findByRole("button", { name: `Rehearse waits: after ${above}. Make it not wait` })).toBeTruthy()
+    const box = screen.getByRole("dialog", { name: "What Rehearse waits for" })
+    expect(within(box).getByRole("checkbox", { name: `Wait for ${above}` }).getAttribute("aria-checked")).toBe("true")
+    await user.click(within(box).getByRole("checkbox", { name: `Wait for ${above}` }))
+    // at once, before the server answers, and the box stays open
+    expect(screen.getByRole("button", { name: "Rehearse doesn't wait. Change what it waits for" }).textContent).toBe("doesn't wait")
+    expect(within(box).getByText("None ticked: it can be done any time.")).toBeTruthy()
+    expect((await waitForSent("step_waits")).body).toEqual({ id: rehearse.id, after: [] })
+    await waitFor(async () => expect((await friday.q<{ item: { id: number }; waits: Record<string, number[]> }[]>("projects")).find((x) => x.item.id === rehearse.parent_id)?.waits[String(rehearse.id)]).toEqual([]))
+    await user.click(within(box).getByRole("checkbox", { name: `Wait for ${above}` }))
+    expect((await waitForSent("step_waits")).body).toEqual({ id: rehearse.id, after: [(await itemNamed(above)).id] })
+    expect(await screen.findByRole("button", { name: `Rehearse waits: after ${above}. Change what it waits for` })).toBeTruthy()
+  })
+
+  it("lets a step wait for several steps above it, named on its line in their order; only steps above are offered", async () => {
+    const { user, client } = await page()
+    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await live(client, () => expect(step("Rehearse")).toBeTruthy())
+    const project = (await friday.q<{ item: { id: number }; children: Item[]; waits: Record<string, number[]> }[]>("projects")).find((x) => x.children.some((c) => c.title === "Rehearse"))
+    const kids = (project?.children ?? []).filter((c) => c.parent_id === project?.item.id)
+    const at = kids.findIndex((c) => c.title === "Rehearse")
+    expect(at).toBeGreaterThanOrEqual(2) // two steps above it at least
+    const [first, second] = kids.slice(0, 2)
+    await user.click(screen.getByRole("button", { name: /^Rehearse waits: .+\. Change what it waits for$/ }))
+    const box = screen.getByRole("dialog", { name: "What Rehearse waits for" })
+    const offered = within(box).getAllByRole("checkbox").map((b) => b.getAttribute("aria-label"))
+    expect(offered).toEqual(kids.slice(0, at).map((c) => `Wait for ${c.title}`)) // the steps above, top first; none below
+    for (const c of kids.slice(0, at)) if (within(box).getByRole("checkbox", { name: `Wait for ${c.title}` }).getAttribute("aria-checked") === "true") await user.click(within(box).getByRole("checkbox", { name: `Wait for ${c.title}` }))
+    await user.click(within(box).getByRole("checkbox", { name: `Wait for ${second.title}` }))
+    await user.click(within(box).getByRole("checkbox", { name: `Wait for ${first.title}` }))
+    expect((await waitForSent("step_waits")).body).toEqual({ id: kids[at].id, after: [second.id, first.id] })
+    expect(await screen.findByRole("button", { name: `Rehearse waits: after ${first.title} and ${second.title}. Change what it waits for` })).toBeTruthy()
+    await waitFor(async () => expect((await friday.q<{ item: { id: number }; waits: Record<string, number[]> }[]>("projects")).find((x) => x.item.id === project?.item.id)?.waits[String(kids[at].id)]).toEqual([first.id, second.id]))
   })
 
   it("says why a step has no time as the plan does: waiting behind one with no room, by name", async () => {

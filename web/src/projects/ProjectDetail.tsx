@@ -5,10 +5,11 @@
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { Item } from "@/api/client"
-import { Check, H, Icon, Menu } from "@/components/fr/controls"
+import { Check, H, Icon, Menu, useMenuClose } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useSettings } from "@/hooks/queries"
 import { dur, when } from "@/lib/format"
+import { useMenuPlace } from "@/lib/menuPlace"
 import { LengthField } from "@/todo/Pickers"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
@@ -131,7 +132,7 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
         </div>
         {steps.map((s, i) => (
           <div key={s.id} style={{ display: "contents" }}>
-            {i > 0 && <Then step={s} above={steps[i - 1]} project={p} />}
+            {i > 0 && <Then step={s} above={steps.slice(0, i)} project={p} />}
             <Step step={s} linked={i > 0} first={i === 0} last={i === steps.length - 1} next={blocks.find((b) => b.item_id === s.id)?.start ?? null} later={p.step_finish?.[String(s.id)] ?? null} note={p.step_note?.[String(s.id)] ?? null} onMove={(by) => move(i, by)} />
           </div>
         ))}
@@ -157,33 +158,76 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
 // under the name.
 const cols = (tight: boolean) => (tight ? "22px 18px minmax(0,1fr) auto 28px" : "22px 18px minmax(0,1fr) 96px 124px 28px")
 
-/** A step's link to the one above it, said on the step it belongs to, over its name: "after <the step above>", it
- * waits for that one, as steps do; or "doesn't wait". A click switches it, at once (17 Nov, your choice: a project's
- * order is its chain, no "Waits on" of its own). 19 Nov, a user's notes: "then" and "any time" between two steps read
- * as the upper one's ("4 any time → 5" taken for 4 and 5 together after 3); your choice: "Say it on the waiting step". */
-function Then({ step, above, project }: { step: Item; above: Item; project: Project }) {
-  const anyTime = (project.any_time ?? []).includes(step.id)
-  const set = useCommand("step_any_time", {
-    label: (o) => `${step.title}: ${o.result.message === "Any time" ? "doesn't wait" : `after ${above.title}`}`,
+/** What a step waits for: the steps above it it waits for, as the server and the plan have them (`waits`, one rule in
+ * core/steps.py); before a server said, the step above unless it doesn't wait. */
+export function waitsOf(project: Project, step: Item, above: Item[]): number[] {
+  const said = project.waits?.[String(step.id)]
+  if (said) return said
+  return (project.any_time ?? []).includes(step.id) || !above.length ? [] : [above[above.length - 1].id]
+}
+
+/** "Read sources and Interview Ana", "A, B and C". */
+const andList = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`)
+
+/** What a step waits for, said on the step it belongs to, over its name: "after <the step above>" as steps do, "after
+ * A and B", or "doesn't wait" (19 Nov, a user's notes: "then" and "any time" between two steps read as the upper one's;
+ * your choice: "Say it on the waiting step"). A click opens the steps above it to tick, any number or none, each sent
+ * at once; it stays open until you click away (28 Nov, the user: "one subtask waits on many things (or vice versa -
+ * many subtasks wait on one task)"; their choice: any steps above it, so the list always reads top to bottom). */
+function Then({ step, above, project }: { step: Item; above: Item[]; project: Project }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const escape = useMenuClose(open, setOpen, box, button)
+  useMenuPlace(open, button, list)
+  const waits = waitsOf(project, step, above)
+  const names = above.filter((s) => waits.includes(s.id)).map((s) => s.title)
+  const said = names.length ? `after ${andList(names)}` : "doesn't wait"
+  const set = useCommand("step_waits", {
+    label: (o) => o.result.message,
     optimistic: (client, input) =>
-      client.setQueryData<Project[]>(["projects"], (list) =>
-        list?.map((x) => (x.item.id !== project.item.id ? x : { ...x, any_time: input.any_time ? [...(x.any_time ?? []).filter((id) => id !== input.id), input.id] : (x.any_time ?? []).filter((id) => id !== input.id) })),
+      client.setQueryData<Project[]>(["projects"], (all) =>
+        all?.map((x) => (x.item.id !== project.item.id ? x : { ...x, waits: { ...(x.waits ?? {}), [String(input.id)]: above.map((s) => s.id).filter((id) => input.after.includes(id)) } })),
       ),
   })
+  const toggle = (id: number) => set({ id: step.id, after: waits.includes(id) ? waits.filter((w) => w !== id) : [...waits, id] })
   return (
     // the dividing line above it, the step below it: the line had run through it (20 Nov, a user's notes: "dependence
     // relationship between sub-tasks is placed directly on the separating line"); its step's row draws no line of its own
-    <button
-      className="fr-plain fr-hover-text fr-row"
-      data-step-link
-      onClick={() => set({ id: step.id, any_time: !anyTime })}
-      aria-label={anyTime ? `${step.title} doesn't wait for ${above.title}. Make it wait` : `${step.title} waits: after ${above.title}. Make it not wait`}
-      title={anyTime ? `${step.title} doesn't wait for ${above.title}: it can be done before it. Click to make it wait` : `${step.title} starts once ${above.title} is done. Click so it doesn't wait`}
-      style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 0 0 46px", marginBottom: -6, minHeight: 18, fontSize: 11, color: anyTime ? "var(--color-neutral-500)" : "var(--color-neutral-400)", alignSelf: "stretch", maxWidth: "100%", minWidth: 0, textAlign: "left" }}
-    >
-      <Icon name={anyTime ? "arrows-split" : "arrow-down"} size={11} style={{ flex: "none" }} />
-      <span style={{ overflowWrap: "anywhere" }}>{anyTime ? "doesn't wait" : `after ${above.title}`}</span>
-    </button>
+    <span ref={box} data-step-waits style={{ display: "contents" }} onKeyDown={escape}>
+      <button
+        ref={button}
+        className="fr-plain fr-hover-text fr-row"
+        data-step-link
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        aria-label={`${step.title} ${names.length ? `waits: ${said}` : "doesn't wait"}. Change what it waits for`}
+        title={names.length ? `${step.title} starts once ${andList(names)} ${names.length > 1 ? "are" : "is"} done. Click to change` : `${step.title} can be done any time, before the steps above it. Click to make it wait`}
+        style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 0 0 46px", marginBottom: -6, minHeight: 18, fontSize: 11, color: names.length ? "var(--color-neutral-400)" : "var(--color-neutral-500)", alignSelf: "stretch", maxWidth: "100%", minWidth: 0, textAlign: "left" }}
+      >
+        <Icon name={names.length ? "arrow-down" : "arrows-split"} size={11} style={{ flex: "none" }} />
+        <span style={{ overflowWrap: "anywhere" }}>{said}</span>
+      </button>
+      {open && (
+        <div ref={list} className="fr-float fr-menu-list" role="dialog" aria-label={`What ${step.title} waits for`} style={{ width: "min(280px, calc(100vw - 24px))", padding: 10, gap: 4, borderRadius: "var(--radius-md)" }}>
+          <span style={{ fontSize: 12, color: "var(--color-neutral-300)", padding: "0 2px 4px" }}>{step.title} waits for</span>
+          {above.map((s) => {
+            const on = waits.includes(s.id)
+            return (
+              <button key={s.id} className="fr-plain fr-hover-text" role="checkbox" aria-checked={on} aria-label={`Wait for ${s.title}`} onClick={() => toggle(s.id)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 2px", textAlign: "left", minWidth: 0 }}>
+                <span aria-hidden style={{ flex: "none", width: 15, height: 15, borderRadius: 4, display: "grid", placeItems: "center", border: "1px solid var(--color-divider)", background: on ? "var(--color-accent)" : "transparent", color: "var(--color-surface)" }}>
+                  {on && <Icon name="check" size={11} />}
+                </span>
+                <span style={{ overflowWrap: "anywhere", minWidth: 0 }}>{s.title}</span>
+              </button>
+            )
+          })}
+          <span style={{ fontSize: 11, color: "var(--color-neutral-500)", padding: "4px 2px 0" }}>{names.length ? "It starts once these are done." : "None ticked: it can be done any time."}</span>
+        </div>
+      )}
+    </span>
   )
 }
 

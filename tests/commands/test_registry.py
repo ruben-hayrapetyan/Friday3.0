@@ -25,6 +25,7 @@ KV_STATE = {
     "archived_ok",  # the Inbox's notes of work archived at its due are kept in kv
     "archived_restore",
     "step_any_time",  # a project's steps done any time are kept in kv
+    "step_waits",  # what a project's steps wait for, picked, is kept in kv
     "ongoing_add",  # an ongoing project's options are kept in kv
     "ongoing_set",
     "ongoing_delete",
@@ -563,6 +564,10 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     "step_any_time": lambda app: {
         "id": app.do("add", text="outline ~1h", parent_id=essay(app))["item"]["id"],
         "any_time": True,
+    },
+    "step_waits": lambda app: {
+        "id": app.do("add", text="draft ~2h", parent_id=essay(app))["item"]["id"],
+        "after": [],
     },
     "rule_add": lambda app: {"text": "lunch before 1pm"},
     "event_optional": lambda app: {"title": "Gym", "mode": "optional"},

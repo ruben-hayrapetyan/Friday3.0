@@ -15,6 +15,7 @@ from friday.core.items import Firmness, Item
 from friday.core.pace import DayScales, budget_factor
 from friday.core.quickadd import MEAL
 from friday.core.settings import SleepDay, bedtime_minutes, exam_focus_days, exam_focus_start, minutes_of
+from friday.core.steps import listed, waits_of
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import (
     UNIT_MIN,
@@ -109,6 +110,7 @@ class BuildInput:
     project_pacing: Mapping[int, str] = field(default_factory=dict)  # project id → its own pace through the work
     project_order: Mapping[int, Sequence[int]] = field(default_factory=dict)  # project id → its steps as listed
     any_time: frozenset[int] = frozenset()  # steps that don't wait for the one above them
+    step_waits: Mapping[int, Sequence[int]] = field(default_factory=dict)  # steps that wait for those you picked
     current: Mapping[int, Sequence[tuple[int, int]]] = field(default_factory=dict)  # item id → (start, end) blocks
     day_scales: Sequence[DayScales] | None = None
     debt_hours: Mapping[date, float] = field(default_factory=dict)
@@ -165,7 +167,7 @@ def build_problem(inp: BuildInput) -> Problem:
     for key, item in items.items():
         item.locked = frozenset(pins[key]["locked"])
         item.preferred = frozenset(pins[key]["preferred"])
-        planned = frozenset(s for lo, hi in inp.current.get(id_of(key), ()) for s in grid.slots_in(lo, hi))
+        planned = frozenset(s for lo, hi in inp.current.get(id_of(key), ()) for s in held(grid, lo, hi))
         # A preferred pin counts as already planned there, so `minimize_changes` holds it (×10) even when the plan
         # had the item elsewhere: a block dragged to a new time moves there unless that costs more.
         item.current = planned | item.preferred
@@ -367,24 +369,34 @@ def parts_in_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dep
     return out
 
 
+def held(grid: Any, lo: int, hi: int) -> list[int]:
+    """The slots a saved block holds: those inside it, and a half-hour slot whose start it covers and that it ends
+    partway through (a 15-minute remainder there is saved as 15 minutes, planner/assemble.py coarse_overshoot)."""
+    inside = grid.slots_in(lo, hi)
+    part = [
+        s
+        for s in grid.slots_overlapping(lo, hi)
+        if int(grid.units[s]) > 1 and lo <= grid.start[s] < hi < grid.end[s] and s not in inside
+    ]
+    return inside + part
+
+
 def in_listed_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dependency]:
     """A project's steps one after the other, in the order they're listed, each waiting for the one above it unless
     you made it "Any time" (17 Nov: "the order in which it plans subtasks is plain wrong"; then, your choice, the order
-    is the chain: "it doesn't make sense to have an ordering where things don't wait on each other in that order").
+    is the chain: "it doesn't make sense to have an ordering where things don't wait on each other in that order"), or
+    for the steps above it you picked (28 Nov, core/steps.py: one step waiting on several, several on one). Steps done
+    are left out: what waited for one waits for the open step above it, or for what it picked that's still open.
     Waits you'd set between a project's own steps before are its order's now; "More on" is any time."""
-    steps: dict[int, list[Item]] = {}
+    steps: dict[int, list[int]] = {}
     for item in inp.items:
-        if item.parent_id is not None and key_of(item.id or 0) in items:
-            steps.setdefault(item.parent_id, []).append(item)
+        if item.parent_id is not None and item.id is not None and key_of(item.id) in items:
+            steps.setdefault(item.parent_id, []).append(item.id)
     out = []
     for parent, kids in steps.items():
-        given = list(inp.project_order.get(parent, ()))
-        kids.sort(key=lambda k: (given.index(k.id) if k.id in given else len(given), k.id or 0))
-        out += [
-            Dependency(after.id, before.id)  # type: ignore[arg-type]
-            for before, after in zip(kids, kids[1:], strict=False)
-            if after.id not in inp.any_time
-        ]
+        order = listed(kids, inp.project_order.get(parent, ()))
+        for step, waits in waits_of(order, inp.step_waits, inp.any_time).items():
+            out += [Dependency(step, before) for before in waits]
     return out
 
 

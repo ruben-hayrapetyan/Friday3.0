@@ -120,7 +120,7 @@ pages = ["/settings/integrations"]
 [[feature]]
 id = "horizon"
 name = "Projects: steps, order, templates, load ahead"
-commands = ["load", "projects", "reorder", "step_any_time", "template_apply", "template_save"]
+commands = ["load", "projects", "reorder", "step_any_time", "step_waits", "template_apply", "template_save"]
 pages = ["/projects"]
 
 [[feature]]

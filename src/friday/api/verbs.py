@@ -1474,6 +1474,14 @@ VERBS = {
         True,
         "A project's step done any time, alongside the others, or after the step above it as steps are (17 Nov, your",
     ),
+    "step_waits": Verb(
+        "POST",
+        "/api/c/step_waits",
+        commands.StepWaitsInput,
+        True,
+        True,
+        "What a project's step waits for: any of the steps above it, or none (28 Nov: one step waiting on several,",
+    ),
     "stop": Verb(
         "POST",
         "/api/c/stop",

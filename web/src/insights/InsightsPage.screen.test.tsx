@@ -109,7 +109,23 @@ describe("Insights → Trends", () => {
     await waitFor(async () => expect((await friday.q<Week[]>("load", { weeks: "8" })).some((w) => w.hours > w.capacity + 0.5)).toBe(true), { timeout: 60_000, interval: 1000 })
     await waitFor(async () => expect((await friday.q<{ late_items: unknown[] }>("status")).late_items).toEqual([]))
     const full = (await friday.q<Week[]>("load", { weeks: "8" })).find((w) => w.hours > w.capacity + 0.5) as Week
+    // the shared sample's own work in that week, due later, could wait: it's locked where the plan has it, "fixed in
+    // place", so all of it is due that week or fixed, as this test says (28 Nov: its 15-minute remainders, saved as
+    // half hours, had made moving it look like it would put the week over, so the test passed by that rounding)
+    type Lighten = { options: { steps: { input: { id: number } }[] }[] }
+    type Plan = { blocks: { item_id: number; start: string; end: string }[] }
+    for (let round = 0; round < 4; round++) {
+      const offered = (await friday.q<Lighten>("lighten", { start: full.start, days: "7" })).options
+      if (!offered.length) break
+      const blocks = (await friday.q<Plan>("plan", { start: `${full.start}T00:00`, end: `${addDays(full.start, 7)}T00:00` })).blocks
+      for (const o of offered) {
+        const b = blocks.find((x) => x.item_id === o.steps[0].input.id)
+        if (b) await friday.c("pin", { id: b.item_id, start: b.start, from_start: b.start, from_end: b.end })
+      }
+      await waitFor(async () => { const s = await friday.q<{ plan_generation: number | null; generation: number }>("status"); expect((s.plan_generation ?? -1) >= s.generation).toBe(true) }, { timeout: 60_000, interval: 500 })
+    }
     expect((await friday.q<{ options: unknown[] }>("lighten", { start: full.start, days: "7" })).options).toEqual([])
+    await waitFor(async () => expect((await friday.q<{ late_items: unknown[] }>("status")).late_items).toEqual([]))
     await openFriday("/insights?tab=trends")
     expect(await screen.findByText("Load ahead")).toBeTruthy()
     expect(screen.getByText("Capacity")).toBeTruthy()

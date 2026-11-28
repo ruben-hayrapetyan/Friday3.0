@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from friday.core import steps
 from friday.core import vacations as breaks
 from friday.core.calendars import left_out
 from friday.core.db import one, rows
@@ -115,6 +116,9 @@ class Snapshot:
     project_pacing: dict[int, str] = field(default_factory=dict)  # a project's own pace (commands/project_options.py)
     project_order: dict[int, list[int]] = field(default_factory=dict)  # a project's steps as listed (`reorder`)
     any_time: frozenset[int] = frozenset()  # steps that don't wait for the one above (`step_any_time`, "More on")
+    step_waits: dict[int, list[int]] = field(
+        default_factory=dict
+    )  # steps waiting for the ones you picked (`step_waits`)
     vacations: tuple[breaks.Vacation, ...] = ()  # your breaks (core/vacations.py)
     paused: frozenset[int] = frozenset()  # events a break pauses: kept, blocking no time, drawn paused
 
@@ -229,6 +233,7 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         project_order={int(k): list(v) for k, v in (kv_get(conn, "project_order", {}, user_id) or {}).items()},
         any_time=frozenset(kv_get(conn, "steps_any_time", [], user_id) or [])
         | frozenset(v for v in (kv_get(conn, "project_rest", {}, user_id) or {}).values() if v),
+        step_waits=steps.read(kv_get(conn, steps.KEY, {}, user_id)),
         **learned(conn, now_utc, settings, user_id),
         vacations=vacations,
         paused=paused,
