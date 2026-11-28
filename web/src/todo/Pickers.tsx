@@ -183,7 +183,7 @@ export function boxWidth(width: number, placeholder: string): string {
 
 /** A length typed as people say it ("45", "1h30", "an hour and a half", "2–3 hours"; personal's reader),
  * with a live reading under it; it settles on Enter or leaving the box. */
-export function LengthInput({ value, onPick, width = 110, label = "Length", placeholder = "e.g. an hour and a half" }: { value: number | null; onPick: (v: number | null) => void; width?: number; label?: string; placeholder?: string }) {
+export function LengthInput({ value, onPick, width = 110, label = "Length", placeholder = "e.g. an hour and a half", fill = false }: { value: number | null; onPick: (v: number | null) => void; width?: number; label?: string; placeholder?: string; fill?: boolean }) {
   const [text, setText] = useState<string | null>(null)
   const typed = text === null ? null : parseLength(text)
   const settle = () => {
@@ -191,7 +191,7 @@ export function LengthInput({ value, onPick, width = 110, label = "Length", plac
     setText(null)
   }
   return (
-    <span style={{ display: "inline-flex", flexDirection: "column", gap: 2, flex: "none", maxWidth: "100%" }}>
+    <span style={{ display: "inline-flex", flexDirection: "column", gap: 2, flex: "none", maxWidth: "100%", width: fill ? "100%" : undefined }}>
       <input
         className="input tnum"
         value={text ?? (value == null ? "" : dur(value))}
@@ -204,7 +204,7 @@ export function LengthInput({ value, onPick, width = 110, label = "Length", plac
         // which the focus had just come back to, and opened the list again (16 Nov). Shift-Enter still goes on: in the
         // add line it adds the to-do.
         onKeyDown={(e) => e.key === "Enter" && (e.shiftKey || e.preventDefault(), settle())}
-        style={{ width: boxWidth(width, placeholder), padding: "4px 8px", minHeight: 0 }}
+        style={{ width: fill ? "100%" : boxWidth(width, placeholder), padding: "4px 8px", minHeight: 0 }}
       />
       {text !== null && text.trim() !== "" && (
         <span className="tnum" style={{ fontSize: 11, color: typed === null ? "var(--fr-due)" : "var(--color-neutral-500)" }}>
@@ -465,9 +465,11 @@ export function LengthField(props: { value: number | null; onPick: (minutes: num
               </Chip>
             ))}
           </div>
-          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: "var(--color-neutral-300)" }}>
-            <span style={{ paddingTop: 5, flex: "none" }}>Or type</span>
-            <LengthInput value={null} onPick={(m) => m && m >= 15 && pick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 100h, 1.5 hours" />
+          {/* the box under its words, as wide as the popup: beside them it ran past the popup's edge in the Mac's mono
+              (28 Nov, the user's screenshot), and whatever the face it fits */}
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--color-neutral-300)" }}>
+            <span>Or type</span>
+            <LengthInput value={null} onPick={(m) => m && m >= 15 && pick(m)} fill label={`${label}, typed`} placeholder="e.g. 100h, 1.5 hours" />
           </label>
         </div>
       )}
