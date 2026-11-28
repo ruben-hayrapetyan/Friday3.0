@@ -13,6 +13,7 @@ from friday.api.commands import (
     LoadInput,
     ReorderInput,
     StepAnyTimeInput,
+    StepWaitsInput,
     TemplateApplyInput,
     TemplateSaveInput,
 )
@@ -27,6 +28,9 @@ from friday.commands.settings import write_setting
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.rows import item_from_row
+from friday.core.steps import KEY as STEP_WAITS
+from friday.core.steps import listed, waits_of
+from friday.core.steps import read as read_waits
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.store import current_plan, kv_get
@@ -69,8 +73,8 @@ def projects(ctx: Ctx, inp: Empty) -> list[ProjectOut]:
     # Steps in the order you gave them (`reorder`), the rest after them as they were made.
     order = kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}
     for parent, kids in children.items():
-        given = order.get(str(parent), [])
-        kids.sort(key=lambda i: (given.index(i) if i in given else len(given), i))
+        kids[:] = listed(kids, order.get(str(parent), []))
+    chosen, alone = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id)), any_time_steps(ctx)
     done = minutes_by_item(ctx.conn, ctx.user_id)
     left = {i: remaining_minutes(it, done.get(i, 0)) or 0 for i, it in items.items() if it.when != "fixed"}
     finish = finishes(ctx, left)
@@ -92,6 +96,12 @@ def projects(ctx: Ctx, inp: Empty) -> list[ProjectOut]:
         out.append(
             made.model_copy(
                 update={
+                    # what each step waits for, as the plan has it (core/steps.py): among its siblings, as listed
+                    "waits": {
+                        str(step): before
+                        for parent in {item.id or 0, *(c.id for c in tree)}
+                        for step, before in waits_of(children.get(parent, []), chosen, alone).items()
+                    },
                     "waits_for": {str(c.id): behind[c.id] for c in tree if c.id in behind},
                     "step_note": {k: v for k, v in notes.items() if k in mine},
                 }
@@ -204,7 +214,64 @@ def step_any_time(ctx: Ctx, inp: StepAnyTimeInput) -> Changed:
     mine = set(kv_get(ctx.conn, "steps_any_time", [], ctx.user_id) or [])
     mine = mine | {inp.id} if inp.any_time else mine - {inp.id}
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "steps_any_time"}, {"value": json.dumps(sorted(mine))})
+    forget_picks(ctx, inp.id)  # the switch says it all: what you'd picked goes
     return Changed(message="Any time" if inp.any_time else "After the step above")
+
+
+def forget_picks(ctx: Ctx, step: int) -> None:
+    chosen = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id))
+    if chosen.pop(step, None) is not None:
+        ctx.db.upsert(
+            "kv",
+            {"user_id": ctx.user_id, "key": STEP_WAITS},
+            {"value": json.dumps({str(k): v for k, v in chosen.items()})},
+        )
+
+
+@command("step_waits", affects_plan=True)
+def step_waits(ctx: Ctx, inp: StepWaitsInput) -> Changed:
+    """What a project's step waits for: any of the steps above it, or none (28 Nov: one step waiting on several,
+    several on one; your choice: "any steps above it", so the list always reads top to bottom). Picking just the step
+    above is the chain as it was, so it's kept as no pick at all."""
+    step = require_item(ctx, inp.id)
+    if step.parent_id is None:
+        raise FieldError("id", "only a project's step waits for steps above it")
+    found = rows(
+        ctx.conn,
+        "SELECT id, title FROM items WHERE user_id = ? AND parent_id = ? AND status != 'dropped'",
+        [ctx.user_id, step.parent_id],
+    )
+    titles = {r["id"]: r["title"] for r in found}
+    given = (kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}).get(str(step.parent_id), [])
+    order = listed(titles, given)
+    above = order[: order.index(inp.id)] if inp.id in order else []
+    for other in inp.after:
+        if other == inp.id:
+            raise FieldError("after", f"“{step.title}” can't wait for itself")
+        if other not in titles:
+            raise FieldError("after", f"T{other} isn't a step of “{step.title}”'s project")
+        if other not in above:
+            raise FieldError(
+                "after",
+                f"“{titles[other]}” is below “{step.title}”: a step waits only for steps above it; move it up first",
+            )
+    picked = [s for s in above if s in set(inp.after)]
+    chosen = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id))
+    alone = set(kv_get(ctx.conn, "steps_any_time", [], ctx.user_id) or [])
+    if above and picked == [above[-1]]:
+        chosen.pop(inp.id, None)  # the chain as it was
+        if inp.id in alone:
+            ctx.db.upsert(
+                "kv", {"user_id": ctx.user_id, "key": "steps_any_time"}, {"value": json.dumps(sorted(alone - {inp.id}))}
+            )
+    else:
+        chosen[inp.id] = picked
+    ctx.db.upsert(
+        "kv", {"user_id": ctx.user_id, "key": STEP_WAITS}, {"value": json.dumps({str(k): v for k, v in chosen.items()})}
+    )
+    if not picked:
+        return Changed(message=f"{step.title} doesn't wait")
+    return Changed(message=f"{step.title}: after {' and '.join(titles[s] for s in picked)}")
 
 
 @query("load")
@@ -336,4 +403,35 @@ def reorder(ctx: Ctx, inp: ReorderInput) -> Changed:
     order = kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}
     order[str(inp.parent_id)] = inp.ids
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "project_order"}, {"value": json.dumps(order)})
+    # a step waits only for steps above it (core/steps.py): one moved above what it waited for no longer waits for it,
+    # and the message says so (28 Nov, your choice), so Undo is there for it
+    chosen = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id))
+    kids = [
+        r["id"]
+        for r in rows(
+            ctx.conn, "SELECT id FROM items WHERE user_id = ? AND parent_id = ?", [ctx.user_id, inp.parent_id]
+        )
+    ]
+    now = listed(kids, inp.ids)
+    titles = {
+        r["id"]: r["title"]
+        for r in rows(
+            ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND parent_id = ?", [ctx.user_id, inp.parent_id]
+        )
+    }
+    dropped = []
+    for step in now:
+        if step in chosen:
+            above = set(now[: now.index(step)])
+            gone = [s for s in chosen[step] if s in titles and s not in above]
+            if gone:
+                chosen[step] = [s for s in chosen[step] if s not in gone]
+                dropped += [f"{titles[step]} no longer waits for {titles[g]}" for g in gone]
+    if dropped:
+        ctx.db.upsert(
+            "kv",
+            {"user_id": ctx.user_id, "key": STEP_WAITS},
+            {"value": json.dumps({str(k): v for k, v in chosen.items()})},
+        )
+        return Changed(message=f"Reordered. {'; '.join(dropped)}: a step waits only for steps above it")
     return Changed(message="Reordered")

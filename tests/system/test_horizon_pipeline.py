@@ -142,3 +142,25 @@ def test_only_a_project_s_step_can_be_made_any_time(friday: Friday, paper: dict)
     assert "isn't there any more" in refused(friday, "step_any_time", id=999_999, any_time=True)["message"]
     (project,) = [p for p in friday.q("projects") if p["item"]["id"] == paper["project"]]
     assert project["any_time"] == []
+
+
+def test_a_step_waits_for_two_steps_above_it_over_http(friday: Friday, paper: dict) -> None:
+    """28 Nov: one step waiting on several (`step_waits`), through a real server: said, read back through `projects`,
+    kept by the plan, refused for a step below, and given back to the chain by picking just the step above."""
+    (project,) = [p for p in friday.q("projects") if p["item"]["id"] == paper["project"]]
+    order = [c["id"] for c in project["children"] if c["parent_id"] == paper["project"]]
+    first, second, last = order[0], order[1], order[-1]
+    titles = {c["id"]: c["title"] for c in project["children"]}
+    said = friday.c("step_waits", id=last, after=[second, first])
+    assert said["message"] == f"{titles[last]}: after {titles[first]} and {titles[second]}"
+    (project,) = [p for p in friday.q("projects") if p["item"]["id"] == paper["project"]]
+    assert project["waits"][str(last)] == [first, second]
+    planned(friday)
+    ends = [max(b["end"] for b in blocks_of(friday, s)) for s in (first, second) if blocks_of(friday, s)]
+    friday.until(lambda: all(b["start"] >= max(ends, default="") for b in blocks_of(friday, last)))
+    below = refused(friday, "step_waits", id=second, after=[last])
+    assert below["field"] == "after" and "a step waits only for steps above it" in below["message"]
+    assert refused(friday, "step_waits", id=paper["project"], after=[])["field"] == "id"
+    friday.c("step_waits", id=last, after=[order[-2]])  # just the step above: the chain as it was
+    (project,) = [p for p in friday.q("projects") if p["item"]["id"] == paper["project"]]
+    assert project["waits"][str(last)] == [order[-2]] and project["any_time"] == []

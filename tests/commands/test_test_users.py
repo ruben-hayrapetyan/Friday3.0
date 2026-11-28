@@ -360,3 +360,54 @@ def test_a_removed_devices_key_is_no_longer_a_test_users(app: App, site: Site) -
     done = finish(app)
     assert done["test_user"] == {"code": None, "name": None, "known": False, "device": True}
     assert [v["version"] for v in done["versions"]] == ["0.2.0"]
+
+
+# 28 Nov, the user: someone removed as a test user in the hub still saw "test user" in their Friday: it looked once a
+# day. A test user's Friday looks every hour; everyone else's still once a day (H208).
+
+
+def test_a_test_users_friday_looks_every_hour(app: App, site: Site) -> None:
+    launch(app)
+    join(app)
+    assert not updates.due(app.conn, app.now_utc + updates.HOUR_MIN - 1, 1)
+    assert updates.due(app.conn, app.now_utc + updates.HOUR_MIN, 1)
+
+
+def test_a_test_device_with_a_key_looks_every_hour_too(app: App, site: Site) -> None:
+    launch(app)
+    site.invites_on, site.invites[INVITE] = True, "Ana"
+    app.do("update_test_invite", invite=INVITE)
+    finish(app)
+    assert updates.due(app.conn, app.now_utc + updates.HOUR_MIN, 1)
+
+
+def test_everyone_elses_friday_still_looks_once_a_day(app: App, site: Site) -> None:
+    launch(app)
+    assert not updates.due(app.conn, app.now_utc + updates.HOUR_MIN, 1)
+    assert not updates.due(app.conn, app.now_utc + updates.DAY_MIN - 1, 1)
+    assert updates.due(app.conn, app.now_utc + updates.DAY_MIN, 1)
+
+
+def test_after_leaving_it_looks_once_a_day_again(app: App, site: Site) -> None:
+    launch(app)
+    join(app)
+    app.do("update_test_leave")
+    assert not updates.due(app.conn, app.now_utc + updates.HOUR_MIN, 1)
+
+
+@pytest.mark.parametrize("how", ["code", "key"])
+def test_removed_in_the_hub_its_friday_says_so_within_the_hour(app: App, site: Site, how: str) -> None:
+    """The hub removes them; an hour on, the look that's due finds it and the page says they're no longer known."""
+    launch(app)
+    if how == "code":
+        join(app)
+    else:
+        site.invites_on, site.invites[INVITE] = True, "Ana"
+        app.do("update_test_invite", invite=INVITE)
+        finish(app)
+    site.codes.clear()
+    site.keys.clear()
+    later = app.now_utc + updates.HOUR_MIN
+    assert updates.due(app.conn, later, 1)
+    updates.check_due(app.conn, later, 1)
+    assert app.do("update_status")["test_user"]["known"] is False

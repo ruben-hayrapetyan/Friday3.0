@@ -2316,6 +2316,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/step_waits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a project's step waits for: any of the steps above it, or none (28 Nov: one step waiting on several, */
+        post: operations["step_waits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/stop": {
         parameters: {
             query?: never;
@@ -9146,6 +9163,13 @@ export interface components {
              */
             any_time?: number[];
             /**
+             * Waits
+             * @default {}
+             */
+            waits?: {
+                [key: string]: number[];
+            };
+            /**
              * Waits For
              * @default {}
              */
@@ -11507,6 +11531,34 @@ export interface components {
         };
         /** StepAnyTimeResult */
         StepAnyTimeResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
+        /** StepWaitsInput */
+        StepWaitsInput: {
+            /** Id */
+            id: number;
+            /** After */
+            after: number[];
+        };
+        /** StepWaitsResult */
+        StepWaitsResult: {
             /** Command Id */
             command_id: number | null;
             result: components["schemas"]["Changed"];
@@ -18110,6 +18162,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StepAnyTimeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    step_waits: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepWaitsInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepWaitsResult"];
                 };
             };
             /** @description Validation Error */

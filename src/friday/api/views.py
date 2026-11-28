@@ -291,6 +291,8 @@ class ProjectOut(Model):
     status: Literal["done", "on_track", "late", "unplanned"]
     step_finish: dict[str, str] = {}  # each open step's planned finish, by id: a date when planned past the plan's days
     any_time: list[int] = []  # its steps that don't wait for the one above (the rest do: the order is the chain)
+    # what each step waits for, by id: the steps above it, top first; none: it doesn't wait (core/steps.py, 28 Nov)
+    waits: dict[str, list[int]] = {}
     waits_for: dict[str, int] = {}  # a step waiting for one that has no room before its due: that step's id (19 Nov)
     # why a step has no time, as the plan says, by id (23 Nov): "No room before its due", "Waits for …"; none when it
     # has time or the plan says nothing of it

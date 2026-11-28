@@ -655,6 +655,11 @@ class StepAnyTimeInput(Model):
     any_time: bool  # True: it doesn't wait for the step above it; False: it does, as steps do
 
 
+class StepWaitsInput(Model):
+    id: int  # a project's step
+    after: list[int]  # the steps above it in its project it waits for; none: it doesn't wait
+
+
 class InsightsInput(Model):
     weeks: int = Field(4, ge=1, le=52)
 

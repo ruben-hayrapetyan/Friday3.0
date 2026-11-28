@@ -19,7 +19,7 @@ from friday.core.time import (
     to_utc,
 )
 from friday.engine.executor import slack
-from friday.engine.explain import block_costs, blocks_of
+from friday.engine.explain import Block, block_costs, blocks_of
 from friday.engine.problem import FixedOcc, Plan, Problem
 from friday.engine.rules import RULE_TYPES
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
@@ -70,8 +70,9 @@ def planned_blocks(problem: Problem, plan: Plan, priced: bool = True) -> tuple[l
     blocks = blocks_of(plan, pin_edges(problem))
     costs, other = block_costs(problem, plan, blocks) if priced else ([{} for _ in blocks], {})
     grid = problem.grid
+    trim = coarse_overshoot(problem, blocks)
     out = []
-    for block, cost in zip(blocks, costs, strict=True):
+    for n, (block, cost) in enumerate(zip(blocks, costs, strict=True)):
         item = problem.items[block.key]
         slots = set(block.slots)
         pinned = "locked" if slots <= item.locked else "preferred" if slots <= item.preferred else None
@@ -79,13 +80,33 @@ def planned_blocks(problem: Problem, plan: Plan, priced: bool = True) -> tuple[l
             PlannedBlock(
                 id_of(block.key),
                 int(grid.start[block.slots[0]]),
-                int(grid.end[block.slots[-1]]),
+                int(grid.end[block.slots[-1]]) - trim.get(n, 0) * UNIT_MIN,
                 cost,
                 item.tentative,
                 pinned,
             )
         )
     return out, other
+
+
+def coarse_overshoot(problem: Problem, blocks: list[Block]) -> dict[int, int]:
+    """Work a half-hour slot holds more of than is left: the engine lets a 15-minute remainder take a whole coarse slot
+    (W4), and saved whole, a 1-hour step said 1 h 15 m planned (28 Nov, the random pace tests: 45 minutes on a Friday,
+    30 on the Monday after the plan's fine week). By block (its place in `blocks`), the units to take off its end: the
+    item's last block ending in a slot wider than what's over."""
+    grid, placed, last = problem.grid, {}, {}
+    for n, block in enumerate(blocks):
+        placed[block.key] = placed.get(block.key, 0) + sum(int(grid.units[s]) for s in block.slots)
+        if int(grid.units[block.slots[-1]]) > 1:
+            last[block.key] = n
+    out = {}
+    for key, units in placed.items():
+        item = problem.items[key]
+        most = item.need if item.amount == "fixed" else item.max if item.amount == "elastic" else None
+        n = last.get(key)
+        if most is not None and units > most and n is not None and int(grid.units[blocks[n].slots[-1]]) > units - most:
+            out[n] = units - most
+    return out
 
 
 def late_hours(problem: Problem, plan: Plan, over_units: dict[str, int]) -> dict[int, float]:

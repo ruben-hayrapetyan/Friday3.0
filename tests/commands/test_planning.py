@@ -372,7 +372,9 @@ def test_a_quarter_hour_lunch_fills_a_half_hour_slot_past_the_fine_days(tmp_path
     app.do("replan")  # a 15-minute maximum in 30-minute slots broke W4, and the whole plan failed
     lunches = [b for b in app.do("plan")["blocks"] if b["title"] == "Lunch"]
     later = [b for b in lunches if b["start"] >= "2026-10-22"]
-    assert later and all(_minutes(b["end"][11:]) - _minutes(b["start"][11:]) == 30 for b in later)
+    # it takes the half-hour slot, and is saved as the 15 minutes it is (28 Nov: shown as 30, it said more than asked)
+    assert later and all(_minutes(b["end"][11:]) - _minutes(b["start"][11:]) == 15 for b in later)
+    assert all(_minutes(b["start"][11:]) % 30 == 0 for b in later)
     assert all(_minutes(b["end"][11:]) - _minutes(b["start"][11:]) == 15 for b in lunches if b["start"] < "2026-10-21")
 
 

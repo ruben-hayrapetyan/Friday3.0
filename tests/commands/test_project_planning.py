@@ -124,13 +124,11 @@ def test_a_step_with_project_in_its_title_is_a_step(app: App) -> None:
     assert [p["item"]["title"] for p in app.do("projects")] == ["Capstone"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="left for now (17 Nov): from the plan's second week slots are half hours, so an odd quarter hour takes a "
-    "whole one (+15 min). Trimming the saved block broke the next replan's warm start (a replan with nothing "
-    "changed moved blocks); the fix belongs in the scheduler's coarse slots or the plan query's output",
-)
 def test_no_step_is_planned_for_more_than_it_has_left(app: App) -> None:
+    # 17 Nov, left then: from the plan's second week slots are half hours, so an odd quarter hour took a whole one
+    # (+15 min), and trimming the saved block broke the next replan's warm start. 28 Nov: the block is trimmed
+    # (assemble.coarse_overshoot) and the next replan counts its half hour as held (build.held), so it stays put
+    # (test_coarse_remainder.py).
     made = app.do("template_apply", template="Essay", title="Essay", hours=6, due="2026-11-09T17:00")["item"]["id"]
     app.do("project_set", id=made, pacing="front")
     replan(app.conn, app.now_utc)

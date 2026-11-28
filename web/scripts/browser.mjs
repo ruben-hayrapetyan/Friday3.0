@@ -293,5 +293,35 @@ export const LAYOUT = `(() => {
     while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement
     if (d.bottom > vh + 1 && !scroller) out.push("a dialog runs " + Math.round(d.bottom - vh) + "px past the window's foot with no scroll: " + name(dialog))
   }
+  // nothing runs out of a popup's sides: no words, box, button or option (28 Nov, the user's screenshot: a length
+  // picker's "Or type" box ran past its popup's edge; the check above looked only at words, and only in menus, and a
+  // text box has no words of its own). Each popup checks what's its own, not what's in a popup opened inside it.
+  const POPUP = "[role=dialog], [role=listbox], [role=menu], [data-menu]"
+  const popups = [...new Set([...opened, ...document.querySelectorAll(POPUP)])]
+  for (const pop of popups) {
+    const outer = pop.getBoundingClientRect()
+    if (!outer.width || !outer.height) continue
+    // its inside: a box flush with the popup's border has already run through its padding (28 Nov: the "Or type" box
+    // ended exactly on the border in Chrome, so it passed; the Mac's wider mono font took it past the edge)
+    const pc = getComputedStyle(pop)
+    const inner = { left: outer.left + parseFloat(pc.borderLeftWidth) + parseFloat(pc.paddingLeft), right: outer.right - parseFloat(pc.borderRightWidth) - parseFloat(pc.paddingRight) }
+    for (const el of pop.querySelectorAll("*")) {
+      const control = el.matches("input, textarea, select, button, [role=option]")
+      if (!control && (el.children.length || !el.textContent.trim())) continue
+      const home = popups.includes(el.parentElement?.closest(POPUP)) ? el.parentElement.closest(POPUP) : null
+      if (home && home !== pop && pop.contains(home)) continue // a popup inside this one checks it
+      const r = el.getBoundingClientRect(), c = getComputedStyle(el)
+      if (r.width < 2 || r.height < 2 || c.visibility === "hidden" || (c.position === "absolute" && c.clip !== "auto")) continue
+      const p = control ? inner : outer
+      if (r.right <= p.right + 1 && r.left >= p.left - 1) continue
+      let scrolled = false
+      for (let side = el.parentElement; side && side !== pop; side = side.parentElement)
+        if (side.scrollWidth > side.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(side).overflowX)) scrolled = true
+      if (scrolled) continue
+      const by = Math.round(Math.max(r.right - p.right, p.left - r.left))
+      const what = control ? "a " + el.tagName.toLowerCase() + " runs" : "words run"
+      out.push(what + " out of its popup's side by " + by + "px: " + (name(el) || el.getAttribute("placeholder") || "") + " (in " + name(pop) + ")")
+    }
+  }
   return [...new Set(out)]
 })()`

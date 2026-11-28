@@ -1,6 +1,6 @@
 // Projects (tests/features.toml: horizon), Projects & exams: New project from a template makes a project with its steps
 // (template_apply), listed on the shelf (projects); a step moved down is reordered (reorder); a step made not to wait
-// for the one before (step_any_time); Save as template keeps its steps in their order for New project to offer
+// for the one before, or for two above it (step_waits); Save as template keeps its steps in their order for New project to offer
 // (template_save), and its × removes it. Insights' Load ahead says each week's hours as the server has them (load).
 // Checked on the page and on the server.
 
@@ -57,16 +57,47 @@ export default [
     },
   },
   {
-    name: "a step made not to wait for the one before is planned any time; made to wait again, it waits",
-    async run({ open, has, q, evaluate, expect }) {
+    name: "a step unticked from what it waits for doesn't wait; ticked again, it waits for the one above",
+    async run({ open, has, click, q, evaluate, expect }) {
       const p = await project(q)
       const [above, step] = steps(p)
       await open(`/projects?id=${p.item.id}`)
       await has(step.title, "[role=dialog]")
-      expect(await onStep(evaluate, step.title, `${step.title} waits: after ${above.title}. Make it not wait`), "no button to make it not wait")
-      await settle(async () => ((await project(q)).any_time ?? []).includes(step.id), "any time on the server")
-      expect(await onStep(evaluate, step.title, `${step.title} doesn't wait for ${above.title}. Make it wait`), "no button to make it wait again")
-      await settle(async () => !((await project(q)).any_time ?? []).includes(step.id), "waiting again on the server")
+      expect(await onStep(evaluate, step.title, `${step.title} waits: after ${above.title}. Change what it waits for`), "no line saying what it waits for")
+      await click(`Wait for ${above.title}`) // the layout check runs after it: the checklist inside the window
+      await settle(async () => JSON.stringify((await project(q)).waits?.[String(step.id)]) === "[]", "no wait on the server")
+      await has(`${step.title} waits for`, "[role=dialog]")
+      await click(`Wait for ${above.title}`)
+      await settle(async () => JSON.stringify((await project(q)).waits?.[String(step.id)]) === JSON.stringify([above.id]), "waiting again on the server")
+    },
+  },
+  {
+    name: "a step waits for two steps above it: ticked in its checklist, said on its line, kept by the server and the plan",
+    async run({ open, has, click, until, q, c, evaluate, planned, expect }) {
+      let p = await project(q)
+      if (steps(p).length < 3) await c("add", { title: `${TITLE}: extra step`, duration_min: 60, parent_id: p.item.id })
+      p = await project(q)
+      const [first, second, third] = steps(p)
+      await open(`/projects?id=${p.item.id}`)
+      await has(third.title, "[role=dialog]")
+      const line = `(() => [...document.querySelectorAll("[data-step-link]")].map((b) => b.getAttribute("aria-label")).find((l) => l.startsWith(${JSON.stringify(`${third.title} `)})))()`
+      const label = await until(line, 10_000, `the line over ${third.title}`)
+      expect(await onStep(evaluate, third.title, label), `no line over ${third.title}`)
+      const ticked = await until(`[...document.querySelectorAll(${JSON.stringify(`[role=dialog][aria-label="What ${third.title} waits for"] [role=checkbox]`)})].map((b) => b.getAttribute("aria-label") + "=" + b.getAttribute("aria-checked")).join("|")`, 10_000, "the checklist")
+      expect(ticked === `Wait for ${first.title}=false|Wait for ${second.title}=true`, `the checklist offers: ${ticked}`)
+      await click(`Wait for ${first.title}`)
+      await settle(async () => JSON.stringify((await project(q)).waits?.[String(third.id)]) === JSON.stringify([first.id, second.id]), "both waits on the server")
+      await until(`(${line} || "") === ${JSON.stringify(`${third.title} waits: after ${first.title} and ${second.title}. Change what it waits for`)}`, 10_000, "the line naming both")
+      await planned()
+      // the plan: the third step's first time starts once both are done (a step planned while what it waits for has no
+      // time in the plan's days would be before it)
+      const blocks = (await q("plan")).blocks
+      const of = (id) => blocks.filter((b) => b.item_id === id).map((b) => [b.start, b.end]).sort()
+      const [a, b, t] = [of(first.id), of(second.id), of(third.id)]
+      if (t.length) {
+        expect(a.length && b.length, `${third.title} is planned while ${!a.length ? first.title : second.title} has no time`)
+        expect(t[0][0] >= a.at(-1)[1] && t[0][0] >= b.at(-1)[1], `${third.title} planned at ${t[0][0]}, before ${first.title} (${a.at(-1)[1]}) and ${second.title} (${b.at(-1)[1]}) end`)
+      }
     },
   },
   {

@@ -35,9 +35,10 @@ def times(app: App, item: int) -> list[str]:
 
 
 def test_a_short_task_is_planned_in_the_class(app: App) -> None:
-    """A week out the grid is half-hourly: 9:30–10:00 is the class's whole slot, and the task is there."""
+    """A week out the grid is half-hourly: 9:30–10:00 is the class's whole slot, and the task is there; its last
+    quarter hour of the 45 minutes, saved as just that (28 Nov: a 15-minute remainder was saved as the half hour)."""
     task = held_class(app, 45, "2026-10-26T17:00")
-    assert "Mon 09:30–10:00" in times(app, task)
+    assert "Mon 09:30–09:45" in times(app, task)
 
 
 def test_a_long_task_has_the_class_and_the_rest_around_it(app: App) -> None:
@@ -61,7 +62,8 @@ def test_the_event_says_the_plan_s_time_for_the_task_in_it(app: App) -> None:
     """The event's panel said "Planned here first" whatever the plan did; now it carries the plan's time there."""
     held_class(app, 45, "2026-10-26T17:00")
     holds = event_of(app)["holds"]
-    assert holds["here"][1] == "2026-10-26T10:00" and holds["here"][0] in ("2026-10-26T09:05", "2026-10-26T09:30")
+    # the task's time there as planned: its last 15 minutes from 9:30 (28 Nov: saved as the half hour, it said 10:00)
+    assert holds["here"][0] in ("2026-10-26T09:05", "2026-10-26T09:30") and holds["here"][1] == "2026-10-26T09:45"
     assert "elsewhere" not in holds
 
 
