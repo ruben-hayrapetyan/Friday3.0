@@ -73,7 +73,9 @@ def test_a_later_night_on_one_weekday_moves_that_nights_lines_and_the_axis(frida
     sleep = {**SLEEP, "sat": {"bedtime": "01:00", "wake": "09:00", "margin_min": 30}}
     friday.c("settings_set", key="sleep", value=sleep)
     try:
-        start = day(14)
+        # the Monday two weeks out: its week holds a Friday and the Saturday after it on any day this runs (28 Nov: run
+        # on a Saturday, the seven days from day(14) began on a Saturday and its Friday wasn't among them)
+        start = (date.fromisoformat(day(14)) - timedelta(days=date.fromisoformat(day(14)).weekday())).isoformat()
         week = days_of(friday, start)
         saturday = next(d for d in week if date.fromisoformat(d).weekday() == 5)
         assert (week[saturday]["bedtime"], week[saturday]["core"]) == (f"{after(saturday)}T01:00",

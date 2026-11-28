@@ -273,7 +273,12 @@ class Parser:
             return 0
         moment, has_time, used = found
         due = moment if has_time else moment + timedelta(minutes=END_OF_DAY)
-        if due < self.now and self.now.date() != self.today and due.date() == self.today:
+        named = any(w.lower().strip(",.") in WEEKDAY_NAMES for w in self.words[i + 1 : i + 1 + used])
+        if due < self.now and named:
+            # a weekday named is that weekday: "due fri 5pm" said at 2am Saturday, Friday's 5pm gone, is next Friday;
+            # the day-after rule below had made it Saturday 5pm (28 Nov, a pipeline test run that night)
+            due += timedelta(days=7)
+        elif due < self.now and self.now.date() != self.today and due.date() == self.today:
             due += timedelta(days=1)  # "due today" at 1am: the day that's begun, not the one just gone (audit, 8 Nov)
         return self.mark(i, used + 1, "due_local", format_local(due))
 
