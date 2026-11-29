@@ -76,6 +76,15 @@ def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     given = all_day_is_free(given | given_fields(inp))
     if not str(given.get("title") or "").strip():  # nothing said at all was a crash, not a word (audit, 8 Nov)
         raise FieldError("title", "give it a title: what is it?")
+    # a step whose words name no kind is its project's kind of step, as a template's steps are: typed into a Project it
+    # was guessed as a loose to-do, an Errand (29 Nov, the user: "why do projects fall under errands and not like
+    # assignments"). A time or a kind its words name (an event, lunch, quiz prep) is kept.
+    if given.get("parent_id") is not None and inp.preset is None and (kind := step_kind(ctx, int(given["parent_id"]))):
+        # an Errand is what a loose to-do with no due falls back to; a dated one is a Task, as before (C97)
+        undated = not given.get("due") and not given.get("start")
+        fallback = given.get("preset") == "Errand" or (given.get("preset") is None and undated)
+        if fallback and not named_kind(ctx, str(given.get("title"))):
+            given["preset"] = kind
     given = exact_length(ctx, with_guesses(ctx, given))
     if given.get("parent_id") is not None and inp.preset is None and given.get("preset") == "Project":
         # A step whose words say "project" ("Email project partner") is a step, not a project of its own with a
@@ -153,6 +162,21 @@ def with_guesses(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
         if course:
             out["area"] = course
     return out
+
+
+def named_kind(ctx: Ctx, title: str) -> str | None:
+    """The kind a title's words name ("quiz prep", "reading"), as quick-add and `with_guesses` read them."""
+    return guess_preset(title, in_use(ctx.settings["presets"], ctx.settings["school"]))
+
+
+def step_kind(ctx: Ctx, parent_id: int) -> str | None:
+    """The kind of a Project's steps: schoolwork, Assignments, as its templates' are (a plain Task when Friday isn't
+    for school). Any other parent's steps are guessed as before."""
+    parent = one(ctx.conn, "SELECT preset FROM items WHERE id = ? AND user_id = ?", [parent_id, ctx.user_id])
+    if parent is None or parent["preset"] != "Project":
+        return None
+    wanted = "Assignment" if ctx.settings["school"] else "Task"
+    return wanted if wanted in ctx.settings["presets"] else None
 
 
 def exact_length(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
