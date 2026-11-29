@@ -5,7 +5,7 @@
 // step, in their order, a planned step's lane never saying "not planned yet", and its finish line the server's.
 
 const TITLE = "E2E Pace lab report"
-const STEPS = [["Collect data", 240], ["Analyse", 240], ["Write up", 240]]
+const STEPS = [["Collect data", 240], ["Analyze", 240], ["Write up", 240]]
 const PACES = [["Front-load it", "front"], ["Evenly", "linear"], ["Toward the end", "back"]]
 
 async function server(check, said, ms = 20_000) {
