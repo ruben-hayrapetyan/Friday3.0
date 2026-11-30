@@ -17889,6 +17889,19 @@
        }
       ],
       "title": "Cap Hours"
+     },
+     "break_extra_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 1440.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Break Extra Min"
      }
     },
     "additionalProperties": false,
@@ -38453,6 +38466,36 @@
     ],
     "title": "TourOfferedResult"
    },
+   "TriageEvent": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "start": {
+      "type": "string",
+      "title": "Start"
+     },
+     "end": {
+      "type": "string",
+      "title": "End"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "start",
+     "end"
+    ],
+    "title": "TriageEvent",
+    "description": "An event before the late work's due you could work through (\"Pick an event to work through\u2026\", 30 Nov)."
+   },
    "TriageOption": {
     "properties": {
      "action": {
@@ -38514,6 +38557,22 @@
       },
       "type": "array",
       "title": "Options"
+     },
+     "late_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Late Ids",
+      "default": []
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/TriageEvent"
+      },
+      "type": "array",
+      "title": "Events",
+      "default": []
      }
     },
     "additionalProperties": false,

@@ -196,6 +196,30 @@ describe("what gives when it can't all fit", () => {
     await waitFor(async () => expect((await friday.q<{ id: number; due: string }[]>("items")).find((i) => i.id === id)?.due).toBe(due), { timeout: 10_000 })
   }, 120_000)
 
+  // 30 Nov, a tester's list of what late work should offer, and your answers: an event worked through before, to work
+  // through; any event before the due, picked; and leaving it late, always there
+  it("offers to work through an event, to pick one, and to leave it late", async () => {
+    const report = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Late report", duration_min: 60, due: `${dayOn(1)}T09:00` })).result.item.id
+    const club = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Club meeting", when: "fixed", start: `${dayOn(1)}T07:00`, end: `${dayOn(1)}T08:00` })).result.item.id
+    const { user, client } = await openFriday("/?triage")
+    await screen.findByText(/h of work won’t make it|Everything fits/, {}, { timeout: 20_000 })
+    client.setQueryData(["triage"], {
+      late: { "Late report": 2 },
+      late_ids: [report],
+      options: [{ action: "Work through Club meeting (Tue 7am)", steps: [{ command: "event_choice", input: { id: club, choice: "through" } }], late_hours_saved: 1, side_effects: ["You've worked through it before"], skip_title: "Club meeting" }],
+      events: [{ id: club, title: "Club meeting", start: `${dayOn(1)}T07:00`, end: `${dayOn(1)}T08:00` }],
+    })
+    expect(await screen.findByText("Work through Club meeting (Tue 7am)")).toBeTruthy()
+    expect(screen.getByRole("group", { name: "Going to Club meeting?" }).textContent).toContain("Work through")
+    await user.click(screen.getByRole("button", { name: "Pick an event to work through…" }))
+    const picker = screen.getAllByText("Club meeting").map((e) => e.closest("div")).find((d) => d?.textContent?.includes("Work through") && !d.textContent.includes("Going")) as HTMLElement
+    await user.click(within(picker).getByRole("button", { name: "Work through" }))
+    expect((await waitForSent("event_choice")).body).toEqual({ id: club, choice: "through" })
+    await user.click(screen.getByRole("button", { name: "Leave it late" }))
+    expect((await waitForSent("late_accept")).body).toEqual({ item_ids: [report] })
+    await friday.c("event_choice", { id: club, choice: "going" })
+  })
+
   // 20 Nov, a user's notes: "2.0 h of work won't make it ... Pick what gives" with nothing to pick
   it("says so when nothing it tried would help, and where to go from there", async () => {
     const { client } = await openFriday("/?triage")

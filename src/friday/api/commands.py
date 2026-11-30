@@ -476,6 +476,7 @@ class DayOverrideInput(Model):
     wake: str | None = None
     margin_min: int | None = None
     cap_hours: float | None = Field(None, ge=0, le=24)  # a day's most work, 0 to 24 h (audit: -3 was taken)
+    break_extra_min: int | None = Field(None, ge=0, le=1440)  # on a break day: work on top of the break's (30 Nov)
 
 
 class ReplanOutput(Model):
@@ -723,9 +724,20 @@ class TriageOption(Model):
     skip_title: str | None = None  # an event offered to skip; `event_going` stops offering it
 
 
+class TriageEvent(Model):
+    """An event before the late work's due you could work through ("Pick an event to work through…", 30 Nov)."""
+
+    id: int
+    title: str
+    start: str  # local
+    end: str
+
+
 class TriageOut(Model):
     late: dict[str, float]  # item title → late hours now
     options: list[TriageOption]
+    late_ids: list[int] = []  # the late work, for "Leave it late" (late_accept)
+    events: list[TriageEvent] = []  # events before its due that keep work off, soonest first
 
 
 class LightenInput(Model):

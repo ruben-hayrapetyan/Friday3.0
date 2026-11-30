@@ -50,6 +50,26 @@ const lateNow = async (base) => {
     },
   }
 }
+// Late work's window with every kind of row (30 Nov): one to tick, an event to work through, the event picker opened
+// and Leave it late, long names included.
+const lateOptions = async () => {
+  const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  return {
+    triage: {
+      late: { "Psychology research methods final paper draft": 2.5, "Problem set 7": 1 },
+      late_ids: [1, 2],
+      options: [
+        { action: "Work an hour more on Wed (3 h instead of 2 h)", steps: [], late_hours_saved: 1, side_effects: ["Wed: 3 h of work on your break"], skip_title: null },
+        { action: "Get up an hour earlier tomorrow, at 6:30am", steps: [], late_hours_saved: 1, side_effects: ["An hour less sleep tonight"], skip_title: null },
+        { action: "Work through Engineering Leadership Seminar Series (Tue 4:30pm)", steps: [], late_hours_saved: 1.5, side_effects: ["You've worked through it before", "It stays on your calendar; Friday plans work in its time"], skip_title: "Engineering Leadership Seminar Series" },
+      ],
+      events: [
+        { id: 1, title: "Engineering Leadership Seminar Series: Building Teams That Last", start: `${day}T16:30`, end: `${day}T18:00` },
+        { id: 2, title: "Club meeting", start: `${day}T19:00`, end: `${day}T20:00` },
+      ],
+    },
+  }
+}
 const SETTINGS = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "phone", "tokens", "shortcuts", "updates", "advanced"]
 const STATES = [
   { name: "plan day", path: "/", keys: ["d"] },
@@ -119,6 +139,7 @@ const STATES = [
   { name: "pace", path: "/", click: ["Plan…", "Pace"] },
   { name: "ask", path: "/", click: ["Plan…", "Ask "] },
   { name: "triage", path: "/?triage" },
+  { name: "triage, late work", path: "/?triage", answer: lateOptions, click: ["Pick an event to work through…"] },
   { name: "update popup", path: "/settings/updates", answer: () => ({ update_status: UPDATE }), click: ["See what's new"] },
   // 18 Nov: test users (H224): the code box, a long name the site knows the code by, a code it doesn't know, and the
   // popup offering a version for test users
