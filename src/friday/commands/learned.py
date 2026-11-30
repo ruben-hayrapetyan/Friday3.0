@@ -103,20 +103,39 @@ def keep(conn: sqlite3.Connection, user_id: int, name: str, value: dict[str, Any
     )
 
 
+def timed_to_learn(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int, user_id: int) -> tuple[list, int]:
+    """The timed finished things lengths are learned from, oldest first, and how many timed ones are set aside: done
+    on a break (any pace counts since 23 Nov: "Count every day"). Insights counts these too (22 Nov: a tester with 14
+    timed was told Friday needed a few more, the count reading every timed thing and the learner only these)."""
+    tz, day_start = settings["time"].timezone, settings["time"].grid_spec().day_start
+    since = format_utc(learning_starts(conn, settings, now_utc, user_id, "durations"))  # Start over (30 Nov)
+    timed = rows(
+        conn,
+        f"SELECT * FROM completions WHERE user_id = ? AND completed_utc >= ? AND actual_source IN "
+        f"({', '.join('?' * len(LEARNED_SOURCES))}) ORDER BY completed_utc",
+        [user_id, since, *LEARNED_SOURCES],
+    )
+    if tz is None:
+        return timed, 0
+    is_default = not_on_break(conn, user_id)  # every day but a break's (23 Nov, "Count every day")
+    found = [r for r in timed if is_default(planning_date(parse_utc(r["completed_utc"]), tz, day_start))]
+    return found, len(timed) - len(found)
+
+
+def learn_lengths_soon(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
+    """Lengths learned as soon as there are enough timed finished things, not the night after (22 Nov); refitted
+    nightly from then on. Whether it learned them now."""
+    settings = load_settings(conn, user_id)
+    if settings["learn"].durations == "off" or kv_get(conn, "learned_durations", None, user_id) is not None:
+        return False
+    fitted = fit_durations(conn, settings, now_utc, user_id)
+    keep(conn, user_id, "learned_durations", fitted)
+    return fitted is not None
+
+
 def fit_durations(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int, user_id: int) -> dict | None:
-    est, tz, day_start = settings["estimate"], settings["time"].timezone, settings["time"].grid_spec().day_start
-    is_default = not_on_break(conn, user_id)
-    since = format_utc(learning_starts(conn, settings, now_utc, user_id, "durations"))
-    found = [
-        r
-        for r in rows(
-            conn,
-            f"SELECT * FROM completions WHERE user_id = ? AND completed_utc >= ? AND actual_source IN "
-            f"({', '.join('?' * len(LEARNED_SOURCES))}) ORDER BY completed_utc",
-            [user_id, since, *LEARNED_SOURCES],
-        )
-        if is_default(planning_date(parse_utc(r["completed_utc"]), tz, day_start))
-    ]
+    est = settings["estimate"]
+    found, _ = timed_to_learn(conn, settings, now_utc, user_id)
     if len(found) < MIN_DONE:
         return None
     kind = kinds([r["norm_title"] for r in found], est.min_similarity)
@@ -238,7 +257,9 @@ def learn_module(ctx: Ctx, inp: LearnModuleInput) -> Changed:
             if inp.module == "durations"
             else (f"On: Friday uses {what} once it has learned them")
         )
+        ctx.plan_unchanged = True  # a choice kept for later: nothing planned moves
         return Changed(message=on if inp.use else "Off")
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": name}, {"value": json.dumps(kept | {"approved": inp.use})})
+    ctx.plan_unchanged = inp.module == "durations"  # learned lengths are for new items: nothing planned moves
     what = "durations" if inp.module == "durations" else "good and bad hours"
     return Changed(message=f"Using learned {what}" if inp.use else f"Stopped using learned {what}")

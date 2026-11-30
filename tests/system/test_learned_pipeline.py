@@ -67,7 +67,7 @@ def learned(friday: Friday) -> dict[str, Any]:
         start = (NOW - timedelta(days=n + 1)).replace(hour=14, minute=0)
         friday.c("log", id=task, start=local(start), end=local(start + timedelta(minutes=40 + 5 * n)))
         friday.c("done", id=task)
-    assert friday.q("learning")["progress"]["lengths"] == {"have": 5, "need": 5}
+    assert counted(friday.q("learning")["progress"]["lengths"]) == {"have": 5, "need": 5}
     began = datetime.now(ZoneInfo(TZ))
     time.sleep(61 - began.second)  # into a minute that began after the server's first night job
     jobs = friday.q("settings")["jobs"]
@@ -97,3 +97,8 @@ def test_7_starting_lengths_over_forgets_them(friday: Friday, learned: dict[str,
     assert friday.q("learning")["durations"] is None
     said = friday.c("learn_module", module="durations", use=True)  # back to waiting for something learned
     assert said["message"].startswith("On: Friday adjusts new estimates")
+
+
+def counted(progress: dict) -> dict:
+    """How much has been learned and how much it needs; the test users' line also counts what's set aside."""
+    return {k: v for k, v in progress.items() if k in ("have", "need")}

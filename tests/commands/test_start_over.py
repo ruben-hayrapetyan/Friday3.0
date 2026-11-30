@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from friday.commands.learned import learn_nightly
+from friday.commands.learned import learn_lengths_soon, learn_nightly
 from friday.planner.service import replan
 from friday.planner.store import kv_get
 from tests.commands.helpers import App, new_app
@@ -168,3 +168,74 @@ def test_random_days_learn_only_from_after_the_last_start_over(tmp_path: Path, s
         learn_nightly(app.conn, app.now_utc)
         assert have(app) == since_reset
         assert lengths_learned(app) == (since_reset if since_reset >= 5 else None), (seed, day)
+
+
+# The test users' line learns lengths as soon as five are timed (the every-minute `lengths` job): where the bug was
+# found, Start over undone a minute later.
+
+
+def test_start_over_stays_started_over_a_minute_later(app: App) -> None:
+    eight_learned(app)
+    app.do("learn_reset", module="durations")
+    app.at("2026-10-12T09:01")
+    assert learn_lengths_soon(app.conn, app.now_utc) is False
+    assert lengths_learned(app) is None
+
+
+def test_start_over_can_be_undone_after_the_job_has_looked(app: App) -> None:
+    """Was: the job relearned, so Undo found what it had changed changed again and refused."""
+    eight_learned(app)
+    app.do("learn_reset", module="durations")
+    reset = app.results[-1].command_id
+    app.at("2026-10-12T09:05")
+    learn_lengths_soon(app.conn, app.now_utc)
+    app.do("undo", command_id=reset)
+    assert lengths_learned(app) == 8 and have(app) == 8
+
+
+def test_the_job_learns_five_finished_after_start_over_at_once(app: App) -> None:
+    eight_learned(app)
+    app.do("learn_reset", module="durations")
+    for n in range(5):
+        finish(app, f"essay {n + 1}", 60, 13 + n)
+    assert learn_lengths_soon(app.conn, app.now_utc) is True
+    assert lengths_learned(app) == 5
+
+
+def test_a_break_before_start_over_isnt_counted_as_set_aside(app: App) -> None:
+    """Insights' "N timed on a break don't count" counts from Start over too: a break before it isn't mentioned."""
+    app.at("2026-09-30T09:00").do("vacation_add", name="Sick", start="2026-10-01", end="2026-10-03", mode="light")
+    for n in range(8):
+        finish(app, f"problem set {n + 1}", 180, n + 1)
+    assert app.do("learning")["progress"]["lengths"]["aside"] == 3
+    app.at("2026-10-12T09:00").do("learn_reset", module="durations")
+    assert app.do("learning")["progress"]["lengths"] == {"have": 0, "need": 5, "aside": 0}
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_minutes_and_nights_learn_only_after_the_last_start_over(tmp_path: Path, seed: int) -> None:
+    """As the random days above, with the every-minute job looking between everything."""
+    rng = random.Random(seed)
+    app = new_app(tmp_path, now="2026-10-01T09:00", horizon_days=3)
+    app.do("area_add", name="CS")
+    since_reset, made = 0, 0
+    for day in range(1, 21):
+        for _ in range(rng.choice((0, 1, 1, 2))):
+            made += 1
+            finish(app, f"task {made}", rng.choice((30, 60, 120)), day)
+            since_reset += 1
+            learn_lengths_soon(app.conn, app.now_utc)
+        if rng.random() < 0.25:
+            app.at(f"2026-10-{day:02d}T21:00").do("learn_reset", module=rng.choice(("durations", "all")))
+            since_reset = 0
+            app.at(f"2026-10-{day:02d}T21:01")
+            learn_lengths_soon(app.conn, app.now_utc)
+            assert lengths_learned(app) is None, (seed, day)
+        app.at(f"2026-10-{day + 1:02d}T03:00")
+        if rng.random() < 0.5:
+            learn_nightly(app.conn, app.now_utc)
+        learn_lengths_soon(app.conn, app.now_utc)
+        assert have(app) == since_reset
+        learned = lengths_learned(app)
+        assert (learned is None) == (since_reset < 5), (seed, day)
+        assert learned is None or learned <= since_reset, (seed, day)  # never from before the last Start over

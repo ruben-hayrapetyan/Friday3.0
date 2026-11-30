@@ -78,7 +78,8 @@ def test_01_nothing_is_learned_at_first(friday: Friday) -> None:
     out = friday.q("learning")
     assert (out["mode"], out["version"], out["multipliers"], out["suggested"]) == ("suggest", 0, {}, None)
     assert (out["comparisons"], out["drags"], out["digest"], out["order"]) == (0, 0, [], None)
-    assert out["progress"] == {"lengths": {"have": 0, "need": 5}, "order": {"have": 0, "need": 4}}
+    assert {k: counted(v) for k, v in out["progress"].items()} == {"lengths": {"have": 0, "need": 5},
+                                                                       "order": {"have": 0, "need": 4}}  # fmt: skip
     assert out["proposals"] == {"pending": None, "accepted": [], "refused": []}
 
 
@@ -254,7 +255,7 @@ def test_20_lengths_learn_from_what_you_timed_and_finished(friday: Friday) -> No
         start = (NOW - timedelta(days=1 + n)).replace(hour=14, minute=0)
         friday.c("log", id=task, start=local(start), end=local(start + timedelta(minutes=50)))
         friday.c("done", id=task)
-    assert friday.q("learning")["progress"]["lengths"] == {"have": 2, "need": 5}
+    assert counted(friday.q("learning")["progress"]["lengths"]) == {"have": 2, "need": 5}
     untimed = friday.c("add", title="Email the TA", duration_min=15, due=local(TOMORROW + timedelta(hours=12)))
     friday.c("done", id=untimed["item"]["id"])  # done without a time: nothing to learn a length from
     assert friday.q("learning")["progress"]["lengths"]["have"] == 2
@@ -283,3 +284,8 @@ def test_22_a_block_you_move_is_an_answer_your_version_won(friday: Friday) -> No
     friday.c("pin", id=lab, start=local(moved), from_start=block["start"], from_end=block["end"])
     out = friday.until(lambda: (o := friday.q("learning"))["drags"] and o, timeout=120)
     assert (out["drags"], out["comparisons"]) == (1, 2)  # a move counts apart from the questions answered
+
+
+def counted(progress: dict) -> dict:
+    """How much has been learned and how much it needs; the test users' line also counts what's set aside."""
+    return {k: v for k, v in progress.items() if k in ("have", "need")}
