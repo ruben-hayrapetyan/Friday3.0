@@ -69,6 +69,16 @@ def not_on_break(conn: sqlite3.Connection, user_id: int) -> Any:
     return lambda day: day not in on_break
 
 
+def learning_starts(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int, user_id: int, module: str) -> int:
+    """Where what a learner learns from starts: its window back from now, or when you last pressed Start over on it,
+    whichever is later. So Start over means "learn from what I do from now on" (30 Nov: it was undone the next night,
+    and on the test users' line a minute later, learned again from the same finished things)."""
+    days = settings["estimate"].window_days if module == "durations" else ENERGY_DAYS + 1
+    window = now_utc - days * 1440
+    reset = kv_get(conn, f"learned_{module}_since", None, user_id)
+    return max(window, parse_utc(reset)) if reset else window
+
+
 def learn_nightly(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
     """Refit both; the server's nightly job and the simulator run this."""
     settings = load_settings(conn, user_id)
@@ -97,8 +107,8 @@ def timed_to_learn(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: 
     """The timed finished things lengths are learned from, oldest first, and how many timed ones are set aside: done
     on a break (any pace counts since 23 Nov: "Count every day"). Insights counts these too (22 Nov: a tester with 14
     timed was told Friday needed a few more, the count reading every timed thing and the learner only these)."""
-    est, tz, day_start = settings["estimate"], settings["time"].timezone, settings["time"].grid_spec().day_start
-    since = format_utc(now_utc - est.window_days * 1440)
+    tz, day_start = settings["time"].timezone, settings["time"].grid_spec().day_start
+    since = format_utc(learning_starts(conn, settings, now_utc, user_id, "durations"))  # Start over (30 Nov)
     timed = rows(
         conn,
         f"SELECT * FROM completions WHERE user_id = ? AND completed_utc >= ? AND actual_source IN "
@@ -161,12 +171,13 @@ def fit_energy(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int,
     is_default = default_pace_days(conn, settings, user_id)
     ctx = Ctx(conn, Writer(conn, user_id), now_utc, "job", user_id, settings)
     energy = {r["id"]: r["energy"] for r in rows(conn, "SELECT id, energy FROM items WHERE user_id = ?", [user_id])}
+    began = learning_starts(conn, settings, now_utc, user_id, "energy")
     sessions: dict[int, list[tuple[int, int, int]]] = {}
     for r in rows(
         conn,
         "SELECT item_id, start_utc, end_utc, minutes, source, block_key FROM progress WHERE user_id = ? "
         "AND start_utc >= ?",
-        [user_id, format_utc(now_utc - (ENERGY_DAYS + 1) * 1440)],
+        [user_id, format_utc(began)],
     ):
         if r["source"] == "timer" and r["start_utc"]:
             sessions.setdefault(r["item_id"], []).append(
@@ -184,7 +195,8 @@ def fit_energy(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int,
     seen = []
     for back in range(1, ENERGY_DAYS + 1):
         day = today - timedelta(days=back)
-        if not is_default(day) or day_bounds(ctx, day)[1] > now_utc:
+        lo, hi = day_bounds(ctx, day)
+        if not is_default(day) or hi > now_utc or lo < began:  # a day begun before Start over teaches nothing
             continue
         for b in day_plan(ctx, day):
             if energy.get(b["item_id"]) not in ("deep", "light"):

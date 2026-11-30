@@ -174,6 +174,9 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
         found = one(ctx.conn, "SELECT 1 FROM kv WHERE user_id = ? AND key = ?", [ctx.user_id, f"learned_{module}"])
         if found:
             ctx.db.delete("kv", {"user_id": ctx.user_id, "key": f"learned_{module}"})
+        # learned again only from what you do from now on (30 Nov: the same finished things relearned it that night)
+        since = {"user_id": ctx.user_id, "key": f"learned_{module}_since"}
+        ctx.db.upsert("kv", since, {"value": json.dumps(ctx.now_text)})
     # The weights in use, not the newest profile's: that may be a suggestion still waiting for your yes, or one you
     # turned down, and starting another module over isn't approving it (audit, 12 Nov).
     active = profile(ctx.conn, ctx.user_id, "active")
