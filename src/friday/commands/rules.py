@@ -611,9 +611,9 @@ def rules(ctx: Ctx, inp: Empty) -> list[RuleOut]:
         source = "you" if r.name.startswith("you:") else "default" if r.name in DEFAULT_WEIGHT else "learned"
         bent = [d for d in days if by_day[d].get(r.name, 0) > 0] if r.enabled else []
         empty = r.enabled and r.name in report.get("covers_nothing", [])  # none of its work is in this plan
-        counted = days and r.enabled and not empty and r.type != RULE_TYPE  # the even cut isn't kept by day
-        kept = f"kept {len(days) - len(bent)} of {len(days)} days" if counted else ""
         elsewhere = r.enabled and by_day.get("other", {}).get(r.name, 0) > 0
+        counted = r.enabled and not empty and r.type != RULE_TYPE  # the even cut isn't kept by day
+        kept = kept_said(len(days), bent, elsewhere) if counted else ""
         out.append(
             RuleOut(
                 name=r.name,
@@ -795,6 +795,14 @@ def day_names(isos: list[str], today: date) -> list[str]:
 
 def days_and(isos: list[str], today: date) -> str:
     return listed(day_names(isos, today), 4) if isos else ""
+
+
+def kept_said(days: int, bent: list[str], elsewhere: bool) -> str:
+    """On how many of the plan's days a rule was kept (30 Nov, a tester: "if a rule is violated in this plan, how is it
+    kept on 13/13 days? what does kept 13/13 even mean?"): none counted when it was violated, but on no one day."""
+    if not days or (elsewhere and not bent):
+        return ""
+    return f"kept on all {days} days" if not bent else f"kept on {days - len(bent)} of {days} days"
 
 
 def effect_said(
