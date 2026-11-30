@@ -2,6 +2,7 @@
 
 import dataclasses
 import hashlib
+import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -23,7 +24,7 @@ from friday.engine.moves import chunk_around
 from friday.engine.problem import Plan, Problem
 from friday.engine.prune import demote_locks
 from friday.planner.assemble import AssembledPlan, assemble
-from friday.planner.build import BuildInput, build_problem, expires, key_of, sleep_on
+from friday.planner.build import BuildInput, build_problem, cap_hours_on, expires, key_of, sleep_on
 from friday.planner.contradictions import twins
 from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
@@ -397,7 +398,10 @@ class TriageOption:
 
 
 def triage(
-    snapshot: Snapshot, ratings: Mapping[str, Mapping[str, str]] | None = None, going: frozenset[str] = frozenset()
+    snapshot: Snapshot,
+    ratings: Mapping[str, Mapping[str, str]] | None = None,
+    going: frozenset[str] = frozenset(),
+    did: Mapping[str, str] | None = None,
 ) -> tuple[dict[int, float], list[TriageOption]]:
     """Ways to make late hard work less late, each tested with a quick replan (§16): m16's, and events you could skip
     (personal's), rated by how much they need attending; `going` are titles you said you go to."""
@@ -413,7 +417,7 @@ def triage(
     # going to are offered too, saying so (19 Nov, a user: "it could tell me to skip engineering seminar which is
     # currently marked as 'im going'"); for other work "I'm going" still stops offering them.
     pointless = any(k in by_id and expires(by_id[k], snapshot.settings) for k in late)
-    candidates += skip_actions(snapshot, late, ratings or {}, going, offer_going=pointless)
+    candidates += skip_actions(snapshot, late, ratings or {}, going, offer_going=pointless, did=did or {})
     for action, steps, change, effects, *rest in candidates:
         _, after = quick_late(change(inp), with_fallback=False)
         saved = round(before - sum(after.values()), 2)
@@ -428,6 +432,7 @@ def skip_actions(
     ratings: Mapping[str, Mapping[str, str]],
     going: frozenset[str],
     offer_going: bool = False,
+    did: Mapping[str, str] | None = None,
 ) -> list[tuple]:
     """Events before the latest late due that aren't required, least important first, then the longest: skipping one
     keeps it on your calendar and only stops it blocking time. Events you said you're going to only with
@@ -452,13 +457,27 @@ def skip_actions(
         if not snapshot.now_utc <= start < until or (said_going and not offer_going):
             continue
         level = (ratings.get(rating_key(event.title)) or {}).get("level") or fallback_level(event.title)
-        if level in rank:
+        if rating_key(event.title) in (did or {}):  # one you've worked through or skipped: first (30 Nov)
+            found.append((-1, -(end - start), start, event))
+        elif level in rank:
             found.append((rank[level] + (2 if said_going else 0), -(end - start), start, event))
     out = []
     for _, _, start, event in sorted(found, key=lambda f: f[:3])[:MAX_SKIPS]:
         reason = (ratings.get(rating_key(event.title)) or {}).get("reason")
         local = to_local(start, snapshot.settings["time"].timezone)
         when = f"{local:%a} {clock_time(local)}"
+        done = (did or {}).get(rating_key(event.title))  # "through" or "skip": what you did with it before
+        if done == "through":
+            out.append(
+                (
+                    f"Work through {event.title} ({when})",
+                    [("event_choice", {"id": event.id, "choice": "through"})],
+                    without_blocking(event.id or 0),
+                    ["You've worked through it before", "It stays on your calendar; Friday plans work in its time"],
+                    event.title,
+                )
+            )
+            continue
         out.append(
             (
                 f"Skip {event.title} ({when})",
@@ -466,6 +485,7 @@ def skip_actions(
                 without_blocking(event.id or 0),
                 [
                     "It stays on your calendar; Friday plans through it",
+                    *(["You've skipped it before"] if done == "skip" else []),
                     *([reason] if reason else []),
                     *(["You said you're going"] if rating_key(event.title) in going else []),
                 ],  # fmt: skip
@@ -501,7 +521,11 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
             )
         )
     nights = nights_before(snapshot, due)
-    out += sleep_actions(snapshot, nights)
+    # an hour at a time, never more in all than the late work is long, never on a break (30 Nov, a tester: "clicked
+    # 'get up an hour earlier' about 4-5 times ... The task is 2 hours long so this only should have shown up twice")
+    longest = math.ceil((item.duration_units or 4) * UNIT_MIN / 60)
+    out += sleep_actions(snapshot, nights, longest)
+    out += break_hours(snapshot, nights)
     out.append(
         (
             "Use the sleep margin on the nights before it",
@@ -586,7 +610,7 @@ def nights_before(snapshot: Snapshot, due: int) -> list[date]:
     return [first + timedelta(days=n) for n in range((last - first).days + 1)]
 
 
-def sleep_actions(snapshot: Snapshot, nights: list[date]) -> list[tuple]:
+def sleep_actions(snapshot: Snapshot, nights: list[date], most_hours: int = 24) -> list[tuple]:
     """An hour more awake: up an hour later tonight, or up an hour earlier tomorrow, each tried like any option (20 Nov,
     a user's notes: "friday is not actually suggesting that I sleep later"; your answer: "going to sleep later/waking
     up earlier"). Tonight is the first night before the due; tomorrow, the morning after it."""
@@ -596,10 +620,14 @@ def sleep_actions(snapshot: Snapshot, nights: list[date]) -> list[tuple]:
     settings, day_start = snapshot.settings, minutes_of(snapshot.settings["time"].day_start)
     bed = minutes_of(sleep_on(settings, snapshot.day_overrides, tonight).bedtime)
     wake = minutes_of(sleep_on(settings, snapshot.day_overrides, tomorrow).wake)
+    # how far tonight and tomorrow have moved already, from your usual times
+    later_by = (bed - minutes_of(sleep_on(settings, {}, tonight).bedtime)) % 1440
+    earlier_by = (minutes_of(sleep_on(settings, {}, tomorrow).wake) - wake) % 1440
+    away = {d for v in snapshot.vacations for d in (tonight, tomorrow) if v.covers(d)}  # a break keeps no sleep times
     later = (bed + 60) % 1440
     earlier = (wake - 60) % 1440
     out: list[tuple] = []
-    if later < day_start or bed >= day_start + 60:  # still the night, not past the day's start
+    if tonight not in away and later_by + 60 <= most_hours * 60 and (later < day_start or bed >= day_start + 60):
         at = f"{later // 60:02d}:{later % 60:02d}"
         out.append(
             (
@@ -609,7 +637,7 @@ def sleep_actions(snapshot: Snapshot, nights: list[date]) -> list[tuple]:
                 ["An hour less sleep tonight"],
             )
         )
-    if earlier >= day_start:
+    if tomorrow not in away and earlier_by + 60 <= most_hours * 60 and earlier >= day_start:
         at = f"{earlier // 60:02d}:{earlier % 60:02d}"
         out.append(
             (
@@ -620,6 +648,47 @@ def sleep_actions(snapshot: Snapshot, nights: list[date]) -> list[tuple]:
             )
         )
     return out
+
+
+def hours_said(hours: float) -> str:
+    return f"{round(hours, 2):g} h"
+
+
+def break_hours(snapshot: Snapshot, days: list[date]) -> list[tuple]:
+    """On a Light break, an hour more of work on one of its days before the due (30 Nov, a tester: "if I plan to only
+    work 4 hours a day over break, I could exceed that 4 hours for one day if smth is going to be late"; your answer:
+    an hour more each time it's picked): never past your usual day's most, and never on an Off day."""
+    out: list[tuple] = []
+    for day in days:
+        vacation = next((v for v in snapshot.vacations if v.covers(day)), None)
+        if vacation is None or vacation.mode != "light":
+            continue
+        extra = snapshot.day_overrides.get(day, {}).get("break_extra_min") or 0
+        usual = cap_hours_on(snapshot.settings, snapshot.day_overrides, day)
+        now = min(usual, vacation.work_min / 60 + extra / 60)
+        if now + 1 > usual:
+            continue
+        said = day_said(snapshot, day)
+        out.append(
+            (
+                f"Work an hour more on {said} ({hours_said(now + 1)} instead of {hours_said(now)})",
+                [("day_override", {"date": day.isoformat(), "break_extra_min": extra + 60})],
+                with_cap(day, now + 1),
+                [f"{said}: {hours_said(now + 1)} of work on your break"],
+            )
+        )
+        if len(out) == 3:
+            break
+    return out
+
+
+def with_cap(day: date, hours: float) -> Change:
+    def change(inp: BuildInput) -> BuildInput:
+        return dataclasses.replace(
+            inp, day_overrides=dict(inp.day_overrides) | {day: {**inp.day_overrides.get(day, {}), "cap_hours": hours}}
+        )
+
+    return change
 
 
 def with_sleep(day: date, **times: str) -> Change:

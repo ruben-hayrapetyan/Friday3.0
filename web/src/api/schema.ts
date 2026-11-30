@@ -5308,6 +5308,8 @@ export interface components {
             margin_min?: number | null;
             /** Cap Hours */
             cap_hours?: number | null;
+            /** Break Extra Min */
+            break_extra_min?: number | null;
         };
         /** DayOverrideResult */
         DayOverrideResult: {
@@ -12174,6 +12176,20 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /**
+         * TriageEvent
+         * @description An event before the late work's due you could work through ("Pick an event to work through…", 30 Nov).
+         */
+        TriageEvent: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+        };
         /** TriageOption */
         TriageOption: {
             /** Action */
@@ -12198,6 +12214,16 @@ export interface components {
             };
             /** Options */
             options: components["schemas"]["TriageOption"][];
+            /**
+             * Late Ids
+             * @default []
+             */
+            late_ids?: number[];
+            /**
+             * Events
+             * @default []
+             */
+            events?: components["schemas"]["TriageEvent"][];
         };
         /** TriageStep */
         TriageStep: {

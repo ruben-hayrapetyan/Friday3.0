@@ -11,6 +11,7 @@ from friday.api.commands import (
     LightenOut,
     PreviewWeightsInput,
     RuleTotalsInput,
+    TriageEvent,
     TriageOption,
     TriageOut,
     TriageStep,
@@ -255,7 +256,9 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
     """Options when hard work is late or overflowing, each with the late hours it saves."""
     ratings = kv_get(ctx.conn, "event_ratings", {}, ctx.user_id)
     going = frozenset(gone_to_titles(ctx.conn, ctx.user_id))
-    _, options = run_triage(take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id), ratings, going)
+    snapshot = take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
+    did = events_before(ctx)  # what you've done with events before: offered first (30 Nov)
+    _, options = run_triage(snapshot, ratings, going, did)
     # late now is the plan's, as the Plan page says it; each option is still tried on a quick copy (24 Nov, the
     # agreement check: Triage's own quick plan listed work late the plan didn't)
     _, report = saved_plan(ctx)
@@ -266,6 +269,8 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
     }
     return TriageOut(
         late={todo[k]: v for k, v in late.items() if k in todo},
+        late_ids=[k for k in late if k in todo],
+        events=pickable_events(ctx, snapshot, late),
         options=[
             TriageOption(
                 action=o.action,
@@ -295,3 +300,41 @@ def lighten(ctx: Ctx, inp: LightenInput) -> LightenOut:
             for o in options
         ]
     )
+
+
+def events_before(ctx: Ctx) -> dict[str, str]:
+    """Events by name you've worked through ("through") or skipped ("skip") before, the last word winning: the
+    "won't make it" window offers these first (30 Nov, a tester: "work through an event you usually/sometimes skip")."""
+    from friday.planner.views import rating_key
+
+    out: dict[str, str] = {}
+    for r in rows(
+        ctx.conn,
+        "SELECT title FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'skipped' ORDER BY id",
+        [ctx.user_id],
+    ):
+        out[rating_key(r["title"])] = "skip"
+    through = kv_get(ctx.conn, "events_through", [], ctx.user_id) or []
+    if through:
+        marks = ",".join("?" * len(through))
+        for r in rows(ctx.conn, f"SELECT title FROM items WHERE id IN ({marks})", list(through)):  # noqa: S608
+            out[rating_key(r["title"])] = "through"
+    return out
+
+
+def pickable_events(ctx: Ctx, snapshot: Any, late: dict[int, float]) -> list[TriageEvent]:
+    """Events from now to the latest late due that keep work off: "Pick an event to work through…" (30 Nov)."""
+    dues = [parse_utc(i.due_utc) for i in snapshot.items if i.id in late and i.due_utc]
+    if not dues:
+        return []
+    found = [
+        e
+        for e in snapshot.items
+        if e.when == "fixed" and e.blocks_time and e.status == "todo" and e.start_utc and e.end_utc
+        and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < max(dues)
+    ]  # fmt: skip
+    found.sort(key=lambda e: e.start_utc or "")
+    return [
+        TriageEvent(id=e.id or 0, title=e.title, start=ctx.local(e.start_utc), end=ctx.local(e.end_utc))
+        for e in found[:20]
+    ]

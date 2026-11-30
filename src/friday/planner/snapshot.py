@@ -509,7 +509,9 @@ def learned(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], us
 
 def day_overrides(conn: sqlite3.Connection, user_id: int) -> dict[date, dict[str, Any]]:
     return {
-        date.fromisoformat(r["date"]): {k: r[k] for k in ("bedtime", "wake", "margin_min", "cap_hours")}
+        date.fromisoformat(r["date"]): {
+            k: r[k] for k in ("bedtime", "wake", "margin_min", "cap_hours", "break_extra_min")
+        }
         for r in rows(conn, "SELECT * FROM day_overrides WHERE user_id = ?", [user_id])
     }
 

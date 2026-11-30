@@ -194,7 +194,9 @@ def with_caps(
     for vacation in vacations:
         day = max(vacation.first, first)
         while day <= min(vacation.last, last):
-            out.setdefault(day, {})["cap_hours"] = day_cap_hours(vacation, usual(day))
+            extra = (out.get(day, {}).get("break_extra_min") or 0) / 60  # "Work an hour more on Wed" (30 Nov)
+            cap = day_cap_hours(vacation, usual(day))
+            out.setdefault(day, {})["cap_hours"] = cap if vacation.mode == "off" else min(usual(day), cap + extra)
             day += timedelta(days=1)
     return out
 

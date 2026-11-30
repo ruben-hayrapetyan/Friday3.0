@@ -289,7 +289,7 @@ def day_override(ctx: Ctx, inp: DayOverrideInput) -> Changed:
     if inp.margin_min is not None:
         SleepDay(bedtime="23:00", wake="07:00", margin_min=inp.margin_min)
     # Only the fields given (null clears one): Thursday's cap stays when its sleep margin is set later.
-    fields = ("bedtime", "wake", "margin_min", "cap_hours")
+    fields = ("bedtime", "wake", "margin_min", "cap_hours", "break_extra_min")
     values = {name: getattr(inp, name) for name in fields if name in inp.model_fields_set}
     if values:
         ctx.db.upsert("day_overrides", {"user_id": ctx.user_id, "date": day.isoformat()}, values)
