@@ -19,7 +19,7 @@ from friday.api.commands import (
 from friday.api.types import Empty
 from friday.api.views import LearningOut, OrderOut, Question, QuestionsOut
 from friday.commands.estimates import in_use
-from friday.commands.learned import MIN_DONE
+from friday.commands.learned import MIN_DONE, learning_starts
 from friday.commands.refit import EMPTY_PROFILE, answered, profile
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
@@ -175,6 +175,9 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
         found = one(ctx.conn, "SELECT 1 FROM kv WHERE user_id = ? AND key = ?", [ctx.user_id, f"learned_{module}"])
         if found:
             ctx.db.delete("kv", {"user_id": ctx.user_id, "key": f"learned_{module}"})
+        # learned again only from what you do from now on (30 Nov: the same finished things relearned it that night)
+        since = {"user_id": ctx.user_id, "key": f"learned_{module}_since"}
+        ctx.db.upsert("kv", since, {"value": json.dumps(ctx.now_text)})
     # The weights in use, not the newest profile's: that may be a suggestion still waiting for your yes, or one you
     # turned down, and starting another module over isn't approving it (audit, 12 Nov).
     active = profile(ctx.conn, ctx.user_id, "active")
@@ -232,7 +235,7 @@ def learning(ctx: Ctx, inp: Empty) -> LearningOut:
 def progress(ctx: Ctx) -> dict[str, dict[str, int]]:
     """How far each learner has got: the finished things you timed (lengths are learned from `MIN_DONE`), and the times
     you started one kind of work before another kind planned first (an order is offered after `MIN_CHOICES`)."""
-    since = format_utc(ctx.now_utc - ctx.settings["estimate"].window_days * 1440)
+    since = format_utc(learning_starts(ctx.conn, ctx.settings, ctx.now_utc, ctx.user_id, "durations"))
     timed = one(
         ctx.conn,
         f"SELECT COUNT(*) AS n FROM completions WHERE user_id = ? AND completed_utc >= ? AND actual_source IN "
