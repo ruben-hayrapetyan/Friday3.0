@@ -57,7 +57,7 @@ export function SleepSection({ here = false }: { here?: boolean }) {
     )
   const nights = sleep.nights ?? []
   return (
-    <Section title="Sleep" note="Your last two weeks of nights, and what Friday learned from them" right={log}>
+    <Section title="Sleep" note="Your last two weeks of nights, and what Friday learned from them: nights on a break left out" right={log}>
       <Usual sleep={sleep} />
       {nights.length ? <Timeline nights={nights} usual={sleep.usual_night_min ?? null} /> : <span style={{ color: "var(--color-neutral-400)" }}>No nights yet. Tap “Going to bed” and “I’m up” in the Now bar, or log last night {here ? "below" : <>in Insights → Sleep</>}.</span>}
       <LearnedSleep sleep={sleep} />
@@ -66,14 +66,16 @@ export function SleepSection({ here = false }: { here?: boolean }) {
 }
 
 function Usual({ sleep }: { sleep: Schemas["SleepOut"] }) {
-  const nights = sleep.nights ?? []
+  // off a break only, as the server's average and what it learns (30 Nov, a tester: the figures matched no way of
+  // counting the nights shown, breaks in or out)
+  const nights = usualNights(sleep.nights ?? [])
   const bed = usual(nights.flatMap((n) => (n.bed ? [n.bed] : [])), true)
   const up = usual(nights.flatMap((n) => (n.up ? [n.up] : [])), false)
   const routine = middle(nights.flatMap((n) => (n.routine_min != null ? [n.routine_min] : [])))
   const wind = middle(nights.flatMap((n) => (n.wind_down_min != null ? [n.wind_down_min] : [])))
   const quarter = (m: number) => dur(Math.max(15, Math.round(m / 15) * 15))
   const stats: [string, string][] = [
-    [sleep.average_slept_min ? dur(sleep.average_slept_min) : "—", "of sleep a night, lately"],
+    [sleep.average_slept_min ? dur(sleep.average_slept_min) : "—", "of sleep a night, your last 7 nights"],
     [bed ? clockTime(bed) : "—", "usually to bed"],
     [up ? clockTime(up) : "—", "usually up"],
     [wind != null ? quarter(wind) : "—", "from done with work to bed"],
@@ -223,4 +225,9 @@ function LearnedSleep({ sleep }: { sleep: Schemas["SleepOut"] }) {
       </span>
     </div>
   )
+}
+
+/** The nights what's usual is read from: those off a break. */
+export function usualNights<T extends { on_break?: boolean | null }>(nights: T[]): T[] {
+  return nights.filter((n) => !n.on_break)
 }

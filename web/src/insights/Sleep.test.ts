@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { along, usual } from "./Sleep"
+import { along, usual, usualNights } from "./Sleep"
 
 describe("a night on the timeline", () => {
   it("runs from 8pm to the next 1pm", () => {
@@ -13,5 +13,13 @@ describe("a night on the timeline", () => {
     expect(usual(["2026-10-24T23:00", "2026-10-26T01:00", "2026-10-26T00:10"], true)).toBe("00:15")
     expect(usual(["2026-10-25T08:10", "2026-10-26T07:50", "2026-10-27T09:00"], false)).toBe("08:15")
     expect(usual([], false)).toBeNull()
+  })
+})
+
+// 30 Nov, a tester: the sleep figures matched no way of counting the nights shown, breaks in or out
+describe("what's usual is read from nights off a break", () => {
+  it("leaves the nights on a break out, keeping the rest in order", () => {
+    const nights = [{ date: "2026-10-16", on_break: true }, { date: "2026-10-09", on_break: false }, { date: "2026-10-08" }]
+    expect(usualNights(nights).map((n) => n.date)).toEqual(["2026-10-09", "2026-10-08"])
   })
 })

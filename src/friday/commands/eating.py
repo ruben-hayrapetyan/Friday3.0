@@ -325,8 +325,19 @@ def recorded(ctx: Ctx, days: int) -> list[Meal]:
 
 
 def learned(ctx: Ctx) -> list[Learned]:
-    outside = unplanned(ctx)
-    return learn([m for m in recorded(ctx, LEARN_DAYS) if not outside(m.date)], ctx.settings["meal_tracking"].min_days)
+    """What's usual for each meal, from days off a break: any break, planning meals or not (30 Nov, a tester: "counting
+    meals logged over break into the overall insights (I essentially never had dinner around 7 until break started)";
+    the 18 Nov design, learning pauses on break days)."""
+    away = on_a_break(ctx)
+    return learn([m for m in recorded(ctx, LEARN_DAYS) if not away(m.date)], ctx.settings["meal_tracking"].min_days)
+
+
+def on_a_break(ctx: Ctx) -> Callable[[date], bool]:
+    """Whether a day is on any break."""
+    from friday.core.vacations import load, on
+
+    breaks = load(ctx.conn, ctx.user_id, ctx.settings["breaks"])
+    return lambda day: on(day, breaks) is not None
 
 
 @command("meal_use_length", affects_plan=True)
@@ -550,8 +561,8 @@ def meals(ctx: Ctx, inp: Empty) -> MealsOut:
     for m in shown:
         days.setdefault(m.date.isoformat(), []).append(meal_out(m, place.get(m.id, 1)))
     now = next((m for m in reversed(shown) if not m.skipped and m.start and m.end is None), None)
-    outside = unplanned(ctx)
-    found = learn([m for m in every if not outside(m.date)], settings.min_days)
+    away = on_a_break(ctx)  # any break: what's usual is learned off breaks (30 Nov), as `learned` does
+    found = learn([m for m in every if not away(m.date)], settings.min_days)
     planned = planned_routines(ctx)
     changes = length_changes(found, {kind: minutes for kind, (_, minutes) in planned.items()})
     return MealsOut(

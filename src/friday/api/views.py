@@ -874,6 +874,7 @@ class SleepNightOut(Model):
     done: str | None = None  # done with work, that evening
     done_timed: bool = False  # done is the last timer you stopped before bed, not a tap
     done_id: int | None = None
+    on_break: bool = False  # on a break: shown, but out of what's usual and the average (30 Nov)
     wind_down_min: int | None = None  # done with work to bed
 
 

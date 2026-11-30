@@ -318,7 +318,7 @@ describe("Insights → Sleep and Meals", () => {
     expect(await screen.findByText(/Lunch on weekdays, 1h/)).toBeTruthy()
     expect(screen.getByText(/Breakfast on weekdays, 20m/)).toBeTruthy()
     expect(screen.getAllByText(/at a regular time, never skipped/).length).toBeGreaterThan(0)
-    expect(screen.getByText(/always skipped/)).toBeTruthy()
+    expect(screen.getByText(/skipped on all \d+ (weekdays|weekends)/)).toBeTruthy() // a count, not "always" (30 Nov)
     expect(screen.getByText("Point at a day for its meals")).toBeTruthy()
     const label = screen.getAllByText(new RegExp(`^\\w{3} ${Number(day(-2).slice(8, 10))}$`))[0]
     fireEvent.mouseEnter(label.parentElement as HTMLElement)
