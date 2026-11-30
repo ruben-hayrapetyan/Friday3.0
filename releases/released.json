@@ -1,6 +1,34 @@
 {
-  "current": "0.6.10",
+  "current": "0.6.12",
   "versions": [
+    {
+      "version": "0.6.12",
+      "released": "2026-11-30",
+      "sha256": "30b5b4f96399d2a3eb57e8c8339b5fb77d89f7efb0798ac379c9533f7f818848",
+      "bytes": 239736349,
+      "commit": "48aa9955a2c6ee03853131e6b5537ea0609a06f7",
+      "notes": {
+        "summary": "A project's steps can wait on several others, steps you type into a project are schoolwork, planned times match the work exactly, and resetting what Friday learned stays reset.",
+        "new": [
+          "A project's step can wait for several steps above it, and several steps can wait for one: click the line above a step (\"after …\") and tick what it waits for, or nothing.",
+          "If you're a test user, Friday looks for a new version every hour, so a version for test users, or being removed, shows within the hour."
+        ],
+        "changed": [
+          "A step you type into a project is the project's kind of step, an Assignment, like its template's steps; before, one whose words named no kind became an Errand.",
+          "Reset durations or Reset energy (Settings → Advanced) means Friday learns again only from what you do after it, and Insights counts from zero.",
+          "Insights says how many of the things you finished were timed, and that the rest were checked off without a time, so its counts add up.",
+          "A break day's line always shows how many things are left, and its words whole or not at all, even in a narrow column."
+        ],
+        "fixed": [
+          "Reset durations was undone a minute later: Friday learned the same lengths again from the same finished things, and Undo then refused. Reset energy came back the same night.",
+          "The length picker's \"Or type\" box ran past the edge of its popup.",
+          "Work planned more than a week ahead could show 15 minutes longer than it is (a 1-hour step showed 1 h 15 m).",
+          "\"due fri 5pm\" typed after midnight on a Friday night was read as Saturday 5pm; a weekday you name is always that weekday.",
+          "\"run 7am ~30m\" said no length was given.",
+          "Saying you're going to one event and that you go to another could stop the plan."
+        ]
+      }
+    },
     {
       "version": "0.6.10",
       "released": "2026-11-27",
