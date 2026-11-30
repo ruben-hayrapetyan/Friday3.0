@@ -21,7 +21,7 @@ from friday.core.time import (
 from friday.engine.executor import slack
 from friday.engine.explain import Block, block_costs, blocks_of
 from friday.engine.problem import FixedOcc, Plan, Problem
-from friday.engine.rules import RULE_TYPES
+from friday.engine.rules import RULE_TYPES, Rule, Scope
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
 from friday.planner import graph
 from friday.planner.build import PLANNER_RULES, id_of, key_of
@@ -124,6 +124,20 @@ def late_hours(problem: Problem, plan: Plan, over_units: dict[str, int]) -> dict
     return out
 
 
+def on_work(rule: Rule) -> bool:
+    """Whether a rule weighs work it covers: a price on its hours, hours it rules out, or a measure (a spread)."""
+    return rule.has_price or rule.has_forbid or type(rule).measures is not Rule.measures
+
+
+def covers_nothing(problem: Problem) -> list[str]:
+    """The rules for some of your work (a kind, a course, words in its name) that no open work in this plan is."""
+    return [
+        r.name
+        for r in problem.rules
+        if r.scope is not None and r.scope != Scope() and on_work(r) and not r.scoped_items()
+    ]
+
+
 def assemble(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
     """The plan saved, its report's sentences on your clock: saved with it, they're written again by the replan a
     change of clock brings."""
@@ -146,6 +160,9 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "stage_values": evaluation.stage_values,
         "rule_totals": evaluation.rule_totals,
         "rule_totals_by_day": totals_by_day(problem, blocks, other),
+        # a rule for some work that this plan has none of: "Covers nothing", not "Kept" (30 Nov: the user's misread
+        # exam prep rule said "Kept throughout this plan" while it held no exam prep at all)
+        "covers_nothing": covers_nothing(problem),
         "overflow_hours": {id_of(k): v * UNIT_MIN / 60 for k, v in evaluation.over_units.items() if v},
         "late_hours": late_hours(problem, result.plan, evaluation.over_units),
         "notices": notices(problem, result.demoted_locks)

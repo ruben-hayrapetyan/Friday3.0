@@ -196,7 +196,17 @@ class Spread(Rule):
         before_due: bool = True  # over the days before its due (see spread_days); the research spread over all
 
     def applies_also(self, item):
-        return self.scope is not None
+        return self.scope is not None and not (self.built_in and self.yours_close(item))
+
+    @property
+    def built_in(self) -> bool:
+        return not self.name.startswith("you:")
+
+    def yours_close(self, item) -> bool:
+        """Work a rule of yours wants close to its due (30 Nov, your answer "My rule wins": "exam prep as close to the
+        exam as possible" and the built-in spread pulled the same prep opposite ways at equal strength)."""
+        rules = self.problem.rules
+        return any(r.type == "close_to_due" and r.name.startswith("you:") and r.applies(item) for r in rules)
 
     def measures(self, ctx):
         grid = ctx.grid

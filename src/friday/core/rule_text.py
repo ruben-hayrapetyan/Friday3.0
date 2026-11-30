@@ -1185,6 +1185,7 @@ PREPARING = {"prep", "preparation", "preparing", "prepping", "study", "studying"
              "review", "reviewing"}  # fmt: skip
 ANY_EXAM = {"exam", "exams", "test", "tests", "the exam", "the exams", "the test", "it", "them", "event", "the event",
             "test day", "exam day", "test date", "exam date", "the day", "day"}  # fmt: skip
+EXAMS_WHEN = {"actual", "real", "exact", "scheduled", "official", "date", "day", "time"}  # the exam's own, not a name
 WHEN_DUE = (
     r"(?:(?:it'?s|its|they'?re|their|when it'?s|when they'?re|the) ?(?:due|due date|due time|deadline)"
     r"|(?:the )?(?:deadline|due time|due date))"
@@ -1225,6 +1226,7 @@ def read_close(t: str, negated: bool) -> Reading | None:
     buffer = buffer_minutes(*[g for g in spare.groups() if g][:2]) if spare else 0
     filler = (
         r"\b(?:all|every|each|sessions?|tasks?|work on|working on|doing|do|done|my|the|for|of|on|a|an|write|writing"
+        r"|put|putting|schedule|scheduling|scheduled|plan|planning|planned|place|placing|placed"
         r"|finish|finishing|complete|submit|leave|keep|but|otherwise|then|and|as|you|buffer|margin|cushion)\b"
     )
     subject = re.sub(filler, " ", re.sub(SPARE, " ", m1))
@@ -1232,7 +1234,10 @@ def read_close(t: str, negated: bool) -> Reading | None:
     preparing = [w for w in words if w in PREPARING]
     named = " ".join(w for w in words if w not in PREPARING and w not in ANY_EXAM) if preparing else ""
     target = re.sub(r"\b(?:the|my|a|an|its|their)\b", " ", (m[2] or m[3] or "")).strip(" ,")
-    target = " ".join(target.split())
+    # its day, date or time is it, and the actual one too (30 Nov: "close to the actual exam date" was saved as prep
+    # named "actual exam date", so it held none; "the quiz date" as a quiz named "date")
+    target = re.sub(r"'s\b|\b(?:date|day|time) of\b", " ", target)
+    target = " ".join(w for w in target.split() if w not in EXAMS_WHEN)
     specific = target if target and target not in ANY_EXAM and not re.fullmatch(WHEN_DUE, target) else ""
     one = lambda w: "quiz" if w == "quizzes" else w[:-1] if w.endswith("s") and not w.endswith("ss") else w  # noqa: E731
     same = {one(w) for w in specific.split()} <= {one(w) for w in named.split()}

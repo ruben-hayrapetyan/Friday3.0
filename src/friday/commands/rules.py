@@ -4,6 +4,7 @@ logged and undoable; your sentence and reading are kept in kv `rule_readings` to
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import date, timedelta
 from typing import Any
@@ -608,7 +609,8 @@ def rules(ctx: Ctx, inp: Empty) -> list[RuleOut]:
     for r in ctx.settings["rules"]:
         source = "you" if r.name.startswith("you:") else "default" if r.name in DEFAULT_WEIGHT else "learned"
         bent = [d for d in days if by_day[d].get(r.name, 0) > 0] if r.enabled else []
-        kept = f"kept {len(days) - len(bent)} of {len(days)} days" if days and r.enabled else ""
+        empty = r.enabled and r.name in report.get("covers_nothing", [])  # none of its work is in this plan
+        kept = f"kept {len(days) - len(bent)} of {len(days)} days" if days and r.enabled and not empty else ""
         elsewhere = r.enabled and by_day.get("other", {}).get(r.name, 0) > 0
         out.append(
             RuleOut(
@@ -619,7 +621,7 @@ def rules(ctx: Ctx, inp: Empty) -> list[RuleOut]:
                 strength=strength_of(r, mine),
                 enabled=r.enabled,
                 kept=kept,
-                effect=violated_said(bent, elsewhere, ctx.today) if by_day and r.enabled else "Off",
+                effect=effect_said(r.enabled, bool(report), empty, bent, elsewhere, lambda: ctx.today),
                 violated=bent,
                 editable=r.name not in ALWAYS,
                 background=source == "default" and (r.name in BACKGROUND or unset_buffer(r)),
@@ -789,6 +791,19 @@ def day_names(isos: list[str], today: date) -> list[str]:
 
 def days_and(isos: list[str], today: date) -> str:
     return listed(day_names(isos, today), 4) if isos else ""
+
+
+def effect_said(
+    enabled: bool, planned: bool, empty: bool, bent: list[str], elsewhere: bool, today: Callable[[], date]
+) -> str:
+    """What a rule did in this plan: Off only when you switched it off (30 Nov: a plan where no rule cost anything
+    said every rule was Off), nothing before there's a plan, and "Covers nothing" for a rule none of this plan's work
+    is in. Today only when there's a plan: before Friday knows your time zone there's no today."""
+    if not enabled:
+        return "Off"
+    if not planned:
+        return ""
+    return "Covers nothing in this plan" if empty else violated_said(bent, elsewhere, today())
 
 
 def violated_said(bent: list[str], elsewhere: bool, today: date) -> str:
