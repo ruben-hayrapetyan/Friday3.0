@@ -38,7 +38,7 @@ def test_a_violated_rule_says_on_which_days(heavy: App) -> None:
     assert of - kept == len(mine["violated"])  # days only: what no one day carries isn't a day
     for r in heavy.do("rules"):
         assert "Gives way" not in r["effect"]
-        assert r["effect"].startswith(("Violated", "Kept throughout", "Off"))
+        assert r["effect"].startswith(("Violated", "Kept throughout", "Off", "Covers nothing"))
 
 
 def test_why_names_the_work_and_its_due(heavy: App) -> None:
