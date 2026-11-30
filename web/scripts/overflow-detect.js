@@ -231,5 +231,33 @@
       }
     }
   }
+  // 9. words over a mark (30 Nov, the user's screenshot: the Projects timeline's "Exam Sun 13" began on its diamond's
+  // corner): a shape drawn to mark a place (`data-mark`, the timeline's `data-milestone` diamonds), its ring counted,
+  // and words laid over it. Rules 1–8 held text to its box and controls apart, so a label on a mark went unseen. Marked,
+  // as rules 7 and 8 are: every small shape on every page was 349 findings, a checkbox beside its row's words among them.
+  const ring = (s) => Math.max(0, ...[...(s.boxShadow || "").matchAll(/(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px/g)].map((m) => parseFloat(m[4])))
+  const marks = []
+  for (const el of document.querySelectorAll("[data-mark], [data-milestone]")) {
+    if (!shown(el)) continue
+    const r = el.getBoundingClientRect()
+    const s = css(el)
+    const out = ring(s)
+    marks.push({ el, r: { left: r.left - out, right: r.right + out, top: r.top - out, bottom: r.bottom + out } })
+  }
+  if (marks.length) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.textContent.trim() || !t.parentElement || !shown(t.parentElement)) continue
+      const range = document.createRange()
+      range.selectNodeContents(t)
+      for (const tr of range.getClientRects()) {
+        for (const m of marks) {
+          const dx = Math.min(tr.right, m.r.right) - Math.max(tr.left, m.r.left)
+          const dy = Math.min(tr.bottom, m.r.bottom) - Math.max(tr.top, m.r.top)
+          if (dx > SLACK && dy > SLACK) report("words over a mark", t.parentElement, `${Math.round(dx)}px over ${name(m.el)}`)
+        }
+      }
+    }
+  }
   return findings
 })()

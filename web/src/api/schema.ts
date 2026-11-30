@@ -11177,6 +11177,11 @@ export interface components {
             done_timed?: boolean;
             /** Done Id */
             done_id?: number | null;
+            /**
+             * On Break
+             * @default false
+             */
+            on_break?: boolean;
             /** Wind Down Min */
             wind_down_min?: number | null;
         };

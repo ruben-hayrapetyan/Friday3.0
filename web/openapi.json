@@ -35539,6 +35539,11 @@
       ],
       "title": "Done Id"
      },
+     "on_break": {
+      "type": "boolean",
+      "title": "On Break",
+      "default": false
+     },
      "wind_down_min": {
       "anyOf": [
        {

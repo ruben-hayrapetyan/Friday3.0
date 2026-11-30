@@ -12,6 +12,7 @@ from friday.api.commands import Changed, SleepMarkEditInput, SleepMarkInput, Sle
 from friday.api.types import Empty
 from friday.api.views import SleepAsk, SleepChangeOut, SleepNightOut, SleepOut
 from friday.commands.conflicts import minutes, short_nights
+from friday.commands.eating import on_a_break
 from friday.commands.napping import shown as naps_shown
 from friday.commands.napping import taking, usual_min, wake
 from friday.commands.registry import Ctx, command, query
@@ -215,8 +216,10 @@ def sleep(ctx: Ctx, inp: Empty) -> SleepOut:
         return SleepOut(on=False, min_nights=tracking_on.min_nights)
     overrides = day_overrides(ctx.conn, ctx.user_id)
     nights = recorded(ctx, LEARN_DAYS)
-    outside = unkept(ctx)
-    learned = learn([n for n in nights.values() if not outside(n.date)], tracking_on.min_nights)
+    # learned from nights off a break, any break (30 Nov, a tester: the averages matched no way of counting, breaks in
+    # or out; the 18 Nov design, learning and Insights pause on break days)
+    away = on_a_break(ctx)
+    learned = learn([n for n in nights.values() if not away(n.date)], tracking_on.min_nights)
     found = changes(learned, ctx.settings["sleep"])
     suggested = None
     against: list[str] = []
@@ -242,7 +245,7 @@ def sleep(ctx: Ctx, inp: Empty) -> SleepOut:
         key=lambda n: n.date,
         reverse=True,
     )
-    full = [n.slept_min for n in shown if n.slept_min is not None][:7]
+    full = [n.slept_min for n in shown if n.slept_min is not None and not away(n.date)][:7]
     this_morning = nights.get(now.date() - timedelta(days=1))
     tonight = nights.get(evening_of(now, ctx.day_start))
     nap = taking(ctx)
@@ -251,7 +254,7 @@ def sleep(ctx: Ctx, inp: Empty) -> SleepOut:
         next=None if nap or no_sleep_today(ctx) else offer(ctx, now, nights, overrides, tracking_on.morning_hours),
         up=format_local(this_morning.up.at) if this_morning and this_morning.up else None,
         ready=format_local(this_morning.ready_at) if this_morning and this_morning.ready_at else None,
-        nights=[night_out(ctx, overrides, n) for n in shown],
+        nights=[night_out(ctx, overrides, n, away(n.date)) for n in shown],
         average_slept_min=round(sum(full) / len(full)) if full else None,
         usual_night_min=usual_night(ctx),
         routine_min=learned.routine_min,
@@ -315,7 +318,7 @@ def offer(ctx: Ctx, now: datetime, nights: dict, overrides: dict, morning_hours:
     return None
 
 
-def night_out(ctx: Ctx, overrides: dict, night: Night) -> SleepNightOut:
+def night_out(ctx: Ctx, overrides: dict, night: Night, on_break: bool = False) -> SleepNightOut:
     local = lambda m: format_local(m.at) if m else None  # noqa: E731
     bedtime, wake, _ = night_times(ctx.settings, overrides, night.date, ctx.tz, ctx.day_start)
     return SleepNightOut(
@@ -336,4 +339,5 @@ def night_out(ctx: Ctx, overrides: dict, night: Night) -> SleepNightOut:
         done_timed=night.done is None and night.done_from_timer is not None,
         done_id=night.done.id if night.done else None,
         wind_down_min=night.wind_down_min,
+        on_break=on_break,
     )

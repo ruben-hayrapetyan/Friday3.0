@@ -1018,3 +1018,31 @@ kbd.fr-kbd {
   .fr-tip, .fr-tip[data-leaving] { animation-name: none; }
   .fr-tip[data-leaving] { opacity: 0; }
 }
+
+/* The break popup's settings (breaks/BreakDialog.tsx): names beside their values, or over them in a narrow popup
+   (30 Nov: at 390px the Pauses chooser had 160px, its search hint and calendars' names cut). */
+.fr-break-form {
+  container-type: inline-size;
+  margin-top: 8px;
+}
+.fr-break-grid {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px 14px;
+  align-items: center;
+}
+.fr-break-panel {
+  grid-column: 2 / -1;
+}
+@container (max-width: 420px) {
+  .fr-break-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .fr-break-grid > .fr-kicker:not(:first-child) {
+    margin-top: 10px;
+  }
+  .fr-break-panel {
+    grid-column: 1 / -1;
+  }
+}

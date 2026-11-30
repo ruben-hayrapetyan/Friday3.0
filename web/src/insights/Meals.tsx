@@ -29,13 +29,15 @@ export function mealAlong(date: string, at: string): number {
   return Math.max(0, Math.min(100, (minutes / SPAN) * 100))
 }
 
-/** "skipped 1 day in 4", "never skipped", or nothing when there's no share yet. */
-export function skipSaid(share: number | null | undefined): string {
+/** How often it's skipped, counted so it can be checked (30 Nov, a tester: "skipped 88% of days" matched no way of
+ * counting the two weeks shown: it was of 8 weeks' days with the meal logged, eaten or skipped, breaks left out):
+ * "skipped on 15 of 17 weekdays", "never skipped", or nothing when there's no share yet. */
+export function skipSaid(share: number | null | undefined, days = 0, group = "days"): string {
   if (share == null) return ""
   if (share === 0) return "never skipped"
-  if (share >= 0.95) return "always skipped"
-  const one = Math.max(2, Math.round(1 / share))
-  return share > 0.4 ? `skipped ${Math.round(share * 100)}% of days` : `skipped about 1 day in ${one}`
+  if (!days) return share >= 0.95 ? "always skipped" : `skipped ${Math.round(share * 100)}% of ${group}`
+  const skipped = Math.round(share * days)
+  return skipped >= days ? `skipped on all ${days} ${group}` : `skipped on ${skipped} of ${days} ${group}`
 }
 
 /** `here`: on Insights → Meals itself, with no link to it, and nothing while tracking is off (its switch is below). */
@@ -56,7 +58,7 @@ export function MealsSection({ here = false }: { here?: boolean }) {
     )
   const days = meals.days ?? []
   return (
-    <Section title="Meals" note="When you eat, for how long, and what you skip" right={log}>
+    <Section title="Meals" note="When you eat, for how long, and what you skip: from your last 8 weeks, breaks left out" right={log}>
       <Usual learned={meals.learned ?? []} minDays={meals.min_days ?? 4} />
       {days.length ? <Timeline days={days} /> : <span style={{ color: "var(--color-neutral-400)" }}>No meals yet. Tap “Eating now” in the Now bar around a mealtime, or log one {here ? "below" : <>in Insights → Meals</>}.</span>}
       <Offers meals={meals} />
@@ -83,7 +85,7 @@ function Usual({ learned, minDays }: { learned: Schemas["MealLearnedOut"][]; min
               {main.usual_min ? `, ${dur(main.usual_min)}` : ""}
             </span>
             <span style={{ fontSize: 12, color: "var(--color-neutral-500)", textWrap: "pretty" }}>
-              {[main.start_spread_min != null ? (main.start_spread_min <= 20 ? "at a regular time" : `give or take ${dur(Math.round(main.start_spread_min / 2 / 5) * 5 || 5)}`) : "", skipSaid(main.skip_share)].filter(Boolean).join(", ")}
+              {[main.start_spread_min != null ? (main.start_spread_min <= 20 ? "at a regular time" : `give or take ${dur(Math.round(main.start_spread_min / 2 / 5) * 5 || 5)}`) : "", skipSaid(main.skip_share, main.days, main.group)].filter(Boolean).join(", ")}
               {other?.usual_start ? `. ${named(other.group)}: ${clockTime(other.usual_start)}${other.usual_min ? `, ${dur(other.usual_min)}` : ""}` : ""}
             </span>
           </div>

@@ -73,7 +73,7 @@ export function wantsSignIn(error: string | null | undefined): boolean {
 /** A reading error from having no internet (a name that can't be looked up, no network), not from the source: the
  * server's `OFFLINE` in commands/fetching.py, kept the same by a test there. */
 export function offline(error: string | null | undefined): boolean {
-  return /NameResolutionError|nodename nor servname|name resolution|Name or service not known|getaddrinfo failed|Network is unreachable|No route to host|Errno (?:8|51|65|101)\b/i.test(error ?? "") && !wantsSignIn(error)
+  return /NameResolutionError|nodename nor servname|name resolution|Name or service not known|getaddrinfo failed|Network is unreachable|No route to host|Errno (?:8|51|65|101)\b|couldn't reach .+: check the internet connection/i.test(error ?? "") && !wantsSignIn(error)
 }
 
 /** A source's reading error as it should read beside it: no internet in words (8 Nov: "TransportError:

@@ -127,24 +127,28 @@ def brief(ctx: Ctx, inp: Empty) -> BriefOut:
             -r.planned_min,
         ),
     )[:5]
-    return told(ctx, rocks, fixed, sum(planned.values()), pace_line(ctx), short_night(ctx))
+    work = sum(m for i, m in planned.items() if i not in routines)  # lunch isn't work planned either (30 Nov)
+    return told(ctx, rocks, fixed, f"{round(work / 60, 1):g} h of work planned", pace_line(ctx), short_night(ctx))
+
+
+def things_to_do(n: int) -> str:
+    return f"{n} thing{'' if n == 1 else 's'} to do" if n else "Nothing to do"
 
 
 def told(
     ctx: Ctx,
     rocks: list[Rock],
     fixed: list[ItemOut],
-    planned: int,
+    head: str,
     pace: str | None,
     slept: str | None,
     vacation: VacationDay | None = None,
 ) -> BriefOut:
-    """The brief from its parts, with its summary line and its plain text."""
+    """The brief from its parts, with its summary line (`head` first: the work planned, or a break day's things) and
+    its plain text."""
     alerts = now(ctx, Empty()).alerts
     summary = " · ".join(
-        [f"{round(planned / 60, 1):g} h planned", f"{len(fixed)} fixed"]
-        + ([pace] if pace else [])
-        + [f"{len(alerts)} alerts"] * bool(alerts)
+        [head, f"{len(fixed)} fixed"] + ([pace] if pace else []) + [f"{len(alerts)} alerts"] * bool(alerts)
     )
     lines = [summary] + [
         f"• {r.title} ({spoken(r.planned_min)} today{', due ' + r.due[5:16].replace('T', ' ') if r.due else ''})"
@@ -164,7 +168,7 @@ def told(
 
 def break_brief(ctx: Ctx, vacation: breaks.Vacation, fixed: list[ItemOut]) -> BriefOut:
     """A break day's brief: its rocks are the day's list, the same things in the same order (26 Nov, a tester's
-    notes: four in the brief, three on the list), with no times and no pace; the hours are the list's."""
+    notes: four in the brief, three on the list), with no times and no pace; how many things, not hours."""
     things = vacation_things(ctx, ctx.today)
     planned = planned_minutes(ctx, ctx.today)
     soon = format_utc(ctx.now_utc + 48 * 60)
@@ -175,7 +179,9 @@ def break_brief(ctx: Ctx, vacation: breaks.Vacation, fixed: list[ItemOut]) -> Br
     day = vacation_day_of(vacation, ctx.today).model_copy(
         update={"things": len(things), "ticked": sum(t.ticked for t in things)}
     )
-    return told(ctx, rocks, fixed, sum(r.planned_min for r in rocks), None, short_night(ctx, easy=False), day)
+    # things, never minutes (30 Nov, a tester: "8.2 h planned" when a few hours were; 18 Nov: "users focus on task
+    # completion, not the minutes Friday says")
+    return told(ctx, rocks, fixed, things_to_do(len(rocks)), None, short_night(ctx, easy=False), day)
 
 
 def fixed_today(ctx: Ctx, f: ItemOut) -> bool:

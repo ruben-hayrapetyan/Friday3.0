@@ -34,7 +34,7 @@ def test_a_violated_rule_says_on_which_days(heavy: App) -> None:
     assert mine["violated"] and all(date.fromisoformat(d) >= date(2026, 10, 19) for d in mine["violated"])
     names = [f"{date.fromisoformat(d):%a}" for d in mine["violated"]]
     assert mine["effect"] == "Violated on " + ", ".join(names)
-    kept, of = (int(x) for x in mine["kept"].removeprefix("kept ").removesuffix(" days").split(" of "))
+    kept, of = (int(x) for x in mine["kept"].removeprefix("kept on ").removesuffix(" days").split(" of "))
     assert of - kept == len(mine["violated"])  # days only: what no one day carries isn't a day
     for r in heavy.do("rules"):
         assert "Gives way" not in r["effect"]

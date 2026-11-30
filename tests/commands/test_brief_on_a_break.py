@@ -227,7 +227,7 @@ class TestTheBriefIsTheDaysList:
         brief = morning(app, f"{THU}T08:05")
         (reading,) = brief["rocks"]
         assert listed(app, THU) == ["DLI reading"]
-        assert reading["planned_min"] == 75 and brief["summary"].startswith("1.2 h planned")
+        assert reading["planned_min"] == 75 and brief["summary"].startswith("1 thing to do")
 
     @pytest.mark.parametrize("plan_repeating", [False, True])
     def test_a_repeating_tasks_time_on_the_break_follows_its_switch_in_both(
@@ -275,7 +275,7 @@ class TestTheBriefIsTheDaysList:
         add_break(app, work_min=60)
         brief = morning(app, f"{THU}T08:05")
         assert len(listed(app, THU)) == 1 and rocks(brief) == listed(app, THU)
-        assert brief["summary"].startswith("1 h planned")
+        assert brief["summary"].startswith("1 thing to do")
 
     def test_an_off_day_has_nothing_in_either_even_with_work_due_soon(self, app: App) -> None:
         task(app, "late report", 90, f"{TUE}T17:00", firmness="hard")
@@ -283,7 +283,7 @@ class TestTheBriefIsTheDaysList:
         add_break(app, mode="off")
         brief = morning(app, f"{THU}T08:05")
         assert listed(app, THU) == [] and brief["rocks"] == []
-        assert brief["summary"].startswith("0 h planned")
+        assert brief["summary"].startswith("Nothing to do")
 
     def test_a_ticked_thing_stays_in_both_ticked(self, app: App) -> None:
         essay = task(app, "essay", 60, f"{FRI}T23:00", release=f"{THU}T04:00")
@@ -303,13 +303,14 @@ class TestTheBriefIsTheDaysList:
         brief = morning(app, f"{THU}T08:05")
         assert len(listed(app, THU)) >= 6 and rocks(brief) == listed(app, THU)
 
-    def test_the_hours_are_the_lists(self, app: App) -> None:
+    def test_the_top_line_is_the_lists_count(self, app: App) -> None:
+        """30 Nov (a tester: "8.2 h planned" on a break day was misleading): things, never hours, on a break."""
         for n in range(3):
             task(app, f"reading {n}", 60, f"{FRI}T23:00", release=f"{THU}T04:00")
         add_break(app, work_min=240)
         brief = morning(app, f"{THU}T08:05")
         minutes = sum(r["planned_min"] for r in brief["rocks"])
-        assert minutes == 180 and brief["summary"].startswith("3 h planned")
+        assert minutes == 180 and brief["summary"].startswith("3 things to do") and " h " not in brief["summary"]
 
     def test_an_ordinary_day_still_names_overdue_work_not_planned_today(self, app: App) -> None:
         """Off a break the brief is as it was: a hard deadline past or within two days is there, planned today or

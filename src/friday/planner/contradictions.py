@@ -9,6 +9,8 @@ Hours are compared as the planner reads them (`time_preference` and a `reserve` 
 quarter hours a rule keeps its work out of. A day one rule rules out on its own ("No work on Sundays") isn't a
 contradiction with the other rules about that day; only what the two do together counts."""
 
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -212,3 +214,21 @@ def words(scope: dict[str, Any]) -> str:
         if found:
             return " or ".join(str(v).lower() for v in found)
     return "that work"
+
+
+def twins(a: Any, b: Any) -> bool:
+    """Two rules that say the same thing: the same kind, for the same work, with the same settings, whatever their
+    names or strengths (30 Nov, a tester: the built-in exam prep spread and "Spread exam prep over several days" were
+    said to clash: "why were there two of the same rule"). One value and a list of it are the same."""
+
+    def plain(rule: Any) -> tuple:
+        r = rule if isinstance(rule, Mapping) else rule.model_dump()
+        scope = {k: sorted(v) if isinstance(v, list | tuple) else [v] for k, v in (r.get("scope") or {}).items()}
+        return (
+            r["type"],
+            r.get("stage"),
+            json.dumps(scope, sort_keys=True),
+            json.dumps(r.get("params") or {}, sort_keys=True),
+        )
+
+    return plain(a) == plain(b)

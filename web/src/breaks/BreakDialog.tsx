@@ -90,7 +90,10 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         style={{ fontSize: 28, lineHeight: 1.15, width: "100%", background: "transparent", border: 0, outline: 0, padding: "4px 0", color: "var(--color-text)" }}
       />
-      <div style={{ display: "grid", gridTemplateColumns: "120px minmax(0,1fr)", gap: "12px 14px", alignItems: "center", marginTop: 8 }}>
+      {/* a narrow popup puts each setting's name over it, full width (30 Nov: at 390px Pauses' chooser had 160px: its
+          search hint and every calendar's name were cut) */}
+      <div className="fr-break-form">
+      <div className="fr-break-grid">
         <span className="fr-kicker">Days</span>
         <Value onClick={() => toggle("dates")} icon="calendar-blank">
           {rangeWords(v.start, v.end)}
@@ -158,6 +161,7 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
         <span className="fr-kicker">Learning</span>
         <span style={{ fontSize: 12.5, color: "var(--color-neutral-300)", textWrap: "pretty" }}>Paused: these days don't count toward Insights or teach Friday how long things take.</span>
       </div>
+      </div>
       {(refused || badDays) && <span style={{ color: "var(--fr-warn)", fontSize: 12.5, marginTop: 10, display: "block" }}>{refused ?? "A break ends on or after the day it starts."}</span>}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 18 }}>
         {!isNew && (
@@ -202,7 +206,7 @@ export function Value({ onClick, icon, children }: { onClick: () => void; icon: 
  * and Pauses' list pushed Add break off the screen); a long one scrolls inside. */
 export function Panel({ children }: { children: ReactNode }) {
   return (
-    <div className="fr-well" data-panel="break-value" style={{ gridColumn: "2 / -1", justifySelf: "start", width: "fit-content", maxWidth: "min(100%, 440px)", maxHeight: "max(220px, 34vh)", overflowY: "auto", padding: 12 }}>
+    <div className="fr-well fr-break-panel" data-panel="break-value" style={{ justifySelf: "start", width: "fit-content", maxWidth: "min(100%, 440px)", maxHeight: "max(220px, 34vh)", overflowY: "auto", padding: 12 }}>
       {children}
     </div>
   )
