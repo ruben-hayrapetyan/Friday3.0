@@ -19,9 +19,10 @@ SIGN_IN_GONE = re.compile(r"RefreshError|invalid_grant|insufficient authenticati
 # No way to the internet (8 Nov: Wi-Fi off, the banner read "TransportError: HTTPSConnectionPool(host=
 # 'oauth2.googleapis.com', …) Failed to resolve …" for each of four sources): a name that can't be looked up, or no
 # network at all. The same test as the web app's `offline`. A slow or refusing server isn't this: it keeps its words.
+# The connectors (Slack, GitHub…) say it in their own words (30 Nov, a tester: three sources, one line each).
 OFFLINE = re.compile(
     r"NameResolutionError|nodename nor servname|name resolution|Name or service not known|getaddrinfo failed|"
-    r"Network is unreachable|No route to host|Errno (?:8|51|65|101)\b",
+    r"Network is unreachable|No route to host|Errno (?:8|51|65|101)\b|couldn't reach .+: check the internet connection",
     re.IGNORECASE,
 )
 
