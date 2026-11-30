@@ -106,7 +106,7 @@ function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; 
           <span key={m.key} data-milestone title={`${named(m.titles)}, due ${weekday(m.due.slice(0, 10))} ${Number(m.due.slice(8, 10))}${m.done ? ", done" : ""}`} style={{ position: "absolute", left: `calc(${at(m.due, today)}% - 5px)`, top: 8, width: 10, height: 10, transform: "rotate(45deg)", background: m.done ? tint : "var(--color-surface)", boxShadow: `0 0 0 2px ${tint}` }} />
         ))}
         {flag && (
-          <span className="tnum" style={{ position: "absolute", ...(at(r.due ?? "", today) > 82 ? { right: 0 } : { left: `calc(${at(r.due ?? "", today)}% + 6px)` }), top: 5, fontSize: 11, color: r.hard ? "var(--fr-due)" : "var(--color-neutral-400)", whiteSpace: "nowrap" }}>
+          <span data-flag className="tnum" style={{ position: "absolute", ...flagAt(at(r.due ?? "", today)), top: 5, fontSize: 11, color: r.hard ? "var(--fr-due)" : "var(--color-neutral-400)", whiteSpace: "nowrap" }}>
             {r.kind === "exam" ? "Exam" : "Due"} {flag}
           </span>
         )}
@@ -117,3 +117,11 @@ function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; 
 
 /** "A", "A and B", "A, B and C". */
 const named = (titles: string[]) => (titles.length < 2 ? titles.join("") : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`)
+
+/** Clear of the due's diamond (10px turned 45°: 7px either side of its day, a 2px ring) and a gap: past it, or before it
+ * near the end where there's no room after (30 Nov, the user's screenshot: "Exam Sun 13" began on the diamond's corner,
+ * 6px past its day; at the end it sat at the edge, over a diamond there). */
+export const FLAG_CLEAR = 12
+export function flagAt(pct: number): { left: string } | { right: string } {
+  return pct > 82 ? { right: `calc(${100 - pct}% + ${FLAG_CLEAR}px)` } : { left: `calc(${pct}% + ${FLAG_CLEAR}px)` }
+}
