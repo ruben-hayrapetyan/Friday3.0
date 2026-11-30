@@ -3550,7 +3550,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your meals of the last two weeks, what Friday learned from them, the meal to offer now or the one you're */
+        /** Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer */
         get: operations["meals"];
         put?: never;
         post?: never;
@@ -8147,6 +8147,11 @@ export interface components {
              */
             learned?: components["schemas"]["MealLearnedOut"][];
             /**
+             * Weeks
+             * @default 2
+             */
+            weeks?: number;
+            /**
              * Changes
              * @default []
              */
@@ -11180,10 +11185,10 @@ export interface components {
             /** Done Id */
             done_id?: number | null;
             /**
-             * On Break
+             * Left Out
              * @default false
              */
-            on_break?: boolean;
+            left_out?: boolean;
             /** Wind Down Min */
             wind_down_min?: number | null;
         };
@@ -11204,6 +11209,11 @@ export interface components {
             nights?: components["schemas"]["SleepNightOut"][];
             /** Average Slept Min */
             average_slept_min?: number | null;
+            /**
+             * Weeks
+             * @default 2
+             */
+            weeks?: number;
             /** Usual Night Min */
             usual_night_min?: number | null;
             /**
@@ -12594,6 +12604,10 @@ export interface components {
             plan_repeating?: boolean | null;
             /** Keep Sleep */
             keep_sleep?: boolean | null;
+            /** Count Meals */
+            count_meals?: boolean | null;
+            /** Count Sleep */
+            count_sleep?: boolean | null;
         };
         /** VacationAddResult */
         VacationAddResult: {
@@ -12706,11 +12720,15 @@ export interface components {
             plan_repeating?: boolean | null;
             /** Keep Sleep */
             keep_sleep?: boolean | null;
+            /** Count Meals */
+            count_meals?: boolean | null;
+            /** Count Sleep */
+            count_sleep?: boolean | null;
             /**
              * Defaults
              * @default []
              */
-            defaults?: ("work_min" | "pause" | "plan_meals" | "plan_repeating" | "keep_sleep")[];
+            defaults?: ("work_min" | "pause" | "plan_meals" | "plan_repeating" | "keep_sleep" | "count_meals" | "count_sleep")[];
         };
         /** VacationEditResult */
         VacationEditResult: {
@@ -12759,6 +12777,16 @@ export interface components {
             plan_repeating: boolean;
             /** Keep Sleep */
             keep_sleep: boolean;
+            /**
+             * Count Meals
+             * @default false
+             */
+            count_meals?: boolean;
+            /**
+             * Count Sleep
+             * @default false
+             */
+            count_sleep?: boolean;
             /** Own */
             own: string[];
         };
@@ -20405,7 +20433,9 @@ export interface operations {
     };
     meals: {
         parameters: {
-            query?: never;
+            query?: {
+                weeks?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -20419,6 +20449,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MealsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -21025,7 +21064,9 @@ export interface operations {
     };
     sleep: {
         parameters: {
-            query?: never;
+            query?: {
+                weeks?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21039,6 +21080,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SleepOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

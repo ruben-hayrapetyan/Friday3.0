@@ -41,8 +41,11 @@ export function skipSaid(share: number | null | undefined, days = 0, group = "da
 }
 
 /** `here`: on Insights → Meals itself, with no link to it, and nothing while tracking is off (its switch is below). */
-export function MealsSection({ here = false }: { here?: boolean }) {
-  const meals = useMeals().data
+/** A break's days are in the figures only when it counts them (30 Nov: a switch apart from planning them). */
+export const countsNote = "; a break's days only when it counts them"
+
+export function MealsSection({ here = false, weeks = 2 }: { here?: boolean; weeks?: number }) {
+  const meals = useMeals(weeks).data
   const navigate = useNavigate()
   const log = here ? undefined : (
     <button className="fr-link" onClick={() => navigate("/insights?tab=meals")} style={{ fontSize: 12 }}>
@@ -58,7 +61,7 @@ export function MealsSection({ here = false }: { here?: boolean }) {
     )
   const days = meals.days ?? []
   return (
-    <Section title="Meals" note="When you eat, for how long, and what you skip: from your last 8 weeks, breaks left out" right={log}>
+    <Section title="Meals" note={`When you eat, for how long, and what you skip, from the ${meals.weeks ?? weeks} weeks below${countsNote}`} right={log}>
       <Usual learned={meals.learned ?? []} minDays={meals.min_days ?? 4} />
       {days.length ? <Timeline days={days} /> : <span style={{ color: "var(--color-neutral-400)" }}>No meals yet. Tap “Eating now” in the Now bar around a mealtime, or log one {here ? "below" : <>in Insights → Meals</>}.</span>}
       <Offers meals={meals} />

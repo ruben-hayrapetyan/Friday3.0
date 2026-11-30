@@ -194,3 +194,27 @@ describe("ways into a break", () => {
     expect(screen.queryByRole("menu", { name: "These days" })).toBeNull()
   })
 })
+
+// 30 Nov, the user: "it should be two separate switches, one for planning, one for counting (if enabled in the global
+// settings)"
+describe("a break's meals and sleep in Insights", () => {
+  it("are counted by a switch of their own, shown while you track them", async () => {
+    const { today } = await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })
+    const was = await friday.q<{ meal_tracking: object; sleep_tracking: object }>("settings")
+    await friday.c("settings_set", { key: "meal_tracking", value: { ...was.meal_tracking, on: true } })
+    await friday.c("settings_set", { key: "sleep_tracking", value: { ...was.sleep_tracking, on: false } })
+    await friday.c("vacation_add", { name: "Long weekend", start: today, end: addDays(today, 2), mode: "off" })
+    const { user } = await openFriday("/")
+    await user.click(await screen.findByRole("button", { name: "Breaks, 1 break planned" }, { timeout: 15_000 }))
+    await user.click(within(await screen.findByRole("dialog", { name: "Breaks" })).getByRole("button", { name: /^Long weekend/ }))
+    const count = await screen.findByRole("switch", { name: "Count this break's meals in Insights" })
+    expect(count.getAttribute("aria-checked")).toBe("false") // off unless you say
+    expect(screen.getByRole("switch", { name: "Plan meals during the break" })).toBeTruthy() // planning apart
+    expect(screen.queryByRole("switch", { name: "Count this break's sleep in Insights" })).toBeNull() // not tracked
+    await user.click(count)
+    expect((await waitForSent("vacation_edit")).body).toMatchObject({ count_meals: true })
+    await friday.c("vacation_delete", { id: (await friday.q<{ vacations: { id: number }[] }>("vacations")).vacations[0].id })
+    await friday.c("settings_set", { key: "meal_tracking", value: was.meal_tracking })
+    await friday.c("settings_set", { key: "sleep_tracking", value: was.sleep_tracking })
+  })
+})

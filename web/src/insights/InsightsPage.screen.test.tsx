@@ -352,3 +352,16 @@ describe("Insights → Sleep and Meals", () => {
     expect(sent.map((s) => s.name)).toEqual([])
   })
 })
+
+// 30 Nov, the user: "i don't think the averages make sense", "from the period selected above (the 2, 4, 12 weeks)"
+describe("meals and sleep in the period picked above", () => {
+  it("the Meals tab has the period too, and its figures and days follow it", async () => {
+    const was = await friday.q<{ meal_tracking: object }>("settings")
+    await friday.c("settings_set", { key: "meal_tracking", value: { ...was.meal_tracking, on: true } })
+    const { user } = await openFriday("/insights?tab=meals")
+    expect(await screen.findByText(/from the 4 weeks below/, {}, { timeout: 10_000 })).toBeTruthy() // the page's 4 weeks
+    await user.click(screen.getByRole("button", { name: "12 weeks" }))
+    expect(await screen.findByText(/from the 12 weeks below/, {}, { timeout: 10_000 })).toBeTruthy()
+    await friday.c("settings_set", { key: "meal_tracking", value: was.meal_tracking })
+  })
+})

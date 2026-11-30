@@ -68,6 +68,15 @@ export function BreaksSection() {
           {defaults.plan_meals ? "Planned as usual" : "Not planned"}
         </label>
       </Field>
+      {/* counting apart from planning, while you track them (30 Nov, the user: "two separate switches") */}
+      {tracking(settings, "meal_tracking") && (
+        <Field name="Meals in Insights" note="Whether meals on break days count toward your usual meals in Insights and what Friday learns.">
+          <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <Switch on={!!defaults.count_meals} onToggle={() => set({ count_meals: !defaults.count_meals })} label="Count meals on break days in Insights" />
+            {defaults.count_meals ? "Counted" : "Left out"}
+          </label>
+        </Field>
+      )}
       <Field name="Repeating tasks" note="Whether to-dos that repeat, like errands and chores, are planned on break days.">
         <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Switch on={defaults.plan_repeating ?? false} onToggle={() => set({ plan_repeating: !defaults.plan_repeating })} label="Plan repeating tasks on break days" />
@@ -80,6 +89,19 @@ export function BreaksSection() {
           {defaults.keep_sleep ? "Your usual schedule" : "Not planned"}
         </label>
       </Field>
+      {tracking(settings, "sleep_tracking") && (
+        <Field name="Sleep in Insights" note="Whether nights on a break count toward your usual sleep in Insights and what Friday learns.">
+          <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <Switch on={!!defaults.count_sleep} onToggle={() => set({ count_sleep: !defaults.count_sleep })} label="Count sleep on break days in Insights" />
+            {defaults.count_sleep ? "Counted" : "Left out"}
+          </label>
+        </Field>
+      )}
     </>
   )
+}
+
+/** Whether you track meals or sleep (Settings → Meals / Sleep): their counting switch shows only then. */
+function tracking(settings: Record<string, unknown> | undefined, key: "meal_tracking" | "sleep_tracking"): boolean {
+  return !!(settings?.[key] as { on?: boolean } | undefined)?.on
 }

@@ -8,11 +8,10 @@ import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from friday.api.commands import Changed, SleepMarkEditInput, SleepMarkInput, SleepMarkRef, SleepSkipInput
-from friday.api.types import Empty
+from friday.api.commands import Changed, PeriodInput, SleepMarkEditInput, SleepMarkInput, SleepMarkRef, SleepSkipInput
 from friday.api.views import SleepAsk, SleepChangeOut, SleepNightOut, SleepOut
 from friday.commands.conflicts import minutes, short_nights
-from friday.commands.eating import on_a_break
+from friday.commands.eating import not_counted
 from friday.commands.napping import shown as naps_shown
 from friday.commands.napping import taking, usual_min, wake
 from friday.commands.registry import Ctx, command, query
@@ -206,7 +205,7 @@ def no_sleep_today(ctx: Ctx) -> bool:
 
 
 @query("sleep")
-def sleep(ctx: Ctx, inp: Empty) -> SleepOut:
+def sleep(ctx: Ctx, inp: PeriodInput) -> SleepOut:
     """Your nights, routines and the times Friday has learned, with the tap to offer now.
 
     Your morning routine and evening wind-down, learned bedtimes and wake times, and the tap that fits: "I'm up" in
@@ -215,11 +214,12 @@ def sleep(ctx: Ctx, inp: Empty) -> SleepOut:
     if not tracking_on.on or ctx.settings["sleep"] is None:
         return SleepOut(on=False, min_nights=tracking_on.min_nights)
     overrides = day_overrides(ctx.conn, ctx.user_id)
-    nights = recorded(ctx, LEARN_DAYS)
-    # learned from nights off a break, any break (30 Nov, a tester: the averages matched no way of counting, breaks in
-    # or out; the 18 Nov design, learning and Insights pause on break days)
-    away = on_a_break(ctx)
-    learned = learn([n for n in nights.values() if not away(n.date)], tracking_on.min_nights)
+    nights = recorded(ctx, max(LEARN_DAYS, inp.weeks * 7))
+    # a break's nights only when it counts its sleep (30 Nov, the user: "two separate switches, one for planning, one
+    # for counting")
+    away = not_counted(ctx, "sleep")
+    since = ctx.today - timedelta(days=LEARN_DAYS)  # what Friday learns: the last eight weeks
+    learned = learn([n for n in nights.values() if n.date >= since and not away(n.date)], tracking_on.min_nights)
     found = changes(learned, ctx.settings["sleep"])
     suggested = None
     against: list[str] = []
@@ -241,11 +241,11 @@ def sleep(ctx: Ctx, inp: Empty) -> SleepOut:
             )
     now = to_local(ctx.now_utc, ctx.tz)
     shown = sorted(
-        (n for n in nights.values() if n.date >= now.date() - timedelta(days=SHOWN_DAYS)),
+        (n for n in nights.values() if n.date >= now.date() - timedelta(days=inp.weeks * 7)),
         key=lambda n: n.date,
         reverse=True,
     )
-    full = [n.slept_min for n in shown if n.slept_min is not None and not away(n.date)][:7]
+    full = [n.slept_min for n in shown if n.slept_min is not None and not away(n.date)]  # the period's, all (30 Nov)
     this_morning = nights.get(now.date() - timedelta(days=1))
     tonight = nights.get(evening_of(now, ctx.day_start))
     nap = taking(ctx)
@@ -256,6 +256,7 @@ def sleep(ctx: Ctx, inp: Empty) -> SleepOut:
         ready=format_local(this_morning.ready_at) if this_morning and this_morning.ready_at else None,
         nights=[night_out(ctx, overrides, n, away(n.date)) for n in shown],
         average_slept_min=round(sum(full) / len(full)) if full else None,
+        weeks=inp.weeks,
         usual_night_min=usual_night(ctx),
         routine_min=learned.routine_min,
         wind_down_min=learned.wind_down_min,
@@ -318,7 +319,7 @@ def offer(ctx: Ctx, now: datetime, nights: dict, overrides: dict, morning_hours:
     return None
 
 
-def night_out(ctx: Ctx, overrides: dict, night: Night, on_break: bool = False) -> SleepNightOut:
+def night_out(ctx: Ctx, overrides: dict, night: Night, left_out: bool = False) -> SleepNightOut:
     local = lambda m: format_local(m.at) if m else None  # noqa: E731
     bedtime, wake, _ = night_times(ctx.settings, overrides, night.date, ctx.tz, ctx.day_start)
     return SleepNightOut(
@@ -339,5 +340,5 @@ def night_out(ctx: Ctx, overrides: dict, night: Night, on_break: bool = False) -
         done_timed=night.done is None and night.done_from_timer is not None,
         done_id=night.done.id if night.done else None,
         wind_down_min=night.wind_down_min,
-        on_break=on_break,
+        left_out=left_out,
     )

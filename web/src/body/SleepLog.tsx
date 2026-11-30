@@ -23,9 +23,9 @@ const TAPS = [
   { kind: "ready", icon: "coffee", button: "Ready to work" },
 ] as const
 
-export function SleepLog() {
+export function SleepLog({ weeks = 2 }: { weeks?: number }) {
   const settings = useSettings().data as Record<string, { on?: boolean }> | undefined
-  const sleep = useSleep().data
+  const sleep = useSleep(weeks).data
   const save = useCommand("settings_set", { label: () => "Saved" })
   const on = !!settings?.sleep_tracking?.on
   const toggle = (

@@ -14,6 +14,7 @@ import { toMin } from "@/lib/time"
 import { daysSaid } from "@/settings/SleepTracking"
 import { InboxLink } from "./Learned"
 import { Section } from "./Section"
+import { countsNote } from "./Meals"
 
 const FROM = 20 * 60 // the timeline runs from 8pm on the night's day…
 const SPAN = 17 * 60 // …to 1pm the next day
@@ -40,8 +41,8 @@ export function usual(times: string[], night: boolean): string | null {
 }
 
 /** `here`: on Insights → Sleep itself, with no link to it, and nothing while tracking is off (its switch is below). */
-export function SleepSection({ here = false }: { here?: boolean }) {
-  const sleep = useSleep().data
+export function SleepSection({ here = false, weeks = 2 }: { here?: boolean; weeks?: number }) {
+  const sleep = useSleep(weeks).data
   const navigate = useNavigate()
   const log = here ? undefined : (
     <button className="fr-link" onClick={() => navigate("/insights?tab=sleep")} style={{ fontSize: 12 }}>
@@ -57,7 +58,7 @@ export function SleepSection({ here = false }: { here?: boolean }) {
     )
   const nights = sleep.nights ?? []
   return (
-    <Section title="Sleep" note="Your last two weeks of nights, and what Friday learned from them: nights on a break left out" right={log}>
+    <Section title="Sleep" note={`Your last ${sleep.weeks ?? weeks} weeks of nights${countsNote}, and what Friday learned from its last 8`} right={log}>
       <Usual sleep={sleep} />
       {nights.length ? <Timeline nights={nights} usual={sleep.usual_night_min ?? null} /> : <span style={{ color: "var(--color-neutral-400)" }}>No nights yet. Tap “Going to bed” and “I’m up” in the Now bar, or log last night {here ? "below" : <>in Insights → Sleep</>}.</span>}
       <LearnedSleep sleep={sleep} />
@@ -75,7 +76,7 @@ function Usual({ sleep }: { sleep: Schemas["SleepOut"] }) {
   const wind = middle(nights.flatMap((n) => (n.wind_down_min != null ? [n.wind_down_min] : [])))
   const quarter = (m: number) => dur(Math.max(15, Math.round(m / 15) * 15))
   const stats: [string, string][] = [
-    [sleep.average_slept_min ? dur(sleep.average_slept_min) : "—", "of sleep a night, your last 7 nights"],
+    [sleep.average_slept_min ? dur(sleep.average_slept_min) : "—", `of sleep a night, these ${sleep.weeks ?? 2} weeks`],
     [bed ? clockTime(bed) : "—", "usually to bed"],
     [up ? clockTime(up) : "—", "usually up"],
     [wind != null ? quarter(wind) : "—", "from done with work to bed"],
@@ -228,6 +229,6 @@ function LearnedSleep({ sleep }: { sleep: Schemas["SleepOut"] }) {
 }
 
 /** The nights what's usual is read from: those off a break. */
-export function usualNights<T extends { on_break?: boolean | null }>(nights: T[]): T[] {
-  return nights.filter((n) => !n.on_break)
+export function usualNights<T extends { left_out?: boolean | null }>(nights: T[]): T[] {
+  return nights.filter((n) => !n.left_out)
 }

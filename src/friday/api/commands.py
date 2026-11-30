@@ -665,6 +665,12 @@ class InsightsInput(Model):
     weeks: int = Field(4, ge=1, le=52)
 
 
+class PeriodInput(Model):
+    """The weeks a meals or sleep card's figures and days come from: Insights' period (2, 4 or 12 weeks; 30 Nov)."""
+
+    weeks: int = Field(2, ge=1, le=52)
+
+
 class WeekNoteInput(Model):
     week: str  # the week's first day
     feel: str | None = None  # how it felt, one of a few words
@@ -1332,6 +1338,8 @@ class VacationAddInput(Model):
     plan_meals: bool | None = None
     plan_repeating: bool | None = None
     keep_sleep: bool | None = None
+    count_meals: bool | None = None  # its meals count toward what's usual (30 Nov)
+    count_sleep: bool | None = None
 
 
 class VacationEditInput(Model):
@@ -1348,7 +1356,11 @@ class VacationEditInput(Model):
     plan_meals: bool | None = None
     plan_repeating: bool | None = None
     keep_sleep: bool | None = None
-    defaults: list[Literal["work_min", "pause", "plan_meals", "plan_repeating", "keep_sleep"]] = []
+    count_meals: bool | None = None
+    count_sleep: bool | None = None
+    defaults: list[
+        Literal["work_min", "pause", "plan_meals", "plan_repeating", "keep_sleep", "count_meals", "count_sleep"]
+    ] = []
 
 
 class VacationOut(Model):
@@ -1363,6 +1375,8 @@ class VacationOut(Model):
     plan_meals: bool
     plan_repeating: bool  # repeating tasks (errands, chores) on its days
     keep_sleep: bool
+    count_meals: bool = False  # its meals count toward what's usual (30 Nov)
+    count_sleep: bool = False
     own: list[str]  # what this break set itself; the rest follows your defaults
 
 

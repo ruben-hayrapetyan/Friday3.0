@@ -12,19 +12,19 @@ import { SleepLog } from "./SleepLog"
 import { dockRoom } from "@/now/dockRoom"
 
 /** Sleep or Meals, as Insights shows it. */
-export function BodyTab({ tab }: { tab: "sleep" | "meals" }) {
+export function BodyTab({ tab, weeks = 2 }: { tab: "sleep" | "meals"; weeks?: number }) {
   return (
     <div className="fr-panel" style={{ overflowY: "auto" }}>
       <div className="fr-gutter" data-tour="tracking" style={{ maxWidth: 1080, padding: `12px 40px ${dockRoom(120)}`, display: "flex", flexDirection: "column", gap: 28 }}>
         {tab === "sleep" ? (
           <>
-            <SleepSection here />
-            <SleepLog />
+            <SleepSection here weeks={weeks} />
+            <SleepLog weeks={weeks} />
           </>
         ) : (
           <>
-            <MealsSection here />
-            <MealLog />
+            <MealsSection here weeks={weeks} />
+            <MealLog weeks={weeks} />
           </>
         )}
       </div>

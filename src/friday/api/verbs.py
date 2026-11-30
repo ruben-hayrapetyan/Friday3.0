@@ -798,10 +798,10 @@ VERBS = {
     "meals": Verb(
         "GET",
         "/api/q/meals",
-        commands.Empty,
+        commands.PeriodInput,
         False,
         False,
-        "Your meals of the last two weeks, what Friday learned from them, the meal to offer now or the one you're",
+        "Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer",
     ),
     "nap_edit": Verb(
         "POST",
@@ -1386,7 +1386,7 @@ VERBS = {
     "sleep": Verb(
         "GET",
         "/api/q/sleep",
-        commands.Empty,
+        commands.PeriodInput,
         False,
         False,
         "Your nights, routines and the times Friday has learned, with the tap to offer now.",
