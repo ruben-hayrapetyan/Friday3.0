@@ -70,7 +70,7 @@ def today() -> str:
 
 
 def test_triage_offers_nothing_when_nothing_is_late(friday: Friday) -> None:
-    assert friday.q("triage") == {"late": {}, "options": []}
+    assert friday.q("triage") == {"late": {}, "options": [], "late_ids": [], "events": []}
 
 
 @pytest.fixture(scope="module")
@@ -207,7 +207,7 @@ def test_applying_a_triage_option_makes_the_work_on_time(friday: Friday, week: d
         friday.c(step["command"], **step["input"])
     planned(friday)
     assert friday.until(lambda: "essay" not in friday.q("status")["late"])
-    assert friday.q("triage") == {"late": {}, "options": []}
+    assert friday.q("triage") == {"late": {}, "options": [], "late_ids": [], "events": []}
 
 
 def test_what_changed_after_dropping_work_lists_its_blocks_removed(friday: Friday, week: dict) -> None:
