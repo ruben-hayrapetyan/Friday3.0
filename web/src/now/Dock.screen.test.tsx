@@ -7,7 +7,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { addDays } from "@/lib/time"
-import { span } from "@/lib/format"
+import { dur, span } from "@/lib/format"
 import { friday, openFriday, sent, waitForSent } from "@/test/friday"
 import { RING } from "./Dock"
 
@@ -331,6 +331,21 @@ describe("between timers", () => {
     await waitFor(() => expect(inDock().getByTitle(/^Resume the timer: .* done so far/).textContent).toMatch("Resume"))
   })
 
+  // 30 Nov, the user: "what does the bar under the assignment mean ... deos it mean percent of assignment completed":
+  // it was how far through the planned block you were; now it is how much of the task is done, as To-do details says
+  it("draws how much of the task is done along its top, not how far through the block you are", async () => {
+    const items = await friday.q<Schemas["ItemOut"][]>("items")
+    const begun = items.find((i) => i.when !== "fixed" && i.amount === "fixed" && i.done_min > 0 && (i.remaining_min ?? 0) > 0) as Schemas["ItemOut"]
+    const [a] = await work()
+    const { client } = await openDock()
+    // ten minutes into an hour's block: the block's share would be 17%
+    await sayNow(client, (_, local) => ({ current: { ...a, item_id: begun.id, title: begun.title, start: at(local, -10), end: at(local, 50) }, current_source: "block" }))
+    const total = begun.done_min + (begun.remaining_min ?? 0)
+    const line = () => inDock().getByRole("progressbar") // asked again: the class the server said first had its own
+    await waitFor(() => expect(line().getAttribute("title")).toBe(`${dur(begun.done_min)} of ${dur(total)} done`))
+    expect(line().getAttribute("aria-valuenow")).toBe(String(Math.round((begun.done_min / total) * 100)))
+  })
+
   it("in a class: the class, until when, and what's after", async () => {
     const { client } = await openDock()
     const first = addDays((await calendar()).today, 4)
@@ -342,6 +357,8 @@ describe("between timers", () => {
     }))
     expect(await inDock().findByText("MATH 1910 Lecture")).toBeTruthy()
     expect(inDock().getByText(/^Now, until /)).toBeTruthy()
+    const line = inDock().getByRole("progressbar") // a class: how much of it has gone, 20 minutes of 50
+    expect(line.getAttribute("title")).toMatch(/^2[01]m of 50m gone$/)
     expect(inDock().queryByRole("button", { name: "More" })).toBeNull()
   })
 

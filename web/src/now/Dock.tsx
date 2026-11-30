@@ -35,6 +35,7 @@ import { useBreaks } from "./breaks"
 import { mealLabel } from "@/body/mealNames"
 import { covered, DOCK_VAR } from "./dockRoom"
 import { type Running, runningNow } from "./running"
+import { eventLine, type Line, taskLine } from "./lineShare"
 
 type Menu = "time" | "more" | "swap" | null
 type Fit = { item_id: number; title: string; minutes: number }
@@ -350,8 +351,6 @@ const dim = { overflow: "hidden", textOverflow: "ellipsis", color: "var(--color-
 const kickerTime = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } as const
 const buttons = { display: "flex", gap: 6, flex: "none" } as const
 const titleStyle = { fontSize: 22, lineHeight: 1.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const
-const clamp = (x: number) => Math.max(0, Math.min(100, x))
-const share = (cur: Block, nowMin: number) => clamp(((nowMin - toMin(cur.start)) / Math.max(1, toMin(cur.end) - toMin(cur.start))) * 100)
 
 /** The timer running on what you're doing: the seconds, the plan's room for it, then what's next. */
 function Timing({ cur, elapsed, started, next, thenSame, dot, menu, onMenu, onFold }: State & { elapsed: number; started: string | null; thenSame: boolean }) {
@@ -362,12 +361,13 @@ function Timing({ cur, elapsed, started, next, thenSame, dot, menu, onMenu, onFo
   // What's also planned next is this work (21 Nov, a user's notes: "0:09 left · then Preliminary Thesis 20:00" over
   // "48m left"): how long it has left in all, as the estimate below says, not this block; "then" is the next other.
   const item = useItem(thenSame ? cur.item_id : null).data?.item
+  const task = useItem(cur.item_id).data?.item // the line: how much of it is done, the timer's minutes in
   const all = item && item.amount === "fixed" && item.duration_min != null ? item.duration_min - item.done_min - Math.floor(seconds / 60) : null
   const left = all ?? toMin(cur.end) - nowMin
   const [forgot, setForgot] = useState(false)
   return (
     <>
-      <Bar pct={share(cur, nowMin)} live />
+      <Bar line={taskLine(task, Math.floor(seconds / 60))} live />
       <div style={row}>
         <div {...foldable(onFold)} style={{ ...column, ...foldable(onFold).style }}>
           <div style={kicker}>
@@ -450,10 +450,11 @@ function On({ cur, next, dot, menu, onMenu, onFold }: State) {
   const nowMin = useClock()
   const start = useCommand("start", { label: (o) => o.result.message ?? "Timing" })
   const done = useCommand("done", { label: () => `${cur.title}: done` })
-  const worked = useItem(cur.item_id).data?.item.done_min ?? 0 // some done already: Resume, not Start
+  const task = useItem(cur.item_id).data?.item
+  const worked = task?.done_min ?? 0 // some done already: Resume, not Start
   return (
     <>
-      <Bar pct={share(cur, nowMin)} />
+      <Bar line={taskLine(task)} />
       <div style={row}>
         <div {...foldable(onFold)} style={{ ...column, ...foldable(onFold).style }}>
           <div style={kicker}>
@@ -488,7 +489,7 @@ function InEvent({ cur, next, dot, onFold }: { cur: Block; next: string; dot: st
   const nowMin = useClock()
   return (
     <>
-      <Bar pct={share(cur, nowMin)} muted />
+      <Bar line={eventLine(cur, nowMin)} muted />
       <div style={row}>
         <div {...foldable(onFold)} style={{ ...column, ...foldable(onFold).style }}>
           <div style={kicker}>
@@ -584,11 +585,24 @@ function Free({ until, gap, next, fits, today, onFold }: FreeProps) {
   )
 }
 
-function Bar({ pct, live, muted }: { pct: number; live?: boolean; muted?: boolean }) {
+/** The line along the bar's top: for work, how much of it is done; in a class, how much of it has gone (30 Nov: it
+ * was how far through the planned block you were, unlabeled, and read as how much of the assignment was done). Its
+ * words on hover; 6px to hover over, 2px drawn. */
+function Bar({ line, live, muted }: { line: Line; live?: boolean; muted?: boolean }) {
   const color = muted ? "var(--color-neutral-500)" : "var(--color-accent)"
   return (
-    <div style={{ height: 2, background: "color-mix(in srgb, var(--color-text) 6%, transparent)" }}>
-      <div style={{ height: "100%", width: `${pct}%`, background: color, boxShadow: live ? "0 0 calc(12px * var(--g-dock)) calc(2px * var(--g-dock)) var(--color-accent)" : undefined }} />
+    <div
+      role="progressbar"
+      aria-label={line.words || "How much is done"}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={line.pct}
+      title={line.words || undefined}
+      style={{ height: 6, marginBottom: -4, position: "relative", zIndex: 1 }}
+    >
+      <div style={{ height: 2, background: "color-mix(in srgb, var(--color-text) 6%, transparent)" }}>
+        <div style={{ height: "100%", width: `${line.pct}%`, background: color, boxShadow: live ? "0 0 calc(12px * var(--g-dock)) calc(2px * var(--g-dock)) var(--color-accent)" : undefined }} />
+      </div>
     </div>
   )
 }
