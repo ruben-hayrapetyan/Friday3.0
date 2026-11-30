@@ -10,7 +10,7 @@ import { runTogether, undoAll, useCommand } from "@/hooks/useCommand"
 import { useHorizon, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { ChangeList } from "@/components/ChangeList"
 import { because } from "@/lib/changes"
-import { dur, when } from "@/lib/format"
+import { clockSpan, dur, weekday, when } from "@/lib/format"
 import { hoursSaid, overSentence } from "@/lib/load"
 import { nextBlocks } from "@/lib/todo"
 import { useLook } from "@/theme/LookProvider"
@@ -254,12 +254,14 @@ export function briefDue(today: string): boolean {
  * being worked out again, and Skip only marked it for Apply). */
 type Said = "working" | "skipped" | "going"
 function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOption"]; said?: Said; onSkip: () => void; onGoing: () => void }) {
+  // one you've worked through before is offered to work through, not skip (30 Nov, your answer)
+  const through = option.action.startsWith("Work through ")
   return (
     <div className="fr-hover" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: said === "skipped" ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined, opacity: said === "going" ? 0.6 : 1 }}>
       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
         <span style={{ fontWeight: 500 }}>{option.action}</span>
         <span style={{ fontSize: 12, color: "var(--color-neutral-400)", textWrap: "pretty" }}>
-          {said === "going" ? "You’re going: Friday won’t suggest skipping it again" : said === "skipped" ? "Skipped: it stays on your calendar, and Friday plans work over it" : option.side_effects?.join("; ")}
+          {said === "going" ? "You’re going: Friday won’t suggest skipping it again" : said === "skipped" ? (through ? "Working through it: Friday plans work in its time" : "Skipped: it stays on your calendar, and Friday plans work over it") : option.side_effects?.join("; ")}
         </span>
       </span>
       <span className="tnum" style={{ fontSize: 13, fontWeight: 500, color: "var(--color-accent-300)", whiteSpace: "nowrap" }}>
@@ -269,10 +271,49 @@ function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOpt
         <button aria-pressed={said === "going"} onClick={onGoing} disabled={!!said} title="You go to it: Friday stops suggesting it">
           Going
         </button>
-        <button aria-pressed={said === "skipped"} onClick={onSkip} disabled={!!said} title="Skip it this time: it stays on your calendar">
-          Skip
+        <button aria-pressed={said === "skipped"} onClick={onSkip} disabled={!!said} title={through ? "Work through it this time: you're there, and Friday plans work in its time" : "Skip it this time: it stays on your calendar"}>
+          {through ? "Work through" : "Skip"}
         </button>
       </span>
+    </div>
+  )
+}
+
+/** "Pick an event to work through…" (30 Nov, a tester: "ask if there is an event you can skip/work through"; your
+ * answer): the events before the late work's due, each one click to work through. */
+function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
+  const [open, setOpen] = useState(false)
+  const through = useCommand("event_choice", { label: (o) => o.result.message ?? "Working through it" })
+  const client = useQueryClient()
+  const [done, setDone] = useState<number[]>([])
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <button className="fr-plain fr-link" onClick={() => setOpen(!open)} aria-expanded={open} style={{ alignSelf: "flex-start", fontSize: 13 }}>
+        Pick an event to work through…
+      </button>
+      {open &&
+        events.map((e) => (
+          <div key={e.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: "6px 12px", borderRadius: "var(--radius-md)" }}>
+            <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <span style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.title}</span>
+              <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
+                {weekday(e.start.slice(0, 10))} {clockSpan(e.start, e.end)}
+              </span>
+            </span>
+            <button
+              className="btn btn-secondary"
+              disabled={done.includes(e.id)}
+              onClick={() => {
+                setDone([...done, e.id])
+                through({ id: e.id, choice: "through" })
+                client.invalidateQueries({ queryKey: ["triage"] })
+              }}
+              style={{ fontSize: 12 }}
+            >
+              {done.includes(e.id) ? "Working through it" : "Work through"}
+            </button>
+          </div>
+        ))}
     </div>
   )
 }
@@ -310,6 +351,7 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
     onClose()
   }
   const toggle = (a: string) => setChosen(chosen.includes(a) ? chosen.filter((x) => x !== a) : [...chosen, a])
+  const leave = useCommand("late_accept", { label: (o) => o.result.message ?? "Left late" })
   // "I'm going": never offered again. Said on the row at once; the options are worked out again
   // behind it.
   const going = async (o: Schemas["TriageOption"]) => {
@@ -395,13 +437,20 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      {late > 0 && !!data?.events?.length && <PickEvent events={data.events} />}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <span className="fr-kicker" style={{ flex: 1 }}>
           Every change can be undone from the plan.
         </span>
         <button className="btn btn-ghost" onClick={onClose}>
           Cancel
         </button>
+        {/* always there (30 Nov, a tester's list of what late work should offer: "Leave it late") */}
+        {late > 0 && !!data?.late_ids?.length && (
+          <button className="btn btn-secondary" onClick={() => (leave({ item_ids: data.late_ids ?? [] }), onClose())}>
+            Leave it late
+          </button>
+        )}
         <button className="btn btn-primary" onClick={apply} disabled={!chosen.length || applying}>
           Apply {chosen.length > 1 ? `${chosen.length} changes` : ""}
         </button>
