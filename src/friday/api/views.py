@@ -874,7 +874,7 @@ class SleepNightOut(Model):
     done: str | None = None  # done with work, that evening
     done_timed: bool = False  # done is the last timer you stopped before bed, not a tap
     done_id: int | None = None
-    on_break: bool = False  # on a break: shown, but out of what's usual and the average (30 Nov)
+    left_out: bool = False  # on a break that doesn't count its sleep: shown, out of what's usual (30 Nov)
     wind_down_min: int | None = None  # done with work to bed
 
 
@@ -995,8 +995,9 @@ class MealsOut(Model):
     eating: MealOut | None = None  # the meal you're eating now
     next: str | None = None  # the meal the Now bar offers now, when you aren't eating
     again: str | None = None  # the meal you last had today, offered again when you aren't eating ("Another dinner")
-    days: list[MealDayOut] = []  # the last two weeks, newest first
-    learned: list[MealLearnedOut] = []
+    days: list[MealDayOut] = []  # the period's days, newest first
+    learned: list[MealLearnedOut] = []  # what's usual in those days (the card's figures)
+    weeks: int = 2  # the period
     changes: list[MealChangeOut] = []  # routine lengths 10 minutes or more off what you take
     min_days: int = 4
     times: list[MealTimeOut] = []  # routines whose window is well off when you eat
@@ -1031,8 +1032,9 @@ class SleepOut(Model):
     next: Literal["up", "ready", "done", "bed"] | None = None  # the tap the Now bar offers now
     up: str | None = None  # this morning's, local
     ready: str | None = None
-    nights: list[SleepNightOut] = []  # the last two weeks, newest first
-    average_slept_min: int | None = None  # over the last seven recorded nights
+    nights: list[SleepNightOut] = []  # the period's nights, newest first
+    average_slept_min: int | None = None  # over the period's nights that count (30 Nov: it was the last seven)
+    weeks: int = 2  # the period
     usual_night_min: int | None = None  # your usual night as your sleep setting has it; a night an hour under is short
     routine_min: dict[str, int] = {}  # learned, by the weekday of the morning
     wind_down_min: dict[str, int] = {}  # learned, done with work to bed, by the weekday of the evening

@@ -557,6 +557,9 @@ class BreakSettings(Model):
     plan_meals: bool = False  # 18 Nov: "don't plan meals and sleep as usual during break on default"
     plan_repeating: bool = False  # 21 Nov: "on vacation, errands/other repeated tasks should be turned off by default"
     keep_sleep: bool = False
+    # Its meals and sleep counted toward what's usual (Insights, learning): a switch apart from planning them (30 Nov)
+    count_meals: bool = False
+    count_sleep: bool = False
 
     @model_validator(mode="before")
     @classmethod

@@ -13468,8 +13468,22 @@
   },
   "/api/q/meals": {
    "get": {
-    "summary": "Your meals of the last two weeks, what Friday learned from them, the meal to offer now or the one you're",
+    "summary": "Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer",
     "operationId": "meals",
+    "parameters": [
+     {
+      "name": "weeks",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 52,
+       "minimum": 1,
+       "default": 2,
+       "title": "Weeks"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -13477,6 +13491,16 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/MealsOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -14243,6 +14267,20 @@
    "get": {
     "summary": "Your nights, routines and the times Friday has learned, with the tap to offer now.",
     "operationId": "sleep",
+    "parameters": [
+     {
+      "name": "weeks",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 52,
+       "minimum": 1,
+       "default": 2,
+       "title": "Weeks"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -14250,6 +14288,16 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/SleepOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -26312,6 +26360,11 @@
       "title": "Learned",
       "default": []
      },
+     "weeks": {
+      "type": "integer",
+      "title": "Weeks",
+      "default": 2
+     },
      "changes": {
       "items": {
        "$ref": "#/components/schemas/MealChangeOut"
@@ -35552,9 +35605,9 @@
       ],
       "title": "Done Id"
      },
-     "on_break": {
+     "left_out": {
       "type": "boolean",
-      "title": "On Break",
+      "title": "Left Out",
       "default": false
      },
      "wind_down_min": {
@@ -35640,6 +35693,11 @@
        }
       ],
       "title": "Average Slept Min"
+     },
+     "weeks": {
+      "type": "integer",
+      "title": "Weeks",
+      "default": 2
      },
      "usual_night_min": {
       "anyOf": [
@@ -39689,6 +39747,28 @@
        }
       ],
       "title": "Keep Sleep"
+     },
+     "count_meals": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Count Meals"
+     },
+     "count_sleep": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Count Sleep"
      }
     },
     "additionalProperties": false,
@@ -40045,6 +40125,28 @@
       ],
       "title": "Keep Sleep"
      },
+     "count_meals": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Count Meals"
+     },
+     "count_sleep": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Count Sleep"
+     },
      "defaults": {
       "items": {
        "type": "string",
@@ -40053,7 +40155,9 @@
         "pause",
         "plan_meals",
         "plan_repeating",
-        "keep_sleep"
+        "keep_sleep",
+        "count_meals",
+        "count_sleep"
        ]
       },
       "type": "array",
@@ -40187,6 +40291,16 @@
      "keep_sleep": {
       "type": "boolean",
       "title": "Keep Sleep"
+     },
+     "count_meals": {
+      "type": "boolean",
+      "title": "Count Meals",
+      "default": false
+     },
+     "count_sleep": {
+      "type": "boolean",
+      "title": "Count Sleep",
+      "default": false
      },
      "own": {
       "items": {

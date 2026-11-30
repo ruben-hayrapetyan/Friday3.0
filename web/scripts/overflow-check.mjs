@@ -117,6 +117,8 @@ const STATES = [
   { name: "inbox", path: "/inbox" },
   { name: "inbox messages", path: "/inbox", each: '[aria-label="Waiting for you"] [role="listitem"], [aria-label="Waiting for you"] > button', most: 12 },
   { name: "insights", path: "/insights" },
+  { name: "insights sleep", path: "/insights?tab=sleep" }, // 30 Nov: the period's figures, beside the period picked
+  { name: "insights meals", path: "/insights?tab=meals" },
   { name: "insights this week", path: "/insights?tab=week" }, // 22 Nov: what the review is for, and its steps
   { name: "sleep & meals", path: "/body" },
   { name: "rules", path: "/rules" },

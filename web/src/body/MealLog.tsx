@@ -20,9 +20,9 @@ export type MealKind = (typeof KINDS)[number]
 export const MEAL_ICON: Record<string, string> = { breakfast: "coffee", lunch: "bowl-food", dinner: "fork-knife", snack: "cookie" }
 export const named = (kind: string) => kind[0].toUpperCase() + kind.slice(1)
 
-export function MealLog() {
+export function MealLog({ weeks = 2 }: { weeks?: number }) {
   const settings = useSettings().data as Record<string, { on?: boolean }> | undefined
-  const meals = useMeals().data
+  const meals = useMeals(weeks).data
   const save = useCommand("settings_set", { label: () => "Saved" })
   const on = !!settings?.meal_tracking?.on
   const toggle = (

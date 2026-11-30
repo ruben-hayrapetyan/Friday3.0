@@ -28,9 +28,9 @@ from friday.api.commands import (
     MealRef,
     MealSkipInput,
     MealStartInput,
+    PeriodInput,
     SeriesRef,
 )
-from friday.api.types import Empty
 from friday.api.views import MealChangeOut, MealDayOut, MealLearnedOut, MealOut, MealPlanOut, MealsOut, MealTimeOut
 from friday.commands.items import edit_from, set_status
 from friday.commands.registry import Ctx, command, query, run
@@ -55,7 +55,6 @@ from friday.planner.store import kv_get, kv_set, load_item, load_settings
 SHIFT_OFF_BY = 45  # minutes a usual meal's middle must be off its window's middle (or outside it) to offer moving it
 MEAL_ROOM = 45  # a meal Friday starts planning gets a window this far either side of when you have it
 PLAN_BELOW, STOP_FROM = 0.4, 0.6  # skipped on fewer days: plan it; on more: stop. In between it stays as it is
-SHOWN_DAYS = 14
 LEARN_DAYS = 56  # the last eight weeks teach what's usual
 LONGEST_MIN = 4 * 60
 FORGOT_MIN = 2 * 60  # Done eating this long after starting was a tap forgotten, not a two-hour meal
@@ -325,19 +324,25 @@ def recorded(ctx: Ctx, days: int) -> list[Meal]:
 
 
 def learned(ctx: Ctx) -> list[Learned]:
-    """What's usual for each meal, from days off a break: any break, planning meals or not (30 Nov, a tester: "counting
-    meals logged over break into the overall insights (I essentially never had dinner around 7 until break started)";
-    the 18 Nov design, learning pauses on break days)."""
-    away = on_a_break(ctx)
+    """What's usual for each meal, from the days that count: a break's only when it counts its meals (30 Nov, a tester:
+    "counting meals logged over break into the overall insights"; the user: "two separate switches, one for planning,
+    one for counting")."""
+    away = not_counted(ctx, "meals")
     return learn([m for m in recorded(ctx, LEARN_DAYS) if not away(m.date)], ctx.settings["meal_tracking"].min_days)
 
 
-def on_a_break(ctx: Ctx) -> Callable[[date], bool]:
-    """Whether a day is on any break."""
+def not_counted(ctx: Ctx, what: str) -> Callable[[date], bool]:
+    """Whether a day's meals (`what` "meals") or sleep ("sleep") are left out of what's usual: on a break that doesn't
+    count them (its own switch, else your default in Settings → Breaks, off)."""
     from friday.core.vacations import load, on
 
     breaks = load(ctx.conn, ctx.user_id, ctx.settings["breaks"])
-    return lambda day: on(day, breaks) is not None
+
+    def left_out(day: date) -> bool:
+        vacation = on(day, breaks)
+        return vacation is not None and not (vacation.count_meals if what == "meals" else vacation.count_sleep)
+
+    return left_out
 
 
 @command("meal_use_length", affects_plan=True)
@@ -547,22 +552,26 @@ def offer(ctx: Ctx, today: set[str]) -> str | None:
 
 
 @query("meals")
-def meals(ctx: Ctx, inp: Empty) -> MealsOut:
-    """Your meals of the last two weeks, what Friday learned from them, the meal to offer now or the one you're
-    eating, and routine lengths worth changing."""
+def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
+    """Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer
+    now or the one you're eating; and from the last eight weeks, what Friday learned and the routines worth changing.
+    Each figure on the card comes from the days listed under it (30 Nov, the user: "i don't think the averages make
+    sense"; "from the period selected above")."""
     settings = ctx.settings["meal_tracking"]
     if not settings.on:
         return MealsOut(on=False, min_days=settings.min_days)
-    every = recorded(ctx, LEARN_DAYS)
-    shown = [m for m in every if m.date > ctx.today - timedelta(days=SHOWN_DAYS)]
+    every = recorded(ctx, max(LEARN_DAYS, inp.weeks * 7))
+    shown = [m for m in every if m.date > ctx.today - timedelta(days=inp.weeks * 7)]
     days: dict[str, list[MealOut]] = {}
     shown = [linked(ctx, m) for m in shown]
     place = nths(shown)
     for m in shown:
         days.setdefault(m.date.isoformat(), []).append(meal_out(m, place.get(m.id, 1)))
     now = next((m for m in reversed(shown) if not m.skipped and m.start and m.end is None), None)
-    away = on_a_break(ctx)  # any break: what's usual is learned off breaks (30 Nov), as `learned` does
-    found = learn([m for m in every if not away(m.date)], settings.min_days)
+    away = not_counted(ctx, "meals")  # a break's meals only when it counts them (30 Nov), as `learned` does
+    since = ctx.today - timedelta(days=LEARN_DAYS)
+    found = learn([m for m in every if m.date >= since and not away(m.date)], settings.min_days)  # what Friday plans by
+    usual = learn([m for m in shown if not away(m.date)], settings.min_days)  # the card's: the days listed
     planned = planned_routines(ctx)
     changes = length_changes(found, {kind: minutes for kind, (_, minutes) in planned.items()})
     return MealsOut(
@@ -571,7 +580,8 @@ def meals(ctx: Ctx, inp: Empty) -> MealsOut:
         next=None if now or no_meals_today(ctx) else offer(ctx, {m.kind for m in shown if m.date == ctx.today}),
         again=None if now else again(ctx, shown),
         days=[MealDayOut(date=d, meals=ms) for d, ms in sorted(days.items(), reverse=True)],
-        learned=[MealLearnedOut(**vars(x)) for x in found],
+        learned=[MealLearnedOut(**vars(x)) for x in usual],
+        weeks=inp.weeks,
         changes=[
             MealChangeOut(kind=k, planned_min=planned[k][1], usual_min=v, new_min=planned_length(v))
             for k, v in changes.items()

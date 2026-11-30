@@ -1,7 +1,7 @@
-"""Days on a break teach nothing about your usual meals and sleep, and Insights' figures leave them out (30 Nov, a
-tester's notes: "Friday is (was?) counting meals logged over break into the overall insights (I essentially never had
-dinner around 7 until break started)", and "the insights averaged times don't match regardless of which combination of
-filters"). The 18 Nov design: learning and Insights pause on break days, whatever the break plans."""
+"""A break's meals and sleep count toward what's usual only when the break says so: a switch apart from planning them
+(30 Nov, a tester's notes: "counting meals logged over break into the overall insights (I essentially never had dinner
+around 7 until break started)"; the user: "it should be two separate switches, one for planning, one for counting (if
+enabled in the global settings)"). Counting is off by default (Settings → Breaks), whatever the break plans."""
 
 from pathlib import Path
 
@@ -18,23 +18,41 @@ def app(tmp_path: Path) -> App:
     return new_app(tmp_path)  # Monday 19 October, 9am
 
 
-def dinner(app: App) -> dict:
-    return next(x for x in app.do("meals")["learned"] if x["kind"] == "dinner" and x["group"] == "weekdays")
+def dinner(app: App, weeks: int = 4) -> dict:
+    found = app.do("meals", weeks=weeks)["learned"]
+    return next(x for x in found if x["kind"] == "dinner" and x["group"] == "weekdays")
 
 
-@pytest.mark.parametrize("plans_meals", [True, False], ids=["a break planning meals", "one that doesn't"])
-def test_dinners_on_a_break_dont_move_your_usual_dinner(app: App, plans_meals: bool) -> None:
+def dinners(app: App, **switches: bool) -> None:
     app.do("settings_set", key="meal_tracking", value={"on": True})
-    app.do("vacation_add", name="Fall break", start=BREAK[0], end=BREAK[-1], mode="off", plan_meals=plans_meals)
+    app.do("vacation_add", name="Fall break", start=BREAK[0], end=BREAK[-1], mode="off", **switches)
     for day in WEEK:
         app.do("meal_log", kind="dinner", start=f"{day}T17:30", end=f"{day}T18:00")
     for day in BREAK:
         app.do("meal_log", kind="dinner", start=f"{day}T19:00", end=f"{day}T19:45")
+
+
+@pytest.mark.parametrize("plans", [True, False], ids=["planning meals", "not planning them"])
+def test_by_default_a_breaks_dinners_dont_count_whatever_it_plans(app: App, plans: bool) -> None:
+    dinners(app, plan_meals=plans)
     usual = dinner(app)
     assert (usual["usual_start"], usual["usual_min"], usual["days"]) == ("17:30", 30, 5)
 
 
-def test_skips_count_only_days_off_a_break(app: App) -> None:
+def test_switched_on_its_dinners_count(app: App) -> None:
+    dinners(app, plan_meals=False, count_meals=True)
+    assert dinner(app)["days"] == 10
+
+
+def test_the_default_for_every_break_is_in_settings(app: App) -> None:
+    app.do("settings_set", key="breaks", value={"count_meals": True})
+    dinners(app)
+    assert dinner(app)["days"] == 10
+    (v,) = app.do("vacations")["vacations"]
+    assert v["count_meals"] is True and "count_meals" not in v["own"]
+
+
+def test_skips_count_only_the_days_that_count(app: App) -> None:
     app.do("settings_set", key="meal_tracking", value={"on": True})
     app.do("vacation_add", name="Fall break", start=BREAK[0], end=BREAK[-1], mode="off", plan_meals=True)
     for day in WEEK[:4]:
@@ -49,16 +67,17 @@ def test_skips_count_only_days_off_a_break(app: App) -> None:
 def nights(app: App, days: tuple[str, ...], bed: str, up: str) -> None:
     for day in days:
         app.do("sleep_mark", kind="bed", at=f"{day}T{bed}")
-        nxt = f"{day[:8]}{int(day[8:]) + 1:02d}"
-        app.do("sleep_mark", kind="up", at=f"{nxt}T{up}")
+        app.do("sleep_mark", kind="up", at=f"{day[:8]}{int(day[8:]) + 1:02d}T{up}")
 
 
-def test_nights_on_a_break_are_marked_and_left_out_of_the_average(app: App) -> None:
+@pytest.mark.parametrize(("count", "average"), [(False, 480), (True, 540)], ids=["not counted", "counted"])
+def test_a_breaks_nights_are_marked_and_counted_only_when_it_says(app: App, count: bool, average: int) -> None:
     app.do("settings_set", key="sleep_tracking", value={"on": True})
-    app.do("vacation_add", name="Fall break", start=BREAK[0], end=BREAK[-1], mode="off", keep_sleep=True)
+    app.do("vacation_add", name="Fall break", start=BREAK[0], end=BREAK[-1], mode="off", keep_sleep=True,
+           count_sleep=count)  # fmt: skip
     nights(app, WEEK, "23:00", "07:00")  # 8 hours
-    nights(app, BREAK, "00:00", "10:00")  # 10 hours, on the break
-    sleep = app.do("sleep")
-    marked = {n["date"]: n["on_break"] for n in sleep["nights"]}
-    assert all(marked[d] for d in BREAK if d in marked) and not any(marked[d] for d in WEEK if d in marked)
-    assert sleep["average_slept_min"] == 480  # the break's 10-hour nights aren't in it
+    nights(app, BREAK, "22:00", "08:00")  # 10 hours, on the break
+    sleep = app.do("sleep", weeks=4)
+    marked = {n["date"]: n["left_out"] for n in sleep["nights"]}
+    assert all(marked[d] is not count for d in BREAK if d in marked) and not any(marked[d] for d in WEEK if d in marked)
+    assert sleep["average_slept_min"] == average  # 8 h, or the mean of 8 h and 10 h

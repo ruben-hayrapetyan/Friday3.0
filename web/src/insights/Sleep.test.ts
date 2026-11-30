@@ -17,9 +17,9 @@ describe("a night on the timeline", () => {
 })
 
 // 30 Nov, a tester: the sleep figures matched no way of counting the nights shown, breaks in or out
-describe("what's usual is read from nights off a break", () => {
-  it("leaves the nights on a break out, keeping the rest in order", () => {
-    const nights = [{ date: "2026-10-16", on_break: true }, { date: "2026-10-09", on_break: false }, { date: "2026-10-08" }]
+describe("what's usual is read from the nights that count", () => {
+  it("leaves out the nights of a break that doesn't count them, keeping the rest in order", () => {
+    const nights = [{ date: "2026-10-16", left_out: true }, { date: "2026-10-09", left_out: false }, { date: "2026-10-08" }]
     expect(usualNights(nights).map((n) => n.date)).toEqual(["2026-10-09", "2026-10-08"])
   })
 })

@@ -28,6 +28,8 @@ OWN = (
     "plan_meals",
     "plan_repeating",
     "keep_sleep",
+    "count_meals",
+    "count_sleep",
 )  # what a break may set for itself, else your defaults
 
 
@@ -43,6 +45,8 @@ class Vacation:
     plan_meals: bool = False
     plan_repeating: bool = False  # repeating tasks (errands, chores, any to-do that repeats) on its days
     keep_sleep: bool = False
+    count_meals: bool = False  # its meals count toward what's usual (Insights, learning), planned or not (30 Nov)
+    count_sleep: bool = False  # its nights do, kept or not
     own: frozenset[str] = frozenset()  # which of OWN this break set itself
 
     @property
@@ -80,6 +84,8 @@ def from_row(row: Mapping[str, Any], defaults: BreakSettings) -> Vacation:
         plan_meals=bool(row["plan_meals"]) if row["plan_meals"] is not None else defaults.plan_meals,
         plan_repeating=(bool(row["plan_repeating"]) if row["plan_repeating"] is not None else defaults.plan_repeating),
         keep_sleep=bool(row["keep_sleep"]) if row["keep_sleep"] is not None else defaults.keep_sleep,
+        count_meals=bool(row["count_meals"]) if row["count_meals"] is not None else defaults.count_meals,
+        count_sleep=bool(row["count_sleep"]) if row["count_sleep"] is not None else defaults.count_sleep,
         own=own,
     )
 

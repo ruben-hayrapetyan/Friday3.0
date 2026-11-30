@@ -48,7 +48,8 @@ def vacation_out(v: breaks.Vacation) -> VacationOut:
     return VacationOut(
         id=v.id, name=v.name, start=v.start, end=v.end, days=v.days, mode=v.mode,  # type: ignore[arg-type]
         work_min=v.work_min, pause=PauseIn.model_validate(v.pause.model_dump()), plan_meals=v.plan_meals,
-        plan_repeating=v.plan_repeating, keep_sleep=v.keep_sleep, own=sorted(v.own),
+        plan_repeating=v.plan_repeating, keep_sleep=v.keep_sleep, count_meals=v.count_meals,
+        count_sleep=v.count_sleep, own=sorted(v.own),
     )  # fmt: skip
 
 
@@ -78,7 +79,7 @@ def own_values(inp: Model) -> dict[str, Any]:
         out["work_min"] = inp.work_min  # type: ignore[attr-defined]
     if getattr(inp, "pause", None) is not None:
         out["pause"] = json.dumps(inp.pause.model_dump())  # type: ignore[attr-defined]
-    for key in ("plan_meals", "plan_repeating", "keep_sleep"):
+    for key in ("plan_meals", "plan_repeating", "keep_sleep", "count_meals", "count_sleep"):
         if getattr(inp, key, None) is not None:
             out[key] = int(getattr(inp, key))
     return out

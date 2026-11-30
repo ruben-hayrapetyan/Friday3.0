@@ -62,7 +62,8 @@ export function InsightsPage() {
           onPick={setTab}
           label="Insights"
         />
-        {tab === "trends" && <Seg options={RANGES} value={weeks} onPick={setWeeks} />}
+        {/* one period for every tab's figures (30 Nov, the user: "from the period selected above") */}
+        {tab !== "week" && <Seg options={RANGES} value={weeks} onPick={setWeeks} />}
         <div style={{ flex: 1 }} />
         <span className="fr-kicker fr-head-note" style={{ whiteSpace: "nowrap" }}>
           {tab === "week" ? "Choices apply when you finish" : tab === "trends" && data ? `Based on ${data.done} finished ${data.done === 1 ? "thing" : "things"}` : ""}
@@ -71,7 +72,7 @@ export function InsightsPage() {
       {tab === "week" ? (
         <WeeklyReview />
       ) : tab === "sleep" || tab === "meals" ? (
-        <BodyTab tab={tab} />
+        <BodyTab tab={tab} weeks={weeks} />
       ) : (
       <div className="fr-panel" style={{ overflowY: "auto" }}>
         {data && (
