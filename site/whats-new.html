@@ -31,10 +31,19 @@
 <h1>What's new</h1>
 <p>Every version of Friday, newest first: what's new, and what changed.</p>
 
+<div class="version" id="0.6.12">
+  <h2>Friday 0.6.12</h2>
+  <p class="when">30 November 2026 · <a href="/get/Friday-0.6.12.dmg" download data-download>Download</a></p>
+  <p class="other" data-download-other hidden></p>
+<p class="summary">A project&#x27;s steps can wait on several others, steps you type into a project are schoolwork, planned times match the work exactly, and resetting what Friday learned stays reset.</p>
+<h3>New</h3><ul><li>A project&#x27;s step can wait for several steps above it, and several steps can wait for one: click the line above a step (&quot;after …&quot;) and tick what it waits for, or nothing.</li><li>If you&#x27;re a test user, Friday looks for a new version every hour, so a version for test users, or being removed, shows within the hour.</li></ul>
+<h3>Changed</h3><ul><li>A step you type into a project is the project&#x27;s kind of step, an Assignment, like its template&#x27;s steps; before, one whose words named no kind became an Errand.</li><li>Reset durations or Reset energy (Settings → Advanced) means Friday learns again only from what you do after it, and Insights counts from zero.</li><li>Insights says how many of the things you finished were timed, and that the rest were checked off without a time, so its counts add up.</li><li>A break day&#x27;s line always shows how many things are left, and its words whole or not at all, even in a narrow column.</li></ul>
+<h3>Fixed</h3><ul><li>Reset durations was undone a minute later: Friday learned the same lengths again from the same finished things, and Undo then refused. Reset energy came back the same night.</li><li>The length picker&#x27;s &quot;Or type&quot; box ran past the edge of its popup.</li><li>Work planned more than a week ahead could show 15 minutes longer than it is (a 1-hour step showed 1 h 15 m).</li><li>&quot;due fri 5pm&quot; typed after midnight on a Friday night was read as Saturday 5pm; a weekday you name is always that weekday.</li><li>&quot;run 7am ~30m&quot; said no length was given.</li><li>Saying you&#x27;re going to one event and that you go to another could stop the plan.</li></ul>
+</div>
+
 <div class="version" id="0.6.10">
   <h2>Friday 0.6.10</h2>
-  <p class="when">27 November 2026 · <a href="/get/Friday-0.6.10.dmg" download data-download>Download</a></p>
-  <p class="other" data-download-other hidden></p>
+  <p class="when">27 November 2026</p>
 <p class="summary">Breaks, birthdays and holidays behave as you&#x27;d expect, projects show their steps&#x27; deadlines truly, and Friday follows your time zone when you travel.</p>
 <h3>New</h3><ul><li>Friday&#x27;s time zone follows your Mac&#x27;s: land somewhere new and your plan moves to local time on its own. A time zone you set by hand stays until the Mac&#x27;s changes again.</li><li>When you lock a to-do in place and it waits on another, Friday plans that other one before the lock, and tells you plainly when there isn&#x27;t room.</li></ul>
 <h3>Changed</h3><ul><li>On a break day, the morning brief is that day&#x27;s list: no planned times, no pace, and the break&#x27;s name and day where the pace was.</li><li>On a break that doesn&#x27;t plan meals or sleep, Friday doesn&#x27;t offer &quot;Eating now?&quot;, doesn&#x27;t ask about sleep taps you missed, and doesn&#x27;t learn from those days.</li><li>A project&#x27;s progress bar never runs past a step that isn&#x27;t done, and shows a diamond for every day a step is due, naming each step due that day.</li><li>A step with no due of its own says it&#x27;s due with its project, in its details and in To-do.</li><li>A week past your usual hours with nothing that can wait says so, instead of offering Lighten with nothing to lighten.</li><li>Starting Dinner (or any meal&#x27;s routine) records that meal, as Eating now does.</li><li>An all-day event no longer asks which task its time is for, and says plainly that it doesn&#x27;t keep work off its day.</li><li>A calendar with no color chosen shows the color its events actually wear: &quot;Its own: Permanent Green&quot;.</li><li>An Inbox suggestion from a calendar shows the event in words, not raw data.</li><li>Friday plans each project&#x27;s weekly share in its own week first.</li></ul>

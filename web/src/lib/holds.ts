@@ -1,6 +1,7 @@
 // Which task an event's time is likely for (27 Oct: "A4dd" on the calendar is when you'll write "CS A4 Design Doc").
-// A word of the task's title found in the event's ("A4"), and the initials of a run of its words ("dd" for "design
-// doc"), each count; a word with a digit counts double. Friday asks about the one that counts most, and only when it
+// A word of the task's title found in the event's ("A4"), and the initials of a run of its words standing as a word of
+// the event's ("dd" for "design doc"), each count; a word with a digit counts double. Initials inside a longer word
+// don't (30 Nov: "Lab (room G01 C)" asked about "Read about Beta Risk", its "ab" and "br" inside "lab room"). Friday asks about the one that counts most, and only when it
 // counts enough and nothing else counts as much.
 
 export interface Task {
@@ -10,17 +11,20 @@ export interface Task {
 
 const words = (title: string) => title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 const squashed = (title: string) => title.toLowerCase().replace(/[^a-z0-9]/g, "")
+/** An event's words, a course number's end one too: "A4dd" is "a4" and "dd". */
+const tokens = (title: string) => title.toLowerCase().split(/[^a-z0-9]+|(?<=\d)(?=[a-z])/).filter(Boolean)
 
 /** How much a task's title is in an event's. */
 export function likeness(event: string, task: string): number {
   const e = squashed(event)
+  const own = new Set(tokens(event))
   const ws = words(task)
   let score = 0
   for (const w of ws) if ((/\d/.test(w) || w.length >= 3) && e.includes(w)) score += /\d/.test(w) ? 2 : 1
   for (let i = 0; i < ws.length; i++) {
     for (let j = i + 2; j <= ws.length; j++) {
       const initials = ws.slice(i, j).map((w) => w[0]).join("")
-      if (e.includes(initials) && !ws.includes(initials)) score += 1
+      if (own.has(initials) && !ws.includes(initials)) score += 1
     }
   }
   return score

@@ -146,3 +146,19 @@ def test_undoing_start_stops_it_again_with_what_stop_took_kept(app: App) -> None
     started = app.full("series_resume", payload={"id": series_id})
     app.do("undo", command_id=started.command_id)
     assert (series_row(app, series_id)["active"], series_row(app, series_id)["stopped_items"]) == (0, taken)
+
+
+def test_a_time_changed_on_its_own_comes_back_on_start_as_it_was(app: App) -> None:
+    """30 Nov: Stop takes the times changed on their own too (they had stayed, so Delete did nothing); Start brings
+    them back with what Stop took, the change kept."""
+    google = with_google(app, ["Classes"])
+    series_id = gym(app)
+    write_events(app.conn, app.now_utc, google=google)
+    first, *_ = occurrences(app, series_id)
+    app.do("edit", id=first["id"], location="Teagle Hall")
+    app.do("series_stop", id=series_id)
+    assert first["id"] in json.loads(series_row(app, series_id)["stopped_items"])
+    assert all(i["status"] != "todo" for i in occurrences(app, series_id))
+    app.do("series_resume", id=series_id)
+    back = next(i for i in occurrences(app, series_id) if i["id"] == first["id"])
+    assert back["status"] == "todo" and back["location"] == "Teagle Hall"
