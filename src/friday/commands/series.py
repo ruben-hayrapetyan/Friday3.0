@@ -290,11 +290,18 @@ def materialize_series(ctx: Ctx, series_id: int) -> int:
 
 
 def remove_future_occurrences(
-    ctx: Ctx, series_id: int, from_day: date, and_later: bool = False, from_calendar: bool = True
+    ctx: Ctx,
+    series_id: int,
+    from_day: date,
+    and_later: bool = False,
+    from_calendar: bool = True,
+    keep_changed: bool = True,
 ) -> list[int]:
-    """Delete undone, undetached occurrences from `from_day` on; returns the ones kept: detached, or being timed
-    (you're on it now, so it isn't taken from under the timer). `and_later`: on a calendar, every later time goes
-    from there too, those Friday hasn't made yet included (the repeat itself is going)."""
+    """Delete undone occurrences from `from_day` on; returns the ones kept: being timed (you're on it now, so it isn't
+    taken from under the timer), and with `keep_changed`, those changed on their own (detached: a split repeat keeps
+    them). Deleting or stopping the repeat takes those too (30 Nov: a calendar read had changed every time of
+    Armenian Conversation Hours, and Delete left them all). `and_later`: on a calendar, every later time goes from
+    there too, those Friday hasn't made yet included (the repeat itself is going)."""
     kept = []
     timed = {r["item_id"] for r in rows(ctx.conn, "SELECT item_id FROM timer WHERE user_id = ?", [ctx.user_id])}
     links = event_links(ctx.conn, ctx.user_id)
@@ -303,7 +310,7 @@ def remove_future_occurrences(
         "SELECT id, detached FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
         [series_id, from_day.isoformat()],
     ):
-        if row["detached"] or row["id"] in timed:
+        if (keep_changed and row["detached"]) or row["id"] in timed:
             kept.append(row["id"])
         else:
             remove_occurrence(ctx, row["id"], row["id"] in links, and_later, from_calendar)
@@ -508,7 +515,7 @@ def series_stop(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
     undone = todo_ids(ctx, inp.id)
     ctx.db.update("series", {"id": inp.id}, {"active": 0, "updated_utc": ctx.now_text})
     # in Friday only for a calendar's own repeat: it stays on the calendar, as switching it off says
-    remove_future_occurrences(ctx, inp.id, ctx.today, from_calendar=not found["external_id"])
+    remove_future_occurrences(ctx, inp.id, ctx.today, from_calendar=not found["external_id"], keep_changed=False)
     # The times taken off a calendar stay here as dropped. Kept, so Start brings back these and not the times you
     # dropped yourself (audit, 12 Nov: those came back too); stopped again, it adds to them. One stopped before
     # Friday kept them (NULL) stays as it was.
@@ -536,7 +543,7 @@ def series_delete(ctx: Ctx, inp: SeriesRef) -> Changed:
     if found["external_id"]:
         series_stop(ctx, inp)
         return Changed(message=f"{title} switched off; your calendar won't bring it back")
-    remove_future_occurrences(ctx, inp.id, date.min, and_later=True)
+    remove_future_occurrences(ctx, inp.id, date.min, and_later=True, keep_changed=False)
     for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ?", [inp.id]):
         ctx.db.update("items", {"id": r["id"]}, {"series_id": None, "updated_utc": ctx.now_text})
     ctx.db.delete("series", {"id": inp.id})
@@ -600,7 +607,9 @@ def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> Non
     only = "" if taken is None else f" AND id IN ({', '.join('?' * len(taken)) or 'NULL'})"
     for row in rows(
         ctx.conn,
-        "SELECT id FROM items WHERE series_id = ? AND status = 'dropped' AND detached = 0 AND occurrence_date >= ?"
+        # what Stop took, changed on their own or not; stopped before Friday kept them, the plain ones as before
+        "SELECT id FROM items WHERE series_id = ? AND status = 'dropped' AND occurrence_date >= ?"
+        + (" AND detached = 0" if taken is None else "")
         + only,
         [series_id, ctx.today.isoformat(), *(taken or [])],
     ):
