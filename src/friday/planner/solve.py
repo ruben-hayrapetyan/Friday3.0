@@ -23,6 +23,7 @@ from friday.engine.problem import Plan, Problem
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
 from friday.engine.scheduler import Schedule, SchedulerConfig, schedule
 from friday.planner.build import BuildInput, build_problem, scheduler_config
+from friday.planner.even_cut import cut_evenly
 from friday.planner.inputs import allocator_input, executor_input
 from friday.planner.prepare import build_input
 from friday.planner.snapshot import Snapshot
@@ -38,9 +39,16 @@ class Solved:
     result: Schedule
 
 
+def built(inp: BuildInput) -> Problem:
+    """The problem, with exam prep cut evenly when your rule says so and not all of it fits (planner/even_cut.py)."""
+    problem = build_problem(inp)
+    problem.even_cut = cut_evenly(inp.settings, problem, allocator_input(inp, problem))
+    return problem
+
+
 def prepared_problem(snapshot: Snapshot, cancel: np.ndarray | None = None) -> tuple[BuildInput, Problem, Allocation]:
     inp = build_input(snapshot)
-    problem = build_problem(inp)
+    problem = built(inp)
     allocation = allocate(allocator_input(inp, problem), cancel)
     apply_quotas(problem.items.values(), allocation, problem.grid.horizon_end, problem.grid.units)
     return inp, problem, allocation
@@ -100,7 +108,7 @@ def off_meals(solved: Solved, config: SchedulerConfig, cancel: np.ndarray | None
             for r in solved.inp.settings["rules"]
         )
         inp2 = dataclasses.replace(solved.inp, settings=solved.inp.settings | {"rules": rules})
-        problem2 = build_problem(inp2)
+        problem2 = built(inp2)
         apply_quotas(problem2.items.values(), solved.allocation, problem2.grid.horizon_end, problem2.grid.units)
         for key, item in problem2.items.items():  # from this plan
             item.current = frozenset(plan.get(key, ())) | item.preferred
@@ -170,7 +178,7 @@ def second_pass(
         return None
     rules = with_kept(with_given(with_skip_days(inp.settings["rules"], lifted), freed), kept)
     inp2 = dataclasses.replace(inp, settings=inp.settings | {"rules": rules})
-    problem2 = build_problem(inp2)
+    problem2 = built(inp2)
     apply_quotas(problem2.items.values(), allocation, problem2.grid.horizon_end, problem2.grid.units)
     for key, item in problem2.items.items():  # from this plan, not the last saved one
         item.current = frozenset(result.plan.get(key, ())) | item.preferred

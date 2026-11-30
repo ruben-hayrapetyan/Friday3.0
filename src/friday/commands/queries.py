@@ -50,6 +50,7 @@ from friday.engine.explain import Block
 from friday.engine.rules.prices import has_words
 from friday.planner.assemble import PlannedBlock
 from friday.planner.build import id_of, key_of
+from friday.planner.even_cut import prep_said
 from friday.planner.ongoing import ongoing_options
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.service import ahead
@@ -606,8 +607,9 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     _, report = saved_plan(ctx)
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items()}
     note = None if blocks else step_notes(ctx, behind).get(str(inp.id))
+    cut = prep_said(report.get("even_cut"), inp.id)  # your rule cut its prep with every exam's (planner/even_cut.py)
     return ItemDetail(
-        item=item_out(ctx, found, done), blocks=blocks, progress=progress, depends_on=deps, note=note
+        item=item_out(ctx, found, done), blocks=blocks, progress=progress, depends_on=deps, note=note, cut=cut
     )
 
 

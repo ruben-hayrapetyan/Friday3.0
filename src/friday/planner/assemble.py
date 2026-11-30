@@ -163,6 +163,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         # a rule for some work that this plan has none of: "Covers nothing", not "Kept" (30 Nov: the user's misread
         # exam prep rule said "Kept throughout this plan" while it held no exam prep at all)
         "covers_nothing": covers_nothing(problem),
+        "even_cut": problem.even_cut.report() if problem.even_cut is not None else None,  # planner/even_cut.py
         "overflow_hours": {id_of(k): v * UNIT_MIN / 60 for k, v in evaluation.over_units.items() if v},
         "late_hours": late_hours(problem, result.plan, evaluation.over_units),
         "notices": notices(problem, result.demoted_locks)

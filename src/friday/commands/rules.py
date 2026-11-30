@@ -42,6 +42,7 @@ from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, clock_times, parse_utc, planning_date, to_local
 from friday.engine.rules.prices import has_words
 from friday.planner.contradictions import Conflict, against, contradictions
+from friday.planner.even_cut import RULE_TYPE, rule_said
 from friday.planner.learning import learnable
 from friday.planner.snapshot import take_snapshot
 from friday.planner.store import area_names, current_plan, kv_get
@@ -610,7 +611,8 @@ def rules(ctx: Ctx, inp: Empty) -> list[RuleOut]:
         source = "you" if r.name.startswith("you:") else "default" if r.name in DEFAULT_WEIGHT else "learned"
         bent = [d for d in days if by_day[d].get(r.name, 0) > 0] if r.enabled else []
         empty = r.enabled and r.name in report.get("covers_nothing", [])  # none of its work is in this plan
-        kept = f"kept {len(days) - len(bent)} of {len(days)} days" if days and r.enabled and not empty else ""
+        counted = days and r.enabled and not empty and r.type != RULE_TYPE  # the even cut isn't kept by day
+        kept = f"kept {len(days) - len(bent)} of {len(days)} days" if counted else ""
         elsewhere = r.enabled and by_day.get("other", {}).get(r.name, 0) > 0
         out.append(
             RuleOut(
@@ -621,7 +623,9 @@ def rules(ctx: Ctx, inp: Empty) -> list[RuleOut]:
                 strength=strength_of(r, mine),
                 enabled=r.enabled,
                 kept=kept,
-                effect=effect_said(r.enabled, bool(report), empty, bent, elsewhere, lambda: ctx.today),
+                effect=rule_said(report.get("even_cut"))  # a step before planning: what it cut, not a price kept
+                if r.type == RULE_TYPE and r.enabled and report
+                else effect_said(r.enabled, bool(report), empty, bent, elsewhere, lambda: ctx.today),
                 violated=bent,
                 editable=r.name not in ALWAYS,
                 background=source == "default" and (r.name in BACKGROUND or unset_buffer(r)),

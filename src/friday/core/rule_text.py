@@ -50,7 +50,7 @@ Strength = Literal["Prefer", "Strongly", "Always"]
 Kind = Literal[
     "window", "days", "free", "cap", "early", "after", "pace", "deadlines", "optional", "ahead", "night_before",
     "around", "close", "meals_kept", "meals_learned", "fit_gaps", "runs_while_working", "sleep_min", "spacing",
-    "late_cutoff", "spread", "cluster", "exam_focus",
+    "late_cutoff", "spread", "cluster", "exam_focus", "even_cut",
 ]  # fmt: skip
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 NAMES = {
@@ -751,6 +751,7 @@ def drops_something(text: str, found: Reading) -> bool:
         "close",
         "early",
         "exam_focus",
+        "even_cut",
     ):
         return False
     t = " " + text.lower().replace("’", "'") + " "
@@ -884,14 +885,15 @@ def read_one(text: str) -> tuple[Reading | None, Strength]:
     nt = r"\b(?:should|must|can|could|would|wo|ca|does|did|is|are)n't\b"  # "shouldn't run during lectures"
     negated = bool(re.search(rf"\b(no|never|don't|not|avoid)\b|{nt}", t))
     t = re.sub(rf"\b(no|never|don't do|don't|do not|not|avoid)\b|{nt}", " ", t)
-    readers = (read_spacing, read_spread, read_exam_focus, read_sleep, read_pace, read_meals, read_running,
-               read_fit_gaps, read_around, read_ahead,
+    readers = (read_spacing, read_even_cut, read_spread, read_exam_focus, read_sleep, read_pace, read_meals,
+               read_running, read_fit_gaps, read_around, read_ahead,
                read_optional, read_night_before, read_close, read_cap, read_early, read_free, read_window, read_days,
                read_after, read_deadlines)  # fmt: skip
     # Only these read a condition ("only if I'm ahead", "skip it if there's too much work"); after them, a sentence
     # with one goes to Claude rather than lose it ("only work on sundays if I'm behind" isn't "work on Sundays").
     conditional = {
         read_ahead, read_optional, read_night_before, read_deadlines, read_pace, read_meals, read_running,
+        read_even_cut,  # "if exam prep doesn't all fit": its condition is the rule
     }  # fmt: skip
     t = " " + " ".join(t.split()) + " "
     unsure = bool(re.search(r"\b(?:if|unless|when|whenever|depending)\b", t))
@@ -1389,6 +1391,30 @@ FEW_DAYS = (
     r"(?:as few days as (?:possible|i can|it can)|(?:as )?few(?:er)? days(?: as possible)?|(?:one|1) or (?:two|2) days"
     r"|a day or two|the fewest days(?: possible)?)"
 )
+
+
+EVEN_CUT = (
+    r"\b(?:cut|cuts|cutting|trim|trims|trimmed|shorten|shortened|reduce|reduced|shrink|shrunk"
+    r"|scale(?:d)? (?:back|down))\b"
+)
+EVENLY = (
+    r"\b(?:evenly|equally|fairly|proportionally|in proportion"
+    r"|by the same (?:share|amount|percentage|fraction|proportion)"
+    r"|the same (?:share|percentage|fraction|proportion) of)\b"
+)
+EXAMS_ANY = r"\b(?:exams?|tests?|finals?|midterms?|prelims?|quiz(?:zes)?)\b"
+
+
+def read_even_cut(t: str, negated: bool) -> Reading | None:
+    """Exam prep cut evenly when it doesn't all fit (30 Nov, the user: "if one is late, it doesn't just cut the prep
+    off of one exam but rather cuts the prep off of all exams evenly"): `if exam prep doesn't all fit, cut every exam's
+    prep evenly`, `trim all exams' prep by the same share when there isn't time`, `when one exam's prep is late, cut
+    them all equally`. A cut, said evenly, of exams' prep; "don't just cut one" is still the rule."""
+    if not (re.search(EVEN_CUT, t) and re.search(EVENLY, t) and re.search(EXAMS_ANY, t)):
+        return None
+    if negated and not re.search(r"\b(?:all|every|each)\b", t):
+        return None  # "never cut exam prep evenly" isn't asking for it; "when there isn't time, cut all…" is
+    return Reading("even_cut", "exam prep")
 
 
 def read_spread(t: str, negated: bool) -> Reading | None:
@@ -1931,6 +1957,8 @@ def said(r: Reading) -> str:
         return f"Overdue {r.subject} is done {when}, never later"
     if r.kind == "spacing":
         return f"{titled(r.subject)} at least {r.amount:g} {'day' if r.amount == 1 else 'days'} apart"
+    if r.kind == "even_cut":
+        return "If exam prep doesn't all fit, every exam's prep is cut by the same share"
     if r.kind == "exam_focus":
         days = 3 if r.amount is None else int(r.amount)
         if days == 0:
@@ -2182,6 +2210,9 @@ def spec(
         params = {"buffer_min": r.before_min or 0, "inside": inside}
         return {"name": name, "type": "close_to_due", "weight": WEIGHT[strength], "scope": scope or None,
                 "reason": sentence(r), "params": params}  # fmt: skip
+    if r.kind == "even_cut":  # not a priced rule: the planner cuts exam prep before planning (planner/even_cut.py)
+        return {"name": name, "type": "even_cut", "weight": 0.0, "scope": {"preset": "Exam prep"},
+                "reason": sentence(r), "params": {}}  # fmt: skip
     if r.kind == "exam_focus":  # not a priced rule: the build holds other courses' work back (planner.build)
         from friday.core.settings import ExamFocus
 

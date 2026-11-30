@@ -159,6 +159,29 @@ describe("a task's detail", () => {
     expect(within(aside).getByRole("button", { name: "⏳ Pointless" }).getAttribute("aria-pressed")).toBe("true")
   })
 
+  // 30 Nov, the user: "cuts the prep off of all exams evenly (but this is custom so it should be a rule)"
+  it("says how far your rule cut exam prep that doesn't all fit", async () => {
+    const made: number[] = []
+    for (const [n, day] of [[1, 2], [2, 3]] as const) {
+      const add = await friday.c<{ result: { item: Item } }>("add", { title: `Prep: huge final ${n}`, preset: "Exam prep", due: `${ymd(day)}T09:00`, duration_min: 80 * 60 })
+      made.push(add.result.item.id)
+    }
+    const rule = await friday.c<{ result: { message: string } }>("rule_add", { text: "If exam prep doesn't all fit, cut every exam's prep evenly" })
+    expect(rule.result.message).toBe("Added: If exam prep doesn't all fit, every exam's prep is cut by the same share")
+    await waitFor(
+      async () => {
+        const s = await friday.q<{ generation: number; plan_generation: number | null }>("status")
+        expect(s.plan_generation).toBe(s.generation)
+      },
+      { timeout: 30_000, interval: 500 },
+    )
+    const { aside } = await detailOf("Prep: huge final 1")
+    expect(await within(aside).findByText(/^Cut to .+ of 80 h: your rule cuts every exam's prep to \d+%\.$/)).toBeTruthy()
+    const mine = (await friday.q<{ name: string; type: string }[]>("rules")).find((r) => r.type === "even_cut") as { name: string }
+    await friday.c("rule_remove", { name: mine.name })
+    for (const id of made) await friday.c("drop", { id })
+  })
+
   it("steps the estimate up and down, saved once the presses stop, or sets it from the picker", async () => {
     // an hour and a half to start from, whatever its own estimate is
     const [task] = (await openAssignments()).slice(-1)
