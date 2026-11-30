@@ -257,8 +257,8 @@ function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOpt
   // one you've worked through before is offered to work through, not skip (30 Nov, your answer)
   const through = option.action.startsWith("Work through ")
   return (
-    <div className="fr-hover" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: said === "skipped" ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined, opacity: said === "going" ? 0.6 : 1 }}>
-      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+    <div className="fr-hover" style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px", alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: said === "skipped" ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined, opacity: said === "going" ? 0.6 : 1 }}>
+      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: "1 1 220px" }}>
         <span style={{ fontWeight: 500 }}>{option.action}</span>
         <span style={{ fontSize: 12, color: "var(--color-neutral-400)", textWrap: "pretty" }}>
           {said === "going" ? "You’re going: Friday won’t suggest skipping it again" : said === "skipped" ? (through ? "Working through it: Friday plans work in its time" : "Skipped: it stays on your calendar, and Friday plans work over it") : option.side_effects?.join("; ")}
@@ -439,7 +439,7 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
       )}
       {late > 0 && !!data?.events?.length && <PickEvent events={data.events} />}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <span className="fr-kicker" style={{ flex: 1 }}>
+        <span className="fr-kicker" style={{ flex: "1 1 200px" }}>
           Every change can be undone from the plan.
         </span>
         <button className="btn btn-ghost" onClick={onClose}>
