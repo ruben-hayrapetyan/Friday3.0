@@ -6685,6 +6685,8 @@ export interface components {
             }[];
             /** Note */
             note?: string | null;
+            /** Cut */
+            cut?: string | null;
         };
         /** ItemIds */
         ItemIds: {

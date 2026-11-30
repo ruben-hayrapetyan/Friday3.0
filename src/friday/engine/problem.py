@@ -179,6 +179,7 @@ class Problem:
     lock_owner: dict[int, str] = field(default_factory=dict)
     price_cache: dict[tuple[str, str], np.ndarray] = field(default_factory=dict, repr=False)
     title_cache: dict[tuple[str, ...], set[str]] = field(default_factory=dict, repr=False)  # rules' titles, normalized
+    even_cut: Any = None  # what your "cut exam prep evenly" rule did (planner/even_cut.Cut), for the plan's report
 
     def __post_init__(self) -> None:
         if self.blocked is None:

@@ -38,7 +38,7 @@ from friday.planner.late_cutoff import set_cutoffs
 
 # Rules the build or the job loop applies itself, not the engine's priced or walled rules: time kept around events,
 # and meals Friday decides from tracking (`commands/eating.decide`).
-PLANNER_RULES = frozenset({"travel", "meal_learned", "late_cutoff", "exam_focus"})
+PLANNER_RULES = frozenset({"travel", "meal_learned", "late_cutoff", "exam_focus", "even_cut"})
 # Whether a meal may leave its window is the calendar's to say, not the work's: when events leave no room in it
 # (dinner's 5:30-8:30 under a 6pm Zoom and a 7:30 lab), it may go up to MEAL_REACH_MIN outside, priced in the
 # wellbeing stage so it stays close; with room nowhere near, it isn't asked for that day. Whether work may take a

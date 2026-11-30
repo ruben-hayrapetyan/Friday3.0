@@ -332,6 +332,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </button>
         ))}
         {!detail.blocks.length && <span className="fr-kicker">{nothingPlanned(detail.note, item)}</span>}
+        {/* exam prep your rule cut with every exam's, in the plan's words (30 Nov: planner/even_cut.py) */}
+        {detail.cut && <span className="fr-kicker" data-cut style={{ textWrap: "pretty" }}>{detail.cut}.</span>}
       </div>
       {why && (
         <div style={{ padding: 12, borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--color-accent) 8%, var(--color-bg))", display: "flex", flexDirection: "column", gap: 4 }}>

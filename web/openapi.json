@@ -22012,6 +22012,17 @@
        }
       ],
       "title": "Note"
+     },
+     "cut": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cut"
      }
     },
     "additionalProperties": false,
