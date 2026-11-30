@@ -24,6 +24,7 @@ from friday.engine.problem import Plan, Problem
 from friday.engine.prune import demote_locks
 from friday.planner.assemble import AssembledPlan, assemble
 from friday.planner.build import BuildInput, build_problem, expires, key_of, sleep_on
+from friday.planner.contradictions import twins
 from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
 from friday.planner.prepare import build_input, day_of
@@ -227,8 +228,9 @@ def clash_of(snapshot: Snapshot, name: str, before_plan: AssembledPlan, after_pl
     if gain < MIN_GAIN_SHARE * sum(t.get(name, 0) for t in before.values()):
         return None  # kept no better than the search's noise: nothing to trade
     lost: dict[str, float] = {}
+    rules = {r.name: r for r in snapshot.settings["rules"]}
     for rule in learnable(snapshot.settings):
-        if rule != name:
+        if rule != name and not (name in rules and rule in rules and twins(rules[name], rules[rule])):  # 30 Nov
             lost[rule] = sum(after.get(d, {}).get(rule, 0) - before.get(d, {}).get(rule, 0) for d in days)
     rival, cost = max(lost.items(), key=lambda kv: kv[1], default=("", 0.0))
     if cost <= 0 or cost < CLASH_SHARE * gain:
@@ -276,15 +278,28 @@ def day_of_block(snapshot: Snapshot, minutes: int) -> date:
     return planning_date(minutes, time.timezone, minutes_of(time.day_start))
 
 
-def day_said(snapshot: Snapshot, day: date) -> str:
-    today = day_of_block(snapshot, snapshot.now_utc)
+def day_name(day: date, today: date) -> str:
     return f"{day:%a}" if (day - today).days < 7 else f"{day:%a} {day:%b} {day.day}"
 
 
-def days_said(snapshot: Snapshot, blocks: Blocks) -> str:
-    days = sorted({day_of_block(snapshot, b.start_utc) for b in blocks})
-    names = [day_said(snapshot, d) for d in days]
+def day_said(snapshot: Snapshot, day: date) -> str:
+    return day_name(day, day_of_block(snapshot, snapshot.now_utc))
+
+
+def few_days(days: list[date], today: date) -> str:
+    """Up to three days by name; more, how many and from when to when (30 Nov, a tester: the clash's reason "spits a
+    lot of dates at you": "moves finals prep to Wed, Thu, Sun Dec 6, Mon Dec 7, Tue Dec 8, Wed Dec 9 and Thu Dec
+    10")."""
+    days = sorted(set(days))
+    if len(days) > 3:
+        return f"{len(days)} days from {day_name(days[0], today)} to {day_name(days[-1], today)}"
+    names = [day_name(d, today) for d in days]
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def days_said(snapshot: Snapshot, blocks: Blocks) -> str:
+    days = [day_of_block(snapshot, b.start_utc) for b in blocks]
+    return few_days(days, day_of_block(snapshot, snapshot.now_utc))
 
 
 def sittings(n: int) -> str:

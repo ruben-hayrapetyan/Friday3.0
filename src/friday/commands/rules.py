@@ -41,7 +41,7 @@ from friday.core.settings import EXAM_FOCUS_NAME, REFERENCE_RULES, minutes_of
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, clock_times, parse_utc, planning_date, to_local
 from friday.engine.rules.prices import has_words
-from friday.planner.contradictions import Conflict, against, contradictions
+from friday.planner.contradictions import Conflict, against, contradictions, twins
 from friday.planner.even_cut import RULE_TYPE, rule_said
 from friday.planner.learning import learnable
 from friday.planner.snapshot import take_snapshot
@@ -281,6 +281,9 @@ def add_reading(ctx: Ctx, reading: Reading, text: str, strength: str) -> Changed
     name = unique(f"you:{slug(sentence(reading))}", {r["name"] for r in rules})
     areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
     new = spec(reading, strength, name, areas, presets, ctx.settings["time"].day_start)  # type: ignore[arg-type]
+    if twin := next((r for r in ctx.settings["rules"] if twins(r, new)), None):  # 30 Nov: "two of the same rule"
+        off = "" if twin.enabled else ", switched off: switch it on in your rules"
+        raise FieldError("text", f"Friday already has this rule: “{words(twin, readings(ctx), ctx)}”{off}")
     mine = readings(ctx)
     rules, moved = taken_from(rules, new, mine) if new["type"] == "skippable" else (rules, [])
     write_setting(ctx, "rules", [*rules, new])
