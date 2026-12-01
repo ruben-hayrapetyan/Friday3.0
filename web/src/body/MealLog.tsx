@@ -31,6 +31,8 @@ export function MealLog({ weeks = 2 }: { weeks?: number }) {
       <Switch on={on} onToggle={() => save({ key: "meal_tracking", value: { ...settings?.meal_tracking, on: !on } })} label="Track my meals" />
     </span>
   )
+  // still on its way: nothing yet, not "Off" beside a switch that's on (30 Nov)
+  if (on && meals === undefined) return null
   if (!on || !meals?.on)
     return (
       <Section title="Track my meals" note="Off. Turn it on and the Now bar offers “Eating now” around mealtimes; Friday learns when you eat, for how long and what you skip, and keeps your meal free of work while you eat." right={toggle}>
