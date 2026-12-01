@@ -1,5 +1,5 @@
 // Insights → Sleep: the switch, the Now bar's four taps for when you missed one and Taking a nap, your naps
-// (29 Oct) to log, change or delete, and the last two weeks a night a row, each to change, or to log when it wasn't
+// (29 Oct) to log, change or delete, and the period's nights (Insights' 2, 4 or 12 weeks) a night a row, each to change, or to log when it wasn't
 // recorded, in a card under the row. What they say is above it.
 
 import { useState } from "react"
@@ -12,6 +12,7 @@ import { addDays, nearestAt } from "@/lib/time"
 import { Section } from "@/insights/Section"
 import { shortNight } from "@/insights/Sleep"
 import { useShell } from "@/shell/ShellContext"
+import { lastWeeks } from "./period"
 import { EditCard, minutesBetween, TimeField } from "./Times"
 import { NAP_HOURS, SLEEP_HOURS } from "@/lib/ampm"
 import { useBreaks } from "@/now/breaks"
@@ -48,9 +49,9 @@ export function SleepLog({ weeks = 2 }: { weeks?: number }) {
       <Section title="Track my sleep" note="Missed a tap in the Now bar? Make it here." right={toggle}>
         <Taps next={sleep.next ?? null} napping={sleep.napping ?? null} />
       </Section>
-      <Naps naps={sleep.naps ?? []} usual={sleep.usual_nap_min ?? null} />
-      <Section title="Your nights" note="The last two weeks. Click a night to change its times, or to log one you didn’t tap.">
-        <NightRows nights={nights} />
+      <Naps naps={sleep.naps ?? []} usual={sleep.usual_nap_min ?? null} weeks={sleep.weeks ?? weeks} />
+      <Section title="Your nights" note={`${lastWeeks(sleep.weeks ?? weeks)}. Click a night to change its times, or to log one you didn’t tap.`}>
+        <NightRows nights={nights} weeks={sleep.weeks ?? weeks} />
       </Section>
     </>
   )
@@ -95,12 +96,12 @@ function Taps({ next, napping }: { next: string | null; napping: Schemas["NapOut
   )
 }
 
-/** Your naps of the last two weeks, newest first, each to change or delete in a card under it; Log a nap opens one
+/** Your naps of the period picked (1 Dec, a tester's notes: "None in the last two weeks" under 4 weeks), newest first, each to change or delete in a card under it; Log a nap opens one
  * for a nap you didn't tap. */
-function Naps({ naps, usual }: { naps: Schemas["NapOut"][]; usual: number | null }) {
+function Naps({ naps, usual, weeks }: { naps: Schemas["NapOut"][]; usual: number | null; weeks: number }) {
   const { today } = useShell()
   const [open, setOpen] = useState<number | "new" | null>(null)
-  const said = naps.length ? `The last two weeks${usual ? `; you usually nap ${dur(usual)}` : ""}. Click a nap to change it.` : "None in the last two weeks."
+  const said = naps.length ? `${lastWeeks(weeks)}${usual ? `; you usually nap ${dur(usual)}` : ""}. Click a nap to change it.` : `None in ${lastWeeks(weeks).toLowerCase()}.`
   return (
     <Section
       title="Your naps"
@@ -212,14 +213,14 @@ const KINDS: { kind: Kind; label: string; short: string }[] = [
 
 const dow = (d: string) => ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(`${d}T12:00:00Z`).getUTCDay()]
 
-/** The last two weeks of nights, one a row: its four times and how long you slept; a night not recorded too. A row
+/** The period's nights, one a row: its four times and how long you slept; a night not recorded too. A row
  * clicked opens its card under it (`NightCard`). */
-function NightRows({ nights }: { nights: Schemas["SleepNightOut"][] }) {
+function NightRows({ nights, weeks }: { nights: Schemas["SleepNightOut"][]; weeks: number }) {
   const usual = useSleep().data?.usual_night_min ?? null // one number for every night (shortNight)
   const { today } = useShell()
   const [open, setOpen] = useState<string | null>(null)
   const byDate = new Map(nights.map((n) => [n.date, n]))
-  const evenings = Array.from({ length: 14 }, (_, n) => addDays(today, -1 - n))
+  const evenings = Array.from({ length: weeks * 7 }, (_, n) => addDays(today, -1 - n))
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       {evenings.map((date, n) => {

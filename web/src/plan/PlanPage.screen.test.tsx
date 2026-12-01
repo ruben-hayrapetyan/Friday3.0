@@ -828,3 +828,43 @@ describe("the grid", () => {
     expect(sitting || done).toBeTruthy()
   })
 })
+
+// 1 Dec, a tester's notes: finals prep held in Uris 4B04 on two days ("work through it", the time for that to-do) was
+// drawn beside its event on the day another event shared the time, over it on the other, and on one day with no "in
+// Uris 4B04" at all. The user's choice: over its event, always.
+describe("a to-do held in an event", () => {
+  it("is drawn over its event on every day it's held, saying so, whatever shares the time", { timeout: 120_000 }, async () => {
+    const first = await today()
+    const [d1, d2] = [addDays(first, 1), addDays(first, 2)]
+    const task = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Finals prep for held days", preset: "Assignment", due: `${addDays(first, 6)}T23:59`, duration_min: 360 })).result.item.id
+    const uris: number[] = []
+    for (const day of [d1, d2]) {
+      const made = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Uris 4B04", when: "fixed", start: `${day}T14:00`, end: `${day}T16:00` })).result.item.id
+      await friday.c("event_choice", { id: made, choice: "through" })
+      await friday.c("event_hold", { id: made, task_id: task })
+      uris.push(made)
+    }
+    const other = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Open lab", when: "fixed", start: `${d2}T14:00`, end: `${d2}T16:00` })).result.item.id
+    await friday.c("event_choice", { id: other, choice: "through" })
+    let held: Plan["blocks"] = []
+    await waitFor(
+      async () => {
+        const plan = await friday.q<Plan>("plan", { start: `${first}T00:00`, end: `${addDays(first, 7)}T00:00` })
+        held = plan.blocks.filter((b) => b.item_id === task && (b.start.startsWith(`${d1}T14`) || b.start.startsWith(`${d2}T14`)))
+        expect(held).toHaveLength(2)
+      },
+      { timeout: 90_000, interval: 1000 },
+    )
+    await openFriday("/")
+    await gridReady()
+    for (const [n, b] of held.entries()) {
+      const block = await findBox(b.key)
+      const event = await findBox(`F${uris[b.start.startsWith(d1) ? 0 : 1]}`)
+      expect(block.textContent, `day ${n + 1}`).toContain("in Uris 4B04")
+      // over its event: the event's own place, a little in from its left edge, not a column beside it
+      expect(block.style.left).toBe(`calc(${event.style.left} + 10px)`)
+      expect(block.style.width).toBe(`calc(${event.style.width} - 10px)`)
+    }
+    for (const id of [...uris, other, task]) await friday.c("drop", { id }).catch(() => undefined)
+  })
+})

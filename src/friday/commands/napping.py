@@ -73,9 +73,9 @@ def nap_out(nap: Nap) -> NapOut:
     )  # fmt: skip
 
 
-def shown(ctx: Ctx) -> list[NapOut]:
-    """The last two weeks of naps, newest first."""
-    return [nap_out(n) for n in reversed(recorded(ctx, SHOWN_DAYS)) if n.end is not None]
+def shown(ctx: Ctx, days: int = SHOWN_DAYS) -> list[NapOut]:
+    """The naps of the last `days` (Insights' period; two weeks by default), newest first."""
+    return [nap_out(n) for n in reversed(recorded(ctx, days)) if n.end is not None]
 
 
 def taking(ctx: Ctx) -> NapOut | None:

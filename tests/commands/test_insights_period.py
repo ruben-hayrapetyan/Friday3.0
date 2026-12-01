@@ -69,3 +69,27 @@ def test_sleep_average_is_the_periods(tmp_path: Path) -> None:
     assert 360 < four["average_slept_min"] < 480 and len(four["nights"]) > len(two["nights"])
     counted = [n["slept_min"] for n in four["nights"] if n["slept_min"] is not None and not n["left_out"]]
     assert four["average_slept_min"] == round(sum(counted) / len(counted))  # the nights listed, every one
+
+
+@pytest.mark.parametrize("weeks", [2, 4, 12])
+def test_naps_listed_are_the_periods_too(tmp_path: Path, weeks: int) -> None:
+    """1 Dec, a tester's notes: with 4 weeks picked, "Your naps" said "None in the last two weeks" beside the period's
+    figures. The naps listed are the period's, as the nights are."""
+    app = new_app(tmp_path)
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    ago = [3, 10, 20, 27, 60, 83]  # days back: two weeks hold 2, four 4, twelve 6
+    for n in ago:
+        day = (TODAY - timedelta(days=n)).isoformat()
+        app.do("nap_log", start=f"{day}T15:00", end=f"{day}T15:30")
+    naps = app.do("sleep", weeks=weeks)["naps"]
+    assert len(naps) == sum(n < weeks * 7 for n in ago)
+    assert [x["date"] for x in naps] == sorted((x["date"] for x in naps), reverse=True), "newest first"
+
+
+def test_naps_without_a_period_are_two_weeks(tmp_path: Path) -> None:
+    app = new_app(tmp_path)
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    for n in (5, 20):
+        day = (TODAY - timedelta(days=n)).isoformat()
+        app.do("nap_log", start=f"{day}T15:00", end=f"{day}T15:30")
+    assert len(app.do("sleep")["naps"]) == 1

@@ -27,7 +27,7 @@ import { type TrialPlan, useWhatIf, whatIf } from "@/whatif/store"
 import { asBlock, BlockBox, DraftBox, DropPreview, FixedBox, GhostBox, NowLine, PX, SleepBand, type TriedLook } from "./Pieces"
 import { type Over, roomAbove } from "./lines"
 import { inARow, type Pick, pickOfBlock, pickOfEvent, picks, shifted, usePicks } from "./picks"
-import { givesTimeToWork, layers, sideBySide } from "./layers"
+import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
 import { eatenRoutines, pastMeals } from "./pastMeals"
@@ -94,11 +94,8 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   // One you said you're not going to goes behind everything, faint, across the column (plan/layers.ts).
   const { notGoing, going, proposed: skipped } = layers(fixed)
   // An event whose time is for a task, by the task: its blocks in that time are drawn inside it (planner/holds.py).
-  const holders = new Map(fixed.filter((f) => f.holds).map((f) => [(f.holds as { id: number }).id, f]))
-  const holderOf = (b: Block) => {
-    const event = holders.get(b.item_id)
-    return event && b.start < event.end && b.end > event.start ? event.title : undefined
-  }
+  // Every event holding a to-do, not one a to-do: a to-do held on two days is in each day's event (plan/layers.ts).
+  const heldIn = (b: Block) => holderOf(fixed, b)?.title
   // What was selected, picked too on the first ⌘-click, as the to-do list does.
   const selectedPick = (): Pick | null => {
     const found = selected?.key.startsWith("F") ? fixed.find((f) => f.id === selected.item_id) : undefined
@@ -196,7 +193,8 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
             />
           )
           // A dashed event, which lets work over it, beside the work rather than under it (plan/layers.ts)
-          const placed = sideBySide(going, [...shown, ...sessions, ...mealBlocks], date, axis, givesTimeToWork)
+          // a held block over its event, in the event's column, whatever is beside it (plan/layers.ts)
+          const placed = sideBySide(going, [...shown, ...sessions, ...mealBlocks], date, axis, givesTimeToWork, (b) => holderOf(going, b))
           // what's drawn over an event: its words stop above them (lines.roomAbove)
           const timers = timerLanes(timer && nowData?.current_source === "timer" ? { key: "main", title: nowData.current?.title ?? "", seconds: elapsed } : null, status?.alongside ?? [], drift)
           const coverings: Over[] = [
@@ -259,7 +257,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                   done={p.item.state === "done" || (toMin(p.item.end) <= now && !open.has(p.item.item_id))}
                   look={p.item.key.startsWith("S") ? "sitting" : p.item.state === "missed" ? "missed" : undefined}
                   movedFrom={tried ? tried.moved.get(p.item.item_id) : moved.get(p.item.item_id)}
-                  inside={holderOf(p.item)}
+                  inside={heldIn(p.item)}
                   tried={lookOf(p.item.item_id)}
                   today={today}
                   onOpen={(e) => {

@@ -1,8 +1,8 @@
 // Sleep and Meals, now tabs of Insights (8 Nov: "integrate the sleep and meals with the current insights page to make a
 // much more cohesive insights page"): what you tell Friday about your nights and your meals, each with its own switch
 // (off until you turn it on), and what Friday makes of them. Each tab shows what's learned first (usual times, the
-// last two weeks, what to change with one click), then a tap you missed, one to log after the fact, and the last two
-// weeks to put right. The old address, /body, goes to the same tab.
+// period picked above, what to change with one click), then a tap you missed, one to log after the fact, and the
+// period's days to put right. The old address, /body, goes to the same tab.
 
 import { Navigate, useSearchParams } from "react-router"
 import { MealsSection } from "@/insights/Meals"

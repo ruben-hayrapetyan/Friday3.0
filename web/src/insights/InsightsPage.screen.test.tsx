@@ -290,7 +290,7 @@ describe("Insights → Sleep and Meals", () => {
     expect(screen.getAllByText("9:45am").length).toBeGreaterThan(0)
     expect(screen.getByText("from done with work to bed")).toBeTruthy()
     expect(screen.getByText("from up to ready to work")).toBeTruthy()
-    expect(screen.getByText(/a nap, usually|naps? in two weeks/)).toBeTruthy()
+    expect(screen.getByText(/a nap, usually \(\d+ in 4 weeks\)|naps? in 4 weeks/)).toBeTruthy() // the page's period (1 Dec)
     // the timeline: a night pointed at says its times
     expect(screen.getByText("Point at a night for its times")).toBeTruthy()
     const label = screen.getAllByText(new RegExp(`^\\w{3} ${Number(day(-2).slice(8, 10))}$`))[0]
@@ -362,6 +362,39 @@ describe("meals and sleep in the period picked above", () => {
     expect(await screen.findByText(/from the 4 weeks below/, {}, { timeout: 10_000 })).toBeTruthy() // the page's 4 weeks
     await user.click(screen.getByRole("button", { name: "12 weeks" }))
     expect(await screen.findByText(/from the 12 weeks below/, {}, { timeout: 10_000 })).toBeTruthy()
+    await friday.c("settings_set", { key: "meal_tracking", value: was.meal_tracking })
+  })
+
+  // 1 Dec, a tester's notes: with 4 weeks picked, "Your naps: None in the last two weeks" and "Your nights: The last
+  // two weeks" (similarly for meals), under figures of the 4 weeks
+  it("the nights, naps and meals listed are the period's, and say so", { timeout: 60_000 }, async () => {
+    const was = await friday.q<{ meal_tracking: object; sleep_tracking: object }>("settings")
+    await friday.c("settings_set", { key: "sleep_tracking", value: { ...was.sleep_tracking, on: true } })
+    await friday.c("settings_set", { key: "meal_tracking", value: { ...was.meal_tracking, on: true } })
+    await friday.c("nap_log", { start: `${day(-20)}T15:00`, end: `${day(-20)}T15:40` })
+    const { user } = await openFriday("/insights?tab=sleep")
+    const nights = (n: number) => waitFor(() => expect(screen.getAllByTitle("Change this night")).toHaveLength(n), { timeout: 10_000 })
+    expect(await screen.findByText(/^The last 4 weeks\. Click a night/, {}, { timeout: 10_000 })).toBeTruthy() // the page's 4
+    expect(screen.getByText(/^The last 4 weeks.*Click a nap to change it\.$/)).toBeTruthy()
+    await nights(28)
+    const naps = screen.getAllByTitle("Change this nap").length // 20 days ago is one of them
+    expect(document.body.textContent).not.toMatch(/two weeks/)
+    await user.click(screen.getByRole("button", { name: "2 weeks" }))
+    expect(await screen.findByText(/^The last 2 weeks\. Click a night/, {}, { timeout: 10_000 })).toBeTruthy()
+    await nights(14)
+    expect(screen.queryAllByTitle("Change this nap")).toHaveLength(naps - 1) // not 20 days ago
+    expect(screen.getByText(/^(None in the last 2 weeks\.|The last 2 weeks.*Click a nap to change it\.)$/)).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "12 weeks" }))
+    expect(await screen.findByText(/^The last 12 weeks\. Click a night/, {}, { timeout: 10_000 })).toBeTruthy()
+    await nights(84)
+    await user.click(within(tabs()).getByRole("button", { name: /Meals/ }))
+    expect(await screen.findByText(/^The last 12 weeks\. Click a meal/, {}, { timeout: 10_000 })).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "4 weeks" }))
+    expect(await screen.findByText(/^The last 4 weeks\. Click a meal/, {}, { timeout: 10_000 })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/two weeks/)
+    const logged = (await friday.q<{ naps: { id: number; date: string }[] }>("sleep", { weeks: "12" })).naps
+    for (const n of logged.filter((x) => x.date === day(-20))) await friday.c("nap_remove", { id: n.id })
+    await friday.c("settings_set", { key: "sleep_tracking", value: was.sleep_tracking })
     await friday.c("settings_set", { key: "meal_tracking", value: was.meal_tracking })
   })
 })

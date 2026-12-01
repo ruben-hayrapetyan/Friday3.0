@@ -1,6 +1,6 @@
 // Meals (Insights → Meals, above the meals to log or put right): what your tracked meals say, while tracking is
 // on (the switch is below it). When you usually eat each meal, how much that moves, how long it takes and how often you skip it,
-// weekdays and weekends apart; the last two weeks on one timeline from 6am to 2am; and what's learned offered with one
+// weekdays and weekends apart; the period's days on one timeline from 6am to 2am; and what's learned offered with one
 // click each: a routine's length when you take longer or shorter, its window when you eat well outside it, and a meal
 // planned when you have it most days (or no longer, when you mostly skip it). Meals a rule leaves to Friday ("Let
 // Friday decide breakfast") get no button: Friday applies those itself that night, and says so.
