@@ -110,6 +110,7 @@ def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     item_id = insert_item(ctx, item)
     if item.parent_id is not None:
         keep_rest(ctx, item.parent_id)  # a new step takes from the project's "More on" step
+        reopen_project_of(ctx, item_id)
     if inp.calendar == "" and item.when == "fixed":  # kept only in Friday, even after a default calendar is chosen
         mine = kv_get(ctx.conn, "friday_only_events", [], ctx.user_id) or []
         ctx.db.upsert(
@@ -373,6 +374,8 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     if "duration_units" in values or changed.parent_id != item.parent_id:  # a length or a project changed: its rest
         for project in {item.parent_id, changed.parent_id, item.id} - {None}:
             keep_rest(ctx, project)  # type: ignore[arg-type]
+    if changed.parent_id != item.parent_id:
+        reopen_project_of(ctx, item.id or 0)
     return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
@@ -462,6 +465,16 @@ def reopen(ctx: Ctx, inp: ItemRef) -> ItemResult:
     if (project := project_reopened_by(ctx, inp.id)) is not None:
         reopen(ctx, ItemRef(id=project))  # a step to do again: its project isn't done
     return ItemResult(item=item_out(ctx, opened, done))
+
+
+def reopen_project_of(ctx: Ctx, step_id: int) -> None:
+    """A step to do, new or moved into a finished project: the project isn't done any more (1 Dec, the random worlds:
+    a step added after the project's last one was ticked off was planned, yet its project stayed done and left the
+    Projects page, so nothing there said what it was waiting for). Reopened in the same command, so one Undo takes
+    both back, as reopening a step does."""
+    step = one(ctx.conn, "SELECT status FROM items WHERE id = ?", [step_id])
+    if step is not None and step["status"] == "todo" and (project := project_reopened_by(ctx, step_id)) is not None:
+        reopen(ctx, ItemRef(id=project))
 
 
 @command("done", affects_plan=True)
