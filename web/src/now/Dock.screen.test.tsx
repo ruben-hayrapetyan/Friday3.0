@@ -6,6 +6,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import type { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
+import { mealsKey, sleepKey } from "@/hooks/queries"
 import { addDays } from "@/lib/time"
 import { dur, span } from "@/lib/format"
 import { friday, openFriday, sent, waitForSent } from "@/test/friday"
@@ -248,12 +249,12 @@ describe("timing something", () => {
     await friday.c("start", { id: a.item_id })
     await friday.c("start", { id: b.item_id, alongside: true })
     const { client } = await openDock()
-    await waitFor(() => expect(client.getQueryData(["meals"])).toBeTruthy())
+    await waitFor(() => expect(client.getQueryData(mealsKey())).toBeTruthy())
     await waitFor(() => expect(client.isFetching()).toBe(0))
     // 25 Nov: the meal's start is now on Friday's clock, as the timers' are; it was this machine's clock, and on a Mac
     // an hour west of Alex's zone the meal began an hour before the timers and came first
     const local = (await calendar()).now
-    client.setQueryData<Schemas["MealsOut"]>(["meals"], (m) => m && { ...m, on: true, next: null, eating: { id: 9, kind: "lunch", date: local.slice(0, 10), start: local, end: null, minutes: null, skipped: false, item_id: null, nth: 1 } })
+    client.setQueryData<Schemas["MealsOut"]>(mealsKey(), (m) => m && { ...m, on: true, next: null, eating: { id: 9, kind: "lunch", date: local.slice(0, 10), start: local, end: null, minutes: null, skipped: false, item_id: null, nth: 1 } })
     try {
       const open = await inDock().findByRole("button", { name: `Open the Now bar: ${a.title}, ${b.title}, Lunch` }, { timeout: 20_000 })
       expect([...open.querySelectorAll("[data-going]")].map((g) => g.getAttribute("data-going"))).toEqual(["timer", "timer", "meal"])
@@ -293,9 +294,9 @@ describe("timing something", () => {
   it("marks the pill when a meal tap waits, and the opened bar has the tap", async () => {
     window.localStorage.setItem("friday-look-v8", JSON.stringify({ dockStyle: "Minimal" }))
     const { user, client } = await openDock()
-    await waitFor(() => expect(client.getQueryData(["meals"])).toBeTruthy())
+    await waitFor(() => expect(client.getQueryData(mealsKey())).toBeTruthy())
     await waitFor(() => expect(client.isFetching()).toBe(0))
-    client.setQueryData<Schemas["MealsOut"]>(["meals"], (m) => m && { ...m, on: true, eating: null, next: "lunch" })
+    client.setQueryData<Schemas["MealsOut"]>(mealsKey(), (m) => m && { ...m, on: true, eating: null, next: "lunch" })
     const open = await inDock().findByRole("button", { name: /^Open the Now bar: / })
     expect(inDock().queryByText("Lunch?")).toBeNull()
     expect(open.querySelector(".ph-bowl-food, [class*='bowl-food']")).not.toBeNull()
@@ -466,9 +467,9 @@ describe("sleep and meals, tracked", () => {
       await user.click(button)
     }
     const tap = async (next: "up" | "ready" | "done" | "bed") => {
-      await waitFor(() => expect(client.getQueryData(["sleep"])).toBeTruthy())
+      await waitFor(() => expect(client.getQueryData(sleepKey())).toBeTruthy())
       await waitFor(() => expect(client.isFetching()).toBe(0))
-      client.setQueryData<Schemas["SleepOut"]>(["sleep"], (s) => s && { ...s, on: true, napping: null, next })
+      client.setQueryData<Schemas["SleepOut"]>(sleepKey(), (s) => s && { ...s, on: true, napping: null, next })
     }
     await tap("up")
     expect(await inDock().findByText("Just up?")).toBeTruthy()
@@ -492,9 +493,9 @@ describe("sleep and meals, tracked", () => {
     await setting("meal_tracking", { on: true }) // its own, not the test before's: alone it failed (20 Nov)
     const { user, client } = await openDock()
     const meal = async (change: Partial<Schemas["MealsOut"]>) => {
-      await waitFor(() => expect(client.getQueryData(["meals"])).toBeTruthy())
+      await waitFor(() => expect(client.getQueryData(mealsKey())).toBeTruthy())
       await waitFor(() => expect(client.isFetching()).toBe(0))
-      client.setQueryData<Schemas["MealsOut"]>(["meals"], (m) => m && { ...m, on: true, eating: null, ...change })
+      client.setQueryData<Schemas["MealsOut"]>(mealsKey(), (m) => m && { ...m, on: true, eating: null, ...change })
     }
     await meal({ next: "lunch" })
     expect(await inDock().findByText("Lunch?")).toBeTruthy()
@@ -510,7 +511,7 @@ describe("sleep and meals, tracked", () => {
     // (failed so under a full run's load in 0.6.1's gate, 19 Nov; alone it always passed)
     const another = await waitFor(
       () => {
-        client.setQueryData<Schemas["MealsOut"]>(["meals"], (m) => m && { ...m, on: true, eating: null, next: null, again: "dinner" })
+        client.setQueryData<Schemas["MealsOut"]>(mealsKey(), (m) => m && { ...m, on: true, eating: null, next: null, again: "dinner" })
         return inDock().getByRole("button", { name: /^Another dinner/ })
       },
       { timeout: 15_000 },
