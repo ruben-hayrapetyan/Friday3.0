@@ -225,6 +225,31 @@ def test_test_users_version_of_a_fix_says_which_fix_it_goes_with(setup: dict[str
     assert done.returncode == 0, done.stderr
     waiting = json.loads((setup["laptop"] / "friday-releases" / "candidates" / "0.3.1" / "candidate.json").read_text())
     assert waiting["with"] == "0.2.1" and waiting["version"] == "0.3.1"
+    assert "same_as_with" not in waiting  # test users' line has more than everyone's: its notes for everyone are asked
+
+
+# 1 Dec: 0.7.5, prepared with 0.6.13 from the same code, was still asked in the hub to go to everyone after 0.6.13 had
+@pytest.mark.parametrize("numbers", [False, True])
+def test_test_users_version_the_same_as_everyones_says_so(setup: dict[str, Path], numbers: bool) -> None:
+    """Their line is main merged in and nothing more, or only its own version numbers on top: the same code."""
+    repo = setup["repo"]
+    git(repo, "branch", "-M", "main")
+    git(repo, "checkout", "-qb", "next")
+    if numbers:
+        (repo / "VERSION").write_text("0.3.0\n")
+        git(repo, "add", "VERSION")
+        git(repo, "commit", "-qm", "test users' number")
+    done = prepare(setup, "0.3.1", more=("--with", "0.2.1"))
+    assert done.returncode == 0, done.stderr
+    waiting = json.loads((setup["laptop"] / "friday-releases" / "candidates" / "0.3.1" / "candidate.json").read_text())
+    assert waiting["same_as_with"] is True
+
+
+def test_only_with_with_is_anything_the_same(setup: dict[str, Path]) -> None:
+    done = prepare(setup, "0.2.1")
+    assert done.returncode == 0, done.stderr
+    waiting = json.loads((setup["laptop"] / "friday-releases" / "candidates" / "0.2.1" / "candidate.json").read_text())
+    assert "same_as_with" not in waiting
 
 
 def test_test_users_version_of_a_fix_needs_main_taken_in_first(setup: dict[str, Path]) -> None:
