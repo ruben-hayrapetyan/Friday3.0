@@ -50,7 +50,7 @@ from friday.commands.settings import write_setting
 from friday.commands.timer import stop_timer
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset
-from friday.core.items import FieldError, Item, amount_units, validate, would_create_cycle
+from friday.core.items import FieldError, Item, amount_units, apply_preset, validate, with_defaults, would_create_cycle
 from friday.core.presets import in_use
 from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
@@ -325,6 +325,65 @@ def fitted_chunk(ctx: Ctx, before: Item, after: Item) -> int:
     return min(usual, amount) if amount else usual
 
 
+# What a to-do's kind decides (DEFAULT_PRESETS' fields, less an event's): each changes with the kind while it's still
+# the old kind's. When and how much go together: a length means something else once a to-do is open-ended or a target.
+KIND_SETTINGS = ("shape", "min_chunk_units", "chunk_cost", "firmness", "importance", "neglect_carry", "energy",
+                 "certainty")  # fmt: skip
+KIND_AMOUNT = ("when", "amount")
+KIND_LENGTHS = ("duration_units", "min_units", "ideal_units", "max_units", "target_units", "cap_units",
+                "daily_ceiling_units")  # fmt: skip
+
+
+def kind_made(ctx: Ctx, item: Item, preset: str | None) -> Item | None:
+    """A to-do as this kind makes it on the item's dates, as add makes one: a kind's deadline only with a due, a due a
+    deadline on any kind. A kind Friday doesn't have is a to-do's plain defaults; an event's kind is None."""
+    kind = ctx.settings["presets"].get(preset or "")
+    if kind is not None and kind.when == "fixed":
+        return None
+    dates = {"title": item.title, "due_utc": item.due_utc, "release_utc": item.release_utc}
+    made = with_defaults(Item(**apply_preset(dates, kind.model_dump(exclude_none=True) if kind else {})))
+    if made.firmness == "hard" and not item.due_utc:
+        made.firmness = "none"
+    return due_is_a_deadline(made, {})
+
+
+def of_kind(ctx: Ctx, item: Item, preset: str, values: dict[str, Any]) -> Item:
+    """The to-do made this kind (1 Dec, the user: "why is my projects in my errands?", then "Yes, but keep my own
+    edits"): a setting still at the old kind's value takes the new kind's; one that differs is yours and stays, and so
+    does a length you typed. When and how much change only if the to-do's dates can hold them (a Side project has no
+    due, a Goal needs a window). An event keeps its time; edit gives it its kind's time around it."""
+    old, new = kind_made(ctx, item, item.preset), kind_made(ctx, item, preset)
+    if item.when == "fixed" or old is None or new is None:
+        return item
+
+    def kinds(field: str) -> bool:
+        now = getattr(item, field)
+        if field == "min_chunk_units":  # a kind's smallest piece is cut to a short to-do's length when it's added
+            return now in (old.min_chunk_units, min(old.min_chunk_units, amount_units(item) or old.min_chunk_units))
+        return bool(now == getattr(old, field))
+
+    def moved(names: tuple[str, ...]) -> dict[str, Any]:
+        return {f: getattr(new, f) for f in names if f not in values and kinds(f)}
+
+    settings, amount = moved(KIND_SETTINGS), moved(KIND_AMOUNT)
+    same = moved(tuple(f for f in KIND_LENGTHS if f != "duration_units" or item.duration_source != "you"))
+    if amount.get("amount", item.amount) != item.amount:  # open-ended or a target: the new kind's lengths, all of them
+        first = settings | amount | {f: getattr(new, f) for f in KIND_LENGTHS if f not in values}
+    else:
+        first = settings | amount | same
+    # what the to-do's dates can't hold stays: its when and how much, then (last) everything
+    for tried in (first, settings | (same if new.amount == item.amount else {}), {}):
+        made = with_defaults(dataclasses.replace(item, **tried))
+        if "firmness" in tried:  # the kind's deadline on the amount it ends with: a due is one on any fixed to-do
+            made = due_is_a_deadline(made, values)
+        try:
+            validate(dataclasses.replace(made, **values))
+        except FieldError:
+            continue
+        return made
+    return item
+
+
 def due_is_a_deadline(item: Item, values: dict[str, Any]) -> Item:
     """A due you give is a deadline: on a kind that usually has none (a form to send), and on one that had no due
     yet ("PS 3" added before its date was out, or brought over from your to-do list without one, then given one).
@@ -347,7 +406,8 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     if "duration_min" in given and values.get("duration_units"):  # your new length is your estimate now (audit, 8 Nov:
         # an essay cut from 4 h to 1 h still had 8 h planned, the old estimate times the cushion)
         values |= {"duration_source": "you", "your_estimate_units": values["duration_units"]}
-    changed = dataclasses.replace(item, **values)
+    base = of_kind(ctx, item, values["preset"], values) if values.get("preset") not in (None, item.preset) else item
+    changed = dataclasses.replace(base, **values)
     if "preset" in values and changed.when == "fixed" and "event_kind" not in values:
         # an event made a Class or an Exam keeps a class's or an exam's time around it (audit, 8 Nov)
         kind = ctx.settings["presets"].get(changed.preset or "")
@@ -359,8 +419,8 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
         changed = due_is_a_deadline(changed, values)
     if changed.series_id is not None:
         changed.detached = True  # regeneration leaves an edited occurrence alone
-    if "min_chunk_min" not in given and amount_units(changed) != amount_units(item):
-        changed.min_chunk_units = fitted_chunk(ctx, item, changed)
+    if "min_chunk_min" not in given and amount_units(changed) != amount_units(base):
+        changed.min_chunk_units = fitted_chunk(ctx, base, changed)
     validate(changed)
     if changed.parent_id != item.parent_id:
         check_parent(ctx, item.id, changed.parent_id)
@@ -371,7 +431,8 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
             update_item(ctx, step, dataclasses.replace(step, area_id=changed.area_id))
     # one time of a repeat goes where its repeat goes ("Only Friday" stays in Friday; 8 Nov it went to Google)
     queue_event_write(ctx, changed, "save", target=calendar_of(ctx, changed.series_id) if changed.series_id else None)
-    if "duration_units" in values or changed.parent_id != item.parent_id:  # a length or a project changed: its rest
+    lengthened = changed.duration_units != item.duration_units  # yours, or the new kind's
+    if lengthened or "duration_units" in values or changed.parent_id != item.parent_id:  # a length or a project: rest
         for project in {item.parent_id, changed.parent_id, item.id} - {None}:
             keep_rest(ctx, project)  # type: ignore[arg-type]
     if changed.parent_id != item.parent_id:
