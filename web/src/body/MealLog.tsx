@@ -1,5 +1,5 @@
 // Insights → Meals: the switch, "Eating now" and "Done eating" (the Now bar's taps, for when you missed one), and
-// the last two weeks a day a row: each meal to change or delete, and a meal not recorded to log or say skipped, in a
+// the period's days (Insights' 2, 4 or 12 weeks) a day a row: each meal to change or delete, and a meal not recorded to log or say skipped, in a
 // card under the row. Eating or skipping a meal ticks off that day's Lunch or Dinner routine. What they say is above.
 
 import { useState } from "react"
@@ -9,6 +9,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { useMeals, useSettings } from "@/hooks/queries"
 import { clock, dayLabel, dur } from "@/lib/format"
 import { addDays, nearestAt } from "@/lib/time"
+import { lastWeeks } from "./period"
 import { Section } from "@/insights/Section"
 import { EditCard, minutesBetween, TimeField } from "./Times"
 import { MEAL_HOURS } from "@/lib/ampm"
@@ -45,8 +46,8 @@ export function MealLog({ weeks = 2 }: { weeks?: number }) {
       <Section title="Track my meals" note="Missed a tap in the Now bar? Make it here." right={toggle}>
         <Now meals={meals} />
       </Section>
-      <Section title="Your meals" note="The last two weeks. Click a meal to change it, or + to log one you didn’t tap (or skipped).">
-        <Days days={days} />
+      <Section title="Your meals" note={`${lastWeeks(meals.weeks ?? weeks)}. Click a meal to change it, or + to log one you didn’t tap (or skipped).`}>
+        <Days days={days} weeks={meals.weeks ?? weeks} />
       </Section>
     </>
   )
@@ -90,16 +91,16 @@ function Now({ meals }: { meals: Schemas["MealsOut"] }) {
   )
 }
 
-/** The last two weeks, a row a day: each meal as a chip, and a faint "+ Lunch" for a meal not recorded; a chip
+/** The period's days, a row a day: each meal as a chip, and a faint "+ Lunch" for a meal not recorded; a chip
  * clicked opens its card under the row (`MealCard`). */
-function Days({ days }: { days: Schemas["MealDayOut"][] }) {
+function Days({ days, weeks }: { days: Schemas["MealDayOut"][]; weeks: number }) {
   const { today } = useShell()
   // "<date>/<meal id>", "<date>/+<kind>" for a meal not recorded, or "<date>/*<kind>" for another of one eaten
   const [open, setOpen] = useState<string | null>(null)
   const [shown, setShown] = useState<string | null>(null) // a day with nothing recorded, its "+" choices out
   const [more, setMore] = useState<string | null>(null) // a day whose "Another…" choices are out
   const byDate = new Map(days.map((d) => [d.date, d.meals ?? []]))
-  const dates = Array.from({ length: 14 }, (_, n) => addDays(today, -n))
+  const dates = Array.from({ length: weeks * 7 }, (_, n) => addDays(today, -n))
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       {dates.map((date) => {

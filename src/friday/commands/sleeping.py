@@ -267,7 +267,7 @@ def sleep(ctx: Ctx, inp: PeriodInput) -> SleepOut:
         recorded_nights=learned.nights,
         min_nights=tracking_on.min_nights,
         napping=nap,
-        naps=naps_shown(ctx),
+        naps=naps_shown(ctx, inp.weeks * 7),  # the period's, as the nights are (1 Dec, a tester's notes)
         usual_nap_min=usual_min(ctx.conn, ctx.now_utc, ctx.user_id),
     )
 
