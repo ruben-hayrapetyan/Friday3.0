@@ -9,6 +9,7 @@ from friday.api.types import ItemFields, ItemOut
 from friday.commands.categories import place
 from friday.commands.eventwrites import writes_to
 from friday.commands.registry import Ctx
+from friday.core import steps
 from friday.core.calendars import event_key, is_filtered, left_out, nearest_pigment
 from friday.core.db import one, rows
 from friday.core.guess import fallback_kind
@@ -225,7 +226,43 @@ def held_task(ctx: Ctx, event_id: int | None, event: Item | None = None) -> dict
     inside = [(a, b) for a, b in inside if parse_utc(b) - parse_utc(a) >= UNIT_MIN]  # more than a sliver of it
     if inside:
         return out | {"here": [ctx.local(inside[0][0]), ctx.local(inside[-1][1])]}
-    return out | {"elsewhere": ctx.local(times[0]["start_utc"]) if times else None}
+    out["elsewhere"] = ctx.local(times[0]["start_utc"]) if times else None
+    waits = unfinished_by(ctx, found["id"], event.start_utc, ctx.memo["plan_id"])
+    return out | ({"waits": waits} if waits else {})
+
+
+def unfinished_by(ctx: Ctx, task_id: int, start_utc: str, plan_id: int | None) -> str | None:
+    """What a task waits for that the plan hasn't done by `start_utc`: the step above it (core/steps.py, the plan's own
+    rule: open steps only) or a to-do it waits on, the first such, by name. 1 Dec, a tester's LING 1100: the class was
+    for Final Presentations, which waits for Rubric; Rubric took the class's time and the panel said only "Not planned
+    here: Friday has it Mon 9:15pm"."""
+    task = one(ctx.conn, "SELECT parent_id FROM items WHERE id = ? AND user_id = ?", [task_id, ctx.user_id])
+    before: list[int] = []
+    if task is not None and task["parent_id"] is not None:
+        open_steps = [
+            r["id"]
+            for r in rows(
+                ctx.conn,
+                "SELECT id FROM items WHERE parent_id = ? AND user_id = ? AND status = 'todo' AND when_kind != 'fixed'",
+                [task["parent_id"], ctx.user_id],
+            )
+        ]
+        given = (kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}).get(str(task["parent_id"]), [])
+        rest = kv_get(ctx.conn, "project_rest", {}, ctx.user_id) or {}
+        alone = set(kv_get(ctx.conn, "steps_any_time", [], ctx.user_id) or []) | {v for v in rest.values() if v}
+        chosen = steps.read(kv_get(ctx.conn, steps.KEY, {}, ctx.user_id))
+        before += steps.waits_of(steps.listed(open_steps, given), chosen, alone).get(task_id, [])
+    before += [d for d in waiting_on(ctx).get(task_id, []) if d not in before]
+    for other in before:
+        last = one(
+            ctx.conn,
+            "SELECT MAX(b.end_utc) AS last, i.title FROM items i "
+            "LEFT JOIN blocks b ON b.item_id = i.id AND b.plan_id = ? WHERE i.id = ? AND i.user_id = ?",
+            [plan_id, other, ctx.user_id],
+        )
+        if last is not None and (last["last"] is None or last["last"] > start_utc):
+            return str(last["title"])
+    return None
 
 
 def shown_calendar(ctx: Ctx, item_id: int, calendar: str | None) -> str | None:

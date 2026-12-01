@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Item } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
+import { sleepKey } from "./queries"
 import { clearLanes, inTurn, laneOf, runCommand, runTogether, undoAll, undoLast } from "./useCommand"
 
 const items = [{ id: 1, title: "PS5" }, { id: 2, title: "laundry" }] as Item[]
@@ -110,15 +111,15 @@ describe("several commands as one change (Ask Claude's, a triage option's)", () 
 describe("a nap", () => {
   it("shows in the Now bar the moment you tap, with no other sleep tap, and goes when you're up", async () => {
     const { client, toast } = setup()
-    client.setQueryData(["sleep"], { on: true, next: "done", napping: null })
+    client.setQueryData(sleepKey(), { on: true, next: "done", napping: null })
     answer(200, { command_id: 9, result: { message: "Napping since 2:10pm" } })
     await runCommand(client, toast, "nap_start", {})
-    const sleep = client.getQueryData<{ next: string | null; napping: { start: string } | null }>(["sleep"])
+    const sleep = client.getQueryData<{ next: string | null; napping: { start: string } | null }>(sleepKey())
     expect(sleep?.next).toBeNull()
     expect(sleep?.napping?.start).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/)
     answer(200, { command_id: 10, result: { message: "Nap: 25 min" } })
     await runCommand(client, toast, "nap_end", {})
-    expect(client.getQueryData<{ napping: unknown }>(["sleep"])?.napping).toBeNull()
+    expect(client.getQueryData<{ napping: unknown }>(sleepKey())?.napping).toBeNull()
   })
 })
 

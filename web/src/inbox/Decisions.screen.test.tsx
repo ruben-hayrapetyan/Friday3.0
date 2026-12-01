@@ -151,6 +151,33 @@ describe("steps waiting for one that has no room", () => {
     expect((await waitForSent("step_any_time")).body).toEqual({ id: write, any_time: true })
     await friday.c("drop", { id: made.item.id })
   })
+
+  // 1 Dec, the user: "scheduling issues when stuff is late ... subparts of a project depending on certain other ones
+  // but those subparts themselves were late"; your choice, "Ask in the Inbox". Soft work isn't late work, so a soft
+  // step with no room was never asked about, and the step waiting for it was left out of the question too
+  it("asks about a soft step with no room, not planned, with the step it holds up", { timeout: 90_000 }, async () => {
+    type Made = { result: { item: { id: number } } }
+    const made = (await friday.c<Made>("add", { title: "Portfolio", preset: "Project", due: `${day(10)}T17:00` })).result
+    const add = async (title: string, minutes: number, more: Record<string, unknown> = {}) =>
+      (await friday.c<Made>("add", { title, preset: "Assignment", duration_min: minutes, parent_id: made.item.id, ...more })).result.item.id
+    const soon = new Date(Date.now() + 20 * 60_000)
+    const due = `${day(0)}T${String(soon.getHours()).padStart(2, "0")}:${String(soon.getMinutes()).padStart(2, "0")}`
+    const reflect = await add("Reflection", 120, { due, expires: true, firmness: "soft" })
+    await add("Final cut", 120)
+    await friday.c("replan")
+    await waitFor(async () => {
+      const late = (await decisions()).find((d) => d.kind === "late")
+      expect(late?.items?.find((i) => i.item_id === reflect)?.waiting?.map((w) => w.title)).toEqual(["Final cut"])
+    }, { timeout: 10_000, interval: 500 })
+    const { user } = await openInbox()
+    await user.click(await findRow(/Reflection isn't planned|things will be late/))
+    expect(await screen.findByText("Final cut waits for it: it has no room before its due, so it isn't planned.")).toBeTruthy()
+    expect(screen.getByRole("button", { name: /^Reflection/ }).textContent).toMatch(/not planned$/)
+    await user.click(screen.getByRole("button", { name: "Leave it late" }))
+    const sent = await waitForSent("late_accept")
+    expect((sent.body as { item_ids: number[] }).item_ids).toContain(reflect)
+    await friday.c("drop", { id: made.item.id })
+  })
 })
 
 describe("sleep and what Friday learned from it", () => {

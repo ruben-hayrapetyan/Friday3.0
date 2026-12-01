@@ -528,6 +528,7 @@ def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, 
     created = parse_utc(item.created_utc) if item.created_utc else None
     tentative = item.certainty == "tentative"
     top = top_project(item, by_id)
+    split = held_split(item, inp, progress)
     engine_item = EngineItem(
         key=key_of(item.id), title=item.title, norm_title=identity_text(norm(item.title, inp.settings["text"].rules())),
         area=inp.areas.get(item.area_id) if item.area_id is not None else None, tags=tuple(item.tags),
@@ -535,8 +536,8 @@ def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, 
         importance=importance(item, inp.settings["kind_order"], inp.settings["short_term_first"])
         * fading(item, inp.settings, grid.now),
         firmness=firmness_of(item, by_id),
-        amount=item.amount, release_utc=release, due_utc=due, shape=item.shape,
-        min_chunk=1 if item.shape == "one_sitting" else max(1, item.min_chunk_units),
+        amount=item.amount, release_utc=release, due_utc=due, shape="split" if split else item.shape,
+        min_chunk=split or (1 if item.shape == "one_sitting" else max(1, item.min_chunk_units)),
         max_chunk=item.max_chunk_units, chunk_cost=sitting_cost(item, inp.settings),
         tentative=tentative,
         progress=progress,
@@ -549,6 +550,26 @@ def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, 
     if item.preset == "Routine" and item.amount == "elastic" and MEAL.search(item.title) and release and due:
         engine_item.meal_window = (release, due)  # how far it may reach is settled once events are known: meal_room
     return with_amount(engine_item, item, inp)
+
+
+def held_split(item: Item, inp: BuildInput, progress: int) -> int | None:
+    """A one-sitting to-do an event's time is held for (planner/holds.py) that needs more than the event's whole quarter
+    hours: split, the event's part and the rest, none shorter than the event's part or the rest, whichever is less;
+    None otherwise. Held in one sitting, it had to start in the class and run on past it, and where something came after
+    the class (a call at 10:15) that couldn't be, so the engine let the hold go and other work took the class (1 Dec, a
+    tester's notes, #6: LING 1100 held for Final Presentations, 2 h; planned at 9:10, during the class, Rubric had
+    9:15-10:15; the user: "both events take longer than class time but one is getting scheduled over the other
+    anyway"). Right after the class when there's room, as before: a split allows that."""
+    if item.shape != "one_sitting" or item.id is None:
+        return None
+    left = (item.duration_units or 0) - progress
+    for pin in inp.pins:
+        if pin.item_id == item.id and pin.want_min and pin.kind == "locked":
+            first, last = pin.start_utc + (-pin.start_utc) % UNIT_MIN, pin.end_utc - pin.end_utc % UNIT_MIN
+            inside = (last - first) // UNIT_MIN
+            if left > inside > 0:
+                return max(1, min(inside, left - inside))
+    return None
 
 
 def meal_room(items: Mapping[str, EngineItem], fixed: list[FixedOcc], grid: Grid) -> None:

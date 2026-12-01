@@ -359,7 +359,8 @@ function Attention({ first, days }: { first: string; days: number }) {
   const late = status?.late_items ?? []
   if (late.length) {
     const text = late.length === 1 ? `${late[0].title} will be late` : `${late.length} things will be late`
-    const list = late.map((i) => ({ key: i.item_id, title: i.title, sub: `${i.due ? `due ${when(i.due, today)} · ` : ""}about ${lateBy(i.hours)} late`, onOpen: () => navigate(`/todo?item=${i.item_id}`) }))
+    // what it waits for, when that's why (1 Dec: a step late behind a soft step past its due, and nothing said why)
+    const list = late.map((i) => ({ key: i.item_id, title: i.title, sub: `${i.due ? `due ${when(i.due, today)} · ` : ""}about ${lateBy(i.hours)} late${i.waits_for ? ` · waits for ${i.waits_for}` : ""}`, onOpen: () => navigate(`/todo?item=${i.item_id}`) }))
     notes.push({ tone: "now", icon: "warning", text, action: { label: "See options", run: () => setDialog("triage") }, list })
   }
   // Soft deadlines slipping, and work due soon with no time for it: less urgent than late work, still said.
@@ -373,7 +374,7 @@ function Attention({ first, days }: { first: string; days: number }) {
     const list = slipping.map((i) => ({
       key: i.item_id,
       title: i.title,
-      sub: `${i.due ? `due ${when(i.due, today)} · ` : ""}${i.planned === false ? "not planned" : `planned about ${lateBy(i.hours)} late`}`,
+      sub: `${i.due ? `due ${when(i.due, today)} · ` : ""}${i.planned === false ? "not planned" : `planned about ${lateBy(i.hours)} late`}${i.waits_for ? ` · waits for ${i.waits_for}` : ""}`,
       onOpen: () => navigate(`/todo?item=${i.item_id}`),
     }))
     notes.push({ tone: "mark", icon: "clock-countdown", text, action: { label: "See options", run: () => setDialog("triage") }, list })

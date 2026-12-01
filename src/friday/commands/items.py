@@ -110,6 +110,7 @@ def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     item_id = insert_item(ctx, item)
     if item.parent_id is not None:
         keep_rest(ctx, item.parent_id)  # a new step takes from the project's "More on" step
+        reopen_project_of(ctx, item_id)
     if inp.calendar == "" and item.when == "fixed":  # kept only in Friday, even after a default calendar is chosen
         mine = kv_get(ctx.conn, "friday_only_events", [], ctx.user_id) or []
         ctx.db.upsert(
@@ -373,6 +374,8 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     if "duration_units" in values or changed.parent_id != item.parent_id:  # a length or a project changed: its rest
         for project in {item.parent_id, changed.parent_id, item.id} - {None}:
             keep_rest(ctx, project)  # type: ignore[arg-type]
+    if changed.parent_id != item.parent_id:
+        reopen_project_of(ctx, item.id or 0)
     return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
@@ -464,6 +467,16 @@ def reopen(ctx: Ctx, inp: ItemRef) -> ItemResult:
     return ItemResult(item=item_out(ctx, opened, done))
 
 
+def reopen_project_of(ctx: Ctx, step_id: int) -> None:
+    """A step to do, new or moved into a finished project: the project isn't done any more (1 Dec, the random worlds:
+    a step added after the project's last one was ticked off was planned, yet its project stayed done and left the
+    Projects page, so nothing there said what it was waiting for). Reopened in the same command, so one Undo takes
+    both back, as reopening a step does."""
+    step = one(ctx.conn, "SELECT status FROM items WHERE id = ?", [step_id])
+    if step is not None and step["status"] == "todo" and (project := project_reopened_by(ctx, step_id)) is not None:
+        reopen(ctx, ItemRef(id=project))
+
+
 @command("done", affects_plan=True)
 def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
     """Complete an item, optionally with the time it really took."""
@@ -496,9 +509,24 @@ def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
     )
     finished = set_status(ctx, inp.id, "done", ctx.now_text)
     back_to_its_app(ctx, inp.id, "done")
+    finish_open_steps(ctx, inp.id)
     if (project := last_step_finished(ctx, inp.id)) is not None:
         done(ctx, DoneInput(id=project))  # its last step: the project is done too, undone with it (proposal (h))
     return ItemResult(item=item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+
+
+def finish_open_steps(ctx: Ctx, item_id: int) -> None:
+    """A project ticked off finishes the steps under it still to do, and theirs, in this command, so one Undo opens them
+    all again (1 Dec, your choice, "Finish its steps too": they stayed open, planned, under a project gone from the
+    Projects page). They're done, not timed: no completion is recorded for them, so Friday learns no length from work
+    you didn't time; a timer on one stops, its time kept."""
+    for r in rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND parent_id = ? AND status = 'todo'",
+                  [ctx.user_id, item_id]):  # fmt: skip
+        if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, r["id"]]).fetchone():
+            stop_timer(ctx, item_id=r["id"])
+        set_status(ctx, r["id"], "done", ctx.now_text)
+        back_to_its_app(ctx, r["id"], "done")
+        finish_open_steps(ctx, r["id"])
 
 
 def back_to_its_app(ctx: Ctx, item_id: int, op: str) -> None:

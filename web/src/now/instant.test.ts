@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { nowMin } from "@/hooks/useClock"
 import { fromMin } from "@/lib/time"
+import { mealsKey } from "@/hooks/queries"
 import { mealRoutine, started, stopped, timerStarted } from "./instant"
 
 type Status = Schemas["StatusOut"]
@@ -104,7 +105,7 @@ describe("the Now bar the moment you start", () => {
 describe("start on a meal's routine", () => {
   const client = () => {
     const c = new QueryClient()
-    c.setQueryData(["meals"], { on: true, eating: null, next: "dinner", days: [], learned: [], changes: [], min_days: 4 })
+    c.setQueryData(mealsKey(), { on: true, eating: null, next: "dinner", days: [], learned: [], changes: [], min_days: 4 })
     c.setQueryData(["status"], { timer: null, alongside: [] })
     c.setQueryData(["items", { status: "todo" }], [
       { id: 7, title: "Dinner", preset: "Routine", series_id: 3 },
@@ -116,7 +117,7 @@ describe("start on a meal's routine", () => {
   it("shows eating that meal, and no timer", () => {
     const c = client()
     timerStarted(c, { id: 7 })
-    expect((c.getQueryData(["meals"]) as { eating: { kind: string } }).eating.kind).toBe("dinner")
+    expect((c.getQueryData(mealsKey()) as { eating: { kind: string } }).eating.kind).toBe("dinner")
     expect((c.getQueryData(["status"]) as { timer: unknown }).timer).toBeNull()
   })
 
@@ -124,7 +125,7 @@ describe("start on a meal's routine", () => {
     const c = client()
     timerStarted(c, { id: 8 })
     expect((c.getQueryData(["status"]) as { timer: { item_id: number } }).timer.item_id).toBe(8)
-    c.setQueryData(["meals"], { on: false })
+    c.setQueryData(mealsKey(), { on: false })
     expect(mealRoutine(c, 7)).toBeNull()
   })
 })

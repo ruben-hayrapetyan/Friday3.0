@@ -47,8 +47,11 @@ export const useExams = () => useQuery({ queryKey: ["exams"], queryFn: () => que
 // Tracked sleep (Settings → Schedule): checked each minute, since what the Now bar offers ("I'm up", "Going to bed")
 // changes with the clock.
 // `weeks`: Insights' period, which the cards' figures and days come from (30 Nov); two weeks elsewhere
-export const useSleep = (weeks = 2) => useQuery({ queryKey: ["sleep", weeks], queryFn: () => query("sleep", { weeks }), refetchInterval: 60_000 })
-export const useMeals = (weeks = 2) => useQuery({ queryKey: ["meals", weeks], queryFn: () => query("meals", { weeks }), refetchInterval: 60_000 })
+// The keys, kept per period: what reads or changes the cache by hand uses these (now/instant.ts), not ["meals"].
+export const sleepKey = (weeks = 2) => ["sleep", weeks] as const
+export const mealsKey = (weeks = 2) => ["meals", weeks] as const
+export const useSleep = (weeks = 2) => useQuery({ queryKey: sleepKey(weeks), queryFn: () => query("sleep", { weeks }), refetchInterval: 60_000 })
+export const useMeals = (weeks = 2) => useQuery({ queryKey: mealsKey(weeks), queryFn: () => query("meals", { weeks }), refetchInterval: 60_000 })
 
 export const useLoad = (weeks: number) =>
   useQuery({ queryKey: ["load", weeks], queryFn: () => query("load", { weeks }), retry: false })

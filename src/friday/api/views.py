@@ -196,6 +196,7 @@ class LateItem(Model):
     hours: float  # how late the plan finishes it (0 when it isn't planned)
     planned: bool = True  # False: no time for it in the plan at all
     waiting: list[WaitingStep] = []  # steps of its project that wait for it, unplanned while it has no room (19 Nov)
+    waits_for: str | None = None  # the work with no room it waits for, by name, when that's why it's late (1 Dec)
 
 
 class KindAccuracy(Model):

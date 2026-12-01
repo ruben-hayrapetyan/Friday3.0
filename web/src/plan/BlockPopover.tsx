@@ -430,18 +430,21 @@ function ChoiceCard({ label, note, on, onClick }: { label: string; note: string;
 
 /** What the plan did with the task an event holds, as the plan has it (23 Nov, a test user's screenshot: "Planned
  * here first" while the plan had it the next afternoon and called it late): its time here, or where it is instead. */
-export function heldSaid(held: { title?: string; due_before?: boolean; loose?: boolean; here?: [string, string]; elsewhere?: string | null }, open: boolean, today: string): string {
+export function heldSaid(held: { title?: string; due_before?: boolean; loose?: boolean; here?: [string, string]; elsewhere?: string | null; waits?: string }, open: boolean, today: string): string {
   // due before the event starts, said first, whatever the plan did (24 Nov, the user's LING 1100: wording theirs)
   const placed = placement(held, open, today)
   return held.due_before && held.title ? `This event starts after ${held.title} is due. ${placed}` : placed
 }
 
-function placement(held: { loose?: boolean; here?: [string, string]; elsewhere?: string | null }, open: boolean, today: string): string {
+function placement(held: { loose?: boolean; here?: [string, string]; elsewhere?: string | null; waits?: string }, open: boolean, today: string): string {
   if (held.loose) return "Planned here when it can: you let it move when holding it made work late. Yes again holds it."
   const rest = open ? "any work can have the rest." : "other work keeps off the rest."
   if (held.here) return `Planned here, ${clock(held.here[0])}–${clock(held.here[1])}; ${rest}`
-  if (held.elsewhere) return `Not planned here: Friday has it ${when(held.elsewhere, today)}.`
-  if (held.elsewhere === null) return "Not planned here, and not planned anywhere yet."
+  // what it waits for, when that isn't done by the event (1 Dec, a tester's LING 1100: Final Presentations waits for
+  // Rubric, which took the class's time, and the panel didn't say why)
+  const why = held.waits ? `Not planned here: it waits for ${held.waits}, not done by then.` : null
+  if (held.elsewhere) return `${why ?? "Not planned here:"} Friday has it ${when(held.elsewhere, today)}.`
+  if (held.elsewhere === null) return why ? `${why} It isn't planned anywhere yet.` : "Not planned here, and not planned anywhere yet."
   // Before the plan has answered (a pick just made) the rule, not a result: "Planned here first" claimed a placement
   // nothing had made yet (24 Nov, the agreement check)
   return open ? "Friday tries it here first; any work can have the rest." : "Friday tries it here first; other work keeps off it."

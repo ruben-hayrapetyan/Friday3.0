@@ -731,13 +731,26 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
     }
     late_hours = {int(k): hours for k, hours in report.get("late_hours", {}).items() if int(k) in found}
     late = {found[k]["title"]: hours for k, hours in late_hours.items()}
+    # what each waits for, when work with no room holds it up: said beside it on the Plan page (1 Dec: a step late
+    # behind a soft step past its due, and nothing said why)
+    behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items() if int(v) in found}
     late_items = sorted(
         (
-            LateItem(item_id=k, title=found[k]["title"], due=ctx.local(found[k]["due_utc"]), hours=hours)
+            LateItem(
+                item_id=k,
+                title=found[k]["title"],
+                due=ctx.local(found[k]["due_utc"]),
+                hours=hours,
+                waits_for=found[behind[k]]["title"] if k in behind else None,
+            )
             for k, hours in late_hours.items()
         ),
         key=lambda i: i.due or "9999",
     )
+    slipped = [
+        i.model_copy(update={"waits_for": found[behind[i.item_id]]["title"]}) if i.item_id in behind else i
+        for i in slipping(ctx, saved, set(late_hours))
+    ]
     return StatusOut(
         generation=generation(ctx.conn, ctx.user_id),
         plan_id=saved["id"] if saved else None,
@@ -749,7 +762,7 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         notices=notices,
         late=late,
         late_items=late_items,
-        slipping=slipping(ctx, saved, set(late_hours)),
+        slipping=slipped,
         problems=list(kv_get(ctx.conn, "server_problems", {}, ctx.user_id).values()),
         decisions=decisions(ctx, report, late_items),
         config_keys=kv_get(ctx.conn, "config_keys", [], ctx.user_id),

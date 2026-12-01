@@ -15,6 +15,21 @@ type Sleep = Schemas["SleepOut"]
 
 type Timer = Schemas["TimerOut"]
 
+// Meals and Sleep are kept once per period (["meals", 2] in the Now bar, ["meals", 4] in Insights: hooks/queries.ts,
+// 30 Nov). A tap changes what's going on now, the same in every period, so it changes each one; and what's on reads
+// whichever is there. The exact key ["meals"] matched none of them after that change, so no tap showed at once.
+function mealsNow(client: QueryClient): Meals | undefined {
+  return client.getQueriesData<Meals>({ queryKey: ["meals"] }).find(([, d]) => d)?.[1]
+}
+
+function setMeals(client: QueryClient, change: (m: Meals) => Meals): void {
+  client.setQueriesData<Meals>({ queryKey: ["meals"] }, (m) => m && change(m))
+}
+
+function setSleep(client: QueryClient, change: (s: Sleep) => Sleep): void {
+  client.setQueriesData<Sleep>({ queryKey: ["sleep"] }, (s) => s && change(s))
+}
+
 /** Started: the timer at once; `alongside`, what was being timed goes on beside it (2 Nov). */
 export function timerStarted(client: QueryClient, input: { id?: number; alongside?: boolean } | null): void {
   const id = input?.id
@@ -43,7 +58,7 @@ const MEALS = ["breakfast", "lunch", "dinner"] as const
 
 /** The meal an item is the routine for (Dinner's), when meals are tracked: as the server's `meal_of` reads it. */
 export function mealRoutine(client: QueryClient, id: number): string | null {
-  if (!client.getQueryData<Meals>(["meals"])?.on) return null
+  if (!mealsNow(client)?.on) return null
   const lists = client.getQueriesData<Schemas["ItemOut"][]>({ queryKey: ["items"] }).flatMap(([, d]) => (Array.isArray(d) ? d : []))
   const item = lists.find((i) => i.id === id)
   if (!item || item.preset !== "Routine" || item.series_id == null) return null
@@ -101,28 +116,28 @@ export function mealStarted(client: QueryClient, input: { kind?: string } | null
   const kind = input?.kind ?? "snack"
   const start = fromMin(nowMin())
   const eating = { id: -1, kind, date: start.slice(0, 10), start, end: null, minutes: null, skipped: false }
-  client.setQueryData<Meals>(["meals"], (m) => m && { ...m, eating, next: null })
+  setMeals(client, (m) => ({ ...m, eating, next: null }))
 }
 
 export function mealEnded(client: QueryClient): void {
-  client.setQueryData<Meals>(["meals"], (m) => m && { ...m, eating: null, next: null })
+  setMeals(client, (m) => ({ ...m, eating: null, next: null }))
 }
 
 export function mealSkipped(client: QueryClient): void {
-  client.setQueryData<Meals>(["meals"], (m) => m && { ...m, next: null })
+  setMeals(client, (m) => ({ ...m, next: null }))
 }
 
 /** A sleep tap made: the row goes until the server says which tap fits next. */
 export function sleepMarked(client: QueryClient): void {
-  client.setQueryData<Sleep>(["sleep"], (s) => s && { ...s, next: null })
+  setSleep(client, (s) => ({ ...s, next: null }))
 }
 
 /** Taking a nap: the bar says so at once, and offers no other sleep tap while you nap. */
 export function napStarted(client: QueryClient): void {
   const start = fromMin(nowMin())
-  client.setQueryData<Sleep>(["sleep"], (s) => s && { ...s, next: null, napping: { id: -1, date: start.slice(0, 10), start, end: null, minutes: null } })
+  setSleep(client, (s) => ({ ...s, next: null, napping: { id: -1, date: start.slice(0, 10), start, end: null, minutes: null } }))
 }
 
 export function napEnded(client: QueryClient): void {
-  client.setQueryData<Sleep>(["sleep"], (s) => s && { ...s, napping: null })
+  setSleep(client, (s) => ({ ...s, napping: null }))
 }

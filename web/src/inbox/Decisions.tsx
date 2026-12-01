@@ -108,7 +108,7 @@ function Late({ decision, onDone }: { decision: Decision; onDone: Done }) {
             <button className="fr-plain fr-hover fr-row" onClick={() => navigate(`/todo?item=${i.item_id}`)} style={{ display: "flex", gap: 10, alignItems: "baseline", textAlign: "left", padding: "8px 2px" }}>
               <span style={{ flex: 1, minWidth: 0, fontWeight: 500 }}>{i.title}</span>
               <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-400)", whiteSpace: "nowrap" }}>
-                {i.due ? `due ${when(i.due, today)}, ` : ""}about {lateBy(i.hours)} late
+                {i.due ? `due ${when(i.due, today)}, ` : ""}{i.planned === false ? "not planned" : `about ${lateBy(i.hours)} late`}
               </span>
             </button>
             {/* steps waiting for it while it has no room (19 Nov: "keep them waiting, both ask in inbox and also say

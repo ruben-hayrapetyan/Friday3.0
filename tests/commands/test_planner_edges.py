@@ -52,14 +52,16 @@ def test_work_that_waits_for_an_event_starts_after_it_and_its_lag(app: App) -> N
     assert start >= "2026-10-19T16:30"
 
 
-def test_a_step_of_a_project_you_marked_done_is_still_planned(app: App) -> None:
+def test_a_project_you_mark_done_finishes_its_steps_and_none_is_planned(app: App) -> None:
+    """Until 1 Dec a step of a project marked done stayed open and was planned; your choice then, "Finish its steps
+    too" (tests/commands/test_project_done_finishes_steps.py)."""
     thesis = app.do("add", title="Thesis", due="2026-10-21T17:00", duration_min=60)["item"]["id"]
     app.do("add", title="Outline", duration_min=60, parent_id=thesis)
     app.do("done", id=thesis)
     snapshot = take_snapshot(app.conn, app.now_utc)
-    assert {i.title: i.status for i in snapshot.items} == {"Thesis": "done", "Outline": "todo"}
+    assert "Outline" not in {i.title for i in snapshot.items if i.status == "todo"}
     replan(app.conn, app.now_utc)
-    assert blocks(app, "Outline")
+    assert not blocks(app, "Outline")
 
 
 def active_profile(app: App, theta: dict[str, float], state: dict | None) -> None:
