@@ -34,6 +34,8 @@ export function SleepLog({ weeks = 2 }: { weeks?: number }) {
       <Switch on={on} onToggle={() => save({ key: "sleep_tracking", value: { ...settings?.sleep_tracking, on: !on } })} label="Track my sleep" />
     </span>
   )
+  // still on its way: nothing yet, not "Off" beside a switch that's on (30 Nov)
+  if (on && sleep === undefined) return null
   if (!on || !sleep?.on)
     return (
       <Section title="Track my sleep" note="Off. Turn it on and the Now bar offers “Done with work”, “Going to bed”, “I’m up” and “Ready to work”; Friday learns your real bedtime, wake time, morning routine and wind-down before bed." right={toggle}>
