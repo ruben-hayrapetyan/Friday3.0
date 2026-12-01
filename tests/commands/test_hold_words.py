@@ -55,31 +55,55 @@ def essay(app: App, draft_due: str = "2026-11-28T17:00", presentations_min: int 
     return ids
 
 
-def test_the_testers_case_the_class_says_what_the_task_waits_for(app: App) -> None:
+def test_the_testers_case_the_class_keeps_its_task_and_says_the_order_in_its_name(app: App) -> None:
+    """At 9:10, the draft late: the class keeps Final Presentations (tests/commands/test_held_one_sitting.py), before
+    Rubric is done, and the plan says so as the class's, not as a lock."""
     essay(app)
     at(app, "2026-11-30T09:10")  # the class under way, the draft still late
     replan(app.conn, app.now_utc)
     held = holds(app, "LING 1100")
-    assert held["elsewhere"] is not None
-    assert held["waits"] == "Rubric"  # the step just above it: the draft is Rubric's to wait for
+    assert held["here"] == ["2026-11-30T09:15", "2026-11-30T10:00"]
     said = notices(app)
     assert not [n for n in said if "lock" in n.lower()], said
     why = (
-        "LING 1100's time for Final Presentations couldn't be kept: Final Presentations waits for Rubric, "
-        "not done by then"
+        "LING 1100's time for Final Presentations (Mon 9:15am) comes before Rubric is done, and Final Presentations "
+        "waits for Rubric"
     )
     assert why in said, said
 
 
-def test_the_screenshot_rubric_takes_the_class_and_the_class_says_why(app: App) -> None:
-    """The tester's screenshot: the draft done, at 9:10 Rubric has 9:15-10:15 and Final Presentations comes after it;
-    the class says it waits for Rubric."""
+def test_the_screenshot_rubric_no_longer_takes_the_class(app: App) -> None:
+    """The tester's screenshot: the draft done, at 9:10 Rubric had 9:15-10:15, over the class held for Final
+    Presentations. Now the class is Final Presentations'."""
     ids = essay(app)
     app.do("done", id=ids["Partial first draft"])
     at(app, "2026-11-30T09:10")
     replan(app.conn, app.now_utc)
+    assert "here" in holds(app, "LING 1100")
+    plan = app.table("plans")[-1]["id"]
+    rubric = [b for b in app.table("blocks") if b["plan_id"] == plan and b["item_id"] == ids["Rubric"]]
+    assert not [b for b in rubric if b["start_utc"] < "2026-11-30T15:00Z" and b["end_utc"] > "2026-11-30T14:15Z"]
+
+
+def test_a_hold_that_can_t_be_kept_says_what_its_task_waits_for(app: App) -> None:
+    """The class during another event you go to: its time can't be the task's, and the class says where the task is
+    and, Rubric not done by the class, that it waits for Rubric."""
+    essay(app)
+    lab = app.do("add", title="Chem lab", when="fixed", start="2026-11-30T09:00", end="2026-11-30T10:00")["item"]
+    app.do("event_choice", id=lab["id"], choice="going")
+    [ling] = [i for i in app.table("items") if i["title"] == "LING 1100"]
+    app.do("event_choice", id=ling["id"], choice="going")
+    app.do(
+        "event_hold",
+        id=ling["id"],
+        task_id=next(i["id"] for i in app.table("items") if i["title"] == "Final Presentations"),
+    )
+    at(app, "2026-11-30T09:10")
+    replan(app.conn, app.now_utc)
     held = holds(app, "LING 1100")
-    assert held["waits"] == "Rubric" and held["elsewhere"] >= "2026-11-30T10:00"
+    assert "here" not in held
+    assert held.get("waits") == "Rubric", held
+    assert not [n for n in notices(app) if "lock" in n.lower()], notices(app)
 
 
 def test_with_time_for_what_it_waits_on_the_task_is_in_the_class_and_nothing_waits(app: App) -> None:
