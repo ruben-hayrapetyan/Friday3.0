@@ -413,6 +413,26 @@ describe("what needs you", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy()
   })
 
+  // 1 Dec, the user: "subparts of a project depending on certain other ones but those subparts themselves were late":
+  // a step late only because it waits for one with no room, and nothing said so
+  it("says what a late step waits for", { timeout: 90_000 }, async () => {
+    type Made = { result: { item: { id: number } } }
+    const project = (await friday.c<Made>("add", { title: "Portfolio", preset: "Project", due: `${addDays(await today(), 10)}T17:00` })).result.item.id
+    const soon = new Date(Date.now() + 20 * 60_000)
+    const due = `${await today()}T${String(soon.getHours()).padStart(2, "0")}:${String(soon.getMinutes()).padStart(2, "0")}`
+    await friday.c("add", { title: "Reflection", preset: "Assignment", duration_min: 120, parent_id: project, due, expires: true, firmness: "soft" })
+    await friday.c("add", { title: "Final cut", preset: "Assignment", duration_min: 120, parent_id: project, due: `${addDays(await today(), 1)}T10:00`, firmness: "hard" })
+    await friday.c("replan")
+    await statusWhen((s) => (s.late_items ?? []).some((i) => i.title === "Final cut"))
+    const { user } = await openFriday("/")
+    const pill = await screen.findByRole("button", { name: /will be late|things will be late/ }, { timeout: 20_000 })
+    await user.click(pill)
+    const list = pill.parentElement as HTMLElement
+    const item = (await within(list).findAllByRole("button", { name: /Final cut/ })).filter((b) => b !== pill)[0]
+    expect(item.textContent).toMatch(/· waits for Reflection$/)
+    await friday.c("drop", { id: project })
+  })
+
   it("closes its list on a press elsewhere", async () => {
     const { user } = await openFriday("/")
     const pill = await screen.findByRole("button", { name: /will be late|things will be late/ }, { timeout: 20_000 })

@@ -16,6 +16,7 @@ import json
 from friday.api.commands import Changed, LateAcceptInput, LockKeepInput
 from friday.api.views import Decision, DecisionOption, EvidenceLine, LateItem, WaitingStep
 from friday.commands.registry import Ctx, command
+from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.time import clock_time, parse_utc, to_local
 from friday.planner.service import ASK_FROM_HOURS
@@ -36,18 +37,20 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
 
     behind = waiting_behind(ctx)
     waits = {step for found in behind.values() for step, _ in found}
+    hours = {i.item_id: i.hours for i in late}
     late = [
         i.model_copy(update={"waiting": [WaitingStep(id=s, title=t) for s, t in behind.get(i.item_id, [])]})
         for i in late
         if i.item_id not in waits
-    ]
+    ] + holding_up(ctx, behind, {i.item_id for i in late}, hours)
     asked = [i for i in late if not answered(accepted, i.item_id, i.hours, ctx.now_utc)]
     if asked:
+        one = f"{asked[0].title} will be late" if asked[0].planned else f"{asked[0].title} isn't planned"
         out.append(
             Decision(
                 key="late",
                 kind="late",
-                title=f"{asked[0].title} will be late" if len(asked) == 1 else f"{len(asked)} things will be late",
+                title=one if len(asked) == 1 else f"{len(asked)} things will be late",
                 detail="Friday can make room (skip an event, a later night, something softer later), or leave it late.",
                 hours=round(sum(i.hours for i in asked), 2),
                 items=asked,
@@ -91,6 +94,41 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
             )
         )
     return out
+
+
+def holding_up(
+    ctx: Ctx, behind: dict[int, list[tuple[int, str]]], late: set[int], hours: dict[int, float]
+) -> list[LateItem]:
+    """Work with no room that steps wait for, when the plan doesn't call it late itself: soft work past its due (1 Dec,
+    the user: "scheduling issues when stuff is late ... subparts of a project depending on certain other ones but those
+    subparts themselves were late"; a soft step's due passed, its next step waited behind it and was late, and the Inbox
+    asked nothing: the step was left out of the question to be asked with the one it waits for, which wasn't asked
+    about at all). Asked about with the steps it holds up, their lateness its own; your choice, "Ask in the Inbox"."""
+    roots = [root for root in behind if root not in late]
+    if not roots:
+        return []
+    marks = ",".join("?" * len(roots))
+    found = {
+        r["id"]: r
+        for r in rows(
+            ctx.conn,
+            f"SELECT i.id, i.title, COALESCE(i.due_utc, p.due_utc) AS due_utc FROM items i "  # noqa: S608 (only ?s)
+            f"LEFT JOIN items p ON p.id = i.parent_id WHERE i.user_id = ? AND i.status = 'todo' AND i.id IN ({marks})",
+            [ctx.user_id, *roots],
+        )
+    }
+    return [
+        LateItem(
+            item_id=root,
+            title=found[root]["title"],
+            due=ctx.local(found[root]["due_utc"]) if found[root]["due_utc"] else None,
+            hours=round(sum(hours.get(s, 0.0) for s, _ in behind[root]), 2),
+            planned=False,
+            waiting=[WaitingStep(id=s, title=t) for s, t in behind[root]],
+        )
+        for root in roots
+        if root in found
+    ]
 
 
 def answered(answers: dict, key: int, hours: float, now_utc: int | None = None) -> bool:
@@ -153,7 +191,14 @@ def lock_keep(ctx: Ctx, inp: LockKeepInput) -> Changed:
 @command("late_accept")
 def late_accept(ctx: Ctx, inp: LateAcceptInput) -> Changed:
     """Leave work late: not asked about again unless it gets an hour later."""
-    late = {int(k): hours for k, hours in report_of(ctx).get("late_hours", {}).items()}
+    report = report_of(ctx)
+    late = {int(k): hours for k, hours in report.get("late_hours", {}).items()}
+    # work with no room that steps wait for is left late with their lateness, as it's asked about (`holding_up`)
+    held_up: dict[int, float] = {}
+    for step, root in ((int(s), int(r)) for s, r in (report.get("waiting") or {}).items()):
+        if root not in late:
+            held_up[root] = held_up.get(root, 0.0) + late.get(step, 0.0)
+    late |= {k: round(v, 2) for k, v in held_up.items()}
     accepted = kv_get(ctx.conn, "late_accepted", {}, ctx.user_id) or {}
     # Kept until the work is done or dropped (19 Nov: answers for work not late just then were forgotten, and asked
     # again as soon as it was late again).

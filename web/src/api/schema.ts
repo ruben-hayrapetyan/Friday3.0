@@ -6965,6 +6965,8 @@ export interface components {
              * @default []
              */
             waiting?: components["schemas"]["WaitingStep"][];
+            /** Waits For */
+            waits_for?: string | null;
         };
         /** LearnApplyResult */
         LearnApplyResult: {

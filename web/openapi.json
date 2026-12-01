@@ -22955,6 +22955,17 @@
       "type": "array",
       "title": "Waiting",
       "default": []
+     },
+     "waits_for": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Waits For"
      }
     },
     "additionalProperties": false,
