@@ -509,9 +509,24 @@ def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
     )
     finished = set_status(ctx, inp.id, "done", ctx.now_text)
     back_to_its_app(ctx, inp.id, "done")
+    finish_open_steps(ctx, inp.id)
     if (project := last_step_finished(ctx, inp.id)) is not None:
         done(ctx, DoneInput(id=project))  # its last step: the project is done too, undone with it (proposal (h))
     return ItemResult(item=item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+
+
+def finish_open_steps(ctx: Ctx, item_id: int) -> None:
+    """A project ticked off finishes the steps under it still to do, and theirs, in this command, so one Undo opens them
+    all again (1 Dec, your choice, "Finish its steps too": they stayed open, planned, under a project gone from the
+    Projects page). They're done, not timed: no completion is recorded for them, so Friday learns no length from work
+    you didn't time; a timer on one stops, its time kept."""
+    for r in rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND parent_id = ? AND status = 'todo'",
+                  [ctx.user_id, item_id]):  # fmt: skip
+        if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, r["id"]]).fetchone():
+            stop_timer(ctx, item_id=r["id"])
+        set_status(ctx, r["id"], "done", ctx.now_text)
+        back_to_its_app(ctx, r["id"], "done")
+        finish_open_steps(ctx, r["id"])
 
 
 def back_to_its_app(ctx: Ctx, item_id: int, op: str) -> None:
