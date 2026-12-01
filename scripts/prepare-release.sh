@@ -98,6 +98,13 @@ EVERYONE_BRANCH="${FRIDAY_EVERYONE_BRANCH:-main}"
 if [ -n "$WITH" ] && ! git merge-base --is-ancestor "$EVERYONE_BRANCH" HEAD; then
   die "merge $EVERYONE_BRANCH into this line first: test users' version of $WITH needs its fix"
 fi
+# The same as everyone's but for its number (1 Dec: 0.7.5, prepared with 0.6.13 and the same code, still asked in the
+# hub for notes for everyone after 0.6.13 went out): said in candidate.json, so the hub counts it as everyone's too.
+SAME=""
+if [ -n "$WITH" ] && git diff --quiet "$EVERYONE_BRANCH" HEAD -- . ':(exclude)VERSION' ':(exclude)pyproject.toml' \
+    ':(exclude)web/package.json' ':(exclude)uv.lock'; then
+  SAME=1
+fi
 
 # Every download is signed and notarized (C88, your choice: every prepare-release build): checked before the build,
 # which takes minutes, so a missing certificate or profile is said at once.
@@ -176,13 +183,14 @@ spctl --assess --type open --context context:primary-signature "$DMG" \
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 BYTES="$(stat -f %z "$DMG")"
 
-python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" > "$WORK/candidate.json" <<'PY'
+python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" > "$WORK/candidate.json" <<'PY'
 import json, sys
 from datetime import datetime
-notes, version, sha, size, commit, with_, train = sys.argv[1:]
+notes, version, sha, size, commit, with_, train, same = sys.argv[1:]
 print(json.dumps({"version": version, "prepared": datetime.now().isoformat(timespec="seconds"), "sha256": sha,
                   "bytes": int(size), "commit": commit, "notes": json.load(open(notes)), "approved": False}
-                 | ({"with": with_} if with_ else {}) | ({"train": train} if train else {}), indent=2))
+                 | ({"with": with_} if with_ else {}) | ({"same_as_with": True} if same else {})
+                 | ({"train": train} if train else {}), indent=2))
 PY
 
 echo "==> Uploading to the laptop ($HOST)"
