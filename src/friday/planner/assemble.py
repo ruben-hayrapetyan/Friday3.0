@@ -166,12 +166,12 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "even_cut": problem.even_cut.report() if problem.even_cut is not None else None,  # planner/even_cut.py
         "overflow_hours": {id_of(k): v * UNIT_MIN / 60 for k, v in evaluation.over_units.items() if v},
         "late_hours": late_hours(problem, result.plan, evaluation.over_units),
-        "notices": notices(problem, result.demoted_locks)
+        "notices": notices(problem, result.demoted_locks, held_by(snapshot))
         + clashes(problem, snapshot.settings["time"].timezone)
         + given_way(problem, blocks, snapshot.settings["time"].timezone, snapshot.now_utc)
         + missing_rule_types(snapshot)
         + loop_notices(problem, held.loops)
-        + lock_waits(problem, result.plan)
+        + lock_waits(problem, result.plan, held_by(snapshot))
         + closer_notices(snapshot, blocks, kept_closer),
         "spacing_closer": {c.item_id: asdict(c) for c in kept_closer},
         "changes": changes(snapshot, problem, blocks),
@@ -237,20 +237,51 @@ def totals_by_day(problem: Problem, blocks: list[PlannedBlock], other: dict[str,
     return out
 
 
-def notices(problem: Problem, demoted: list[str]) -> list[str]:
+def held_by(snapshot: Snapshot) -> dict[str, str]:
+    """Work whose only lock is an event's time held for it (`event_hold`, planner/holds.py: its pin's id is the event's,
+    negated), and that event's title. The plan's words name the event, not "your lock": you locked nothing (1 Dec, a
+    tester's LING 1100 and the random worlds: "A lock on Final Presentations couldn't be kept")."""
+    titles = {i.id: i.title for i in snapshot.items}
+    yours = {p.item_id for p in snapshot.pins if p.kind == "locked" and p.id > 0}
+    return {
+        key_of(p.item_id): titles.get(-p.id, "an event")
+        for p in snapshot.pins
+        if p.kind == "locked" and p.id < 0 and p.item_id not in yours
+    }
+
+
+def waited_for(problem: Problem, key: str) -> str | None:
+    """The first open work `key` waits on, by name."""
+    return next((problem.items[d.key].title for d in problem.items[key].depends_on
+                 if d.required > 0 and d.key in problem.items), None)  # fmt: skip
+
+
+def notices(problem: Problem, demoted: list[str], held: dict[str, str] | None = None) -> list[str]:
     """What the plan couldn't do as asked. Late work has its own line in the app (`status.late`), from late_hours."""
     tz = problem.grid.spec.timezone
-    over = [
-        f"Your lock on {problem.items[k].title} ({to_local(at, tz):%a} {clock_time(to_local(at, tz))}) "
-        f"is during {event}, so Friday planned it elsewhere: move the lock"
-        + ("" if event.startswith("an event") else f", or make {event} optional")
-        for k, event, at in problem.locks_over_events
-        if k in problem.items
-    ]
-    return over + [f"A lock on {problem.items[k].title} couldn't be kept and became a preferred pin" for k in demoted]
+    held = held or {}
+    over = []
+    for k, event, at in problem.locks_over_events:
+        if k not in problem.items:
+            continue
+        title, when = problem.items[k].title, f"{to_local(at, tz):%a} {clock_time(to_local(at, tz))}"
+        if k in held:
+            over.append(f"{held[k]}'s time for {title} ({when}) is during {event}, so Friday planned {title} elsewhere")
+            continue
+        over.append(f"Your lock on {title} ({when}) is during {event}, so Friday planned it elsewhere: move the lock"
+                    + ("" if event.startswith("an event") else f", or make {event} optional"))  # fmt: skip
+    for k in demoted:
+        title = problem.items[k].title
+        if k not in held:
+            over.append(f"A lock on {title} couldn't be kept and became a preferred pin")
+        elif before := waited_for(problem, k):
+            over.append(f"{held[k]}'s time for {title} couldn't be kept: {title} waits for {before}, not done by then")
+        else:
+            over.append(f"{held[k]}'s time for {title} couldn't be kept, so Friday planned {title} elsewhere")
+    return over
 
 
-def lock_waits(problem: Problem, plan: Plan) -> list[str]:
+def lock_waits(problem: Problem, plan: Plan, held: dict[str, str] | None = None) -> list[str]:
     """A to-do you locked in place before what it waits on can be done (26 Nov, the random worlds: one locked at 7pm
     was made to wait for a 4-hour one, the day had two hours free before 7pm, and Friday planned the 4 hours a week
     later and said nothing). Friday keeps your lock, and plans what it waits on to be done by then when there's room
@@ -270,6 +301,10 @@ def lock_waits(problem: Problem, plan: Plan) -> list[str]:
             if done_at is not None and done_at + dep.lag_min <= first:
                 continue
             at = to_local(first, tz)
+            if held and item.key in held:
+                out.append(f"{held[item.key]}'s time for {item.title} ({at:%a} {clock_time(at)}) comes before "
+                           f"{other.title} is done, and {item.title} waits for {other.title}")  # fmt: skip
+                continue
             out.append(f"Your lock on {item.title} ({at:%a} {clock_time(at)}) comes before {other.title} is done, "
                        f"and it waits on {other.title}: move the lock, or let it stop waiting")  # fmt: skip
     return out
