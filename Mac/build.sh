@@ -125,6 +125,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleName</key>              <string>$APP_NAME</string>
     <key>CFBundleDisplayName</key>       <string>$APP_NAME</string>
+    <key>INAlternativeAppNames</key>     <array><dict>
+      <key>INAlternativeAppName</key>    <string>$APP_NAME planner</string>
+    </dict></array>
     <key>CFBundleExecutable</key>        <string>$EXECUTABLE</string>
     <key>CFBundleIdentifier</key>        <string>$BUNDLE_ID</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>

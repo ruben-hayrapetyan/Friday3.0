@@ -48,7 +48,12 @@ struct FridayShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: WhatsNext(),
-            phrases: ["What's next in \(.applicationName)", "What's next on \(.applicationName)", "Ask \(.applicationName) what's next"],
+            // The app's name first or asked of it: "What's next in Friday" went to Siri's own calendar answer (2 Dec, the
+            // user: "it just showed the next thing in my calendar"), Friday being a weekday too. "Friday planner" is
+            // the app's other name to Siri (INAlternativeAppNames in build.sh).
+            phrases: ["Ask \(.applicationName) what's next", "Ask \(.applicationName) what to do now",
+                      "What should I do now in \(.applicationName)", "What's my plan in \(.applicationName)",
+                      "What's next in \(.applicationName)", "What's next on \(.applicationName)"],
             shortTitle: "What's Next",
             systemImageName: "clock"
         )
