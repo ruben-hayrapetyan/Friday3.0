@@ -161,10 +161,30 @@ echo "==> Building the website"
 (cd ../web && npx --yes pnpm@10.12.1 build >/dev/null)
 ./bundle.sh "$APP"
 
-echo "==> Signing (ad-hoc)"
-codesign --force --sign - --timestamp=none "$APP"
+# Signed with your Apple Development certificate when the keychain has one (2 Dec, the user: "the shortcuts and siri
+# doesn't work at all"): signed ad hoc the app has no Team ID, and macOS's linkd won't make the app's identity
+# ("Unable to get teamId"), so Siri and Shortcuts can't run its actions. Only the certificate's name is read here; its
+# key stays in the keychain. FRIDAY_LOCAL_IDENTITY names another one, or "-" for ad hoc. A release is signed again with
+# your Developer ID (sign.sh).
+LOCAL_IDENTITY="${FRIDAY_LOCAL_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
+  | sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' | sort -u | head -1)}"
+if [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
+  echo "==> Signing ($LOCAL_IDENTITY)"
+  codesign --force --sign "$LOCAL_IDENTITY" --timestamp=none "$APP"
+else
+  echo "==> Signing (ad-hoc): no Apple Development certificate, so Siri and Shortcuts can't run this build's actions"
+  codesign --force --sign - --timestamp=none "$APP"
+fi
 touch "$APP"
 echo "==> Built $APP"
+# One copy of each known to macOS, so Siri and Shortcuts take its actions from the one you run (2 Dec: macOS knew 55
+# copies and took Friday Test's from a stale one in another checkout): Friday Test this build, Friday the one in
+# /Applications. Only macOS's list of apps changes; no file is touched (scripts/mac_apps.py).
+if $TEST; then
+  /usr/bin/python3 ../scripts/mac_apps.py keep-only "$BUNDLE_ID" "$(pwd)/$APP" || true
+elif [ -d "/Applications/$APP_NAME.app" ] || $INSTALL; then
+  /usr/bin/python3 ../scripts/mac_apps.py keep-only "$BUNDLE_ID" "/Applications/$APP_NAME.app" || true
+fi
 if $OPEN; then open "$APP"; fi
 
 if $INSTALL; then
@@ -182,5 +202,6 @@ if $INSTALL; then
     open "/Applications/$APP_NAME.app" && break
     sleep 2
   done
+  /usr/bin/python3 ../scripts/mac_apps.py keep-only "$BUNDLE_ID" "/Applications/$APP_NAME.app" || true
   echo "==> Installed and launched /Applications/$APP_NAME.app"
 fi
