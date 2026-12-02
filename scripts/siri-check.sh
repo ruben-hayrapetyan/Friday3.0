@@ -45,6 +45,19 @@ else
   ok "macOS hasn't refused Friday's identity since it was installed ($since)"
 fi
 
+# macOS drops an app's actions when any copy of it goes, and takes them up again only when a copy is registered (2 Dec:
+# gone 28 hours after a test's copy went on 30 Nov): its last word on Friday must be that it registered it
+last="$(/usr/bin/log show --last 7d --style compact \
+  --predicate "process == \"linkd\" AND eventMessage CONTAINS \"\\\"$ID\\\"\" AND (eventMessage CONTAINS \"Registering\" OR eventMessage CONTAINS \"unregister\")" \
+  2>/dev/null | grep -E '^[0-9]{4}' | tail -1)"
+if printf '%s' "$last" | grep -q "unregister"; then
+  fail "macOS dropped Friday's actions (${last:0:19}) and hasn't taken them up again: Mac/build.sh --install registers Friday"
+elif [ -n "$last" ]; then
+  ok "macOS lists Friday's actions (since ${last:0:19})"
+else
+  ok "macOS said nothing about Friday's actions this week"
+fi
+
 if [ "${1:-}" != "--no-shortcut" ]; then
   if ! shortcuts list 2>/dev/null | grep -qx "$SHORTCUT"; then
     fail "no shortcut \"$SHORTCUT\": make it once in Shortcuts (a new shortcut, add Friday's \"What's Next in Friday\", name it $SHORTCUT)"

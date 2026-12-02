@@ -99,3 +99,39 @@ def test_on_this_mac_a_copy_registered_then_forgotten_is_gone_from_the_list(tmp_
             break
         time.sleep(0.25)
     assert inside(registered(), str(tmp_path), ids=(probe,)) == []
+
+
+def test_forgetting_a_copy_registers_again_the_copies_of_that_app_still_there(tmp_path: Path) -> None:
+    """macOS drops an app's Siri and Shortcuts actions when any copy of it goes: the copy kept is registered again
+    (2 Dec: Friday's actions were gone 28 hours after a test's copy went, and each time a copy was forgotten here)."""
+    kept = tmp_path / "Friday.app"
+    kept.mkdir()
+    other_app = tmp_path / "Notes.app"
+    other_app.mkdir()
+    stale = "/private/var/folders/x/T/pytest-7/Friday.app"
+    web = "com.rubenhayrapetyan.friday.web"
+    entries = [(web, str(kept)), (web, stale), (web, "/nowhere/Friday.app"), ("com.apple.Notes", str(other_app))]
+    calls: list[tuple[str, ...]] = []
+    forget([stale], run=lambda *args: calls.append(args), known=lambda: entries)
+    assert calls[0] == ("-u", stale)
+    assert ("-f", str(kept)) in calls, "the copy kept is registered again"
+    assert ("-f", "/nowhere/Friday.app") not in calls, "not one that's gone"
+    assert all(c[1] != str(other_app) for c in calls), "other apps untouched"
+
+
+def test_forgetting_nothing_touches_nothing() -> None:
+    calls: list[tuple[str, ...]] = []
+    assert forget([], run=lambda *args: calls.append(args), known=lambda: []) == 0
+    assert calls == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path(LSREGISTER).exists(), reason="macOS's app list")
+def test_on_this_mac_forgetting_one_copy_leaves_the_other_registered(tmp_path: Path) -> None:
+    probe = "com.rubenhayrapetyan.mac-apps-test-two"
+    one, two = make_app(tmp_path / "one", probe), make_app(tmp_path / "two", probe)
+    for app in (one, two):
+        subprocess.run([LSREGISTER, "-f", str(app)], check=True, capture_output=True)
+    forget([str(one)])
+    left = [p for i, p in registered() if i == probe]
+    assert str(two) in left and str(one) not in left
+    forget([str(two)])
