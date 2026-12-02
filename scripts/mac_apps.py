@@ -66,9 +66,22 @@ def registered() -> list[tuple[str, str]]:
     return parse(done.stdout)
 
 
-def forget(paths: list[str]) -> int:
+def lsregister(*args: str) -> None:
+    subprocess.run([LSREGISTER, *args], capture_output=True, check=False)
+
+
+def forget(paths: list[str], run=lsregister, known=registered) -> int:  # noqa: ANN001 (stand-ins in tests)
+    """Forget these copies, then register again the copies of the same apps still known and still there: macOS drops
+    an app's Siri and Shortcuts actions when any copy of it goes (2 Dec: Friday's were gone 28 hours after a test's
+    copy went on 30 Nov, and again each time a copy was forgotten here), and takes them up again from one registered."""
+    if not paths:
+        return 0
+    gone = {i for i, p in known() if p in paths}
     for p in paths:
-        subprocess.run([LSREGISTER, "-u", p], capture_output=True, check=False)
+        run("-u", p)
+    for i, p in known():
+        if i in gone and p not in paths and Path(p).exists():
+            run("-f", p)
     return len(paths)
 
 
