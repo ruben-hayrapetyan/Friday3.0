@@ -421,6 +421,12 @@ class SeriesRef(Model):
     id: int
 
 
+class SeriesDeleteInput(Model):
+    id: int
+    # the time clicked: it and every time after it go, the ones before stay (1 Dec); none, the whole repeat
+    from_id: int | None = None
+
+
 class SeriesSpacingInput(Model):
     id: int
     days: float | None = None  # at least this many days from one time's start to the next's; None for none (C50)

@@ -235,18 +235,18 @@ describe("a repeating block's card", () => {
     await openCard(another)
     await inCard().findByRole("button", { name: "Skip this one" })
     await user.click(inCard().getByRole("button", { name: "Delete" }))
-    expect(inCard().getByRole("button", { name: "Every one" })).toBeTruthy()
+    expect(inCard().getByRole("button", { name: "From this one on" })).toBeTruthy()
     await user.click(inCard().getByRole("button", { name: "Just this one" }))
     expect((await waitForSent("skip")).body).toEqual({ id: another.item_id })
   })
 
-  it("deletes every one of a series when asked by Backspace", async () => {
+  it("deletes a series from this time on when asked by Backspace", async () => {
     const chore = await blockOf((b) => b.title === "Laundry")
     const { user } = await openCard(chore)
     await waitFor(() => expect(inCard().getByText(/^Repeats/)).toBeTruthy())
     await user.keyboard("{Backspace}")
-    await user.click(await inCard().findByRole("button", { name: "Every one" }))
-    expect(await waitForSent("series_delete")).toBeTruthy()
+    await user.click(await inCard().findByRole("button", { name: "From this one on" }))
+    expect((await waitForSent("series_delete")).body).toEqual({ id: expect.any(Number), from_id: chore.item_id }) // 1 Dec
   })
 })
 

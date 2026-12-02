@@ -9,7 +9,15 @@ import json
 import math
 from datetime import date, timedelta
 
-from friday.api.commands import Changed, OngoingAddInput, OngoingSetInput, SeriesAddInput, SeriesOut, SeriesRef
+from friday.api.commands import (
+    Changed,
+    OngoingAddInput,
+    OngoingSetInput,
+    SeriesAddInput,
+    SeriesDeleteInput,
+    SeriesOut,
+    SeriesRef,
+)
 from friday.api.types import Empty
 from friday.api.views import OngoingOut, OngoingWeek
 from friday.commands.fields import area_id
@@ -173,7 +181,7 @@ def ongoing_delete(ctx: Ctx, inp: SeriesRef) -> Changed:
         if done.get(r["id"], 0) > 0:
             ctx.db.update("items", {"id": r["id"]}, {"status": "done", "completed_utc": ctx.now_text,
                                                      "updated_utc": ctx.now_text})  # fmt: skip
-    series_delete(ctx, inp)
+    series_delete(ctx, SeriesDeleteInput(id=inp.id))  # the whole repeat
     options.pop(str(inp.id), None)
     save_options(ctx, options)
     return Changed(message=f"{template.get('title', 'It')} deleted; the hours you put in stay in your history")

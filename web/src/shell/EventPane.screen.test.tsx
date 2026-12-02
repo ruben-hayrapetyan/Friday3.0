@@ -328,10 +328,17 @@ describe("a repeating event", () => {
     await user.keyboard("{Escape}") // the question first: the drawer stays
     expect(screen.getByRole("textbox", { name: "Title" })).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Delete" }))
-    await user.click(screen.getByRole("button", { name: "Every one" }))
+    // 1 Dec, the user: "when i click delete every one i mean delete every one starting from that point on"
+    await user.click(screen.getByRole("button", { name: "From this one on" }))
     const sent = await waitForSent("series_delete")
-    expect(sent.body).toHaveProperty("id")
-    await waitFor(async () => expect((await events("Reading group")).filter((i) => i.title === "Reading group" && i.status === "todo")).toHaveLength(0))
+    const { from_id } = sent.body as { id: number; from_id: number }
+    expect(sent.body).toEqual({ id: expect.any(Number), from_id: expect.any(Number) })
+    const clicked = (await friday.q<{ item: { start: string } }>("item", { id: String(from_id) })).item
+    await waitFor(async () => {
+      const left = (await events("Reading group")).filter((i) => i.title === "Reading group" && i.status === "todo")
+      expect(left.filter((i) => (i.start ?? "") >= clicked.start)).toHaveLength(0) // it and every one after it
+      expect(left.every((i) => (i.start ?? "") < clicked.start)).toBe(true) // the ones before it stay
+    })
   })
 })
 

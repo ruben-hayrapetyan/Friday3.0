@@ -296,8 +296,8 @@ export function BlockPopover() {
               <button className="btn btn-ghost" onClick={runAndClose(() => skip({ id: b.item_id }))}>
                 Just this one
               </button>
-              <button className="btn btn-ghost" onClick={runAndClose(() => deleteSeries({ id: item?.series_id as number }))} style={{ color: "var(--fr-due)" }}>
-                Every one
+              <button className="btn btn-ghost" onClick={runAndClose(() => deleteSeries({ id: item?.series_id as number, from_id: b.item_id }))} style={{ color: "var(--fr-due)" }}>
+                From this one on
               </button>
             </span>
           ) : sitting ? null : event?.event_kind === "shove" ? (

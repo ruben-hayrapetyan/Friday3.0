@@ -371,8 +371,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             <button className="btn btn-ghost" onClick={() => (drop({ id }), onClose())}>
               Just this one
             </button>
-            <button className="btn btn-ghost" onClick={() => (deleteSeries({ id: item.series_id as number }), onClose())} style={{ color: "var(--fr-due)" }}>
-              Every one
+            <button className="btn btn-ghost" onClick={() => (deleteSeries({ id: item.series_id as number, from_id: id }), onClose())} style={{ color: "var(--fr-due)" }}>
+              From this one on
             </button>
           </span>
         ) : (

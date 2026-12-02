@@ -1285,7 +1285,7 @@ VERBS = {
     "series_delete": Verb(
         "POST",
         "/api/c/series_delete",
-        commands.SeriesRef,
+        commands.SeriesDeleteInput,
         True,
         True,
         "Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from",

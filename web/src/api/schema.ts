@@ -10438,6 +10438,13 @@ export interface components {
             /** Every */
             every: string;
         };
+        /** SeriesDeleteInput */
+        SeriesDeleteInput: {
+            /** Id */
+            id: number;
+            /** From Id */
+            from_id?: number | null;
+        };
         /** SeriesDeleteResult */
         SeriesDeleteResult: {
             /** Command Id */
@@ -17474,7 +17481,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SeriesRef"];
+                "application/json": components["schemas"]["SeriesDeleteInput"];
             };
         };
         responses: {

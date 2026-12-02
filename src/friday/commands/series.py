@@ -15,6 +15,7 @@ from friday.api.commands import (
     ItemResult,
     RepeatInput,
     SeriesAddInput,
+    SeriesDeleteInput,
     SeriesEditInput,
     SeriesOut,
     SeriesRef,
@@ -534,12 +535,23 @@ def todo_ids(ctx: Ctx, series_id: int) -> list[int]:
 
 
 @command("series_delete", affects_plan=True)
-def series_delete(ctx: Ctx, inp: SeriesRef) -> Changed:
+def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
     """Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from
     its first undone time on, every later year or week included. An imported calendar repeat is switched off
-    instead, so your calendar doesn't offer it again."""
+    instead, so your calendar doesn't offer it again. From a time of it (`from_id`), that time and every one after
+    it go and the repeat ends the day before; the times before it stay (1 Dec, the user: "when i click delete every
+    one i mean delete every one starting from that point on")."""
     found = load_series(ctx, inp.id)
     title = json.loads(found["template"]).get("title", "It")
+    if inp.from_id is not None:
+        clicked = require_item(ctx, inp.from_id)
+        if clicked.series_id != inp.id or clicked.occurrence_date is None:
+            raise FieldError("from_id", f"{clicked.title} isn't a time of {title}")
+        from_day = date.fromisoformat(clicked.occurrence_date)
+        earlier = one(ctx.conn, "SELECT 1 FROM items WHERE series_id = ? AND occurrence_date < ? LIMIT 1",
+                      [inp.id, from_day.isoformat()])  # fmt: skip
+        if earlier is not None or from_day > parse_local(found["dtstart_local"]).date():
+            return delete_from(ctx, found, title, from_day)
     if found["external_id"]:
         series_stop(ctx, inp)
         return Changed(message=f"{title} switched off; your calendar won't bring it back")
@@ -548,6 +560,21 @@ def series_delete(ctx: Ctx, inp: SeriesRef) -> Changed:
         ctx.db.update("items", {"id": r["id"]}, {"series_id": None, "updated_utc": ctx.now_text})
     ctx.db.delete("series", {"id": inp.id})
     return Changed(message=f"{title} deleted; what you did stays in your history")
+
+
+def delete_from(ctx: Ctx, found: dict, title: str, from_day: date) -> Changed:
+    """A repeat's times from `from_day` on deleted and the repeat ended the day before, so they don't come back; on a
+    calendar, from that time on. A calendar's own repeat stops coming in from that day, and stays on the calendar."""
+    said_day = f"{from_day:%a} {from_day:%b} {from_day.day}"
+    if found["external_id"]:
+        remove_future_occurrences(ctx, found["id"], from_day, from_calendar=False, keep_changed=False)
+        ctx.db.update("series", {"id": found["id"]}, {"active": 0, "updated_utc": ctx.now_text})
+        return Changed(message=f"{title} switched off from {said_day}; the times before it stay")
+    remove_future_occurrences(ctx, found["id"], from_day, and_later=True, keep_changed=False)
+    ctx.db.update(
+        "series", {"id": found["id"]}, {"rrule": ending_before(found["rrule"], from_day), "updated_utc": ctx.now_text}
+    )
+    return Changed(message=f"{title} deleted from {said_day} on; the times before it stay")
 
 
 @command("skip", affects_plan=True)

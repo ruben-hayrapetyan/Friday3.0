@@ -178,7 +178,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const remove = async (how: "one" | "all") => {
     if (draft.id === null) return
     if (staged !== null) return (whatIf.remove(staged), close())
-    const done = how === "all" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
+    // "From this one on": this time and every one after it; the ones before stay (1 Dec, the user)
+    const done = how === "all" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId, from_id: draft.id }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
     if (done) close()
   }
   // Times are kept as local wall time; moving the date keeps the times, moving the start keeps the length.
@@ -366,7 +367,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
                 Just this one
               </button>
               <button className="btn btn-ghost" onClick={() => remove("all")} style={{ color: "var(--fr-due)" }}>
-                Every one
+                From this one on
               </button>
             </span>
           ) : (
