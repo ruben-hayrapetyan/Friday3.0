@@ -51,4 +51,10 @@ if ! $up; then
   echo "Friday didn't answer within two minutes; open it again." >&2
   exit 1
 fi
+# Siri and Shortcuts run Friday's actions (2 Dec: they hadn't for weeks, and no test asked macOS to run one)
+echo "==> Siri and Shortcuts"
+if ! "$REPO/scripts/siri-check.sh"; then
+  echo "Friday is installed, but Siri and Shortcuts can't run its actions: see above." >&2
+  exit 1
+fi
 echo "Done."
