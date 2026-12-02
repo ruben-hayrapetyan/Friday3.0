@@ -362,7 +362,7 @@ describe("a task's detail", () => {
     await waitFor(() => expect(screen.queryByText("Planned sessions")).toBeNull())
   })
 
-  it("asks of a repeating task whether to delete this one or every one", async () => {
+  it("asks of a repeating task whether to delete this one or this one and every one after it", async () => {
     const one = await detailOf("Laundry")
     expect(await within(one.aside).findByRole("button", { name: /^Days between Laundry/ }, { timeout: 5000 })).toBeTruthy()
     await one.user.click(within(one.aside).getByRole("button", { name: "Delete" }))
@@ -371,8 +371,8 @@ describe("a task's detail", () => {
     one.unmount()
     const all = await detailOf("gym")
     await all.user.click(within(all.aside).getByRole("button", { name: "Delete" }))
-    await all.user.click(within(all.aside).getByRole("button", { name: "Every one" }))
-    expect((await waitForSent("series_delete")).body).toEqual({ id: all.item.series_id })
+    await all.user.click(within(all.aside).getByRole("button", { name: "From this one on" }))
+    expect((await waitForSent("series_delete")).body).toEqual({ id: all.item.series_id, from_id: all.item.id }) // 1 Dec
   })
 
   it("keeps a repeating task's times apart", async () => {

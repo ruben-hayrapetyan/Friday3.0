@@ -8359,7 +8359,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/SeriesRef"
+        "$ref": "#/components/schemas/SeriesDeleteInput"
        }
       }
      }
@@ -33205,6 +33205,31 @@
      "every"
     ],
     "title": "SeriesChoice"
+   },
+   "SeriesDeleteInput": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "from_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From Id"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "title": "SeriesDeleteInput"
    },
    "SeriesDeleteResult": {
     "properties": {
