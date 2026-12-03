@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { covered, dockRoom } from "./dockRoom"
+import { aboveDock, covered, dockRoom } from "./dockRoom"
 
 describe("the room a page leaves for the Now bar", () => {
   it("is the page's own room, or the bar's height and a little more while it's taller", () => {
@@ -26,5 +26,27 @@ describe("every page's scrolling column under the Now bar", () => {
   // (projects-v2/popup.test.ts), so the project leaves it no room
   it("leaves out what shows only in a popup over the bar", () => {
     expect(sources["../projects-v2/ProjectsV2Page.tsx"]).toMatch(/<Popup[^>]*size="project">\s*<ProjectDetail/)
+  })
+})
+
+// 3 Dec, the user's screenshot: the calendar's bar of picked blocks stood at a fixed 96px and the Now bar, 147px tall
+// with "Morning routine done?" and "Breakfast?" up, covered it; what was picked and its ✕ were out of sight
+describe("what floats at the window's foot, over the Now bar", () => {
+  it("stands its own height up, or above the bar with a gap while the bar is taller", () => {
+    expect(aboveDock(96)).toBe("max(96px, calc(var(--fr-dock, 0px) + 12px))")
+  })
+  const sources = import.meta.glob("../**/*.tsx", { query: "?raw", import: "default", eager: true }) as Record<string, string>
+  it("the bars of things picked, in the list and on the calendar, stand above the bar", () => {
+    const bulk = sources["../todo/Bulk.tsx"]
+    expect(bulk).toMatch(/list: \{[^}]*bottom: aboveDock\(/)
+    expect(bulk).toMatch(/calendar: \{[^}]*bottom: aboveDock\(/)
+  })
+  it("nothing fixed or floating at the foot sits at a set height the bar can outgrow", () => {
+    const fixedFoot = /position: "(fixed|absolute)",[^}]*\bbottom: (9\d|1\d\d)\b/
+    const offenders = Object.entries(sources)
+      .filter(([file]) => !file.includes(".test.") && !file.includes("/dialogs/"))
+      .filter(([, source]) => fixedFoot.test(source))
+      .map(([file]) => file)
+    expect(offenders).toEqual([])
   })
 })

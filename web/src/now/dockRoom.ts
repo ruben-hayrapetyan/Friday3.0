@@ -14,3 +14,9 @@ export function dockRoom(least: number): string {
 export function covered(top: number | null, windowHeight: number): number {
   return top === null ? 0 : Math.max(0, Math.round(windowHeight - top))
 }
+
+/** Where something floating at the window's foot (the bars of things picked) stands: `least` px up, or above the
+ * Now bar with a gap while the bar is taller than that. */
+export function aboveDock(least: number): string {
+  return `max(${least}px, calc(var(${DOCK_VAR}, 0px) + 12px))`
+}
