@@ -63,51 +63,14 @@ SOURCES=(Sources/*.swift "$SHARED/GlobalHotKey.swift" "$SHARED/FridayIcon.swift"
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 TARGET="$(uname -m)-apple-macos14.0"
 SWIFTC=(xcrun swiftc)
-# Siri's own commands (C131, Sources/FridayIntents.swift) need Xcode's App Intents metadata step: with Xcode on this
-# Mac, Friday is compiled with its compiler and SDK, which also say what the step reads. Without it Friday builds the
-# same, Siri's commands left out (its links still work); a release insists on it.
-XCODE_DEV="${FRIDAY_XCODE:-/Applications/Xcode.app/Contents/Developer}"
-TOOLCHAIN="$XCODE_DEV/Toolchains/XcodeDefault.xctoolchain"
-INTENTS=false
-if [ -x "$TOOLCHAIN/usr/bin/appintentsmetadataprocessor" ]; then
-  INTENTS=true
-  SDK="$XCODE_DEV/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-  SWIFTC=("$TOOLCHAIN/usr/bin/swiftc")
-elif [ "${FRIDAY_RELEASE:-}" = 1 ]; then
-  echo "A release needs Xcode for Siri's commands (C131): install it from the App Store, open it once, and build again." >&2
-  exit 1
-else
-  echo "==> No Xcode here: building without Siri's own commands"
-fi
-
 echo "==> Cleaning"
 [ -d "$APP" ] && rm -r "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 echo "==> Compiling"
-CONSTS=()
-if $INTENTS; then
-  # what the metadata step reads: the values of the App Intents types, as the compiler sees them
-  printf '%s\n' '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","AppIntentsPackage","DynamicOptionsProvider"]' > "$BUILD_DIR/intent-protocols.json"
-  CONSTS=(-emit-const-values-path "$BUILD_DIR/Friday.swiftconstvalues" -Xfrontend -const-gather-protocols-file -Xfrontend "$BUILD_DIR/intent-protocols.json")
-fi
 "${SWIFTC[@]}" -O -wmo -module-name Friday -swift-version 5 -target "$TARGET" -sdk "$SDK" \
   -framework WebKit -framework Carbon -framework EventKit -framework UserNotifications -framework ServiceManagement \
-  "${SOURCES[@]}" ${CONSTS[@]+"${CONSTS[@]}"} -o "$APP/Contents/MacOS/$EXECUTABLE"
-
-if $INTENTS; then
-  echo "==> Siri's commands (App Intents metadata)"
-  for f in "${SOURCES[@]}"; do echo "$PWD/$f"; done > "$BUILD_DIR/intent-sources.txt"
-  echo "$PWD/$BUILD_DIR/Friday.swiftconstvalues" > "$BUILD_DIR/intent-consts.txt"
-  XCODE_BUILD="$(/usr/libexec/PlistBuddy -c "Print :ProductBuildVersion" "$XCODE_DEV/../version.plist")"
-  "$TOOLCHAIN/usr/bin/appintentsmetadataprocessor" --toolchain-dir "$TOOLCHAIN" --module-name Friday --sdk-root "$SDK" \
-    --xcode-version "$XCODE_BUILD" --platform-family macOS --deployment-target 14.0 --target-triple "$TARGET" \
-    --source-file-list "$BUILD_DIR/intent-sources.txt" --swift-const-vals-list "$BUILD_DIR/intent-consts.txt" \
-    --output "$APP/Contents/Resources" --no-app-shortcuts-localization --force >/dev/null 2>"$BUILD_DIR/intents.txt" \
-    || { cat "$BUILD_DIR/intents.txt" >&2; exit 1; }
-  [ -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" ] || { echo "Siri's commands weren't written" >&2; exit 1; }
-  rm "$BUILD_DIR/intent-protocols.json" "$BUILD_DIR/intent-sources.txt" "$BUILD_DIR/intent-consts.txt" "$BUILD_DIR/Friday.swiftconstvalues" "$BUILD_DIR/intents.txt"
-fi
+  "${SOURCES[@]}" -o "$APP/Contents/MacOS/$EXECUTABLE"
 
 echo "==> Rendering app icon"
 ICONSET="$BUILD_DIR/AppIcon.iconset"
@@ -125,9 +88,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleName</key>              <string>$APP_NAME</string>
     <key>CFBundleDisplayName</key>       <string>$APP_NAME</string>
-    <key>INAlternativeAppNames</key>     <array><dict>
-      <key>INAlternativeAppName</key>    <string>$APP_NAME planner</string>
-    </dict></array>
     <key>CFBundleExecutable</key>        <string>$EXECUTABLE</string>
     <key>CFBundleIdentifier</key>        <string>$BUNDLE_ID</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>
@@ -164,30 +124,21 @@ echo "==> Building the website"
 (cd ../web && npx --yes pnpm@10.12.1 build >/dev/null)
 ./bundle.sh "$APP"
 
-# Signed with your Apple Development certificate when the keychain has one (2 Dec, the user: "the shortcuts and siri
-# doesn't work at all"): signed ad hoc the app has no Team ID, and macOS's linkd won't make the app's identity
-# ("Unable to get teamId"), so Siri and Shortcuts can't run its actions. Only the certificate's name is read here; its
-# key stays in the keychain. FRIDAY_LOCAL_IDENTITY names another one, or "-" for ad hoc. A release is signed again with
-# your Developer ID (sign.sh).
+# Signed with your Apple Development certificate when the keychain has one (2 Dec): with its Team ID Friday is the
+# same app to macOS from one build to the next, as an ad hoc signature (new each build) isn't. Only the certificate's
+# name is read here; its key stays in the keychain. FRIDAY_LOCAL_IDENTITY names another, or "-" for ad hoc. A release
+# is signed again with your Developer ID (sign.sh).
 LOCAL_IDENTITY="${FRIDAY_LOCAL_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
   | sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' | sort -u | head -1)}"
 if [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
   echo "==> Signing ($LOCAL_IDENTITY)"
   codesign --force --sign "$LOCAL_IDENTITY" --timestamp=none "$APP"
 else
-  echo "==> Signing (ad-hoc): no Apple Development certificate, so Siri and Shortcuts can't run this build's actions"
+  echo "==> Signing (ad-hoc): no Apple Development certificate in the keychain"
   codesign --force --sign - --timestamp=none "$APP"
 fi
 touch "$APP"
 echo "==> Built $APP"
-# One copy of each known to macOS, so Siri and Shortcuts take its actions from the one you run (2 Dec: macOS knew 55
-# copies and took Friday Test's from a stale one in another checkout): Friday Test this build, Friday the one in
-# /Applications. Only macOS's list of apps changes; no file is touched (scripts/mac_apps.py).
-if $TEST; then
-  /usr/bin/python3 ../scripts/mac_apps.py keep-only "$BUNDLE_ID" "$(pwd)/$APP" || true
-elif [ -d "/Applications/$APP_NAME.app" ] || $INSTALL; then
-  /usr/bin/python3 ../scripts/mac_apps.py keep-only "$BUNDLE_ID" "/Applications/$APP_NAME.app" || true
-fi
 if $OPEN; then open "$APP"; fi
 
 if $INSTALL; then
@@ -205,6 +156,5 @@ if $INSTALL; then
     open "/Applications/$APP_NAME.app" && break
     sleep 2
   done
-  /usr/bin/python3 ../scripts/mac_apps.py keep-only "$BUNDLE_ID" "/Applications/$APP_NAME.app" || true
   echo "==> Installed and launched /Applications/$APP_NAME.app"
 fi

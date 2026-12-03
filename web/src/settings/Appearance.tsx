@@ -1,7 +1,7 @@
 // Appearance (v22): theme, accent hue, block style, glow, floating panels, the Now bar and the heading face, on this
 // device, with a live preview. Each choice is a card with a small picture of what it looks like (ChoiceCards). The
 // clock is the one choice kept by Friday rather than this device (settings `clock`): the server's sentences, the
-// command line and Siri follow it too.
+// command line follow it too.
 
 import { Icon } from "@/components/fr/controls"
 import { useSettings } from "@/hooks/queries"
@@ -146,7 +146,7 @@ function ClockField() {
   const clock: Clock = (useSettings().data as { clock?: Clock } | undefined)?.clock === "24h" ? "24h" : "12h"
   const save = useCommand("settings_set", { label: () => "Clock saved" })
   return (
-    <Field name="Clock" note="How every time reads: on each device, the command line and Siri too.">
+    <Field name="Clock" note="How every time reads: on each device and the command line too.">
       <ChoiceCards
         label="Clock"
         value={clock}

@@ -575,8 +575,8 @@ class BreakSettings(Model):
 
 SETTINGS_TYPES: dict[str, Any] = {
     "time": TimeSettings,
-    # the clock every time is shown on (Settings → Appearance → Clock): the app, the server's sentences, the command
-    # line and Siri; a key of its own, so a friday.toml that sets [time] leaves it yours to change in the app
+    # the clock every time is shown on (Settings → Appearance → Clock): the app, the server's sentences and the command
+    # line; a key of its own, so a friday.toml that sets [time] leaves it yours to change in the app
     "clock": Clock,
     "engine": EngineSettings,
     "planner": PlannerSettings,

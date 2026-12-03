@@ -1,8 +1,8 @@
 import Foundation
 
-/// Friday's own links (C114: Shortcuts and Siri), opened by Shortcuts' "Open URLs" action, a link anywhere, or
-/// `open friday://…` in a terminal; Siri runs any shortcut you name. Friday Test answers to fridaytest:// instead, so
-/// the two never take each other's.
+/// Friday's own links (C114), opened by a link anywhere, the join page's Accept invite, or `open friday://…` in a
+/// terminal (Siri and Shortcuts were taken out on 2 Dec, your choice). Friday Test answers to fridaytest:// instead,
+/// so the two never take each other's.
 ///
 ///     friday://add?text=essay 3h due fri     a to-do, read the way the add box reads it, without opening Friday;
 ///                                            everything after text= is the to-do, & and # included (13 Nov)
