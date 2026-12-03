@@ -1,6 +1,27 @@
 {
-  "current": "0.6.13",
+  "current": "0.6.14",
   "versions": [
+    {
+      "version": "0.6.14",
+      "released": "2026-12-02",
+      "sha256": "a5e69d33452260fd8c76842e8c5446f9c649bbb726375fa8d7054b93f8584821",
+      "bytes": 240295860,
+      "commit": "8736bd8b6e47bcf069939f27484d364194ac537b",
+      "notes": {
+        "summary": "Deleting a repeat from one of its times keeps the earlier ones, changing a to-do's kind brings that kind's settings, Insights' Sleep and Meals follow the period you pick, and Siri and Shortcuts are gone.",
+        "new": [],
+        "changed": [
+          "Deleting a time of a repeat now offers \"From this one on\": that time and every one after it go, and the ones before it stay. From a repeat's first time, or from Settings → Repeating, the whole repeat goes as before.",
+          "Picking another kind for a to-do brings that kind's settings: an Errand made an Assignment is done in pieces as deep work, a to-do made a Side project is open-ended spare-time work. A length you typed and anything you changed yourself stay.",
+          "Insights → Sleep and Meals list the nights, naps and meals of the period picked at the top (2, 4 or 12 weeks) and say so (\"The last 4 weeks\").",
+          "Siri and Shortcuts are gone: Friday's actions for them never ran reliably. Friday's links (friday://) still work."
+        ],
+        "fixed": [
+          "A to-do held in an event was drawn beside the event when another event shared the time, and on one of two days held by the same event it covered the event without saying \"in\" it; now it's drawn over its event every time, saying which.",
+          "Your nights, naps and meals said \"the last two weeks\" and listed two weeks whatever period was picked above them."
+        ]
+      }
+    },
     {
       "version": "0.6.13",
       "released": "2026-12-01",
