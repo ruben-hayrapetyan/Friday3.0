@@ -40,9 +40,10 @@ describe("the integrations gallery", () => {
     expect(within(connected).getByRole("button", { name: "Google Calendar, 7 connected" })).toBeTruthy()
     expect(within(connected).getByRole("button", { name: "Gmail, Connected" })).toBeTruthy()
     expect(within(connected).getByRole("button", { name: "AI, Ready" })).toBeTruthy()
-    for (const category of ["Calendars", "To-do apps", "School", "Work schedules", "Mail", "Messages", "AI", "Automation"]) {
+    for (const category of ["Calendars", "To-do apps", "School", "Work schedules", "Mail", "Messages", "AI"]) {
       expect(screen.getByRole("region", { name: category })).toBeTruthy()
     }
+    expect(screen.queryByRole("region", { name: "Automation" })).toBeNull() // Shortcuts & Siri was its only box (2 Dec)
     const todo = screen.getByRole("region", { name: "To-do apps" })
     expect(within(todo).getByRole("button", { name: "Todoist" }).textContent).toContain("Your Todoist to-dos planned into your week")
     expect(within(todo).queryByRole("button", { name: /Google Calendar/ })).toBeNull()
@@ -120,12 +121,10 @@ describe("the integrations gallery", () => {
 })
 
 describe("boxes with nothing to connect", () => {
-  it("Shortcuts & Siri says how, with the links Friday answers to", async () => {
-    const { dialog } = await openBox("Shortcuts & Siri")
-    expect(within(dialog).getByText(/Open the Shortcuts app on this Mac/)).toBeTruthy()
-    expect(within(dialog).getByText("friday://open?page=inbox")).toBeTruthy()
-    expect(within(dialog).getByText("adds a to-do, read the way the add box reads it")).toBeTruthy()
-    expect(within(dialog).getByText(/These links work while Friday's Mac app is installed/)).toBeTruthy()
+  it("has no Shortcuts & Siri box (taken out, 2 Dec)", async () => {
+    await openFriday("/settings/integrations")
+    await screen.findByRole("button", { name: /Homebase/ }, { timeout: 10_000 })
+    expect(screen.queryByText("Shortcuts & Siri")).toBeNull()
   })
 
   it("Homebase sends you to the Mac's calendars, whose box opens in its place", async () => {

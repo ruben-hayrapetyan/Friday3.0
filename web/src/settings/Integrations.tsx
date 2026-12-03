@@ -239,7 +239,7 @@ function PanelBody({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => vo
   return null
 }
 
-/** Nothing to connect, only how to use it (Shortcuts & Siri, C114): its steps and the links it answers to. */
+/** Nothing to connect, only how to use it (Homebase): its steps, and links when it has any. */
 function HowTo({ entry }: { entry: Entry }) {
   const how = entry.howTo!
   return (

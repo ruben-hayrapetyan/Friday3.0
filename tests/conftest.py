@@ -4,8 +4,6 @@ answers and Google's sign-in page never opens, so nothing reads your config, cal
 Google."""
 
 import os
-import sys
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,18 +13,6 @@ import pytest
 # performance cores, less one), whatever machine runs them: plans depend on the chain count, which follows the cores
 # (C90: on GitHub's 2-CPU machines 1 chain missed Priya's lunch). Servers the system tests start inherit it.
 os.environ["FRIDAY_CHAINS"] = "3"
-
-
-@pytest.fixture(scope="session", autouse=True)
-def no_copies_left_known_to_macos(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
-    """The copies of Friday the tests make (a download in a temporary folder) are forgotten by macOS when the run ends
-    (2 Dec: 34 such copies, long deleted, were still among the apps macOS knew as Friday, beside yours, and Siri and
-    Shortcuts took Friday's actions from whichever it chose). Only macOS's list of apps changes."""
-    yield
-    if sys.platform == "darwin":
-        from scripts.mac_apps import forget, inside, registered
-
-        forget(inside(registered(), str(tmp_path_factory.getbasetemp())))
 
 
 def no_google_page(*args: Any, **kwargs: Any) -> Any:

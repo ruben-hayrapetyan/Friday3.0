@@ -1,5 +1,5 @@
 // Your clock (settings `clock`, Settings → Appearance → Clock): every time Friday shows is on it, 12-hour unless you
-// chose 24-hour. The server keeps it, so its own sentences, the command line and Siri follow it too; Root sets it
+// chose 24-hour. The server keeps it, so its own sentences and the command line follow it too; Root sets it
 // here each render from your settings (useClock in App.tsx), so the pure helpers that write times (lib/time.ts
 // clockTime) follow it without each asking. The last one seen is kept on this device, so a 24-hour Friday doesn't
 // open on 12-hour times while its settings load.
