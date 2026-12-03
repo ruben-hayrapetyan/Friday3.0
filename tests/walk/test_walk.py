@@ -156,9 +156,14 @@ def open_block(w, block: dict) -> None:
 def pick_blocks(w) -> None:
     """⌘-press two blocks: the bar of what's picked shows whole, every button on top; Esc lets go of them."""
     w.go("/", "w")
-    keys = [b["key"] for b in (w.call("blocks", "T", 60) or [])][-2:]  # the week's last: past ones can't be picked
+    # blocks still ahead: a past one (counted done, or missed) can't be picked, and ⌘ on it opens its card (3 Dec, Ava
+    # at 390px: the day's last two were past). A block's key names its start: T<id>@YYYY-MM-DDTHH:MM, local time.
+    now = w.driver.execute_script(
+        "const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)"
+    )
+    keys = [b["key"] for b in (w.call("blocks", "T", 60) or []) if b["key"].split("@")[-1] > now][-2:]
     if len(keys) < 2:
-        return w.note(f"not two blocks of planned work to pick (found {len(keys)}): the bar of picked blocks unchecked")
+        return w.note(f"not two blocks still ahead to pick (found {len(keys)}): the bar of picked blocks unchecked")
     for key in keys:
         aim = w.call("aim", key)
         if aim:
