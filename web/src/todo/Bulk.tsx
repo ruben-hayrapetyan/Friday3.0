@@ -14,6 +14,7 @@ import { useToast } from "@/components/Toasts"
 import { rememberTogether, runCommand, undoAll } from "@/hooks/useCommand"
 import { useAreas } from "@/hooks/queries"
 import { dur } from "@/lib/format"
+import { aboveDock } from "@/now/dockRoom"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { usePresets } from "./AddBox"
@@ -109,10 +110,13 @@ function Act({ icon, label, onClick, disabled, danger }: { icon: string; label: 
   )
 }
 
+// Above the Now bar however tall it stands (3 Dec, the user's screenshot: with "Morning routine done?" and "Breakfast?"
+// up the bar was 147px tall and stood over this one's fixed 96px, hiding what was picked and its ✕; it looked like a
+// block's card opening at the foot of the window).
 const PLACED: Record<Place, CSSProperties> = {
-  list: { position: "absolute", bottom: 96, left: "50%", transform: "translateX(-50%)", width: "min(900px, calc(100% - 44px))", zIndex: 6 },
+  list: { position: "absolute", bottom: aboveDock(96), left: "50%", transform: "translateX(-50%)", width: "min(900px, calc(100% - 44px))", zIndex: 6 },
   // The calendar scrolls under it, so it stays put on the screen.
-  calendar: { position: "fixed", bottom: 96, left: "calc(50% + var(--fr-side, 0px) / 2)", transform: "translateX(-50%)", width: "min(900px, calc(100vw - var(--fr-side, 0px) - 44px))", zIndex: 8 },
+  calendar: { position: "fixed", bottom: aboveDock(96), left: "calc(50% + var(--fr-side, 0px) / 2)", transform: "translateX(-50%)", width: "min(900px, calc(100vw - var(--fr-side, 0px) - 44px))", zIndex: 8 },
   // Over the drawer's title and quick add, which picking doesn't need: under the list it took the place of the rows
   // at its foot, and over them it hid the rows just picked.
   drawer: { position: "absolute", top: 6, left: 8, right: 8, zIndex: 3 },
@@ -131,7 +135,8 @@ export function GroupBar({ label, onClear, place = "list", hint, children }: { l
       <span style={{ fontWeight: 500, paddingRight: 4 }}>{label}</span>
       <Compact.Provider value={place === "drawer"}>{children}</Compact.Provider>
       <div style={{ flex: 1 }} />
-      <span className="fr-kicker" style={{ whiteSpace: "nowrap", ...(place === "drawer" ? { order: 1, flexBasis: "100%" } : {}) }}>
+      {/* wraps rather than running past the bar on a phone (3 Dec, the layout check at 390px) */}
+      <span className="fr-kicker" style={{ minWidth: 0, ...(place === "drawer" ? { order: 1, flexBasis: "100%" } : {}) }}>
         {hint ? `${hint} · ` : ""}Esc to clear
       </span>
       <button className="btn btn-icon btn-ghost" onClick={onClear} aria-label="Clear the picked tasks" style={{ width: 28, height: 28 }}>

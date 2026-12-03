@@ -80,6 +80,11 @@ const STATES = [
   // 16 Nov (IMG 4240): an event's Category list ran across the whole window, its left edge cut off
   { name: "event category menu", path: (base) => withEvent(base), keys: ["w"], each: '[data-block-key^="F"]', most: 2, after: "Category of" },
   { name: "plan to-do drawer", path: "/", click: ["To-do list"] },
+  // 3 Dec (the user's screenshot): ⌘-click picks; the bar of what's picked stood at a fixed height and the Now bar,
+  // taller with its morning rows up, covered it. `pick` ⌘-clicks the last `most` matches.
+  { name: "plan picked blocks", path: "/", keys: ["w"], pick: '[data-block-key^="T"]', most: 2 },
+  { name: "plan picked events", path: (base) => withEvent(base), keys: ["w"], pick: '[data-block-key^="F"]', most: 2 },
+  { name: "to-do picked", path: "/todo", pick: ".fr-todo-line", most: 2 },
   { name: "plan menu", path: "/", click: ["Plan…"] },
   // 19 Nov: the Breaks button where the Inbox tray was, and its panel; the header at every width (`--widths`)
   { name: "plan breaks panel", path: "/", click: ["Breaks|Plan…"] }, // the narrowest: Breaks is the Plan menu's first row
@@ -255,6 +260,14 @@ async function look(page, label, findings, width) {
 async function visit(page, base, state, width, findings) {
   const steps = async () => {
     for (const k of state.keys ?? []) await press(page, k), await evaluate(page, SETTLE)
+    if (state.pick) {
+      await until(page, `document.querySelectorAll(${JSON.stringify(state.pick)}).length`)
+      // the last ones: a past block (done or missed) can't be picked
+      const picked = await evaluate(page, `[...document.querySelectorAll(${JSON.stringify(state.pick)})].slice(-${state.most ?? 2}).map((el) => (el.scrollIntoView({ block: "center" }), el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })))).length`)
+      if (!picked) throw new Error(`nothing matches ${state.pick}`)
+      await evaluate(page, SETTLE)
+      if (!(await until(page, `!!document.querySelector('[aria-label$=" picked"]')`))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
+    }
     for (const name of state.click ?? []) {
       if (name.endsWith("?") && !name.endsWith("Why?")) {
         await evaluate(page, CLICK(name.slice(0, -1))) // only where there is one (the menu of a narrow window)

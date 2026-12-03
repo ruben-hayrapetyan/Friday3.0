@@ -186,11 +186,21 @@
     const were = scrollers.map((el) => el.scrollTop)
     for (const el of scrollers) el.scrollTop = el.scrollHeight
     for (const el of controls) {
-      if (layer(el) !== document || el.closest("[data-tour=now]") || !shown(el)) continue
+      if (el.closest("[data-tour=now]") || !shown(el)) continue
       const r = showing(el)
       const wide = Math.min(r.right, d.right) - Math.max(r.left, d.left)
       const tall = Math.min(r.bottom, d.bottom) - Math.max(r.top, d.top)
-      if (wide > 3 && tall > 3) report("a control under the Now dock, even scrolled to the end", el, `${Math.round(tall)}px`)
+      if (!(wide > 3 && tall > 3)) continue
+      if (layer(el) === document) {
+        report("a control under the Now dock, even scrolled to the end", el, `${Math.round(tall)}px`)
+        continue
+      }
+      // something floating (a bar of things picked, a popup): under the dock only if the dock is what's on top where
+      // they meet (3 Dec, the user's screenshot: the calendar's bar of picked blocks stood at a fixed 96px, the dock
+      // with its morning rows up stood 147px tall over it, and this check skipped every floating thing)
+      const x = (Math.max(r.left, d.left) + Math.min(r.right, d.right)) / 2
+      const y = (Math.max(r.top, d.top) + Math.min(r.bottom, d.bottom)) / 2
+      if (document.elementFromPoint(x, y)?.closest("[data-tour=now]")) report("a control under the Now dock, even scrolled to the end", el, `${Math.round(tall)}px`)
     }
     scrollers.forEach((el, i) => (el.scrollTop = were[i]))
   }
