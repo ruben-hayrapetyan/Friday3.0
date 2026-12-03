@@ -35,6 +35,7 @@ dev = [
     "hypothesis",
     "ruff",
     "pytest-xdist>=3.8.0",
+    "selenium>=4.54.0",
 ]
 
 [build-system]
