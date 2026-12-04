@@ -353,9 +353,10 @@ def extract_pending(
     now_utc: int,
     user_id: int,
     client: Any | None,
-    kinds: tuple[str, ...] = ("upload", "gmail", "mail"),
+    kinds: tuple[str, ...] = ("upload", "gmail", "mail", "slack"),
 ) -> int:
-    """Documents and mail waiting to be read (of these kinds of source), while the day's budget lasts."""
+    """Documents, mail and Slack's mentions waiting to be read (of these kinds of source), while the day's budget
+    lasts."""
     pending = rows(
         conn,
         "SELECT r.*, s.kind, s.name AS source, s.trusted FROM raw_inputs r JOIN sources s ON s.id = r.source_id "

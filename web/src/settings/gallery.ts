@@ -490,7 +490,7 @@ export const CATALOG: Entry[] = [
     id: "slack",
     name: "Slack",
     category: "Messages",
-    line: "Messages that mention you, waiting in your Inbox to decide on",
+    line: "Mentions of you, read by your AI; only real requests reach your Inbox",
     aliases: ["mentions", "chat", "messages", "workspace", "dm"],
     icon: "slack-logo",
     hue: "#7d4a8f",

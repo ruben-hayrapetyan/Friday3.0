@@ -213,6 +213,8 @@ def sync_source(
         raw_id = store(conn, int(source["id"]), f, now_utc, user_id)
         if raw_id is None:
             continue
+        if connector.caps.ai_reads:  # kept for the AI to read (commands/fetching.extract_pending), as mail waits
+            continue
         before = made_items(conn, raw_id)
         proposals = f.proposals
         if before:  # an edit: only what the service owns
