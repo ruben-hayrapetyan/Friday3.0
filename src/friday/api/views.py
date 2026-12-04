@@ -275,6 +275,15 @@ class Happening(Model):
     summary: str
 
 
+class Problem(Model):
+    """One thing that went wrong, for Settings → Advanced → Diagnose (3 Dec)."""
+
+    at: str  # local
+    where: str  # Apple Reminders, Planning, The app, a job
+    what: str  # in words
+    detail: str = ""  # what a bug report needs: the error and where in Friday it came from
+
+
 class LogEntry(Model):
     id: int
     at: str

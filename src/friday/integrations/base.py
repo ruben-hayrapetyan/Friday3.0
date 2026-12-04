@@ -47,6 +47,9 @@ class Caps:
     off_removes: bool = False  # a list switched off takes its to-dos out of Friday at once, not asking (Reminders)
     gone_is_done: bool = True  # one no longer there was done there; not for Slack's mentions, which only age out
     late_ok: bool = True  # an open task overdue by under a year still comes in; not a school's (a missed deadline)
+    # each one read by your AI as mail is, only what asks you to do something coming to the Inbox (Slack's mentions:
+    # 3 Dec, a tester saw every mention there; the user's choice "Your AI reads it"); with no AI, they wait unread
+    ai_reads: bool = False
 
 
 Problem = Literal["token", "access", "rate", "down", "answer"]

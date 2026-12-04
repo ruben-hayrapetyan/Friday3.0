@@ -1,14 +1,15 @@
-"""Slack (C96; C112): messages that mention you, each waiting in your Inbox to decide on. Your answers (11 Nov):
+"""Slack (C96; C112): messages that mention you, read by your AI for what you're asked to do. Your answers (11 Nov):
 your Slack reminders and mentions; signing in through Friday's own Slack app, its id and secret shipped (as
 TickTick's). Slack's reminders methods have been retiring since 2023 (Slack's own reference: "degraded or useless"),
 so only mentions come in; said here and in the box.
 
 Signed in on Slack's page as you (a user token, `search:read` only: Friday can't post, read channels beyond search,
 or change anything). What comes in is the newest fifty messages mentioning you from the last two weeks (search.messages
-for <@you>), each titled with who and where, its text in the notes and its link; they wait in your Inbox (Always in
-the Inbox: a mention is a question, not yet a to-do). Read only, and a mention that ages out of search isn't taken
-as done. Its id and secret are kept out of the code (integrations/keys.py, slack_client_id / _secret); until they're
-there the box says Slack isn't ready."""
+for <@you>), each titled with who and where, its text in the notes and its link; your AI reads each, as it reads mail,
+and only one asking you to do something is asked about in your Inbox (3 Dec: every mention was, chat and notifications
+too; the user's choice "Your AI reads it"; with no AI connected, they wait unread and the box says so). Read only,
+and a mention that ages out of search isn't taken as done. Its id and secret are kept out of the code
+(integrations/keys.py, slack_client_id / _secret); until they're there the box says Slack isn't ready."""
 
 import os
 import re
@@ -61,7 +62,7 @@ def plain(text: str, me: str = "") -> str:
 class Slack:
     kind: ClassVar[str] = "slack"
     name: ClassVar[str] = "Slack"
-    caps: ClassVar[Caps] = Caps(two_way=False, lengths=False, gone_is_done=False)
+    caps: ClassVar[Caps] = Caps(two_way=False, lengths=False, gone_is_done=False, ai_reads=True)
     provider: ClassVar[Provider] = PROVIDER
     arrival: ClassVar[str] = "inbox"
 
@@ -113,7 +114,9 @@ def remote(m: dict[str, Any], me: str = "") -> Remote:
     short = text if len(text) <= 70 else text[:67].rstrip() + "…"
     return Remote(
         external_id=f"{channel.get('id', '')}/{m.get('ts')}",
-        title=f"Reply to {who} in {where}: {short}" if short else f"Reply to {who} in {where}",
+        # who said it and where, as it was said: the AI decides what, if anything, it asks of you (3 Dec; "Reply to …"
+        # read as a to-do already made)
+        title=f"{who} in {where}: {short}" if short else f"{who} in {where}",
         notes=f"{text}\n\nIn Slack: {where}",
         url=m.get("permalink"),
         firm=True,

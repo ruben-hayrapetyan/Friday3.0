@@ -8,6 +8,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { Advanced } from "@/screens/SettingsRules"
 import { useShell } from "@/shell/ShellContext"
+import { Diagnose } from "./Diagnose"
 import { SectionHead } from "./SettingsPage"
 import { HeldRange } from "./Held"
 
@@ -23,7 +24,10 @@ export function AdvancedSection() {
   const settings = useSettings().data
   return (
     <>
-      <SectionHead title="Advanced" note="What Friday learns, saved paces, plugins, and every setting by name." />
+      <SectionHead title="Advanced" note="What went wrong lately, what Friday learns, saved paces, plugins, and every setting by name." />
+      <Block title="Diagnose">
+        <Diagnose />
+      </Block>
       <Block title="Learning">
         <LearningSettings />
       </Block>

@@ -3713,6 +3713,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What went wrong in the last days, newest first, in words with its detail (Settings → Advanced → Diagnose, which */
+        get: operations["problems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/project_options": {
         parameters: {
             query?: never;
@@ -9065,6 +9082,23 @@ export interface components {
             rules?: {
                 [key: string]: unknown;
             }[] | null;
+        };
+        /**
+         * Problem
+         * @description One thing that went wrong, for Settings → Advanced → Diagnose (3 Dec).
+         */
+        Problem: {
+            /** At */
+            at: string;
+            /** Where */
+            where: string;
+            /** What */
+            what: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail?: string;
         };
         /** ProgressInput */
         ProgressInput: {
@@ -20686,6 +20720,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    problems: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"][];
                 };
             };
             /** @description Validation Error */

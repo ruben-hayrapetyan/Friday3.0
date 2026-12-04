@@ -68,9 +68,9 @@ def test_mentions_of_you_from_the_last_two_weeks_as_words(fake: FakeSlack) -> No
     fake.mention("note to self <@U0MARIA>", user=ME, name="maria")
     fake.mention("<@U0MARIA> lunch?", name="lee", im=True)
     found = {r.title: r for r in connector(fake).read()}
-    assert set(found) == {"Reply to sam in #design: @you can you review the mockups by Friday?",
-                          "Reply to lee in a direct message: @you lunch?"}  # fmt: skip
-    review = found["Reply to sam in #design: @you can you review the mockups by Friday?"]
+    assert set(found) == {"sam in #design: @you can you review the mockups by Friday?",
+                          "lee in a direct message: @you lunch?"}  # fmt: skip
+    review = found["sam in #design: @you can you review the mockups by Friday?"]
     assert review.due is None and review.notes.endswith("In Slack: #design")
     assert review.url and review.url.startswith("https://acme.slack.com/archives/")
 
@@ -101,16 +101,67 @@ def app(tmp_path: Path) -> App:
     return new_app(tmp_path)
 
 
-def test_connected_mentions_wait_in_the_inbox_and_aging_out_isnt_done(app: App, fake: FakeSlack) -> None:
+def read_by_ai(app: App, answer: dict) -> None:
+    """The AI's pass over what waits to be read (commands/fetching.extract_pending), answering `answer`."""
+    from friday.commands.fetching import extract_pending
+    from tests.ingest.fakes import FakeClient
+
+    extract_pending(app.conn, load_settings(app.conn), app.now_utc, 1, FakeClient(answer))
+
+
+ASKED = {"is_syllabus": False, "items": [{"title": "Send Maria the deck", "confidence": 0.9}]}
+NOTHING = {"is_syllabus": False, "items": []}
+
+
+def test_a_mention_asking_you_to_do_something_comes_to_the_inbox_once_your_ai_has_read_it(
+    app: App, fake: FakeSlack
+) -> None:
+    """3 Dec, a tester: every mention came to the Inbox, chat and notifications too; the user's choice "Your AI reads
+    it", as mail is read."""
     fake.mention("<@U0MARIA> can you send the deck?", now=time.time())  # the sync reads by the wall clock
     out = app.do("integration_connect", kind="slack", token=TOKEN)
     assert out["source"]["arrival"] == "inbox" and out["source"]["two_way"] is False
     settings = load_settings(app.conn)
     sync.sync_all(app.conn, settings, app.now_utc, asked=True)
-    sync.sync_all(app.conn, settings, app.now_utc, asked=True)
+    assert app.table("suggestions") == [], "nothing asked before the AI has read it"
+    assert [r["status"] for r in app.table("raw_inputs")] == ["new"]  # waiting to be read
+    read_by_ai(app, ASKED)
     pending = [s for s in app.table("suggestions") if s["status"] == "pending"]
-    assert len(pending) == 1 and app.table("items") == []  # waits to be decided on, every time
-    app.do("suggestion_accept", id=pending[0]["id"])
+    assert len(pending) == 1 and app.table("items") == []  # asked about, not added
+    sync.sync_all(app.conn, settings, app.now_utc, asked=True)  # read again: not asked twice
+    assert len([s for s in app.table("suggestions") if s["status"] == "pending"]) == 1
+
+
+def test_chat_that_asks_nothing_stays_out_of_the_inbox(app: App, fake: FakeSlack) -> None:
+    fake.mention("<@U0MARIA> haha nice one", now=time.time())
+    app.do("integration_connect", kind="slack", token=TOKEN)
+    sync.sync_all(app.conn, load_settings(app.conn), app.now_utc, asked=True)
+    read_by_ai(app, NOTHING)
+    assert app.table("suggestions") == [] and app.table("items") == []
+    assert [r["status"] for r in app.table("raw_inputs")] == ["extracted"]  # read, and nothing in it
+
+
+def test_with_no_ai_mentions_wait_unread_and_the_box_says_why(app: App, fake: FakeSlack) -> None:
+    from friday.commands.fetching import extract_pending
+
+    fake.mention("<@U0MARIA> can you send the deck?", now=time.time())
+    app.do("integration_connect", kind="slack", token=TOKEN)
+    settings = load_settings(app.conn)
+    sync.sync_all(app.conn, settings, app.now_utc, asked=True)
+    extract_pending(app.conn, settings, app.now_utc, 1, None)  # no AI connected (the test's settings have none)
+    assert app.table("suggestions") == []
+    (source,) = [s for s in app.table("sources") if s["kind"] == "slack"]
+    assert "waits unread" in (source["last_error"] or "")
+
+
+def test_a_mention_aging_out_of_search_isnt_taken_as_done(app: App, fake: FakeSlack) -> None:
+    fake.mention("<@U0MARIA> can you send the deck?", now=time.time())
+    app.do("integration_connect", kind="slack", token=TOKEN)
+    settings = load_settings(app.conn)
+    sync.sync_all(app.conn, settings, app.now_utc, asked=True)
+    read_by_ai(app, ASKED)
+    (pending,) = [s for s in app.table("suggestions") if s["status"] == "pending"]
+    app.do("suggestion_accept", id=pending["id"])
     fake.matches.clear()  # aged out of search
     sync.sync_all(app.conn, settings, app.now_utc, asked=True)
     assert [i["status"] for i in app.table("items")] == ["todo"], "a mention aging out was taken as done"

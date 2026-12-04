@@ -95,3 +95,14 @@ def test_a_report_needs_where_and_what(friday: Friday) -> None:
         answer = friday.http.post("/api/c/report", json=body)
         assert answer.status_code == 422, answer.text
     assert not any("it broke" in s for s in kinds(friday, "report"))
+
+
+def test_settings_diagnose_lists_what_went_wrong_newest_first(friday: Friday) -> None:
+    """Settings → Advanced → Diagnose (3 Dec): `problems` read over HTTP as the page reads it; what the app reported is
+    there in words, newest first, each saying where it happened."""
+    friday.http.post("/api/c/report", json={"where": "window #/inbox", "message": "first trouble"})
+    friday.http.post("/api/c/report", json={"where": "window #/todo", "message": "second trouble"})
+    found = friday.q("problems", days=1)
+    said = [p["what"] for p in found if p["where"] == "The app"]
+    assert said.index("second trouble") < said.index("first trouble")
+    assert all(p["at"] and p["where"] for p in found)

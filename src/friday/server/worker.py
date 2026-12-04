@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from friday.core import problems
 from friday.core.db import connect
 from friday.notify.webhooks import fire
 from friday.planner.service import TRIAL, plan_snapshot, save_plan
@@ -220,6 +221,7 @@ class Supervisor:
             "Friday couldn't make a new plan, so the last one stays. It tries again with your next change; if this "
             "stays, the details are in Settings → Advanced → Diagnose.",
         )
+        problems.note(conn, self.user_id, self.clock(), "Planning", "Friday couldn't make a new plan", error)
         self.release(None, job.snapshot.generation)
 
     def release(self, plan_id: int | None, generation: int) -> None:
