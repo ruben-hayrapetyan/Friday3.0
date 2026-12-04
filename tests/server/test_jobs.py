@@ -51,6 +51,7 @@ def test_nightly_closes_yesterday_backs_up_and_asks_for_a_cold_replan(app: App, 
     assert run_jobs(app, worker, tmp_path) == [
         "zone",
         "nightly",
+        "day_start_repeats",
         "tick",
         "questions",
         "clashes",
@@ -98,6 +99,7 @@ def test_tick_replans_when_a_block_boundary_passed_and_not_for_a_timer(app: App,
         run_jobs(app, worker, tmp_path)
         == [
             "zone",
+            "day_start_repeats",
             "tick",
             "questions",
             "clashes",

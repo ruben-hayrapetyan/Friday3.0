@@ -39,6 +39,7 @@ from friday.core.items import FieldError, with_defaults
 from friday.core.recurrence import counted_on, describe, ending_before, next_occurrence, read_repeat
 from friday.core.rows import item_to_row
 from friday.core.series import Series, make_occurrence, materialize, occurrence_timing
+from friday.core.settings import minutes_of
 from friday.core.time import clock_time, format_local, local_midnight, parse_local, parse_utc, planning_date, to_local
 from friday.planner.hidden import hidden_series
 from friday.planner.store import area_names, event_links, kv_get
@@ -592,12 +593,60 @@ def skip(ctx: Ctx, inp: ItemRef) -> ItemResult:
     return ItemResult(item=item_out(ctx, require_item(ctx, inp.id)))
 
 
+DAY_START_MOVED = "repeats_day_start_from"  # a day start the repeats still sit at (migration 046), moved once
+
+
+def follow_day_start_repeats(ctx: Ctx, old: str, new: str) -> int:
+    """A new day start moves the repeats' times that sat at the old one; every other time stays at its moment (a
+    tester, 4 Dec: weekly to-dos made while the day started at 4am still ended "Sun 4am" once theirs started later,
+    not "end of day"; the user's choice "Move them"). A window opening at the old day start opens at the new one, a
+    due or opening at it moves to it. Open copies from today on are re-timed, except a time you changed on one; past
+    ones keep theirs. Events (a time of their own) and a calendar's repeats aren't touched. Returns how many moved."""
+    delta = minutes_of(new) - minutes_of(old)
+    if not delta:
+        return 0
+    moved = 0
+    for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? AND external_id IS NULL", [ctx.user_id]):
+        if json.loads(row["template"]).get("when") == "fixed":
+            continue
+        start = parse_local(row["dtstart_local"])
+        at_old = lambda moment: moment.hour * 60 + moment.minute == minutes_of(old)  # noqa: E731
+        new_start = start + timedelta(minutes=delta) if at_old(start) else start
+        changed = {"dtstart_local": format_local(new_start)}
+        for key in ("release_offset_min", "due_offset_min"):
+            if row[key] is not None:
+                moment = start + timedelta(minutes=row[key])
+                moment += timedelta(minutes=delta) if at_old(moment) else timedelta(0)
+                changed[key] = (moment - new_start) // timedelta(minutes=1)
+        if all(changed[k] == row[k] for k in changed):
+            continue
+        new_row = row | changed | {"updated_utc": ctx.now_text}
+        ctx.db.update("series", {"id": row["id"]}, {k: new_row[k] for k in [*changed, "updated_utc"]})
+        for item in rows(
+            ctx.conn,
+            "SELECT id, occurrence_date, release_utc, due_utc FROM items WHERE series_id = ? AND status = 'todo' "
+            "AND detached = 0 AND occurrence_date >= ?",
+            [row["id"], ctx.today.isoformat()],
+        ):
+            was, now = timing_on(ctx, row, item["occurrence_date"]), timing_on(ctx, new_row, item["occurrence_date"])
+            times = {
+                k: now.get(k) for k in ("release_utc", "due_utc") if item[k] == was.get(k) and item[k] != now.get(k)
+            }
+            if times:
+                ctx.db.update("items", {"id": item["id"]}, times | {"updated_utc": ctx.now_text})
+        moved += 1
+    return moved
+
+
 @command("materialize", affects_plan=True)
 def materialize_all(ctx: Ctx, inp: Empty) -> Changed:
     """Create every active series' missing occurrences (the nightly job runs this), first starting again the ongoing
-    projects whose pause has run out."""
+    projects whose pause has run out, and moving repeats left at a day start you changed before they followed it."""
     from friday.commands.ongoing import resume_paused  # ongoing projects are made of repeats, so it imports this
 
+    if (old := kv_get(ctx.conn, DAY_START_MOVED, None, ctx.user_id)) is not None:
+        follow_day_start_repeats(ctx, old, ctx.settings["time"].day_start)
+        ctx.db.delete("kv", {"user_id": ctx.user_id, "key": DAY_START_MOVED})
     resume_paused(ctx)
     made = sum(
         materialize_series(ctx, r["id"])
