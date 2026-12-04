@@ -46,6 +46,7 @@ from friday.commands.all import REGISTRY
 from friday.commands.integrations import signed_in
 from friday.commands.registry import Spec, run
 from friday.commands.tokens import agent
+from friday.core import problems
 from friday.core.db import connect
 from friday.core.items import FieldError
 from friday.integrations import sync as integrations
@@ -297,6 +298,16 @@ def unexpected_error(request: Request, error: Exception) -> JSONResponse:
     as what happened and what to do, the traceback in the log. A logged command's changes are rolled back with it,
     but not every failure is one (review, 8 Nov), so it doesn't promise that nothing changed."""
     logging.getLogger("friday.server").error("%s %s failed", request.method, request.url.path, exc_info=error)
+    # and in Settings → Advanced → Diagnose, where the words send you (3 Dec: only the log had it)
+    services = getattr(request.app.state, "services", None)
+    if services is not None:
+        try:
+            with services.connection() as conn:
+                what = f"{request.url.path.rsplit('/', 1)[-1]} failed inside Friday ({type(error).__name__})"
+                problems.note(conn, user_of(request), services.clock(), "Friday", what, problems.detail_of(error))
+                conn.commit()
+        except Exception:  # noqa: BLE001 (saying the error must never hide it)
+            logging.getLogger("friday.server").exception("noting the problem")
     return JSONResponse({"field": None, "message": UNEXPECTED.format(kind=type(error).__name__)}, status_code=500)
 
 

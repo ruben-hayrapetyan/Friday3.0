@@ -188,6 +188,10 @@ class DiagnoseInput(Model):
     hours: float = Field(3, gt=0, le=24 * 14)
 
 
+class ProblemsInput(Model):
+    days: int = Field(14, gt=0, le=90)
+
+
 class TimerOut(Model):
     item_id: int | None
     title: str | None = None

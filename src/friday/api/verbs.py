@@ -999,6 +999,14 @@ VERBS = {
         False,
         "A warm run with changed weights, rules switched off or a whole rules list tried instead; saves nothing.",
     ),
+    "problems": Verb(
+        "GET",
+        "/api/q/problems",
+        commands.ProblemsInput,
+        False,
+        False,
+        "What went wrong in the last days, newest first, in words with its detail (Settings → Advanced → Diagnose, which",
+    ),
     "progress": Verb(
         "POST",
         "/api/c/progress",

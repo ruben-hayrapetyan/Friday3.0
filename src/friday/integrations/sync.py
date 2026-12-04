@@ -24,9 +24,11 @@ from typing import Any
 from friday.commands.ai import toml_of
 from friday.commands.registry import run
 from friday.commands.suggesting import accept_trusted, made_items, store, suggest
+from friday.core import problems
 from friday.core.db import begin_write, one, rows
 from friday.core.guess import guess_preset
 from friday.core.paths import secrets_path
+from friday.core.plain import DETAILS
 from friday.core.presets import in_use
 from friday.core.time import format_local, format_utc, parse_utc, zone
 from friday.ingest.ics import Found, Proposed
@@ -491,9 +493,16 @@ def sync_all(
             made += sync_source(conn, source, make(source), settings, now_utc, user_id)
         except ConnectorError as error:
             failed(conn, source, str(error), now_utc)
+            if DETAILS in str(error):  # the words point to Diagnose: what's behind them is there
+                cause = error.__cause__ or error.__context__
+                problems.note(conn, user_id, now_utc, source["name"], str(error).split(";")[0],
+                              problems.detail_of(cause) if cause else str(error))  # fmt: skip
         except Exception as error:
             log.exception("reading %s", source["name"])
             failed(conn, source, f"Friday couldn't read {source['name']} ({type(error).__name__}): it tries again "
                    "shortly; if this stays, the details are in Settings → Advanced → Diagnose", now_utc)  # fmt: skip
+            # the details the words point to (3 Dec: they went only to the server's log, and Diagnose wasn't there)
+            problems.note(conn, user_id, now_utc, source["name"], f"Friday couldn't read {source['name']}",
+                          problems.detail_of(error))  # fmt: skip
     send_writes(conn, now_utc, make)
     return made

@@ -13797,6 +13797,52 @@
     }
    }
   },
+  "/api/q/problems": {
+   "get": {
+    "summary": "What went wrong in the last days, newest first, in words with its detail (Settings \u2192 Advanced \u2192 Diagnose, which",
+    "operationId": "problems",
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 90,
+       "exclusiveMinimum": 0,
+       "default": 14,
+       "title": "Days"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Problem"
+         },
+         "title": "Response Problems"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/project_options": {
    "get": {
     "summary": "Each project's own options that are set: its pace through the work and how many days early it aims to finish.",
@@ -29135,6 +29181,36 @@
     "additionalProperties": false,
     "type": "object",
     "title": "PreviewWeightsInput"
+   },
+   "Problem": {
+    "properties": {
+     "at": {
+      "type": "string",
+      "title": "At"
+     },
+     "where": {
+      "type": "string",
+      "title": "Where"
+     },
+     "what": {
+      "type": "string",
+      "title": "What"
+     },
+     "detail": {
+      "type": "string",
+      "title": "Detail",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "at",
+     "where",
+     "what"
+    ],
+    "title": "Problem",
+    "description": "One thing that went wrong, for Settings \u2192 Advanced \u2192 Diagnose (3 Dec)."
    },
    "ProgressInput": {
     "properties": {

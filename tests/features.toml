@@ -72,7 +72,7 @@ pages = ["/inbox"]
 [[feature]]
 id = "diagnose"
 name = "Report a problem"
-commands = ["diagnose", "report"]
+commands = ["diagnose", "report", "problems"]
 pages = ["/settings/advanced"]
 
 [[feature]]

@@ -6,9 +6,10 @@ import logging
 from datetime import timedelta
 from typing import Any
 
-from friday.api.commands import Changed, DiagnoseInput, ReportInput
-from friday.api.views import Happening
+from friday.api.commands import Changed, DiagnoseInput, ProblemsInput, ReportInput
+from friday.api.views import Happening, Problem
 from friday.commands.registry import Ctx, command, query
+from friday.core import problems as kept_problems
 from friday.core.db import rows
 from friday.core.time import format_utc
 from friday.planner.store import kv_get
@@ -109,3 +110,36 @@ def failed_jobs(ctx: Ctx, since: str) -> list[Happening]:
             [ctx.user_id, since],
         )
     ]
+
+
+@query("problems")
+def problems(ctx: Ctx, inp: ProblemsInput) -> list[Problem]:
+    """What went wrong in the last days, newest first, in words with its detail (Settings → Advanced → Diagnose, which
+    the error messages point to; 3 Dec, it wasn't there): what Friday couldn't read or plan, errors on your screen, and
+    jobs that failed."""
+    since = format_utc(ctx.now_utc - inp.days * 1440)
+    found = [
+        Problem(at=ctx.local(p["at"]) or "", where=p["where"], what=p["what"], detail=p.get("detail", ""))
+        for p in kept_problems.kept(ctx.conn, ctx.user_id)
+        if p["at"] >= since
+    ]
+    found += [
+        Problem(at=ctx.local(r["at"]) or "", where="The app", what=r["message"], detail=r["where"])
+        for r in kv_get(ctx.conn, "client_reports", [], ctx.user_id) or []
+        if r["at"] >= since
+    ]
+    found += [
+        Problem(
+            at=ctx.local(r["last_run_utc"]) or "",
+            where=f"Friday's {r['name']} job",
+            what=f"{r['name']} failed",
+            detail=r["last_error"] or "",
+        )  # fmt: skip
+        for r in rows(
+            ctx.conn,
+            "SELECT * FROM job_runs WHERE user_id = ? AND last_status = 'error' AND last_run_utc >= ?",
+            [ctx.user_id, since],
+        )
+    ]
+    # oldest first, then turned round: two in the same minute keep the order they happened in, newest first
+    return sorted(found, key=lambda p: p.at)[::-1]
