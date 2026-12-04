@@ -18,7 +18,7 @@ from friday.commands.registry import Ctx, command, query
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.rule_text import days_spoken
-from friday.core.time import clock_time, format_local, format_utc, parse_utc, to_local, to_zoned
+from friday.core.time import clock_time, format_local, format_utc, parse_utc, to_local, to_utc, to_zoned
 from friday.learn.sleep import WEEKDAYS, Mark, Night, changes, evening_of, learn, night_of, nights_from
 from friday.planner.build import night_times
 from friday.planner.snapshot import day_overrides
@@ -30,7 +30,10 @@ SAID = {"done": "Done with work", "bed": "Good night", "up": "Good morning", "re
 DONE_FROM_H = 4  # "Done with work" is offered from this many hours before your bedtime
 DONE_BY_H = 18  # and from 6pm at the latest, however late your bedtime (14 Nov: a late learned bedtime hid it)
 DONE_BED_H = 8  # "Going to bed" follows "Done with work" for this long
-UP_AFTER_H = 2  # "I'm up" is offered this long after "Going to bed", whatever the hour (14 Nov)
+# The day turns an hour after "Going to bed" (4 Dec, the user: "you might have some people with really really bad sleep
+# schedules in which case you would probably want to just fix it to say 1 hour after they hit 'gone to bed'"): "I'm up"
+# is offered from then, whatever the hour (14 Nov: two hours)
+UP_AFTER_H = 1
 UP_UNTIL_H = 20  # and no longer: a forgotten tap doesn't keep it showing into the next evening
 # A tap is asked about once it's this long past its usual time and still not made (19 Nov: "those messages should
 # only come up once the user has not marked it outside of their expected time ... if i hadn't clicked 'ready to
@@ -272,6 +275,16 @@ def sleep(ctx: Ctx, inp: PeriodInput) -> SleepOut:
     )
 
 
+def turned(ctx: Ctx, now: datetime, overrides: dict) -> bool:
+    """With no "Going to bed" tapped, whether last night's day has turned: an hour after the bedtime you set, or at
+    the day start (4am) if that's later (3 Dec, a tester in bed at 4:30am: at 4:15, still up, they were asked "Just
+    up?"; with "Going to bed" tapped, the day turns an hour after the tap, UP_AFTER_H)."""
+    evening = now.date() - timedelta(days=1)
+    bedtime, _, _ = night_times(ctx.settings, overrides, evening, ctx.tz, ctx.day_start)
+    start = to_utc(datetime.combine(now.date(), datetime.min.time()) + timedelta(minutes=ctx.day_start), ctx.tz)
+    return ctx.now_utc >= max(start, bedtime + 60)
+
+
 def offer(ctx: Ctx, now: datetime, nights: dict, overrides: dict, morning_hours: float) -> str | None:
     """The tap that fits now: up after a night you said you went to bed (from two hours after, whatever the hour), or
     in the morning; ready for a few hours after; in the evening done with work from four hours before your bedtime or
@@ -296,7 +309,7 @@ def offer(ctx: Ctx, now: datetime, nights: dict, overrides: dict, morning_hours:
         return "bed"
     morning = nights.get(now.date() - timedelta(days=1))
     up = morning.up if morning else None
-    if up is None and not asleep and ctx.day_start <= now.hour * 60 + now.minute < 15 * 60:
+    if up is None and not asleep and turned(ctx, now, overrides) and now.hour < 15:
         return "up"
     if (
         up is not None
