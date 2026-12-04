@@ -22169,6 +22169,17 @@
       "type": "string",
       "title": "Title"
      },
+     "of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Of"
+     },
      "preset": {
       "anyOf": [
        {

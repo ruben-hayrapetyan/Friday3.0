@@ -140,3 +140,11 @@ function spanText(minutes: number): string {
   const days = Math.floor(minutes / 1440)
   return `${days}d${Math.floor((minutes % 1440) / 60) ? ` ${Math.floor((minutes % 1440) / 60)}h` : ""}`
 }
+
+/** A task with whose it is: "Prep: CS Final", "Contribution A Revision: Psych Final Portfolio" (4 Dec, the user:
+ * "everything should have the associated project/exam name with it"); a name already saying it is left as it is.
+ * `of` is the project or exam (the server's ItemOut.of, commands/owners.py, which names calendar blocks the same way). */
+export function named(title: string, of?: string | null): string {
+  if (!of || title.toLowerCase().includes(of.trim().toLowerCase())) return title
+  return `${title}: ${of.trim()}`
+}

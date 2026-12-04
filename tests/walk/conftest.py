@@ -6,6 +6,7 @@ opens Safari's window.
     FRIDAY_WALK=1 FRIDAY_WALK_PROFILES=alex,kira FRIDAY_WALK_BROWSERS=chrome uv run pytest tests/walk
     FRIDAY_WALK=checks uv run pytest tests/walk             only the walk's own rules, on made-up pages (seconds)
 
+Chrome runs headless (no window, so it doesn't take your screen); FRIDAY_WALK_HEADED=1 opens its window to watch.
 FRIDAY_WALK_WIDTHS (1440,390), FRIDAY_WALK_MOST (things pressed per kind on a page, 12), FRIDAY_WALK_OUT (where the
 screenshots of problems go; FRIDAY_WALK_SHOTS=1 for every state too). The sample serves web/dist: build it first
 (`npx --yes pnpm@10.12.1 build` in web/), or name another in FRIDAY_WEB_DIST.

@@ -101,19 +101,26 @@ def settings(w) -> None:
 # --- the Plan page ---------------------------------------------------------------------------------------------------
 
 
+CALENDAR = "[data-block-key], .fr-month-day"
+
+
 def plan(w) -> None:
     for keys in ["d", "3", "w", "m"]:
         w.go("/", keys)
+        w.ready(CALENDAR)
         w.look("as it opens")
     w.go("/", "w")
+    w.ready(CALENDAR)
     # every kind of thing on the calendar: planned work (T), events (F), deadlines (D), sittings you timed (S)
     for prefix in ["T", "F", "D", "S"]:
         for block in w.call("blocks", prefix, MOST) or []:
             open_block(w, block)
     pick_blocks(w)
     w.go("/", "w")
+    w.ready(CALENDAR)
     menus(w, ["Show…", "Plan…"])
     w.go("/", "w")
+    w.ready(CALENDAR)
     w.call("mark")
     w.key("k", meta=True)  # search
     opened = w.call("opened")
@@ -156,6 +163,7 @@ def open_block(w, block: dict) -> None:
 def pick_blocks(w) -> None:
     """⌘-press two blocks: the bar of what's picked shows whole, every button on top; Esc lets go of them."""
     w.go("/", "w")
+    w.ready(CALENDAR)
     # blocks still ahead: a past one (counted done, or missed) can't be picked, and ⌘ on it opens its card (3 Dec, Ava
     # at 390px: the day's last two were past). A block's key names its start: T<id>@YYYY-MM-DDTHH:MM, local time.
     now = w.driver.execute_script(
@@ -211,6 +219,7 @@ def menus(w, names: list[str]) -> None:
 
 def todo(w) -> None:
     w.go("/todo")
+    w.ready(TODO_ROW)
     w.look("as it opens")
     for i in range(min(w.call("count", TODO_ROW), MOST)):
         w.key("Escape")
@@ -232,6 +241,7 @@ def todo(w) -> None:
         w.look(f"to-do {i}")
     # ⌘-press two to-dos: the list's bar of what's picked
     w.go("/todo")
+    w.ready(TODO_ROW)
     count = w.call("count", TODO_ROW)
     if count < 2:
         w.note(f"not two to-dos to pick (found {count}): the list's bar of picked to-dos unchecked")
@@ -244,6 +254,7 @@ def todo(w) -> None:
 
 def projects(w) -> None:
     w.go("/projects")
+    w.ready(PROJECT_ROW)
     w.look("as it opens")
     for i in range(min(w.call("count", PROJECT_ROW), MOST)):
         w.key("Escape")
@@ -259,6 +270,7 @@ def projects(w) -> None:
 
 def inbox(w) -> None:
     w.go("/inbox")
+    w.ready('[aria-label="Waiting for you"]')
     w.look("as it opens")
     for i in range(min(w.call("count", MESSAGE), MOST)):
         if not w.call("press", MESSAGE, i):

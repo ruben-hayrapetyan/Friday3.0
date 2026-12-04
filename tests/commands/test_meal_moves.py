@@ -85,7 +85,7 @@ def test_a_task_you_locked_there_yourself_moves_the_meal_too(app: App) -> None:
 
 
 def test_an_event_you_go_to_over_the_whole_window_moves_the_meal_too(app: App) -> None:
-    """The neighbour: let out of its window, it was priced out of it and skipped all the same."""
+    """The case next to it: let out of its window, it was priced out of it and skipped all the same."""
     event(app, "11:30", "14:30")
     assert meal(app, "Lunch") == [("11:00", "11:30")]
 

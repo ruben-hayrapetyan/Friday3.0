@@ -169,7 +169,10 @@ def open_browser(name: str) -> webdriver.Remote:
     Safari → Settings → Advanced → Show features for web developers, then Developer → Allow remote automation)."""
     if name == "chrome":
         options = webdriver.ChromeOptions()
-        options.add_argument("--headless=new")
+        # headless unless you'd like to watch (FRIDAY_WALK_HEADED=1): a window of its own that takes the screen and
+        # the focus while it runs (4 Dec, the user: "why don't i see the selenium test running")
+        if not os.environ.get("FRIDAY_WALK_HEADED"):
+            options.add_argument("--headless=new")
         options.add_argument("--force-device-scale-factor=1")
         options.add_argument("--hide-scrollbars")
         driver = webdriver.Chrome(options=options)
@@ -199,7 +202,7 @@ class Walker:
     def size(self) -> tuple[int, int]:
         """Sets the window so the page is `width` wide (a window's frame and bars are added); returns what it got."""
         w, h = SIZES.get(self.width, (self.width, 900))
-        if hasattr(self.driver, "execute_cdp_cmd"):
+        if self.driver.name == "chrome":  # Safari's driver has the method too, and refuses it
             # Chrome: the page's own width, as the layout check sets it (a window can't be narrower than ~500px)
             metrics = {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False}
             self.driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", metrics)
@@ -209,6 +212,17 @@ class Walker:
         inner = self.driver.execute_script("return [innerWidth, innerHeight]")
         self.driver.set_window_rect(width=w + (w - inner[0]), height=h + (h - inner[1]))
         return tuple(self.driver.execute_script("return [innerWidth, innerHeight]"))
+
+    def ready(self, selector: str, timeout: float = 15) -> bool:
+        """Until the page shows `selector` (its data in: Safari answers later than Chrome, and a page waiting on the
+        server sits still long enough to look settled, 4 Dec: the To-do page counted 0 rows, 19 a second later)."""
+        until = time.time() + timeout
+        while time.time() < until:
+            if self.driver.execute_script("return document.querySelectorAll(arguments[0]).length", selector):
+                self.settle()
+                return True
+            time.sleep(0.2)
+        return False
 
     def go(self, route: str, keys: str = "") -> None:
         """A fresh load of `route`, with nothing kept from the last state (the view picked, a panel left open)."""

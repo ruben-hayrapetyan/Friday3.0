@@ -11,6 +11,7 @@ from typing import Any
 
 from friday.api.commands import TimerOut
 from friday.commands.fields import require_item
+from friday.commands.owners import shown
 from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.items import FieldError
@@ -78,7 +79,7 @@ def timer_out(ctx: Ctx, timer: dict[str, Any], message: str = "") -> TimerOut:
     seconds = elapsed_seconds(ctx, timer)
     return TimerOut(
         item_id=timer["item_id"],
-        title=require_item(ctx, timer["item_id"]).title,
+        title=shown(ctx, require_item(ctx, timer["item_id"])),
         started=ctx.local(timer["start_utc"]),
         minutes=seconds // 60,
         elapsed_s=seconds,
@@ -114,7 +115,7 @@ def stop_timer(ctx: Ctx, at: int | None = None, item_id: int | None = None) -> T
     if counts:
         write_progress(ctx, timer["item_id"], minutes, "timer", start, start + minutes)
     ctx.db.delete("timer", {"user_id": ctx.user_id, "item_id": timer["item_id"]})
-    title = require_item(ctx, timer["item_id"]).title
+    title = shown(ctx, require_item(ctx, timer["item_id"]))
     said = f"{minutes} min" if counts else f"{ran(seconds)}, too short to count (under {shortest} min)"
     return TimerOut(
         item_id=timer["item_id"],

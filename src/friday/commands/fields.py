@@ -8,6 +8,7 @@ from typing import Any
 from friday.api.types import ItemFields, ItemOut
 from friday.commands.categories import place
 from friday.commands.eventwrites import writes_to
+from friday.commands.owners import owner_of
 from friday.commands.registry import Ctx
 from friday.core import steps
 from friday.core.calendars import event_key, is_filtered, left_out, nearest_pigment
@@ -333,6 +334,7 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
     return ItemOut(
         id=item.id or 0,
         title=item.title,
+        of=owner_of(ctx, item),
         preset=item.preset,
         area=area,
         tags=item.tags,

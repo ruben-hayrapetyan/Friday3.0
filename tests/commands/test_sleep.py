@@ -309,12 +309,15 @@ def test_done_with_work_is_offered_by_6pm_even_after_a_late_learned_bedtime(app:
 
 def test_im_up_is_offered_after_a_night_whatever_the_hour(app: App) -> None:
     """14 Nov: "I'm up" was offered only from 4am to 3pm, so someone up at 3:30pm after a late night never saw it.
-    Once you've said you're going to bed, it's offered until you say you're up: from two hours after the bed tap."""
+    Once you've said you're going to bed, it's offered until you say you're up: from an hour after the bed tap, when
+    the day turns (4 Dec, the user: "1 hour after they hit 'gone to bed'"; it was two)."""
     on(app)
     app.at("2026-10-20T05:00")
     app.do("sleep_mark", kind="bed")  # to bed at 5am
-    app.at("2026-10-20T06:30")
+    app.at("2026-10-20T05:45")
     assert app.do("sleep")["next"] is None  # just gone to bed: not "I'm up" yet
+    app.at("2026-10-20T06:00")
+    assert app.do("sleep")["next"] == "up"  # an hour on, the day has turned
     app.at("2026-10-20T15:30")
     assert app.do("sleep")["next"] == "up"  # up mid-afternoon: still offered
     app.do("sleep_mark", kind="up")
