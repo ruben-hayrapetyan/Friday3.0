@@ -626,7 +626,7 @@ Forms (`core/dates.py`, parsed on the server against its own clock and timezone;
 
 | Kind | Forms | Meaning |
 | --- | --- | --- |
-| Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day |
+| Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d` / `in 3 days` / `in a week` / `in 2w`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day. `in` counts days or weeks in digits or words up to twelve (`in two weeks`); after `due`/`by` also hours and minutes from now (`due in 2 hours`, `by in 30 min`), as the due picker reads them |
 | Time | `15:00`, `3pm`, `9:30am`, `noon`, `midnight` (23:59) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
 | Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1) |
 | Due with no time | — | 23:59 local |

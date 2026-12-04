@@ -21,6 +21,14 @@ DURATION = re.compile(r"^(?:(\d+(?:\.\d+)?)h)?(?:(\d+)m)?$")
 TIME_24H = re.compile(r"^(\d{1,2}):(\d{2})$")
 TIME_12H = re.compile(r"^(\d{1,2})(?::(\d{2}))?(am|pm)$")
 OFFSET_DAYS = re.compile(r"^\+?(\d+)d$")
+# "in 3 days", "in a week", "in 2 hours": the words the due picker reads (web todo/Pickers.tsx readRelative), and
+# counts in words up to twelve (4 Dec: only "in 3d" was read; "due in 3 days" stayed in the title)
+COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+COUNT_WORDS |= {"seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+UNITS_AHEAD = dict.fromkeys(("m", "min", "mins", "minute", "minutes"), "m")
+UNITS_AHEAD |= dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h")
+UNITS_AHEAD |= dict.fromkeys(("d", "day", "days"), "d") | dict.fromkeys(("w", "wk", "wks", "week", "weeks"), "w")
+JOINED_AHEAD = re.compile(r"^(\d+(?:\.\d+)?)([a-z]+)$")  # 3d, 2wks, 1.5h
 MONTH_DAY = re.compile(r"^(\d{1,2})-(\d{1,2})$")
 SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")  # 10/30, 10/30/26
 TIME_RANGE = re.compile(r"^(\d{1,2}(?::\d{2})?(?:am|pm)?)-(\d{1,2}(?::\d{2})?(?:am|pm)?)$")  # 3-4pm, 10:10-11:25
@@ -97,8 +105,8 @@ def read_date(words: list[str], i: int, today: date) -> tuple[date, int] | None:
     """The date starting at words[i] and how many words it used."""
     word = words[i]
     following = words[i + 1] if i + 1 < len(words) else ""
-    if word == "in" and (match := OFFSET_DAYS.match(following)) and not following.startswith("+"):
-        return today + timedelta(days=int(match[1])), 2
+    if word == "in" and (ahead := read_ahead(words[i + 1 : i + 3])) and ahead[1] in "dw" and ahead[0].is_integer():
+        return today + timedelta(days=int(ahead[0]) * (7 if ahead[1] == "w" else 1)), 1 + ahead[2]
     if word == "next" and following == "week":
         return today + timedelta(days=7 - today.weekday()), 2
     if word == "next" and following in WEEKDAY_NAMES:  # that day of next week
@@ -108,6 +116,19 @@ def read_date(words: list[str], i: int, today: date) -> tuple[date, int] | None:
         return (found, 2) if found else None
     single = parse_date_word(word, today)
     return (single, 1) if single else None
+
+
+def read_ahead(words: list[str]) -> tuple[float, str, int] | None:
+    """How far ahead `3 days`, `3d`, `a week`, `2 hours`, `1.5h` says: the count, its unit ("m", "h", "d" or "w")
+    and the words used; None for anything else ("3 people")."""
+    if words and (joined := JOINED_AHEAD.match(words[0])) and joined[2] in UNITS_AHEAD:
+        count, unit, used = joined[1], joined[2], 1
+    elif len(words) > 1 and words[1] in UNITS_AHEAD:
+        count, unit, used = words[0], words[1], 2
+    else:
+        return None
+    number = float(count) if re.fullmatch(r"\d+(?:\.\d+)?", count) else COUNT_WORDS.get(count)
+    return None if number is None else (float(number), UNITS_AHEAD[unit], used)
 
 
 def parse_date_word(word: str, today: date) -> date | None:
