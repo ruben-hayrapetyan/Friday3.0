@@ -31,6 +31,7 @@ from friday.api.views import (
 from friday.commands.decisions import decisions
 from friday.commands.fields import event_facts, item_out, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
+from friday.commands.owners import shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
 from friday.commands.timer import timer_out as timing
@@ -61,10 +62,18 @@ from friday.planner.views import Current, fits_view, now_view
 
 
 def block_out(
-    ctx: Ctx, item_id: int, start: int, end: int, cost: dict | None = None, running: bool = False, **extra: Any
+    ctx: Ctx,
+    item_id: int,
+    start: int,
+    end: int,
+    cost: dict | None = None,
+    running: bool = False,
+    whose: bool = True,
+    **extra: Any,
 ) -> BlockOut:
     """`running`: the calendar's block of a task that runs by itself is its whole length, its quarter hour with you
-    first; everywhere else (the Now bar, what's next) it's the quarter hour."""
+    first; everywhere else (the Now bar, what's next) it's the quarter hour. `whose`: named with its project or exam
+    (commands/owners.py), but not inside its own project's or item's details, where that's the heading."""
     begins = ctx.local(format_utc(start)) or ""
     item = require_item(ctx, item_id)
     if running and item.background and item.duration_units:
@@ -73,7 +82,7 @@ def block_out(
     return BlockOut(
         key=f"T{item_id}@{begins}",
         item_id=item_id,
-        title=item.title,
+        title=shown(ctx, item) if whose else item.title,
         area=area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None,
         preset=item.preset,
         estimated=item.estimate_detail is not None,
@@ -586,6 +595,7 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
             parse_utc(r["start_utc"]),
             parse_utc(r["end_utc"]),
             json.loads(r["cost"]),
+            whose=False,  # its own sessions, or its steps' under it
             pinned=pin_kind(pins, r),
         )
         for r in rows(

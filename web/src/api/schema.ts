@@ -6718,6 +6718,8 @@ export interface components {
             id: number;
             /** Title */
             title: string;
+            /** Of */
+            of?: string | null;
             /** Preset */
             preset: string | null;
             /** Area */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dueLabel, hours, lateBy, parseLength, sittings, when } from "./format"
+import { dueLabel, hours, lateBy, named, parseLength, sittings, when } from "./format"
 import { toMin } from "./time"
 
 describe("rule lengths", () => {
@@ -68,5 +68,19 @@ describe("timed sittings", () => {
     ]
     expect(sittings(rows, "2026-10-25")).toBe("11:40am–12:20pm, 2:45–2:48pm, 3:11–3:36pm")
     expect(sittings(rows, "2026-10-23")).toBe("")
+  })
+})
+
+// 4 Dec, the user: "everything should have the associated project/exam name with it"
+describe("a task said with whose it is", () => {
+  it("adds its project or exam after a colon", () => {
+    expect(named("Prep", "Math 1920 Final")).toBe("Prep: Math 1920 Final")
+    expect(named("Contribution A Revision", "Psych Final Portfolio")).toBe("Contribution A Revision: Psych Final Portfolio")
+  })
+  it("leaves a name that already says it, and one that belongs to nothing", () => {
+    expect(named("Prep: CS Final", "CS Final")).toBe("Prep: CS Final")
+    expect(named("Prep: cs final", "CS Final")).toBe("Prep: cs final")
+    expect(named("Laundry", null)).toBe("Laundry")
+    expect(named("Laundry", undefined)).toBe("Laundry")
   })
 })

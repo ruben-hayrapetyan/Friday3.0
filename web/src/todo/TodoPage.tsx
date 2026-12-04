@@ -17,7 +17,7 @@ import { rememberTogether, runCommand, undoAll, useCommand } from "@/hooks/useCo
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
 import { useClock } from "@/hooks/useClock"
-import { dur, lateBy, when } from "@/lib/format"
+import { dur, lateBy, named, when } from "@/lib/format"
 import { nextBlocks, withoutStepProjects } from "@/lib/todo"
 import { ProjectName, StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { toMin } from "@/lib/time"
@@ -391,7 +391,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
             onDoubleClick={(e) => (e.stopPropagation(), setTitle(item.title), setEditing("title"))}
             style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: isDone ? "line-through" : undefined, color: item.long_term ? "var(--fr-aged)" : undefined }}
           >
-            {item.title}
+            {named(item.title, item.of)}
           </span>
         )}
         {item.pointless_late && <ExpiresMark />}
@@ -548,7 +548,7 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
       <span style={{ alignSelf: "stretch", borderRadius: 2, background: color(item.area, item.preset) }} />
       <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
         <span style={{ display: "flex", gap: 8, alignItems: "baseline", minWidth: 0 }}>
-          <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: isDone ? "line-through" : undefined, color: item.long_term ? "var(--fr-aged)" : undefined }}>{item.title}</span>
+          <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: isDone ? "line-through" : undefined, color: item.long_term ? "var(--fr-aged)" : undefined }}>{named(item.title, item.of)}</span>
           {item.pointless_late && <ExpiresMark />}
           {fresh && <span style={{ fontSize: 11, color: "var(--color-accent-300)" }}>new</span>}
         </span>

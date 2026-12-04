@@ -110,7 +110,7 @@ describe("projects", () => {
 
   it("adds a step, moves it, and changes how long it takes", async () => {
     const { user, client } = await page()
-    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
     const parent = await itemNamed("Rocketry design review")
     // ↩ twice adds it once (audit, 12 Nov: the second ↩ came before the first was saved, and added it again)
     await user.type(await screen.findByRole("textbox", { name: "Add a step" }), "Print handouts ~30m{Enter}{Enter}")
@@ -144,7 +144,7 @@ describe("projects", () => {
 
   it("ticks a step done and opens it again", async () => {
     const { user, client } = await page()
-    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
     await waitFor(() => expect(step("Slides")).toBeTruthy())
     const slides = await itemNamed("Slides")
     await user.click(within(step("Slides")).getByRole("checkbox", { name: "Mark done" }))
@@ -160,7 +160,7 @@ describe("projects", () => {
   // it to tick, any number or none ("one subtask waits on many things (or vice versa)")
   it("chains the steps in their order, each saying it comes after the one above; unticking it, the step doesn't wait", async () => {
     const { user, client } = await page()
-    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
     await live(client, () => expect(step("Rehearse")).toBeTruthy())
     expect(screen.queryByText("Waits on")).toBeNull()
     const rehearse = await itemNamed("Rehearse")
@@ -189,7 +189,7 @@ describe("projects", () => {
 
   it("lets a step wait for several steps above it, named on its line in their order; only steps above are offered", async () => {
     const { user, client } = await page()
-    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
     await live(client, () => expect(step("Rehearse")).toBeTruthy())
     const project = (await friday.q<{ item: { id: number }; children: Item[]; waits: Record<string, number[]> }[]>("projects")).find((x) => x.children.some((c) => c.title === "Rehearse"))
     const kids = (project?.children ?? []).filter((c) => c.parent_id === project?.item.id)
@@ -229,7 +229,7 @@ describe("projects", () => {
 
   it("saves a project as a template and deletes a step", async () => {
     const { user, client } = await page()
-    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
     await user.click(await screen.findByRole("button", { name: /Save as template/ }))
     expect((await waitForSent("template_save")).body).toEqual({ name: "Rocketry design review", project_id: (await itemNamed("Rocketry design review")).id })
     expect(await screen.findByText(/New project offers it/)).toBeTruthy()
@@ -242,7 +242,7 @@ describe("projects", () => {
   it("asks before saving over a template of the same name", async () => {
     // 15 Nov, a client: saving again wrote over the one saved before without a word
     const { user, client } = await page()
-    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
     await live(client, () => expect(screen.getByRole("button", { name: /Save as template/ })).toBeTruthy())
     sent.length = 0
     await user.click(screen.getByRole("button", { name: /Save as template/ }))
@@ -279,7 +279,7 @@ describe("projects", () => {
     const slides = await itemNamed("Slides")
     await friday.c("edit", { id: slides.id, area: "MATH 1910" })
     const { user, client } = await page()
-    await user.click(await screen.findByRole("button", { name: /Rocketry design review/ }))
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
     const project = await itemNamed("Rocketry design review")
     await user.click(await screen.findByRole("button", { name: "Tag for Rocketry design review" }))
     await user.click(screen.getByRole("option", { name: "PHYS 1112" }))

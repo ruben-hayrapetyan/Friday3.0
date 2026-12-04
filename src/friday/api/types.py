@@ -56,6 +56,7 @@ class ItemFields(Model):
 class ItemOut(Model):
     id: int
     title: str
+    of: str | None = None  # the project it's a step of, or the exam it's prep for (commands/owners.py)
     preset: str | None
     area: str | None
     tags: list[str]
