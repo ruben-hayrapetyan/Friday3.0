@@ -1,6 +1,7 @@
-"""The walk's own rules (checks.js) on made-up pages in headless Chrome: each finds what it's for and leaves alone
-what's fine (a check that can't fail is no check: 30 Nov, the layout check's own tests). FRIDAY_WALK=checks runs only
-these, in seconds.
+"""The walk's own rules (checks.js) on made-up pages in headless Chrome and headless WebKit: each finds what it's for
+and leaves alone what's fine (a check that can't fail is no check: 30 Nov, the layout check's own tests); and WebKit's
+stand-in for Selenium (walk.WebKit) does what the walk asks of a browser. FRIDAY_WALK=checks runs only these, in
+seconds.
 """
 
 from __future__ import annotations
@@ -54,14 +55,101 @@ class Page:
         self.driver.execute_script(ADD, html)
 
 
-@pytest.fixture(scope="module")
-def page():
+def opened(name: str):
+    from selenium.common.exceptions import WebDriverException
+
     from tests.walk.walk import open_browser
 
-    driver = open_browser("chrome")
+    try:
+        return open_browser(name)
+    except WebDriverException as e:
+        pytest.skip(f"{name} can't be driven here: {str(e).splitlines()[0][:200]}")
+
+
+@pytest.fixture(scope="module", params=["chrome", "webkit"])
+def page(request):
+    driver = opened(request.param)
     driver.set_window_rect(width=1440, height=900)
     yield Page(driver)
     driver.quit()
+
+
+# WebKit's stand-in for Selenium: what the walk calls, answered as Selenium answers it
+
+PRESSES = """<button id="b" onclick="this.dataset.n = (+(this.dataset.n || 0) + 1)"
+ style="position:absolute;left:100px;top:100px;width:120px;height:40px">Press</button>
+<script>
+window.seen = []
+addEventListener("keydown", (e) => seen.push((e.metaKey ? "Meta+" : "") + e.key))
+addEventListener("click", (e) =>
+  seen.push("click" + (e.metaKey ? " with Meta" : "") + " at " + e.clientX + "," + e.clientY))
+</script>"""
+
+
+@pytest.fixture(scope="module")
+def webkit():
+    driver = opened("webkit")
+    yield driver
+    driver.quit()
+
+
+def test_webkit_runs_a_scripts_body_with_its_arguments(webkit):
+    webkit.get("data:text/html," + urllib.parse.quote(PRESSES))
+    assert webkit.execute_script("return arguments[0] + arguments[1]", 2, 3) == 5
+    assert webkit.execute_script("return [innerWidth > 0, document.title]") == [True, ""]
+    assert webkit.execute_script("document.body.dataset.x = 1") is None
+
+
+def test_webkit_waits_for_an_async_scripts_answer(webkit):
+    webkit.get("data:text/html," + urllib.parse.quote(PRESSES))
+    said = "const done = arguments[arguments.length - 1]; setTimeout(() => done(arguments[0] * 2), 50)"
+    assert webkit.execute_async_script(said, 21) == 42
+
+
+def test_webkit_hands_back_an_element_that_presses_and_goes_back_in(webkit):
+    from tests.walk.walk import Found
+
+    webkit.get("data:text/html," + urllib.parse.quote(PRESSES))
+    button = webkit.execute_script("return document.getElementById('b')")
+    assert isinstance(button, Found)
+    button.click()
+    webkit.execute_script("arguments[0].click()", button)
+    assert webkit.execute_script("return document.getElementById('b').dataset.n") == "2"
+
+
+def test_webkit_presses_keys_and_points_with_and_without_command(webkit):
+    webkit.get("data:text/html," + urllib.parse.quote(PRESSES))
+    webkit.press("Escape")
+    webkit.press("k", meta=True)
+    webkit.click_at(150, 120)
+    webkit.click_at(160, 110, meta=True)
+    assert webkit.execute_script("return seen") == [
+        "Escape",
+        "Meta+Meta",  # the Meta key's own press says Meta is down
+        "Meta+k",
+        "click at 150,120",
+        "Meta+Meta",
+        "click with Meta at 160,110",
+    ]
+
+
+def test_webkit_is_the_size_asked_with_no_frame(webkit):
+    for w, h in [(1440, 900), (390, 844)]:
+        webkit.set_window_rect(width=w, height=h)
+        assert webkit.execute_script("return [innerWidth, innerHeight]") == [w, h]
+
+
+def test_webkit_says_a_broken_script_as_selenium_does(webkit):
+    from selenium.common.exceptions import WebDriverException
+
+    webkit.get("data:text/html," + urllib.parse.quote(PRESSES))
+    with pytest.raises(WebDriverException):
+        webkit.execute_script("return no_such_thing.at_all")
+
+
+def test_webkit_keeps_the_apps_service_worker_out(webkit):
+    # as Chrome's is bypassed: the worker held the browser's six connections to the server (3 Dec)
+    assert webkit.page.context._impl_obj._options.get("serviceWorkers") == "block"
 
 
 def test_a_bar_under_the_taller_now_bar_is_found(page):
@@ -151,7 +239,9 @@ def test_a_panel_down_to_the_foot_under_the_now_bar_is_by_design(page):
 
 def test_a_card_ending_above_the_foot_under_the_now_bar_is_not(page):
     page.show(DOCK).call("mark")
-    page.add(card(400))  # 400 to 700: its foot under the Now bar (147px tall), above the window's
+    # its foot 90px above the window's, under the Now bar (147px tall): from the page's height, not the window's (a
+    # window's frame is Chrome's, ~110px; WebKit's page is the whole size asked)
+    page.add(card(page.driver.execute_script("return innerHeight") - 390))
     opened = page.call("opened")
     assert opened["onTop"] < 0.9 and not opened["underDockAtFoot"]
 
@@ -165,3 +255,21 @@ def test_a_panel_hidden_in_the_page_counts_as_opened_when_it_shows(page):
     page.driver.execute_script("document.getElementById('p').style.display = 'block'")
     opened = page.call("opened")
     assert opened and "Written HW 9" in opened["text"]
+
+
+def test_the_walk_takes_no_screen_unless_asked(monkeypatch):
+    """4 Dec, the user: the Safari walk "keeps popping to the front of my screen" (Safari can't run hidden). By
+    default the walk's browsers are ones that run with no window; Safari isn't one of them any more."""
+    from tests.walk.conftest import chosen_browsers
+    from tests.walk.walk import open_browser
+
+    monkeypatch.delenv("FRIDAY_WALK_BROWSERS", raising=False)
+    monkeypatch.delenv("FRIDAY_WALK_HEADED", raising=False)
+    assert chosen_browsers() == ["chrome", "webkit"]
+    with pytest.raises(ValueError, match="no browser called safari"):
+        open_browser("safari")
+    driver = opened("webkit")
+    try:
+        assert driver.headless
+    finally:
+        driver.quit()
