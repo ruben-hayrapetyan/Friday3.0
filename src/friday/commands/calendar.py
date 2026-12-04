@@ -11,7 +11,7 @@ from friday.core import vacations as breaks
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.pace import dials_on, pace_label
-from friday.core.settings import minutes_of
+from friday.core.settings import bedtime_minutes, minutes_of
 from friday.core.time import format_local, format_utc, local_midnight, to_local, to_utc
 from friday.planner.build import cap_hours_on, sleep_on
 from friday.planner.snapshot import day_overrides, pace_periods
@@ -34,7 +34,10 @@ def calendar(ctx: Ctx, inp: CalendarInput) -> CalendarOut:
     found = breaks.load(ctx.conn, ctx.user_id, ctx.settings["breaks"])
     for day in dates:
         evening, morning = sleep_on(ctx.settings, overrides, day), sleep_on(ctx.settings, overrides, day + timedelta(1))
-        bedtime = bedtime_min(ctx, evening.bedtime)
+        # the planner's rule for which night a bedtime is (core/settings.py bedtime_minutes): after midnight when it's
+        # before the day starts or before you wake. The calendar had its own, before the day starts only, so a 4:30am
+        # bedtime (waking at 12:30pm) was drawn as that morning's, a night 32 hours long (3 Dec, a tester)
+        bedtime = bedtime_minutes(evening.bedtime, morning.wake, ctx.day_start)
         wakes.append(minutes_of(evening.wake))  # this morning's, by the same weekday rule
         bedtimes.append(bedtime + evening.margin_min)  # the margin can hold work, so it is drawn
         label = pace_label(dials_on(day, periods, paces, default, ctx.settings["pace"].weekly), paces)
@@ -58,11 +61,6 @@ def calendar(ctx: Ctx, inp: CalendarInput) -> CalendarOut:
         days=days,
         dues=dues(ctx, dates[0], dates[-1] + timedelta(1), windows=False),
     )
-
-
-def bedtime_min(ctx: Ctx, bedtime: str) -> int:
-    minutes = minutes_of(bedtime)
-    return minutes + 1440 if minutes < ctx.day_start else minutes  # before the day starts means after midnight
 
 
 def at(day: date, minutes: int) -> str:
