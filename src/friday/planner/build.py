@@ -146,7 +146,7 @@ def build_problem(inp: BuildInput) -> Problem:
     if inp.away is not None:  # napping, or a snack: no work until it should be over
         fixed.append(FixedOcc(inp.away[0], "other", inp.away[1], inp.away[2], norm_title=inp.away[0].lower()))
     items = flexible_items(inp, grid, fixed_items)
-    meal_room(items, fixed, grid)
+    meal_room(items, fixed, grid, [(p.item_id, p.start_utc, p.end_utc) for p in inp.pins if p.kind == "locked"])
     pins = pin_slots(inp, grid, items)
     scales = list(inp.day_scales) if inp.day_scales is not None else [DayScales()] * grid.n_days
     problem = Problem(
@@ -572,21 +572,67 @@ def held_split(item: Item, inp: BuildInput, progress: int) -> int | None:
     return None
 
 
-def meal_room(items: Mapping[str, EngineItem], fixed: list[FixedOcc], grid: Grid) -> None:
+def meal_room(
+    items: Mapping[str, EngineItem], fixed: list[FixedOcc], grid: Grid, locked: Sequence[tuple[int, int, int]] = ()
+) -> None:
     """Each meal's window as the calendar leaves it: its own when events leave room for its minimum, else reaching
     up to MEAL_REACH_MIN either side (priced: `meal_window`), else none asked for that day (minimum 0), so a meal
-    that can't be had doesn't count as late work the plan keeps trying to fix."""
-    busy = sorted((f.blocked_lo, f.blocked_hi) for f in fixed if f.blocks_time)
+    that can't be had doesn't count as late work the plan keeps trying to fix. Busy is what's fixed in time: an event
+    you go to, and work locked in place (`locked`: item id, start, end), a task held in an event you work through among
+    it (3 Dec: that event left the window looking free, so the meal wasn't let out of it and was skipped)."""
+    events = [(f.blocked_lo, f.blocked_hi) for f in fixed if f.blocks_time]
     for item in items.values():
         if item.meal_window is None:
             continue
+        own = id_of(item.key)
+        busy = sorted(events + [(lo, hi) for i, lo, hi in locked if i != own])
         lo, hi = item.meal_window
         if free_run(grid, busy, lo, hi) >= item.min:
             continue
         if free_run(grid, busy, lo - MEAL_REACH_MIN, hi + MEAL_REACH_MIN) >= item.min:
             item.release_utc, item.due_utc = lo - MEAL_REACH_MIN, hi + MEAL_REACH_MIN
+            # its window moves to the free time nearest it, as long as the meal (3 Dec, a tester: lunch and dinner
+            # skipped around a class worked through with a task locked in it; the user: "Move the meal"). Priced
+            # out of its own window, a meal was cheaper skipped (`elastic_minimum`, 20 a quarter hour) than moved
+            # (2000 an hour), so the reach was never used; in the moved window it costs nothing, at its usual length.
+            item.meal_window = nearest_room(grid, busy, lo, hi, max(item.ideal, item.min)) or item.meal_window
         else:
             item.min = 0
+
+
+def nearest_room(grid: Grid, busy: list[tuple[int, int]], lo: int, hi: int, units: int) -> tuple[int, int] | None:
+    """The free time nearest [lo, hi) within MEAL_REACH_MIN of it, `units` long (or as long as the free run there):
+    just before the busy time when that's nearer, just after it otherwise. None when there's none."""
+    best: tuple[int, int, int] | None = None  # (distance, start, end)
+    run: list[int] = []
+
+    def offer(slots: list[int]) -> None:
+        nonlocal best
+        if not slots:
+            return
+        a, b = int(grid.start[slots[0]]), int(grid.end[slots[-1]])
+        if b <= lo:  # before: its last `units`
+            take = slots[-units:]
+            span = (int(grid.start[take[0]]), b)
+            distance = lo - b
+        else:  # inside (first, at -1) or after: its first `units` from the window's start, or from the slot that
+            # runs into it (3 Dec: past the first week a slot is half an hour, and one from 11:30 runs into a window
+            # opening at 11:45; taking only slots starting in the window found none, and no plan could be made)
+            take = ([s for s in slots if int(grid.end[s]) > lo] or slots)[:units]
+            span = (int(grid.start[take[0]]), int(grid.end[take[-1]]))
+            distance = -1 if a < hi else a - hi
+        if best is None or distance < best[0]:
+            best = (distance, *span)
+
+    for s in grid.slots_in(max(lo - MEAL_REACH_MIN, grid.now), hi + MEAL_REACH_MIN):
+        a, b = int(grid.start[s]), int(grid.end[s])
+        if a < lo - MEAL_REACH_MIN or b > hi + MEAL_REACH_MIN or any(x < b and y > a for x, y in busy):
+            offer(run)
+            run = []
+            continue
+        run.append(s)
+    offer(run)
+    return (best[1], best[2]) if best else None
 
 
 def free_run(grid: Grid, busy: list[tuple[int, int]], lo: int, hi: int) -> int:
