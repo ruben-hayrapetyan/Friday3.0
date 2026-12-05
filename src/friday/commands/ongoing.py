@@ -195,6 +195,10 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
     if not options and not made_elsewhere:
         return []
     done = minutes_by_item(ctx.conn, ctx.user_id)
+    saved = current_plan(ctx.conn, ctx.user_id)
+    # this week's time done as the plan counts it: past blocks not yet reviewed count as done there (5 Dec: the card
+    # said 0 done while the plan counted 3 hours, and planned no more)
+    counted = {int(k): v for k, v in (json.loads(saved["report"]).get("goal_done_min") or {}).items()} if saved else {}
     carried = carried_minutes(ctx.conn, ctx.now_utc, ctx.user_id)
     planned = planned_minutes(ctx)
     areas = area_names(ctx.conn, ctx.user_id)
@@ -225,7 +229,7 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
                 end=ctx.local(r["due_utc"]) or "",
                 target_min=(r["target_units"] or 0) * UNIT_MIN + extra,
                 carried_min=extra,
-                done_min=done.get(r["id"], 0),
+                done_min=max(done.get(r["id"], 0), counted.get(r["id"], 0)) if now else done.get(r["id"], 0),
                 planned_min=planned.get(r["id"], 0) if now else 0,
                 item_id=r["id"],
             )
