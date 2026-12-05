@@ -306,7 +306,7 @@ pages = ["/rules"]
 [[feature]]
 id = "series"
 name = "Repeating to-dos and events"
-commands = ["materialize", "repeat", "series_add", "series_delete", "series_edit", "series_list", "series_resume", "series_spacing", "series_stop", "skip"]
+commands = ["materialize", "repeat", "series_add", "series_delete", "series_edit", "series_end", "series_list", "series_resume", "series_spacing", "series_stop", "skip"]
 pages = ["/todo", "/settings/repeating"]
 
 [[feature]]
