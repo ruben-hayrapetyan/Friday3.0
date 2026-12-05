@@ -50,9 +50,10 @@ packages = ["src/friday"]
 testpaths = ["tests"]
 # Tests import from src/ directly, not through the editable install, whose .pth file macOS can mark hidden.
 pythonpath = ["src", "."]
-# One process by default. On the debian server the suite runs split, `-n 5 --dist loadfile` (17 Nov: "use 5 cores on
-# debian"), each test file on one worker so its shared fixtures stay together (pytest-xdist, a dev dependency).
-addopts = "-q"
+# One process by default. Split with `-n 4` (pytest-xdist, a dev dependency), each test file stays on one worker so
+# its shared fixtures and a pipeline's steps stay together: `--dist loadfile` is the default, not left to be typed (5 Dec:
+# `-n 4` alone split tests/system/test_updates_pipeline.py and its test_11 failed on unchanged main).
+addopts = "-q --dist loadfile"
 # OR-Tools' SWIG wrappers (pywraplp, used by the allocator) warn on import under Python 3.12.
 # Starlette's TestClient asks for `httpx2`; plain httpx works and is the one DESIGN §4.2 lists.
 filterwarnings = [
