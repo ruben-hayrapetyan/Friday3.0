@@ -135,8 +135,11 @@ class Events:
                 # a repeat listed only as its times, ended: the times after its end are gone
                 rule = body["recurrence"][0].removeprefix("RRULE:")
                 self.google.rules[eventId] = rule
-                until = until_of(rule)
-                events[:] = [e for e in events if e.get("recurringEventId") != eventId or instant(e["start"]) <= until]
+                if "UNTIL=" in rule:  # an end taken away keeps every time it has (series_end with none, 4 Dec)
+                    until = until_of(rule)
+                    events[:] = [
+                        e for e in events if e.get("recurringEventId") != eventId or instant(e["start"]) <= until
+                    ]
                 return self.write("patch", body)
             if found is None:  # as Google answers for an event deleted there
                 raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"Not Found")

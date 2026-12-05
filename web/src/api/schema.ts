@@ -7604,7 +7604,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "save" | "delete" | "delete_from" | "create" | "repeat";
+            op: "save" | "delete" | "delete_from" | "create" | "repeat" | "end_repeat";
             /** Calendar */
             calendar: string;
             /**

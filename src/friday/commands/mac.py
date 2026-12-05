@@ -136,6 +136,8 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
             out.append(MacWriteOut(op=job["op"], **where))
         elif job["op"] == "repeat":
             out.append(MacWriteOut(op="repeat", rule=job["rule"], **where))
+        elif job["op"] == "end_repeat":  # its repeat's end only: the rest of the calendar's rule stays as it is
+            out.append(MacWriteOut(op="end_repeat", rule=job["rule"] or "", **where))
         elif item is not None and item.status == "todo" and item.start_utc and item.end_utc:
             body = event_body(item, ctx.tz)
             day = "date" in body["start"]
@@ -190,7 +192,11 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
             adopt(ctx, job, inp.event)
             deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc)  # deleted while the Mac made it
     ctx.db.update("event_writes", {"id": inp.id}, {"done_utc": ctx.now_text, "error": None})
-    said = {"save": "Saved to your calendar", "repeat": "Repeats in your calendar"}
+    said = {
+        "save": "Saved to your calendar",
+        "repeat": "Repeats in your calendar",
+        "end_repeat": "Its end is in your calendar",
+    }
     return Changed(message=said.get(job["op"], "Deleted from your calendar"))
 
 

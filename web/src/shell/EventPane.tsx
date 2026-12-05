@@ -294,7 +294,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
               <RepeatChoice every={draft.every ?? `rrule:${seriesRule}`} start={draft.start} onChange={(every) => set({ every })} />
             </Row>
           )}
-          <SeriesEnds seriesId={draft.seriesId} calendar={draft.calendar} />
+          <SeriesEnds seriesId={draft.seriesId} calendar={draft.calendar} saves={draft.savesToCalendar} />
           <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
             <Icon name="repeat" size={13} />
             {external ? `${pattern ? `Repeats ${pattern.replace(/^Every/, "every")} in` : "Repeats in"} ${draft.calendar ?? "your calendar"}: changes here are to this time only.` : "Saving asks: this time, or this and later."}
@@ -441,7 +441,7 @@ export function useSeriesPattern(seriesId: number | null | undefined): string | 
 
 /** A saved repeat's Ends: changed at once for the whole repeat (`series_end`), not a time's edit saved with the rest.
  * A calendar's own repeat stops in Friday from that day. */
-function SeriesEnds({ seriesId, calendar }: { seriesId: number; calendar: string | null }) {
+function SeriesEnds({ seriesId, calendar, saves }: { seriesId: number; calendar: string | null; saves: boolean }) {
   const { today } = useShell()
   const row = useSeriesRow(seriesId)
   const end = useCommand("series_end", { label: (o) => `${row?.title ?? "It"} repeats ${o.result.description.replace(/^Every/, "every")}` })
@@ -456,8 +456,13 @@ function SeriesEnds({ seriesId, calendar }: { seriesId: number; calendar: string
           onPick={(e) => end({ id: seriesId, last: e.last, times: e.times })}
         />
       </Row>
+      {/* a calendar's own repeat: its end saved there too where Friday saves changes (4 Dec), else Friday's only */}
       {row.external && (
-        <span className="fr-kicker">Ends is for every time: Friday stops showing it after that day{calendar ? `, while ${calendar} still repeats it` : ""}.</span>
+        <span className="fr-kicker">
+          {saves && calendar
+            ? `Ends is for every time, and is saved to ${calendar} too.`
+            : `Ends is for every time: Friday stops showing it after that day${calendar ? `, while ${calendar} still repeats it` : ""}.`}
+        </span>
       )}
     </>
   )

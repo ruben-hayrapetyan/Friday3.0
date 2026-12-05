@@ -450,6 +450,20 @@ test("a repeat Friday asks of a Mac event, as EventKit's rule") {
     check(MacWriter.recurrence("FREQ=HOURLY") == nil && MacWriter.recurrence("nonsense") == nil, "what it can't read")
 }
 
+test("a repeating event's stop date set in Friday changes only its rule's end (4 Dec)") {
+    // the user: "update the stop date for calendar into google and mac calendars"
+    let york = TimeZone(identifier: "America/New_York")!
+    let lectures = MacWriter.recurrence("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=20", zone: york)!
+    let ended = MacWriter.ended(lectures, at: "UNTIL=20261211", zone: york)
+    check(ended.frequency == .weekly && ended.interval == 2, "its frequency and interval stay")
+    check(ended.daysOfTheWeek?.map(\.dayOfTheWeek) == [.tuesday, .thursday], "its days stay")
+    check(ended.recurrenceEnd?.endDate == Date(timeIntervalSince1970: 1_797_051_599), "after the 11th's times, this Mac's time")
+    check(ended.recurrenceEnd?.occurrenceCount == 0, "a day, not a count")
+    check(MacWriter.ended(lectures, at: "", zone: york).recurrenceEnd == nil, "never: no end at all")
+    check(MacWriter.ended(ended, at: "UNTIL=20261218", zone: york).recurrenceEnd?.endDate
+          == Date(timeIntervalSince1970: 1_797_051_599 + 7 * 86400), "a later day")
+}
+
 test("a build with a feed tells its server the feed; every bundled one its version and place (H169)") {
     let home = URL(fileURLWithPath: "/Users/someone")
     let python = URL(fileURLWithPath: "/Applications/Friday.app/Contents/Resources/friday/python/bin/python3.12")

@@ -353,6 +353,10 @@ def send(
         if item is not None and item.start_utc and link is not None and link.calendar_id:
             repeat_there(conn, google_for(link.calendar_id), link, item, job["rule"], tz)
         return
+    if job["op"] == "end_repeat":  # a repeating event's stop date, set in Friday (series_end)
+        if link is not None and link.calendar_id:
+            gcal.end_repeat(google_for(link.calendar_id), link.calendar_id, link.event_id, job["rule"] or "", tz)
+        return
     if job["op"] == "delete_from":
         if link is not None and link.calendar_id:
             gcal.delete_from(google_for(link.calendar_id), link.calendar_id, link.event_id)
