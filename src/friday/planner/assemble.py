@@ -201,6 +201,9 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "no_room": sorted(id_of(k) for k in held.no_room),
         "waiting": {id_of(k): id_of(root) for k, root in held.waiting.items()},
         "waiting_why": {id_of(k): why for k, why in held.why.items()},
+        # each weekly goal's time done as the plan counts it (your record, and past blocks not yet reviewed): the
+        # Ongoing card says the same (5 Dec: it said 0 done while the plan counted 3 hours and planned no more)
+        "goal_done_min": goal_done(snapshot, problem),
         "wait_loops": [[id_of(k) for k in loop] for loop in held.loops],
         "slack_minutes": {id_of(k): s.minutes for k, s in slack(solved.executor).items()},
         "pace": pace_days(snapshot, problem),
@@ -526,3 +529,11 @@ def item_of(problem: Problem, block: PlannedBlock) -> Any:
 
 def day_index(problem: Problem, block: PlannedBlock) -> int:
     return problem.grid.slots[problem.grid.slot_at(block.start_utc)].day
+
+
+def goal_done(snapshot: Snapshot, problem: Problem) -> dict[int, int]:
+    """Minutes done of each weekly goal (a target's week) as the plan counts them (planner/prepare.progress_minutes)."""
+    from friday.planner.prepare import progress_minutes  # noqa: PLC0415 (prepare builds what this assembles)
+
+    done, _ = progress_minutes(snapshot)
+    return {id_of(k): done.get(id_of(k), 0) for k, item in problem.items.items() if item.amount == "target"}
