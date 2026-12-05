@@ -279,7 +279,7 @@ def suggest(
                 continue  # the calendar's copy says what you have, in other capitals or a minute apart: nothing to ask
             command, fields = "edit", {"id": earlier["id"]} | fields
         group = batch or (f"repeat:{p.series}" if p.series and command == "add" else None)
-        said = said_of_series(conn, group) if group and p.series else None
+        said = said_of_series(conn, group, fields.get("start") or fields.get("due")) if group and p.series else None
         # What you have already is set aside, not asked (commands/duplicates.py). An instance of a repeating event is
         # checked against your events too, which only match within half an hour, so never its neighbors (29 Oct: a
         # club's weekly practice from a second calendar was asked about though every Saturday was on yours); a
@@ -365,13 +365,18 @@ def over(fields: dict[str, Any], tz: str, now_utc: int) -> bool:
         return False
 
 
-def said_of_series(conn: sqlite3.Connection, group: str | None) -> str | None:
+def said_of_series(conn: sqlite3.Connection, group: str | None, on: str | None = None) -> str | None:
     """What you said to a repeating event: imported in Repeating (its series on: "accepted"; switched off:
-    "rejected"), or turned down; it holds for the event's later instances."""
+    "rejected"), or turned down; it holds for the event's later instances. A time `on` (local) after the stop date
+    you gave it in Friday is turned down (`series_end`)."""
     mirror = one(
-        conn, "SELECT active FROM series WHERE external_id = ?", ["gcal:" + (group or "").removeprefix("repeat:")]
+        conn,
+        "SELECT active, ends_on FROM series WHERE external_id = ?",
+        ["gcal:" + (group or "").removeprefix("repeat:")],
     )
     if mirror:
+        if mirror["ends_on"] and on and on[:10] > mirror["ends_on"]:
+            return "rejected"
         return "accepted" if mirror["active"] else "rejected"
     found = one(
         conn,

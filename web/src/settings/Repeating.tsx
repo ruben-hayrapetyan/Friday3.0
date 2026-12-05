@@ -13,6 +13,8 @@ import { useShell } from "@/shell/ShellContext"
 import { useNavigate } from "react-router"
 import { draftOf } from "@/shell/EventPane"
 import { foundHref } from "@/todo/found"
+import { EndsChoice } from "@/shell/EndsChoice"
+import { splitCount } from "@/shell/repeats"
 import { RepeatImport } from "./RepeatImport"
 import { SectionHead } from "./SettingsPage"
 
@@ -53,6 +55,7 @@ function SeriesLine({ row }: { row: Row }) {
   const stop = useCommand("series_stop", { label: () => `${row.title} stopped; future ones removed` })
   const resume = useCommand("series_resume", { label: () => `${row.title} repeats again` })
   const remove = useCommand("series_delete", { label: (o) => o.result.message ?? "Deleted" })
+  const end = useCommand("series_end", { label: (o) => `${row.title} repeats ${o.result.description.replace(/^Every/, "every")}` })
   // Its tag, from today on (one from a calendar keeps its times there; 3 Nov: `series_edit` had no button)
   const retag = useCommand("series_edit", { label: () => `${row.title}: tag changed from today on` })
   const tags = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
@@ -66,7 +69,7 @@ function SeriesLine({ row }: { row: Row }) {
     setEvent(draftOf(found.item))
   }
   return (
-    <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "36px 10px minmax(0,1fr) auto 28px", gap: 12, alignItems: "center", padding: "10px 0", opacity: row.active ? 1 : 0.5 }}>
+    <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "36px 10px minmax(0,1fr) minmax(0,max-content) 28px", gap: 12, alignItems: "center", padding: "10px 0", opacity: row.active ? 1 : 0.5 }}>
       <Switch on={row.active} onToggle={() => (row.active ? stop({ id: row.id }) : resume({ id: row.id }))} label={`${row.active ? "Stop" : "Start"} ${row.title}`} />
       <span style={{ width: 10, height: 10, borderRadius: 3, background: color(row.area) }} />
       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
@@ -80,7 +83,19 @@ function SeriesLine({ row }: { row: Row }) {
         <span className="tnum fr-kicker" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {/* its times apart said in the repeat's own sentence (15 Nov, your choice on a client's notes):
               "Every week, at least 5 days after the last time" */}
-          {row.fixed || row.external ? (
+          {row.fixed ? (
+            <>
+              {/* an event's stop date (4 Dec, the user's choice: "until …" here too), the rule's own end words dropped */}
+              {row.pattern.replace(/ until [A-Z][a-z]{2} \d{1,2}|, \d+ times/, "")} · ends
+              <EndsChoice
+                label={`Ends, ${row.title}`}
+                end={{ last: row.ends ?? null, times: row.external ? null : splitCount(`rrule:${row.rule}`).count }}
+                left={row.left}
+                today={today}
+                onPick={(e) => end({ id: row.id, last: e.last, times: e.times })}
+              />
+            </>
+          ) : row.external ? (
             row.pattern
           ) : (
             <>
@@ -92,7 +107,9 @@ function SeriesLine({ row }: { row: Row }) {
           <Menu label={`Tag for ${row.title}`} value={row.area ?? ""} onPick={(tag) => tag !== (row.area ?? "") && retag({ id: row.id, area: tag || null })} options={[{ value: "", label: "No tag" }, ...[...new Set([...tags, ...(row.area ? [row.area] : [])])].map((t) => ({ value: t, label: t }))]} />
         </span>
       </span>
-      <span className="tnum" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, fontSize: 12 }}>
+      {/* at most a third of a phone's width: the repeat and its menus keep the rest (4 Dec, 390px: "From Cornell Classes;
+          times follow the calendar" took the row, the menus squeezed to empty boxes) */}
+      <span className="tnum" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, fontSize: 12, textAlign: "right", maxWidth: "max(120px, 32vw)" }}>
         <span style={{ color: "var(--color-neutral-300)" }}>{row.next ? `Next ${when(row.next, today)}` : row.active ? "None coming up" : "Stopped"}</span>
         <span style={{ color: "var(--color-neutral-500)" }}>{row.source === "you" ? "Added by you" : row.external ? `From ${row.source}; times follow the calendar` : `From ${row.source}`}</span>
       </span>

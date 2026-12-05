@@ -6,7 +6,7 @@
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Literal
 
@@ -14,7 +14,14 @@ from friday.core.guess import EXAM, same_course, subject_of, subjects
 from friday.core.items import Firmness, Item
 from friday.core.pace import DayScales, budget_factor
 from friday.core.quickadd import MEAL
-from friday.core.settings import SleepDay, bedtime_minutes, exam_focus_days, exam_focus_start, minutes_of
+from friday.core.settings import (
+    SleepDay,
+    bedtime_minutes,
+    breathing_room,
+    exam_focus_days,
+    exam_focus_start,
+    minutes_of,
+)
 from friday.core.steps import listed, waits_of
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import (
@@ -93,6 +100,10 @@ class Dependency:
     depends_on_id: int
     fraction: float = 1.0
     lag_min: int = 0
+    # why it waits, said where it shows (4 Dec: long-term readings held by "Short term before long term" were said as a
+    # project's steps): "yours" (a wait you set), "step" (a project's order), "part" (parts of a set), "short_term",
+    # "spacing" (a repeat's times kept apart)
+    why: str = "yours"
 
 
 @dataclass
@@ -164,9 +175,14 @@ def build_problem(inp: BuildInput) -> Problem:
         text=settings["text"].rules(),
     )
     problem.day_caps = repair_locks(problem, pins, inp)
+    room_of = breathing_room(settings["rules"])
     for key, item in items.items():
         item.locked = frozenset(pins[key]["locked"])
         item.preferred = frozenset(pins[key]["preferred"])
+        item.pin_edges = frozenset(pins[key]["edges"])
+        if (pinned := item.locked | item.preferred) and (gap := room_of(item.area, item.preset)):
+            # its own work planned beside a pinned piece keeps the breathing room from it too: they're two things
+            item.kept_clear = frozenset(beside(grid, pinned, gap))
         planned = frozenset(s for lo, hi in inp.current.get(id_of(key), ()) for s in held(grid, lo, hi))
         # A preferred pin counts as already planned there, so `minimize_changes` holds it (×10) even when the plan
         # had the item elsewhere: a block dragged to a new time moves there unless that costs more.
@@ -181,8 +197,9 @@ def build_problem(inp: BuildInput) -> Problem:
     rules = [
         rule.model_dump(exclude={"enabled"}) for rule in settings["rules"] if rule.type in RULE_TYPES and rule.enabled
     ]
+    rules = sleep_first(steady(rules))
     problem.rules = build_rules(
-        steady(rules) + [MEAL_WINDOW, PIN_HOLD, *travel_kept(rules), *project_pace(inp, items), *break_rules(inp)]
+        rules + [MEAL_WINDOW, PIN_HOLD, *travel_kept(rules), *project_pace(inp, items), *break_rules(inp)]
     )
     for rule in problem.rules:
         rule.prepare(problem)
@@ -210,6 +227,25 @@ def project_pace(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[dict[
     if not projects:
         return []
     return [{**PROJECT_PACE, "scope": {"project": [str(p) for p in projects]}}]
+
+
+def sleep_first(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Work past your bedtime isn't made cheaper by a pace (the user's choice "Sleep first", 4 Dec: "why is it ever
+    planning stuff at those hours when it can be planning it sooner"): each late-night rule's price past bedtime goes
+    beside it as a rule of its own, in the same stage and at the same weight, that a day's pace doesn't weigh (Push
+    halved it); the rule keeps the evening's price, which the pace still weighs. In the deadlines stage it outweighed
+    keeping meals: Priya's packed fortnight skipped 13 meals rather than work a quarter hour past bedtime (the suite,
+    4 Dec), so it stays where meals and the rest are weighed against it, at 20 an hour against the evening's 2. A
+    late-night rule at no weight stays as it is."""
+    out = []
+    for r in rules:
+        params = r.get("params") or {}
+        if r["type"] != "late_night" or params.get("part", "all") != "all" or not r.get("weight", 1.0):
+            out.append(r)
+            continue
+        out.append({**r, "params": {**params, "part": "evening"}})
+        out.append({**r, "name": f"{r['name']}:past_bed", "params": {**params, "part": "past_bed"}})
+    return out
 
 
 def travel_kept(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -339,7 +375,7 @@ def long_after_short(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[D
     due_soon = lambda i: i.due_utc is not None and parse_utc(i.due_utc) <= soon  # noqa: E731
     shorts = [i for i in planned.values() if not i.long_term and due_soon(i) and i.preset not in ("Routine", "Habit")]
     longs = [i for i in planned.values() if i.long_term and not due_soon(i)]
-    return [Dependency(long.id, short.id) for long in longs for short in shorts]  # type: ignore[arg-type]
+    return [Dependency(long.id, short.id, why="short_term") for long in longs for short in shorts]  # type: ignore[arg-type]
 
 
 def parts_in_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dependency]:
@@ -365,7 +401,9 @@ def parts_in_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dep
         if len({m.title.strip().lower() for m in members}) < len(members):
             continue  # the same title twice is the same thing twice, not two parts
         ordered = sorted(members, key=lambda i: (natural(i.title), i.id))
-        out += [Dependency(after.id, before.id) for before, after in zip(ordered, ordered[1:], strict=False)]  # type: ignore[arg-type]
+        out += [
+            Dependency(after.id, before.id, why="part") for before, after in zip(ordered, ordered[1:], strict=False)
+        ]  # type: ignore[arg-type]
     return out
 
 
@@ -396,7 +434,7 @@ def in_listed_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[De
     for parent, kids in steps.items():
         order = listed(kids, inp.project_order.get(parent, ()))
         for step, waits in waits_of(order, inp.step_waits, inp.any_time).items():
-            out += [Dependency(step, before) for before in waits]
+            out += [Dependency(step, before, why="step") for before in waits]
     return out
 
 
@@ -537,7 +575,7 @@ def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, 
         * fading(item, inp.settings, grid.now),
         firmness=firmness_of(item, by_id),
         amount=item.amount, release_utc=release, due_utc=due, shape="split" if split else item.shape,
-        min_chunk=split or (1 if item.shape == "one_sitting" else max(1, item.min_chunk_units)),
+        min_chunk=split or (1 if item.shape == "one_sitting" else shortest_piece(item, inp, progress)),
         max_chunk=item.max_chunk_units, chunk_cost=sitting_cost(item, inp.settings),
         tentative=tentative,
         progress=progress,
@@ -559,17 +597,35 @@ def held_split(item: Item, inp: BuildInput, progress: int) -> int | None:
     the class (a call at 10:15) that couldn't be, so the engine let the hold go and other work took the class (1 Dec, a
     tester's notes, #6: LING 1100 held for Final Presentations, 2 h; planned at 9:10, during the class, Rubric had
     9:15-10:15; the user: "both events take longer than class time but one is getting scheduled over the other
-    anyway"). Right after the class when there's room, as before: a split allows that."""
+    anyway"). Right after the class when there's room, as before: a split allows that. Held in several events, none
+    shorter than the least of their parts and the rest (4 Dec: two events back to back are two pieces, the second
+    after the breathing room, shorter than the first)."""
     if item.shape != "one_sitting" or item.id is None:
         return None
-    left = (item.duration_units or 0) - progress
+    parts, rest = held_parts(item, inp, progress)
+    if not parts or (rest <= 0 and len(parts) == 1):
+        return None
+    return max(1, min(parts + ([rest] if rest > 0 else [])))
+
+
+def held_parts(item: Item, inp: BuildInput, progress: int) -> tuple[list[int], int]:
+    """The units each event the to-do is held in gives it, and what's left to plan after them."""
+    parts = []
     for pin in inp.pins:
         if pin.item_id == item.id and pin.want_min and pin.kind == "locked":
             first, last = pin.start_utc + (-pin.start_utc) % UNIT_MIN, pin.end_utc - pin.end_utc % UNIT_MIN
-            inside = (last - first) // UNIT_MIN
-            if left > inside > 0:
-                return max(1, min(inside, left - inside))
-    return None
+            if (inside := min((last - first) // UNIT_MIN, -(-pin.want_min // UNIT_MIN))) > 0:
+                parts.append(inside)
+    return parts, (item.duration_units or 0) - progress - sum(parts)
+
+
+def shortest_piece(item: Item, inp: BuildInput, progress: int) -> int:
+    """A split to-do's shortest piece: its own, or less when the events it's held in leave less than that to plan (4
+    Dec: the breathing room between two events took 15 minutes from them, and a 30-minute shortest piece left the 15
+    unplanned, the to-do late)."""
+    least = max(1, item.min_chunk_units)
+    parts, rest = held_parts(item, inp, progress) if item.id is not None else ([], 0)
+    return max(1, min(least, rest)) if parts and rest > 0 else least
 
 
 def meal_room(
@@ -754,7 +810,7 @@ def dependency_specs(
         for source in inside or [dep.depends_on_id]:
             other = items.get(key_of(source))
             if other is not None and source != item_id:
-                out.append(DepSpec(other.key, dep.fraction, dep.lag_min, other.total_units, other.progress))
+                out.append(DepSpec(other.key, dep.fraction, dep.lag_min, other.total_units, other.progress, dep.why))
     return tuple(out)
 
 
@@ -834,12 +890,42 @@ def day_caps(inp: BuildInput, grid: Grid) -> list[int]:
 
 
 def pin_slots(inp: BuildInput, grid: Grid, items: Mapping[str, EngineItem]) -> dict[str, dict[str, set[int]]]:
-    out: dict[str, dict[str, set[int]]] = {k: {"locked": set(), "preferred": set()} for k in items}
-    for pin in sorted(inp.pins, key=lambda p: p.created):
+    """Each to-do's locked and preferred slots, and where each of its pins begins and ends ("edges"). Two pins of a
+    to-do are two blocks, with your breathing room between when they meet: back-to-back pieces are one block only when
+    nothing changes between them (4 Dec, a tester's notes: finals prep held in Mann 370 and then in Uris was one block
+    "in Mann 370"; the user: "if nothing changes, then dont leave space but if something does (eg two different locks,
+    etc) then leave space")."""
+    out: dict[str, dict[str, set[int]]] = {k: {"locked": set(), "preferred": set(), "edges": set()} for k in items}
+    room_of = breathing_room(inp.settings["rules"])
+    ends: dict[str, int] = {}
+    for pin in sorted(inp.pins, key=lambda p: (p.start_utc, p.created)):
         key = key_of(pin.item_id)
-        if key in out:
-            out[key][pin.kind].update(wanted(grid, pin))
+        if key not in out:
+            continue
+        gap = room_of(items[key].area, items[key].preset)
+        start = pin.start_utc
+        if key in ends and ends[key] <= start < ends[key] + gap:
+            start = ends[key] + gap  # the one after starts once the breathing room is over
+        slots = wanted(grid, replace(pin, start_utc=start)) if start < pin.end_utc else []
+        if not slots:
+            continue
+        out[key][pin.kind].update(slots)
+        out[key]["edges"].update((slots[0], slots[-1] + 1))
+        ends[key] = max(ends.get(key, 0), int(grid.end[slots[-1]]))
     return out
+
+
+def beside(grid: Grid, pinned: frozenset[int], gap: int) -> set[int]:
+    """The slots not in `pinned` that come within `gap` minutes of a run of it, before or after."""
+    out: set[int] = set()
+    for s in pinned:
+        if s - 1 not in pinned:  # a run starts: what ends less than `gap` before it
+            lo = int(grid.start[s]) - gap
+            out.update(t for t in range(max(0, s - 8), s) if int(grid.end[t]) > lo)
+        if s + 1 not in pinned:  # a run ends: what starts less than `gap` after it
+            hi = int(grid.end[s]) + gap
+            out.update(t for t in range(s + 1, min(grid.S, s + 9)) if int(grid.start[t]) < hi)
+    return out - pinned
 
 
 def wanted(grid: Grid, pin: Pin) -> list[int]:

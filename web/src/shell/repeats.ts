@@ -6,6 +6,7 @@ export const RRULE_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const
 const NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 export const LETTERS = ["M", "T", "W", "T", "F", "S", "S"]
 const WEEKDAYS = "MO,TU,WE,TH,FR"
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 export const CUSTOM = "custom"
 
 /** The day of the week of a local "YYYY-MM-DD…", Monday 0. */
@@ -18,14 +19,22 @@ function ordinal(n: number): string {
   return `${n}${tail}`
 }
 
-/** A rule without its end, and the end: how many times, if it says. */
-export function splitCount(every: string): { base: string; count: number | null } {
+/** A rule without its end, and the end: how many times, or the day of its last time ("YYYY-MM-DD"), if it says. */
+export function splitCount(every: string): { base: string; count: number | null; until: string | null } {
   const m = /;COUNT=(\d+)/.exec(every)
-  return { base: every.replace(/;COUNT=\d+/, ""), count: m ? Number(m[1]) : null }
+  const u = /;UNTIL=(\d{4})(\d{2})(\d{2})[^;]*/.exec(every)
+  return {
+    base: every.replace(/;COUNT=\d+/, "").replace(/;UNTIL=[^;]*/, ""),
+    count: m ? Number(m[1]) : null,
+    until: u ? `${u[1]}-${u[2]}-${u[3]}` : null,
+  }
 }
 
-export function withCount(base: string, count: number | null): string {
-  return count && base.startsWith("rrule:") ? `${base};COUNT=${count}` : base
+/** The rule ending after `count` times, or on `until`'s day (its time that day kept), or never. */
+export function withCount(base: string, count: number | null, until: string | null = null): string {
+  if (!base.startsWith("rrule:")) return base
+  if (count) return `${base};COUNT=${count}`
+  return until ? `${base};UNTIL=${until.replaceAll("-", "")}T235959` : base
 }
 
 /** The days a weekly rule falls on, Monday 0; null for any other rule. */
@@ -55,8 +64,8 @@ export function repeatChoices(start: string): { value: string; label: string }[]
 /** A rule in words, for an event on `start`'s day. */
 export function sayRepeat(every: string | null, start: string): string {
   if (!every) return "Doesn't repeat"
-  const { base, count } = splitCount(every)
-  const end = count ? `, ${count} times` : ""
+  const { base, count, until } = splitCount(every)
+  const end = count ? `, ${count} times` : until ? `, until ${MONTHS[Number(until.slice(5, 7)) - 1]} ${Number(until.slice(8, 10))}` : ""
   const known = repeatChoices(start).find((c) => c.value === base)
   if (known) return known.label + end
   const days = daysIn(base)
@@ -71,8 +80,8 @@ export function sayRepeat(every: string | null, start: string): string {
  * Saturday"); any other rule stays as it is. */
 export function movedRule(every: string | null, from: string, to: string): string | null {
   if (!every) return every
-  const { base, count } = splitCount(every)
+  const { base, count, until } = splitCount(every)
   const was = RRULE_DAYS[dayOf(from)]
   const m = new RegExp(`^(rrule:FREQ=WEEKLY(?:;INTERVAL=\\d+)?);BYDAY=${was}$`).exec(base)
-  return m ? withCount(`${m[1]};BYDAY=${RRULE_DAYS[dayOf(to)]}`, count) : every
+  return m ? withCount(`${m[1]};BYDAY=${RRULE_DAYS[dayOf(to)]}`, count, until) : every
 }

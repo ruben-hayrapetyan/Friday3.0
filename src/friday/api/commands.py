@@ -431,6 +431,16 @@ class SeriesDeleteInput(Model):
     from_id: int | None = None
 
 
+class SeriesEndInput(Model):
+    """When a repeat stops: on a day (`last`, local YYYY-MM-DD, its times that day kept), after so many times
+    (`times`, counted from its first), at one of its times (`last_id`: "Make this the last one"), or never (none)."""
+
+    id: int
+    last: str | None = None
+    times: int | None = Field(None, ge=1, le=1000)
+    last_id: int | None = None
+
+
 class SeriesSpacingInput(Model):
     id: int
     days: float | None = None  # at least this many days from one time's start to the next's; None for none (C50)

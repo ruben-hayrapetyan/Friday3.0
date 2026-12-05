@@ -1993,6 +1993,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/series_end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** When a repeat stops (4 Dec, the user: "add functionality for making a repeat have a stop date"; for repeating */
+        post: operations["series_end"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/series_resume": {
         parameters: {
             query?: never;
@@ -10610,6 +10627,42 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /**
+         * SeriesEndInput
+         * @description When a repeat stops: on a day (`last`, local YYYY-MM-DD, its times that day kept), after so many times
+         *     (`times`, counted from its first), at one of its times (`last_id`: "Make this the last one"), or never (none).
+         */
+        SeriesEndInput: {
+            /** Id */
+            id: number;
+            /** Last */
+            last?: string | null;
+            /** Times */
+            times?: number | null;
+            /** Last Id */
+            last_id?: number | null;
+        };
+        /** SeriesEndResult */
+        SeriesEndResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["SeriesOut"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** SeriesOut */
         SeriesOut: {
             /** Id */
@@ -10679,6 +10732,10 @@ export interface components {
              * @default
              */
             rule?: string;
+            /** Ends */
+            ends?: string | null;
+            /** Left */
+            left?: number | null;
         };
         /** SeriesSpacingInput */
         SeriesSpacingInput: {
@@ -12926,6 +12983,11 @@ export interface components {
             id: number;
             /** Title */
             title: string;
+            /**
+             * Why
+             * @default step
+             */
+            why?: string;
         };
         /** WeekItem */
         WeekItem: {
@@ -17565,6 +17627,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SeriesEditResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_end: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesEndInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesEndResult"];
                 };
             };
             /** @description Validation Error */

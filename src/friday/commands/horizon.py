@@ -187,10 +187,25 @@ def step_notes(ctx: Ctx, behind: dict[int, int]) -> dict[str, str]:
     for i, loop in loops.items():
         others = [f"“{titles.get(j, 'another step')}”" for j in loop if j != i]
         out[str(i)] = f"Waits for {' and '.join(others)}, which waits for it in turn: remove one of the waits"
+    reasons = waiting_why(ctx)
     for step, root in behind.items():
         why = "which waits for it in turn" if root in loops else "which has no room before its due"
+        if reasons.get(step) == "short_term":
+            # not a step of it: your setting holds long-term work back (4 Dec, the user: "why do they have anything to
+            # do with a project")
+            out[str(step)] = (
+                "Long-term work waits for this week's short-term work (Short term before long term, in Settings → "
+                f"Tags/Kinds): “{titles.get(root, 'some of it')}” has no room before its due"
+            )
+            continue
         out[str(step)] = f"Waits for “{titles.get(root, 'another step')}”, {why}"
     return out
+
+
+def waiting_why(ctx: Ctx) -> dict[int, str]:
+    """Why each held item waits, as the plan saved it: "short_term", "step", "part", "spacing" or "yours"."""
+    _, report = saved_plan(ctx)
+    return {int(k): str(v) for k, v in (report.get("waiting_why") or {}).items()}
 
 
 def no_room(ctx: Ctx) -> set[int]:

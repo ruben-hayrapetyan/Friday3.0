@@ -4,6 +4,7 @@ time, from its start (or now, once it has begun) for as long as the task has lef
 what's left of the event still keeps other work off. The event itself stays on the calendar as it is, with the task's
 block in it. Pure: the snapshot passes what it read (`event_hold` sets the link)."""
 
+from collections.abc import Callable
 from dataclasses import replace
 
 from friday.core.items import Item
@@ -22,14 +23,19 @@ def held(
     done: dict[int, int],
     now_utc: int,
     loose: frozenset[int] = frozenset(),
+    room: Callable[[Item], int] = lambda task: 0,
 ) -> tuple[tuple[Item, ...], tuple[PinRow, ...]]:
     """The items and pins as the planner sees them with each held event given to its task. A task held by two events
     takes the earlier first, each for what the ones before left; a task done, or an event over, holds nothing. An event
-    in `loose` (you let it move when it made work late, `resolve`) asks for the task there rather than holding it."""
+    in `loose` (you let it move when it made work late, `resolve`) asks for the task there rather than holding it.
+    Where one event the task is held in ends less than its breathing room (`room`, minutes) before the next begins, the
+    next holds it from once the room is over: two events are two blocks, with time to get from one to the other (4
+    Dec, a tester's notes: Mann 370 and then Uris were one block "in Mann 370")."""
     by_id = {i.id: i for i in items}
     changed: dict[int, Item] = {}
     extra: list[PinRow] = []
     left: dict[int, int] = {}
+    ends: dict[int, int] = {}  # where each task's last hold ended
     events = sorted(
         (
             by_id[e]
@@ -44,12 +50,15 @@ def held(
         if task is None or task.id is None or task.when == "fixed" or task.status != "todo" or event.status != "todo":
             continue
         start, end = max(parse_utc(event.start_utc), now_utc - now_utc % UNIT), parse_utc(event.end_utc)
+        if task.id in ends and ends[task.id] <= start < ends[task.id] + room(task):
+            start = ends[task.id] + room(task)
         if task.id not in left:
             left[task.id] = remaining_minutes(task, done.get(task.id, 0)) or 0
         if start >= end or left[task.id] <= 0:
             continue
         length = min(-(-left[task.id] // UNIT) * UNIT, end - start)
         left[task.id] -= length
+        ends[task.id] = start + length
         # the whole event, and how much of it the task wants: the planner takes whole grid slots inside it from the
         # first (23 Nov: 9:05 + 45 minutes held no half-hour slot a week out, and the task was planned a week early)
         kind = "preferred" if event.id in loose else "locked"

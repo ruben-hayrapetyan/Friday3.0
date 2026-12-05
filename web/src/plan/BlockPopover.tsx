@@ -88,6 +88,7 @@ export function BlockPopover() {
   const drop = useCommand("drop", { label: () => `Deleted ${b?.title}` })
   const giveBack = useCommand("unshove", { label: () => "That time is for work again" })
   const deleteSeries = useCommand("series_delete", { label: (o) => o.result.message ?? "Deleted" })
+  const endHere = useCommand("series_end", { label: (o) => `Repeats ${o.result.description.replace(/^Every/, "every")}` })
   const repeat = useCommand("repeat", { label: (o) => `${b?.title} repeats ${o.result.description.replace(/^Every/, "every")}` })
   const client = useQueryClient()
   const pattern = useSeriesPattern(detail?.item.series_id)
@@ -323,6 +324,12 @@ export function BlockPopover() {
                 said where Skip this one is offered: a repeating task's block */}
             {pattern ? `Repeats ${pattern.replace(/^Every/, "every").replace(/^Yearly/, "yearly").replace(/^Monthly/, "monthly")}` : "Repeats"}
             {item.calendar ? ` in ${item.calendar}: changes here are to this time only.` : event ? "." : ". Skipping leaves the others as they are."}
+            {/* a repeating event's stop date, from one of its times (4 Dec, the user's choice) */}
+            {event && (
+              <button className="fr-link" onClick={runAndClose(() => endHere({ id: item.series_id as number, last_id: b.item_id }))} title="No more of it after this time; the ones before stay" style={{ marginLeft: "auto", fontSize: 12, whiteSpace: "nowrap" }}>
+                Make this the last one
+              </button>
+            )}
           </div>
         ) : (
           // One click to make it repeat, the choices named with its own day, as a calendar app's event card has

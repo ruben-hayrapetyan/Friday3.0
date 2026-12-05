@@ -1,11 +1,13 @@
-"""The walk's machinery (tests/walk/): a sample person's Friday served from a folder of its own, a browser driven by
-Selenium (headless Chrome, and Safari: WebKit, what the Mac app draws with), and the steps a person takes on a page.
+"""The walk's machinery (tests/walk/): a sample person's Friday served from a folder of its own, a browser (headless
+Chrome through Selenium, and headless WebKit, what the Mac app draws with, through Playwright), and the steps a person
+takes on a page.
 
 What the checks look for is in checks.js, run in the page; what to visit and press is in test_walk.py.
 """
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import shutil
@@ -15,6 +17,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -164,9 +167,10 @@ class Sample:
             shutil.rmtree(self.folder, ignore_errors=True)
 
 
-def open_browser(name: str) -> webdriver.Remote:
-    """Headless Chrome, or Safari (which can't be headless: its window opens, marked as driven by automation; it needs
-    Safari → Settings → Advanced → Show features for web developers, then Developer → Allow remote automation)."""
+def open_browser(name: str) -> webdriver.Remote | WebKit:
+    """Headless Chrome, or headless WebKit (4 Dec, the user: Safari's walk "keeps popping to the front of my screen";
+    Safari can't run hidden, so WebKit comes from Playwright: the engine the Mac app draws with, no window, nothing to
+    turn on in Safari). WebKit needs, once: `uv run playwright install webkit`."""
     if name == "chrome":
         options = webdriver.ChromeOptions()
         # headless unless you'd like to watch (FRIDAY_WALK_HEADED=1): a window of its own that takes the screen and
@@ -180,16 +184,117 @@ def open_browser(name: str) -> webdriver.Remote:
         driver.execute_cdp_cmd("Network.enable", {})
         driver.execute_cdp_cmd("Network.setBypassServiceWorker", {"bypass": True})
         return driver
-    if name == "safari":
-        return webdriver.Safari()
+    if name == "webkit":
+        return WebKit.open()
     raise ValueError(f"no browser called {name}")
+
+
+# Selenium's way of running a script in the page (a function's body, given `arguments`), in Playwright's evaluate
+RUN = "([body, args]) => new Function(body).apply(window, args)"
+RUN_ASYNC = "([body, args]) => new Promise((done) => new Function(body).apply(window, [...args, done]))"
+KEYS = {"Escape": "Escape", "Enter": "Enter"}
+
+
+class Found:
+    """An element a script handed back, as Selenium's: pressed with the browser's own pointer by .click()."""
+
+    def __init__(self, handle) -> None:
+        self.handle = handle
+
+    def click(self) -> None:
+        with webkit_errors():
+            self.handle.click(timeout=5000)
+
+
+@contextmanager
+def webkit_errors():
+    """Playwright's errors as Selenium's, so the walk says "the browser stopped answering" either way."""
+    from playwright.sync_api import Error
+
+    try:
+        yield
+    except Error as e:
+        raise WebDriverException(str(e).splitlines()[0]) from e
+
+
+_PLAYWRIGHT = None  # Playwright itself, started once and stopped as Python ends
+
+
+class WebKit:
+    """Headless WebKit (Playwright) answering the few Selenium calls the walk makes: get, execute_script and its async
+    form (a function's body with `arguments`, an element handed back as one that can be pressed), set_window_rect (the
+    page's own size: no window frame), save_screenshot, quit; and press and click_at for keys and the pointer."""
+
+    name = "webkit"
+
+    def __init__(self, browser, page, headless: bool) -> None:
+        self.browser, self.page, self.headless = browser, page, headless
+
+    @classmethod
+    def open(cls) -> WebKit:
+        global _PLAYWRIGHT  # noqa: PLW0603 (one a thread: a second's start fails inside the first's loop)
+        from playwright.sync_api import sync_playwright
+
+        if _PLAYWRIGHT is None:
+            _PLAYWRIGHT = sync_playwright().start()
+            atexit.register(_PLAYWRIGHT.stop)
+        headless = not os.environ.get("FRIDAY_WALK_HEADED")
+        try:
+            browser = _PLAYWRIGHT.webkit.launch(headless=headless)
+        except Exception as e:
+            raise WebDriverException(f"WebKit didn't start (once: uv run playwright install webkit): {e}") from e
+        # the app's service worker kept out, as Chrome's is (see Walker.go); scripts run whatever the page's own rules
+        context = browser.new_context(service_workers="block", bypass_csp=True, device_scale_factor=1)
+        return cls(browser, context.new_page(), headless)
+
+    @property
+    def current_url(self) -> str:
+        return self.page.url
+
+    def get(self, url: str) -> None:
+        with webkit_errors():
+            self.page.goto(url, wait_until="load")
+
+    def execute_script(self, body: str, *args):
+        with webkit_errors():
+            handle = self.page.evaluate_handle(RUN, [body, [a.handle if isinstance(a, Found) else a for a in args]])
+            element = handle.as_element()
+            return Found(element) if element else handle.json_value()
+
+    def execute_async_script(self, body: str, *args):
+        with webkit_errors():
+            return self.page.evaluate(RUN_ASYNC, [body, list(args)])
+
+    def set_window_rect(self, width: int, height: int) -> None:
+        self.page.set_viewport_size({"width": width, "height": height})
+
+    def save_screenshot(self, path: str) -> None:
+        with webkit_errors():
+            self.page.screenshot(path=path)
+
+    def press(self, key: str, *, meta: bool = False) -> None:
+        with webkit_errors():
+            self.page.keyboard.press(("Meta+" if meta else "") + KEYS.get(key, key))
+
+    def click_at(self, x: int, y: int, *, meta: bool = False) -> None:
+        with webkit_errors():
+            if meta:
+                self.page.keyboard.down("Meta")
+            try:
+                self.page.mouse.click(x, y)
+            finally:
+                if meta:
+                    self.page.keyboard.up("Meta")
+
+    def quit(self) -> None:
+        self.browser.close()
 
 
 @dataclass
 class Walker:
     """A browser on a sample, at one window size, noting each problem it meets with the state it was in."""
 
-    driver: webdriver.Remote
+    driver: webdriver.Remote | WebKit
     base: str
     width: int
     shots: Path | None = None
@@ -202,7 +307,7 @@ class Walker:
     def size(self) -> tuple[int, int]:
         """Sets the window so the page is `width` wide (a window's frame and bars are added); returns what it got."""
         w, h = SIZES.get(self.width, (self.width, 900))
-        if self.driver.name == "chrome":  # Safari's driver has the method too, and refuses it
+        if self.driver.name == "chrome":
             # Chrome: the page's own width, as the layout check sets it (a window can't be narrower than ~500px)
             metrics = {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False}
             self.driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", metrics)
@@ -214,7 +319,7 @@ class Walker:
         return tuple(self.driver.execute_script("return [innerWidth, innerHeight]"))
 
     def ready(self, selector: str, timeout: float = 15) -> bool:
-        """Until the page shows `selector` (its data in: Safari answers later than Chrome, and a page waiting on the
+        """Until the page shows `selector` (its data in: WebKit answers later than Chrome, and a page waiting on the
         server sits still long enough to look settled, 4 Dec: the To-do page counted 0 rows, 19 a second later)."""
         until = time.time() + timeout
         while time.time() < until:
@@ -231,7 +336,7 @@ class Walker:
         if self.driver.current_url.startswith(self.base):
             # the app's service worker keeps fetching what a page left behind, and a browser lets six requests at a
             # time go to one server: five loads on, a page's own questions waited behind them and the calendar drew
-            # no block (3 Dec). Chrome goes around it (open_browser); Safari has it taken away before each load.
+            # no block (3 Dec). Chrome and WebKit go around it (open_browser); taken away here too, whichever browser.
             self.driver.execute_async_script(UNREGISTER)
             self.driver.execute_script("localStorage.clear(); sessionStorage.clear()")
         # the last page's questions to the server stop here, not left running (web/scripts/browser.mjs go())
@@ -261,6 +366,9 @@ class Walker:
         return self.driver.execute_script(f"{send} return window.__walk.{check}(...arguments)", *args)
 
     def key(self, key: str, *, meta: bool = False) -> None:
+        if isinstance(self.driver, WebKit):
+            self.driver.press(key, meta=meta)
+            return self.settle()
         chain = ActionChains(self.driver)
         if meta:
             chain.key_down(Keys.COMMAND)
@@ -272,6 +380,9 @@ class Walker:
 
     def click_at(self, x: int, y: int, *, meta: bool = False) -> None:
         """A real press at a point of the window (the browser's own pointer, not a script's click)."""
+        if isinstance(self.driver, WebKit):
+            self.driver.click_at(x, y, meta=meta)
+            return self.settle()
         if meta:
             ActionChains(self.driver).key_down(Keys.COMMAND).perform()  # held until let go below
         builder = ActionBuilder(self.driver)

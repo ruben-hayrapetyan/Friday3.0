@@ -20,7 +20,11 @@ OFFSET = 4 * 1440
 
 # Parameters added after the research (M14), off as the research had them: a floor under even_load's share, a price
 # on the hour after waking, and spreading over the days before a due rather than every day (14 Nov).
-ADDED_SINCE = {"even_load": {"floor": 0}, "late_night": {"morning": 0}, "spread": {"before_due": False}}
+ADDED_SINCE = {
+    "even_load": {"floor": 0},
+    "late_night": {"morning": 0, "before_bed_h": 99, "night_before": False},
+    "spread": {"before_due": False},
+}
 
 
 def research_rules(rules: list[dict[str, Any]], items: list[dict[str, Any]] = ()) -> list[dict[str, Any]]:  # type: ignore[assignment]

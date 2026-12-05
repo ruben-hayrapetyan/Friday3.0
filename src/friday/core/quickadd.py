@@ -15,6 +15,7 @@ from friday.core.dates import (
     next_weekday,
     parse_duration,
     parse_time_range,
+    read_ahead,
     read_date,
     read_moment,
     time_start,
@@ -268,6 +269,13 @@ class Parser:
         return self.today
 
     def read_due(self, i: int) -> int:
+        if i + 1 < len(self.words) and self.words[i + 1] == "in":
+            # "due in 2 hours": that long from now, as the due picker reads it; only after "due" or "by", since
+            # "finish essay in 2 hours" may be how long it takes. Days and weeks are dates (read_date).
+            ahead = read_ahead(self.words[i + 2 : i + 4])
+            if ahead and ahead[1] in "mh":
+                due = self.now + timedelta(minutes=round(ahead[0] * (60 if ahead[1] == "h" else 1)))
+                return self.mark(i, 2 + ahead[2], "due_local", format_local(due))
         found = self.moment_after(i)
         if not found:
             return 0

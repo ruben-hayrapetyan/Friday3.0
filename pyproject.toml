@@ -36,6 +36,7 @@ dev = [
     "ruff",
     "pytest-xdist>=3.8.0",
     "selenium>=4.54.0",
+    "playwright>=1.65.3",
 ]
 
 [build-system]

@@ -38,6 +38,7 @@ from friday.commands.rating import rate_upcoming
 from friday.commands.refit import prepare_questions
 from friday.commands.registry import run
 from friday.commands.rules import find_clashes
+from friday.commands.series import DAY_START_MOVED
 from friday.core.db import connect, one
 from friday.core.paths import config_path
 from friday.core.settings import minutes_of
@@ -100,6 +101,7 @@ def run_due(
     jobs = (
         ("zone", every_minute, follow_zone),  # first: everything after it reads the day in Friday's zone
         ("nightly", nightly_due, nightly),
+        ("day_start_repeats", every_minute, follow_old_day_start),
         ("tick", tick_due, tick),
         ("questions", questions_due, questions),
         ("clashes", nightly_due, clashes),
@@ -213,6 +215,25 @@ def nightly(
     backup(conn, backups, settings["jobs"].backup_keep, to_local(now_utc, settings["time"].timezone).date())
     if supervisor is not None:
         supervisor.request(0, warm=False, reason="nightly")
+
+
+def follow_old_day_start(
+    conn: sqlite3.Connection,
+    now_utc: int,
+    settings: dict[str, Any],
+    hub: Hub,
+    supervisor: Supervisor | None,
+    backups: Path,
+    user_id: int,
+) -> None:
+    """Repeats left at a day start you changed before they followed it (migration 046) move at once, not at night:
+    materialize moves them."""
+    if kv_get(conn, DAY_START_MOVED, None, user_id) is None:
+        return
+    run(conn, "materialize", {}, now_utc=now_utc, actor="job", user_id=user_id, provisional=False)
+    hub.publish("items.changed")
+    if supervisor is not None:
+        supervisor.request(0, reason="day start")
 
 
 def tick(

@@ -17,7 +17,9 @@ FAR = at(6, "12:00")  # a due date beyond every test horizon
 def cost(p, slots_by_item, rule: str) -> int:  # noqa: ANN001
     ev = evaluate(p, slots_by_item)
     assert ev.rule_totals == direct_rule_costs(p, slots_by_item)
-    return ev.rule_totals[rule]
+    # late_night's price past bedtime is built beside it in the deadlines stage ("Sleep first", 4 Dec: build.sleep_first):
+    # the rule's price is both parts
+    return ev.rule_totals[rule] + ev.rule_totals.get(f"{rule}:past_bed", 0)
 
 
 def assert_avoided(p, rule: str, key: str = "item:1") -> None:  # noqa: ANN001
@@ -167,8 +169,9 @@ def test_late_night_sleep_debt_and_the_rest_dial() -> None:
     assert cost(base, plan(item_1=(0,)), "late_night") == round((2 * 1.5 + 20 * 0.5) * 25)
     rested = problem(chore, ["late_night"], now=at(0, "23:45"), slots=1, scales=[scales(Dials(rest=2.0))],
                      debt_hours={date(2026, 10, 19): 2.0})  # fmt: skip
-    # weight × rest 2; debt multiplier 1 + 0.5 × rest 2 × 2 h = 3: 2 × (2 × 1.5 + 20 × 3 × 0.5) × 0.25 × 100
-    assert cost(rested, plan(item_1=(0,)), "late_night") == 1650
+    # the evening part × rest 2; past bedtime isn't weighed by the pace (Sleep first, 4 Dec), its sleep debt still is:
+    # debt multiplier 1 + 0.5 × rest 2 × 2 h = 3: (2 × 2 × 1.5 + 20 × 3 × 0.5) × 0.25 × 100
+    assert cost(rested, plan(item_1=(0,)), "late_night") == 900
 
 
 def test_late_night_prices_the_first_hour_after_waking_gently() -> None:
@@ -189,8 +192,10 @@ def test_late_night_across_the_zone_boundary() -> None:
     p = zone_problem([item("chore", 1, duration_units=3, shape="split", min_chunk_units=1)], ["late_night"])
     evening = p.grid.slot_at(at(1, "22:00"))
     assert p.grid.units[evening] == 2
-    # Mon 23:45 ends at 24:00 before a 02:00 bedtime: 2 × 2 = 4 pt/h × 0.25 h; Tue 22:00–22:30: 1 pt/h × 0.5 h
-    assert cost(p, plan(item_1=(3, evening)), "late_night") == 100 + 50
+    # a 02:00 bedtime: late from 23:00, three hours before it (4 Dec: late is late for you, never before 22:00). Mon
+    # 23:45 ends at 24:00: 2 × 1 = 2 pt/h × 0.25 h; Tue 22:00–22:30 isn't late yet
+    assert cost(p, plan(item_1=(3, evening)), "late_night") == 50
+    assert cost(p, plan(item_1=(3,)), "late_night") == 50
 
 
 # time_preference: a price, or FORBID, on matching weekdays and hours

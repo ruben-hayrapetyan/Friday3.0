@@ -5,7 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, openFriday, waitForSent } from "@/test/friday"
 
-type Decision = { key: string; kind: string; title: string; items?: { item_id: number; waiting?: { id: number; title: string }[] }[] }
+type Decision = { key: string; kind: string; title: string; items?: { item_id: number; waiting?: { id: number; title: string; why?: string }[] }[] }
 const decisions = async () => ((await friday.q("status")) as { decisions: Decision[] }).decisions
 const day = (offset: number) => {
   const d = new Date(Date.now() + offset * 86_400_000)
@@ -150,6 +150,32 @@ describe("steps waiting for one that has no room", () => {
     await user.click(screen.getByRole("button", { name: "Let it go on without it" }))
     expect((await waitForSent("step_any_time")).body).toEqual({ id: write, any_time: true })
     await friday.c("drop", { id: made.item.id })
+  })
+
+  // 4 Dec, the user's screenshot: long-term readings with no due were said as "wait for it" under exam prep, with "Let
+  // them go on without it" (a project step's button, refused for them): "those are long term things with no due date.
+  // why do they have anything to do with a project"; "this is very poorly worded"
+  it("says long-term work waits because of Short term before long term, not as its steps", { timeout: 90_000 }, async () => {
+    type Made = { result: { item: { id: number } } }
+    await friday.c("settings_set", { key: "short_term_first", value: true })
+    const soon = new Date(Date.now() + 20 * 60_000)
+    const due = `${day(0)}T${String(soon.getHours()).padStart(2, "0")}:${String(soon.getMinutes()).padStart(2, "0")}`
+    const prep = (await friday.c<Made>("add", { title: "Prep: Optiver", preset: "Exam prep", duration_min: 120, due, expires: true, firmness: "hard" })).result.item.id
+    const read = (await friday.c<Made>("add", { title: "Read the deep learning book", preset: "Reading", duration_min: 60, long_term: true })).result.item.id
+    await friday.c("replan")
+    // it waits behind this week's short-term work with no room: the prep, or the sample's own
+    await waitFor(async () => {
+      const late = (await decisions()).find((d) => d.kind === "late")
+      expect(late?.items?.flatMap((i) => i.waiting ?? []).find((w) => w.id === read)?.why).toBe("short_term")
+    }, { timeout: 10_000, interval: 500 })
+    const { user } = await openInbox()
+    await user.click(await findRow(/will be late|isn't planned/))
+    expect(await screen.findByText(/^Your long-term work \(.+\) waits until this week’s short-term work is done, as “Short term before long term” says\./)).toBeTruthy()
+    expect(screen.queryByText(/Read the deep learning book.* waits? for it: it has no room/)).toBeNull()
+    await user.click(screen.getAllByRole("button", { name: "Change it in Settings" })[0])
+    await waitFor(() => expect(window.location.hash).toBe("#/settings/tags"))
+    await friday.c("settings_set", { key: "short_term_first", value: false })
+    await friday.c("drop", { id: prep })
   })
 
   // 1 Dec, the user: "scheduling issues when stuff is late ... subparts of a project depending on certain other ones

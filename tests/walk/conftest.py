@@ -1,18 +1,17 @@
-"""The walk through the app in real browsers (tests/walk/): run only when asked, as it takes minutes per person and
-opens Safari's window.
+"""The walk through the app in real browsers (tests/walk/): run only when asked, as it takes minutes per person.
 
-    FRIDAY_WALK=1 uv run pytest tests/walk                  a spread of sample people, Chrome and Safari, 1440, 390
+    FRIDAY_WALK=1 uv run pytest tests/walk                  a spread of sample people, Chrome and WebKit, 1440, 390
     FRIDAY_WALK=1 FRIDAY_WALK_PROFILES=all uv run pytest tests/walk     every sample person (50)
     FRIDAY_WALK=1 FRIDAY_WALK_PROFILES=alex,kira FRIDAY_WALK_BROWSERS=chrome uv run pytest tests/walk
     FRIDAY_WALK=checks uv run pytest tests/walk             only the walk's own rules, on made-up pages (seconds)
 
-Chrome runs headless (no window, so it doesn't take your screen); FRIDAY_WALK_HEADED=1 opens its window to watch.
+Both run headless (no window, so they don't take your screen); FRIDAY_WALK_HEADED=1 opens their windows to watch.
 FRIDAY_WALK_WIDTHS (1440,390), FRIDAY_WALK_MOST (things pressed per kind on a page, 12), FRIDAY_WALK_OUT (where the
 screenshots of problems go; FRIDAY_WALK_SHOTS=1 for every state too). The sample serves web/dist: build it first
 (`npx --yes pnpm@10.12.1 build` in web/), or name another in FRIDAY_WEB_DIST.
 
-Safari needs, once: Safari → Settings → Advanced → Show features for web developers, then Developer → Allow remote
-automation. Without it Safari's runs are skipped, saying so.
+WebKit (the engine the Mac app draws with, from Playwright; Safari itself can't run hidden and took the screen, 4 Dec)
+needs, once: `uv run playwright install webkit`. Without it WebKit's runs are skipped, saying so.
 """
 
 from __future__ import annotations
@@ -49,7 +48,7 @@ def chosen_profiles() -> list[str]:
 
 
 def chosen_browsers() -> list[str]:
-    return [b.strip() for b in os.environ.get("FRIDAY_WALK_BROWSERS", "chrome,safari").split(",") if b.strip()]
+    return [b.strip() for b in os.environ.get("FRIDAY_WALK_BROWSERS", "chrome,webkit").split(",") if b.strip()]
 
 
 def chosen_widths() -> list[int]:
@@ -65,7 +64,7 @@ def out_dir() -> Path:
 
 @pytest.fixture(scope="session")
 def browsers():
-    """One browser of each kind for the whole run, opened when first wanted; Safari allows one session at a time."""
+    """One browser of each kind for the whole run, opened when first wanted."""
     from selenium.common.exceptions import SessionNotCreatedException, WebDriverException
 
     from tests.walk.walk import open_browser

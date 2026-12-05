@@ -83,8 +83,10 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
         keep_whole_days(ctx, old_zone, ctx.settings["time"].timezone)
     if inp.key == "time":
         from friday.commands.rules import follow_day_start  # noqa: PLC0415 (rules saves through this module)
+        from friday.commands.series import follow_day_start_repeats  # noqa: PLC0415 (as rules)
 
         follow_day_start(ctx, old_day_start, ctx.settings["time"].day_start)
+        follow_day_start_repeats(ctx, old_day_start, ctx.settings["time"].day_start)
     if inp.key == "llm":
         # A local model no longer read with goes, if Friday downloaded it (ingest/local_models.py).
         local_models.forget(ctx.conn, ctx.user_id, before, validate_value("llm", value))

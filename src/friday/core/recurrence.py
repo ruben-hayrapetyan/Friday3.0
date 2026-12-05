@@ -212,6 +212,27 @@ def counted_on(new_rule: str, old_rule: str, dtstart: datetime, day: date) -> st
     return re.sub(r"COUNT=\d+", f"COUNT={max(1, total - before)}", new_rule, flags=re.IGNORECASE)
 
 
+def with_end(rule: str, last: date | None = None, times: int | None = None) -> str:
+    """The rule ending on `last` (its times that day included), or after `times` times, or never with neither."""
+    kept = [part for part in rule.split(";") if not part.upper().startswith(("UNTIL=", "COUNT="))]
+    if times is not None:
+        kept.append(f"COUNT={times}")
+    elif last is not None:
+        kept.append(f"UNTIL={last:%Y%m%d}T235959")
+    return ";".join(kept)
+
+
+def last_day(rule: str, dtstart: datetime) -> date | None:
+    """The day of a rule's last time: its UNTIL's, or its COUNT-th time's; None if it never ends."""
+    parts = rule_parts(rule)
+    if "COUNT" in parts:
+        times = occurrences(rule, dtstart, dtstart, dtstart + timedelta(days=366 * 50))
+        return times[-1].date() if times else dtstart.date()
+    if "UNTIL" in parts:
+        return datetime.strptime(parts["UNTIL"][:8], "%Y%m%d").date()
+    return None
+
+
 def ending_before(rule: str, day: date) -> str:
     """The rule cut off so its last occurrence is before `day` (editing a series from a date on)."""
     kept = [part for part in rule.split(";") if not part.upper().startswith(("UNTIL=", "COUNT="))]

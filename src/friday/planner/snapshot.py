@@ -5,7 +5,7 @@ Replans are reproducible from a saved snapshot: nothing after this point reads t
 
 import json
 import sqlite3
-from collections.abc import Container
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from statistics import median
@@ -20,7 +20,7 @@ from friday.core.db import one, rows
 from friday.core.items import Item
 from friday.core.pace import Dials, PacePeriod
 from friday.core.rows import item_from_row
-from friday.core.settings import minutes_of
+from friday.core.settings import breathing_room, minutes_of
 from friday.core.time import format_utc, parse_utc, planning_date, to_local, to_zoned, utc_minutes
 from friday.learn import guard
 from friday.learn.sleep import NAP_USUAL_MIN, Mark, evening_of, learn, nights_from, usual_nap
@@ -186,6 +186,7 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         {k: recorded_minutes(v) for k, v in progress.items()},
         now_utc,
         frozenset(kv_get(conn, "event_holds_loose", [], user_id) or []),
+        room=room_by_task(settings["rules"], area_names(conn, user_id)),
     )
     vacations = breaks.load(conn, user_id, settings["breaks"])
     items, paused = breaks.on_break(items, vacations, settings, break_calendars(conn, user_id) if vacations else {})
@@ -536,3 +537,9 @@ def log_since(conn: sqlite3.Connection, after_id: int, user_id: int) -> tuple[di
         [user_id, after_id],
     )
     return tuple(r | {"input": json.loads(r["input"])} for r in found)
+
+
+def room_by_task(rules: list, areas: dict[int, str]) -> Callable[[Item], int]:
+    """A task's breathing room in minutes, by its area's name and its kind (core/settings.breathing_room)."""
+    room_of = breathing_room(rules)
+    return lambda task: room_of(areas.get(task.area_id or 0), task.preset)

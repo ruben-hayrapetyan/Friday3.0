@@ -32,6 +32,7 @@ class DepSpec:
     lag_min: int = 0
     total: int = 0  # the other item's full amount, in units
     progress: int = 0  # its recorded progress, in units
+    why: str = "yours"  # why it waits (planner/build.Dependency.why)
 
     @property
     def required(self) -> int:
@@ -79,6 +80,8 @@ class EngineItem:
     preferred: frozenset[int] = frozenset()
     current: frozenset[int] = frozenset()
     held: frozenset[int] = frozenset()  # the timer's hold: kept like a preferred pin, without being one
+    pin_edges: frozenset[int] = frozenset()  # where each of its pins begins, and the slot after each ends
+    kept_clear: frozenset[int] = frozenset()  # its breathing room beside its pinned pieces: never its own work
     depends_on: tuple[DepSpec, ...] = ()
     quotas: dict[int, int] = field(default_factory=dict)  # week → units, from the allocator
     pacing: Literal["linear", "front", "back", "none"] = "none"

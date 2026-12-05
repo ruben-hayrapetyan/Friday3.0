@@ -52,9 +52,11 @@ class AssembledPlan:
 
 
 def pin_edges(problem: Problem) -> dict[str, set[int]]:
-    """Slots where a block must start so pinned blocks stay whole."""
+    """Slots where a block must start so pinned blocks stay whole, and two pins that meet stay two blocks."""
     edges: dict[str, set[int]] = {}
     for item in problem.items.values():
+        if item.pin_edges:
+            edges.setdefault(item.key, set()).update(item.pin_edges)
         for pinned in (item.locked, item.preferred):
             for s in pinned:
                 if s - 1 not in pinned:
@@ -198,6 +200,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         # the plan's say on what waits, so the pages read it rather than working it out again (23 Nov)
         "no_room": sorted(id_of(k) for k in held.no_room),
         "waiting": {id_of(k): id_of(root) for k, root in held.waiting.items()},
+        "waiting_why": {id_of(k): why for k, why in held.why.items()},
         "wait_loops": [[id_of(k) for k in loop] for loop in held.loops],
         "slack_minutes": {id_of(k): s.minutes for k, s in slack(solved.executor).items()},
         "pace": pace_days(snapshot, problem),

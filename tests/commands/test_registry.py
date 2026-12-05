@@ -535,6 +535,7 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     "project_delete": lambda app: {"id": poster(app, archived=True)},
     "project_set": lambda app: {"id": poster(app), "pacing": "front", "early_days": 2},
     "series_spacing": lambda app: {"id": gym(app)["series_id"], "days": 3},
+    "series_end": lambda app: {"id": gym(app)["series_id"], "times": 2},
     "series_delete": lambda app: {"id": gym(app)["series_id"]},
     "report": lambda app: {"where": "plan", "message": "the calendar went blank"},
     "series_resume": lambda app: {"id": app.do("series_stop", id=gym(app)["series_id"])["id"]},
