@@ -24694,7 +24694,8 @@
        "delete",
        "delete_from",
        "create",
-       "repeat"
+       "repeat",
+       "end_repeat"
       ],
       "title": "Op"
      },

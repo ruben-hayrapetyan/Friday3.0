@@ -5,6 +5,7 @@ deciding what to publish is `commands/google.py`'s."""
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from googleapiclient.errors import HttpError
 
@@ -97,6 +98,39 @@ def delete_from(service: Any, calendar_id: str, event_id: str) -> None:
     start = event.get("originalStartTime") or event["start"]
     ended = [ended_before(r, start) if r.startswith("RRULE:") else r for r in master.get("recurrence", [])]
     service.events().patch(calendarId=calendar_id, eventId=repeat, body={"recurrence": ended}).execute()
+
+
+def end_repeat(service: Any, calendar_id: str, event_id: str, end: str, tz: str) -> bool:
+    """A repeating event's end set from one of its times (`end`: "UNTIL=YYYYMMDD", its times that day kept, or "" for
+    never), on the repeat its times come from; its skipped and added dates stay. Says whether there was one to end."""
+    try:
+        event = service.events().get(calendarId=calendar_id, eventId=event_id).execute()
+    except HttpError as error:
+        if error.resp.status not in (404, 410):
+            raise
+        return False
+    repeat = event.get("recurringEventId") or (event_id if event.get("recurrence") else None)
+    if not repeat:
+        return False
+    master = event if repeat == event_id else service.events().get(calendarId=calendar_id, eventId=repeat).execute()
+    day = end.removeprefix("UNTIL=")[:8]
+    start = master.get("start") or event.get("originalStartTime") or event.get("start") or {}
+    if not day:
+        until = None
+    elif "date" in start:
+        until = day  # a whole-day repeat ends on a date
+    else:
+        zone = ZoneInfo(start.get("timeZone") or tz)
+        last = datetime.strptime(day, "%Y%m%d").replace(hour=23, minute=59, second=59, tzinfo=zone)
+        until = last.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    lines = []
+    for line in master.get("recurrence", []):
+        if line.startswith("RRULE:"):
+            parts = [p for p in line.removeprefix("RRULE:").split(";") if p.split("=")[0] not in ("UNTIL", "COUNT")]
+            line = "RRULE:" + ";".join([*parts, *([f"UNTIL={until}"] if until else [])])
+        lines.append(line)
+    service.events().patch(calendarId=calendar_id, eventId=repeat, body={"recurrence": lines}).execute()
+    return True
 
 
 def ended_before(rule: str, start: dict[str, str]) -> str:

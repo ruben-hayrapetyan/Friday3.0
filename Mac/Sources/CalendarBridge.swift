@@ -136,6 +136,17 @@ enum MacWriter {
                 try store.remove(event, span: op == "delete_from" ? .futureEvents : .thisEvent, commit: true)
                 return ["id": id, "ok": true]
             }
+            if op == "end_repeat" {
+                // a repeating event's stop date set in Friday (4 Dec): only its end changes, on the whole repeat (from
+                // its first time, which EventKit's identifier finds), so its days and interval stay the calendar's own
+                guard let first = store.event(withIdentifier: event.eventIdentifier ?? ""),
+                      let current = first.recurrenceRules?.first else {
+                    return ["id": id, "ok": false, "error": "It doesn't repeat on that calendar any more"]
+                }
+                first.recurrenceRules = [ended(current, at: job["rule"] as? String ?? "")]
+                try store.save(first, span: .futureEvents, commit: true)
+                return ["id": id, "ok": true]
+            }
             if op == "repeat" {
                 guard let text = job["rule"] as? String, let rule = recurrence(text) else {
                     return ["id": id, "ok": false, "error": "Friday's repeat couldn't be read"]
@@ -233,6 +244,25 @@ enum MacWriter {
             recurrenceWith: frequency, interval: max(1, Int(parts["INTERVAL"] ?? "1") ?? 1),
             daysOfTheWeek: days.isEmpty ? nil : days, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil,
             daysOfTheYear: nil, setPositions: nil, end: end
+        )
+    }
+
+    /// A repeat's rule with another end: "UNTIL=YYYYMMDD" ends it after that day's times (the day's last second, this
+    /// Mac's time), "" never; its frequency, interval and days stay as they were.
+    static func ended(_ rule: EKRecurrenceRule, at end: String, zone: TimeZone = .current) -> EKRecurrenceRule {
+        var stop: EKRecurrenceEnd?
+        let day = end.replacingOccurrences(of: "UNTIL=", with: "").prefix(8)
+        if day.count == 8 {
+            let format = DateFormatter()
+            format.locale = Locale(identifier: "en_US_POSIX")
+            format.timeZone = zone
+            format.dateFormat = "yyyyMMdd"
+            if let start = format.date(from: String(day)) { stop = EKRecurrenceEnd(end: start.addingTimeInterval(86399)) }
+        }
+        return EKRecurrenceRule(
+            recurrenceWith: rule.frequency, interval: rule.interval, daysOfTheWeek: rule.daysOfTheWeek,
+            daysOfTheMonth: rule.daysOfTheMonth, monthsOfTheYear: rule.monthsOfTheYear, weeksOfTheYear: rule.weeksOfTheYear,
+            daysOfTheYear: rule.daysOfTheYear, setPositions: rule.setPositions, end: stop
         )
     }
 

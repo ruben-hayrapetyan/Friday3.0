@@ -560,6 +560,7 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
         raise FieldError("last", f"{template_title(found)} starts {start:%b} {start.day}: end it on that day or later")
     if external:
         ctx.db.update("series", {"id": inp.id}, {"ends_on": last.isoformat() if last else None})
+        end_in_calendar(ctx, inp.id, last)
     else:
         times = inp.times if inp.last_id is None and inp.last is None else None
         rule = with_end(found["rrule"], None if times else last, times)
@@ -583,6 +584,29 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
     elif found["active"]:
         materialize_series(ctx, inp.id)
     return series_out(ctx, inp.id)
+
+
+def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
+    """A calendar's own repeat ended on its calendar too, where Friday saves changes to it (4 Dec, the user: "update
+    the stop date for calendar into google and mac calendars"): a write on one of its times that sets the repeat's end
+    (UNTIL that day; none, for never), sent to Google or made by the Mac app. Always a day, never a count: the
+    calendar's repeat may have begun before the first time Friday saw. Says whether it was queued."""
+    links = event_links(ctx.conn, ctx.user_id)
+    found = rows(
+        ctx.conn,
+        "SELECT id FROM items WHERE series_id = ? ORDER BY status = 'todo' DESC, occurrence_date >= ? DESC, "
+        "occurrence_date",
+        [series_id, ctx.today.isoformat()],
+    )
+    time = next((r["id"] for r in found if r["id"] in links), None)
+    if time is None or not writes_to(ctx.conn, ctx.user_id, links[time].source_id):
+        return False  # kept in Friday only: the calendar still repeats it
+    for r in rows(ctx.conn, "SELECT w.id FROM event_writes w JOIN items i ON i.id = w.item_id WHERE i.series_id = ? "
+                  "AND w.op = 'end_repeat' AND w.done_utc IS NULL", [series_id]):  # fmt: skip
+        ctx.db.delete("event_writes", {"id": r["id"]})  # an earlier end not sent yet: this one replaces it
+    rule = f"UNTIL={last:%Y%m%d}" if last else ""
+    ctx.db.insert("event_writes", {"item_id": time, "op": "end_repeat", "rule": rule, "queued_utc": ctx.now_text})
+    return True
 
 
 def coming(ctx: Ctx, series_id: int) -> int:
