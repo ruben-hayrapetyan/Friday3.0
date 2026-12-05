@@ -252,7 +252,7 @@
     const r = el.getBoundingClientRect()
     const s = css(el)
     const out = ring(s)
-    marks.push({ el, r: { left: r.left - out, right: r.right + out, top: r.top - out, bottom: r.bottom + out } })
+    marks.push({ el, layer: layer(el), r: { left: r.left - out, right: r.right + out, top: r.top - out, bottom: r.bottom + out } })
   }
   if (marks.length) {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
@@ -262,12 +262,169 @@
       range.selectNodeContents(t)
       for (const tr of range.getClientRects()) {
         for (const m of marks) {
+          // a popup's words over a mark on the page under it are in a layer of their own (5 Dec: every exam and project
+          // popup's title "over" the Projects page's deadline marks beneath)
+          if (layer(t.parentElement) !== m.layer) continue
           const dx = Math.min(tr.right, m.r.right) - Math.max(tr.left, m.r.left)
           const dy = Math.min(tr.bottom, m.r.bottom) - Math.max(tr.top, m.r.top)
           if (dx > SLACK && dy > SLACK) report("words over a mark", t.parentElement, `${Math.round(dx)}px over ${name(m.el)}`)
         }
       }
     }
+  }
+  // 10 and 11 (4 Dec: Settings → Repeating at 390px, the right column took the row and squeezed the middle one to 0px:
+  // a calendar repeat's "Every Wednesday, 7pm–8pm" was drawn over "From Clubs; times follow the calendar", and its tag
+  // and Ends menus were empty 14px boxes. Every rule above held text to its box, and a 0px element counts as not shown,
+  // so none saw it.) What shows of a piece of text: its line, the letters' height, cut by each box round it that cuts.
+  const drawn = (el) => (el.checkVisibility ? el.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) : css(el).visibility !== "hidden")
+  // a screen reader's words (clip: rect(0 0 0 0), a 1px box) aren't drawn, so are neither over anything nor squeezed
+  const unseen = (el) => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      const s = css(e)
+      if ((s.clip && s.clip !== "auto") || (s.clipPath && s.clipPath !== "none")) return true
+    }
+    return false
+  }
+  // Up to the first scroll area only: what's scrolled out of it is laid out where scrolling brings it, and boxes round
+  // the scroll area cut the area, not what's in it (4 Dec's row sat under the fold of Settings' scrolling column).
+  // `upTo`: no further out than that element (a control's own box, for rule 11)
+  const cutTo = (el, r, upTo = null) => {
+    let box = { ...r }
+    for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      const s = css(e)
+      if (scrolls(s)) break
+      if (clips(s)) {
+        const c = e.getBoundingClientRect()
+        box = { left: Math.max(box.left, c.left), right: Math.min(box.right, c.right), top: Math.max(box.top, c.top), bottom: Math.min(box.bottom, c.bottom) }
+      }
+      if (e === upTo) break
+    }
+    return box
+  }
+  const inkOf = (node, upTo = null) => {
+    const el = node.parentElement
+    const size = parseFloat(css(el).fontSize)
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const out = []
+    for (const line of range.getClientRects()) {
+      if (line.width < 1) continue
+      // the letters' em box, ascenders to descenders: lines set at any usual spacing (1.2 or more) keep apart, and the
+      // squeezed row's lines 10px apart in 12px text, plainly over each other, cross by 2px
+      const ink = Math.min(line.height, size)
+      const whole = { left: line.left, right: line.right, top: line.top + (line.height - ink) / 2, bottom: line.bottom - (line.height - ink) / 2 }
+      out.push({ whole, seen: cutTo(el, whole, upTo) })
+    }
+    return out
+  }
+  const textNodes = (root) => {
+    const out = []
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      const el = t.parentElement
+      if (t.textContent.trim() && el && drawn(el) && !unseen(el) && !el.closest("[data-overflow-ok], svg, canvas")) out.push(t)
+    }
+    return out
+  }
+  // Whether one of two texts crossing at (x, y) is covered there: something with a background drawn over it and under the
+  // other (a sticky day header over the blocks scrolled under it, a card over the page). Read from what's drawn at that
+  // point, top first; a point out of the window is scrolled into it in its scroll area first, then put back.
+  const filled = (el) => !transparent(css(el).backgroundColor)
+  function hidden(a, b, x, y) {
+    let moved = null
+    if (y < 0 || y > innerHeight || x < 0 || x > innerWidth) {
+      for (let e = a.parentElement; e && e !== document.documentElement; e = e.parentElement) {
+        if (!scrolls(css(e))) continue
+        const was = e.scrollTop
+        e.scrollTop = was + (y - innerHeight / 2)
+        moved = [e, was]
+        y -= e.scrollTop - was
+        break
+      }
+    }
+    try {
+      const stack = document.elementsFromPoint(x, y)
+      if (!stack.length) return false
+      const at = (el) => stack.findIndex((e) => e === el || e.contains(el))
+      const ia = at(a)
+      const ib = at(b)
+      if (ia < 0 || ib < 0 || ia === ib) return false
+      const [lower, from, to] = ia < ib ? [b, ia, ib] : [a, ib, ia]
+      for (let k = from; k < to; k++) if (!stack[k].contains(lower) && filled(stack[k])) return true
+      return false
+    } finally {
+      if (moved) moved[0].scrollTop = moved[1]
+    }
+  }
+  // 10. words drawn over other words: two runs of text, in the same layer, whose letters cross, both seen there. In one
+  // scroll area they're compared where they're laid out (scrolling brings them into view together); in two, only where
+  // each shows (a block scrolled out of the calendar's hours never meets the header above them).
+  const scrollerOf = (el) => {
+    for (let e = el.parentElement; e && e !== document.documentElement; e = e.parentElement) if (scrolls(css(e))) return e
+    return document
+  }
+  const onScreen = (el, r) => {
+    let box = { ...r }
+    for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      if (!clips(css(e))) continue
+      const c = e.getBoundingClientRect()
+      box = { left: Math.max(box.left, c.left), right: Math.min(box.right, c.right), top: Math.max(box.top, c.top), bottom: Math.min(box.bottom, c.bottom) }
+    }
+    return box
+  }
+  const big = (r) => r.right - r.left > SLACK && r.bottom - r.top > SLACK
+  const inks = []
+  for (const t of textNodes(document.body)) {
+    const el = t.parentElement
+    for (const { seen } of inkOf(t)) {
+      if (big(seen)) inks.push({ el, node: t, r: seen, shows: onScreen(el, seen), scroller: scrollerOf(el), layer: layer(el) })
+    }
+  }
+  const crossing = (list, rect, same) => {
+    list.sort((a, b) => rect(a).top - rect(b).top)
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i]
+      for (let j = i + 1; j < list.length && rect(list[j]).top < rect(a).bottom - SLACK; j++) {
+        const b = list[j]
+        if (a.layer !== b.layer || (a.scroller === b.scroller) !== same) continue
+        // two lines of one text count too (set too tight, they cross), but not pieces of one line (an ellipsis is
+        // drawn as a piece of its own over the line's last letter)
+        if (a.node === b.node && Math.abs(a.r.top - b.r.top) <= SLACK) continue
+        const ra = rect(a)
+        const rb = rect(b)
+        const dx = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left)
+        const dy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top)
+        // by more than a tenth of the letters' size: a display heading set solid (the brief's "Good morning", 40px)
+        // brings its lines' em boxes 2px together and reads fine; 12px lines 10px apart are on each other
+        const near = Math.max(SLACK, 0.1 * Math.min(parseFloat(css(a.el).fontSize), parseFloat(css(b.el).fontSize)))
+        if (!(dx > SLACK && dy > near)) continue
+        const x = (Math.max(ra.left, rb.left) + Math.min(ra.right, rb.right)) / 2
+        const y = (Math.max(ra.top, rb.top) + Math.min(ra.bottom, rb.bottom)) / 2
+        if (!hidden(a.el, b.el, x, y)) report("words drawn over other words", a.el, `${Math.round(dx)}×${Math.round(dy)}px`, ` ("${words(a.el).slice(0, 30)}" and "${words(b.el).slice(0, 30)}" in ${name(b.el)})`)
+      }
+    }
+  }
+  crossing([...inks], (k) => k.r, true)
+  crossing(inks.filter((k) => big(k.shows)), (k) => k.shows, false)
+  // 11. a control squeezed past its words: a button or menu with words of its own that shows less than two letters'
+  // width of them (an ellipsis after a few letters still says what it is; an empty box doesn't). Its own box, and boxes
+  // in it, squeeze it; a line it sits on that ends in "…" before it reaches it cuts it whole, as rule 1 lets a box show
+  // what fits (Insights' "Dinner ×6 · …" at 390px, the line's other meals past its end).
+  for (const el of controls) {
+    let whole = 0
+    let seen = 0
+    for (const t of textNodes(el)) {
+      for (const line of inkOf(t, el)) {
+        // a line cut away top or bottom is the box showing what fits (a break day's words wrapped onto a line out of
+        // sight, a folded list's rows), as in rule 1; squeezed is sideways
+        if (line.seen.bottom - line.seen.top <= SLACK) continue
+        whole += line.whole.right - line.whole.left
+        seen += Math.max(0, line.seen.right - line.seen.left)
+      }
+    }
+    if (whole < 1) continue
+    const size = parseFloat(css(el).fontSize)
+    if (seen < Math.min(whole, 2 * size) - SLACK) report("a control squeezed past its words", el, `${Math.round(seen)} of ${Math.round(whole)}px of its words show`)
   }
   return findings
 })()

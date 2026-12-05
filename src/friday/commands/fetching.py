@@ -174,7 +174,7 @@ def read_calendars(
             found = (ics.google_event(e, tz, way, rules.get(e.get("recurringEventId", ""))) for e in events)
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, until, client)
+        made += take(conn, source, read, settings, now_utc, user_id, until, client, since)
     return made
 
 
@@ -204,7 +204,7 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
             found = (ics.google_event(e, tz, way, e.get("recurrence")) for e in mine)
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client)
+        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"))
     return made
 
 

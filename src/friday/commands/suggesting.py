@@ -6,6 +6,7 @@ import contextlib
 import json
 import sqlite3
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from friday.commands import duplicates
@@ -29,9 +30,10 @@ def take(
     user_id: int,
     until: int | None,
     client: Any | None = None,
+    since: int | None = None,
 ) -> int:
     """Read a source and suggest from what is new or changed (calendar events sorted by the small model when it
-    can), and from what is gone (§22.1)."""
+    can), and from what is gone (§22.1). A calendar read in a window passes its `since` and `until`."""
     try:
         found = read()
     except Exception as error:  # a bad feed mustn't stop the others; it shows in Settings and, repeated, a banner
@@ -59,7 +61,7 @@ def take(
         proposals = proposals + all_day_left_out(conn, raw_id, f, now_utc, until)
         made += suggest(conn, settings, now_utc, user_id, raw_id, proposals, bool(source["trusted"]), source["name"])
         conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [raw_id])
-    made += gone(conn, source, {f.external_id for f in found}, settings, now_utc, user_id, until)
+    made += gone(conn, source, {f.external_id for f in found}, settings, now_utc, user_id, until, since)
     duplicates.set_aside_waiting(conn, settings, user_id, now_utc, write_raw(conn))
     return made
 
@@ -137,14 +139,23 @@ def gone(
     now_utc: int,
     user_id: int,
     until: int | None,
+    since: int | None = None,
 ) -> int:
     """Inputs the source no longer has (cancelled, declined, deleted): their pending suggestions are withdrawn, and
-    an item they made that is still ahead (before `until`, for a calendar read in a window) is suggested dropped."""
+    an item they made that is still ahead (before `until`, for a calendar read in a window) is suggested dropped.
+    Gone means missing from what was read: an event that ended before the window's `since` was only left out by
+    the window, and stays as it is (5 Dec: Thursday's "HW13 due", out of a window from Friday, dropped the to-do
+    the user had moved to Sunday)."""
     made = 0
+    tz = settings["time"].timezone
     for r in rows(
-        conn, "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status != 'ignored'", [source["id"]]
+        conn,
+        "SELECT id, external_id, content FROM raw_inputs WHERE source_id = ? AND status != 'ignored'",
+        [source["id"]],
     ):
         if r["external_id"] in seen:
+            continue
+        if since is not None and (ended := input_end(r["content"], tz)) is not None and ended <= since:
             continue
         conn.execute(
             "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [r["id"]]
@@ -155,6 +166,20 @@ def gone(
         if drops:
             made += suggest(conn, settings, now_utc, user_id, r["id"], drops, bool(source["trusted"]), source["name"])
     return made
+
+
+def input_end(content: str, tz: str) -> int | None:
+    """When a calendar input (as Google, and the Mac app, shape an event) ends, in UTC minutes; None when it doesn't
+    say (a feed's own text, a message)."""
+    try:
+        end = json.loads(content).get("end") or {}
+        if "dateTime" in end:
+            return int(datetime.fromisoformat(end["dateTime"]).timestamp() // 60)
+        if "date" in end:  # an all-day one ends at the start of its `date`, there
+            return to_utc(parse_local(f"{end['date']}T00:00"), tz)
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return None
 
 
 def ahead_drops(made: list[dict[str, Any]], now_utc: int, until: int | None) -> list[Proposed]:

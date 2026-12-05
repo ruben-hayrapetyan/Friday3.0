@@ -582,10 +582,13 @@ kbd.fr-kbd {
   grid-template-columns: 24px minmax(0, 1fr) !important;
   padding: 3px 0;
 }
+/* Its cells wrap rather than run into each other (5 Dec, 390px: "Sat 12 Dec 7:30pmdue Wed 16 Dec 11:59pm", the
+   overflow check's words-over-words rule) */
 [data-tight] .fr-todo-meta {
   grid-column: 2;
   padding-left: 12px !important;
-  gap: 10px !important;
+  gap: 2px 10px !important;
+  flex-wrap: wrap;
 }
 [data-tight] .fr-todo-meta > span {
   min-width: 0 !important;
