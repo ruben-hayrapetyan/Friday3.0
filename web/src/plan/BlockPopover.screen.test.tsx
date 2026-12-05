@@ -263,6 +263,18 @@ describe("an event's card", () => {
     expect((await inCard().findByRole("radio", { name: /^I'm going/ }, { timeout: 5000 })).getAttribute("aria-checked")).toBe("true")
   })
 
+  it("makes one of its times the last, the ones before staying (4 Dec: a repeating event's stop date)", async () => {
+    const event = await lecture("MATH 1910 Lecture", 1)
+    const { user } = await openCard(ofEvent(event))
+    await user.click(await inCard().findByRole("button", { name: "Make this the last one" }))
+    expect((await waitForSent("series_end")).body).toEqual({ id: event.series_id, last_id: event.id })
+    const day = (event.start as string).slice(0, 10)
+    await waitFor(async () => expect((await friday.q<Schemas["SeriesRow"][]>("series_list")).find((r) => r.id === event.series_id)?.ends).toBe(day), { timeout: 10_000 })
+    const left = (await nextWeek()).fixed.filter((f) => f.title === "MATH 1910 Lecture").map((f) => (f.start as string).slice(0, 10))
+    expect(left.length).toBeGreaterThan(0)
+    expect(left.every((d) => d <= day)).toBe(true) // none after it; the first, before it, still there
+  })
+
   it("changes its color from the card, and back to automatic", async () => {
     // 17 Nov, a client's notes: the Color row "is not editable"
     const event = await lecture("MATH 1910 Lecture", 1)

@@ -26,6 +26,7 @@ class Held:
 
     no_room: set[str] = field(default_factory=set)  # never planned after its due, and part of it doesn't fit before
     waiting: dict[str, str] = field(default_factory=dict)  # item → the item with no room (or in a loop) it waits behind
+    why: dict[str, str] = field(default_factory=dict)  # item → why it waits: its own wait's reason (Dependency.why)
     loops: list[list[str]] = field(default_factory=list)
 
     def out(self) -> set[str]:
@@ -54,5 +55,6 @@ def held(problem: Problem, over_units: Mapping[str, int]) -> Held:
             )  # fmt: skip
             if root is not None:
                 out.waiting[key] = root
+                out.why[key] = next((d.why for d in item.depends_on if d.key == source), "yours")
                 break
     return out

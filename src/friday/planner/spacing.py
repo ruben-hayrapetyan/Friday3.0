@@ -40,7 +40,7 @@ def spaced(
             changed[times[0].id] = after_last(times[0], gap, done)
         times = [changed.get(item.id, item) for item in times]
         for before, after in zip(times, times[1:], strict=False):
-            waits.append(Dependency(after.id, before.id, 1.0, wait(before, after, gap, times)))
+            waits.append(Dependency(after.id, before.id, 1.0, wait(before, after, gap, times), why="spacing"))
     originals = {item.id: item for times in by_series.values() for item in times}
     return [changed.get(item.id, item) for item in items], waits, originals
 

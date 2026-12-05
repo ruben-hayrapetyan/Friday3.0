@@ -395,6 +395,23 @@ describe("Repeating", () => {
     expect((await waitForSent("series_edit")).body).toEqual({ id: 12, area: "MATH 1910" })
   })
 
+  it("gives a repeating event a stop date, a habit none (4 Dec: \"not for repeated tasks rather repeated events\")", async () => {
+    const { user } = await openFriday("/settings/repeating")
+    await screen.findByText("Habits and routines")
+    expect(within(line("Laundry")).queryByRole("button", { name: "Ends, Laundry" })).toBeNull()
+    const lab = within(line("CHEM 2090 Lab"))
+    expect(lab.getByRole("button", { name: "Ends, CHEM 2090 Lab" }).textContent).toContain("Never")
+    await user.click(lab.getByRole("button", { name: "Ends, CHEM 2090 Lab" }))
+    await user.click(screen.getByRole("option", { name: /^End of this month/ }))
+    const sentEnd = (await waitForSent("series_end")).body as { id: number; last: string; times: null }
+    const id = (await friday.q<{ id: number; title: string }[]>("series_list")).find((r) => r.title === "CHEM 2090 Lab")?.id
+    expect(sentEnd).toEqual({ id, last: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), times: null })
+    await waitFor(() => expect(within(line("CHEM 2090 Lab")).getByRole("button", { name: "Ends, CHEM 2090 Lab" }).textContent).toMatch(/more times|the last|none left/))
+    await user.click(within(line("CHEM 2090 Lab")).getByRole("button", { name: "Ends, CHEM 2090 Lab" }))
+    await user.click(screen.getByRole("option", { name: "Never" }))
+    expect((await waitForSent("series_end")).body).toEqual({ id, last: null, times: null })
+  })
+
   it("stops a repeat, starts it again, and deletes one", async () => {
     const { user, client } = await openFriday("/settings/repeating")
     await screen.findByText("Habits and routines")

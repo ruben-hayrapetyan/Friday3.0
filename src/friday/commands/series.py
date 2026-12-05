@@ -17,6 +17,7 @@ from friday.api.commands import (
     SeriesAddInput,
     SeriesDeleteInput,
     SeriesEditInput,
+    SeriesEndInput,
     SeriesOut,
     SeriesRef,
     SeriesSpacingInput,
@@ -36,7 +37,15 @@ from friday.commands.registry import Ctx, command, query
 from friday.commands.timer import stop_timer
 from friday.core.db import one, rows
 from friday.core.items import FieldError, with_defaults
-from friday.core.recurrence import counted_on, describe, ending_before, next_occurrence, read_repeat
+from friday.core.recurrence import (
+    counted_on,
+    describe,
+    ending_before,
+    last_day,
+    next_occurrence,
+    read_repeat,
+    with_end,
+)
 from friday.core.rows import item_to_row
 from friday.core.series import Series, make_occurrence, materialize, occurrence_timing
 from friday.core.settings import minutes_of
@@ -528,6 +537,75 @@ def series_stop(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
     return series_out(ctx, inp.id)
 
 
+@command("series_end", affects_plan=True)
+def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
+    """When a repeat stops (4 Dec, the user: "add functionality for making a repeat have a stop date"; for repeating
+    events: the editor's Ends, "Make this the last one" on its card, Settings → Repeating). Its times after the last
+    day go, from your calendars too for Friday's own; what you did stays. A calendar's own repeat keeps its rule there
+    and Friday's stop date beside it: no time after it comes in. A later date, or none, brings back the times an
+    earlier one took, and makes the rest."""
+    found = load_series(ctx, inp.id)
+    start = parse_local(found["dtstart_local"])
+    external = bool(found["external_id"])
+    if inp.last_id is not None:
+        item = require_item(ctx, inp.last_id)
+        if item.series_id != inp.id or not item.occurrence_date:
+            raise FieldError("last_id", f"T{inp.last_id} isn't one of this repeat's times")
+        last: date | None = date.fromisoformat(item.occurrence_date)
+    elif inp.times is not None:
+        last = last_day(with_end(found["rrule"], times=inp.times), start)
+    else:
+        last = date.fromisoformat(inp.last) if inp.last else None
+    if last is not None and last < start.date():
+        raise FieldError("last", f"{template_title(found)} starts {start:%b} {start.day}: end it on that day or later")
+    if external:
+        ctx.db.update("series", {"id": inp.id}, {"ends_on": last.isoformat() if last else None})
+    else:
+        times = inp.times if inp.last_id is None and inp.last is None else None
+        rule = with_end(found["rrule"], None if times else last, times)
+        ctx.db.update("series", {"id": inp.id}, {"rrule": rule, "updated_utc": ctx.now_text})
+    taken = set(json.loads(found["ended_items"] or "[]"))
+    if last is not None:
+        after = last + timedelta(days=1)
+        undone = [r["id"] for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND status = 'todo' "
+                                        "AND occurrence_date >= ?", [inp.id, after.isoformat()])]  # fmt: skip
+        remove_future_occurrences(ctx, inp.id, after, from_calendar=not external, keep_changed=False)
+        taken |= {i for i in undone if (ctx.db.fetch("items", {"id": i}) or {}).get("status") == "dropped"}
+    dates = {r["id"]: r["occurrence_date"] for r in rows(ctx.conn, "SELECT id, occurrence_date FROM items WHERE "
+                                                          "series_id = ?", [inp.id])}  # fmt: skip
+    back = sorted(i for i in taken if i in dates and (last is None or dates[i] <= last.isoformat()))
+    if back:
+        bring_back_stopped(ctx, inp.id, back)
+    ctx.db.update("series", {"id": inp.id}, {"ended_items": json.dumps(sorted(taken - set(back)))})
+    if external:
+        if last is None or back or (found["ends_on"] and last.isoformat() > found["ends_on"]):
+            reread_repeat(ctx, found["external_id"])
+    elif found["active"]:
+        materialize_series(ctx, inp.id)
+    return series_out(ctx, inp.id)
+
+
+def coming(ctx: Ctx, series_id: int) -> int:
+    """A repeat's times still to come, today's included ("3 more times", beside its stop date)."""
+    found = one(
+        ctx.conn,
+        "SELECT count(*) AS n FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
+        [series_id, ctx.today.isoformat()],
+    )
+    return int(found["n"]) if found else 0
+
+
+def template_title(row: dict[str, Any]) -> str:
+    return json.loads(row["template"]).get("title", "It")
+
+
+def ends_of(row: dict[str, Any]) -> date | None:
+    """The day a repeat's last time is on: Friday's stop date for a calendar's repeat, else its rule's end."""
+    if row["external_id"]:
+        return date.fromisoformat(row["ends_on"]) if row["ends_on"] else None
+    return last_day(row["rrule"], parse_local(row["dtstart_local"]))
+
+
 def todo_ids(ctx: Ctx, series_id: int) -> list[int]:
     """A repeat's times still to do from today on."""
     found = rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
@@ -712,6 +790,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
         if row["id"] in unnamed:
             continue
         template = json.loads(row["template"])
+        ends = ends_of(row)
         nxt = one(
             ctx.conn,
             "SELECT id, COALESCE(start_utc, due_utc, release_utc) AS at FROM items WHERE series_id = ? "
@@ -725,6 +804,8 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
             "WHERE i.series_id = ? OR s.batch = ? LIMIT 1",
             [row["id"], "repeat:" + (row["external_id"] or "").removeprefix("gcal:")],
         )
+        if ends is not None and ends < ctx.today:
+            continue  # ended: it leaves the list once its last time is past (4 Dec, the user's choice "Remove it")
         out.append(
             SeriesRow(
                 id=row["id"],
@@ -741,6 +822,8 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 active=bool(row["active"]),
                 external=bool(row["external_id"]),
                 min_gap_days=row["min_gap_days"],
+                ends=ends.isoformat() if ends else None,
+                left=coming(ctx, row["id"]) if ends else None,
             )
         )
     return out

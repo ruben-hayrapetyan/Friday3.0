@@ -21,7 +21,9 @@ import { PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
 import { addDays, fromMin, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { CUSTOM, dayOf, daysIn, LETTERS, movedRule, onDays, RRULE_DAYS, repeatChoices, sayRepeat, splitCount, withCount } from "./repeats"
+import { EndsChoice } from "./EndsChoice"
 import { type EventDraft, useShell } from "./ShellContext"
+import { useSeriesRow } from "@/settings/Repeating"
 import { TimeInput } from "@/components/fr/TimeInput"
 
 
@@ -95,7 +97,7 @@ function EventFit({ draft, onTime }: { draft: EventDraft; onTime: (start: string
 }
 
 export function EventPane({ draft }: { draft: EventDraft }) {
-  const { setEvent } = useShell()
+  const { setEvent, today } = useShell()
   const { light } = useLook()
   const add = useCommand("add", { label: () => `Added ${draft.title || "the event"}`, optimistic: (c, input) => placeEvent(c, input, standIn()) })
   const edit = useCommand("edit", { label: () => `Saved ${draft.title}`, optimistic: placeEvent })
@@ -269,9 +271,22 @@ export function EventPane({ draft }: { draft: EventDraft }) {
         {draft.every ? ` · ${sayRepeat(draft.every, draft.start).replace(/^Every/, "every")}` : ""}
       </span>
       {isNew || (draft.seriesId === null && !draft.calendar && staged === null) ? (
-        <Row label="Repeats">
-          <RepeatChoice every={draft.every} start={draft.start} onChange={(every) => set({ every })} />
-        </Row>
+        <>
+          <Row label="Repeats">
+            <RepeatChoice every={draft.every} start={draft.start} onChange={(every) => set({ every })} />
+          </Row>
+          {draft.every && (
+            <Row label="Ends">
+              {/* a new repeat's end goes with its rule (4 Dec: a repeating event's stop date) */}
+              <EndsChoice
+                end={{ last: splitCount(draft.every).until, times: splitCount(draft.every).count }}
+                today={today}
+                first={draft.start}
+                onPick={(end) => set({ every: withCount(splitCount(draft.every ?? "").base, end.times, end.last) })}
+              />
+            </Row>
+          )}
+        </>
       ) : draft.seriesId !== null ? (
         <>
           {!draft.calendar && seriesRule && (
@@ -279,6 +294,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
               <RepeatChoice every={draft.every ?? `rrule:${seriesRule}`} start={draft.start} onChange={(every) => set({ every })} />
             </Row>
           )}
+          <SeriesEnds seriesId={draft.seriesId} calendar={draft.calendar} />
           <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
             <Icon name="repeat" size={13} />
             {external ? `${pattern ? `Repeats ${pattern.replace(/^Every/, "every")} in` : "Repeats in"} ${draft.calendar ?? "your calendar"}: changes here are to this time only.` : "Saving asks: this time, or this and later."}
@@ -423,10 +439,34 @@ export function useSeriesPattern(seriesId: number | null | undefined): string | 
   return series?.find((r) => r.id === seriesId)?.pattern ?? null
 }
 
+/** A saved repeat's Ends: changed at once for the whole repeat (`series_end`), not a time's edit saved with the rest.
+ * A calendar's own repeat stops in Friday from that day. */
+function SeriesEnds({ seriesId, calendar }: { seriesId: number; calendar: string | null }) {
+  const { today } = useShell()
+  const row = useSeriesRow(seriesId)
+  const end = useCommand("series_end", { label: (o) => `${row?.title ?? "It"} repeats ${o.result.description.replace(/^Every/, "every")}` })
+  if (!row) return null
+  return (
+    <>
+      <Row label="Ends">
+        <EndsChoice
+          end={{ last: row.ends ?? null, times: row.external ? null : splitCount(`rrule:${row.rule}`).count }}
+          left={row.left}
+          today={today}
+          onPick={(e) => end({ id: seriesId, last: e.last, times: e.times })}
+        />
+      </Row>
+      {row.external && (
+        <span className="fr-kicker">Ends is for every time: Friday stops showing it after that day{calendar ? `, while ${calendar} still repeats it` : ""}.</span>
+      )}
+    </>
+  )
+}
+
 /** Repeats: the choices with the event's own day, "Certain days…" with a button a day, and how many times. */
 function RepeatChoice({ every, start, onChange }: { every: string | null; start: string; onChange: (every: string | null) => void }) {
   const choices = repeatChoices(start)
-  const { base, count } = splitCount(every ?? "")
+  const { base, count, until } = splitCount(every ?? "")
   const known = choices.some((c) => c.value === base)
   const [custom, setCustom] = useState(!!every && !known && daysIn(base) !== null)
   // A rule from before (the old list's "Every week") is shown in words rather than as nothing.
@@ -440,7 +480,7 @@ function RepeatChoice({ every, start, onChange }: { every: string | null; start:
         value={custom ? CUSTOM : every ? base : ""}
         onPick={(v) => {
           setCustom(v === CUSTOM)
-          onChange(v === CUSTOM ? withCount(onDays(days), count) : v ? withCount(v, count) : null)
+          onChange(v === CUSTOM ? withCount(onDays(days), count, until) : v ? withCount(v, count, until) : null)
         }}
         label="Repeats"
       />
@@ -456,7 +496,7 @@ function RepeatChoice({ every, start, onChange }: { every: string | null; start:
                 aria-label={RRULE_DAYS[d]}
                 onClick={() => {
                   const next = on ? days.filter((x) => x !== d) : [...days, d]
-                  if (next.length) onChange(withCount(onDays(next), count))
+                  if (next.length) onChange(withCount(onDays(next), count, until))
                 }}
                 style={{ width: 28, height: 28, border: 0, borderRadius: "50%", font: "inherit", fontSize: 12, cursor: "pointer", background: on ? "var(--color-accent)" : "transparent", color: on ? "var(--fr-ink)" : "var(--color-text)", boxShadow: on ? "none" : "inset 0 0 0 1px color-mix(in srgb, var(--color-text) 12%, transparent)" }}
               >
@@ -464,26 +504,6 @@ function RepeatChoice({ every, start, onChange }: { every: string | null; start:
               </button>
             )
           })}
-        </span>
-      )}
-      {every && (
-        <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
-          Ends
-          <Seg
-            options={[
-              { value: "never", label: "Never" },
-              { value: "after", label: "After" },
-            ]}
-            value={count ? "after" : "never"}
-            onPick={(v) => onChange(withCount(base, v === "after" ? 10 : null))}
-            size="small"
-          />
-          {count && (
-            <>
-              <input className="input tnum" type="number" min={1} max={500} value={count} onChange={(e) => Number(e.target.value) >= 1 && onChange(withCount(base, Math.min(500, Number(e.target.value))))} aria-label="Times" style={{ width: 64, padding: "2px 6px", minHeight: 0 }} />
-              times
-            </>
-          )}
         </span>
       )}
     </span>

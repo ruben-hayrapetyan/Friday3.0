@@ -1306,6 +1306,14 @@ VERBS = {
         True,
         "Change a series from a date on (today when left out); an imported calendar repeat's tag and kind only.",
     ),
+    "series_end": Verb(
+        "POST",
+        "/api/c/series_end",
+        commands.SeriesEndInput,
+        True,
+        True,
+        'When a repeat stops (4 Dec, the user: "add functionality for making a repeat have a stop date"; for repeating',
+    ),
     "series_list": Verb(
         "GET",
         "/api/q/series_list",

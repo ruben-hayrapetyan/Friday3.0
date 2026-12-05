@@ -90,6 +90,11 @@ function Break({ decision, onDone }: { decision: Decision; onDone: Done }) {
   )
 }
 
+type Waiting = NonNullable<Schemas["LateItem"]["waiting"]>[number]
+/** What waits for it as a project's steps or waits you set, and the long-term work Short term before long term holds. */
+const steps = (i: { waiting?: Waiting[] }) => (i.waiting ?? []).filter((w) => w.why !== "short_term")
+const longTerm = (i: { waiting?: Waiting[] }) => (i.waiting ?? []).filter((w) => w.why === "short_term")
+
 /** "Step 3", "Step 3 and Step 4", "Step 3, Step 4 and 2 more". */
 const listed = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names[0]}, ${names[1]} and ${names.length - 2} more`)
 
@@ -113,14 +118,34 @@ function Late({ decision, onDone }: { decision: Decision; onDone: Done }) {
             </button>
             {/* steps waiting for it while it has no room (19 Nov: "keep them waiting, both ask in inbox and also say
                 why"): named, with letting them go on without it, or dropping it */}
-            {(i.waiting?.length ?? 0) > 0 && (
+            {/* steps waiting for it while it has no room (19 Nov: "keep them waiting, both ask in inbox and also say
+                why"): named, with letting them go on without it, or dropping it */}
+            {steps(i).length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 2px 8px" }}>
                 <span style={{ fontSize: 13, color: "var(--color-neutral-300)", textWrap: "pretty" }}>
-                  {listed(i.waiting!.map((w) => w.title))} {i.waiting!.length === 1 ? "waits" : "wait"} for it: it has no room before its due, so {i.waiting!.length === 1 ? "it isn't" : "they aren't"} planned.
+                  {listed(steps(i).map((w) => w.title))} {steps(i).length === 1 ? "waits" : "wait"} for it: it has no room before its due, so {steps(i).length === 1 ? "it isn't" : "they aren't"} planned.
                 </span>
                 <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn btn-secondary" onClick={() => goOn({ id: i.waiting![0].id, any_time: true })} style={{ fontSize: 12 }}>
-                    Let {i.waiting!.length === 1 ? "it" : "them"} go on without it
+                  <button className="btn btn-secondary" onClick={() => goOn({ id: steps(i)[0].id, any_time: true })} style={{ fontSize: 12 }}>
+                    Let {steps(i).length === 1 ? "it" : "them"} go on without it
+                  </button>
+                  <button className="btn btn-ghost" onClick={() => drop({ id: i.item_id })} style={{ fontSize: 12 }}>
+                    Drop {i.title}
+                  </button>
+                </span>
+              </div>
+            )}
+            {/* long-term work your "Short term before long term" holds back: not its steps, so said as what it is, with
+                where that's set (4 Dec, the user: "those are long term things with no due date. why do they have
+                anything to do with a project", "this is very poorly worded") */}
+            {longTerm(i).length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 2px 8px" }}>
+                <span style={{ fontSize: 13, color: "var(--color-neutral-300)", textWrap: "pretty" }}>
+                  Your long-term work ({listed(longTerm(i).map((w) => w.title))}) waits until this week’s short-term work is done, as “Short term before long term” says. This one has no room before its due, so {longTerm(i).length === 1 ? "it isn’t" : "they aren’t"} planned until then.
+                </span>
+                <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button className="btn btn-secondary" onClick={() => navigate("/settings/tags")} style={{ fontSize: 12 }}>
+                    Change it in Settings
                   </button>
                   <button className="btn btn-ghost" onClick={() => drop({ id: i.item_id })} style={{ fontSize: 12 }}>
                     Drop {i.title}

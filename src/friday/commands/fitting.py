@@ -14,6 +14,7 @@ an event (going to an optional one is an event over its time), a shove, a rule, 
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from friday.api.commands import FitInput
 from friday.api.views import FitLate, FitOut, FitTime
@@ -155,9 +156,7 @@ def exactly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
     blocks = lambda assembled: {(b.item_id, b.start_utc, b.end_utc) for b in assembled.blocks}  # noqa: E731
     known = {i.id for i in before.items}
     moved = sum(1 for b in blocks(plan) - blocks(without) if b[0] in known)  # yours that move, not the new one's
-    later_nights = plan.report.get("rule_totals", {}).get("late_night", 0) > report.get("rule_totals", {}).get(
-        "late_night", 0
-    )
+    later_nights = nights(plan.report) > nights(report)
     if later:
         return FitOut(verdict="late", said=listed(later), exact=True, later=later, moved=moved)
     if later_nights:
@@ -198,3 +197,9 @@ def other_times(ctx: Ctx, before: Snapshot, event: Item) -> list[FitTime]:
             if len(out) == SHOWN:
                 break
     return out
+
+
+def nights(report: dict[str, Any]) -> int:
+    """How late the nights are, by the late-night rule's two parts: the evening and past bedtime (build.sleep_first)."""
+    totals = report.get("rule_totals", {})
+    return totals.get("late_night", 0) + totals.get("late_night:past_bed", 0)

@@ -217,7 +217,16 @@ def rule_clashes(snapshot: Snapshot, names: Iterable[str]) -> dict[str, Clash | 
 
 
 def by_day(plan: AssembledPlan) -> dict[str, dict[str, int]]:
-    return {d: t for d, t in plan.report.get("rule_totals_by_day", {}).items() if d != "other"}
+    return {d: as_yours(t) for d, t in plan.report.get("rule_totals_by_day", {}).items() if d != "other"}
+
+
+def as_yours(totals: dict[str, int]) -> dict[str, int]:
+    """Rule totals by your rules: a part built beside one ("late_night:past_bed", build.sleep_first) counts as it."""
+    out: dict[str, int] = {}
+    for name, cost in totals.items():
+        mine = name.removesuffix(":past_bed")
+        out[mine] = out.get(mine, 0) + cost
+    return out
 
 
 def clash_of(snapshot: Snapshot, name: str, before_plan: AssembledPlan, after_plan: AssembledPlan) -> Clash | None:

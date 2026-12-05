@@ -66,6 +66,7 @@ def way_out(ctx: Ctx, current: dict[str, int], weights: dict[str, float], seed: 
 # What a way gains or gives up by each rule (personal's PHRASES): costing less, then costing more.
 PHRASES = {
     "late_night": ("less late-night work", "more late-night work"),
+    "late_night:past_bed": ("less work past your bedtime", "more work past your bedtime"),  # Sleep first (build.py)
     "deep_run": ("shorter stretches of focus", "longer stretches of focus"),
     "weekday_evenings": ("freer weekday evenings", "busier weekday evenings"),
     "weekends": ("freer weekends", "busier weekends"),

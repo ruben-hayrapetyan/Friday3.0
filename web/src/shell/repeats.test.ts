@@ -32,7 +32,15 @@ describe("how an event repeats", () => {
     expect(daysIn("rrule:FREQ=DAILY")).toBeNull()
     expect(withCount("rrule:FREQ=DAILY", 5)).toBe("rrule:FREQ=DAILY;COUNT=5")
     expect(withCount("rrule:FREQ=DAILY", null)).toBe("rrule:FREQ=DAILY")
-    expect(splitCount("rrule:FREQ=DAILY;COUNT=5")).toEqual({ base: "rrule:FREQ=DAILY", count: 5 })
+    expect(splitCount("rrule:FREQ=DAILY;COUNT=5")).toEqual({ base: "rrule:FREQ=DAILY", count: 5, until: null })
+  })
+
+  it("ends on a day, the end said in words, and keeps it when its days change (4 Dec: a repeating event's stop date)", () => {
+    expect(withCount("rrule:FREQ=WEEKLY;BYDAY=TU,TH", null, "2026-12-10")).toBe("rrule:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261210T235959")
+    expect(splitCount("rrule:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261210T235959")).toEqual({ base: "rrule:FREQ=WEEKLY;BYDAY=TU,TH", count: null, until: "2026-12-10" })
+    expect(withCount("rrule:FREQ=DAILY", 3, "2026-12-10")).toBe("rrule:FREQ=DAILY;COUNT=3") // a count wins: one end only
+    expect(sayRepeat("rrule:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261210T235959", "2026-12-01T10:00")).toBe("Every Tue, Thu, until Dec 10")
+    expect(movedRule("rrule:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261210T235959", "2026-12-01", "2026-12-02")).toBe("rrule:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261210T235959")
   })
 
   it("moves a weekly rule with the event's day, and leaves others", () => {

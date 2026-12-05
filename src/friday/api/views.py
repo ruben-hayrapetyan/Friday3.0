@@ -187,6 +187,9 @@ class EffectOut(Model):
 class WaitingStep(Model):
     id: int
     title: str
+    # why it waits (planner/build.Dependency.why): "step", "yours", "part", "spacing", or "short_term" (your Short term
+    # before long term holding long-term work back: not a step of it, 4 Dec)
+    why: str = "step"
 
 
 class LateItem(Model):
@@ -848,6 +851,8 @@ class SeriesRow(Model):
     min_gap_days: float | None = None  # its times kept at least this many days apart (C50)
     next_id: int | None = None  # the next open time, which Settings → Repeating opens in its editor (8 Nov)
     rule: str = ""  # how it repeats (an RRULE), for the editor's Repeats
+    ends: str | None = None  # the day of its last time, local YYYY-MM-DD; None if it never ends
+    left: int | None = None  # with an end: its times still to come, today's included
 
 
 class DuplicateGroup(Model):

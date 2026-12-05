@@ -98,6 +98,10 @@ def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
     # the Rules page's words for the built-in ones ("Wind down before bed", not "late night"; audit, 8 Nov)
     mine = readings(ctx)
     reasons = {r.name: words(r, mine) for r in ctx.settings["rules"]}
+    # work past bedtime, the late-night rule's part built in the deadlines stage ("Sleep first", planner/build.py)
+    reasons |= {
+        f"{r.name}:past_bed": "Working past your bedtime" for r in ctx.settings["rules"] if r.type == "late_night"
+    }
     top = sorted(((name, cost) for name, cost in costs.items() if cost), key=lambda nc: -nc[1])[:2]
     parts += [f"costs {cost / 100:.1f} for {reasons.get(name, name).replace('_', ' ')}" for name, cost in top]
     shaped = shaping(ctx, parse_utc(start))

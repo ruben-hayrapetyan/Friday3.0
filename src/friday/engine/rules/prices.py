@@ -104,10 +104,22 @@ class SoftLate(Rule):
 
 @rule_type("late_night")
 class LateNight(Rule):
+    """Work late in the evening and past your bedtime costs, more the later it is; the first hour after waking and the
+    wind-down before bed cost too. Late starts at 10pm, or three hours before your bedtime if that's later. Each
+    hour is priced against the night it falls in: one before you wake is the night
+    before's, whatever day Friday files it under (4 Dec, a tester's notes: with a bedtime of 4:30am and the day turning
+    at 4am, 4:30-5:30am was priced as the new day's free morning, and readings went there with the evening free).
+
+    `part` splits it in two: "evening" (the price up to bedtime, the morning and the wind-down) stays yours in the
+    wellbeing stage, weighed by the day's pace; "past_bed" (work after bedtime) is built beside it, in the same stage,
+    and no pace makes it cheaper (the user's choice "Sleep first": work past your bedtime only when it can't fit at
+    normal hours before its due). "all" is both, as one rule."""
+
     default_stage = "wellbeing"
 
     class Params(Rule.Params):
-        gradient_start: Clock = 22 * 60
+        gradient_start: Clock = 22 * 60  # late from here, or `before_bed_h` before your bedtime if that's later
+        before_bed_h: float = 3.0
         a: float = 2
         b: float = 20
         debt_factor: float = 0.5
@@ -115,6 +127,8 @@ class LateNight(Rule):
         morning: float = 2
         morning_min: int = 60
         evening: float = 2  # an hour in your learned wind-down before bed (tracked sleep), as the morning's
+        part: Literal["all", "evening", "past_bed"] = "all"
+        night_before: bool = True  # an hour before you wake is the night before's (off: the research's pricing)
 
     def prepare(self, problem):
         super().prepare(problem)
@@ -133,30 +147,43 @@ class LateNight(Rule):
         self.routine_on = {day + timedelta(days=1): night.routine_min for day, night in problem.nights.items()}
 
     def day_mult(self, day):
-        return self.problem.scales[day].late_night_weight
+        # past bedtime is sleep, which a pace doesn't trade ("Sleep first"); the evening is the pace's to weigh
+        return 1.0 if self.p.part == "past_bed" else self.problem.scales[day].late_night_weight
 
     def price(self, item, s):
         grid = self.problem.grid
         if s == grid.S:
             return 0.0
         slot = grid.slots[s]
-        tau, bed = self.slot_end_hours[s], self.bed_hours[slot.date]
-        debt = self.problem.nights[slot.date].debt_hours
-        multiplier = 1 + self.p.debt_factor * self.problem.scales[slot.day].debt_factor * debt
-        gradient = self.p.gradient_start / 60
+        tau = self.slot_end_hours[s]
         wake = self.wake_on.get(slot.date)
+        night_of = slot.date
+        if (
+            self.p.night_before
+            and wake is not None
+            and slot.start_utc < wake
+            and (slot.date - timedelta(days=1)) in self.problem.nights
+        ):
+            # before you wake: the night before's hour, counted from that night's own midnight
+            night_of, tau = slot.date - timedelta(days=1), tau + 24
+        bed = self.bed_hours[night_of]
+        debt = self.problem.nights[night_of].debt_hours
+        multiplier = 1 + self.p.debt_factor * self.problem.scales[slot.day].debt_factor * debt
+        past_bed = self.p.b * multiplier * max(0.0, tau - bed)
+        if self.p.part == "past_bed":
+            return past_bed
+        # late is late for you: 10pm for a bedtime of 1am or earlier, 1:30am for one of 4:30am (4 Dec, a tester's
+        # notes: their evening from 10pm cost as late, and the hour after their bedtime, filed under the next day,
+        # didn't)
+        gradient = max(self.p.gradient_start / 60, bed - self.p.before_bed_h)
         routine = self.routine_on.get(slot.date)
         morning = self.p.morning_min if routine is None else routine
         waking = self.p.morning if wake is not None and wake <= slot.start_utc < wake + morning else 0.0
         night = self.problem.nights[slot.date]  # after "Done with work" nothing is planned: the night's wall (core)
         wind = night.wind_down_min
         winding = self.p.evening if wind and slot.end_utc > night.bedtime_utc - wind else 0.0
-        return (
-            self.p.a * max(0.0, min(tau, bed) - gradient)
-            + self.p.b * multiplier * max(0.0, tau - bed)
-            + waking
-            + winding
-        )
+        evening = self.p.a * max(0.0, min(tau, bed) - gradient) + waking + winding
+        return evening if self.p.part == "evening" else evening + past_bed
 
 
 @rule_type("time_preference")

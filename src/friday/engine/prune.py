@@ -56,6 +56,8 @@ def prune(problem: Problem) -> None:
                 continue
             if item.amount == "open" and problem.scales[grid.slots[s].day].open_value_slopes == 0:
                 continue  # at growth 0 an open item is worth nothing that day, so it isn't placed at all
+            if s in item.kept_clear:
+                continue
             owner = problem.lock_owner.get(s)
             if owner is not None and owner != item.key:
                 continue
