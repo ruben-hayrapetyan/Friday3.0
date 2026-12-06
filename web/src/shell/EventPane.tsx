@@ -34,7 +34,7 @@ export function draftAt(start: string, end?: string): EventDraft {
 
 /** An event to edit, as the drawer holds it. */
 export function draftOf(
-  item: Pick<Item, "id" | "title" | "start" | "end" | "series_id" | "color" | "notes" | "calendar" | "saves_to_calendar" | "chroma_color" | "category" | "category_color" | "calendar_color" | "location">,
+  item: Pick<Item, "id" | "title" | "start" | "end" | "series_id" | "color" | "notes" | "calendar" | "saves_to_calendar" | "calendar_repeat" | "chroma_color" | "category" | "category_color" | "calendar_color" | "location">,
 ): EventDraft {
   const start = item.start ?? ""
   const end = item.end ?? start
@@ -53,6 +53,7 @@ export function draftOf(
     seriesId: item.series_id ?? null,
     calendar: item.calendar ?? null,
     savesToCalendar: item.saves_to_calendar ?? false,
+    calendarRepeat: item.calendar_repeat ?? false,
     auto: item.chroma_color
       ? { color: item.chroma_color, from: "as in Chroma" }
       : item.category_color
@@ -111,6 +112,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   // A repeat's pattern changed here (8 Nov: everything about a repeat in its editor): from this time on, never this one
   const newPattern = draft.seriesId !== null && draft.every !== null && draft.every !== (seriesRule ? `rrule:${seriesRule}` : null)
   const [asking, setAsking] = useState(false)
+  const [where, setWhere] = useState(false) // From this one on, for a calendar's own repeat: there too, or only here
+  const asksWhere = !!draft.calendarRepeat && draft.savesToCalendar
   const [which, setWhich] = useState(false) // saving a change to a repeat: this time, or this and later (8 Nov)
   const title = useRef<HTMLInputElement>(null)
   const set = (change: Partial<EventDraft>) => setEvent({ ...draft, ...change })
@@ -121,7 +124,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   useEffect(() => {
     if (isNew) title.current?.focus()
   }, [isNew])
-  useEffect(() => (setAsking(false), setWhich(false)), [draft.id])
+  useEffect(() => (setAsking(false), setWhere(false), setWhich(false)), [draft.id])
   const day = draft.start.slice(0, 10)
   const lastDay = draft.allDay ? addDays(draft.end.slice(0, 10), -1) : day
   // Where a new event is saved (26 Oct: they stayed only in Friday, and wore no color): your choice here, else
@@ -177,11 +180,12 @@ export function EventPane({ draft }: { draft: EventDraft }) {
       sending.current = false
     }
   }
-  const remove = async (how: "one" | "all") => {
+  const remove = async (how: "one" | "all" | "calendar") => {
     if (draft.id === null) return
     if (staged !== null) return (whatIf.remove(staged), close())
-    // "From this one on": this time and every one after it; the ones before stay (1 Dec, the user)
-    const done = how === "all" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId, from_id: draft.id }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
+    // "From this one on": this time and every one after it; the ones before stay (1 Dec, the user); "calendar": on its
+    // calendar too, for a calendar's own repeat (6 Dec, "Ask each time")
+    const done = how !== "one" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId, from_id: draft.id, ...(how === "calendar" ? { from_calendar: true } : {}) }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
     if (done) close()
   }
   // Times are kept as local wall time; moving the date keeps the times, moving the start keeps the length.
@@ -210,7 +214,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   return (
     <div
       onKeyDown={(e) => {
-        if (e.key === "Escape") (e.stopPropagation(), asking ? setAsking(false) : which ? setWhich(false) : close()) // the "which ones?" first
+        if (e.key === "Escape") (e.stopPropagation(), asking ? (setAsking(false), setWhere(false)) : which ? setWhich(false) : close()) // the "which ones?" first
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save()
       }}
       style={{ display: "flex", flexDirection: "column", gap: 14, minHeight: 0, overflowY: "auto", overflowX: "hidden", paddingBottom: 24 }}
@@ -377,12 +381,22 @@ export function EventPane({ draft }: { draft: EventDraft }) {
           Cancel
         </button>
         {!isNew &&
-          (asking ? (
+          (asking && where ? (
+            <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }} role="group" aria-label="Delete it from your calendar too?">
+              <span style={{ fontSize: 12, color: "var(--color-neutral-300)" }}>Delete it from {draft.calendar ?? "your calendar"} too?</span>
+              <button className="btn btn-ghost" onClick={() => remove("all")} title="It stays on your calendar; Friday stops showing it">
+                Only in Friday
+              </button>
+              <button className="btn btn-ghost" onClick={() => remove("calendar")} title={`Deleted from ${draft.calendar ?? "your calendar"} too, from this one on`} style={{ color: "var(--fr-due)" }}>
+                On your calendar too
+              </button>
+            </span>
+          ) : asking ? (
             <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
               <button className="btn btn-ghost" onClick={() => remove("one")}>
                 Just this one
               </button>
-              <button className="btn btn-ghost" onClick={() => remove("all")} style={{ color: "var(--fr-due)" }}>
+              <button className="btn btn-ghost" onClick={() => (asksWhere ? setWhere(true) : remove("all"))} style={{ color: "var(--fr-due)" }}>
                 From this one on
               </button>
             </span>

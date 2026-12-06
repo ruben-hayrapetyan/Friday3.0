@@ -429,6 +429,9 @@ class SeriesDeleteInput(Model):
     id: int
     # the time clicked: it and every time after it go, the ones before stay (1 Dec); none, the whole repeat
     from_id: int | None = None
+    # a calendar's own repeat: deleted on its calendar too, from that time on (6 Dec, the user's choice "Ask each
+    # time"); left out, it's only switched off here and stays on the calendar
+    from_calendar: bool = False
 
 
 class SeriesEndInput(Model):

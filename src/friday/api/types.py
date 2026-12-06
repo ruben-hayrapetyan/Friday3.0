@@ -83,6 +83,7 @@ class ItemOut(Model):
     calendar: str | None = None  # the calendar an event came from
     calendar_color: str | None = None  # its pigment, set in Settings → Calendars
     saves_to_calendar: bool = False  # changes made here are saved back to its calendar
+    calendar_repeat: bool = False  # one of a calendar's own repeats: Delete asks whether it goes there too
     category: str | None = None  # its category (commands/categories.py)
     category_color: str | None = None
     category_by: str | None = None  # who said: "you", "always" (your words), "similar" (its clues), "claude"

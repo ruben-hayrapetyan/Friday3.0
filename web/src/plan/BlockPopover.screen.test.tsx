@@ -6,7 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { addDays } from "@/lib/time"
-import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { asCalendarRepeat, friday, openFriday, sent, waitForSent } from "@/test/friday"
 
 type Plan = Schemas["PlanOut"]
 type Block = Schemas["BlockOut"]
@@ -252,6 +252,50 @@ describe("a repeating block's card", () => {
 
 describe("an event's card", () => {
   const lecture = async (title = "MATH 1910 Lecture", n = 0) => (await nextWeek()).fixed.filter((f) => f.title === title)[n] as Item
+
+  // 6 Dec, the user: classes deleted here stayed on their Google calendar; their choice "Ask each time". A repeat of
+  // the test's own, so the sample's lectures stay for the tests after it.
+  const seminar = async (title: string) => {
+    const day = addDays(await today(), 2)
+    await friday.c("add", { title, when: "fixed", start: `${day}T15:00`, end: `${day}T16:00`, every: "rrule:FREQ=DAILY;COUNT=3" })
+    await settled()
+    return (await nextWeek()).fixed.find((f) => f.title === title) as Item
+  }
+
+  it("asks whether a calendar's own repeat goes from the calendar too, From this one on", async () => {
+    const event = await seminar("Seminar on the calendar")
+    const marked = asCalendarRepeat(event.series_id as number)
+    try {
+      const { user } = await openCard(ofEvent(event))
+      await user.click(inCard().getByRole("button", { name: "Delete" }))
+      await user.click(inCard().getByRole("button", { name: "From this one on" }))
+      const asked = inCard().getByRole("group", { name: "Delete it from your calendar too?" })
+      expect(within(asked).getByRole("button", { name: "Only in Friday" })).toBeTruthy()
+      await user.click(within(asked).getByRole("button", { name: "On your calendar too" }))
+      expect((await waitForSent("series_delete")).body).toEqual({ id: event.series_id, from_id: event.id, from_calendar: true })
+    } finally {
+      marked.restore()
+    }
+  })
+
+  it("Only in Friday leaves a calendar's repeat on the calendar; one of Friday's own isn't asked", async () => {
+    const event = await seminar("Seminar only here")
+    const marked = asCalendarRepeat(event.series_id as number)
+    try {
+      const { user } = await openCard(ofEvent(event))
+      await user.click(inCard().getByRole("button", { name: "Delete" }))
+      await user.click(inCard().getByRole("button", { name: "From this one on" }))
+      await user.click(inCard().getByRole("button", { name: "Only in Friday" }))
+      expect((await waitForSent("series_delete")).body).toEqual({ id: event.series_id, from_id: event.id })
+    } finally {
+      marked.restore()
+    }
+    const own = await seminar("Seminar of Friday's own")
+    const { user } = await openCard(ofEvent(own))
+    await user.click(inCard().getByRole("button", { name: "Delete" }))
+    await user.click(inCard().getByRole("button", { name: "From this one on" }))
+    expect((await waitForSent("series_delete")).body).toEqual({ id: own.series_id, from_id: own.id })
+  })
 
   it("says its calendar, color and category, and that it repeats", async () => {
     const event = await lecture()

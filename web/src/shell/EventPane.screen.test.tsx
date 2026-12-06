@@ -3,7 +3,7 @@
 // `edit`, a repeat asking which times, and deleting one, this one or every one.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { friday, openFriday, waitForSent } from "@/test/friday"
+import { asCalendarRepeat, friday, openFriday, waitForSent } from "@/test/friday"
 
 const host = (action: string) => act(() => void window.dispatchEvent(new CustomEvent("friday:host", { detail: { action } })))
 const field = (name: string) => screen.getByRole("textbox", { name }) as HTMLInputElement
@@ -347,6 +347,28 @@ describe("a repeating event", () => {
     await user.click(screen.getByRole("button", { name: "This and later times" }))
     const sent = await waitForSent("series_edit")
     expect(sent.body).toMatchObject({ every: "rrule:FREQ=DAILY", title: "Swim practice" })
+  })
+
+  // 6 Dec, the user's choice "Ask each time": a calendar's own repeat, from this one on, on the calendar too or not
+  it("asks whether a calendar's own repeat goes from the calendar too", async () => {
+    const day = dayOn(4)
+    const made = (await friday.c<{ result: { series_id: number } }>("add", { title: "Seminar group", when: "fixed", start: `${day}T15:00`, end: `${day}T16:00`, every: "rrule:FREQ=DAILY;COUNT=4" })).result
+    const marked = asCalendarRepeat(made.series_id)
+    try {
+      const { user } = await openFriday("/")
+      await openEvent(user, "Seminar group")
+      await user.click(screen.getByRole("button", { name: "Delete" }))
+      await user.click(screen.getByRole("button", { name: "From this one on" }))
+      await user.keyboard("{Escape}") // the question goes, the drawer stays
+      expect(screen.queryByRole("group", { name: "Delete it from your calendar too?" })).toBeNull()
+      expect(field("Title").value).toBe("Seminar group")
+      await user.click(screen.getByRole("button", { name: "Delete" }))
+      await user.click(screen.getByRole("button", { name: "From this one on" }))
+      await user.click(screen.getByRole("button", { name: "On your calendar too" }))
+      expect((await waitForSent("series_delete")).body).toEqual({ id: made.series_id, from_id: expect.any(Number), from_calendar: true })
+    } finally {
+      marked.restore()
+    }
   })
 
   it("deletes just this one, or every one", async () => {

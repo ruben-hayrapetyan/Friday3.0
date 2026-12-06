@@ -58,3 +58,33 @@ export function holdCommand(name: string) {
     },
   }
 }
+
+/** The server's answers say a repeat's times are a calendar's own, on a calendar Friday saves changes to (the sample's
+ * calendars are read only): every object of the repeat `seriesId` they hold. `restore()` puts fetch back; call it in a
+ * finally. (6 Dec: Delete asks whether such a repeat goes from the calendar too.) */
+export function asCalendarRepeat(seriesId: number) {
+  const real = globalThis.fetch
+  const mark = (x: unknown): void => {
+    if (Array.isArray(x)) return x.forEach(mark)
+    if (!x || typeof x !== "object") return
+    const o = x as Record<string, unknown>
+    if (o.series_id === seriesId) Object.assign(o, { calendar_repeat: true, saves_to_calendar: true })
+    Object.values(o).forEach(mark)
+  }
+  const marked = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    const answer = await real(input, init)
+    if (!url.includes("/api/q/") || !answer.ok) return answer
+    const body = await answer.json()
+    mark(body)
+    return new Response(JSON.stringify(body), { status: answer.status, headers: answer.headers })
+  }) as typeof fetch
+  globalThis.fetch = marked
+  window.fetch = marked
+  return {
+    restore: () => {
+      globalThis.fetch = real
+      window.fetch = real
+    },
+  }
+}
