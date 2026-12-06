@@ -80,7 +80,7 @@ def prepare_questions(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, 
     theta = snapshot.multipliers or None
     versions = day_versions(snapshot, today + timedelta(days=1), seed=now_utc % 10_000)
     pairs = list(combinations(range(len(versions)), 2))
-    made = 0
+    made: list[list[object]] = []
     for _ in range(room):
         pick = choose(
             [(versions[i].features, versions[j].features) for i, j in pairs],
@@ -88,15 +88,13 @@ def prepare_questions(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, 
             rules,
             theta,
             0.0 if anyway else learn.query_stop_disagreement,
-            seed=now_utc % 10_000 + made,
+            seed=now_utc % 10_000 + len(made),
         )
         if pick is None:
             break
         i, j = pairs.pop(pick)
         a, b = versions[i], versions[j]
-        conn.execute(
-            "INSERT INTO comparisons (user_id, asked_utc, plan_a, plan_b, features_a, features_b, source, dials) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'question', ?)",
+        made.append(
             [
                 user_id,
                 format_utc(now_utc),
@@ -105,10 +103,23 @@ def prepare_questions(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, 
                 json.dumps({"rules": a.features, "templates": a.templates}),
                 json.dumps({"rules": b.features, "templates": b.templates}),
                 json.dumps({}),
-            ],
+            ]
         )
-        made += 1
-    return made
+    # The day's questions appear together: written one by one, a review or Inbox read between two found some of them
+    # (5 Dec, debian under load: one of three). A savepoint, as a caller may be in a transaction of its own.
+    conn.execute("SAVEPOINT questions")
+    try:
+        conn.executemany(
+            "INSERT INTO comparisons (user_id, asked_utc, plan_a, plan_b, features_a, features_b, source, dials) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'question', ?)",
+            made,
+        )
+    except BaseException:
+        conn.execute("ROLLBACK TO questions")
+        conn.execute("RELEASE questions")
+        raise
+    conn.execute("RELEASE questions")
+    return len(made)
 
 
 def noise(found: list[Comparison], rules: tuple[str, ...]) -> float:
