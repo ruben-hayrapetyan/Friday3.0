@@ -609,6 +609,19 @@ def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
     return True
 
 
+def delete_on_calendar(ctx: Ctx, series_id: int, from_day: date) -> bool:
+    """A calendar's own repeat deleted on its calendar from `from_day` on (6 Dec, the user: classes deleted here on
+    2 Dec were still on their Google calendar; their choice "Ask each time"): one "this and every later time" delete,
+    sent from its first time on or after that day that's tied to the calendar, whether still to do or already taken
+    off here. Says whether it was queued: not where the calendar takes no changes from Friday."""
+    links = event_links(ctx.conn, ctx.user_id)
+    later = "SELECT id FROM items WHERE series_id = ? AND occurrence_date >= ? ORDER BY occurrence_date, id"
+    for r in rows(ctx.conn, later, [series_id, from_day.isoformat()]):
+        if r["id"] in links:
+            return queue_event_write(ctx, require_item(ctx, r["id"]), "delete_from")
+    return False
+
+
 def coming(ctx: Ctx, series_id: int) -> int:
     """A repeat's times still to come, today's included ("3 more times", beside its stop date)."""
     found = one(
@@ -641,7 +654,8 @@ def todo_ids(ctx: Ctx, series_id: int) -> list[int]:
 def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
     """Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from
     its first undone time on, every later year or week included. An imported calendar repeat is switched off
-    instead, so your calendar doesn't offer it again. From a time of it (`from_id`), that time and every one after
+    instead, so your calendar doesn't offer it again; with `from_calendar`, it's deleted there too from that time on
+    (today, for the whole repeat). From a time of it (`from_id`), that time and every one after
     it go and the repeat ends the day before; the times before it stay (1 Dec, the user: "when i click delete every
     one i mean delete every one starting from that point on")."""
     found = load_series(ctx, inp.id)
@@ -654,9 +668,11 @@ def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
         earlier = one(ctx.conn, "SELECT 1 FROM items WHERE series_id = ? AND occurrence_date < ? LIMIT 1",
                       [inp.id, from_day.isoformat()])  # fmt: skip
         if earlier is not None or from_day > parse_local(found["dtstart_local"]).date():
-            return delete_from(ctx, found, title, from_day)
+            return delete_from(ctx, found, title, from_day, inp.from_calendar)
     if found["external_id"]:
         series_stop(ctx, inp)
+        if inp.from_calendar and delete_on_calendar(ctx, inp.id, ctx.today):
+            return Changed(message=f"{title} deleted, from today on on your calendar too")
         return Changed(message=f"{title} switched off; your calendar won't bring it back")
     remove_future_occurrences(ctx, inp.id, date.min, and_later=True, keep_changed=False)
     for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ?", [inp.id]):
@@ -665,13 +681,17 @@ def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
     return Changed(message=f"{title} deleted; what you did stays in your history")
 
 
-def delete_from(ctx: Ctx, found: dict, title: str, from_day: date) -> Changed:
+def delete_from(ctx: Ctx, found: dict, title: str, from_day: date, from_calendar: bool = False) -> Changed:
     """A repeat's times from `from_day` on deleted and the repeat ended the day before, so they don't come back; on a
-    calendar, from that time on. A calendar's own repeat stops coming in from that day, and stays on the calendar."""
+    calendar, from that time on. A calendar's own repeat stops coming in from that day, and stays on the calendar
+    unless you said to delete it there too (`from_calendar`)."""
     said_day = f"{from_day:%a} {from_day:%b} {from_day.day}"
     if found["external_id"]:
         remove_future_occurrences(ctx, found["id"], from_day, from_calendar=False, keep_changed=False)
         ctx.db.update("series", {"id": found["id"]}, {"active": 0, "updated_utc": ctx.now_text})
+        if from_calendar and delete_on_calendar(ctx, found["id"], from_day):
+            said = f"{title} deleted from {said_day} on, on your calendar too; the times before it stay"
+            return Changed(message=said)
         return Changed(message=f"{title} switched off from {said_day}; the times before it stay")
     remove_future_occurrences(ctx, found["id"], from_day, and_later=True, keep_changed=False)
     ctx.db.update(

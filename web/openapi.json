@@ -22456,6 +22456,11 @@
       "title": "Saves To Calendar",
       "default": false
      },
+     "calendar_repeat": {
+      "type": "boolean",
+      "title": "Calendar Repeat",
+      "default": false
+     },
      "category": {
       "anyOf": [
        {
@@ -33381,6 +33386,11 @@
        }
       ],
       "title": "From Id"
+     },
+     "from_calendar": {
+      "type": "boolean",
+      "title": "From Calendar",
+      "default": false
      }
     },
     "additionalProperties": false,

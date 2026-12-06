@@ -281,6 +281,20 @@ def shown_calendar(ctx: Ctx, item_id: int, calendar: str | None) -> str | None:
     return shown[0] if shown else calendar
 
 
+def calendar_repeat(ctx: Ctx, series_id: int | None) -> bool:
+    """Whether a time is one of a calendar's own repeats (made there, read in), not one Friday made."""
+    if series_id is None:
+        return False
+    if "calendar_repeats" not in ctx.memo:
+        ctx.memo["calendar_repeats"] = {
+            r[0]
+            for r in ctx.conn.execute(
+                "SELECT id FROM series WHERE user_id = ? AND external_id IS NOT NULL", [ctx.user_id]
+            )
+        }
+    return series_id in ctx.memo["calendar_repeats"]
+
+
 def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     """An event's calendar, category and whether it counts as busy."""
     if item.when != "fixed":
@@ -317,6 +331,7 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
         if calendar
         else None,
         "saves_to_calendar": bool(link) and saves(ctx, link.source_id),
+        "calendar_repeat": calendar_repeat(ctx, item.series_id),
         "category": category.name if category else None,
         "category_color": category.color if category else None,
         "category_by": placed.by,

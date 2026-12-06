@@ -93,8 +93,12 @@ export function BlockPopover() {
   const client = useQueryClient()
   const pattern = useSeriesPattern(detail?.item.series_id)
   const [asking, setAsking] = useState(false)
+  // From this one on, for a calendar's own repeat Friday can change there: on the calendar too, or only here (6 Dec,
+  // the user's choice "Ask each time": classes deleted here stayed on their Google calendar)
+  const [where, setWhere] = useState(false)
   const repeats = detail?.item.series_id != null
-  useEffect(() => setAsking(false), [b?.key])
+  const asksWhere = !!detail?.item.calendar_repeat && !!detail?.item.saves_to_calendar
+  useEffect(() => (setAsking(false), setWhere(false)), [b?.key])
   useEffect(() => {
     if (!b) return
     const press = (e: KeyboardEvent) => {
@@ -292,12 +296,22 @@ export function BlockPopover() {
               Skip this one
             </button>
           )}
-          {asking ? (
+          {asking && where ? (
+            <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }} role="group" aria-label="Delete it from your calendar too?">
+              <span style={{ fontSize: 12, color: "var(--color-neutral-300)" }}>Delete it from {detail?.item.calendar ?? "your calendar"} too?</span>
+              <button className="btn btn-ghost" onClick={runAndClose(() => deleteSeries({ id: item?.series_id as number, from_id: b.item_id }))} title="It stays on your calendar; Friday stops showing it">
+                Only in Friday
+              </button>
+              <button className="btn btn-ghost" onClick={runAndClose(() => deleteSeries({ id: item?.series_id as number, from_id: b.item_id, from_calendar: true }))} title={`Deleted from ${detail?.item.calendar ?? "your calendar"} too, from this one on`} style={{ color: "var(--fr-due)" }}>
+                On your calendar too
+              </button>
+            </span>
+          ) : asking ? (
             <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
               <button className="btn btn-ghost" onClick={runAndClose(() => skip({ id: b.item_id }))}>
                 Just this one
               </button>
-              <button className="btn btn-ghost" onClick={runAndClose(() => deleteSeries({ id: item?.series_id as number, from_id: b.item_id }))} style={{ color: "var(--fr-due)" }}>
+              <button className="btn btn-ghost" onClick={asksWhere ? () => setWhere(true) : runAndClose(() => deleteSeries({ id: item?.series_id as number, from_id: b.item_id }))} style={{ color: "var(--fr-due)" }}>
                 From this one on
               </button>
             </span>

@@ -6810,6 +6810,11 @@ export interface components {
              * @default false
              */
             saves_to_calendar?: boolean;
+            /**
+             * Calendar Repeat
+             * @default false
+             */
+            calendar_repeat?: boolean;
             /** Category */
             category?: string | null;
             /** Category Color */
@@ -10497,6 +10502,11 @@ export interface components {
             id: number;
             /** From Id */
             from_id?: number | null;
+            /**
+             * From Calendar
+             * @default false
+             */
+            from_calendar?: boolean;
         };
         /** SeriesDeleteResult */
         SeriesDeleteResult: {
