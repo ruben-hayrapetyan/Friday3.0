@@ -1,9 +1,15 @@
 /// <reference types="vitest/config" />
+import os from "node:os";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+
+// Two cores for each worker, four at most: a screen worker's Friday plans on threads of its own (FRIDAY_CHAINS=3), so
+// four of them on a four-core machine (GitHub's, debian pinned to four) planned slowly enough that six screen tests ran
+// past their limit (6 Dec), and passed alone. availableParallelism counts only the cores this process may use.
+const WORKERS = Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 2)));
 
 export default defineConfig({
   plugins: [
@@ -38,7 +44,7 @@ export default defineConfig({
   test: {
     projects: [
       // the same number of workers in both, so one run can measure both together (`pnpm coverage`)
-      { extends: true, test: { name: "unit", include: ["src/**/*.test.{ts,tsx}"], exclude: ["src/**/*.screen.test.tsx", "node_modules/**"], maxWorkers: 4 } },
+      { extends: true, test: { name: "unit", include: ["src/**/*.test.{ts,tsx}"], exclude: ["src/**/*.screen.test.tsx", "node_modules/**"], maxWorkers: WORKERS } },
       {
         extends: true,
         test: {
@@ -49,7 +55,7 @@ export default defineConfig({
           setupFiles: ["src/test/setup.ts"],
           testTimeout: 30_000,
           hookTimeout: 120_000,
-          maxWorkers: 4,
+          maxWorkers: WORKERS,
         },
       },
     ],

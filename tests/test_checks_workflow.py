@@ -92,3 +92,18 @@ def test_the_checks_run_what_check_sh_runs() -> None:
         if line == "uv run pytest":
             continue  # in two jobs there: test_between_them_the_two_pytest_jobs_run_every_python_test
         assert line in on_github, f"check.sh runs {line!r}; GitHub's checks don't"
+
+
+def test_the_web_tests_give_each_worker_two_cores() -> None:
+    """6 Dec, on four of debian's cores: four screen workers, each with a Friday planning on threads of its own, ran six
+    screen tests past their 30 s limit; alone they passed. Both projects, so `pnpm coverage` measures them together."""
+    config = (ROOT / "web" / "vite.config.ts").read_text()
+    assert re.search(
+        r"const WORKERS = Math\.min\(4, Math\.max\(1, Math\.floor\(os\.availableParallelism\(\) / 2\)\)\)", config
+    )
+    assert config.count("maxWorkers: WORKERS") == 2 and "maxWorkers: 4" not in config
+
+
+def test_each_job_has_time_for_what_it_took_on_four_cores() -> None:
+    """Measured on four of debian's cores (6 Dec): python 26 min, system 23 min, web 14 min; GitHub's are slower."""
+    assert limits() == {"python": 45, "system": 45, "web": 40}

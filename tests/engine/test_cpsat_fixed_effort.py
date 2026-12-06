@@ -61,7 +61,10 @@ def test_the_same_week_plans_the_same_with_the_cpu_kept_busy(monkeypatch: pytest
 
 
 def test_the_screen_tests_friday_sets_it_and_your_friday_doesnt() -> None:
-    server = (ROOT / "web" / "src" / "test" / "server.ts").read_text()
-    assert f'{cpsat_deadlines.FIXED_EFFORT.removeprefix("FRIDAY_")}: "1"' in server and 'CHAINS: "3"' in server
+    # set in web/scripts/sample-env.mjs since 6 Dec, the environment of every web test's Friday
+    sample = (ROOT / "web" / "scripts" / "sample-env.mjs").read_text()
+    assert f'{cpsat_deadlines.FIXED_EFFORT}: "1"' in sample and 'FRIDAY_CHAINS: "3"' in sample
+    for started in ("web/src/test/server.ts", "web/scripts/browser.mjs"):
+        assert "sampleEnv()" in (ROOT / started).read_text(), f"{started} starts its Friday with sampleEnv()"
     for shipped in (ROOT / "Mac" / "Sources").glob("*.swift"):
         assert cpsat_deadlines.FIXED_EFFORT not in shipped.read_text(), shipped.name
