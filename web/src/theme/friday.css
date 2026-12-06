@@ -130,6 +130,10 @@ body {
   top: calc(100% + 4px);
   right: 0;
   min-width: 100%;
+  /* at most 440px, and never wider than the window less its margins (menuPlace.ts MARGIN), whatever its words measure
+     (browser.mjs LAYOUT; 6 Dec: nothing held the break popup's Work list to it but the length of its longest hint,
+     440px in Chrome on a Mac and 441 on Linux, and on a phone 50px wider than the screen): a hint that long wraps */
+  max-width: min(440px, calc(100vw - 24px));
   max-height: 280px;
   overflow-y: auto;
   padding: 4px;
@@ -161,6 +165,7 @@ body {
 .fr-menu-hint {
   font-size: 11px;
   color: var(--color-neutral-400);
+  white-space: normal;
 }
 .fr-menu-list button:hover,
 .fr-menu-list button[aria-selected="true"] {
