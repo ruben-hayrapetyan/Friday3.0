@@ -123,8 +123,9 @@ def done_all_at_once(ctx: Ctx) -> bool:
 
 def huge_todo(ctx: Ctx) -> bool:
     """A to-do of eight hours or more, with no steps, that isn't a project."""
-    big = todo(ctx, "when_kind != 'fixed' AND duration_units >= ? AND COALESCE(preset, '') != 'Project'",
-               (480 // UNIT_MIN,))
+    big = todo(
+        ctx, "when_kind != 'fixed' AND duration_units >= ? AND COALESCE(preset, '') != 'Project'", (480 // UNIT_MIN,)
+    )
     with_steps = {r["parent_id"] for r in todo(ctx, "parent_id IS NOT NULL")}
     return any(r["id"] not in with_steps for r in big)
 

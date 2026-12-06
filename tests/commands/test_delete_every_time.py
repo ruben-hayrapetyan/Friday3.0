@@ -88,7 +88,8 @@ def test_delete_can_be_undone_with_every_time_back(app: App) -> None:
 
 
 def test_a_calendars_repeat_switched_off_doesnt_touch_the_calendar(app: App) -> None:
-    """Switched off in Friday, a calendar's own repeat stays on the calendar (8 Nov: it deleted 12 weeks from Google)."""
+    """Switched off in Friday, a calendar's own repeat stays on the calendar (8 Nov: it deleted 12 weeks from
+    Google)."""
     series = weekly(app, calendar=True)
     change_each(app, "Conversation Hours", actor="sync:Google")
     app.do("series_delete", id=series)

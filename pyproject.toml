@@ -76,3 +76,5 @@ ignore = ["SIM905"]
 "src/friday/engine/compile.py" = ["E741"]
 # The site's pages are HTML written as Python strings: a line of markup reads better whole.
 "build_pages.py" = ["E501"]
+# Written by scripts/make_verbs.py: a command's summary is one string, and the formatter can't split it.
+"src/friday/api/verbs.py" = ["E501"]

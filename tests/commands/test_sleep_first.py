@@ -115,7 +115,7 @@ def test_work_that_would_be_late_still_goes_past_bedtime(app: App) -> None:
 def test_a_usual_bedtime_plans_as_before(app: App) -> None:
     """Bedtimes up to 1am keep late at 10pm: with the day free, nothing in the evening at all."""
     readings(app, n=2)
-    assert all("08:00" <= s[11:] and e[11:] <= "22:00" for _, s, e in planned(app, "reading"))
+    assert all(s[11:] >= "08:00" and e[11:] <= "22:00" for _, s, e in planned(app, "reading"))
 
 
 def test_why_says_its_past_your_bedtime(app: App) -> None:
