@@ -18,6 +18,7 @@ import { useSettings } from "@/hooks/queries"
 import { runTogether, undoAll, useCommand } from "@/hooks/useCommand"
 import { useShell } from "@/shell/ShellContext"
 import { type Applied, asking, useAsking, waiting } from "./asking"
+import { keyWords, useOnLinux } from "@/host"
 
 /** Claude's proposals you kept, run in order as one change: Undo takes them all back, and one that fails takes back
  * those before it. Whether they all ran. */
@@ -44,6 +45,7 @@ export function withoutAsking(actions: Schemas["ProposedAction"][], on: boolean)
 export const ticked = (actions: Schemas["ProposedAction"][], now: number[] = []) => actions.map((a, i) => (a.error || now.includes(i) ? -1 : i)).filter((i) => i >= 0)
 
 export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
+  const linux = useOnLinux()
   const { ask, askClaude } = useShell()
   const client = useQueryClient()
   const toast = useToast()
@@ -179,7 +181,7 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
                 <button className="btn btn-primary" onClick={run} disabled={!text.trim()}>
                   Ask
                 </button>
-                <span className="fr-kicker">⌘↩ asks. {auto ? "Changes to calendar events apply at once; the rest wait for you." : `${ai} only proposes; nothing changes until you apply it.`}</span>
+                <span className="fr-kicker">{keyWords("⌘↩", linux)} asks. {auto ? "Changes to calendar events apply at once; the rest wait for you." : `${ai} only proposes; nothing changes until you apply it.`}</span>
               </>
             )}
           </div>

@@ -1,0 +1,337 @@
+"""Friday for Linux's updater (H251–H254; commands/updates.py, sync/updates.py, server/linux_app.py), black
+box through its commands, with a stand-in site serving a real .tar.gz of a stand-in Friday. The Mac app's updater
+is held unchanged here too: what's offered, what's downloaded and how it names itself, without FRIDAY_APP_HOST.
+Linux/start.sh's half (putting a waiting version in, putting the one before back) is tests/test_linux_start.py's."""
+
+import hashlib
+import io
+import json
+import os
+import signal
+import tarfile
+import threading
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from friday.commands import updates
+from friday.server import linux_app
+from friday.server.jobs import look_for_updates
+from friday.sync import updates as net
+from tests.commands.helpers import App, new_app
+
+FEED = "https://site.example/updates.json"
+IMAGE = b"Friday's disk image"
+
+
+def friday_tar(version: str, *, top: str | None = None, extra: dict[str, bytes] | None = None,
+               links: dict[str, str] | None = None, leave_out: tuple[str, ...] = ()) -> bytes:  # fmt: skip
+    """A stand-in Friday for Linux as Linux/build.sh packs it: friday-VERSION/ with its VERSION, run.sh and Python."""
+    top = top or f"friday-{version}"
+    files = {f"{top}/VERSION": f"{version}\n".encode(), f"{top}/run.sh": b"#!/bin/sh\n",
+             f"{top}/friday/python/bin/python3.12": b"#!/bin/sh\n"}  # fmt: skip
+    files = {k: v for k, v in files.items() if not k.endswith(leave_out)} | (extra or {})
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as packed:
+        for name, body in files.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(body), 0o755
+            packed.addfile(info, io.BytesIO(body))
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = tarfile.SYMTYPE, target
+            packed.addfile(info)
+    return out.getvalue()
+
+
+def entry(number: str, linux: bytes | None) -> dict:
+    found = {"version": number, "released": "2026-12-06", "url": f"https://site.example/downloads/Friday-{number}.dmg",
+             "sha256": hashlib.sha256(IMAGE).hexdigest(), "bytes": len(IMAGE),
+             "notes": {"summary": f"{number}.", "new": [], "changed": [], "fixed": []}}  # fmt: skip
+    if linux is not None:
+        found["linux"] = {"url": f"https://site.example/test/Friday-{number}-linux-x86_64.tar.gz",
+                          "sha256": hashlib.sha256(linux).hexdigest(), "bytes": len(linux)}  # fmt: skip
+    return found
+
+
+class Site:
+    """The feed a test user's Friday reads, and its downloads; what each request said it was."""
+
+    def __init__(self) -> None:
+        self.tars = {"0.7.9": friday_tar("0.7.9"), "0.7.8": friday_tar("0.7.8")}
+        self.versions = [entry("0.8.0", None), entry("0.7.9", self.tars["0.7.9"]), entry("0.7.8", self.tars["0.7.8"])]
+        self.agents: list[str] = []
+        self.asked: list[str] = []
+
+    def __call__(self, request: urllib.request.Request, timeout: int) -> io.BytesIO:
+        self.agents.append(request.get_header("User-agent"))
+        url = request.full_url
+        self.asked.append(url)
+        if url == FEED:
+            return io.BytesIO(json.dumps({"current": self.versions[0]["version"], "versions": self.versions}).encode())
+        for number, body in self.tars.items():
+            if url.endswith(f"Friday-{number}-linux-x86_64.tar.gz"):
+                return io.BytesIO(body)
+        return io.BytesIO(IMAGE)
+
+
+@pytest.fixture
+def site(monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
+    serving = Site()
+    monkeypatch.setattr("urllib.request.urlopen", serving)
+    monkeypatch.setenv("FRIDAY_UPDATE_FEED", FEED)
+    monkeypatch.setenv("FRIDAY_APP_VERSION", "0.7.7")
+    updates.RUNS.clear()
+    yield serving
+    updates.RUNS.clear()
+
+
+@pytest.fixture
+def root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Friday's folder as setup.sh leaves it, 0.7.7 current; the server told it's Friday for Linux (run.sh)."""
+    folder = tmp_path / "friday-app"
+    (folder / "versions" / "0.7.7").mkdir(parents=True)
+    (folder / "current").symlink_to("versions/0.7.7")
+    monkeypatch.setenv("FRIDAY_APP_HOST", "linux")
+    monkeypatch.setenv("FRIDAY_APP_PATH", str(folder))
+    monkeypatch.setenv("FRIDAY_UPDATE_DIR", str(folder / "updates"))
+    return folder
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> App:
+    return new_app(tmp_path)
+
+
+class Hub:
+    def publish(self, *a: object, **k: object) -> None:
+        pass
+
+
+def launch(app: App) -> dict:
+    updates.RUNS.clear()
+    look_for_updates(app.conn, app.now_utc, {}, Hub(), None, Path("."), 1)
+    return app.do("update_status")
+
+
+def downloaded(app: App) -> dict:
+    app.do("update_start")
+    run = updates.run_for(app.conn)
+    if run.thread is not None:
+        run.thread.join(10)
+    return app.do("update_status")
+
+
+@pytest.fixture
+def stops(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    """Signals the server would send itself (a restart), caught instead of sent."""
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append((pid, sig)))
+
+    class Now(threading.Timer):  # no waiting in a test
+        def start(self) -> None:
+            self.function(*self.args)
+
+    monkeypatch.setattr(linux_app.threading, "Timer", lambda delay, function, args: Now(delay, function, args))
+    return sent
+
+
+# What's offered and how it asks
+
+
+def test_linux_is_offered_only_versions_with_a_linux_download(app: App, site: Site, root: Path) -> None:
+    shown = launch(app)
+    assert [v["version"] for v in shown["versions"]] == ["0.7.9", "0.7.8"]  # not 0.8.0: no Linux build of it
+    assert all(agent == "Friday/0.7.7 (Linux)" for agent in site.agents)
+
+
+def test_the_mac_is_offered_every_newer_version_as_before(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FRIDAY_APP_HOST", raising=False)
+    shown = launch(app)
+    assert [v["version"] for v in shown["versions"]] == ["0.8.0", "0.7.9", "0.7.8"]
+    assert set(site.agents) == {"Friday/0.7.7 (Mac)"}
+    assert app.do("status")["host"] is None
+
+
+def test_status_says_its_friday_for_linux(app: App, root: Path) -> None:
+    assert app.do("status")["host"] == "linux"
+
+
+def test_a_version_put_back_here_isnt_offered_again(app: App, site: Site, root: Path) -> None:
+    (root / "failed").write_text("0.7.9\n")
+    shown = launch(app)
+    assert [v["version"] for v in shown["versions"]] == ["0.7.8"]
+    assert shown["message"] == ("Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. You'll be "
+                                "offered the version after it.")  # fmt: skip
+
+
+def test_the_hub_sees_a_linux_computer_by_its_name_and_its_linux(root: Path, tmp_path: Path) -> None:
+    release = tmp_path / "os-release"
+    release.write_text('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\n')
+    assert updates.linux_system(release) == "Ubuntu 24.04.1 LTS"
+    assert updates.linux_system(tmp_path / "none") is None
+    device = updates.this_device()
+    assert device["system"] and "macOS" not in device["system"]
+
+
+# Downloading and unpacking
+
+
+def test_the_newest_linux_download_is_fetched_checked_and_unpacked_into_updates(app: App, site: Site,
+                                                                                root: Path) -> None:  # fmt: skip
+    launch(app)
+    shown = downloaded(app)
+    assert shown["state"] == "ready", shown["message"]
+    staged = Path(shown["staged"])
+    assert staged == root / "updates" / "0.7.9" / "friday-0.7.9"
+    assert (staged / "VERSION").read_text() == "0.7.9\n" and os.access(staged / "run.sh", os.X_OK)
+    assert site.asked[-1] == "https://site.example/test/Friday-0.7.9-linux-x86_64.tar.gz"
+    assert sorted(p.name for p in (root / "updates" / "0.7.9").iterdir()) == ["friday-0.7.9"]  # the archive let go
+
+
+def test_a_download_that_isnt_the_one_published_is_dropped(app: App, site: Site, root: Path) -> None:
+    launch(app)
+    site.tars["0.7.9"] = friday_tar("0.7.9", extra={"friday-0.7.9/more": b"changed on the way"})
+    shown = downloaded(app)
+    assert shown["state"] == "failed" and "checksum" in shown["message"]
+    assert not list((root / "updates" / "0.7.9").iterdir())
+
+
+@pytest.mark.parametrize(
+    ("packed", "said"),
+    [
+        (friday_tar("0.7.9", extra={"friday-0.7.9/../../escaped": b"x"}), "something other than Friday"),
+        (friday_tar("0.7.9", extra={"/tmp/absolute": b"x"}), "something other than Friday"),
+        (friday_tar("0.7.9", extra={"elsewhere/file": b"x"}), "something other than Friday"),
+        (friday_tar("0.7.9", links={"friday-0.7.9/out": "/etc"}), "couldn't unpack"),
+        (friday_tar("0.7.9", links={"friday-0.7.9/up": "../../.."}), "couldn't unpack"),
+        (friday_tar("0.7.9", top="friday-0.7.8"), "something other than Friday"),
+        (friday_tar("0.7.9", leave_out=("python3.12",)), "didn't hold this version"),
+        (friday_tar("0.7.9", leave_out=("run.sh",)), "didn't hold this version"),
+        (friday_tar("0.7.9", extra={"friday-0.7.9/VERSION": b"0.7.8\n"}), "didn't hold this version"),
+        (b"not a gzip at all", "couldn't unpack"),
+    ],
+    ids=[
+        "dotdot",
+        "absolute",
+        "other-folder",
+        "link-out",
+        "link-up",
+        "other-version-folder",
+        "no-python",
+        "no-run",
+        "other-version",
+        "not-gzip",
+    ],  # fmt: skip
+)
+def test_nothing_in_a_download_lands_outside_its_folder_or_passes_for_friday(tmp_path: Path, packed: bytes,
+                                                                            said: str) -> None:  # fmt: skip
+    archive = tmp_path / "updates" / "0.7.9" / "Friday-0.7.9-linux-x86_64.tar.gz"
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(packed)
+    with pytest.raises(net.UpdateError, match=said):
+        net.unpack_linux(archive, archive.parent, "0.7.9")
+    assert not (tmp_path / "escaped").exists() and not Path("/tmp/absolute").exists()
+    assert not (archive.parent / "friday-0.7.9").exists()
+
+
+def test_a_mac_download_is_still_a_disk_image_by_its_own_name(tmp_path: Path) -> None:
+    def opener(request: urllib.request.Request, timeout: int) -> io.BytesIO:
+        return io.BytesIO(IMAGE)
+
+    got = net.download(entry("0.7.9", None), tmp_path, opener=opener, version="0.7.7")
+    assert got.name == "Friday-0.7.9.dmg" and got.read_bytes() == IMAGE
+
+
+# Putting it in
+
+
+def test_right_away_it_waits_for_the_next_start_and_the_server_stops(app: App, site: Site, root: Path,
+                                                                      stops: list) -> None:  # fmt: skip
+    launch(app)
+    staged = downloaded(app)["staged"]
+    app.do("update_install")
+    assert (root / "pending").read_text() == f"{Path(staged).resolve()}\n"
+    assert stops == [(os.getpid(), signal.SIGTERM)]
+
+
+def test_when_you_next_quit_it_waits_and_nothing_stops(app: App, site: Site, root: Path, stops: list) -> None:
+    app.do("settings_set", key="updates", value={"restart": "quit"})
+    launch(app)
+    downloaded(app)
+    app.do("update_install")
+    assert (root / "pending").is_file() and stops == []
+
+
+def test_installing_asks_for_a_download_first(app: App, site: Site, root: Path, stops: list) -> None:
+    launch(app)
+    with pytest.raises(Exception, match="press Update first"):
+        app.do("update_install")
+    assert not (root / "pending").exists() and stops == []
+
+
+def test_only_the_linux_app_installs_this_way(app: App, site: Site, monkeypatch: pytest.MonkeyPatch,
+                                              stops: list) -> None:  # fmt: skip
+    monkeypatch.delenv("FRIDAY_APP_HOST", raising=False)
+    with pytest.raises(Exception, match="Mac app puts a new version in itself"):
+        app.do("update_install")
+    assert stops == []
+
+
+def test_only_a_whole_friday_in_updates_is_ever_put_in(root: Path, tmp_path: Path, stops: list) -> None:
+    elsewhere = tmp_path / "elsewhere" / "friday-0.7.9"
+    for place in (elsewhere, root / "updates" / "0.7.9" / "friday-0.7.9"):
+        (place / "friday" / "python" / "bin").mkdir(parents=True)
+        (place / "friday" / "python" / "bin" / "python3.12").write_text("")
+        (place / "run.sh").write_text("")
+        (place / "VERSION").write_text("0.7.9\n")
+    assert not linux_app.install(elsewhere, now=True)
+    sneaky = root / "updates" / "0.7.9" / "link"
+    sneaky.symlink_to(elsewhere)
+    assert not linux_app.install(sneaky, now=True)  # resolved: it's outside updates/
+    (root / "updates" / "0.7.9" / "friday-0.7.9" / "VERSION").write_text("seven\n")
+    assert not linux_app.install(root / "updates" / "0.7.9" / "friday-0.7.9", now=True)
+    assert not (root / "pending").exists() and stops == []
+
+
+def test_a_new_install_forgets_a_version_put_back(root: Path, stops: list) -> None:
+    (root / "failed").write_text("0.7.8\n")
+    place = root / "updates" / "0.7.9" / "friday-0.7.9"
+    (place / "friday" / "python" / "bin").mkdir(parents=True)
+    (place / "friday" / "python" / "bin" / "python3.12").write_text("")
+    (place / "run.sh").write_text("")
+    (place / "VERSION").write_text("0.7.9\n")
+    assert linux_app.install(place, now=False)
+    assert linux_app.put_back() is None
+
+
+# Once it answers
+
+
+def test_once_it_answers_nothing_is_put_back_and_only_two_versions_stay(root: Path) -> None:
+    for number in ("0.7.5", "0.7.6", "0.7.8"):
+        (root / "versions" / number).mkdir()
+    (root / "previous").symlink_to("versions/0.7.6")
+    (root / "trying").write_text("1\n")
+    (root / "updates" / "0.7.8" / "friday-0.7.8").mkdir(parents=True)  # downloaded, then not used
+    (root / "updates" / "0.7.9" / "friday-0.7.9").mkdir(parents=True)
+    (root / "pending").write_text(f"{root / 'updates' / '0.7.9' / 'friday-0.7.9'}\n")  # waits for the next start
+    linux_app.started()
+    assert not (root / "trying").exists()
+    assert sorted(p.name for p in (root / "versions").iterdir()) == ["0.7.6", "0.7.7"]
+    assert sorted(p.name for p in (root / "updates").iterdir()) == ["0.7.9"]
+
+
+def test_the_macs_server_touches_no_folder_of_friday_for_linux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "friday-app"
+    (folder / "versions" / "0.1.0").mkdir(parents=True)
+    (folder / "trying").write_text("1\n")
+    monkeypatch.delenv("FRIDAY_APP_HOST", raising=False)
+    monkeypatch.setenv("FRIDAY_APP_PATH", str(folder))
+    linux_app.started()
+    assert (folder / "trying").exists() and (folder / "versions" / "0.1.0").exists()
+    assert linux_app.root() is None and linux_app.put_back() is None and not linux_app.install(folder, now=True)

@@ -18,6 +18,7 @@ import { Card } from "@/dialogs/SetupParts"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings, useStatus } from "@/hooks/queries"
 import { useInbox } from "@/inbox/InboxPage"
+import { computerWords, thisComputer, useOnLinux } from "@/host"
 
 export type Provider = "claude" | "openai" | "gemini" | "grok" | "muse" | "compatible" | "local"
 
@@ -84,6 +85,7 @@ function useRefresh() {
 
 /** Choose the AI, give its key, choose its model, check it. */
 export function AiConnect({ compact = false }: { compact?: boolean }) {
+  const linux = useOnLinux()
   const ai = useAi()
   const llm = (useSettings().data as { llm?: Llm } | undefined)?.llm
   const demo = !!useStatus().data?.demo
@@ -112,7 +114,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         // In setup (29 Oct): its cards, each service's mark on it
         <div className="st-cards" role="radiogroup" aria-label="Which AI">
           {CHOICES.map((c, i) => (
-            <Card key={c.id} on={c.id === llm.provider} glyph={<Icon name={MARKS[c.id][0]} fill size={22} />} hue={MARKS[c.id][1]} title={c.title} badge={c.id === "muse" ? "preview" : undefined} note={c.note} onPick={() => choose(c.id)} i={i} />
+            <Card key={c.id} on={c.id === llm.provider} glyph={<Icon name={MARKS[c.id][0]} fill size={22} />} hue={MARKS[c.id][1]} title={computerWords(c.title, linux)} badge={c.id === "muse" ? "preview" : undefined} note={computerWords(c.note, linux)} onPick={() => choose(c.id)} i={i} />
           ))}
         </div>
       ) : (
@@ -138,11 +140,11 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
                 }}
               >
                 <span style={{ fontWeight: 500, display: "flex", gap: 6, alignItems: "center" }}>
-                  {c.title}
+                  {computerWords(c.title, linux)}
                   {c.id === "muse" && <span className="fr-kicker">preview</span>}
                 </span>
                 <span className="fr-kicker" style={{ textWrap: "pretty", lineHeight: 1.35 }}>
-                  {c.note}
+                  {computerWords(c.note, linux)}
                 </span>
               </button>
             )
@@ -151,7 +153,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
       )}
       {leaving && (
         <Confirm
-          text={`Friday will remove ${llm.model}, which it downloaded to this Mac, and read with ${CHOICES.find((c) => c.id === leaving)?.title}. Models you had before are kept. Downloading it again later takes a while.`}
+          text={`Friday will remove ${llm.model}, which it downloaded to ${thisComputer(linux)}, and read with ${computerWords(CHOICES.find((c) => c.id === leaving)?.title ?? "", linux)}. Models you had before are kept. Downloading it again later takes a while.`}
           yes="Switch and remove it"
           onYes={leave}
           onNo={() => setLeaving(null)}
@@ -190,11 +192,12 @@ function Status({ ai }: { ai: AiState }) {
 }
 
 export function ClaudeSetup({ ai }: { ai: AiState }) {
+  const linux = useOnLinux()
   if (ai.cli && ai.via === "command")
     return (
       <>
         <Via ai={ai} />
-        <span style={{ fontSize: 13 }}>Uses Claude Code on this Mac, signed in as you: no key needed, photos and scanned PDFs included.</span>
+        <span style={{ fontSize: 13 }}>Uses Claude Code on {thisComputer(linux)}, signed in as you: no key needed, photos and scanned PDFs included.</span>
         <KeyField provider="claude" label="Anthropic API key" has={ai.key} optional from="console.anthropic.com" note="A backup, used only if Claude Code fails." />
       </>
     )
@@ -212,6 +215,7 @@ const COMMAND_NAME: Record<string, string> = { claude: "Claude Code on this Mac"
 /** Ask through the command or through an API key, when both could (C95, 10 Nov: "the user should have the choice between
  * cli commands or api key for ai's that have both"). With the key chosen, only the key is used. */
 function Via({ ai }: { ai: AiState }) {
+  const linux = useOnLinux()
   const save = useCommand("settings_set", { label: () => "Saved" })
   const refresh = useRefresh()
   const pick = async (via: "command" | "key") => {
@@ -219,7 +223,7 @@ function Via({ ai }: { ai: AiState }) {
     await save({ key: "llm", value: { via } })
     refresh()
   }
-  const options: ["command" | "key", string][] = [["command", COMMAND_NAME[ai.command ?? ""] ?? `The ${ai.command} command`], ["key", "An API key"]]
+  const options: ["command" | "key", string][] = [["command", computerWords(COMMAND_NAME[ai.command ?? ""] ?? `The ${ai.command} command`, linux)], ["key", "An API key"]]
   return (
     <div role="radiogroup" aria-label={`Ask ${ai.name} through`} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 13 }}>
       <span>Ask {ai.name === "AI" ? "it" : ai.name} through</span>
@@ -252,6 +256,7 @@ const TO_INSTALL: Partial<Record<Provider, string>> = {
 }
 
 function ServiceSetup({ llm, ai, keyFrom }: { llm: Llm; ai: AiState; keyFrom?: string }) {
+  const linux = useOnLinux()
   const [moved, setMoved] = useState(!!llm.base_url)
   const label = `${CHOICES.find((c) => c.id === llm.provider)?.title} API key`
   // Its command on this Mac, as you chose: no key, and no model to choose (the command picks its own). Photos and scanned
@@ -261,7 +266,7 @@ function ServiceSetup({ llm, ai, keyFrom }: { llm: Llm; ai: AiState; keyFrom?: s
       <>
         <Via ai={ai} />
         <span style={{ fontSize: 13 }}>
-          Uses the {ai.command} command on this Mac{SIGNED_IN[ai.command] ? `, ${SIGNED_IN[ai.command]}` : ""}: no key needed.
+          Uses the {ai.command} command on {thisComputer(linux)}{SIGNED_IN[ai.command] ? `, ${SIGNED_IN[ai.command]}` : ""}: no key needed.
         </span>
         <KeyField provider={llm.provider} label={label} has={ai.key} optional from={keyFrom} note="For photos and scanned PDFs (a syllabus scan), which the command can’t be handed." />
       </>
@@ -510,6 +515,7 @@ function LocalSetup({ llm, local }: { llm: Llm; local: Local | undefined }) {
 }
 
 function ModelRow({ m, active, busy, onUse }: { m: Schemas["LocalModel"]; active: boolean; busy: boolean; onUse: () => void }) {
+  const linux = useOnLinux()
   const size = m.size_gb ? `${m.here ? "" : "about "}${m.size_gb} GB` : ""
   return (
     <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: "8px 0" }}>
@@ -518,7 +524,7 @@ function ModelRow({ m, active, busy, onUse }: { m: Schemas["LocalModel"]; active
           <span style={{ fontWeight: 500 }}>{m.label}</span>
           <span className="fr-kicker mono">{m.name}</span>
           {size && <span className="fr-kicker">{size}</span>}
-          {m.here && <span className="fr-kicker" style={{ color: "var(--color-accent-300)" }}>{m.friday ? "on this Mac, downloaded by Friday" : "on this Mac, yours: never removed"}</span>}
+          {m.here && <span className="fr-kicker" style={{ color: "var(--color-accent-300)" }}>{computerWords(m.friday ? "on this Mac, downloaded by Friday" : "on this Mac, yours: never removed", linux)}</span>}
         </span>
         {m.note && <span className="fr-kicker">{m.note}</span>}
       </span>

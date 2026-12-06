@@ -39,6 +39,7 @@ from friday.planner.service import provisional as placement
 from friday.planner.snapshot import Snapshot, read_snapshot
 from friday.planner.store import generation, load_item, load_settings
 from friday.planner.views import change_list
+from friday.server import linux_app
 
 
 @dataclass
@@ -215,7 +216,10 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
             why = f"undoing {undone['command']}"
     if why:
         raise FieldError(
-            "command", f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            "command",
+            linux_app.computer_words(
+                f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            ),
         )
 
 

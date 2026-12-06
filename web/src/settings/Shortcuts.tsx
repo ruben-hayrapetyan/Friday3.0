@@ -1,5 +1,6 @@
 // Shortcuts (v22): what the keyboard does.
 
+import { useOnLinux } from "@/host"
 import { SectionHead } from "./SettingsPage"
 
 const KEYS: [string, string[]][] = [
@@ -22,14 +23,15 @@ const KEYS: [string, string[]][] = [
 ]
 
 export function Shortcuts() {
+  const linux = useOnLinux() // a Linux keyboard: Ctrl where a Mac's has ⌘ (hooks/useKeys.ts takes either)
   return (
     <>
       <SectionHead title="Shortcuts" note="Everything on the plan works from the keyboard." />
       {KEYS.map(([action, keys]) => (
         <div key={action} className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 24, alignItems: "center", padding: "12px 0" }}>
-          <span>{action}</span>
+          <span>{linux ? action.replace(", as on a Mac", ", as in other apps") : action}</span>
           <span style={{ display: "flex", gap: 4 }}>
-            {keys.map((k) => (
+            {keys.map((k) => (linux && k === "⌘" ? "Ctrl" : k)).map((k) => (
               <kbd key={k} style={{ minWidth: 24, padding: "2px 7px", borderRadius: 6, background: "var(--color-bg)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--color-text) 8%, transparent), 0 1px 0 color-mix(in srgb, var(--color-text) 14%, transparent)", font: "inherit", fontSize: 12, textAlign: "center" }}>
                 {k}
               </kbd>

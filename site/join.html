@@ -40,9 +40,10 @@
       <span class="serial" id="serial">No. ----</span>
     </div>
     <div class="body">
-      <h1 id="title"><span class="ok">You're invited<span id="who"></span>.</span><span class="in">You're in.</span><span class="used">This invite was used.</span><span class="gone">This invite has run out.</span><span class="none">No invite here.</span><span class="limited">Too many tries.</span><span class="offline">Friday's site didn't answer.</span></h1>
+      <h1 id="title"><span class="ok">You're invited<span id="who"></span>.</span><span class="in">You're in.</span><span class="yours">Welcome back<span id="who-back"></span>.</span><span class="used">This invite was used.</span><span class="gone">This invite has run out.</span><span class="none">No invite here.</span><span class="limited">Too many tries.</span><span class="offline">Friday's site didn't answer.</span></h1>
       <p class="lead ok">Friday's next versions reach you before anyone else, while they're still being finished.</p>
-      <p class="lead in">Friday is opening to finish joining this device.</p>
+      <p class="lead in">You're a test user now. Choose what to get below; this link stays yours, so come back to it any time.</p>
+      <p class="lead yours">This link is yours: get Friday on another computer, or Friday for Linux, here any time.</p>
       <p class="lead used">It joined a device already, and works only once. To add another device, ask for a new invite.</p>
       <p class="lead gone">Invites last a day. Ask for a new one, and open it within 24 hours.</p>
       <p class="lead none">Open the invite link you were sent, the whole of it: the part after the # is the invite.</p>
@@ -55,7 +56,38 @@
     </div>
   </section>
 
-  <section class="in steps" aria-label="If Friday doesn't open">
+  <!-- What only test users can get (H251, H252): shown once the invite is accepted, and every time the link is opened
+       after. The site says which there are; each device joins with a one-time pass the page asks for. -->
+  <section class="mine get" id="get" aria-label="What test users can get">
+    <div class="getting" id="get-mac">
+      <b>Friday on a Mac</b>
+      <span class="say">Join this Mac: Friday opens and gets test users' versions from now on.</span>
+      <div class="row">
+        <button class="button" id="join-mac" type="button">Join this Mac</button>
+        <form method="post" action="/test/download" id="mac-form" hidden>
+          <input type="hidden" name="invite" id="mac-invite"><input type="hidden" name="file" value="mac">
+          <button class="button ghost" type="submit" id="mac-download">Download test users' version</button>
+        </form>
+        <a class="button ghost" id="mac-public" href="/#get">Download Friday</a>
+      </div>
+      <span class="fine">No Friday on this Mac yet? Download it and open it, then come back to this link and press Join this Mac.</span>
+    </div>
+    <div class="getting" id="get-linux">
+      <b>Friday for Linux <span class="tag">Test users only</span></b>
+      <span class="say">Friday in your own browser, on a 64-bit Intel or AMD computer with a recent Linux (Ubuntu 20.04, Debian 11, Fedora 29 or later). It installs for you alone, with no sudo, and starts when you log in.</span>
+      <div class="row" id="linux-ask"><button class="button" id="linux-line" type="button">Show my install line</button></div>
+      <div class="line-box" id="linux-box" hidden>
+        <span class="fine">Paste it into a terminal on that computer. It works once, for one computer, within a day; come back here for another.</span>
+        <div class="code"><code id="linux-wget"></code><button class="button small ghost" id="copy-wget" type="button">Copy</button></div>
+        <span class="fine">No wget? With curl:</span>
+        <div class="code"><code id="linux-curl"></code><button class="button small ghost" id="copy-curl" type="button">Copy</button></div>
+      </div>
+      <span class="fine" id="linux-none" hidden>Friday for Linux isn't out for test users yet: come back to this link later.</span>
+      <span class="fine said" id="linux-said" hidden></span>
+    </div>
+  </section>
+
+  <section class="joining steps" aria-label="If Friday doesn't open">
     <h2>Friday didn't open?</h2>
     <ol>
       <li><span class="n">1</span><span>Copy your invite link. <button class="button small ghost" id="copy" type="button">Copy link</button></span></li>
@@ -68,7 +100,7 @@
   <section class="both perks" aria-label="Being a test user">
     <div><b>First to try</b><span>New versions come to you first, offered in Settings → Updates.</span></div>
     <div><b>Your say</b><span>Tell us what's off: your notes shape what everyone gets.</span></div>
-    <div><b>This device</b><span>The invite works once and joins the device it's opened on; ask for another for a second one.</span></div>
+    <div><b>Every device</b><span>Once accepted, this link stays yours: come back to it to add another computer, or to get Friday for Linux.</span></div>
   </section>
 </main>
 

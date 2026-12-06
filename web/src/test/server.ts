@@ -47,9 +47,10 @@ export function shiftToThursday(now = new Date()): number {
   return Math.round((thursday.getTime() - now.getTime()) / 60_000)
 }
 
-/** `fridayd demo` over `folder` on `port`; resolves once it answers. */
-export async function serve(folder: string, port: number, seconds = 240, shiftMinutes = 0): Promise<ChildProcess> {
-  const env = sampleEnv() // the same on any machine: its planning, its services' keys, its AI
+/** `fridayd demo` over `folder` on `port`; resolves once it answers. `also`: more of its environment (a Linux page's
+ * Friday says FRIDAY_APP_HOST=linux: setup.ts). */
+export async function serve(folder: string, port: number, seconds = 240, shiftMinutes = 0, also: Record<string, string> = {}): Promise<ChildProcess> {
+  const env = { ...sampleEnv(), ...also } // the same on any machine: its planning, its services' keys, its AI
   const child = spawn("uv", ["run", "--quiet", "fridayd", "--data-dir", folder, "demo", "--case", CASE, "--ready", "--port", String(port), "--shift-minutes", String(shiftMinutes)], {
     cwd: REPO,
     env,

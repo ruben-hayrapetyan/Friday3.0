@@ -62,3 +62,10 @@ site/downloads/
 # mutation runs (scripts/mutation.sh)
 .mutants/
 mutants/
+
+# Friday for Linux: what Linux/build.sh makes, and what tests/linux/ says (kept on this Mac, never in git)
+Linux/build/
+Linux/build-log.txt
+tests/linux/results/
+linux-*.txt
+tests/linux/hub-copy/

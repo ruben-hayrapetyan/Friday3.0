@@ -144,6 +144,9 @@ class StatusOut(Model):
     server_pid: int = 0
     server_build: str | None = None
     server_orphan: bool = False
+    # Friday for Linux (FRIDAY_APP_HOST=linux, H251): Friday's server in the browser, no Mac app around it,
+    # so the page offers nothing only the Mac app does (the Mac's calendars, Reminders, Things, the iPhone's plan)
+    host: Literal["linux"] | None = None
     generation: int
     plan_id: int | None
     plan_generation: int | None

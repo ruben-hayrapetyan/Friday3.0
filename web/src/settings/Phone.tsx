@@ -11,8 +11,10 @@ import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { SectionHead } from "./SettingsPage"
+import { computerWords, useOnLinux } from "@/host"
 
 export function Phone() {
+  const linux = useOnLinux()
   const { today } = useShell()
   const status = useQuery({ queryKey: ["phone_status"], queryFn: () => query("phone_status"), refetchInterval: 10_000 }).data
   const set = useCommand("phone_set", { label: (o) => o.result.message ?? "Saved" })
@@ -23,17 +25,20 @@ export function Phone() {
   const where = status.name ?? status.address
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <SectionHead title="Phone" note="Use Friday in your phone’s browser over Tailscale. Your data stays on this Mac." />
+      <SectionHead title="Phone" note={computerWords("Use Friday in your phone’s browser over Tailscale. Your data stays on this Mac.", linux)} />
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Switch on={status.on} onToggle={() => (setCode(null), set({ on: !status.on }))} label="Use Friday on my phone" />
         <span style={{ fontWeight: 500 }}>Use Friday on my phone</span>
       </div>
       <span className="fr-kicker" style={{ color: status.on && !where ? "var(--fr-warn)" : undefined }}>
-        {!status.on
-          ? "Off: Friday answers on this Mac alone."
-          : where
-            ? `On at ${where}. Your Mac must be awake for your phone to reach it.`
-            : "This Mac isn't on Tailscale. Open Tailscale and sign in; Friday is reachable within seconds."}
+        {computerWords(
+          !status.on
+            ? "Off: Friday answers on this Mac alone."
+            : where
+              ? `On at ${where}. Your Mac must be awake for your phone to reach it.`
+              : "This Mac isn't on Tailscale. Open Tailscale and sign in; Friday is reachable within seconds.",
+          linux,
+        )}
       </span>
       {status.on && where && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

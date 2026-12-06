@@ -1,0 +1,27 @@
+#!/bin/bash
+# Friday in your browser: the app menu's Friday (setup.sh). Starts Friday's service if it isn't running, waits for it
+# to answer, and opens it; `friday-open settings` opens a page (plan, todo, projects, inbox, insights, rules, settings).
+ROOT="$(cd "$(dirname "$0")" && pwd -P)"
+UNIT="${FRIDAY_UNIT:-friday}"
+PORT="${FRIDAY_PORT:-8765}"
+URL="http://127.0.0.1:$PORT/"
+case "${1:-}" in
+  todo | projects | inbox | insights | rules | settings) URL="$URL#/$1" ;;
+esac
+tell() {
+  echo "$1" >&2
+  command -v notify-send >/dev/null && notify-send -a Friday Friday "$1" 2>/dev/null
+}
+PY="$ROOT/current/friday/python/bin/python3.12"
+answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$PORT")" ]; }
+if ! answering; then
+  if "$PY" "$ROOT/current/ask.py" taken "$PORT"; then
+    tell "Another program is using Friday's port ($PORT), so Friday can't start."
+    exit 1
+  fi
+  systemctl --user start "$UNIT.service" 2>/dev/null
+  for _ in $(seq 1 360); do answering && break; sleep 0.5; done
+  answering || { tell "Friday didn't start. What it said: journalctl --user -u $UNIT"; exit 1; }
+fi
+[ -n "${FRIDAY_NO_BROWSER:-}" ] && exit 0  # the tests: started and answering is all
+exec xdg-open "$URL" >/dev/null 2>&1

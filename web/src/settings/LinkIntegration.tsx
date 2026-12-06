@@ -9,6 +9,7 @@ import { useInbox } from "@/inbox/InboxPage"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import type { Entry } from "./gallery"
+import { computerWords, useOnLinux } from "@/host"
 
 interface Source {
   id: number
@@ -50,6 +51,7 @@ export function looksLikeALink(link: string): boolean {
 }
 
 export function LinkIntegration({ entry }: { entry: Entry }) {
+  const linux = useOnLinux()
   const mine = useServiceLinks(entry.id)
   const links = useLinkSources()
   const add = useCommand("source_add", { label: (o) => o.result.message })
@@ -76,7 +78,7 @@ export function LinkIntegration({ entry }: { entry: Entry }) {
       ))}
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
         {steps.steps.map((s) => (
-          <li key={s}>{s}</li>
+          <li key={s}>{computerWords(s, linux)}</li>
         ))}
       </ol>
       <a className="fr-link" href={steps.help} target="_blank" rel="noreferrer" style={{ fontSize: 12, alignSelf: "flex-start" }}>
@@ -101,15 +103,22 @@ export function LinkIntegration({ entry }: { entry: Entry }) {
           Add
         </button>
       </div>
-      <span className="fr-kicker">Your link stays private on this Mac; Friday reads it every half hour.</span>
+      <span className="fr-kicker">{computerWords("Your link stays private on this Mac; Friday reads it every half hour.", linux)}</span>
     </div>
   )
 }
 
+const linuxVia = (name: string) => [
+  `In the ${name} app: More → Settings → Calendar Sync → Enable, and pick your Google calendar.`,
+  "Friday then reads your shifts through Google Calendar (connect it here, under Google Calendar), with nothing else to do.",
+]
+
 /** A service that reaches Friday through the Mac's calendars (Homebase): its steps, and the way to those calendars. */
 export function ViaMac({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => void }) {
   const navigate = useNavigate()
-  const via = entry.viaMac!
+  const linux = useOnLinux()
+  // Friday for Linux has no Mac's calendars: the service's calendar sync goes to Google, which Friday reads itself
+  const via = linux ? { ...entry.viaMac!, steps: [entry.viaMac!.steps[0], ...linuxVia(entry.name)] } : entry.viaMac!
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
@@ -121,8 +130,8 @@ export function ViaMac({ entry, onOpen }: { entry: Entry; onOpen: (id: string) =
         {entry.name}'s own help on this
       </a>
       <div style={{ display: "flex", gap: 8 }}>
-        <button className="btn btn-secondary" onClick={() => onOpen("mac-calendars")} style={{ fontSize: 12 }}>
-          Calendars on this Mac
+        <button className="btn btn-secondary" onClick={() => onOpen(linux ? "google" : "mac-calendars")} style={{ fontSize: 12 }}>
+          {linux ? "Google Calendar" : "Calendars on this Mac"}
         </button>
         <button className="fr-link" onClick={() => navigate("/settings/calendars")} style={{ fontSize: 12 }}>
           Choose which calendars Friday reads

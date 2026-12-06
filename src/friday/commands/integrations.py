@@ -31,6 +31,7 @@ from friday.core.items import FieldError
 from friday.integrations import oauth, outlook, sync
 from friday.integrations.base import ConnectorError
 from friday.planner.store import kv_set, load_settings
+from friday.server import linux_app
 
 
 @command("integration_connect", logged=False)  # a token is never logged
@@ -109,7 +110,7 @@ def integration_sign_in(ctx: Ctx, inp: SignInInput) -> SignInOut:
     if provider is None:
         raise FieldError("kind", f"{inp.kind} isn't connected by signing in")
     if not LOOPBACK.match(inp.origin):
-        raise FieldError("origin", "Sign in from Friday on this Mac")
+        raise FieldError("origin", linux_app.computer_words("Sign in from Friday on this Mac"))
     wanted = getattr(make, "fields", ())
     given = {k: v.strip() for k, v in inp.fields.items() if k in wanted} | {"_user": str(ctx.user_id)}
     try:

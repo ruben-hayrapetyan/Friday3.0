@@ -34,6 +34,7 @@ import { SortPicker } from "./SortPicker"
 import { TodoDetail } from "./TodoDetail"
 import { dockRoom } from "@/now/dockRoom"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
+import { keyWords, useOnLinux } from "@/host"
 
 const DRAG = "text/x-friday-item" // tasks dragged to another section: their ids, comma-separated
 
@@ -66,6 +67,7 @@ const LISTS = ["Short term", "Long term", "Due"] as const
 type List = (typeof LISTS)[number]
 
 export function TodoPage() {
+  const linux = useOnLinux()
   const { today } = useShell()
   const { look, setLook, light } = useLook()
   const copies = useDuplicates().data?.groups.length ?? 0
@@ -81,7 +83,7 @@ export function TodoPage() {
       if (out?.command_id != null) done.push(out.command_id)
     }
     rememberTogether(done)
-    if (done.length) toast({ message: `Moved ${tasks(done.length)} to ${where}. ⌘Z undoes it`, action: { label: "Undo", run: () => undoAll(client, toast, done) } })
+    if (done.length) toast({ message: keyWords(`Moved ${tasks(done.length)} to ${where}. ⌘Z undoes it`), action: { label: "Undo", run: () => undoAll(client, toast, done) } })
   }
   const [over, setOver] = useState<string | null>(null) // the section a task is being dragged over
   const [by, setBy] = useStored<GroupBy>("friday-todo-group", "Kind", GROUPS)
@@ -230,7 +232,7 @@ export function TodoPage() {
             )}
             {!groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
             <span className="fr-mono" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
-              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; ⌘-click or Shift-click to pick several; drag one (or one of those picked, and they all go) onto another section to change its kind.
+              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; {keyWords("⌘-click", linux)} or Shift-click to pick several; drag one (or one of those picked, and they all go) onto another section to change its kind.
             </span>
           </div>
         </div>

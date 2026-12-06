@@ -39,6 +39,7 @@ import httpx
 from friday.core.integrations import KNOWN_DEFAULTS, PROVIDERS
 from friday.core.paths import secrets_path
 from friday.ingest import local_models
+from friday.server import linux_app
 
 # Where a command line tool installs itself, for a server started without your shell's PATH (the Mac app's).
 FOLDERS = (Path.home() / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
@@ -174,14 +175,16 @@ def missing(settings: Any = None) -> str:
     if provider == "local":
         model = getattr(settings, "model", "")
         if not model:
-            return f"Choose an open model to run on this Mac {where}"
+            return linux_app.computer_words(f"Choose an open model to run on this Mac {where}")
         if local_models.Ollama().models() is None:
-            return "Ollama isn't running: open it (or install it from ollama.com) to use the model on this Mac"
+            return linux_app.computer_words(
+                "Ollama isn't running: open it (or install it from ollama.com) to use the model on this Mac"
+            )
         job = local_models.DOWNLOADS.now()
         if job is not None and job.status == "downloading" and job.name == local_models.full(model):
             share = f" ({round(100 * job.completed / job.total)}%)" if job.total else ""
             return f"{model} is still downloading{share}"
-        return f"{model} isn't on this Mac yet: download it {where}"
+        return linux_app.computer_words(f"{model} isn't on this Mac yet: download it {where}")
     if provider == "compatible":
         if not getattr(settings, "base_url", None):
             return f"No address for the AI service: add it {where}"

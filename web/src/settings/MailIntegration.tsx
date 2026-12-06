@@ -8,6 +8,7 @@ import { query, type Schemas } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
 import type { Entry } from "./gallery"
 import { useOnce } from "./Held"
+import { computerWords, useOnLinux } from "@/host"
 
 export type MailAccount = Schemas["MailAppAccount"]
 
@@ -16,6 +17,7 @@ export function useMailAccounts() {
 }
 
 export function MailIntegration({ entry }: { entry: Entry }) {
+  const linux = useOnLinux()
   const box = entry.mail!
   const mine = (useMailAccounts().data ?? []).filter((a) => a.provider === box.provider)
   const connect = useCommand("mail_app_set", { label: (o) => o.result.message })
@@ -65,7 +67,7 @@ export function MailIntegration({ entry }: { entry: Entry }) {
           Connect
         </button>
       </div>
-      <span className="fr-kicker">Your password stays on this Mac. Friday signs in once to check it.</span>
+      <span className="fr-kicker">{computerWords("Your password stays on this Mac. Friday signs in once to check it.", linux)}</span>
     </div>
   )
 }

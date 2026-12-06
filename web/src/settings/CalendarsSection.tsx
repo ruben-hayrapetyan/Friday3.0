@@ -17,6 +17,7 @@ import { CalendarChoice, saying } from "./calendarChoice"
 import { useAi } from "./AiConnect"
 import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
 import { accountName, useGoogleAccess } from "./GoogleConnect"
+import { keyWords, useOnLinux } from "@/host"
 import { Field, SectionHead } from "./SettingsPage"
 
 export interface Category {
@@ -93,6 +94,7 @@ export const counts = (name: string, busy: Busy) => busy.calendars[name] ?? !ROO
 
 export function CalendarsSection() {
   const settings = useSettings().data as Record<string, unknown> | undefined
+  const linux = useOnLinux() // Friday for Linux: no Mac's calendars (host.ts)
   const { light } = useLook()
   const save = useCommand("settings_set", { label: () => "Saved" })
   const toCalendar = useCommand("events_to_calendar", { label: (o) => o.result.message ?? "Done" })
@@ -121,9 +123,9 @@ export function CalendarsSection() {
         <Toggle on={busy.count_filtered} onToggle={() => setBusy({ count_filtered: !busy.count_filtered })} label={filter ? `${filter.label}` : "Events the filter hides"} hint={filter ? "What the categories’ filter hides" : "Set a filter under Categories"} />
       </Field>
       <AroundEvents kinds={settings.event_kinds as Record<string, Gap>} onSave={(value) => save({ key: "event_kinds", value })} />
-      <Field name="Your calendars" note="Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).">
+      <Field name="Your calendars" note={keyWords("Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).", linux)}>
         {reading.length === 0 ? (
-          <span className="fr-kicker">Your calendars appear here once the Mac app or Google is connected (Settings → Integrations).</span>
+          <span className="fr-kicker">{linux ? "Your calendars appear here once Google or a calendar link is connected (Settings → Integrations)." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
         ) : (
           groups.map(([label, list]) => (
             <Fragment key={label ?? "all"}>
@@ -165,9 +167,11 @@ export function CalendarsSection() {
           ))
         )}
       </Field>
-      <Field name="This Mac’s calendars" note="Choose which ones Friday reads and whether their events skip the Inbox. Switching one off removes its events until you switch it back on.">
-        <Calendars mac />
-      </Field>
+      {!linux && (
+        <Field name="This Mac’s calendars" note="Choose which ones Friday reads and whether their events skip the Inbox. Switching one off removes its events until you switch it back on.">
+          <Calendars mac />
+        </Field>
+      )}
       <Field name="New events go to" note="Events you make in Friday are saved here too and take its color. Each event can pick another in its drawer.">
         <Menu
           label="New events go to"

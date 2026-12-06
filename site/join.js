@@ -1,9 +1,12 @@
 // The invite page (H233, H234). The invite is the part of the link after "#": never sent to the site with the page.
 // The page asks the hub what it is (whose, used, run out) without using it; meanwhile it reveals itself like a landing
 // page: a counter, Friday's blocks flying in and stacking, the words rising from behind masks, the cover parting like
-// curtains onto the ticket. Accept tears the ticket's stub off along its perforation and hands the invite to Friday
-// (friday://join?invite=…), which swaps it for this device's key. On this computer only (a local preview), ?state=
-// ok|used|gone|none|limited|offline shows a state without asking, and ?noopen tears the stub without opening Friday.
+// curtains onto the ticket. Accept tears the ticket's stub off along its perforation and makes the link the test
+// user's for good (H251): the page then offers what only test users can get, as it does every time the link is opened
+// after (state "yours"): Join this Mac (a one-time pass for this device, handed to Friday: friday://join?invite=…),
+// test users' Mac version, and Friday for Linux's install line (a pass of its own, H252). On a Linux computer Linux
+// comes first. On this computer only (a local preview), ?state=ok|yours|gone|none|limited|offline shows a state
+// without asking (passes are made up), and ?noopen doesn't open Friday.
 (function () {
   var main = document.querySelector("main.invite");
   var cover = document.getElementById("cover");
@@ -15,6 +18,10 @@
   var noopen = local && new URLSearchParams(location.search).has("noopen");
   var launch = function (link) { if (!noopen) location.href = link; };
   var at = function (ms, fn) { setTimeout(fn, ms); };
+  var asked = local ? new URLSearchParams(location.search).get("state") : null;
+  var $ = function (id) { return document.getElementById(id); };
+  // a Linux computer (not a phone): Friday for Linux first
+  if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) main.setAttribute("data-system", "linux");
 
   // Friday's blocks: what a week holds, in its paints
   var CARDS = [
@@ -82,16 +89,51 @@
   function show(got) {
     main.setAttribute("data-state", got.state);
     document.getElementById("serial").textContent = "No. " + (got.serial || "----");
+    var who = got.name ? ", " + got.name : "";
     if (got.state === "ok") {
-      var who = got.name ? ", " + got.name : "";
-      document.getElementById("who").textContent = who;
-      document.getElementById("lines-who").textContent = who;
-      document.getElementById("left").textContent = got.hours > 1 ? "Works once · " + got.hours + " hours left" : "Works once · under an hour left";
+      $("who").textContent = who;
+      $("lines-who").textContent = who;
+      $("left").textContent = (got.hours > 1 ? "Accept within " + got.hours + " hours" : "Accept within the hour") + " · then this link is yours";
     }
+    if (got.state === "yours") {
+      $("who-back").textContent = who;
+      offer(got.downloads);
+    }
+  }
+
+  // what there is to get now (the hub says: test users' Mac version and Friday for Linux, each a version or none)
+  function offer(downloads) {
+    var has = downloads || {};
+    $("mac-invite").value = invite;
+    $("mac-form").hidden = !has.mac;
+    $("mac-public").hidden = !!has.mac;
+    if (has.mac) $("mac-download").textContent = "Download test users' version (" + has.mac + ")";
+    $("linux-ask").hidden = !has.linux;
+    $("linux-none").hidden = !!has.linux;
+  }
+
+  // a one-time pass for one device, from this link (POST /test/pass); a made-up one in a local preview
+  function passFor(done) {
+    if (asked) return done("preview-pass-" + Math.random().toString(36).slice(2, 12));
+    fetch("/test/pass", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite: invite }) })
+      .then(function (r) { return r.json().then(function (b) { return [r.status, b]; }); })
+      .then(function (a) { done(a[1] && a[1].pass, a[1] && a[1].state); })
+      .catch(function () { done(null, "offline"); });
+  }
+  var REFUSED = {
+    limited: "Too many lines made at once: use one you have, or try again tomorrow.",
+    offline: "Friday's site didn't answer: check your connection and try again.",
+  };
+  function refused(state) {
+    return REFUSED[state] || "This link isn't a test user's any more: ask whoever invited you.";
   }
 
   function play(got) {
     show(got);
+    if (got.state === "yours") { // their page: the stub went when they accepted
+      stub.style.display = "none";
+      ticket.classList.add("torn");
+    }
     if (reduced) return ticket.classList.add("shown");
     var party = got.state === "ok";
     cover.classList.add("counted");
@@ -111,9 +153,9 @@
 
   // what the invite is, without using it (the hub, friday_hub/site.py: POST /test/invite): whose and how long it has,
   // or used, run out (gone), none, or this address past its wrong tries (limited); offline when the site can't be asked
+  var PREVIEW = { linux: "0.7.8", mac: "0.7.8" };
   function look(done) {
-    var asked = local ? new URLSearchParams(location.search).get("state") : null;
-    if (asked) return setTimeout(function () { done({ state: asked, name: "Alex", hours: 23, serial: "7F3A" }); }, 600);
+    if (asked) return setTimeout(function () { done({ state: asked, name: "Alex", hours: 23, serial: "7F3A", downloads: PREVIEW }); }, 600);
     if (!invite) return done({ state: "none" });
     fetch("/test/invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite: invite }) })
       .then(function (r) { return r.json(); })
@@ -158,14 +200,29 @@
     ticket.appendChild(box);
     at(1400, function () { box.remove(); });
   }
+  // Accept: the link is theirs from now on (POST /test/accept); then what they can get, to choose from
+  function accepted(done) {
+    if (asked) return done({ state: "yours", name: "Alex", downloads: PREVIEW });
+    fetch("/test/accept", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invite: invite }) })
+      .then(function (r) { return r.json(); })
+      .then(function (b) { done(b && typeof b.state === "string" ? b : { state: "none" }); })
+      .catch(function () { done({ state: "offline" }); });
+  }
   function accept() {
-    var link = "friday://join?invite=" + encodeURIComponent(invite || "prototype");
+    $("accept").disabled = true;
+    var answer = null, shown = false;
     var go = function () {
+      if (!answer || !shown) return;
+      if (answer.state !== "yours") return main.setAttribute("data-state", answer.state);
+      offer(answer.downloads);
       main.setAttribute("data-state", "in");
-      launch(link);
     };
-    if (reduced) {
+    accepted(function (b) { answer = b; go(); });
+    if (reduced) { // no tearing: the stub just goes, and its column with it
       stub.classList.add("falling");
+      stub.style.display = "none";
+      ticket.classList.add("torn");
+      shown = true;
       return go();
     }
     var box = stub.getBoundingClientRect();
@@ -184,10 +241,44 @@
       stub.classList.add("falling");
       ticket.classList.add("torn");
     });
-    at(700, function () { main.setAttribute("data-state", "in"); });
-    at(1300, function () { launch(link); });
+    at(700, function () { shown = true; go(); });
   }
-  document.getElementById("accept").addEventListener("click", accept);
+  $("accept").addEventListener("click", accept);
+
+  // Join this Mac: Friday opens with a pass for this device; if it doesn't, the steps say what to do
+  $("join-mac").addEventListener("click", function (e) {
+    e.target.disabled = true;
+    passFor(function (pass, state) {
+      e.target.disabled = false;
+      if (!pass) return say($("get-mac"), refused(state));
+      main.classList.add("joined");
+      launch("friday://join?invite=" + encodeURIComponent(pass));
+    });
+  });
+
+  // Friday for Linux: a line for the terminal, with a pass for one computer in it (wget, or curl where there's no wget)
+  $("linux-line").addEventListener("click", function (e) {
+    e.target.disabled = true;
+    passFor(function (pass, state) {
+      e.target.disabled = false;
+      if (!pass) return say($("get-linux"), refused(state));
+      var script = location.origin + "/test/linux.sh";
+      $("linux-wget").textContent = "wget -qO- --header \"X-Friday-Pass: " + pass + "\" " + script + " | bash";
+      $("linux-curl").textContent = "curl -fsSL -H \"X-Friday-Pass: " + pass + "\" " + script + " | bash";
+      $("linux-box").hidden = false;
+      $("linux-ask").hidden = true;
+    });
+  });
+  function say(card, words) {
+    var line = card.querySelector(".said") || card.appendChild(Object.assign(document.createElement("span"), { className: "fine said" }));
+    line.textContent = words;
+    line.hidden = false;
+  }
+  ["wget", "curl"].forEach(function (tool) {
+    $("copy-" + tool).addEventListener("click", function (e) {
+      navigator.clipboard.writeText($("linux-" + tool).textContent).then(function () { e.target.textContent = "Copied"; });
+    });
+  });
 
   document.getElementById("copy").addEventListener("click", function (e) {
     navigator.clipboard.writeText(location.href).then(function () { e.target.textContent = "Copied"; });

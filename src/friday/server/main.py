@@ -17,7 +17,7 @@ from friday.core.db import connect
 from friday.core.paths import config_path
 from friday.engine.sampler import default_chains
 from friday.planner.store import load_settings
-from friday.server import logs, planner_cache
+from friday.server import linux_app, logs, planner_cache
 from friday.server.app import create_app, query_by_get, wall_clock
 from friday.server.config import apply_config
 from friday.server.demo import run_demo
@@ -161,6 +161,11 @@ class Quick(uvicorn.Server):
     def handle_exit(self, sig: int, frame: Any) -> None:
         self.hub.close()
         super().handle_exit(sig, frame)
+
+    async def startup(self, sockets: Any = None) -> None:
+        await super().startup(sockets=sockets)
+        if self.started:  # answering: Friday for Linux's new version came up (Linux/start.sh puts nothing back)
+            linux_app.started()
 
 
 def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int) -> None:

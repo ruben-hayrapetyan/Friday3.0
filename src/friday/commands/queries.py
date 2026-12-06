@@ -59,6 +59,7 @@ from friday.planner.snapshot import pace_periods, take_snapshot, with_steps
 from friday.planner.store import area_names, current_plan, generation, kv_get, settings_version
 from friday.planner.timed import OWN, background_ids, sittings_between, timed_over
 from friday.planner.views import Current, fits_view, now_view
+from friday.server import linux_app
 
 
 def block_out(
@@ -780,6 +781,7 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         server_pid=os.getpid(),
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
+        host="linux" if linux_app.is_linux_app() else None,
         suggestions=waiting_count(ctx),
     )
 
