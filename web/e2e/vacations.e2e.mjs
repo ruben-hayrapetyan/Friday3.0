@@ -88,8 +88,11 @@ export default [
         expect(thing, `nothing to tick on today's list: ${JSON.stringify(list.items)}`)
         await open("/")
         await has("E2E light days")
+        // the day's line, then its list with the thing's own tick: its title alone is on the page before the list is
+        // (the plan's blocks, Today), so waiting for the words waited for nothing (6 Dec, a Linux server: "no Mark done")
+        await until(`!!document.querySelector(".fr-break-line")`, 10_000, "the break's line on a day")
         await evaluate(`[...document.querySelectorAll(".fr-break-line")][0]?.click()`)
-        await has(thing.title)
+        await until(`[...document.querySelectorAll(".fr-hover")].some((r) => r.innerText.includes(${JSON.stringify(thing.title)}) && r.querySelector('[role=checkbox]'))`, 10_000, `${thing.title} with its tick, on the day's list`)
         const tick = (label) =>
           evaluate(`(() => {
             const row = [...document.querySelectorAll(".fr-hover")].find((r) => r.innerText.includes(${JSON.stringify(thing.title)}) && r.querySelector('[role=checkbox]'))
@@ -107,6 +110,37 @@ export default [
         await c("vacation_delete", { id: made.result.id ?? (await named(q, "E2E light days")).id })
       }
       expect(!(await named(q, "E2E light days")), "the light break wasn't deleted")
+    },
+  },
+  {
+    // 6 Dec: nothing held a menu's list to 440px but the length of its longest hint: this list was 440px in Chrome on
+    // a Mac and 441 on Linux, where the first test here failed. A hint a little longer (another font, other words) wraps.
+    name: "the Work list is 440px wide at most however long a hint is: a longer hint wraps inside it",
+    async run({ open, click, has, until, evaluate, expect }) {
+      await open("/settings/breaks")
+      await click("Add a break")
+      await has("A new break")
+      await click("Work during the break")
+      const list = `document.querySelector('[role=listbox][aria-label="Work during the break"]')`
+      await until(`!!${list}`, 10_000, "the Work list")
+      const seen = await evaluate(`(() => {
+        const list = ${list}
+        const hint = list.querySelector(".fr-menu-hint")
+        // a line's height, from one word set as the hint is (the hint itself is on two lines already where its words
+        // measure a pixel over: Chrome on Linux)
+        const word = hint.cloneNode(false)
+        word.textContent = "Off"
+        hint.after(word)
+        const line = word.getBoundingClientRect().height
+        word.remove()
+        hint.textContent += " And a few more words than it has today, as another font or another language would give it."
+        const box = list.getBoundingClientRect()
+        const words = hint.getBoundingClientRect()
+        return { width: box.width, inside: words.left >= box.left && words.right <= box.right, lines: words.height / line }
+      })()`)
+      expect(seen.width <= 440, `the list is ${seen.width}px wide with a longer hint (at most 440)`)
+      expect(seen.inside, "the longer hint runs out of the list")
+      expect(seen.lines >= 1.9, `the longer hint is on ${seen.lines} lines, not wrapped`)
     },
   },
 ]

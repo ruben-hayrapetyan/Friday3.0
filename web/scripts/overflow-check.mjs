@@ -139,6 +139,8 @@ const STATES = [
   { name: "break popup", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1 },
   { name: "break popup pauses", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1, after: "Every repeating event" },
   { name: "take a break", path: "/", click: ["Plan…", "Pace", "Take a break"] },
+  // its Work list, the widest menu: on a phone its hints wrap inside the screen (6 Dec: it was 440px on a 390px screen)
+  { name: "take a break work list", path: "/", click: ["Plan…", "Pace", "Take a break", "Work during the break"] },
   { name: "inbox suggested break", path: async (base) => (await onBreak(base), "/inbox") },
   { name: "what changed", path: "/", click: ["Plan…", "What changed"] },
   { name: "other ways", path: "/", click: ["Plan…", "Other ways"] },

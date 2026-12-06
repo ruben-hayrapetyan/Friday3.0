@@ -38,8 +38,15 @@ export default [
       await has("Your nights")
       for (const tap of ["Done with work", "Going to bed", "I'm up", "Ready to work"]) await has(tap)
       expect((await q("sleep")).on === true, "the sleep view is still off")
-      const rows = await until(`document.querySelectorAll('button[title="Change this night"]').length`, 10_000, "the nights")
-      expect(rows === 14, `${rows} nights listed, not the last two weeks`)
+      // a row a night of the period picked, 4 weeks until you pick another (1 Dec: the list became the period's, it
+      // was 14 nights whatever was picked; this still looked for 14 and failed from then on, seen on 6 Dec)
+      const listed = `document.querySelectorAll('button[title="Change this night"]').length`
+      await has("The last 4 weeks")
+      const rows = await until(listed, 10_000, "the nights")
+      expect(rows === 28, `${rows} nights listed, not the last 4 weeks`)
+      await click("2 weeks")
+      await has("The last 2 weeks")
+      await until(`${listed} === 14`, 10_000, "14 nights once 2 weeks is picked")
     },
   },
   {

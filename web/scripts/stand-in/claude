@@ -1,0 +1,5 @@
+#!/bin/sh
+# The tests' stand-in for the `claude` command (web/scripts/sample-env.mjs): there so a sample's AI box finds one on
+# any machine. Never run: the sample's AI answers itself (src/friday/server/demo.py).
+echo "the tests' stand-in for claude: nothing is asked through it" >&2
+exit 1

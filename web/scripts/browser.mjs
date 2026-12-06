@@ -9,6 +9,7 @@ import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { sampleEnv } from "./sample-env.mjs"
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
@@ -29,9 +30,7 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 export async function serveSample({ case: who = "alex", ready = true, prefix = "friday-check-", shiftMinutes = 0 } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), prefix))
   const port = await freePort()
-  const keys = { MICROSOFT_CLIENT_ID: "test-microsoft-id", SLACK_CLIENT_ID: "test-slack-id", SLACK_CLIENT_SECRET: "test-slack-secret", TICKTICK_CLIENT_ID: "test-ticktick-id", TICKTICK_CLIENT_SECRET: "test-ticktick-secret", TRELLO_CLIENT_ID: "test-trello-id" }
-  const env = { ...process.env, FRIDAY_CHAINS: "3", FRIDAY_FIXED_EFFORT: "1", FRIDAY_WEB_DIST: process.env.FRIDAY_WEB_DIST ?? path.join(REPO, "web/dist"), ...Object.fromEntries(Object.entries(keys).map(([k, v]) => [`FRIDAY_${k}`, v])) }
-  delete env.VIRTUAL_ENV
+  const env = { ...sampleEnv(), FRIDAY_WEB_DIST: process.env.FRIDAY_WEB_DIST ?? path.join(REPO, "web/dist") }
   // in a process group of its own, ended whole: uv runs Python, which runs solver workers, and a signal to uv alone
   // can leave them serving
   const child = spawn("uv", ["run", "--quiet", "fridayd", "--data-dir", folder, "demo", "--case", who, ...(ready ? ["--ready"] : []), "--port", String(port), ...(shiftMinutes ? ["--shift-minutes", String(shiftMinutes)] : [])], { cwd: REPO, env, stdio: ["ignore", "ignore", "pipe"], detached: true })

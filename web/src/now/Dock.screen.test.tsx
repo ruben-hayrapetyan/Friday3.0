@@ -505,12 +505,17 @@ describe("sleep and meals, tracked", () => {
     await user.click(await inDock().findByRole("button", { name: "Eating now" }))
     expect((await waitForSent("meal_start")).body).toEqual({ kind: "dinner" })
     await eatenNone()
-    await sayNow(client, () => ({ current: null, current_source: "free", next: null, gap_minutes: 0, fits: [] }))
+    const free = { current: null, current_source: "free" as const, next: null, gap_minutes: 0, fits: [] }
+    await sayNow(client, () => free)
     await meal({ next: null, again: "dinner" })
     // set again until it shows: the refresh "Eating now" started can land after it and put the server's meals back
-    // (failed so under a full run's load in 0.6.1's gate, 19 Nov; alone it always passed)
+    // (failed so under a full run's load in 0.6.1's gate, 19 Nov; alone it always passed). The free moment too: the
+    // same refresh puts the server's now back, a lab until 4:25pm, and no meal is asked about during it (6 Dec, a
+    // full run on a Linux server). One is made to land here, so the test meets it every time.
+    await client.refetchQueries({ queryKey: ["now"] })
     const another = await waitFor(
       () => {
+        client.setQueryData<Now>(["now"], (was) => was && { ...was, ...free })
         client.setQueryData<Schemas["MealsOut"]>(mealsKey(), (m) => m && { ...m, on: true, eating: null, next: null, again: "dinner" })
         return inDock().getByRole("button", { name: /^Another dinner/ })
       },

@@ -409,6 +409,9 @@ describe("the To-do page", () => {
     const at = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, "0")}-${String(soon.getDate()).padStart(2, "0")}T${String(soon.getHours()).padStart(2, "0")}:00`
     await friday.c("add", { title: "Impossible lab writeup", preset: "Assignment", due: at, duration_min: 600, firmness: "hard" })
     await friday.c("add", { title: "Slipping reading", preset: "Reading", due: at, duration_min: 600, firmness: "soft" })
+    // "late" is the plan's word: planned first, however long that takes on this machine (6 Dec: on a Linux server in a
+    // full run the plan took longer than the 20 s the rows were given, and the test failed)
+    await friday.planned()
     const { user, client } = await openFriday("/todo")
     const late = async (title: string, tag: RegExp) =>
       waitFor(
@@ -425,7 +428,7 @@ describe("the To-do page", () => {
     // the row, not another place its title shows (a toast, the calendar)
     const two = await waitFor(() => screen.getAllByText("Impossible lab writeup").map((t) => t.closest("[data-todo-row]")).find(Boolean) as HTMLElement)
     expect(within(two).getByText(/late$/)).toBeTruthy()
-  }, 40_000)
+  }, 120_000)
 
   it("points to the Inbox when a task is there more than once", async () => {
     const hw = await itemNamed(await nextHomework())
