@@ -14,6 +14,7 @@ type Meals = Schemas["MealsOut"]
 type Sleep = Schemas["SleepOut"]
 
 type Timer = Schemas["TimerOut"]
+type Item = Schemas["ItemOut"]
 
 // Meals and Sleep are kept once per period (["meals", 2] in the Now bar, ["meals", 4] in Insights: hooks/queries.ts,
 // 30 Nov). A tap changes what's going on now, the same in every period, so it changes each one; and what's on reads
@@ -110,6 +111,23 @@ export function stopped(s: Status, id: number | null): Status {
 
 export function markedDone(client: QueryClient, input: { id?: number } | null): void {
   client.setQueryData<Now>(["now"], (n) => n && (n.current?.item_id === input?.id ? { ...n, current: null } : n))
+}
+
+/** How much is done, set by hand (the bar's click and keys, Start over): the bar moves at once, as the server will
+ * count it (commands/progress.py: the share of its whole length, rounded to a minute). 6 Dec: it waited for the item to
+ * be read again, and on a busy Mac Start over left the bar full for over ten seconds. */
+export function progressSet(client: QueryClient, input: { id?: number; share?: number } | null): void {
+  const id = input?.id
+  const share = input?.share
+  if (typeof id !== "number" || typeof share !== "number") return
+  const set = (item: Item): Item => {
+    if (item.id !== id || item.remaining_min == null) return item
+    const total = item.done_min + item.remaining_min
+    const done = Math.round(share * total)
+    return { ...item, done_min: done, remaining_min: total - done }
+  }
+  client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
 }
 
 export function mealStarted(client: QueryClient, input: { kind?: string } | null): void {
