@@ -47,6 +47,9 @@ def ok(said: str) -> None:
 
 def fail(said: str) -> None:
     print(f"FAIL {said}", flush=True)
+    journal = subprocess.run([*TESTER, "journalctl", "--user", "-u", "friday", "--no-pager", "-n", "60"],
+                             capture_output=True, text=True)  # fmt: skip
+    print("== Friday's journal\n" + journal.stdout[-6000:], flush=True)
     raise SystemExit(1)
 
 
@@ -105,7 +108,12 @@ def http(url: str, body: dict | None = None, headers: dict | None = None) -> tup
 def friday(port: int, path: str, body: dict | None = None) -> dict:
     """Friday's answer inside the container (the host's loopback: it shares the host's network)."""
     code, raw = http(f"http://127.0.0.1:{port}{path}", body if body is not None else None)
-    answer = json.loads(raw) if raw else {}
+    try:
+        answer = json.loads(raw)
+    except ValueError:
+        answer = None
+    if code != 200 or not isinstance(answer, dict):
+        fail(f"{path} answered {code}: {raw[:400]!r}")
     return answer.get("result", answer) if path.startswith("/api/c/") else answer
 
 

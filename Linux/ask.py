@@ -2,6 +2,7 @@
 Ubuntu has no curl.
 
     ask.py status PORT        prints the server's pid when Friday answers on PORT; nothing otherwise
+    ask.py ready PORT         exits 0 when Friday is set up (a time zone and sleep: its first start's init done)
     ask.py taken PORT         exits 0 when something that isn't Friday answers on PORT
     ask.py join PORT PASS     joins as a test user with a pass from their page; prints "joined" or what was said
 """
@@ -26,6 +27,11 @@ def main(what: str, port: str, *rest: str) -> int:
         with contextlib.suppress(OSError, ValueError):
             print(ask(port, "/api/q/status").get("server_pid") or "")
         return 0
+    if what == "ready":
+        try:
+            return 0 if ask(port, "/api/q/status").get("ready") else 1
+        except (OSError, ValueError):
+            return 1
     if what == "taken":
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2).close()

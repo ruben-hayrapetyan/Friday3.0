@@ -114,6 +114,16 @@ answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$PORT")" ]; }
 echo "==> Waiting for Friday to answer (the first start takes a minute)"
 for _ in $(seq 1 360); do answering && break; sleep 0.5; done
 answering || die "Friday's service didn't answer on port $PORT. What it said: journalctl --user -u $UNIT"
+# Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep
+# from 11:30pm to 7:30am, which Setup then asks about; only while Friday isn't set up, never over what you chose.
+set_up() {
+  if ! "$PY" "$1/current/ask.py" ready "$PORT"; then
+    "$PY" -m friday.server.main init --bedtime 23:30 --wake 07:30 >/dev/null 2>&1 \
+      || "$PY" -m friday.server.main init --timezone "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" \
+        --bedtime 23:30 --wake 07:30 >/dev/null 2>&1
+  fi
+}
+set_up "$ROOT" || true
 
 if [ -n "$PASS" ]; then
   echo "==> Joining as a test user"

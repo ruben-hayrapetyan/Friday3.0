@@ -262,7 +262,10 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         checks=bool(feed_url() and mine),
         have=mine,
         # with its zone (19 Nov: without it, a Mac in another zone than Friday's read it hours off: "just now" always)
-        last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes") if checked is not None else None,
+        # before Setup has a time zone (Friday for Linux joins a test user's link first, 6 Dec), no time to show yet
+        last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes")
+        if checked is not None and ctx.settings["time"].timezone
+        else None,
         state=run.state,
         progress=run.progress,
         message=run.message or put_back_said(),

@@ -340,3 +340,15 @@ def test_the_macs_server_touches_no_folder_of_friday_for_linux(tmp_path: Path, m
     linux_app.started()
     assert (folder / "trying").exists() and (folder / "versions" / "0.1.0").exists()
     assert linux_app.root() is None and linux_app.put_back() is None and not linux_app.install(folder, now=True)
+
+
+def test_before_setup_has_a_time_zone_the_update_status_still_answers(tmp_path: Path, site: Site, root: Path) -> None:
+    """6 Dec, end to end: the install line joined a test user's link before Setup, and Settings → Updates answered
+    422 "timezone: not set yet" from then on. setup.sh now sets Friday up first, as the Mac app does; and the status
+    answers either way."""
+    from friday.core.db import connect
+
+    app = App(connect(tmp_path / "fresh.db"), 1_000_000)  # no time zone, no sleep: as Friday first starts
+    launch(app)
+    shown = app.do("update_status")
+    assert shown["have"] == "0.7.7" and shown["last_checked"] is None and shown["versions"]

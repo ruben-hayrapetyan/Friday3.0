@@ -80,6 +80,9 @@ systemctl --user is-enabled friday.service >/dev/null || fail "the service isn't
 systemctl --user is-active friday.service >/dev/null || fail "the service isn't running"
 [ "$(ask GET /api/q/status | field "d['host']")" = linux ] || fail "status doesn't say linux"
 ok "installed as the person's own service, started at login, answering"
+[ "$(ask GET /api/q/status | field "d['ready']")" = True ] || fail "not set up for its first start (the Mac app's init)"
+[ "$(ask GET /api/q/update_status | field "d['have']")" = 9.0.0 ] || fail "Settings → Updates doesn't answer: $(ask GET /api/q/update_status)"
+ok "set up for its first start, as the Mac app does; Settings → Updates answers"
 grep -q "Exec=\"$ROOT/friday-open\"" "$HOME/.local/share/applications/friday.desktop" || fail "no app-menu entry"
 ok "in the app menu"
 
