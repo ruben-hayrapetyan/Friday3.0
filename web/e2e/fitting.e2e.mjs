@@ -85,14 +85,23 @@ export default [
       const due = new Date(Date.now() + 5 * 3_600_000)
       due.setMinutes(0, 0, 0)
       const work = (await c("add", { title: "E2E fit problem set", duration_min: 150, firmness: "hard", due: local(due) })).result.item
+      const made = [work.id]
       try {
         await planned()
         const blocks = (await q("plan")).blocks.filter((b) => b.item_id === work.id)
         expect(blocks.length, "the problem set isn't planned")
         const first = blocks[0]
+        expect(first.end.slice(0, 16) <= local(due), `the problem set is first planned ${first.start}-${first.end}, past its due ${local(due)}`)
+        // Its first sitting is made the only free time it has before its due, so an event over that sitting must make
+        // it late. 6 Dec: with the rest of the afternoon free the answer hung on the plan: from 2:02pm on the first
+        // sitting was half an hour with hours to spare after it, the event "fits", and the test failed whenever its
+        // file began a minute or two into the run (on a Linux server every time but alone).
+        const busy = [[local(new Date()), first.start.slice(0, 16)], [first.end.slice(0, 16), local(due)]].filter(([from, to]) => from < to)
+        for (const [start, end] of busy) made.push((await c("add", { title: "E2E fit busy", when: "fixed", start, end })).result.item.id)
         const input = { title: "E2E fit clash", when: "fixed", start: first.start, end: first.end }
         const said = await fit(base, { command: "add", input, exact: false })
-        expect(said.verdict === "late", `an event over the problem set's time doesn't make it late: ${JSON.stringify(said)}`)
+        expect(said.verdict === "late", `an event over the problem set's only free time before its due doesn't make it late: ${JSON.stringify(said)}; due ${local(due)}, first planned ${first.start.slice(11)}-${first.end.slice(11)}, busy ${JSON.stringify(busy)}`)
+        expect(said.later.some((x) => x.item_id === work.id), `the problem set isn't among what gets later: ${JSON.stringify(said.later)}`)
         await open("/")
         await newEvent(evaluate)
         await type("Title", "E2E fit clash")
@@ -118,7 +127,7 @@ export default [
         await has(line(moved))
         await click("Close")
       } finally {
-        await c("drop", { id: work.id })
+        for (const id of made) await c("drop", { id })
       }
     },
   },

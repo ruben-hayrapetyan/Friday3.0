@@ -146,6 +146,11 @@ describe("what changed", () => {
   })
 })
 
+// How long the dialog may take to say what gives. 6 Dec: on a Linux server the two tests that wait for it took 13 s
+// each with nothing else running, and in a full run the dialog hadn't answered in the 20 s they gave it (both
+// failed). They wait for the plan first, as a page does (friday.planned), then this long for the dialog's answer.
+const ANSWERED = 60_000
+
 describe("what gives when it can't all fit", () => {
   it("says everything fits when nothing is late", async () => {
     const triage = await friday.q<{ late: Record<string, number> }>("triage")
@@ -201,8 +206,9 @@ describe("what gives when it can't all fit", () => {
   it("offers to work through an event, to pick one, and to leave it late", async () => {
     const report = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Late report", duration_min: 60, due: `${dayOn(1)}T09:00` })).result.item.id
     const club = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Club meeting", when: "fixed", start: `${dayOn(1)}T07:00`, end: `${dayOn(1)}T08:00` })).result.item.id
+    await friday.planned()
     const { user, client } = await openFriday("/?triage")
-    await screen.findByText(/h of work won’t make it|Everything fits/, {}, { timeout: 20_000 })
+    await screen.findByText(/h of work won’t make it|Everything fits/, {}, { timeout: ANSWERED })
     client.setQueryData(["triage"], {
       late: { "Late report": 2 },
       late_ids: [report],
@@ -218,18 +224,19 @@ describe("what gives when it can't all fit", () => {
     await user.click(screen.getByRole("button", { name: "Leave it late" }))
     expect((await waitForSent("late_accept")).body).toEqual({ item_ids: [report] })
     await friday.c("event_choice", { id: club, choice: "going" })
-  })
+  }, 150_000)
 
   // 20 Nov, a user's notes: "2.0 h of work won't make it ... Pick what gives" with nothing to pick
   it("says so when nothing it tried would help, and where to go from there", async () => {
+    await friday.planned()
     const { client } = await openFriday("/?triage")
-    await screen.findByText(/h of work won’t make it|Everything fits/, {}, { timeout: 20_000 })
+    await screen.findByText(/h of work won’t make it|Everything fits/, {}, { timeout: ANSWERED })
     client.setQueryData(["triage"], { late: { "brain dump study": 2 }, options: [] }) // the answer the notes saw
     expect(await screen.findByText("2.0 h of work won’t make it")).toBeTruthy()
     expect(screen.queryByText("Pick what gives")).toBeNull()
     expect(screen.getByText("Nothing to pick")).toBeTruthy()
     expect(screen.getAllByRole("status").find((e) => e.textContent?.startsWith("Nothing Friday tried"))?.textContent).toMatch(/^Nothing Friday tried gets this done in time: .* In the Inbox, leave it late, move its due or drop it\.$/)
-  })
+  }, 150_000)
 })
 
 // The AI's answer, given in the stand-in's place: the request still goes to Friday, and its answer is replaced.

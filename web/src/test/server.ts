@@ -9,6 +9,7 @@ import { get } from "node:http"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { sampleEnv } from "../../scripts/sample-env.mjs"
 
 export const REPO = path.resolve(__dirname, "../../..")
 export const CASE = "alex"
@@ -48,14 +49,7 @@ export function shiftToThursday(now = new Date()): number {
 
 /** `fridayd demo` over `folder` on `port`; resolves once it answers. */
 export async function serve(folder: string, port: number, seconds = 240, shiftMinutes = 0): Promise<ChildProcess> {
-  // Made-up app keys (integrations/keys.py reads FRIDAY_<NAME> first): the services' boxes are ready whether or not
-  // this checkout has the gitignored Mac/app_keys.json, as on a contributor's fork or GitHub's checks
-  const keys = { MICROSOFT_CLIENT_ID: "test-microsoft-id", SLACK_CLIENT_ID: "test-slack-id", SLACK_CLIENT_SECRET: "test-slack-secret", TICKTICK_CLIENT_ID: "test-ticktick-id", TICKTICK_CLIENT_SECRET: "test-ticktick-secret", TRELLO_CLIENT_ID: "test-trello-id" }
-  // and planned the same way however busy the machine is: a fixed number of search chains (as the Python tests), and the
-  // deadline fallback on one thread with a fixed effort rather than seconds (engine/cpsat_deadlines.py, 13 Nov)
-  const steady = { FRIDAY_CHAINS: "3", FRIDAY_FIXED_EFFORT: "1" }
-  const env: NodeJS.ProcessEnv = { ...process.env, ...steady, ...Object.fromEntries(Object.entries(keys).map(([k, v]) => [`FRIDAY_${k}`, v])) }
-  delete env.VIRTUAL_ENV
+  const env = sampleEnv() // the same on any machine: its planning, its services' keys, its AI
   const child = spawn("uv", ["run", "--quiet", "fridayd", "--data-dir", folder, "demo", "--case", CASE, "--ready", "--port", String(port), "--shift-minutes", String(shiftMinutes)], {
     cwd: REPO,
     env,
