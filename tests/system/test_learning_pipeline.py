@@ -26,6 +26,9 @@ NOW = datetime.now(ZoneInfo(TZ)).replace(second=0, microsecond=0)
 TOMORROW = (NOW - timedelta(hours=4) + timedelta(days=1)).replace(hour=0, minute=0)
 LATE = "you:no-work-after-11pm"
 EARLY = "you:no-work-before-7am"
+# A fresh server's first questions compile the planner (numba): on debian 62 s alone, 191-199 s with six fresh servers
+# at once (5 Dec; remote-run leaves __pycache__ behind, so every run there starts cold); 120 s failed all six.
+FIRST_DRAW_S = 600
 
 
 def seeded(folder: Any) -> Friday:
@@ -61,7 +64,7 @@ def friday(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Friday]:
 @pytest.fixture(scope="module")
 def asked(friday: Friday) -> list[dict[str, Any]]:
     """Today's questions, once the job has drawn them."""
-    return friday.until(lambda: friday.q("questions")["comparisons"], timeout=120)
+    return friday.until(lambda: friday.q("questions")["comparisons"], timeout=FIRST_DRAW_S)
 
 
 def refused(friday: Friday, command: str, /, **body: Any) -> dict[str, Any]:

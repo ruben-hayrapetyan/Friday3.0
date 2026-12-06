@@ -5,7 +5,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { dur } from "@/lib/format"
-import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 
 // A real server, replanning after each change: a moment longer than the default second to answer.
 configure({ asyncUtilTimeout: 5000 })
@@ -254,6 +254,31 @@ describe("a task's detail", () => {
     const { user, aside, item } = await detailOf(task.title)
     await user.click(await within(aside).findByRole("button", { name: "Start over" }))
     expect((await waitForSent("progress")).body).toEqual({ id: item.id, share: 0 })
+  })
+
+  // 6 Dec: the bar waited for the item to be read again, and on a busy Mac Start over left it full over ten seconds
+  it("shows Start over and the bar's keys at once, before the server answers", async () => {
+    await friday.c("add", { title: "Bar at once", preset: "Reading", duration_min: 120 })
+    const task = await itemNamed("Bar at once")
+    await friday.c("progress", { id: task.id, share: 0.5 })
+    const { user, aside } = await detailOf("Bar at once")
+    const bar = () => within(aside).getByRole("slider", { name: "How much is done" }).getAttribute("aria-valuenow")
+    await waitFor(() => expect(bar()).toBe("50"))
+    const held = holdCommand("progress")
+    try {
+      await user.click(within(aside).getByRole("button", { name: "Start over" }))
+      await waitForSent("progress")
+      expect(bar()).toBe("0")
+      expect(within(aside).getByText("2h to do")).toBeTruthy()
+      within(aside).getByRole("slider", { name: "How much is done" }).focus()
+      await user.keyboard("{End}")
+      expect(bar()).toBe("100")
+    } finally {
+      held.release()
+      held.restore()
+    }
+    await waitFor(async () => expect((await friday.q<{ item: Item }>("item", { id: String(task.id) })).item.remaining_min).toBe(0))
+    expect(bar()).toBe("100")
   })
 
   it("logs time worked without the timer, and Cancel closes it", async () => {

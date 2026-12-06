@@ -100,6 +100,13 @@ def settled(d: Daemon) -> dict[str, Any]:
     return wait_for(lambda: (s := d.data("status"))["plan_generation"] == s["generation"] and s)
 
 
+def solving(d: Daemon, generation: int) -> Any:
+    """The solve that has seen `generation`. An older one may still be running when it's asked for, and finish on its
+    own before the next change could cancel it: taken for the solve to cancel, it made the cancel step fail under load
+    (5 Dec, 5 of 48 runs on debian, each holding the shove's solve, never the slow one)."""
+    return wait_for(lambda: (job := d.services.supervisor.job) and job.snapshot.generation >= generation and job)
+
+
 def test_a_scripted_day(daemon: Daemon) -> None:
     d = daemon
     d.friday("settings-set", "planner", '{"debounce_s": 0.2}')
@@ -134,7 +141,7 @@ def test_a_scripted_day(daemon: Daemon) -> None:
 
     # Cancel: a solve with an enormous budget is stopped by the next change, whose plan arrives promptly.
     d.friday("settings-set", "engine", json.dumps(HUGE))
-    stale = wait_for(lambda: d.services.supervisor.job)
+    stale = solving(d, d.data("status")["generation"])
     began = time.monotonic()
     d.friday("settings-set", "engine", json.dumps(SMALL))
     settled(d)
@@ -150,6 +157,23 @@ def test_a_scripted_day(daemon: Daemon) -> None:
     assert d.data("item", "T3")["item"]["status"] == "todo"
     settled(d)
     assert {"items.changed", "plan.provisional", "plan.changed"} <= set(d.events)
+
+
+def test_the_solve_cancelled_is_the_one_asked_for(daemon: Daemon) -> None:
+    """A solve still running from before a change isn't the change's solve (the cancel step's flake, 5 Dec)."""
+    d = daemon
+    d.friday("settings-set", "planner", '{"debounce_s": 0.2}')
+    d.friday("settings-set", "engine", json.dumps(HUGE))
+    d.friday("add", "laundry ~1h")
+    older = solving(d, d.data("status")["generation"])  # runs until something cancels it
+    d.friday("settings-set", "engine", json.dumps(HUGE | {"chains": 3}))
+    asked = d.data("status")["generation"]
+    newer = solving(d, asked)
+    assert newer is not older and newer.snapshot.generation == asked and older.cancelled
+    assert newer.snapshot.settings["engine"].chains == 3
+    d.friday("settings-set", "engine", json.dumps(SMALL))
+    settled(d)
+    assert newer.cancelled
 
 
 def test_exit_codes(daemon: Daemon) -> None:

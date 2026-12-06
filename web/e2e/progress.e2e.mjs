@@ -20,15 +20,13 @@ export default [
       await planned()
       await open("/")
       const plan = await q("plan")
-      let b = null
-      for (const x of plan.blocks) {
-        if (x.pinned || x.fixed || x.background || MEALS.test(x.title) || new Date(x.start) < new Date(Date.now() + 3_600_000)) continue
-        if (await evaluate(`!!document.querySelector('[data-block-key="${x.key}"]')`)) {
-          b = x
-          break
-        }
-      }
-      expect(b, "no block of work coming up on the page")
+      const work = plan.blocks.filter((x) => !(x.pinned || x.fixed || x.background || MEALS.test(x.title) || new Date(x.start) < new Date(Date.now() + 3_600_000)))
+      expect(work.length, "no block of work coming up in the plan")
+      // the first of them the page has drawn, once it has (6 Dec: on a busy Mac the calendar was still drawing when
+      // the page went quiet for a moment, and none was found)
+      const keys = JSON.stringify(work.map((x) => x.key))
+      const drawn = await until(`${keys}.find((k) => document.querySelector('[data-block-key="' + k + '"]'))`, 30_000, "a block of work coming up on the page")
+      const b = work.find((x) => x.key === drawn)
       task = { id: b.item_id, title: b.title }
       expect(!(await q("status")).timer, "something is being timed already")
       await evaluate(`document.querySelector('[data-block-key="${b.key}"]').click()`)

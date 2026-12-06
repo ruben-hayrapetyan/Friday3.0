@@ -223,7 +223,15 @@ def adopt(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
     source = source_of(ctx, job["calendar_id"], "mac")
     if item is None or source is None:
         return
-    remember(ctx.conn, source["id"], google_shape(event), ctx.tz, ctx.settings, ctx.now_utc, ctx.user_id, item)
+    shaped = google_shape(event)
+    remember(ctx.conn, source["id"], shaped, ctx.tz, ctx.settings, ctx.now_utc, ctx.user_id, item)
+    # and the last reading the Mac posted has it, as `settle` does for a changed one: read by the sync job before the
+    # next reading came, that one (from before it was made) said it was gone, and dropped it (6 Dec, a birthday)
+    posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
+    mine = posted.get(job["calendar_id"])
+    if mine is not None and all(e.get("id") != shaped["id"] for e in mine):
+        mine.append(shaped)
+        put(ctx, "mac_events", posted)
 
 
 def settle(ctx: Ctx, item_id: int, event: MacEvent) -> None:

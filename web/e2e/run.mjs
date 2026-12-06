@@ -5,6 +5,7 @@
 // tests in turn, each on a fresh page load.
 //
 //   node web/e2e/run.mjs [--only items,rules] [--case alex] [--url http://127.0.0.1:8791 [--folder DIR]] [--shots DIR]
+//   E2E_CPU_SLOWDOWN=20 node web/e2e/run.mjs --only progress   (Chrome 20 times slower, as on a busy Mac)
 //
 // A test file: `export default [{ name, run }]`, run({ page, base, folder, open, click, type, text, has, gone, until,
 // q, c, request, planned, day, expect, evaluate, answer, stub }) → throws on what's wrong. click(name, { within })
@@ -164,6 +165,9 @@ async function main() {
   const sampleFor = async () =>
     given ? { base: given.replace(/\/$/, ""), folder: option("--folder"), stop: () => {} } : await serveSample({ case: option("--case") ?? "alex", prefix: "friday-e2e-", shiftMinutes: shift })
   const { page, close, answer } = await openChrome()
+  // E2E_CPU_SLOWDOWN=20: Chrome's CPU that many times slower, as on a Mac busy with a full test run (6 Dec: at load 150 the
+  // progress tests found no block drawn yet and a bar not yet updated; both reproduced this way, and fixed)
+  if (Number(process.env.E2E_CPU_SLOWDOWN) > 1) await page("Emulation.setCPUThrottlingRate", { rate: Number(process.env.E2E_CPU_SLOWDOWN) })
   // Chrome's clock on the same hour too (27 Nov: the page follows Friday's clock once the server has said it, and
   // before that its own; three days apart, the Day view showed the 27th while Friday said the 24th)
   if (shift) await page("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
