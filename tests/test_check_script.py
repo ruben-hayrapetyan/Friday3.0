@@ -3,9 +3,10 @@ fixed, there should be tests that should have caught those bugs").
 
 - check.sh shows pytest's pass and fail counts: pytest is already quiet (pyproject's addopts -q), and check.sh's own -q
   hid them, so a passing run couldn't be read off its summary.
-- The screen tests' Friday has a made-up key for every app key Friday reads (integrations/keys.py): without one, a
+- The web tests' Friday has a made-up key for every app key Friday reads (integrations/keys.py): without one, a
   service's box read "not ready" on any checkout without the gitignored Mac/app_keys.json (a contributor's fork,
-  GitHub's checks), and its tests failed there only."""
+  GitHub's checks), and its tests failed there only. The keys are in web/scripts/sample-env.mjs since 6 Dec, which
+  the screen tests and the browser checks both start their Friday with."""
 
 import re
 import tomllib
@@ -29,6 +30,9 @@ def test_the_screen_tests_stand_in_every_app_key() -> None:
     for source in (ROOT / "src" / "friday" / "integrations").glob("*.py"):
         read |= set(re.findall(r'keys\.get\("([a-z_]+)"\)', source.read_text()))
     assert read, "Friday reads its app keys by name"
-    server = (ROOT / "web" / "src" / "test" / "server.ts").read_text()
-    missing = sorted(name for name in read if f"{name.upper()}:" not in server)
-    assert not missing, f"web/src/test/server.ts has no made-up FRIDAY_ key for {missing}"
+    sample = (ROOT / "web" / "scripts" / "sample-env.mjs").read_text()
+    missing = sorted(name for name in read if f"{name.upper()}:" not in sample)
+    assert not missing, f"web/scripts/sample-env.mjs has no made-up key for {missing}"
+    assert "`FRIDAY_${k}`" in sample, "each made-up key is given to Friday as FRIDAY_<NAME>"
+    for started in ("web/src/test/server.ts", "web/scripts/browser.mjs"):
+        assert "sampleEnv()" in (ROOT / started).read_text(), f"{started} starts its Friday with sampleEnv()"

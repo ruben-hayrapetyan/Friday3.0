@@ -32,8 +32,9 @@ def test_going_to_a_free_event_then_another_by_title_both_kept(app: App) -> None
 
 def test_what_was_saved_together_before_is_read_and_moved_apart(app: App) -> None:
     free = free_event(app)
-    app.conn.execute("INSERT OR REPLACE INTO kv (user_id, key, value) VALUES (1, 'events_going', ?)",
-                     [json.dumps([free, "seminar"])])  # fmt: skip  (as saved before 24 Nov)
+    app.conn.execute(
+        "INSERT OR REPLACE INTO kv (user_id, key, value) VALUES (1, 'events_going', ?)", [json.dumps([free, "seminar"])]
+    )  # fmt: skip  (as saved before 24 Nov)
     assert going_ids(app.conn) == {free} and gone_to_titles(app.conn) == {"seminar"}
     app.do("event_going", title="Movie night")  # no crash
     app.do("event_choice", id=free, choice="skip")  # the ids rewritten

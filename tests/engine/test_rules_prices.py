@@ -17,8 +17,8 @@ FAR = at(6, "12:00")  # a due date beyond every test horizon
 def cost(p, slots_by_item, rule: str) -> int:  # noqa: ANN001
     ev = evaluate(p, slots_by_item)
     assert ev.rule_totals == direct_rule_costs(p, slots_by_item)
-    # late_night's price past bedtime is built beside it in the deadlines stage ("Sleep first", 4 Dec: build.sleep_first):
-    # the rule's price is both parts
+    # late_night's price past bedtime is built beside it in the deadlines stage ("Sleep first", 4 Dec:
+    # build.sleep_first): the rule's price is both parts
     return ev.rule_totals[rule] + ev.rule_totals.get(f"{rule}:past_bed", 0)
 
 

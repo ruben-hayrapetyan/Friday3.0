@@ -2,6 +2,10 @@
 # requests"): what scripts/check.sh runs, on GitHub's Linux machines. Read-only: a pull request from a fork gets a
 # token that can't write anything, and its secrets are none. The Mac app's own tests need a Mac and stay local; the
 # system tests start real servers and take the longest, so they run here too but in their own job.
+#
+# Each machine has four cores, and the Python tests are split over them (`-n 4`): one after another, the system tests
+# were at 54% when their 45 minutes ran out (1 Dec). The web tests start Friday's server themselves, with `uv run
+# fridayd`, so their job sets up Python too (1 Dec: "Error: spawn uv ENOENT"). tests/test_checks_workflow.py holds both.
 name: checks
 on:
   pull_request:
@@ -23,7 +27,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check
       - run: uv run ruff format --check
-      - run: uv run pytest --ignore=tests/system
+      - run: uv run pytest --ignore=tests/system -n 4
       - run: uv run --no-project --with pytest pytest -q site-tests
   system:
     runs-on: ubuntu-latest
@@ -34,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - run: uv sync --frozen
-      - run: uv run pytest tests/system
+      - run: uv run pytest tests/system -n 4
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -50,6 +54,8 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --frozen  # the screen tests run over a real `fridayd demo`
       - run: pnpm --dir web install --frozen-lockfile
       - run: pnpm --dir web typecheck
       - run: pnpm --dir web test
