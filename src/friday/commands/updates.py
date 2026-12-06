@@ -198,9 +198,6 @@ def put_off(conn: sqlite3.Connection, newest: str | None, now_utc: int, user_id:
 def check_due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
     """The `updates` job: look when due; a failure is kept to show in Settings, never raised at you."""
     run = run_for(conn)
-    if not run.looked and (bad := linux_app.put_back()):
-        run.message = (f"Friday {bad} didn't start on this computer, so Friday {have()} is back. You'll be offered "
-                       "the version after it.")  # fmt: skip
     run.looked = True
     if have() and kv_get(conn, "update_seen", None, user_id) is None:  # the first run: nothing to tell about
         kv_set(conn, "update_seen", have(), user_id)
@@ -215,6 +212,16 @@ def check_due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
 
 
 # What the page shows
+
+
+def put_back_said() -> str | None:
+    """Friday for Linux put back a version that didn't start (Linux/start.sh): said in Settings → Updates until a newer
+    version goes in, whatever looks for updates meanwhile."""
+    bad = linux_app.put_back()
+    if bad is None:
+        return None
+    return (f"Friday {bad} didn't start on this computer, so Friday {have()} is back. You'll be offered the version "
+            "after it.")  # fmt: skip
 
 
 def entry_out(entry: dict) -> UpdateVersionOut:
@@ -258,7 +265,7 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes") if checked is not None else None,
         state=run.state,
         progress=run.progress,
-        message=run.message,
+        message=run.message or put_back_said(),
         versions=[entry_out(e) for e in newer],
         popup=bool(newer)
         and run.state in ("idle", "failed")

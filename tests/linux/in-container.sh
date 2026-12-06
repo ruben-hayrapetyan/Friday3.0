@@ -47,7 +47,11 @@ status = q("/api/q/status")
 assert status["host"] == "linux", status.get("host")
 page = q("/")
 assert "<div id=\"root\"" in page or "id=root" in page, page[:200]
+# what Setup asks first, as a person answers it: their time zone and their sleep (a fresh Friday plans once it has both)
 q("/api/c/settings_set", {"key": "time", "value": {**q("/api/q/settings")["time"], "timezone": "America/New_York"}})
+night = {"bedtime": "23:30", "wake": "07:30", "margin_min": 60}
+q("/api/c/settings_set", {"key": "sleep", "value": {d: night for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}})
+assert q("/api/q/status")["ready"], "Friday isn't ready after its time zone and sleep"
 added = q("/api/c/add", {"text": "Read chapter 4 2h due in 3 days"})["result"]
 start = time.time()
 while True:

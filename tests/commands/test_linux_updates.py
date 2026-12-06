@@ -161,12 +161,17 @@ def test_status_says_its_friday_for_linux(app: App, root: Path) -> None:
     assert app.do("status")["host"] == "linux"
 
 
-def test_a_version_put_back_here_isnt_offered_again(app: App, site: Site, root: Path) -> None:
+def test_a_version_put_back_isnt_offered_again_and_settings_says_so(app: App, site: Site, root: Path) -> None:
+    """6 Dec, in a systemd container: put back, then a look for updates cleared what Settings said."""
     (root / "failed").write_text("0.7.9\n")
+    said = (
+        "Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. You'll be offered the version after it."
+    )
     shown = launch(app)
-    assert [v["version"] for v in shown["versions"]] == ["0.7.8"]
-    assert shown["message"] == ("Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. You'll be "
-                                "offered the version after it.")  # fmt: skip
+    assert [v["version"] for v in shown["versions"]] == ["0.7.8"] and shown["message"] == said
+    app.do("update_check")
+    updates.run_for(app.conn).thread.join(10)
+    assert app.do("update_status")["message"] == said
 
 
 def test_the_hub_sees_a_linux_computer_by_its_name_and_its_linux(root: Path, tmp_path: Path) -> None:

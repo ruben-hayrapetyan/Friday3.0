@@ -84,7 +84,7 @@ def prepared(places: releases.Places, version: str, linux: Path) -> None:
     (folder / releases.dmg_name(version)).write_bytes(image)
     shutil.move(linux, folder / releases.linux_name(version))
     body = (folder / releases.linux_name(version)).read_bytes()
-    notes = {"summary": f"Friday {version}.", "new": [], "changed": [], "fixed": []}
+    notes = {"summary": f"Friday {version}.", "new": [f"Friday {version} for test users."], "changed": [], "fixed": []}
     meta = {"version": version, "prepared": "2026-12-06T10:00:00", "sha256": hashlib.sha256(image).hexdigest(),
             "bytes": len(image), "commit": "", "notes": notes, "approved": True,
             "linux": {"sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)}}  # fmt: skip
