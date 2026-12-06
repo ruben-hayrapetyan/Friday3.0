@@ -1,6 +1,41 @@
 {
-  "current": "0.6.14",
+  "current": "0.6.15",
   "versions": [
+    {
+      "version": "0.6.15",
+      "released": "2026-12-05",
+      "url": "https://friday-scheduler.com/get/Friday-0.6.15.dmg?via=update",
+      "sha256": "68e1ff83e01eb0e5da3886b37a613b0ec831b51a7a5bb8cf6127a546617ce009",
+      "bytes": 243464681,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Repeating events can have a stop date, work is no longer planned in the small hours when the evening is free, steps and exam prep say whose they are, a Diagnose page says what went wrong, and meals move rather than being skipped.",
+        "new": [
+          "Repeating events can end: Ends in the event's editor (on a date, after a number of times, or never), \"Make this the last one\" on an event's card, and \"ends\" on each event in Settings → Repeating. For a Google or Mac calendar Friday saves changes to, the end is saved there too.",
+          "Settings → Advanced → Diagnose: what went wrong in the last two weeks, in plain words, with a button that copies it for a bug report."
+        ],
+        "changed": [
+          "Work after your bedtime is a last resort: Friday plans it there only when nothing earlier fits, and Push no longer makes it cheaper. If you go to bed late, \"late\" starts three hours before your bedtime rather than at 10pm.",
+          "Two back-to-back pieces of a to-do stay one block only when nothing changes between them; held in two events, or locked twice, they're two blocks with your breathing room between.",
+          "Quick add reads \"in 3 days\", \"in a week\" and \"in two weeks\" as a due date, and \"due in 2 hours\" from now.",
+          "The Inbox says why long-term work is waiting (\"Short term before long term\" is on) rather than calling it a project's steps, with a link to the setting.",
+          "Every step of a project and every exam's prep now shows the project's or exam's name with it (\"Prep: Math 1920 Final\"), however it was added.",
+          "Slack: your AI reads each message that mentions you, as it reads mail, and only ones asking you to do something come to your Inbox.",
+          "When an event or work you've locked in takes your lunch or dinner time, the meal moves just before or after it instead of being skipped.",
+          "\"I'm up\" shows an hour after you tap Going to bed (it was two), and if you go to bed after 4am, \"Just up?\" no longer comes before your bedtime.",
+          "Repeats made before you changed your day start now end at your day start (\"end of day\"), as new ones do."
+        ],
+        "fixed": [
+          "Work was planned at 4–5am, just after a late bedtime, while the evening before was free.",
+          "A to-do held in two events back to back was one block naming only the first room.",
+          "\"Let them go on without it\" in the Inbox didn't work for long-term work.",
+          "The bar for blocks you pick with ⌘-click was hidden under the Now bar in the mornings.",
+          "A bedtime at or after 4am was drawn on the wrong morning, with its \"only if due\" time in the wrong place and the night far too long.",
+          "Settings → Repeating was cramped on a phone, its menus squeezed to empty boxes.",
+          "An ongoing project's week said nothing was done when Friday was counting your planned time that had passed as done; it now says the same as the plan."
+        ]
+      }
+    },
     {
       "version": "0.6.14",
       "released": "2026-12-02",
