@@ -2,7 +2,8 @@
 Linux/run.sh starts it (FRIDAY_APP_HOST=linux, its folder, version 9.0.0 and a feed), with a stand-in site serving a
 feed whose newer version has a Linux download, a real .tar.gz of a stand-in Friday. It looks, downloads, checks and
 unpacks it, and `update_install` leaves it waiting for the next start (Linux/start.sh puts it in: test_linux_start.py
-and tests/linux/systemd.sh); right away, the server stops itself for systemd to start it again."""
+and tests/linux/systemd.sh); right away, the server ends with RESTART, for systemd to start it again. Killed, it ends as
+killed, which systemd leaves stopped (7 Dec, the user: "it should be able to be killed and started")."""
 
 import hashlib
 import io
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from friday.core import linux_app
 from tests.system.test_beat_plan_system import Friday, free_port
 
 
@@ -118,10 +120,24 @@ def test_right_away_it_waits_and_the_server_stops_for_systemd_to_start_it_again(
         downloaded(friday)
         friday.c("update_install")
         assert (root / "pending").is_file()
-        # stopped by itself, cleanly: uvicorn's shutdown, then the SIGTERM it caught raised again (systemd counts
-        # SIGTERM as a clean end, and Restart=always starts it again: tests/linux/systemd.sh)
-        assert friday.process.wait(timeout=30) in (0, -signal.SIGTERM)
+        # shut down cleanly, then ended with RESTART, the one end the service starts again (Linux/service.sh)
+        assert friday.process.wait(timeout=30) == linux_app.RESTART
         assert "Shutting down" in (tmp_path / "server.out").read_text()
+    finally:
+        if friday.process.poll() is None:
+            friday.stop()
+
+
+@pytest.mark.parametrize("how", [signal.SIGTERM, signal.SIGINT, signal.SIGKILL])
+def test_killed_it_ends_as_killed_never_as_a_restart(tmp_path: Path, site: Site, how: signal.Signals) -> None:
+    """kill, Ctrl-C, kill -9: an end the service leaves stopped, whatever waits (tests/linux/systemd.sh)."""
+    friday, root = linux_friday(tmp_path, site)
+    try:
+        friday.c("settings_set", key="updates", value=friday.q("settings")["updates"] | {"restart": "quit"})
+        downloaded(friday)
+        friday.c("update_install")  # a version waiting changes nothing about a kill
+        friday.process.send_signal(how)
+        assert friday.process.wait(timeout=30) in (0, -how) and (root / "pending").is_file()
     finally:
         if friday.process.poll() is None:
             friday.stop()

@@ -38,7 +38,7 @@ export FRIDAY_GOOGLE_CLIENT="${FRIDAY_GOOGLE_CLIENT:-1}"  # H253: Linux test use
 "$REPO/Linux/bundle.sh" "$STAGE"
 
 echo "==> Adding the scripts that install and run it"
-for script in setup.sh start.sh run.sh friday-open uninstall.sh; do
+for script in setup.sh start.sh run.sh service.sh friday-open uninstall.sh; do
   install -m 0755 "$REPO/Linux/$script" "$STAGE/$script"
 done
 install -m 0644 "$REPO/Linux/ask.py" "$STAGE/ask.py"

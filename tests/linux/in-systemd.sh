@@ -86,6 +86,64 @@ ok "set up for its first start, as the Mac app does; Settings → Updates answer
 grep -q "Exec=\"$ROOT/friday-open\"" "$HOME/.local/share/applications/friday.desktop" || fail "no app-menu entry"
 ok "in the app menu"
 
+# 7 Dec, the user: "every time a user tries to kill the process it regenerates, the server should not be like that, it
+# should be able to be killed and started"
+echo "== killed, it stays stopped; started, it runs; a crash brings it back"
+unit_says() { systemctl --user show friday.service -p "$1" --value; }
+answers() { [ "$(ask GET /api/q/status | field "d.get('host')" 2>/dev/null)" = linux ]; }
+stays_down() {  # past RestartSec, long enough to have come back if it would
+  sleep 8
+  ! systemctl --user is-active --quiet friday.service && ! answers
+}
+[ "$(unit_says Restart)" = on-failure ] || fail "the service starts Friday again on: $(unit_says Restart)"
+for how in TERM INT KILL; do
+  pid="$(unit_says MainPID)"
+  [ "${pid:-0}" -gt 0 ] || fail "no Friday running before kill -$how"
+  kill -"$how" "$pid"
+  stays_down || fail "after kill -$how Friday came back ($(systemctl --user is-active friday.service))"
+  systemctl --user start friday.service
+  until_ 120 answers || fail "systemctl --user start didn't start it after kill -$how"
+done
+ok "kill, Ctrl-C and kill -9 each leave it stopped, and systemctl --user start starts it again"
+kill "$(unit_says MainPID)"
+stays_down || fail "kill: Friday came back"
+FRIDAY_NO_BROWSER=1 "$ROOT/friday-open" || fail "friday-open after a kill"
+answers || fail "the app menu's Friday didn't start a killed one"
+ok "the app menu's Friday starts a killed one"
+pid="$(unit_says MainPID)"
+kill -SEGV "$pid"
+until_ 120 answers || fail "a crash (SIGSEGV) left Friday stopped"
+[ "$(unit_says MainPID)" != "$pid" ] || fail "the same process after a crash"
+ok "a crash still brings it back"
+
+echo "== an install from before: its service comes up to date at its next start"
+UNITFILE="$HOME/.config/systemd/user/friday.service"
+cat > "$UNITFILE" <<EOF
+[Unit]
+Description=Friday, your week planned
+
+[Service]
+ExecStart="$ROOT/start.sh"
+Environment=FRIDAY_UNIT=friday
+
+# Friday's updater stops the server once a new version waits: start.sh puts it in on the way back up.
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user restart friday.service
+until_ 120 answers || fail "Friday didn't start with the service from before"
+until_ 30 grep -qx "Restart=on-failure" "$UNITFILE" || fail "the service from before wasn't brought up to date"
+[ "$(unit_says Restart)" = on-failure ] || fail "systemd still starts it again on: $(unit_says Restart)"
+kill "$(unit_says MainPID)"
+stays_down || fail "killed once up to date, Friday came back"
+systemctl --user start friday.service
+until_ 120 answers || fail "Friday didn't start again"
+ok "an install from before has its service brought up to date, and then stays stopped when killed"
+
 serve_feed
 set_setting time '{"timezone": "America/New_York"}' >/dev/null
 item="$(ask POST /api/c/add '{"text": "Essay draft 2h due in 4 days"}' | field "d['result']['item']['id']")"

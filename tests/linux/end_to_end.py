@@ -201,8 +201,10 @@ def main() -> None:
         if len(devices) != 1 or "Ubuntu" not in devices[0]["system"]:
             fail(f"the hub lists {devices}")
         ok(f"Friday is Ana's, a test user; the hub lists {devices[0]['name']} ({devices[0]['system']})")
-        if http(f"{site}/test/linux.sh", headers={"X-Friday-Pass": password})[0] != 404:
-            fail("the pass works again after joining")
+        again, said = http(f"{site}/test/linux.sh", headers={"X-Friday-Pass": password})
+        # used, the line says so where it's run, and holds nothing to install (the hub's site, 7 Dec)
+        if again != 200 or b"Nothing was installed" not in said or b"setup.sh" in said or password.encode() in said:
+            fail(f"the pass works again after joining ({again}: {said[:200]!r})")
         ok("the pass is used up")
 
         # test users get 9.0.1: Friday finds it with its key, downloads it from the hub and puts it in

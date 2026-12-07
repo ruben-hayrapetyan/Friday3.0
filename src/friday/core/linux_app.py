@@ -4,7 +4,9 @@ run.sh says so with FRIDAY_APP_HOST=linux and names Friday's folder in FRIDAY_AP
 each version in versions/, `current` the one running, `previous` the one before it. The Mac app's half of the
 updater (Mac/Sources/Updater.swift) is here and in Linux/start.sh: once a new version is downloaded, checked and
 unpacked into updates/ (commands/updates.py), `install` leaves it waiting in `pending` and, for "right away", stops
-the server; systemd starts it again, and start.sh puts the new version in on the way. A new version that doesn't come
+the server with RESTART, which asks systemd to start it again (Linux/service.sh), and start.sh puts the new version in
+on the way. Stopped any other way, Friday stays stopped (7 Dec, the user: "every time a user tries to kill the process
+it regenerates ... it should be able to be killed and started"). A new version that doesn't come
 up in two starts is put back by start.sh, which says so in `failed`; `started` clears `trying` once this server
 answers, and keeps only the current and previous versions."""
 
@@ -12,12 +14,15 @@ import logging
 import os
 import re
 import shutil
-import signal
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 log = logging.getLogger("friday.linux")
 VERSION = re.compile(r"\d+\.\d+\.\d+")
+RESTART = 75  # how this server ends to be started again: the service's RestartForceExitStatus (Linux/service.sh)
+stopping: Callable[[], None] | None = None  # this server's own way to shut down (server/main.py Quick)
+restart_asked = False
 
 
 def is_linux_app() -> bool:
@@ -97,9 +102,25 @@ def accepted(staged: str | Path) -> Path | None:
     return path if VERSION.fullmatch(version) else None
 
 
+def serving(stop: Callable[[], None]) -> None:
+    """This server answers; `stop` shuts it down as a signal would, without one."""
+    global stopping
+    stopping = stop
+
+
+def restart() -> None:
+    """Ends this server to be started again: it shuts down, then exits with RESTART (server/main.py). Not by a signal
+    to itself: uvicorn raises a signal again once it has shut down, and a Friday ended by a signal stays stopped."""
+    global restart_asked
+    restart_asked = True
+    if stopping is not None:
+        stopping()
+
+
 def install(staged: str | Path, now: bool, stop: float = 1.0) -> bool:
     """The new version waits for the next start (start.sh puts it in); right away, this server stops after `stop`
-    seconds, once the page has its answer, and systemd starts it again. False when `staged` isn't one to put in."""
+    seconds, once the page has its answer, and systemd starts it again (`restart`). False when `staged` isn't one to
+    put in."""
     folder = root()
     path = accepted(staged)
     if folder is None or path is None:
@@ -110,5 +131,5 @@ def install(staged: str | Path, now: bool, stop: float = 1.0) -> bool:
     forget_put_back()
     log.info("update %s waits for the next start%s", path.name, ", now" if now else "")
     if now:
-        threading.Timer(stop, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
+        threading.Timer(stop, restart).start()
     return True
