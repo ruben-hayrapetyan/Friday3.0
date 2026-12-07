@@ -1,6 +1,32 @@
 {
-  "current": "0.6.15",
+  "current": "0.6.16",
   "versions": [
+    {
+      "version": "0.6.16",
+      "released": "2026-12-07",
+      "url": "https://friday-scheduler.com/get/Friday-0.6.16.dmg?via=update",
+      "sha256": "34ce9431a403d8cd4c837f4f182debd4cd2b96fad18730dd4bc2a07e4af368bd",
+      "bytes": 236697936,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Exams, projects and their steps can be changed right where they are, deleting a calendar's repeating event asks whether it goes from your calendar too, and events that passed out of your calendar's window are no longer deleted.",
+        "new": [
+          "On Projects & exams, click a name to rename an exam, a project, a step or an ongoing project, and click an exam's date to change its day, start or length: its prep due at the exam moves with it. Delete exam (its prep goes with it) and Delete project are in their popups, and Undo brings them back.",
+          "Deleting a repeating event that came from your Google or Mac calendar asks where it goes: \"Only in Friday\" switches it off here, \"On your calendar too\" deletes it there as well, from that time on."
+        ],
+        "changed": [
+          "The progress bar on a to-do moves the moment you set it, and Start over does too.",
+          "Menus fit a phone's screen: a long hint wraps onto a second line instead of running off the side."
+        ],
+        "fixed": [
+          "Events that dropped out of the days Friday reads from your calendar, because their time had passed, were deleted along with what came with them, such as homework due at them.",
+          "An event you made in Friday that saves to a Mac calendar could vanish from Friday a minute later.",
+          "The day's review could show only some of its questions when Friday was busy.",
+          "On a phone, a to-do's times squeezed its row; they wrap now.",
+          "A few text boxes cut off their hint in browsers that draw fonts wider."
+        ]
+      }
+    },
     {
       "version": "0.6.15",
       "released": "2026-12-05",
