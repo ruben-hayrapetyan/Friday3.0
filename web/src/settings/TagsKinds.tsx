@@ -12,6 +12,7 @@ import { PIGMENTS } from "@/lib/pigments"
 import { AUTO_PAINTS, hueOf, paintOf, useLook } from "@/theme/LookProvider"
 import { BUFFER_OPTIONS, bufferLabel, useBuffers } from "./buffers"
 import { SectionHead } from "./SettingsPage"
+import { fitHint } from "@/lib/fitHint"
 
 // Chroma's paints, and the neutral gray.
 const SWATCHES: { id: string; name: string }[] = [...PIGMENTS.map((p) => ({ id: p.id, name: p.name })), { id: "n", name: "Gray" }]
@@ -135,7 +136,7 @@ function AddKind({ presets }: { presets: string[] }) {
   const [like, setLike] = useState("Assignment")
   return (
     <div className="fr-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 0", flexWrap: "wrap" }}>
-      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="New kind, e.g. Lab report" aria-label="New kind" style={{ width: 200, padding: "5px 8px", minHeight: 0 }} />
+      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="New kind, e.g. Lab report" aria-label="New kind" ref={fitHint} style={{ width: 200, padding: "5px 8px", minHeight: 0 }} />
       <span className="fr-kicker">works like</span>
       <Menu options={presets.map((p) => ({ value: p, label: p }))} value={like} onPick={setLike} label="Starts as a copy of" />
       <button className="btn btn-secondary" disabled={!name.trim()} onClick={async () => (await add({ name: name.trim(), like })) && setName("")} style={{ fontSize: 12 }}>
