@@ -9,6 +9,7 @@ import { useSteps } from "@/hooks/useSteps"
 import { clockTime, dur, parseLength, weekday } from "@/lib/format"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { addDays, fromMin, toMin } from "@/lib/time"
+import { fitHint } from "@/lib/fitHint"
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -146,6 +147,7 @@ export function DuePicker(props: {
         }}
         placeholder={placeholder ?? "fri 5pm, tomorrow, oct 30, in 3 days…"}
         aria-label="Due"
+        ref={fitHint}
         style={{ padding: "6px 10px", minHeight: 0, fontSize: 13 }}
       />
       {/* what's set, in words (17 Nov: "Now: Due …" in mono under an empty box was "VERY confusing": it read as the
