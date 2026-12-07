@@ -115,6 +115,8 @@ const STATES = [
   { name: "project popup any time", path: (base) => opened(base, "project"), click: ["Rehearse waits|Rehearse doesn't wait"] }, // the 1440 run made it any time: either way
   { name: "exam popup", path: (base) => opened(base, "exam") },
   { name: "exam popup rows", path: (base) => opened(base, "exam"), open: "[role=dialog]", click: ["Add prep"] },
+  // its day, start and length, opened by a click on its time (6 Dec)
+  { name: "exam popup time", path: (base) => opened(base, "exam"), open: "[role=dialog]", click: ["When: "] },
   { name: "exam popup prep due", path: (base) => opened(base, "exam"), each: '[role=dialog] [role=listitem] [aria-label^="When "]', most: 1 },
   { name: "exam popup prep length", path: (base) => opened(base, "exam"), each: '[role=dialog] [role=listitem] [aria-label^="Length of "]', most: 1 },
   { name: "ongoing popup", path: (base) => opened(base, "ongoing") },

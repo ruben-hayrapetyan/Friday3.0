@@ -114,6 +114,7 @@ export function ExamPanel({ exam, onDeleted }: { exam: Exam; onDeleted?: () => v
           className="fr-plain fr-editable tnum"
           onClick={() => setChanging(!changing)}
           aria-expanded={changing}
+          aria-label={`When: ${sitting(start, end)}`}
           title="Click to change its day or time"
           style={{ fontSize: 13, color: "var(--color-neutral-300)", alignSelf: "flex-start" }}
         >
