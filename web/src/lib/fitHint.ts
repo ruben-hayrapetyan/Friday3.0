@@ -1,19 +1,29 @@
-// A text box at least as wide as its hint, measured in the font the browser draws it in (6 Dec: on debian's Chrome,
-// which draws Friday's fonts a little wider than a Mac does, three hints were cut off by 3 to 11px: the due box's "fri
-// 5pm, tomorrow, oct 30, in 3 days…", "New kind, e.g. Lab report" and "New pace, e.g. Exam week"; a Linux test user's
-// browser would cut them too). Measured again once the page's own fonts have loaded. Use it as the box's ref.
+// A text box at least as wide as its hint, measured as the page draws it (6 Dec: on debian's Chrome three hints were
+// cut off by 3 to 11px: the due box's "fri 5pm, tomorrow, oct 30, in 3 days…", "New kind, e.g. Lab report" and "New
+// pace, e.g. Exam week"; a Linux test user's browser would cut them too). The boxes are in the system's own font
+// (system-ui), which Linux draws wider than a Mac. The hint is measured in a hidden line of the page with the box's
+// font, so the page's own font choice and shaping measure it (7 Dec: a canvas, the first fix, didn't pick the same
+// font on Linux and measured it short). Measured again once the page's own fonts have loaded. Use it as the box's ref.
 
-let canvas: CanvasRenderingContext2D | null | undefined
+const FONT = ["fontStyle", "fontWeight", "fontSize", "fontFamily", "fontStretch", "letterSpacing", "wordSpacing",
+  "fontFeatureSettings", "fontVariationSettings", "textTransform"] as const // prettier-ignore
 
-/** How wide the box must be for its whole hint: the hint in its font, its padding and its border, and 2px to spare. */
+/** How wide the box must be for its whole hint: as wide as it is, and as much wider as its hint doesn't fit in the room
+ * inside its padding, and 2px to spare; 0 when the hint fits, or there's nothing to measure (no hint, not drawn yet,
+ * a test page that draws nothing). The room is the box's own, as drawn (7 Dec: a box 200px wide had 182px inside its
+ * border in Chrome, not the 198 its border alone leaves: a width summed from its parts came out short). */
 export function hintWidth(box: HTMLInputElement): number {
-  if (!box.placeholder) return 0
-  canvas ??= document.createElement("canvas").getContext("2d")
+  if (!box.placeholder || !box.isConnected || !box.offsetWidth) return 0
   const css = getComputedStyle(box)
-  if (!canvas || !css.font) return 0 // a test page without a canvas: nothing to measure with
-  canvas.font = css.font
-  const sides = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"] as const
-  return Math.ceil(canvas.measureText(box.placeholder).width + sides.reduce((n, k) => n + (parseFloat(css[k]) || 0), 0)) + 2
+  const line = document.createElement("span")
+  line.textContent = box.placeholder
+  for (const k of FONT) line.style[k] = css[k]
+  Object.assign(line.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre", left: "-10000px", top: "0" })
+  document.body.appendChild(line)
+  const text = line.getBoundingClientRect().width
+  line.remove()
+  const room = box.clientWidth - (parseFloat(css.paddingLeft) || 0) - (parseFloat(css.paddingRight) || 0)
+  return text && text > room ? Math.ceil(box.offsetWidth + text - room) + 2 : 0
 }
 
 /** The box's ref: its least width is its hint's. */
