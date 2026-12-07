@@ -6,8 +6,9 @@
 /* which words show: the state the invite is in (checking, ok, used, gone, none), then "in" once accepted; "both" for
    an invite you can accept or have */
 .invite:not([data-state="ok"]):not([data-state="checking"]) .ok,
-.invite:not([data-state="in"]) .in,
-.invite:not([data-state="ok"]):not([data-state="in"]):not([data-state="checking"]) .both,
+.invite:not([data-state="in"]) .in, .invite:not([data-state="yours"]) .yours,
+.invite:not([data-state="in"]):not([data-state="yours"]) .mine, .invite:not(.joined) .joining,
+.invite:not([data-state="ok"]):not([data-state="in"]):not([data-state="yours"]):not([data-state="checking"]) .both,
 .invite:not([data-state="used"]) .used, .invite:not([data-state="gone"]) .gone, .invite:not([data-state="none"]) .none,
 .invite:not([data-state="limited"]) .limited, .invite:not([data-state="offline"]) .offline { display: none; }
 .invite .act { display: flex; }
@@ -102,6 +103,26 @@
   box-shadow: inset 0 0 0 1px var(--hour); }
 .perks b { font: 700 15px/1.2 var(--head); }
 .perks span { color: var(--quiet); font-size: 14px; line-height: 1.45; }
+
+/* what test users can get (H251): a card each, Linux first on a Linux computer */
+.get { display: flex; flex-direction: column; gap: 12px; }
+.invite[data-system="linux"] #get-linux { order: -1; }
+.getting { background: var(--leaf); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: inset 0 0 0 1px var(--hour); min-width: 0; }
+.getting > b { font: 700 17px/1.25 var(--head); }
+.getting .tag { font: 700 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--quiet);
+  background: var(--hour); border-radius: 6px; padding: 4px 6px; margin-left: 6px; vertical-align: 2px; }
+.getting .say { color: var(--quiet); font-size: 15px; line-height: 1.5; text-wrap: pretty; }
+.getting .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.getting .row form { display: contents; }
+.getting .fine { color: var(--quiet); font-size: 13px; line-height: 1.45; }
+.getting .said { color: var(--ink); }
+.line-box { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.line-box[hidden], .getting [hidden] { display: none; }
+.code { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+.code code { flex: 1; min-width: 0; font: 400 13px/1.5 var(--mono); background: var(--paper); border-radius: 8px; padding: 8px 10px;
+  overflow-wrap: anywhere; user-select: all; }
+.code .button { flex: none; }
 
 /* a phone: the stub on top, torn along a line across */
 @media (max-width: 620px) {
