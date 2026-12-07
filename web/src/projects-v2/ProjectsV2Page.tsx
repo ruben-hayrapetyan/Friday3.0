@@ -98,7 +98,7 @@ export function ProjectsV2Page() {
         </Popup>
       ) : exam ? (
         <Popup label={exam.item.title} onClose={back}>
-          <ExamPanel key={`e${exam.item.id}`} exam={exam} />
+          <ExamPanel key={`e${exam.item.id}`} exam={exam} onDeleted={back} />
         </Popup>
       ) : (
         steady && (
@@ -122,8 +122,14 @@ function ArchiveBar({ p, onArchived }: { p: Project; onArchived: () => void }) {
     label: (o) => `${o.result.message}; it's under Finished`,
     optimistic: (c, input) => c.setQueryData<Project[]>(["projects"], (list) => list?.filter((x) => x.item.id !== input.id)),
   })
+  // deleted from here too, not only once archived (6 Dec: the user couldn't delete an exam, "make sure this isn't an
+  // issue for other types of things"): it and its steps go, and Undo brings them back
+  const remove = useCommand("project_delete", {
+    label: (o) => o.result.message ?? `${p.item.title} deleted`,
+    optimistic: (c, input) => c.setQueryData<Project[]>(["projects"], (list) => list?.filter((x) => x.item.id !== input.id)),
+  })
   return (
-    <span style={{ display: "flex" }}>
+    <span style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
       <button
         className="btn btn-ghost"
         onClick={() => (onArchived(), archive({ id: p.item.id }).then(() => client.invalidateQueries({ queryKey: ["projects_finished"] })))}
@@ -131,6 +137,14 @@ function ArchiveBar({ p, onArchived }: { p: Project; onArchived: () => void }) {
         style={{ fontSize: 12.5 }}
       >
         <Icon name="archive" size={13} /> Archive
+      </button>
+      <button
+        className="btn btn-ghost"
+        onClick={() => (onArchived(), remove({ id: p.item.id }))}
+        title="Delete it and its steps (Undo brings them back)"
+        style={{ fontSize: 12.5, color: "var(--color-neutral-300)" }}
+      >
+        <Icon name="trash" size={13} /> Delete project
       </button>
     </span>
   )

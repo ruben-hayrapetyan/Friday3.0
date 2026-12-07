@@ -6580,7 +6580,7 @@
   },
   "/api/c/project_delete": {
    "post": {
-    "summary": "Delete a finished project: it and its steps are dropped and leave Finished; the time you put in stays in your",
+    "summary": "Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays",
     "operationId": "project_delete",
     "parameters": [
      {

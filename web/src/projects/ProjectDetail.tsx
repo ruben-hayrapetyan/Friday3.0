@@ -5,7 +5,7 @@
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { Item } from "@/api/client"
-import { Check, H, Icon, Menu, useMenuClose } from "@/components/fr/controls"
+import { Check, Icon, Menu, useMenuClose } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useSettings } from "@/hooks/queries"
 import { dur, when } from "@/lib/format"
@@ -17,6 +17,7 @@ import { Bar, PROJECT_STATUS, type Project, projectPct, StatusTag, TagMenu, TONE
 import { Timeline } from "./Timeline"
 import { usePopupStrip } from "@/projects-v2/Rows"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
+import { Renamable } from "@/projects-v2/Rename"
 
 export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all: Project[]; onPick: (id: number) => void; top?: React.ReactNode; after?: React.ReactNode }) {
   const { today, layout } = useShell()
@@ -46,6 +47,11 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
   const save = () => (setAsked(null), saveTemplate({ name: p.item.title, project_id: p.item.id }))
   const retag = useTag(p.item.id, p.item.title)
   const tag = p.item.area
+  // its name changed where it is (6 Dec: "everything to be customizable if the user clicks on the space")
+  const rename = useCommand("edit", {
+    label: () => "Renamed",
+    optimistic: (client, input) => client.setQueryData<Project[]>(["projects"], (list) => list?.map((x) => (x.item.id === input.id ? { ...x, item: { ...x.item, title: input.title ?? x.item.title } } : { ...x, children: x.children.map((c) => (c.id === input.id ? { ...c, title: input.title ?? c.title } : c)) }))),
+  })
   const [text, setText] = useState("")
   const sending = useRef(false) // ↩ twice adds the step once
   const addStep = async () => {
@@ -101,9 +107,7 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
             <span className="fr-swatch" style={{ background: color(tag, p.item.preset) }} />
             <TagMenu title={p.item.title} value={tag} onPick={retag} /> · {p.item.preset ?? "Project"}
           </span>
-          <H size={layout.tight ? 28 : 32} style={{ overflowWrap: "anywhere" }}>
-            {p.item.title}
-          </H>
+          <Renamable key={p.item.id} heading={layout.tight ? 28 : 32} value={p.item.title} what="project" onRename={(title) => rename({ id: p.item.id, title })} />
           <span className="tnum" style={{ color: "var(--color-neutral-300)" }}>
             {p.item.due && !top ? `Due ${when(p.item.due, today)} · ` : ""}
             {/* no steps: worked on as a whole, a to-do of its own (17 Nov, proposal (h)) */}
@@ -257,7 +261,7 @@ function Step({ step, linked, first, last, next, later, note, onMove }: { step: 
       </span>
       <Check done={isDone} onToggle={() => (isDone ? reopen({ id: step.id }) : done({ id: step.id }))} />
       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <span style={{ fontWeight: 500, textDecoration: isDone ? "line-through" : undefined, overflowWrap: "anywhere" }}>{step.title}</span>
+        <Renamable value={step.title} what="step" onRename={(title) => edit({ id: step.id, title })} style={{ fontWeight: 500, textDecoration: isDone ? "line-through" : undefined }} />
         {layout.tight && (
           <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 2, paddingTop: 2, minWidth: 0 }}>
             <span className="tnum" style={{ flex: "none", fontSize: 12, color: "var(--color-neutral-400)" }}>

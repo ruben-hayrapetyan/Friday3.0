@@ -425,7 +425,15 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     if changed.parent_id != item.parent_id:
         check_parent(ctx, item.id, changed.parent_id)
     steps = steps_of(ctx, item) if changed.area_id != item.area_id else []
+    moved = work_due_at(ctx, item) if changed.when == "fixed" and changed.start_utc != item.start_utc else []
     update_item(ctx, item, changed)
+    for work in moved:  # in this command too: one Undo puts the exam and its prep back where they were
+        if (
+            work.due_utc
+            and item.start_utc
+            and (work.due_utc >= item.start_utc or work.due_utc > (changed.start_utc or ""))
+        ):
+            update_item(ctx, work, dataclasses.replace(work, due_utc=changed.start_utc))
     for step in steps:  # in this command, so one Undo puts them back with it
         if step.area_id in (item.area_id, None):
             update_item(ctx, step, dataclasses.replace(step, area_id=changed.area_id))
@@ -438,6 +446,15 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     if changed.parent_id != item.parent_id:
         reopen_project_of(ctx, item.id or 0)
     return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+
+
+def work_due_at(ctx: Ctx, event: Item) -> list[Item]:
+    """What prepares for an event (an exam's prep, a reading made before a class), open: moved with the event (6 Dec,
+    the user: an exam's date couldn't be changed). Prep due at the event moves to its new time; prep due earlier stays,
+    unless the event now comes before it, when it's due at the event."""
+    from friday.commands.exams import prep_of  # exams imports horizon, which imports this module
+
+    return [w for w in prep_of(ctx, event) if w.status == "todo"]
 
 
 def steps_of(ctx: Ctx, item: Item) -> list[Item]:
@@ -507,11 +524,25 @@ def drop(ctx: Ctx, inp: ItemRef) -> ItemResult:
     """Drop an item; a timer on it stops (its time kept), and any other goes on."""
     if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id]).fetchone():
         stop_timer(ctx, item_id=inp.id)
+    prep = exam_prep(ctx, inp.id)
     dropped = set_status(ctx, inp.id, "dropped")
     queue_event_write(ctx, dropped, "delete")
+    for work in prep:  # an exam deleted, its prep with it (6 Dec), in this command: one Undo brings all of it back
+        set_status(ctx, work.id or 0, "dropped")
     if dropped.parent_id is not None:
         keep_rest(ctx, dropped.parent_id)  # a step gone: what's left of the project's length is "More on" it
     return ItemResult(item=item_out(ctx, dropped))
+
+
+def exam_prep(ctx: Ctx, item_id: int) -> list[Item]:
+    """An exam's open prep, as its popup lists it; none for anything else."""
+    from friday.commands.exams import is_exam, prep_of  # exams imports horizon, which imports this module
+
+    row = one(ctx.conn, "SELECT * FROM items WHERE id = ? AND user_id = ?", [item_id, ctx.user_id])
+    item = item_from_row(row) if row else None
+    if item is None or item.when != "fixed" or not is_exam(item) or item.status != "todo":
+        return []
+    return [w for w in prep_of(ctx, item) if w.status == "todo"]
 
 
 @command("reopen", affects_plan=True)

@@ -1029,7 +1029,7 @@ VERBS = {
         commands.ProjectRef,
         True,
         True,
-        "Delete a finished project: it and its steps are dropped and leave Finished; the time you put in stays in your",
+        "Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays",
     ),
     "project_options": Verb(
         "GET",

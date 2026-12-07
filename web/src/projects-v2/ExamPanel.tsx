@@ -1,12 +1,18 @@
 // An exam, in the Projects page's popup (16 Nov, the user: the exam's fields and adding its prep were unintuitive): when it is and
 // how ready you are; its prep as a list you change in place (tick it, rename it, how long, by when, delete it) with
 // + Add prep for another; then its tag and exam focus as rows. Every change shows at once.
+// Its own name and time are changed where they are too, and it can be deleted (6 Dec, the user: "when i click on an
+// exam, after making it i can't change the date, and i can't delte it ... i want everything to be customizable if the
+// user clicks on the space"): a click on the name renames it; a click on its time opens its day, start and length, as
+// New exam asks them; moved, its prep due at it moves with it (the server's edit). Delete takes its open prep with it,
+// and Undo brings all of it back.
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import type { Item } from "@/api/client"
-import { Check, H, Icon } from "@/components/fr/controls"
+import { Check, Icon } from "@/components/fr/controls"
+import { TimeInput } from "@/components/fr/TimeInput"
 import { useAreas, useHorizon, useSettings } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
@@ -19,6 +25,7 @@ import { useShell } from "@/shell/ShellContext"
 import { useLook } from "@/theme/LookProvider"
 import { DuePicker, LengthField } from "@/todo/Pickers"
 import type { Exam } from "./model"
+import { Renamable } from "./Rename"
 import { Choices, DropField, Rows, SettingRow } from "./Rows"
 
 /** A change to one of an exam's prep, shown before the server answers; `null` takes it away. */
@@ -29,7 +36,26 @@ function changedPrep(client: QueryClient, prepId: number, change: Partial<Item> 
 }
 
 
-export function ExamPanel({ exam }: { exam: Exam }) {
+/** The exam changed before the server answers: its name, or its time with its prep due at it moved along (as the
+ * server's edit moves them: due at the exam, or after its new start). */
+function changedExam(client: QueryClient, id: number, change: { title?: string; start?: string; end?: string }): void {
+  client.setQueryData<Exam[]>(["exams"], (list) =>
+    list?.map((x) => {
+      if (x.item.id !== id) return x
+      const was = x.item.start ?? ""
+      const to = change.start
+      const moves = (p: Item) => !!to && to !== was && p.status === "todo" && !!p.due && (p.due >= was || p.due > to)
+      return { ...x, item: { ...x.item, ...change }, prep: x.prep.map((p) => (moves(p.item) ? { ...p, item: { ...p.item, due: to ?? p.item.due } } : p)) }
+    }),
+  )
+}
+
+// A time as written ("2026-12-11T09:00"), moved by minutes on the clock: read as UTC so a time change at night can't
+// shift it
+const minutesBetween = (a: string, b: string) => Math.round((Date.parse(`${b.slice(0, 16)}:00Z`) - Date.parse(`${a.slice(0, 16)}:00Z`)) / 60_000)
+const later = (at: string, minutes: number) => new Date(Date.parse(`${at.slice(0, 16)}:00Z`) + minutes * 60_000).toISOString().slice(0, 16)
+
+export function ExamPanel({ exam, onDeleted }: { exam: Exam; onDeleted?: () => void }) {
   const { today, setPlace } = useShell()
   const { color } = useLook()
   const navigate = useNavigate()
@@ -68,6 +94,13 @@ export function ExamPanel({ exam }: { exam: Exam }) {
     save({ key: "exam_focus_each", value: pick === "rule" ? rest : { ...rest, [String(e.id)]: pick === "none" ? null : pick } })
   }
   const total = exam.done_min + exam.remaining_min
+  const edit = useCommand("edit", { label: () => "Saved", optimistic: (client, input) => changedExam(client, e.id, { ...(input.title ? { title: input.title } : {}), ...(input.start ? { start: input.start, end: input.end ?? undefined } : {}) }) })
+  const [changing, setChanging] = useState(false) // its day, start and length, open under its time
+  const openPrep = exam.prep.filter((p) => p.item.status === "todo").length
+  const drop = useCommand("drop", {
+    label: () => `${e.title} deleted${openPrep ? `, with its prep` : ""}`,
+    optimistic: (client) => client.setQueryData<Exam[]>(["exams"], (list) => list?.filter((x) => x.item.id !== e.id)),
+  })
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -75,13 +108,22 @@ export function ExamPanel({ exam }: { exam: Exam }) {
           <span style={{ width: 10, height: 10, borderRadius: 3, background: tint }} />
           {course({ ...e, area }) ?? "Exam"} · {countdown(start, end, now, today)}
         </span>
-        <H size={26} style={{ overflowWrap: "anywhere" }}>
-          {e.title}
-        </H>
-        <span className="tnum" style={{ fontSize: 13, color: "var(--color-neutral-300)" }}>
+        <Renamable heading={26} value={e.title} what="exam" onRename={(title) => edit({ id: e.id, title })} />
+        <button
+          type="button"
+          className="fr-plain fr-editable tnum"
+          onClick={() => setChanging(!changing)}
+          aria-expanded={changing}
+          title="Click to change its day or time"
+          style={{ fontSize: 13, color: "var(--color-neutral-300)", alignSelf: "flex-start" }}
+        >
           {sitting(start, end)}
-        </span>
+          <span className="fr-edit-hint" aria-hidden>
+            <Icon name="pencil-simple" size={12} />
+          </span>
+        </button>
       </div>
+      {changing && <ExamWhen start={start} end={end} today={today} onChange={(s, en) => edit({ id: e.id, start: s, end: en })} onDone={() => setChanging(false)} />}
       <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 14px" }}>
         <span style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
           <span style={{ fontWeight: 500 }}>Prep</span>
@@ -110,11 +152,48 @@ export function ExamPanel({ exam }: { exam: Exam }) {
           />
         </SettingRow>
       </Rows>
-      <button className="fr-plain fr-link" onClick={() => (setPlace({ view: 1, first: start.slice(0, 10) }), navigate("/"))} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, alignSelf: "flex-start" }}>
-        <Icon name="calendar-dots" size={13} />
-        See the day on the calendar
-      </button>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <button className="fr-plain fr-link" onClick={() => (setPlace({ view: 1, first: start.slice(0, 10) }), navigate("/"))} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+          <Icon name="calendar-dots" size={13} />
+          See the day on the calendar
+        </button>
+        <button
+          className="btn btn-ghost"
+          onClick={() => (onDeleted?.(), drop({ id: e.id }))}
+          title={openPrep ? "Delete the exam and its prep (Undo brings them back)" : "Delete the exam (Undo brings it back)"}
+          style={{ fontSize: 12.5, color: "var(--color-neutral-300)" }}
+        >
+          <Icon name="trash" size={13} /> Delete exam
+        </button>
+      </div>
     </>
+  )
+}
+
+/** When the exam is: its day, when it starts and how long it is, as New exam asks them; each change is saved at once. */
+function ExamWhen({ start, end, today, onChange, onDone }: { start: string; end: string; today: string; onChange: (start: string, end: string) => void; onDone: () => void }) {
+  const day = start.slice(0, 10)
+  const time = start.slice(11, 16) || "09:00"
+  const length = Math.max(15, minutesBetween(start, end))
+  const set = (d: string, t: string, minutes: number) => onChange(`${d}T${t}`, later(`${d}T${t}`, minutes))
+  return (
+    <div className="fr-well" role="group" aria-label="When the exam is" style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start", padding: "12px 14px" }}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span className="fr-kicker">Day</span>
+        <input className="input" type="date" value={day} min={today} aria-label="The exam's day" onChange={(ev) => ev.target.value && ev.target.value !== day && set(ev.target.value, time, length)} />
+      </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span className="fr-kicker">Starts</span>
+        <TimeInput value={time} step={300} label="When the exam starts" onChange={(t) => t && t !== time && set(day, t, length)} />
+      </label>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span className="fr-kicker">Length</span>
+        <LengthField value={length} onPick={(m) => m && m !== length && set(day, time, m)} label="How long the exam is" amounts={[30, 60, 90, 120, 150, 180, 240]} />
+      </div>
+      <button className="btn btn-ghost" onClick={onDone} style={{ fontSize: 12, marginLeft: "auto", alignSelf: "center" }}>
+        Done
+      </button>
+    </div>
   )
 }
 

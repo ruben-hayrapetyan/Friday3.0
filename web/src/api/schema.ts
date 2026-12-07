@@ -1560,7 +1560,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Delete a finished project: it and its steps are dropped and leave Finished; the time you put in stays in your */
+        /** Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays */
         post: operations["project_delete"];
         delete?: never;
         options?: never;
