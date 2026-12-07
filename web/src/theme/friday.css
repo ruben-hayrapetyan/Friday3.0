@@ -50,6 +50,48 @@ body {
 .fr-hover-text:hover {
   color: var(--color-text);
 }
+/* a name or a time changed where it is (6 Dec: "everything ... customizable if the user clicks on the space"): a soft
+   wash and a pencil on hover or focus; on a touch screen, with no hover, the pencil always shows, faintly */
+.fr-editable {
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  transition: background 0.15s;
+}
+.fr-editable:hover,
+.fr-editable:focus-visible {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+.fr-edit-hint {
+  display: inline-block;
+  margin-left: 0.35em;
+  color: var(--color-neutral-400);
+  opacity: 0;
+  transition: opacity 0.15s;
+  vertical-align: 0.05em;
+}
+.fr-editable:hover .fr-edit-hint,
+.fr-editable:focus-visible .fr-edit-hint {
+  opacity: 1;
+}
+@media (hover: none) {
+  .fr-edit-hint {
+    opacity: 0.55;
+  }
+}
+.fr-renaming {
+  padding: 2px 6px;
+  margin: -3px -7px;
+  min-height: 0;
+}
+/* a heading that's a button or a box (a popup's name, renamed where it is) keeps the heading's face: .fr-plain and
+   .input set their own font after .fr-h */
+.fr-editable.fr-h,
+.fr-renaming.fr-h {
+  font-family: var(--fr-head);
+  font-weight: var(--fr-head-w);
+  letter-spacing: var(--fr-head-ls);
+}
 .fr-link {
   border: 0;
   background: transparent;
