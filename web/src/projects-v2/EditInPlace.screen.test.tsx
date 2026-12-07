@@ -7,7 +7,7 @@
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
-import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 
 configure({ asyncUtilTimeout: 8000 })
 
@@ -33,8 +33,14 @@ describe("an exam, changed where it is", () => {
   it("is renamed by a click on its name, at once; Escape keeps the old name", async () => {
     const exam = (await exams()).find((e) => e.item.title === "PHYS 1112 Prelim 2")!
     const { user, panel } = await opened(`/projects?exam=${exam.item.id}`, "PHYS 1112 Prelim 2")
-    await rename(user, panel, "exam", "PHYS 1112 Prelim 2", "PHYS 1112 Prelim 2 (Rockefeller 201)")
-    expect(screen.getByRole("dialog", { name: "PHYS 1112 Prelim 2 (Rockefeller 201)" })).toBeTruthy() // before the server
+    const held = holdCommand("edit") // the server's answer waits: what shows meanwhile is the page's own
+    try {
+      await rename(user, panel, "exam", "PHYS 1112 Prelim 2", "PHYS 1112 Prelim 2 (Rockefeller 201)")
+      expect(await screen.findByRole("dialog", { name: "PHYS 1112 Prelim 2 (Rockefeller 201)" }, { timeout: 2000 })).toBeTruthy()
+    } finally {
+      held.release()
+      held.restore()
+    }
     await waitForSent("edit")
     await waitFor(async () => expect((await exams()).find((e) => e.item.id === exam.item.id)?.item.title).toBe("PHYS 1112 Prelim 2 (Rockefeller 201)"))
     const before = sent.length
@@ -54,9 +60,15 @@ describe("an exam, changed where it is", () => {
     const when = within(panel).getByRole("group", { name: "When the exam is" })
     const later = new Date(Date.parse(`${start.slice(0, 10)}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10)
     const shown = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" })
-    fireEvent.change(within(when).getByLabelText("The exam's day"), { target: { value: later } })
-    // at once (within a second), the line under its name says the new day
-    await waitFor(() => expect(within(panel).getByTitle("Click to change its day or time").textContent).toContain(shown(later)), { timeout: 1000 })
+    const held = holdCommand("edit")
+    try {
+      fireEvent.change(within(when).getByLabelText("The exam's day"), { target: { value: later } })
+      // before the server answers, the line under its name says the new day
+      await waitFor(() => expect(within(panel).getByTitle("Click to change its day or time").textContent).toContain(shown(later)), { timeout: 2000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
     await waitFor(async () => {
       const now = (await exams()).find((e) => e.item.id === exam.item.id)!
       expect(now.item.start).toBe(`${later}${start.slice(10)}`)
@@ -99,11 +111,17 @@ describe("a project, changed where it is", () => {
     const id = made.result.item.id
     const step = await friday.c<{ result: { item: Item } }>("add", { title: "Glue the trusses", parent_id: id, duration_min: 60 })
     const { user, panel } = await opened(`/projects?id=${id}`, "Bridge model")
-    await rename(user, panel, "project", "Bridge model", "Balsa bridge")
-    expect(await screen.findByRole("dialog", { name: "Balsa bridge" })).toBeTruthy()
-    await rename(user, panel, "step", "Glue the trusses", "Glue and clamp the trusses")
-    // at once, on its row (the timeline names it too)
-    await waitFor(() => expect(within(panel).getAllByTitle("Click to rename the step").some((b) => b.textContent === "Glue and clamp the trusses")).toBe(true), { timeout: 1000 })
+    const held = holdCommand("edit") // 7 Dec: a step's new name waited for the server on a busy machine
+    try {
+      await rename(user, panel, "project", "Bridge model", "Balsa bridge")
+      expect(await screen.findByRole("dialog", { name: "Balsa bridge" }, { timeout: 2000 })).toBeTruthy()
+      await rename(user, panel, "step", "Glue the trusses", "Glue and clamp the trusses")
+      // on its row (the timeline names it too), before the server answers
+      await waitFor(() => expect(within(panel).getAllByTitle("Click to rename the step").some((b) => b.textContent === "Glue and clamp the trusses")).toBe(true), { timeout: 2000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
     await waitFor(async () => {
       expect((await friday.q<{ item: Item }>("item", { id: String(id) })).item.title).toBe("Balsa bridge")
       expect((await friday.q<{ item: Item }>("item", { id: String(step.result.item.id) })).item.title).toBe("Glue and clamp the trusses")
@@ -131,8 +149,14 @@ describe("an ongoing project, changed where it is", () => {
   it("is renamed by a click on its name", async () => {
     const steady = await friday.c<{ result: { id: number } }>("ongoing_add", { title: "Piano", hours_per_week: 3, area: null })
     const { user, panel } = await opened(`/projects?ongoing=${steady.result.id}`, "Piano")
-    await rename(user, panel, "ongoing project", "Piano", "Piano practice")
-    expect(await screen.findByRole("dialog", { name: "Piano practice" })).toBeTruthy()
+    const held = holdCommand("ongoing_set")
+    try {
+      await rename(user, panel, "ongoing project", "Piano", "Piano practice")
+      expect(await screen.findByRole("dialog", { name: "Piano practice" }, { timeout: 2000 })).toBeTruthy() // before the server answers
+    } finally {
+      held.release()
+      held.restore()
+    }
     await waitFor(async () => expect((await friday.q<{ id: number; title: string }[]>("ongoing_projects")).find((o) => o.id === steady.result.id)?.title).toBe("Piano practice"))
   })
 })

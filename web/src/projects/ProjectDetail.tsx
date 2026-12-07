@@ -241,6 +241,11 @@ function Step({ step, linked, first, last, next, later, note, onMove }: { step: 
   const done = useCommand("done", { label: () => `${step.title}: done` })
   const reopen = useCommand("reopen", { label: () => "Open again" })
   const edit = useCommand("edit", { label: () => "Saved" })
+  // renamed, the step's new name shows at once (7 Dec: on a busy machine it waited for the server's answer)
+  const rename = useCommand("edit", {
+    label: () => "Renamed",
+    optimistic: (client, input) => client.setQueryData<Project[]>(["projects"], (list) => list?.map((x) => ({ ...x, children: x.children.map((c) => (c.id === input.id ? { ...c, title: input.title ?? c.title } : c)) }))),
+  })
   const drop = useCommand("drop", { label: () => "Deleted" })
   const isDone = step.status === "done"
   const length = step.duration_min ?? 60
@@ -261,7 +266,7 @@ function Step({ step, linked, first, last, next, later, note, onMove }: { step: 
       </span>
       <Check done={isDone} onToggle={() => (isDone ? reopen({ id: step.id }) : done({ id: step.id }))} />
       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <Renamable value={step.title} what="step" onRename={(title) => edit({ id: step.id, title })} style={{ fontWeight: 500, textDecoration: isDone ? "line-through" : undefined }} />
+        <Renamable value={step.title} what="step" onRename={(title) => rename({ id: step.id, title })} style={{ fontWeight: 500, textDecoration: isDone ? "line-through" : undefined }} />
         {layout.tight && (
           <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 2, paddingTop: 2, minWidth: 0 }}>
             <span className="tnum" style={{ flex: "none", fontSize: 12, color: "var(--color-neutral-400)" }}>
