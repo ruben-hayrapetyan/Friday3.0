@@ -96,8 +96,8 @@ def project_unarchive(ctx: Ctx, inp: ProjectRef) -> Changed:
 
 @command("project_delete", affects_plan=True)
 def project_delete(ctx: Ctx, inp: ProjectRef) -> Changed:
-    """Delete a finished project: it and its steps are dropped and leave Finished; the time you put in stays in your
-    history, and Undo brings it back."""
+    """Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays
+    in your history, and Undo brings it back."""
     title = require_project(ctx, inp.id)
     steps = [r["id"] for r in rows(ctx.conn, DESCENDANTS, [inp.id]) if r["status"] != "dropped"]
     stop_timer_on(ctx, [inp.id, *steps])

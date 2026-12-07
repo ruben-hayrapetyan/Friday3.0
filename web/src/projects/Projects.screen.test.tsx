@@ -41,8 +41,8 @@ async function live(client: Awaited<ReturnType<typeof openFriday>>["client"], ch
 
 /** A step's row in an open project, by its title. */
 const step = (title: string) => {
-  // its own title, not another step's "Waits on" button naming it
-  const rows = screen.getAllByText(title).filter((el) => !el.closest("button")).map((el) => el.closest(".fr-row")).filter((r) => r?.querySelector('[aria-label="Delete step"]'))
+  // its own title (a click renames it: fr-editable, 6 Dec), not another step's "Waits on" button naming it
+  const rows = screen.getAllByText(title).filter((el) => !el.closest("button:not(.fr-editable)")).map((el) => el.closest(".fr-row")).filter((r) => r?.querySelector('[aria-label="Delete step"]'))
   if (rows.length !== 1) throw new Error(`${rows.length} steps called ${title}`)
   return rows[0] as HTMLElement
 }

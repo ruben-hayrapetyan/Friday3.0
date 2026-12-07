@@ -14,6 +14,7 @@ import { useLook } from "@/theme/LookProvider"
 import { LengthInput } from "@/todo/Pickers"
 import { Choices, Rows, SettingRow } from "./Rows"
 import { behindRhythm, CARRIES, gridDays, hoursText, type Ongoing, PRIORITIES, rhythmWords, touchedWords } from "./model"
+import { Renamable } from "./Rename"
 
 export const ONGOING_KEY = ["ongoing_projects"] as const
 export const useOngoing = () => useQuery({ queryKey: ONGOING_KEY, queryFn: () => query("ongoing_projects") })
@@ -126,9 +127,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           <span style={{ width: 10, height: 10, borderRadius: 3, background: tint }} />
           {o.area ?? "No tag"} · ongoing
         </span>
-        <H size={26} style={{ overflowWrap: "anywhere" }}>
-          {o.title}
-        </H>
+        <Renamable key={o.id} heading={26} value={o.title} what="ongoing project" onRename={(title) => set({ id: o.id, title })} />
         {o.as_before && (
           <span className="fr-kicker" style={{ textWrap: "pretty" }}>
             A weekly goal from before ongoing projects: its weeks plan as they always have. Change a setting below and it plans as an ongoing project, its priority counting and a short week carrying over as that row says.
@@ -272,8 +271,9 @@ export function LengthPicks({ value, amounts, label, onPick }: { value: number; 
 }
 
 /** What a change looks like on screen before the server answers. */
-function shown(input: { area?: string | null; hours_per_week?: number | null; carry?: number | null; rhythm_days?: number | null; priority?: number | null; paused_until?: string | null }): Partial<Ongoing> {
+function shown(input: { title?: string | null; area?: string | null; hours_per_week?: number | null; carry?: number | null; rhythm_days?: number | null; priority?: number | null; paused_until?: string | null }): Partial<Ongoing> {
   const out: Partial<Ongoing> = {}
+  if (input.title) out.title = input.title
   if (input.area != null) out.area = input.area || null
   if (input.hours_per_week != null) out.hours_per_week = input.hours_per_week
   if (input.carry != null) out.carry = input.carry
