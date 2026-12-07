@@ -24,7 +24,7 @@ def stand_in(folder: Path, version: str) -> Path:
     run = folder / "run.sh"
     run.write_text(f'#!/bin/sh\necho "{version}" >> "$(dirname "$0")/../../ran"\n')
     run.chmod(0o755)
-    for script in ("start.sh", "friday-open", "uninstall.sh", "setup.sh"):
+    for script in ("start.sh", "friday-open", "uninstall.sh", "setup.sh", "service.sh"):
         (folder / script).write_bytes((LINUX / script).read_bytes())
         (folder / script).chmod(0o755)
     (folder / "friday.png").write_bytes(b"png")
@@ -195,3 +195,90 @@ def test_uninstall_refuses_a_folder_that_isnt_fridays(tmp_path: Path) -> None:
     env = {**os.environ, "HOME": str(tmp_path), "FRIDAY_UNIT": UNIT}
     said = subprocess.run([other / "uninstall.sh"], capture_output=True, text=True, timeout=30, env=env)
     assert said.returncode == 1 and other.exists() and "isn't Friday's folder" in said.stderr
+
+
+# The service (7 Dec, the user: "every time a user tries to kill the process it regenerates, the server should not be
+# like that, it should be able to be killed and started"): started again only after a crash or for an update; an
+# install from before has it brought up to date at its next start. systemd itself: tests/linux/systemd.sh.
+
+# What 0.7.9's setup.sh wrote: Friday started again whatever ended it.
+OLD_UNIT = """[Unit]
+Description=Friday, your week planned
+
+[Service]
+ExecStart="{root}/start.sh"
+Environment=FRIDAY_UNIT=friday
+
+# Friday's updater stops the server once a new version waits: start.sh puts it in on the way back up.
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def unit(root: Path, port: str = "") -> str:
+    return subprocess.run([LINUX / "service.sh", "unit", str(root), "friday"], capture_output=True, text=True,
+                          check=True, env=os.environ | {"FRIDAY_PORT": port}).stdout  # fmt: skip
+
+
+@pytest.fixture
+def systemd(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
+    """A stand-in systemctl that notes what it's asked, and where the person's services are."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "systemctl").write_text('#!/bin/sh\necho "$*" >> "$(dirname "$0")/asked"\n')
+    (bin_ / "systemctl").chmod(0o755)
+    units = tmp_path / "config" / "systemd" / "user"
+    units.mkdir(parents=True)
+    env = os.environ | {"XDG_CONFIG_HOME": str(tmp_path / "config"), "PATH": f"{bin_}:{os.environ['PATH']}"}
+    env.pop("FRIDAY_PORT", None)
+    return env, units / "friday.service", bin_ / "asked"
+
+
+def test_the_service_starts_friday_again_only_after_a_crash_or_for_an_update(tmp_path: Path) -> None:
+    from friday.core.linux_app import RESTART
+
+    lines = unit(tmp_path / "friday-app").splitlines()
+    assert "Restart=on-failure" in lines and f"RestartForceExitStatus={RESTART}" in lines  # the updater's end
+    assert "SuccessExitStatus=SIGKILL" in lines  # kill -9 is a stop too (kill and Ctrl-C are, to systemd)
+    assert not any(line.startswith("Restart=") and line != "Restart=on-failure" for line in lines)
+    assert f'ExecStart="{tmp_path}/friday-app/start.sh"' in lines and "Environment=FRIDAY_UNIT=friday" in lines
+    assert not any("FRIDAY_PORT" in line for line in lines)
+    assert "Environment=FRIDAY_PORT=8799" in unit(tmp_path, port="8799").splitlines()
+
+
+def test_a_start_brings_an_install_from_before_up_to_date(root: Path, systemd: tuple) -> None:
+    env, service, asked = systemd
+    service.write_text(OLD_UNIT.format(root=root))
+    (root / "start.sh").write_text("#!/bin/bash\n# 0.7.9's\n")
+    said = subprocess.run([root / "current" / "service.sh", "refresh", str(root), "friday"], env=env,
+                          capture_output=True, text=True, check=True)  # fmt: skip
+    assert service.read_text() == unit(root) and "Restart=always" not in service.read_text()
+    assert asked.read_text().splitlines() == ["--user daemon-reload"] and "brought up to date" in said.stderr
+    for script in ("start.sh", "friday-open", "uninstall.sh"):  # setup.sh alone wrote them before
+        assert (root / script).read_bytes() == (LINUX / script).read_bytes(), script
+        assert os.access(root / script, os.X_OK)
+    asked.unlink()
+    again = subprocess.run([root / "current" / "service.sh", "refresh", str(root), "friday"], env=env,
+                           capture_output=True, text=True, check=True)  # fmt: skip
+    assert not asked.exists() and again.stderr == ""  # up to date: nothing written, systemd not asked
+
+
+def test_with_no_service_there_is_none_to_bring_up_to_date(root: Path, systemd: tuple) -> None:
+    env, service, asked = systemd
+    subprocess.run([root / "current" / "service.sh", "refresh", str(root), "friday"], env=env, check=True)
+    assert not service.exists() and not asked.exists()
+
+
+def test_run_sh_brings_it_up_to_date_then_starts_the_server(root: Path, systemd: tuple) -> None:
+    env, service, asked = systemd
+    service.write_text(OLD_UNIT.format(root=root))
+    here = root / "versions" / "0.7.7"
+    (here / "run.sh").write_bytes((LINUX / "run.sh").read_bytes())
+    (here / "app.env").write_text("FRIDAY_APP_VERSION=0.7.7\n")
+    (here / "friday" / "python" / "bin" / "python3.12").write_text('#!/bin/sh\necho "$@" > "$FRIDAY_APP_PATH/served"\n')
+    subprocess.run([root / "start.sh"], env=env, check=True, timeout=30)
+    assert (root / "served").read_text().split() == ["-m", "friday.server.main", "serve"]
+    assert service.read_text() == unit(root) and asked.read_text().splitlines() == ["--user daemon-reload"]

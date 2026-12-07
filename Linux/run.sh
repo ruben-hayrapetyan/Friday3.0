@@ -3,6 +3,9 @@
 # bundledLauncher), with FRIDAY_APP_HOST=linux so the server and the page know there's no Mac app around them.
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 ROOT="$(cd "$HERE/../.." && pwd -P)"
+# what this version changes in how Friday runs reaches a Friday installed before it: its service, and the scripts
+# beside the versions (service.sh)
+[ -x "$HERE/service.sh" ] && "$HERE/service.sh" refresh "$ROOT" "${FRIDAY_UNIT:-friday}"
 set -a
 # shellcheck disable=SC1091  # written by Linux/build.sh: FRIDAY_APP_VERSION, FRIDAY_APP_BUILD, FRIDAY_UPDATE_FEED
 . "$HERE/app.env"

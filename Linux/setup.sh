@@ -88,23 +88,7 @@ fi
 echo "==> Starting Friday as your own service, at every login"
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$UNITS"
-PORT_LINE=""
-[ -n "${FRIDAY_PORT:-}" ] && PORT_LINE="Environment=FRIDAY_PORT=$PORT"
-cat > "$UNITS/$UNIT.service" <<EOF
-[Unit]
-Description=Friday, your week planned
-
-[Service]
-ExecStart="$ROOT/start.sh"
-Environment=FRIDAY_UNIT=$UNIT
-$PORT_LINE
-# Friday's updater stops the server once a new version waits: start.sh puts it in on the way back up.
-Restart=always
-RestartSec=2
-
-[Install]
-WantedBy=default.target
-EOF
+"$ROOT/current/service.sh" unit "$ROOT" "$UNIT" > "$UNITS/$UNIT.service"  # stops only when it's stopped
 systemctl --user daemon-reload
 systemctl --user enable "$UNIT.service" >/dev/null 2>&1
 systemctl --user restart "$UNIT.service"

@@ -7,7 +7,6 @@ import hashlib
 import io
 import json
 import os
-import signal
 import tarfile
 import threading
 import urllib.request
@@ -125,17 +124,20 @@ def downloaded(app: App) -> dict:
 
 
 @pytest.fixture
-def stops(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
-    """Signals the server would send itself (a restart), caught instead of sent."""
-    sent: list[tuple[int, int]] = []
-    monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append((pid, sig)))
+def stops(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The server shutting itself down to be started again (linux_app.restart), recorded instead of done; and any
+    signal it would send itself, which it mustn't: a Friday ended by a signal stays stopped (7 Dec)."""
+    done: list[str] = []
+    monkeypatch.setattr(linux_app, "stopping", lambda: done.append("shut down"))
+    monkeypatch.setattr(linux_app, "restart_asked", False)
+    monkeypatch.setattr(os, "kill", lambda pid, sig: done.append(f"signal {sig}"))
 
     class Now(threading.Timer):  # no waiting in a test
         def start(self) -> None:
             self.function(*self.args)
 
-    monkeypatch.setattr(linux_app.threading, "Timer", lambda delay, function, args: Now(delay, function, args))
-    return sent
+    monkeypatch.setattr(linux_app.threading, "Timer", lambda delay, function, args=(): Now(delay, function, args))
+    return done
 
 
 # What's offered and how it asks
@@ -261,7 +263,7 @@ def test_right_away_it_waits_for_the_next_start_and_the_server_stops(app: App, s
     staged = downloaded(app)["staged"]
     app.do("update_install")
     assert (root / "pending").read_text() == f"{Path(staged).resolve()}\n"
-    assert stops == [(os.getpid(), signal.SIGTERM)]
+    assert stops == ["shut down"] and linux_app.restart_asked  # to end with RESTART: started again (server/main.py)
 
 
 def test_when_you_next_quit_it_waits_and_nothing_stops(app: App, site: Site, root: Path, stops: list) -> None:
@@ -269,7 +271,7 @@ def test_when_you_next_quit_it_waits_and_nothing_stops(app: App, site: Site, roo
     launch(app)
     downloaded(app)
     app.do("update_install")
-    assert (root / "pending").is_file() and stops == []
+    assert (root / "pending").is_file() and stops == [] and not linux_app.restart_asked
 
 
 def test_installing_asks_for_a_download_first(app: App, site: Site, root: Path, stops: list) -> None:

@@ -140,6 +140,8 @@ def serve_forever(db_path: Path, host: str, port: int | None, clock: Callable[[]
         proxy_headers=False,  # the client is the socket's: an X-Forwarded-For from this Mac can't pose as another
     )
     Quick(config, app.state.services.hub).run()
+    if linux_app.restart_asked:  # Friday for Linux's updater: a new version waits for systemd to start it
+        raise SystemExit(linux_app.RESTART)
 
 
 def phone_on(db_path: Path) -> bool:
@@ -163,9 +165,15 @@ class Quick(uvicorn.Server):
         self.hub.close()
         super().handle_exit(sig, frame)
 
+    def stop(self) -> None:
+        """Shuts down as for a signal, from any thread (Friday for Linux's updater: linux_app.restart)."""
+        self.hub.close()
+        self.should_exit = True
+
     async def startup(self, sockets: Any = None) -> None:
         await super().startup(sockets=sockets)
         if self.started:  # answering: Friday for Linux's new version came up (Linux/start.sh puts nothing back)
+            linux_app.serving(self.stop)
             linux_app.started()
 
 
