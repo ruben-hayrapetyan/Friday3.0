@@ -26,12 +26,12 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.commands.registry import Ctx, command, query, run
+from friday.core import linux_app
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.integrations import oauth, outlook, sync
 from friday.integrations.base import ConnectorError
 from friday.planner.store import kv_set, load_settings
-from friday.server import linux_app
 
 
 @command("integration_connect", logged=False)  # a token is never logged

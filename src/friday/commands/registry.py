@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from friday.api.types import ChangeOut, CommandResult
 from friday.commands.writer import Writer
+from friday.core import linux_app
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, waited
 from friday.core.items import FieldError
@@ -39,7 +40,6 @@ from friday.planner.service import provisional as placement
 from friday.planner.snapshot import Snapshot, read_snapshot
 from friday.planner.store import generation, load_item, load_settings
 from friday.planner.views import change_list
-from friday.server import linux_app
 
 
 @dataclass

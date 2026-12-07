@@ -30,11 +30,11 @@ from friday.api.types import Empty
 from friday.api.views import TestUserOut, UpdateStatusOut, UpdateVersionOut
 from friday.commands.connecting import data_file
 from friday.commands.registry import Ctx, command, query
+from friday.core import linux_app
 from friday.core.db import connect, transaction
 from friday.core.items import FieldError
 from friday.core.time import to_zoned
 from friday.planner.store import kv_get, kv_set
-from friday.server import linux_app
 from friday.sync import updates as net
 
 log = logging.getLogger("friday.updates")
@@ -323,7 +323,7 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
         raise net.UpdateError("there's no newer version to download")
     folder = staging_folder() / newest[0]
     entry, name = notes[newest[0]], None
-    if net.on_linux():  # Friday for Linux: the version's Linux download, a .tar.gz (server/linux_app.py)
+    if net.on_linux():  # Friday for Linux: the version's Linux download, a .tar.gz (core/linux_app.py)
         entry = net.linux_download(entry)
         if entry is None:
             raise net.UpdateError(f"Friday {newest[0]} has no Linux download yet")

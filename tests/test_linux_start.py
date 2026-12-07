@@ -74,7 +74,7 @@ def test_a_waiting_version_goes_in_and_the_one_before_is_kept(root: Path) -> Non
 
 
 def test_a_new_version_that_doesnt_come_up_twice_is_put_back(root: Path) -> None:
-    """The server clears `trying` once it answers (server/linux_app.py started); here it never does."""
+    """The server clears `trying` once it answers (core/linux_app.py started); here it never does."""
     wait_for(root, staged(root, "0.7.8"))
     start(root)
     start(root)

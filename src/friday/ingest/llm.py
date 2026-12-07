@@ -36,10 +36,10 @@ from typing import Any
 import anthropic
 import httpx
 
+from friday.core import linux_app
 from friday.core.integrations import KNOWN_DEFAULTS, PROVIDERS
 from friday.core.paths import secrets_path
 from friday.ingest import local_models
-from friday.server import linux_app
 
 # Where a command line tool installs itself, for a server started without your shell's PATH (the Mac app's).
 FOLDERS = (Path.home() / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))

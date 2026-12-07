@@ -9,13 +9,13 @@ from friday.api.commands import AiKeyInput, AiModelsInput, Changed, LocalModelIn
 from friday.api.types import Empty
 from friday.api.views import AiModelsOut, LocalDownload, LocalModel, LocalModelsOut, ModelCheck
 from friday.commands.registry import Ctx, command, query, run
+from friday.core import linux_app
 from friday.core.db import connect
 from friday.core.integrations import PROVIDERS, LlmSettings
 from friday.core.items import FieldError
 from friday.core.paths import secrets_path
 from friday.core.plain import plain
 from friday.ingest import extract, llm, local_models
-from friday.server import linux_app
 from friday.sync.google_auth import SECRETS_HELD, write_private
 
 PING = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}

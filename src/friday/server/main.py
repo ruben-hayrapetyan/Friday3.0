@@ -13,11 +13,12 @@ from typing import Any
 import uvicorn
 
 from friday.commands.registry import run
+from friday.core import linux_app
 from friday.core.db import connect
 from friday.core.paths import config_path
 from friday.engine.sampler import default_chains
 from friday.planner.store import load_settings
-from friday.server import linux_app, logs, planner_cache
+from friday.server import logs, planner_cache
 from friday.server.app import create_app, query_by_get, wall_clock
 from friday.server.config import apply_config
 from friday.server.demo import run_demo

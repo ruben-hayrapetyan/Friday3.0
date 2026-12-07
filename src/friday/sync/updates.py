@@ -8,7 +8,7 @@ in. Every Mac build but Friday Test reads the site's feed (Mac/build.sh). Friday
 invites; a Friday that still has only a code sends it in `X-Friday-Test-User`): the site then answers with the test
 users' feed and lets their version be downloaded.
 
-Friday for Linux (H251–H254, server/linux_app.py) reads the same feed, which for a test user's key gives a
+Friday for Linux (H251–H254, core/linux_app.py) reads the same feed, which for a test user's key gives a
 version's Linux download beside its disk image (`"linux": {"url", "sha256", "bytes"}`); a version without one isn't
 offered to it. Its download is a .tar.gz, unpacked here with nothing allowed outside its folder."""
 

@@ -1,7 +1,7 @@
 // Friday's own updater on the page: the server looks and downloads
 // (commands/updates.py); the page asks you, shows what's new, and tells the Mac app to swap the new version in
 // (Mac/Sources/Updater.swift), right away or when you quit, as Settings → Updates says. Friday for Linux has no app
-// around the page: the server puts it in itself (`update_install`, server/linux_app.py), and the page loads afresh
+// around the page: the server puts it in itself (`update_install`, core/linux_app.py), and the page loads afresh
 // once the new version answers.
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"

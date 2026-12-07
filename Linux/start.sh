@@ -2,7 +2,7 @@
 # What Friday's systemd service starts (setup.sh writes the service): first puts in a version the updater left waiting
 # (`pending`, written by the server once it has downloaded, checked and unpacked one into updates/), keeping the one
 # before as `previous`; puts `previous` back when a new version didn't come up in two starts (`trying`, cleared by
-# the server once it answers: server/linux_app.py); then runs the current version's run.sh. Kept beside the versions,
+# the server once it answers: core/linux_app.py); then runs the current version's run.sh. Kept beside the versions,
 # not in one, so swapping versions never changes what's running.
 set -u
 ROOT="$(cd "$(dirname "$0")" && pwd -P)"

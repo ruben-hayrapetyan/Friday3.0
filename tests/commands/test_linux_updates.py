@@ -1,4 +1,4 @@
-"""Friday for Linux's updater (H251–H254; commands/updates.py, sync/updates.py, server/linux_app.py), black
+"""Friday for Linux's updater (H251–H254; commands/updates.py, sync/updates.py, core/linux_app.py), black
 box through its commands, with a stand-in site serving a real .tar.gz of a stand-in Friday. The Mac app's updater
 is held unchanged here too: what's offered, what's downloaded and how it names itself, without FRIDAY_APP_HOST.
 Linux/start.sh's half (putting a waiting version in, putting the one before back) is tests/test_linux_start.py's."""
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from friday.commands import updates
-from friday.server import linux_app
+from friday.core import linux_app
 from friday.server.jobs import look_for_updates
 from friday.sync import updates as net
 from tests.commands.helpers import App, new_app

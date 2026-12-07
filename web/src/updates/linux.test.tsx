@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Friday for Linux's updates on the page (H251–H254): with no Mac app around the page, a downloaded
-// update is handed to the server once (`update_install`, server/linux_app.py), and once the new version answers in
+// update is handed to the server once (`update_install`, core/linux_app.py), and once the new version answers in
 // the old one's place the page loads afresh, so it's that version's page too. The Mac's way is held unchanged: the
 // page tells the Mac app (webkit), never the server, and never reloads itself.
 import { act, renderHook, waitFor } from "@testing-library/react"
