@@ -1649,6 +1649,14 @@ VERBS = {
         False,
         "Look for a newer Friday now (Settings → Updates). Returns at once; `update_status` says how it went.",
     ),
+    "update_install": Verb(
+        "POST",
+        "/api/c/update_install",
+        commands.Empty,
+        True,
+        False,
+        "Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts",
+    ),
     "update_later": Verb(
         "POST",
         "/api/c/update_later",

@@ -18,6 +18,7 @@ from friday.api.types import Empty
 from friday.api.views import PairCode, PairedPhone, PhoneStatus
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
+from friday.core import linux_app
 from friday.core.items import FieldError
 from friday.core.time import format_utc
 from friday.planner.store import kv_get
@@ -56,7 +57,11 @@ def phone_set(ctx: Ctx, inp: PhoneSetInput) -> Changed:
     write_setting(ctx, "phone", ctx.settings["phone"].model_dump() | {"on": inp.on})
     if inp.on:
         return Changed(message="Friday answers on your tailnet now: pair your phone with the code in Settings → Phone")
-    return Changed(message="Friday answers on this Mac alone now; paired phones stay paired for when it's back on")
+    return Changed(
+        message=linux_app.computer_words(
+            "Friday answers on this Mac alone now; paired phones stay paired for when it's back on"
+        )
+    )
 
 
 # Unlogged: the command log keeps every result, and this one holds the code.

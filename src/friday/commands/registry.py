@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from friday.api.types import ChangeOut, CommandResult
 from friday.commands.writer import Writer
+from friday.core import linux_app
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, waited
 from friday.core.items import FieldError
@@ -215,7 +216,10 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
             why = f"undoing {undone['command']}"
     if why:
         raise FieldError(
-            "command", f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            "command",
+            linux_app.computer_words(
+                f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            ),
         )
 
 

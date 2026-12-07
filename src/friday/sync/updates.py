@@ -2,16 +2,23 @@
 (`updates.json`: the current version and every offered version's notes), the newer versions in it, and a new version
 fetched, checked against its checksum and unpacked from its disk image beside the app, ready for the Mac app to swap
 in. Every Mac build but Friday Test reads the site's feed (Mac/build.sh). Friday names itself in each request
-(`Friday/0.3.0 (Mac)`): Cloudflare, in front of the site, refuses Python's own name (error 1010). A test user's Friday
+(`Friday/0.3.0 (Mac)`, or `(Linux)` from Friday for Linux): Cloudflare, in front of the site, refuses Python's own name
+(error 1010). A test user's Friday
 (H224) sends its device's key, in `X-Friday-Test-Key` (H233: from an invite, or from swapping the code typed before
 invites; a Friday that still has only a code sends it in `X-Friday-Test-User`): the site then answers with the test
-users' feed and lets their version be downloaded."""
+users' feed and lets their version be downloaded.
+
+Friday for Linux (H251–H254, core/linux_app.py) reads the same feed, which for a test user's key gives a
+version's Linux download beside its disk image (`"linux": {"url", "sha256", "bytes"}`); a version without one isn't
+offered to it. Its download is a .tar.gz, unpacked here with nothing allowed outside its folder."""
 
 import hashlib
 import json
 import logging
+import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import urllib.error
 import urllib.request
@@ -24,6 +31,12 @@ TIMEOUT_S = 15
 CHUNK = 1 << 20
 TEST_USER_HEADER = "X-Friday-Test-User"
 TEST_KEY_HEADER = "X-Friday-Test-Key"
+LINUX_FILE = "Friday-{version}-linux-x86_64.tar.gz"
+
+
+def on_linux() -> bool:
+    """This is Friday for Linux (Linux/run.sh), not the Mac app's server."""
+    return os.environ.get("FRIDAY_APP_HOST") == "linux"
 
 
 class UpdateError(Exception):
@@ -42,7 +55,7 @@ def asking(
 ) -> urllib.request.Request:
     """A request that says it's Friday, and which version; this device's test-user key with it, else a code from before
     invites, if there is one; a JSON body makes it a POST."""
-    headers = {"User-Agent": f"Friday/{version or 'dev'} (Mac)"}
+    headers = {"User-Agent": f"Friday/{version or 'dev'} ({'Linux' if on_linux() else 'Mac'})"}
     if test_key:
         headers[TEST_KEY_HEADER] = test_key
     elif test_code:
@@ -117,10 +130,20 @@ def swap(site: str, code: str, device: dict, opener: Callable[..., Any] | None =
     return answer if status == 200 and isinstance(answer.get("key"), str) else None
 
 
-def newer(feed: dict, have: str) -> list[dict]:
-    """The offered versions newer than the one you have, newest first: each one's notes are shown (H139)."""
+def linux_download(entry: dict) -> dict | None:
+    """A version's Linux download, as a download: its version, and the file's url, checksum and size; None when the
+    feed has no Linux build of it."""
+    linux = entry.get("linux")
+    if not isinstance(linux, dict) or not all(isinstance(linux.get(k), str) for k in ("url", "sha256")):
+        return None
+    return {"version": entry["version"], "url": linux["url"], "sha256": linux["sha256"], "bytes": linux.get("bytes")}
+
+
+def newer(feed: dict, have: str, linux: bool = False) -> list[dict]:
+    """The offered versions newer than the one you have, newest first: each one's notes are shown (H139). For Friday
+    for Linux, only those with a Linux download."""
     mine = version_key(have)
-    found = [v for v in feed["versions"] if version_key(v["version"]) > mine]
+    found = [v for v in feed["versions"] if version_key(v["version"]) > mine and (not linux or linux_download(v))]
     return sorted(found, key=lambda v: version_key(v["version"]), reverse=True)
 
 
@@ -134,12 +157,14 @@ def download(
     version: str | None = None,
     test_code: str | None = None,
     test_key: str | None = None,
+    name: str | None = None,
 ) -> Path:
-    """The version's disk image, saved in `folder` and checked against the feed's checksum before it's kept."""
+    """The version's disk image (or the file `name`, Friday for Linux's), saved in `folder` and checked against the
+    feed's checksum before it's kept."""
     opener = opener or urllib.request.urlopen
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"Friday-{entry['version']}.dmg"
-    partial = target.with_suffix(".part")
+    target = folder / (name or f"Friday-{entry['version']}.dmg")
+    partial = folder / f"{target.name}.part"
     digest = hashlib.sha256()
     total = max(int(entry.get("bytes") or 0), 1)
     got = 0
@@ -190,4 +215,30 @@ def unpack(image: Path, folder: Path, run: Callable[..., Any] = subprocess.run) 
         shutil.rmtree(mount, ignore_errors=True)
     if not (staged / "Contents" / "MacOS").is_dir():
         raise UpdateError("the disk image didn't hold Friday")
+    return staged
+
+
+def unpack_linux(archive: Path, folder: Path, version: str) -> Path:
+    """Friday for Linux unpacked from its download into `folder` (friday-VERSION/, file times kept: the compiled
+    planner is checked against them). Nothing in it may land outside `folder`, or be a device or a link out
+    (tarfile's "data" filter); it must be the version the feed named, whole: its run.sh and its Python there."""
+    staged = folder / f"friday-{version}"
+    if staged.exists():
+        shutil.rmtree(staged)
+    try:
+        with tarfile.open(archive, "r:gz") as packed:
+            names = packed.getnames()
+            inside = [n == staged.name or (n.startswith(f"{staged.name}/") and ".." not in n.split("/")) for n in names]
+            if not names or not all(inside):
+                raise UpdateError("the download holds something other than Friday")
+            packed.extractall(folder, filter="data")
+    except (tarfile.TarError, OSError, EOFError) as wrong:
+        shutil.rmtree(staged, ignore_errors=True)
+        log.info("update archive %s: %s", archive, wrong)
+        raise UpdateError("couldn't unpack the new version; press Update to try again") from wrong
+    found = (staged / "VERSION").read_text().strip() if (staged / "VERSION").is_file() else ""
+    whole = (staged / "run.sh").is_file() and (staged / "friday" / "python" / "bin" / "python3.12").is_file()
+    if found != version or not whole:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise UpdateError("the download didn't hold this version of Friday")
     return staged

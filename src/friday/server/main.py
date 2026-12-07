@@ -13,6 +13,7 @@ from typing import Any
 import uvicorn
 
 from friday.commands.registry import run
+from friday.core import linux_app
 from friday.core.db import connect
 from friday.core.paths import config_path
 from friday.engine.sampler import default_chains
@@ -161,6 +162,11 @@ class Quick(uvicorn.Server):
     def handle_exit(self, sig: int, frame: Any) -> None:
         self.hub.close()
         super().handle_exit(sig, frame)
+
+    async def startup(self, sockets: Any = None) -> None:
+        await super().startup(sockets=sockets)
+        if self.started:  # answering: Friday for Linux's new version came up (Linux/start.sh puts nothing back)
+            linux_app.started()
 
 
 def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int) -> None:

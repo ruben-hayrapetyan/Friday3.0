@@ -46,7 +46,7 @@ from friday.commands.all import REGISTRY
 from friday.commands.integrations import signed_in
 from friday.commands.registry import Spec, run
 from friday.commands.tokens import agent
-from friday.core import problems
+from friday.core import linux_app, problems
 from friday.core.db import connect
 from friday.core.items import FieldError
 from friday.integrations import sync as integrations
@@ -215,7 +215,9 @@ def create_app(
         with services.connection() as conn:
             session = phones.pair(conn, 1, str(body.get("code") or ""), device, services.clock())
         if session is None:
-            words = "That pairing code has expired or was used. On your Mac, open Settings → Phone and pair again."
+            words = linux_app.computer_words(
+                "That pairing code has expired or was used. On your Mac, open Settings → Phone and pair again."
+            )
             return JSONResponse({"field": "code", "message": words}, status_code=403)
         answer = JSONResponse({"paired": True})
         answer.set_cookie(phones.COOKIE, session, max_age=10 * 365 * 86400, httponly=True, samesite="lax",

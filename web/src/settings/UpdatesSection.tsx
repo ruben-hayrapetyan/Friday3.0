@@ -10,12 +10,15 @@ import { Seg } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings } from "@/hooks/queries"
 import { headline, lookedAgo, newest, pastedInvite, testCode, testUserLine, type UpdateStatus, useUpdateAct, useUpdates } from "@/updates/updates"
+import { thisComputer, useOnLinux } from "@/host"
 import { Field, SectionHead } from "./SettingsPage"
 
 const RESTART = [
   { value: "now" as const, label: "Right away" },
   { value: "quit" as const, label: "When I quit Friday" },
 ]
+// Friday for Linux runs until the computer stops: a downloaded update goes in when it next starts (Linux/start.sh)
+const RESTART_LINUX = [RESTART[0], { value: "quit" as const, label: "When Friday next starts" }]
 
 export function UpdatesSection() {
   const status = useUpdates().data
@@ -24,6 +27,7 @@ export function UpdatesSection() {
   const updates = (useSettings().data as Record<string, unknown> | undefined)?.updates as { restart: "now" | "quit" } | undefined
   const save = useCommand("settings_set", { label: () => "Saved" })
   const busy = status?.state === "checking" || status?.state === "downloading"
+  const linux = useOnLinux()
   return (
     <>
       <SectionHead title="Updates" note="Friday looks for a new version when it opens, when you come back to it after six hours or more, and once a day, and asks before updating." />
@@ -50,14 +54,16 @@ export function UpdatesSection() {
         {status?.message && <span style={{ color: "var(--fr-warn)" }}>{status.message}</span>}
       </Field>
       {status?.checks && <TestUserField status={status} />}
-      <Field name="After updating" note="Restart into a downloaded update right away, or install it when you quit.">
-        <Seg options={RESTART} value={updates?.restart ?? "now"} onPick={(restart) => save({ key: "updates", value: { restart } })} label="When an update goes in" />
+      <Field name="After updating" note={linux ? "Restart into a downloaded update right away, or put it in the next time Friday starts (when you next log in)." : "Restart into a downloaded update right away, or install it when you quit."}>
+        <Seg options={linux ? RESTART_LINUX : RESTART} value={updates?.restart ?? "now"} onPick={(restart) => save({ key: "updates", value: { restart } })} label="When an update goes in" />
       </Field>
     </>
   )
 }
 
 function TestUserField({ status }: { status: UpdateStatus }) {
+  const linux = useOnLinux()
+  const here = thisComputer(linux)
   const act = useUpdateAct()
   const toast = useToast()
   const [typed, setTyped] = useState("")
@@ -87,12 +93,12 @@ function TestUserField({ status }: { status: UpdateStatus }) {
             </button>
             <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               <span style={{ fontWeight: 500 }}>{testUserLine(user, status.state)}</span>
-              <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>{user.device ? "Joined with an invite: this Mac has its own key" : `Code ${user.code}`}</span>
+              <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>{user.device ? `Joined with an invite: ${here} has its own key` : `Code ${user.code}`}</span>
             </span>
           </div>
           {asking && (
             <div className="fr-well" role="group" aria-label="Stop being a test user?" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px" }}>
-              <span>This Mac's key is forgotten, and joining again takes a new invite. You keep the version you have.</span>
+              <span>{linux ? "This computer's" : "This Mac's"} key is forgotten, and joining again takes a new invite. You keep the version you have.</span>
               <span style={{ display: "flex", gap: 8 }}>
                 <button className="btn btn-primary" onClick={leave}>
                   Stop being a test user
@@ -105,7 +111,7 @@ function TestUserField({ status }: { status: UpdateStatus }) {
           )}
           {user.known === false && (
             <span style={{ color: "var(--fr-warn)" }}>
-              {user.device ? "This Mac may have been removed as a test device: ask for a new invite. Until then Friday gets the versions everyone gets." : "Check the code with whoever gave it to you: they may have removed it. Until then Friday gets the versions everyone gets."}
+              {user.device ? `${linux ? "This computer" : "This Mac"} may have been removed as a test device: ask for a new invite. Until then Friday gets the versions everyone gets.` : "Check the code with whoever gave it to you: they may have removed it. Until then Friday gets the versions everyone gets."}
             </span>
           )}
         </>

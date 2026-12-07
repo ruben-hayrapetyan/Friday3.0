@@ -25,6 +25,7 @@ import { EndsChoice } from "./EndsChoice"
 import { type EventDraft, useShell } from "./ShellContext"
 import { useSeriesRow } from "@/settings/Repeating"
 import { TimeInput } from "@/components/fr/TimeInput"
+import { keyWords, useOnLinux } from "@/host"
 
 
 /** A new event's draft: an hour from the quarter hour it was asked for. */
@@ -98,6 +99,7 @@ function EventFit({ draft, onTime }: { draft: EventDraft; onTime: (start: string
 }
 
 export function EventPane({ draft }: { draft: EventDraft }) {
+  const linux = useOnLinux()
   const { setEvent, today } = useShell()
   const { light } = useLook()
   const add = useCommand("add", { label: () => `Added ${draft.title || "the event"}`, optimistic: (c, input) => placeEvent(c, input, standIn()) })
@@ -407,7 +409,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
             </button>
           ))}
       </div>
-      <span className="fr-kicker">⌘↩ saves · Esc closes</span>
+      <span className="fr-kicker">{keyWords("⌘↩", linux)} saves · Esc closes</span>
     </div>
   )
 }

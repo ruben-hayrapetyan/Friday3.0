@@ -38,6 +38,7 @@ export { byAccount, inMacApp } from "@/settings/MacAccounts"
 import { Count, freeSpan } from "./onboard/Visuals"
 import { Choices, HourBar, Other, Source, TimeCard } from "./SetupParts"
 import { ALL_EVENING, ALL_WEEKEND, bedOf, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
+import { useOnLinux } from "@/host"
 import { clockFace, STOPS } from "./walk/stops"
 import type { World } from "./walk/World"
 
@@ -689,9 +690,15 @@ function BringIn() {
   const direct = way.direct
   const [more, setMore] = useState(accounts.length > 0)
   const onMac = inMacApp() || mac.length > 0
+  const linux = useOnLinux() // Friday for Linux carries Google's client (H253): Google's own sign-in comes first
   return (
     <div className="st-group">
-      {onMac ? (
+      {!onMac && linux && direct ? (
+        <Source icon="google-logo" hue="var(--px-class)" title="Google Calendar" note="Sign in with Google: Friday reads the calendars you choose, and the events you make in Friday go on them too. Google warns that it hasn't verified Friday: choose Advanced, then Go to Friday." i={0}>
+          <ConnectedAccounts accounts={accounts} />
+          <ConnectGoogle why={accounts.length ? "Google's page asks which account." : undefined} done="Choose the calendars it reads in Settings → Integrations." />
+        </Source>
+      ) : onMac ? (
         <Source icon="calendar-dots" hue="var(--px-class)" title="The calendars on this Mac" note="Friday reads every calendar the Mac's Calendar has: iCloud, Google, Outlook, your school's. To bring in Google, add your Google account to the Mac." i={0}>
           {mac.length > 0 && <Accounts calendars={mac} />}
           <span className="st-chips">

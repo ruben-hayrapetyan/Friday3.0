@@ -28,6 +28,7 @@ import { MailIntegration, useMailAccounts } from "./MailIntegration"
 import { OutlookMail, Spinner, TokenIntegration, useIntegrations } from "./TokenIntegration"
 import { HeldRange, useOnce } from "./Held"
 import { useDialogKeys } from "@/dialogs/Dialogs"
+import { keyWords, MAC_ONLY, useOnLinux } from "@/host"
 
 export function Integrations() {
   return (
@@ -58,8 +59,11 @@ function Gallery() {
   const [open, setOpen] = useState<Entry | null>(null)
   const [from, setFrom] = useState("") // the box that opened the popup, given the focus back when it closes
   const status = useStatuses()
-  const found = search(CATALOG, text)
-  const { connected, sections } = grouped(found, new Set(CATALOG.filter((e) => status(e)?.[2]).map((e) => e.id)))
+  // Friday for Linux: nothing only the Mac app connects (host.ts MAC_ONLY)
+  const linux = useOnLinux()
+  const catalog = linux ? CATALOG.filter((e) => !MAC_ONLY.has(e.id)) : CATALOG
+  const found = search(catalog, text)
+  const { connected, sections } = grouped(found, new Set(catalog.filter((e) => status(e)?.[2]).map((e) => e.id)))
   const rows: [string, Entry[]][] = [...(connected.length ? [["Connected", connected] as [string, Entry[]]] : []), ...sections]
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -242,11 +246,12 @@ function PanelBody({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => vo
 /** Nothing to connect, only how to use it (Homebase): its steps, and links when it has any. */
 function HowTo({ entry }: { entry: Entry }) {
   const how = entry.howTo!
+  const linux = useOnLinux()
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
         {how.steps.map((s) => (
-          <li key={s}>{s}</li>
+          <li key={s}>{keyWords(s, linux)}</li>
         ))}
       </ol>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -410,8 +415,9 @@ function AskClaude() {
   const save = useCommand("settings_set", { label: () => "Saved" })
   const on = !!claude?.events_without_asking
   const ai = useAi().name
+  const linux = useOnLinux()
   return (
-    <Card icon="chat-circle-text" title={`Ask ${ai}`} note={`Ask for changes in your own words (⌘J); ${spoken(ai)} suggests each one for you to keep or not.`}>
+    <Card icon="chat-circle-text" title={`Ask ${ai}`} note={keyWords(`Ask for changes in your own words (⌘J); ${spoken(ai)} suggests each one for you to keep or not.`, linux)}>
       <label style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Switch on={on} onToggle={() => save({ key: "claude", value: { ...claude, events_without_asking: !on } })} label="Change calendar events without asking" />
         <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -439,6 +445,7 @@ function Google() {
   const reading = calendars.filter((c) => c.on)
   const connected = !!access?.calendar
   const asking = !access?.justNow && accounts.some((a) => signInAgain(a, calendars)) // until the next sync, after a new sign-in
+  const linux = useOnLinux()
   const wanted = !!gcal && (calendars.length > 0 || gcal.read.length > 0 || gcal.publish)
   const state: [string, string] = !connected ? (wanted ? ["Not connected", "var(--fr-warn)"] : ["Off", "var(--color-neutral-500)"]) : asking ? ["Connect again", "var(--fr-warn)"] : reading.some((c) => c.error && !offline(c.error)) ? ["Trouble reading", "var(--fr-due)"] : reading.some((c) => offline(c.error)) ? ["Offline", "var(--fr-warn)"] : ["Connected", "var(--color-accent-300)"]
   const last = reading.map((c) => c.last_sync).filter(Boolean).sort().at(-1)
@@ -453,7 +460,7 @@ function Google() {
   )
   return (
     <Card icon="google-logo" title="Google Calendar" status={state} note="Events become fixed time. Friday plans around them.">
-      {!access?.client_file && !connected && (
+      {!access?.client_file && !connected && !linux && (
         <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>
           Most people don't need this: add your Google account to this Mac for its calendars (Calendars on this Mac, at the top), and connect Gmail with an app password (the Gmail card). This is only for someone with a Google Cloud project of their own.
         </span>

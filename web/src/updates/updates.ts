@@ -1,17 +1,21 @@
 // Friday's own updater on the page: the server looks and downloads
 // (commands/updates.py); the page asks you, shows what's new, and tells the Mac app to swap the new version in
-// (Mac/Sources/Updater.swift), right away or when you quit, as Settings → Updates says.
+// (Mac/Sources/Updater.swift), right away or when you quit, as Settings → Updates says. Friday for Linux has no app
+// around the page: the server puts it in itself (`update_install`, core/linux_app.py), and the page loads afresh
+// once the new version answers.
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef } from "react"
 import { command, errorWords, query, type Schemas } from "@/api/client"
 import { type Toast, useToast } from "@/components/Toasts"
 import { inMacApp } from "@/dialogs/Setup"
+import { useStatus } from "@/hooks/queries"
+import { useOnLinux } from "@/host"
 
 export type UpdateStatus = Schemas["UpdateStatusOut"]
 export type UpdateVersion = Schemas["UpdateVersionOut"]
 export type TestUser = Schemas["TestUserOut"]
-type Act = "update_check" | "update_later" | "update_start" | "update_stop" | "whats_new_seen" | "update_test_join" | "update_test_invite" | "update_test_leave"
+type Act = "update_check" | "update_later" | "update_start" | "update_stop" | "update_install" | "whats_new_seen" | "update_test_join" | "update_test_invite" | "update_test_leave"
 
 const KEY = ["updates"] as const
 const BUSY = new Set(["checking", "downloading"])
@@ -159,15 +163,31 @@ export function macMessage(status: UpdateStatus): { update: "install" | "atQuit"
 
 type Bridge = { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }
 
-/** In the Mac app, a ready update is handed over once: it restarts into it now, or swaps it in when you quit. */
-export function useSwapWhenReady(status: UpdateStatus | undefined): void {
+/** In the Mac app, a ready update is handed over once: it restarts into it now, or swaps it in when you quit. In
+ * Friday for Linux, the server is told once to put it in (`install`), as Settings → Updates says. */
+export function useSwapWhenReady(status: UpdateStatus | undefined, install?: () => void): void {
   const told = useRef<string | null>(null)
+  const linux = useOnLinux()
   useEffect(() => {
     const message = status && macMessage(status)
-    if (!message || !inMacApp()) return
+    if (!message || !(inMacApp() || (linux && install))) return
     const said = `${message.update} ${message.app}`
     if (told.current === said) return
     told.current = said
+    if (linux && install) return install()
     ;(window as unknown as Bridge).webkit?.messageHandlers?.friday?.postMessage(message)
-  }, [status])
+  }, [status, linux, install])
+}
+
+/** Friday for Linux: once a new version answers in place of the one this page came from, the page loads afresh, so
+ * it is that version's page too (the Mac app opens a new window itself). `reload` is the browser's, but for a test. */
+export function useNewPageForNewServer(reload: () => void = () => window.location.reload()): void {
+  const linux = useOnLinux()
+  const build = useStatus().data?.server_build
+  const first = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!linux || !build) return
+    if (first.current === undefined) first.current = build
+    else if (first.current !== build) reload()
+  }, [linux, build, reload])
 }

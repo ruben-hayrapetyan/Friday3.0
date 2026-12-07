@@ -6,8 +6,13 @@
 # the admin hub for you to edit and approve the notes and press
 # Release to test users or Release to everyone (H224–H227). Nothing is released here.
 #
-#   scripts/prepare-release.sh VERSION NOTES.json [--with EVERYONES_VERSION]
+#   scripts/prepare-release.sh VERSION NOTES.json [--with EVERYONES_VERSION] [--no-linux]
 #   scripts/prepare-release.sh VERSION --train TEST_USERS_VERSION
+#
+# Friday for Linux (H251–H254): built on debian through remote-run while the Mac app is built, signed and
+# notarized here, then installed and run on fresh systems and as a person's own service there (tests/linux/), and
+# uploaded beside the disk image. The hub keeps it for test users only. --no-linux leaves it out (debian down, say):
+# Linux test users then aren't offered this version.
 #
 # The train (H236, #22): what test users have goes to everyone under everyone's own number (24 Nov, your answers:
 # "Ask, then Release", the number typed each time: test users' 0.7.1 for everyone as 0.6.9, not 0.7.1). Run on main:
@@ -39,7 +44,8 @@ die() { echo "Not prepared: $1" >&2; exit 1; }
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the version should be a number like 0.2.0, not '$VERSION'"
 WORK="$(mktemp -d)"
-trap 'rm -r "$WORK"' EXIT
+LINUX_PID=""
+trap 'if [ -n "$LINUX_PID" ]; then kill "$LINUX_PID" 2>/dev/null; fi; rm -r "$WORK"' EXIT
 TRAIN="" TRAIN_COMMIT=""
 if [ "$NOTES" = "--train" ]; then
   TRAIN="${3:-}"
@@ -74,10 +80,11 @@ assert isinstance(notes.get("summary"), str) and notes["summary"].strip()
 assert all(isinstance(notes.get(k, []), list) for k in ("new", "changed", "fixed"))
 assert any(line.strip() for k in ("new", "changed", "fixed") for line in notes.get(k, []))
 PY
-WITH=""
+WITH="" LINUX=true
 shift 2
 while [ $# -gt 0 ]; do
   case "$1" in
+    --no-linux) LINUX=false; shift ;;
     --with) [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
               || die "--with names everyone's version this goes to test users with, like 0.6.6"
             WITH="$2"; shift 2 ;;
@@ -150,6 +157,17 @@ if ! git diff --quiet HEAD -- "${NUMBERED[@]}"; then
 fi
 COMMIT="$(git rev-parse HEAD)"
 
+if $LINUX; then
+  command -v remote-run >/dev/null \
+    || die "Friday for Linux is built on debian with remote-run, which isn't here: --no-linux leaves it out"
+  echo "==> Building Friday for Linux on debian, alongside the Mac app, then trying it on fresh systems there"
+  rm -rf Linux/build tests/linux/results
+  ( remote-run -o Linux/build -o tests/linux/results -- bash -lc 'taskset -c 0-5 Linux/build.sh \
+      && taskset -c 0-5 tests/linux/fresh-systems.sh && taskset -c 0-5 tests/linux/systemd.sh' >"$WORK/linux.txt" 2>&1
+    echo $? >"$WORK/linux.exit" ) &
+  LINUX_PID=$!
+fi
+
 APP="${FRIDAY_PREPARE_APP:-}"
 if [ -z "$APP" ]; then
   Mac/build.sh  # it looks for updates on the site, as every build but Friday Test does (H169)
@@ -183,19 +201,39 @@ spctl --assess --type open --context context:primary-signature "$DMG" \
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 BYTES="$(stat -f %z "$DMG")"
 
-python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" > "$WORK/candidate.json" <<'PY'
+LINUX_FILE="" LINUX_SHA="" LINUX_BYTES=""
+if $LINUX; then
+  echo "==> Waiting for Friday for Linux"
+  wait "$LINUX_PID" || true
+  LINUX_PID=""
+  if [ "$(cat "$WORK/linux.exit" 2>/dev/null)" != 0 ]; then
+    tail -15 "$WORK/linux.txt" >&2 || true
+    die "Friday for Linux didn't build or didn't pass on fresh systems (above; all of it in tests/linux/results): --no-linux leaves it out"
+  fi
+  LINUX_FILE="Linux/build/Friday-$VERSION-linux-x86_64.tar.gz"
+  [ -f "$LINUX_FILE" ] || die "debian built no $LINUX_FILE"
+  LINUX_SHA="$(shasum -a 256 "$LINUX_FILE" | cut -d' ' -f1)"
+  LINUX_BYTES="$(stat -f %z "$LINUX_FILE")"
+fi
+
+python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" "$LINUX_SHA" "$LINUX_BYTES" \
+  > "$WORK/candidate.json" <<'PY'
 import json, sys
 from datetime import datetime
-notes, version, sha, size, commit, with_, train, same = sys.argv[1:]
+notes, version, sha, size, commit, with_, train, same, linux_sha, linux_size = sys.argv[1:]
 print(json.dumps({"version": version, "prepared": datetime.now().isoformat(timespec="seconds"), "sha256": sha,
                   "bytes": int(size), "commit": commit, "notes": json.load(open(notes)), "approved": False}
                  | ({"with": with_} if with_ else {}) | ({"same_as_with": True} if same else {})
-                 | ({"train": train} if train else {}), indent=2))
+                 | ({"train": train} if train else {})
+                 | ({"linux": {"sha256": linux_sha, "bytes": int(linux_size)}} if linux_sha else {}), indent=2))
 PY
 
 echo "==> Uploading to the laptop ($HOST)"
 # candidate.json goes last: the hub shows a version only once all of it has arrived
 ssh "$HOST" "mkdir -p friday-releases/candidates/$VERSION && rm -f friday-releases/candidates/$VERSION/candidate.json"
 scp -q "$DMG" "$HOST:friday-releases/candidates/$VERSION/Friday-$VERSION.dmg"
+if [ -n "$LINUX_FILE" ]; then  # for test users only: the hub never puts it beside the site (H252)
+  scp -q "$LINUX_FILE" "$HOST:friday-releases/candidates/$VERSION/$(basename "$LINUX_FILE")"
+fi
 scp -q "$WORK/candidate.json" "$HOST:friday-releases/candidates/$VERSION/candidate.json"
 echo "Friday $VERSION waits in the hub${FRIDAY_HUB_URL:+: $FRIDAY_HUB_URL}"

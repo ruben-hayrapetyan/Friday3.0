@@ -26,6 +26,7 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.commands.registry import Ctx, command, query, run
+from friday.core import linux_app
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.integrations import oauth, outlook, sync
@@ -109,7 +110,7 @@ def integration_sign_in(ctx: Ctx, inp: SignInInput) -> SignInOut:
     if provider is None:
         raise FieldError("kind", f"{inp.kind} isn't connected by signing in")
     if not LOOPBACK.match(inp.origin):
-        raise FieldError("origin", "Sign in from Friday on this Mac")
+        raise FieldError("origin", linux_app.computer_words("Sign in from Friday on this Mac"))
     wanted = getattr(make, "fields", ())
     given = {k: v.strip() for k, v in inp.fields.items() if k in wanted} | {"_user": str(ctx.user_id)}
     try:

@@ -30,6 +30,7 @@ from friday.api.types import Empty
 from friday.api.views import TestUserOut, UpdateStatusOut, UpdateVersionOut
 from friday.commands.connecting import data_file
 from friday.commands.registry import Ctx, command, query
+from friday.core import linux_app
 from friday.core.db import connect, transaction
 from friday.core.items import FieldError
 from friday.core.time import to_zoned
@@ -77,6 +78,8 @@ def cant_replace() -> str | None:
     where = os.environ.get("FRIDAY_APP_PATH")
     if not where or (os.access(Path(where).parent, os.W_OK) and os.access(where, os.W_OK)):
         return None
+    if linux_app.is_linux_app():
+        return f"this account can't write to {where}, where Friday is, so it can't put a new version in"
     return (f"this Mac account can't replace Friday in {Path(where).parent}, so download the new version from the "
             "site instead")  # fmt: skip
 
@@ -106,12 +109,24 @@ def site() -> str:
     return (feed_url() or "").rsplit("/", 1)[0]
 
 
+def linux_system(release: Path = Path("/etc/os-release")) -> str | None:
+    """The Linux it is, as it names itself ("Ubuntu 24.04.1 LTS"), or None."""
+    with suppress(OSError):
+        for line in release.read_text().splitlines():
+            if line.startswith("PRETTY_NAME="):
+                return line.split("=", 1)[1].strip().strip('"') or None
+    return None
+
+
 def this_device() -> dict:
-    """What the hub lists this device as: the Mac's name and its system."""
+    """What the hub lists this device as: the Mac's name and its system (a Linux computer's, its host name and its
+    Linux)."""
     import platform  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
 
     name = platform.node().removesuffix(".local")
+    if linux_app.is_linux_app():
+        return {"name": name, "system": linux_system() or f"Linux {platform.release()}"}
     with suppress(OSError, subprocess.SubprocessError):  # not a Mac, or no name set: its host name
         name = subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=3,
                               check=True).stdout.strip() or name  # fmt: skip
@@ -156,7 +171,9 @@ def check(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
         for entry in feed["versions"]:
             notes[entry["version"]] = entry
         kv_set(conn, "update_notes", notes, user_id)
-        kv_set(conn, "update_newer", [v["version"] for v in net.newer(feed, mine)], user_id)
+        put_back = linux_app.put_back()  # a version that didn't start here isn't offered again (Linux/start.sh)
+        offered = net.newer(feed, mine, linux=net.on_linux())
+        kv_set(conn, "update_newer", [v["version"] for v in offered if v["version"] != put_back], user_id)
         kv_set(conn, "update_checked", now_utc, user_id)
     conn.commit()
     return True
@@ -197,6 +214,16 @@ def check_due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
 # What the page shows
 
 
+def put_back_said() -> str | None:
+    """Friday for Linux put back a version that didn't start (Linux/start.sh): said in Settings → Updates until a newer
+    version goes in, whatever looks for updates meanwhile."""
+    bad = linux_app.put_back()
+    if bad is None:
+        return None
+    return (f"Friday {bad} didn't start on this computer, so Friday {have()} is back. You'll be offered the version "
+            "after it.")  # fmt: skip
+
+
 def entry_out(entry: dict) -> UpdateVersionOut:
     notes = entry.get("notes", {})
     return UpdateVersionOut(
@@ -235,10 +262,13 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         checks=bool(feed_url() and mine),
         have=mine,
         # with its zone (19 Nov: without it, a Mac in another zone than Friday's read it hours off: "just now" always)
-        last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes") if checked is not None else None,
+        # before Setup has a time zone (Friday for Linux joins a test user's link first, 6 Dec), no time to show yet
+        last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes")
+        if checked is not None and ctx.settings["time"].timezone
+        else None,
         state=run.state,
         progress=run.progress,
-        message=run.message,
+        message=run.message or put_back_said(),
         versions=[entry_out(e) for e in newer],
         popup=bool(newer)
         and run.state in ("idle", "failed")
@@ -292,10 +322,17 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
     if not newest or newest[0] not in notes:
         raise net.UpdateError("there's no newer version to download")
     folder = staging_folder() / newest[0]
-    image = net.download(notes[newest[0]], folder, progress=lambda p: setattr(run, "progress", p),
+    entry, name = notes[newest[0]], None
+    if net.on_linux():  # Friday for Linux: the version's Linux download, a .tar.gz (core/linux_app.py)
+        entry = net.linux_download(entry)
+        if entry is None:
+            raise net.UpdateError(f"Friday {newest[0]} has no Linux download yet")
+        name = net.LINUX_FILE.format(version=newest[0])
+    image = net.download(entry, folder, progress=lambda p: setattr(run, "progress", p),
                          cancelled=lambda: run.stop, version=have(), test_code=test_code(conn, user_id),
-                         test_key=test_key(conn, user_id))  # fmt: skip
-    run.staged = str(net.unpack(image, folder))
+                         test_key=test_key(conn, user_id), name=name)  # fmt: skip
+    unpacked = net.unpack_linux(image, folder, newest[0]) if name else net.unpack(image, folder)
+    run.staged = str(unpacked)
     image.unlink(missing_ok=True)
     run.state, run.message = "ready", None
 
@@ -404,6 +441,22 @@ def update_start(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     if run.state not in ("downloading", "ready"):
         run.state, run.progress, run.message, run.stop = "downloading", 0.0, None, False
         in_background(ctx, run, "download")
+    return status(ctx)
+
+
+@command("update_install", logged=False)
+def update_install(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
+    """Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts
+    on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in). The Mac app
+    does this itself (Updater.swift)."""
+    run = run_for(ctx.conn)
+    if not linux_app.is_linux_app():
+        raise FieldError("updates", "the Mac app puts a new version in itself")
+    if run.state != "ready" or not run.staged:
+        raise FieldError("updates", "there's no downloaded version to put in: press Update first")
+    if not linux_app.install(run.staged, now=ctx.settings["updates"].restart == "now"):
+        run.state, run.staged = "failed", None
+        run.message = "The downloaded version isn't a whole Friday. Press Update to download it again."
     return status(ctx)
 
 

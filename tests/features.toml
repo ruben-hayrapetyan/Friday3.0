@@ -366,7 +366,7 @@ pages = ["/"]
 [[feature]]
 id = "updates"
 name = "Updates: look, install later, test users' versions, what's new"
-commands = ["update_check", "update_later", "update_start", "update_status", "update_stop", "update_test_invite", "update_test_join", "update_test_leave", "whats_new_seen"]
+commands = ["update_check", "update_install", "update_later", "update_start", "update_status", "update_stop", "update_test_invite", "update_test_join", "update_test_leave", "whats_new_seen"]
 pages = ["/settings/updates"]
 
 [[feature]]

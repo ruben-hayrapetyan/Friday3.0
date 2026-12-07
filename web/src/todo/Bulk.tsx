@@ -19,6 +19,7 @@ import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { usePresets } from "./AddBox"
 import { DuePicker, LengthPicker, ListPicker } from "./Pickers"
+import { keyWords } from "@/host"
 
 type Ran = { command_id: number | null } | undefined
 
@@ -53,7 +54,7 @@ export function useGroup(items: Item[], onClear: () => void): Group {
     }
     setBusy(null)
     rememberTogether(ids) // ⌘Z takes back all of them, after the toast has gone too
-    if (ids.length) toast({ message: `${said}. ⌘Z undoes it`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+    if (ids.length) toast({ message: keyWords(`${said}. ⌘Z undoes it`), action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
     if (clear) onClear()
   }
   const each: Group["each"] = (what, said, run, clear) => together(what, said, items.map((i) => () => run(i)), clear)

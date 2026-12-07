@@ -1,0 +1,114 @@
+"""Friday for Linux (H251–H254): the server as Linux/run.sh starts it, with no Mac app around it.
+
+run.sh says so with FRIDAY_APP_HOST=linux and names Friday's folder in FRIDAY_APP_PATH (~/.local/share/friday-app):
+each version in versions/, `current` the one running, `previous` the one before it. The Mac app's half of the
+updater (Mac/Sources/Updater.swift) is here and in Linux/start.sh: once a new version is downloaded, checked and
+unpacked into updates/ (commands/updates.py), `install` leaves it waiting in `pending` and, for "right away", stops
+the server; systemd starts it again, and start.sh puts the new version in on the way. A new version that doesn't come
+up in two starts is put back by start.sh, which says so in `failed`; `started` clears `trying` once this server
+answers, and keeps only the current and previous versions."""
+
+import logging
+import os
+import re
+import shutil
+import signal
+import threading
+from pathlib import Path
+
+log = logging.getLogger("friday.linux")
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+
+
+def is_linux_app() -> bool:
+    return os.environ.get("FRIDAY_APP_HOST") == "linux"
+
+
+def computer_words(text: str) -> str:
+    """Words about the Mac as Friday for Linux says them ("this Mac" is "this computer", "your Mac's" "your
+    computer's"); on a Mac, as written. The page does the same for its own words (web/src/host.ts)."""
+    if not is_linux_app():
+        return text
+    return re.sub(r"\b([Tt]his|[Yy]our) Mac\b", lambda m: f"{m[1]} computer", text)
+
+
+def root() -> Path | None:
+    """Friday's folder, when this server is Friday for Linux."""
+    where = os.environ.get("FRIDAY_APP_PATH")
+    return Path(where) if is_linux_app() and where else None
+
+
+def started() -> None:
+    """This server answers: the version it is came up, so start.sh has nothing to put back; versions older than the
+    one before are dropped, as are updates unpacked and then not used."""
+    folder = root()
+    if folder is None:
+        return
+    (folder / "trying").unlink(missing_ok=True)
+    keep = {(folder / name).resolve() for name in ("current", "previous") if (folder / name).exists()}
+    versions = folder / "versions"
+    for found in versions.iterdir() if versions.is_dir() else []:
+        if found.is_dir() and VERSION.fullmatch(found.name) and found.resolve() not in keep:
+            shutil.rmtree(found, ignore_errors=True)
+    pending = waiting()
+    updates = folder / "updates"
+    for found in updates.iterdir() if updates.is_dir() else []:
+        if pending is None or not pending.resolve().is_relative_to(found.resolve()):
+            shutil.rmtree(found, ignore_errors=True) if found.is_dir() else found.unlink(missing_ok=True)
+
+
+def waiting() -> Path | None:
+    """The new version waiting for the next start, if there is one."""
+    folder = root()
+    pending = folder / "pending" if folder else None
+    if pending is None or not pending.is_file():
+        return None
+    return Path(pending.read_text().strip())
+
+
+def put_back() -> str | None:
+    """The version start.sh put back after it didn't come up (it's said in Settings → Updates), or None."""
+    folder = root()
+    failed = folder / "failed" if folder else None
+    if failed is None or not failed.is_file():
+        return None
+    found = failed.read_text().strip()
+    return found if VERSION.fullmatch(found) else None
+
+
+def forget_put_back() -> None:
+    folder = root()
+    if folder is not None:
+        (folder / "failed").unlink(missing_ok=True)
+
+
+def accepted(staged: str | Path) -> Path | None:
+    """Only a Friday the updater unpacked into updates/ is ever put in, whatever the page sends (as Updater.swift's
+    `accepted`): a whole one, its run.sh and its Python there."""
+    folder = root()
+    if folder is None:
+        return None
+    path = Path(staged).resolve()
+    if not path.is_relative_to((folder / "updates").resolve()):
+        return None
+    if not (path / "run.sh").is_file() or not (path / "friday" / "python" / "bin" / "python3.12").is_file():
+        return None
+    version = (path / "VERSION").read_text().strip() if (path / "VERSION").is_file() else ""
+    return path if VERSION.fullmatch(version) else None
+
+
+def install(staged: str | Path, now: bool, stop: float = 1.0) -> bool:
+    """The new version waits for the next start (start.sh puts it in); right away, this server stops after `stop`
+    seconds, once the page has its answer, and systemd starts it again. False when `staged` isn't one to put in."""
+    folder = root()
+    path = accepted(staged)
+    if folder is None or path is None:
+        return False
+    note = folder / ".pending.new"
+    note.write_text(f"{path}\n")
+    note.replace(folder / "pending")
+    forget_put_back()
+    log.info("update %s waits for the next start%s", path.name, ", now" if now else "")
+    if now:
+        threading.Timer(stop, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
+    return True

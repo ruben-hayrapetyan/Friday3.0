@@ -9,6 +9,7 @@ from friday.api.commands import AiKeyInput, AiModelsInput, Changed, LocalModelIn
 from friday.api.types import Empty
 from friday.api.views import AiModelsOut, LocalDownload, LocalModel, LocalModelsOut, ModelCheck
 from friday.commands.registry import Ctx, command, query, run
+from friday.core import linux_app
 from friday.core.db import connect
 from friday.core.integrations import PROVIDERS, LlmSettings
 from friday.core.items import FieldError
@@ -125,7 +126,7 @@ def local_models_list(ctx: Ctx, inp: Empty) -> LocalModelsOut:
     settings = ctx.settings["llm"]
     return LocalModelsOut(
         running=have is not None,
-        warning=local_models.WARNING,
+        warning=linux_app.computer_words(local_models.WARNING),
         catalog=catalog,
         others=others,
         download=LocalDownload(**job.out()) if job is not None else None,
@@ -147,7 +148,7 @@ def local_model_use(ctx: Ctx, inp: LocalModelInput) -> Changed:
         raise FieldError("name", "Ollama isn't running: open it (or install it from ollama.com), then choose again")
     if full in have:
         use_local(ctx, full)
-        return Changed(message=f"Friday reads with {name} on this Mac now")
+        return Changed(message=linux_app.computer_words(f"Friday reads with {name} on this Mac now"))
     database = ctx.conn.execute("PRAGMA database_list").fetchone()[2]
     now, user_id = ctx.now_utc, ctx.user_id
     size = next((m["size_gb"] for m in local_models.CATALOG if local_models.full(m["name"]) == full), None)
@@ -156,7 +157,9 @@ def local_model_use(ctx: Ctx, inp: LocalModelInput) -> Changed:
     if job.name != full:
         raise FieldError("name", f"{job.name} is still downloading: wait for it, or stop it first")
     about = f" (about {size} GB)" if size else ""
-    return Changed(message=f"Downloading {name}{about} to this Mac; Friday switches to it when it's done")
+    return Changed(
+        message=linux_app.computer_words(f"Downloading {name}{about} to this Mac; Friday switches to it when it's done")
+    )
 
 
 @command("local_model_cancel", logged=False)

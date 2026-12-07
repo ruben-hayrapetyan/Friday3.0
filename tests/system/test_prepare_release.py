@@ -17,6 +17,8 @@ REPO = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="hdiutil makes the disk image")
 NOTES = {"summary": "Friday updates itself.", "new": ["An update popup."], "changed": [], "fixed": []}
 
+LINUX_OUTPUTS = ("Linux/build/", "tests/linux/results/")  # what remote-run brings back from debian (H254)
+
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
@@ -42,7 +44,8 @@ def setup(tmp_path: Path) -> dict[str, Path]:
     (repo / "web" / "package.json").write_text('{\n  "name": "friday-web",\n  "version": "0.1.0"\n}\n')
     (repo / "Mac" / "google_client.json").write_text("{}")  # a stand-in: the real one is never read
     (repo / "Mac" / "app_keys.json").write_text('{"trello_client_id": "stand-in"}')  # downloads carry it (11 Nov)
-    (repo / ".gitignore").write_text("app_keys.json\n")  # and, as in Friday's repo, git never does
+    # as in Friday's repo, git never has the app keys, nor what debian built and said for Friday for Linux
+    (repo / ".gitignore").write_text("app_keys.json\n" + "".join(f"{p}\n" for p in LINUX_OUTPUTS))
     git(repo, "init", "-q")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start")
@@ -74,7 +77,16 @@ case "$1 $2" in
   "notarytool log") echo "The binary is not signed with a valid Developer ID certificate." ;;
 esac
 """)
-    for tool in ("ssh", "scp", "security", "codesign", "spctl", "xcrun"):
+    # debian, for Friday for Linux (H251–H254): a stand-in build of this version, unless linux-fails says no
+    (bin_ / "remote-run").write_text(f"""#!/bin/sh
+echo "remote-run $*" >> "{tmp_path}/debian.txt"
+[ -f "{tmp_path}/linux-fails" ] && {{ echo "Ubuntu 24.04: FAIL libraries missing"; exit 1; }}
+v="$(tr -d '[:space:]' < VERSION)"
+mkdir -p Linux/build tests/linux/results
+printf 'Friday %s for Linux' "$v" > "Linux/build/Friday-$v-linux-x86_64.tar.gz"
+echo "OK every system" > tests/linux/results/fresh.txt
+""")
+    for tool in ("ssh", "scp", "security", "codesign", "spctl", "xcrun", "remote-run"):
         (bin_ / tool).chmod(0o755)
     notes = tmp_path / "notes.json"
     notes.write_text(json.dumps(NOTES))
@@ -343,3 +355,51 @@ def test_the_train_refuses_what_it_cant_do(setup: dict[str, Path], case: str, sa
     assert done.returncode != 0 and said in done.stderr, done.stderr
     assert git(setup["repo"], "rev-parse", "HEAD") == before and not git(setup["repo"], "status", "--porcelain")
     assert not (setup["laptop"] / "friday-releases" / "candidates").exists()
+
+
+# Friday for Linux (H251–H254): built and tried on debian beside the Mac app, uploaded beside the disk image
+
+
+def test_friday_for_linux_is_built_on_debian_and_waits_beside_the_disk_image(setup: dict[str, Path]) -> None:
+    done = prepare(setup, "0.2.0")
+    assert done.returncode == 0, done.stderr
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0"
+    linux = (folder / "Friday-0.2.0-linux-x86_64.tar.gz").read_bytes()
+    assert linux == b"Friday 0.2.0 for Linux"
+    waiting = json.loads((folder / "candidate.json").read_text())
+    assert waiting["linux"] == {"sha256": hashlib.sha256(linux).hexdigest(), "bytes": len(linux)}
+    ran = (setup["tmp"] / "debian.txt").read_text()
+    assert ran.count("remote-run ") == 1
+    for step in ("Linux/build.sh", "tests/linux/fresh-systems.sh", "tests/linux/systemd.sh", "-o Linux/build"):
+        assert step in ran, step
+
+
+def test_no_linux_leaves_it_out_and_never_asks_debian(setup: dict[str, Path]) -> None:
+    done = prepare(setup, "0.2.0", more=("--no-linux",))
+    assert done.returncode == 0, done.stderr
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0"
+    assert sorted(p.name for p in folder.iterdir()) == ["Friday-0.2.0.dmg", "candidate.json"]
+    assert "linux" not in json.loads((folder / "candidate.json").read_text())
+    assert not (setup["tmp"] / "debian.txt").exists()
+
+
+def test_a_linux_build_that_fails_its_systems_stops_the_release_with_nothing_uploaded(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "linux-fails").write_text("")
+    done = prepare(setup, "0.2.0")
+    assert done.returncode == 1
+    assert "Friday for Linux didn't build or didn't pass on fresh systems" in done.stderr
+    assert "--no-linux leaves it out" in done.stderr and "libraries missing" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0" / "candidate.json").exists()
+
+
+def test_without_remote_run_it_says_how_to_go_on(setup: dict[str, Path]) -> None:
+    (setup["bin"] / "remote-run").unlink()
+    done = prepare(setup, "0.2.0")
+    assert done.returncode == 1 and "remote-run, which isn't here: --no-linux leaves it out" in done.stderr
+
+
+def test_what_debian_brings_back_is_kept_out_of_git_in_fridays_repo() -> None:
+    """So preparing leaves the repo as clean as the tests above find it."""
+    asked = ["git", "-C", str(REPO), "check-ignore", "--no-index", *LINUX_OUTPUTS]
+    ignored = subprocess.run(asked, capture_output=True, text=True).stdout.split()
+    assert ignored == list(LINUX_OUTPUTS)
