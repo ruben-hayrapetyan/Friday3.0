@@ -2,10 +2,13 @@
 own site (Friday-admin's friday_hub, copied beside this for the run) with a test user and test users' version out
 with its Linux download; their link accepted and a pass made as their page does; the install line run in a fresh
 Ubuntu 24.04 with systemd, as that person; Friday joining as the test user with the pass; the hub sending test users
-a newer version, which Friday finds with its key, downloads from the hub and puts in. Throughout, nothing public
-names or serves Linux. The same download under test numbers stands in for the two versions.
+a newer version, which Friday finds with its key, downloads from the hub and puts in; then, killed, Friday stays
+stopped until it's started (7 Dec). Throughout, nothing public names or serves Linux. The same download under test
+numbers stands in for the two versions; given a second, the first is the one installed and the second the one it
+updates to (a test user's 0.7.9, then 0.7.10: how a newer version's way of running reaches an install from before).
 
-    uv run --project tests/linux/hub-copy/hub python tests/linux/end_to_end.py Linux/build/Friday-X-linux-x86_64.tar.gz
+    uv run --project tests/linux/hub-copy/hub python tests/linux/end_to_end.py \
+        Linux/build/Friday-X-linux-x86_64.tar.gz [NEWER-linux-x86_64.tar.gz]
 
 Says OK or FAIL for each step; exits 1 at the first FAIL. The container and its image are removed afterwards."""
 
@@ -143,6 +146,7 @@ def public_says_nothing(site: str, versions: list[str]) -> None:
 
 def main() -> None:
     download = Path(sys.argv[1]).resolve()
+    newer = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else download
     scratch = Path(tempfile.mkdtemp(prefix="friday-e2e-"))
     site_port, friday_port = free_port(), free_port()
     site = f"http://127.0.0.1:{site_port}"
@@ -208,7 +212,7 @@ def main() -> None:
         ok("the pass is used up")
 
         # test users get 9.0.1: Friday finds it with its key, downloads it from the hub and puts it in
-        prepared(places, "9.0.1", renumbered(download, "9.0.1", feed, scratch))
+        prepared(places, "9.0.1", renumbered(newer, "9.0.1", feed, scratch))
         releases.to_test_users(places, "9.0.1", "2026-12-07")
         public_says_nothing(site, ["9.0.0", "9.0.1"])
         friday(friday_port, "/api/c/update_check", {})
@@ -222,6 +226,30 @@ def main() -> None:
         if (friday(friday_port, "/api/q/update_status").get("test_user") or {}).get("name") != "Ana":
             fail("Friday isn't Ana's after updating")
         ok("test users' 9.0.1 found with the key, downloaded from the hub and put in; still Ana's")
+
+        # killed, it stays stopped; started, it runs (7 Dec, the user: "every time a user tries to kill the process it
+        # regenerates ... it should be able to be killed and started"), with the service as the version now running
+        # left it
+        def says(prop: str) -> str:
+            shown = [*TESTER, "systemctl", "--user", "show", "friday.service", "-p", prop, "--value"]
+            return subprocess.run(shown, capture_output=True, text=True).stdout.strip()
+
+        def answering() -> bool:
+            try:
+                return http(f"http://127.0.0.1:{friday_port}/api/q/status")[0] == 200
+            except OSError:
+                return False
+
+        until(60, lambda: says("Restart") == "on-failure", f"the service starts Friday again on: {says('Restart')}")
+        subprocess.run([*TESTER, "kill", says("MainPID")], check=True)
+        time.sleep(8)  # past the service's RestartSec: back by now if it would come back
+        if answering() or says("ActiveState") == "active":
+            fail(f"killed, Friday came back ({says('ActiveState')})")
+        subprocess.run([*TESTER, "systemctl", "--user", "start", "friday.service"], check=True)
+        until(240, lambda: friday(friday_port, "/api/q/update_status").get("have") == "9.0.1", "it didn't start again")
+        if (friday(friday_port, "/api/q/update_status").get("test_user") or {}).get("name") != "Ana":
+            fail("Friday isn't Ana's after being killed and started")
+        ok("killed, it stays stopped; started, it runs as 9.0.1, still Ana's")
         public_says_nothing(site, ["9.0.0", "9.0.1"])
         ok("still nothing public names or serves Linux")
         server.should_exit = True
