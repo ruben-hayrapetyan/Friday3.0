@@ -185,6 +185,12 @@ def review_sample(app: App) -> dict[str, Any]:
     return {"entries": []}
 
 
+def started_at_sample(app: App) -> dict[str, Any]:
+    app.do("start", id=chore(app))
+    app.at("2026-10-19T09:40")
+    return {"at": "2026-10-19T09:15"}  # pressed Start a quarter hour before beginning
+
+
 def stop_sample(app: App) -> dict[str, Any]:
     app.do("start", id=chore(app))
     app.at("2026-10-19T09:40")
@@ -502,6 +508,7 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     "progress": lambda app: {"id": essay(app), "share": 0.5},
     "start": lambda app: {"id": chore(app)},
     "stop": stop_sample,
+    "started_at": started_at_sample,
     "sitting_edit": lambda app: timed(app) | {"new_start": "2026-10-19T09:00", "new_end": "2026-10-19T09:20"},
     "sitting_delete": timed,
     "log": lambda app: {"id": essay(app), "start": "2026-10-19T07:45", "end": "2026-10-19T08:30"},

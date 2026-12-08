@@ -2316,6 +2316,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/started_at": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say when you really started what's being timed, as "Forgot to stop?" says when you stopped (8 Dec, the user: */
+        post: operations["started_at"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/step_any_time": {
         parameters: {
             query?: never;
@@ -11584,6 +11601,34 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** StartedAtInput */
+        StartedAtInput: {
+            /** Id */
+            id?: number | null;
+            /** At */
+            at: string;
+        };
+        /** StartedAtResult */
+        StartedAtResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["TimerOut"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** StatsOut */
         StatsOut: {
             /** Done This Week */
@@ -18357,6 +18402,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StartResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    started_at: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartedAtInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedAtResult"];
                 };
             };
             /** @description Validation Error */

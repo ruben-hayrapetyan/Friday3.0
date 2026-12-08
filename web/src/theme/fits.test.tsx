@@ -135,7 +135,9 @@ describe("the plan's blocks and a month's days (glass box)", () => {
     const dock = read("now/Dock.tsx")
     expect(dock).toMatch(/const kickerTime = \{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" \}/)
     expect(dock).toMatch(/const dim = \{[^}]*flexShrink: 1000/)
-    for (const said of ["Timing since {clock(cur.start)}", "Now, until {clock(cur.end)}"]) expect(dock).toContain(`<span className="tnum" style={kickerTime}>${said}`)
+    expect(dock).toContain(`<span className="tnum" style={kickerTime}>Now, until {clock(cur.end)}`)
+    // its time a button of its own, inside the same line (8 Dec: a click on it changes when you started)
+    expect(dock).toMatch(/<span className="tnum" style=\{kickerTime\}>\s*Timing since\{" "\}/)
     expect(dock).toMatch(/<span className="tnum" style=\{kickerTime\}>\s*Now \{clock\(cur.start\)\}/)
   })
 

@@ -196,6 +196,24 @@ def test_stuck_on_an_event_or_on_nothing_is_refused(friday: Friday) -> None:
     assert refused(friday, "stuck", id=987_654)["field"] == "id"
 
 
+# the timer's start, said while it runs (`started_at`, 8 Dec: "can you also add changing the start time during the work
+# session (simimlar how you can say "forgot to stop""))
+
+
+def test_started_before_pressing_start_times_from_then_and_counts_from_then(friday: Friday) -> None:
+    task = friday.c("add", title="Lit review", duration_min=180, due=local(now() + timedelta(days=7)))["item"]
+    friday.c("start", id=task["id"])
+    began = now() - timedelta(minutes=25)
+    said = refused(friday, "started_at", at=local(now() + timedelta(minutes=10)))
+    assert said["field"] == "at" and "later than now" in said["message"]
+    out = friday.c("started_at", at=local(began))
+    assert out["started"] == local(began) and out["minutes"] in (25, 26)
+    assert friday.q("status")["timer"]["started"] == local(began)
+    assert friday.q("now")["current"]["start"] == local(began)  # the bar's "Timing since"
+    friday.c("stop")
+    assert item(friday, task["id"])["done_min"] in (25, 26)
+
+
 # the timer's sittings
 
 

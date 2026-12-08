@@ -7,9 +7,9 @@ import type { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { mealsKey, sleepKey } from "@/hooks/queries"
-import { addDays } from "@/lib/time"
-import { dur, span } from "@/lib/format"
-import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { addDays, fromMin, toMin } from "@/lib/time"
+import { clock, dur, span } from "@/lib/format"
+import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 import { RING } from "./Dock"
 
 type Now = Schemas["NowOut"]
@@ -17,6 +17,8 @@ type Block = Schemas["BlockOut"]
 
 const dock = () => document.querySelector<HTMLElement>('[data-tour="now"]') as HTMLElement
 const inDock = () => within(dock())
+// "Timing since 2pm", its time a button of its own (8 Dec: a click on it changes when you started)
+const timingSince = (_: string, el: Element | null) => !!el?.matches("span.tnum") && /^Timing since \S/.test(el.textContent ?? "")
 const calendar = () => friday.q<Schemas["CalendarOut"]>("calendar", { start: "2026-01-01", days: "1" })
 const at = (local: string, minutes: number) => new Date(Date.parse(`${local}:00Z`) + minutes * 60_000).toISOString().slice(0, 16)
 
@@ -97,7 +99,7 @@ describe("timing something", () => {
     await friday.c("start", { id: a.item_id })
     const { user } = await openDock()
     expect(await inDock().findByText(a.title)).toBeTruthy()
-    expect(inDock().getByText(/^Timing since /)).toBeTruthy()
+    expect(inDock().getByText(timingSince)).toBeTruthy()
     // the timing dot's ring isn't cut off by the edge of the line it's in (16 Nov, a screenshot)
     const dot = dock()?.querySelector("[data-pulse]") as HTMLElement
     expect(dot.style.margin).toBe(`${RING}px`)
@@ -211,6 +213,34 @@ describe("timing something", () => {
     await friday.c("reopen", { id: a.item_id })
   })
 
+  // 8 Dec, the user: "can you also add changing the start time during the work session (simimlar how you can say
+  // 'forgot to stop')"
+  it("changes when you started what's timed, from its link or its time, the bar timing from then at once", async () => {
+    const [a] = await work()
+    await friday.c("start", { id: a.item_id })
+    const started = (await friday.q<Schemas["StatusOut"]>("status")).timer?.started as string
+    const { user } = await openDock()
+    await user.click(await inDock().findByRole("button", { name: "Wrong start time?" }))
+    await user.click(within(inDock().getByRole("group", { name: "When you started" })).getByRole("button", { name: "Cancel" }))
+    expect(inDock().queryByRole("group", { name: "When you started" })).toBeNull()
+    await user.click(inDock().getByTitle("Click to change when you started")) // the time on the bar opens it too
+    const box = within(inDock().getByRole("group", { name: "When you started" })).getByRole("textbox", { name: "Started at" })
+    const began = fromMin(toMin(started) - 20) // twenty minutes before pressing Start
+    const held = holdCommand("started_at") // what shows before the server answers is the page's own
+    try {
+      await user.clear(box)
+      await user.type(box, `${clock(began)}{Enter}`)
+      await waitFor(() => expect(inDock().getByTitle("Click to change when you started").textContent).toBe(clock(began)), { timeout: 2000 })
+      expect(inDock().queryByRole("group", { name: "When you started" })).toBeNull()
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("started_at")).body).toEqual({ at: began })
+    await waitFor(async () => expect((await friday.q<Schemas["StatusOut"]>("status")).timer?.started).toBe(began))
+    await friday.c("stop", {})
+  })
+
   // 15 Nov: Settings → Appearance drew Minimal as a one-line pill, and the bar was the full one, narrower
   it("is a one-line pill in the minimal style: the dot, what's timed, Done and Pause; a tap opens the full bar", async () => {
     window.localStorage.setItem("friday-look-v8", JSON.stringify({ dockStyle: "Minimal" }))
@@ -223,11 +253,11 @@ describe("timing something", () => {
     expect(inDock().getByRole("button", { name: "Pause the timer (Space)" })).toBeTruthy()
     // one row: no estimate chips, no "Timing since", no Do something else or More until it's opened
     expect(inDock().queryByRole("button", { name: "15 minutes more" })).toBeNull()
-    expect(inDock().queryByText(/^Timing since /)).toBeNull()
+    expect(inDock().queryByText(timingSince)).toBeNull()
     expect(inDock().queryByRole("button", { name: "Do something else" })).toBeNull()
     await user.click(open)
     expect(await inDock().findByRole("button", { name: "15 minutes more" })).toBeTruthy()
-    expect(inDock().getByText(/^Timing since /)).toBeTruthy()
+    expect(inDock().getByText(timingSince)).toBeTruthy()
     expect(inDock().getByRole("button", { name: "Do something else" })).toBeTruthy()
     expect(dock().hasAttribute("data-pill")).toBe(false)
     // its title folds it back

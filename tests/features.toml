@@ -264,7 +264,7 @@ pages = ["/inbox"]
 [[feature]]
 id = "progress"
 name = "Timing work: start, stop, alongside, sittings, log work, the daily review"
-commands = ["close_day", "log", "progress", "review_submit", "review_task", "settle", "sitting_delete", "sitting_edit", "start", "stop", "stuck"]
+commands = ["close_day", "log", "progress", "review_submit", "review_task", "settle", "sitting_delete", "sitting_edit", "start", "started_at", "stop", "stuck"]
 pages = ["/", "/todo", "/review"]
 
 [[feature]]

@@ -365,6 +365,8 @@ function Timing({ cur, elapsed, started, next, thenSame, dot, menu, onMenu, onFo
   const all = item && item.amount === "fixed" && item.duration_min != null ? item.duration_min - item.done_min - Math.floor(seconds / 60) : null
   const left = all ?? toMin(cur.end) - nowMin
   const [forgot, setForgot] = useState(false)
+  const [began, setBegan] = useState(false) // "Wrong start time?": when you really started (8 Dec)
+  const fixStart = () => (setForgot(false), setBegan(true))
   return (
     <>
       <Bar line={taskLine(task, Math.floor(seconds / 60))} live />
@@ -372,7 +374,16 @@ function Timing({ cur, elapsed, started, next, thenSame, dot, menu, onMenu, onFo
         <div {...foldable(onFold)} style={{ ...column, ...foldable(onFold).style }}>
           <div style={kicker}>
             <Pulse color={dot} />
-            <span className="tnum" style={kickerTime}>Timing since {clock(cur.start)}</span>
+            <span className="tnum" style={kickerTime}>
+              Timing since{" "}
+              {started ? (
+                <button type="button" className="fr-plain fr-editable" onClick={(e) => (e.stopPropagation(), fixStart())} title="Click to change when you started" style={{ font: "inherit", color: "inherit" }}>
+                  {clock(cur.start)}
+                </button>
+              ) : (
+                clock(cur.start)
+              )}
+            </span>
             <span style={dim}>
               · {left > 0 ? `${span(left)} left` : "past its time"} · then {next}
             </span>
@@ -397,13 +408,19 @@ function Timing({ cur, elapsed, started, next, thenSame, dot, menu, onMenu, onFo
       {/* Started and finding it's longer (or shorter) than you thought: the estimate, a tap from here. */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px 10px 18px", fontSize: 12, color: "var(--color-neutral-400)" }}>
         <EstimateNudge itemId={cur.item_id} runningMin={seconds / 60} />
-        {started && !forgot && (
-          <button className="fr-link" onClick={() => setForgot(true)} style={{ marginLeft: "auto", fontSize: 12, flex: "none" }}>
-            Forgot to stop?
-          </button>
+        {started && !forgot && !began && (
+          <span style={{ marginLeft: "auto", display: "flex", gap: 12, flex: "none" }}>
+            <button className="fr-link" onClick={fixStart} style={{ fontSize: 12 }}>
+              Wrong start time?
+            </button>
+            <button className="fr-link" onClick={() => setForgot(true)} style={{ fontSize: 12 }}>
+              Forgot to stop?
+            </button>
+          </span>
         )}
       </div>
       {started && forgot && <ForgotToStop started={started} now={nowMin} onClose={() => setForgot(false)} />}
+      {started && began && <StartedAt started={started} now={nowMin} onClose={() => setBegan(false)} />}
     </>
   )
 }
@@ -436,6 +453,48 @@ function ForgotToStop({ started, now, onClose }: { started: string; now: number;
       </button>
     </div>
   )
+}
+
+/** When you really started what's being timed, as Forgot to stop says when you stopped (8 Dec, the user: "can you also
+ * add changing the start time during the work session"): earlier, when you began before pressing Start; later, when
+ * you pressed it first. Its own row under the timer, opened at the start it has; the bar times from the new start at
+ * once, and Undo is in the toast. */
+function StartedAt({ started, now, onClose }: { started: string; now: number; onClose: () => void }) {
+  const [at, setAt] = useState(started.slice(11, 16))
+  const change = useCommand("started_at", {
+    label: (o) => o.result.message ?? "Saved",
+    optimistic: (client, input) => {
+      const from = input.at as string
+      const elapsed = Math.max(0, (now - toMin(from)) * 60 + new Date().getSeconds())
+      client.setQueryData<Schemas["StatusOut"]>(["status"], (s) => (s?.timer ? { ...s, timer: { ...s.timer, started: from, elapsed_s: elapsed, minutes: Math.floor(elapsed / 60) } } : s))
+      client.setQueryData<Schemas["NowOut"]>(["now"], (n) => (n?.current && n.current_source === "timer" ? { ...n, current: { ...n.current, start: from } } : n))
+    },
+  })
+  const save = () => {
+    if (!at) return
+    change({ at: startedOn(at, now) })
+    onClose()
+  }
+  const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
+  return (
+    <div role="group" aria-label="When you started" onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" && onClose())} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "0 14px 12px 18px", fontSize: 12, color: "var(--color-neutral-300)" }}>
+      <span style={{ flex: "none" }}>You started at</span>
+      <TimeInput value={at} onChange={setAt} label="Started at" expect={{ near: started.slice(11, 16) }} style={{ fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", width: 96 }} />
+      <button className="btn btn-primary fr-press" disabled={!at} onClick={save} style={control}>
+        Save
+      </button>
+      <button className="btn btn-ghost" onClick={onClose} style={control}>
+        Cancel
+      </button>
+    </div>
+  )
+}
+
+/** The day and time a start typed as a time means: today's, or yesterday's when it's later than now (begun before
+ * midnight). */
+export function startedOn(time: string, now: number): string {
+  const today = fromMin(now)
+  return `${time <= today.slice(11, 16) ? today.slice(0, 10) : fromMin(now - 1440).slice(0, 10)}T${time}`
 }
 
 /** Where "you stopped at" starts: now, to the 5 minutes before (it was earlier, and the arrows step by 5), never
