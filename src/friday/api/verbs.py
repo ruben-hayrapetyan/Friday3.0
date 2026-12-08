@@ -1466,6 +1466,14 @@ VERBS = {
         False,
         "Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2).",
     ),
+    "started_at": Verb(
+        "POST",
+        "/api/c/started_at",
+        commands.StartedAtInput,
+        True,
+        False,
+        'Say when you really started what\'s being timed, as "Forgot to stop?" says when you stopped (8 Dec, the user:',
+    ),
     "stats": Verb(
         "GET",
         "/api/q/stats",

@@ -163,6 +163,11 @@ class StopInput(Model):
     at: str | None = None  # when you stopped, if it was earlier than now (you forgot the timer): local time
 
 
+class StartedAtInput(Model):
+    id: int | None = None  # which of the things being timed; the one started last when not said
+    at: str  # when you really started it: local time, by now and within the last day
+
+
 class SittingInput(Model):
     """A timed sitting as the calendar shows it: the item and its span (local), every timer record in it."""
 

@@ -18,6 +18,7 @@ from friday.api.commands import (
     SettleInput,
     SittingEditInput,
     SittingInput,
+    StartedAtInput,
     StartInput,
     StopInput,
     StuckInput,
@@ -31,7 +32,16 @@ from friday.commands.registry import Ctx, command
 from friday.commands.timer import MAX_AT_ONCE, all_running, running, started_text, stop_timer, timer_out, write_progress
 from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
-from friday.core.time import UNIT_MIN, format_utc, local_midnight, parse_local, parse_utc, planning_date, to_utc
+from friday.core.time import (
+    UNIT_MIN,
+    clock_time,
+    format_utc,
+    local_midnight,
+    parse_local,
+    parse_utc,
+    planning_date,
+    to_utc,
+)
 from friday.core.vacations import load as load_breaks
 from friday.core.vacations import on as on_break
 from friday.learn.order import KEPT
@@ -151,6 +161,36 @@ def stop(ctx: Ctx, inp: StopInput) -> TimerOut:
         done(ctx, DoneInput(id=timer["item_id"]))
         out.message += " and marked it done"
     return out
+
+
+@command("started_at")  # no replan, as Start: the timer is an overlay on the plan
+def started_at(ctx: Ctx, inp: StartedAtInput) -> TimerOut:
+    """Say when you really started what's being timed, as "Forgot to stop?" says when you stopped (8 Dec, the user:
+    "can you also add changing the start time during the work session"): earlier, when you began before pressing
+    Start; later, when you pressed it before you began. It times on from then, and the sitting it records when it
+    stops counts from then. Never later than now, nor more than a day back, nor over its own last timed sitting (that
+    time would count twice)."""
+    timer = running(ctx, inp.id)
+    if timer is None:
+        raise FieldError("id", "nothing is being timed" if inp.id is None else f"T{inp.id} isn't being timed")
+    at = parse_utc(ctx.utc(inp.at, "at"))
+    if at > ctx.now_utc:
+        raise FieldError("at", "must not be later than now")
+    if at < ctx.now_utc - 1440:
+        raise FieldError("at", "must be within the last day")
+    last = one(
+        ctx.conn,
+        "SELECT max(end_utc) AS last FROM progress WHERE user_id = ? AND item_id = ? AND source = 'timer' "
+        "AND end_utc IS NOT NULL",
+        [ctx.user_id, timer["item_id"]],
+    )
+    if last is not None and last["last"] and parse_utc(last["last"]) > at:
+        ended = clock_time(ctx.local(last["last"]) or "")
+        raise FieldError("at", f"must be after its last timed sitting ended, at {ended}")
+    ctx.db.update("timer", {"user_id": ctx.user_id, "item_id": timer["item_id"]}, {"start_utc": format_utc(at)})
+    title = require_item(ctx, timer["item_id"]).title
+    since = clock_time(ctx.local(format_utc(at)) or "")
+    return timer_out(ctx, running(ctx, timer["item_id"]) or {}, f"Timing {title} since {since}")
 
 
 def timed_in(ctx: Ctx, inp: SittingInput) -> list[dict[str, Any]]:
