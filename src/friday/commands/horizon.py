@@ -42,9 +42,17 @@ def saved_plan(ctx: Ctx) -> tuple[int | None, dict[str, Any]]:
 
 
 def finishes(ctx: Ctx, remaining: dict[int, int]) -> dict[int, str]:
-    """Each item's last planned work: its last block when the plan holds all it has left, else the allocator's last
-    day for it, as a date (the allocator plans whole days)."""
+    """Each item's last planned work: its last block when the plan holds all it means to do of it, else the
+    allocator's last day for it, as a date (the allocator plans whole days). All it means to do: what's left, less what
+    your rule cut (exam prep cut evenly, planner/even_cut.py); for work it never plans after its due, all it has room
+    for (no room for the rest). Measured against all that's left, a cut prep was never wholly planned and fell to the
+    allocator's day, which work with no room has none of, and which can be after the exam: an exam with most of its prep
+    planned said "35h 4m of prep isn't planned yet" (8 Dec, a tester's notes: "If this isn't planned, idk what is"),
+    and another that its prep ran past it."""
     plan_id, report = saved_plan(ctx)
+    hours = (report.get("even_cut") or {}).get("hours") or {}
+    cut = {int(k): round(now * 60) for k, (_, now) in hours.items()}
+    no_room = set(report.get("no_room") or [])
     out: dict[int, str] = {}
     for r in rows(
         ctx.conn,
@@ -52,7 +60,9 @@ def finishes(ctx: Ctx, remaining: dict[int, int]) -> dict[int, str]:
         "FROM blocks WHERE plan_id = ? GROUP BY item_id",
         [plan_id],
     ):
-        if round(r["minutes"]) >= remaining.get(r["item_id"], 0):
+        left = remaining.get(r["item_id"], 0)
+        meant = min(left, cut.get(r["item_id"], left))
+        if round(r["minutes"]) >= meant or r["item_id"] in no_room:
             out[r["item_id"]] = ctx.local(r["last"]) or ""
     if "allocation_start" in report:
         first = date.fromisoformat(report["allocation_start"])
@@ -91,7 +101,7 @@ def projects(ctx: Ctx, inp: Empty) -> list[ProjectOut]:
             item_out(ctx, items[i], done.get(i, 0)).model_copy(update={"waiting_on": waiting.get(i, [])})
             for i in descendants(children, item.id or 0)
         ]
-        made = project_out(ctx, item_out(ctx, item, done.get(item.id or 0, 0)), tree, finish)
+        made = project_out(ctx, item_out(ctx, item, done.get(item.id or 0, 0)), tree, finish, no_room(ctx))
         mine = {str(c.id) for c in tree}
         out.append(
             made.model_copy(
@@ -119,18 +129,22 @@ def descendants(children: dict[int, list[int]], root: int) -> list[int]:
     return out
 
 
-def project_out(ctx: Ctx, project: ItemOut, tree: list[ItemOut], finish: dict[int, str]) -> ProjectOut:
+def project_out(
+    ctx: Ctx, project: ItemOut, tree: list[ItemOut], finish: dict[int, str], short: set[int] | None = None
+) -> ProjectOut:
+    """`short`: work with no room for all of it before its due, which the plan never puts after it (no_room): planned
+    as far as it goes, so it isn't "Not planned yet", and behind (8 Dec)."""
     parents = {c.parent_id for c in tree}
     leaves = [c for c in tree if c.id not in parents] or [project]
     open_leaves = [c for c in leaves if c.status == "todo" and (c.remaining_min or 0) > 0]
     planned = [finish[c.id] for c in open_leaves if c.id in finish]
     late = any(
         c.id in finish and (c.due or project.due) and finish[c.id] > (c.due or project.due or "") for c in open_leaves
-    )
+    ) or any(c.id in (short or set()) for c in open_leaves)
     if not open_leaves:
         status = "done"
-    elif len(planned) < len(open_leaves):
-        status = "unplanned"
+    elif any(c.id not in finish and c.id not in (short or set()) for c in open_leaves):
+        status = "unplanned"  # nothing of it planned, and not for want of room
     else:
         status = "late" if late else "on_track"
     return ProjectOut(

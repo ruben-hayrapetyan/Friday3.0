@@ -334,6 +334,15 @@ class ExamOut(Model):
     # prep the plan has no room for before it (the learned cushion included): said when the rest finishes in time
     # (19 Nov, a user's notes: "Prep runs past the exam: it's planned to finish 18:30" of an exam at 19:00)
     unfit_min: int = 0
+    # its open prep with nothing of it planned, no time and no day: all that "isn't planned yet" counts (8 Dec, a
+    # tester's notes: "If this isn't planned, idk what is": it had counted all its prep, most of it planned)
+    unplanned_min: int = 0
+    # your rule that cuts every exam's prep evenly when not all of it fits (planner/even_cut.py), as this plan cut it:
+    # the share, and this exam's open prep before and after (the to-do says the same of each: "Cut to 31 h 45 min of
+    # 60 h"); None: nothing of its prep cut
+    cut_share: float | None = None
+    cut_from_min: int = 0
+    cut_to_min: int = 0
 
 
 class ExamFocusFor(Model):

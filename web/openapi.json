@@ -20449,6 +20449,32 @@
       "type": "integer",
       "title": "Unfit Min",
       "default": 0
+     },
+     "unplanned_min": {
+      "type": "integer",
+      "title": "Unplanned Min",
+      "default": 0
+     },
+     "cut_share": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cut Share"
+     },
+     "cut_from_min": {
+      "type": "integer",
+      "title": "Cut From Min",
+      "default": 0
+     },
+     "cut_to_min": {
+      "type": "integer",
+      "title": "Cut To Min",
+      "default": 0
      }
     },
     "additionalProperties": false,

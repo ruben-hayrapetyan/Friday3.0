@@ -6097,6 +6097,23 @@ export interface components {
              * @default 0
              */
             unfit_min?: number;
+            /**
+             * Unplanned Min
+             * @default 0
+             */
+            unplanned_min?: number;
+            /** Cut Share */
+            cut_share?: number | null;
+            /**
+             * Cut From Min
+             * @default 0
+             */
+            cut_from_min?: number;
+            /**
+             * Cut To Min
+             * @default 0
+             */
+            cut_to_min?: number;
         };
         /** ExamPrepOut */
         ExamPrepOut: {

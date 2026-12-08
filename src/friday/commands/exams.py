@@ -33,9 +33,14 @@ def exams(ctx: Ctx, inp: Empty) -> list[ExamOut]:
     left = {i: remaining_minutes(it, done.get(i, 0)) or 0 for i, it in work.items() if it.status == "todo"}
     finish = finishes(ctx, left)
     saved = current_plan(ctx.conn, ctx.user_id)
-    late = {int(k): float(v) for k, v in (json.loads(saved["report"]).get("late_hours", {}) if saved else {}).items()}
+    report = json.loads(saved["report"]) if saved else {}
+    late = {int(k): float(v) for k, v in report.get("late_hours", {}).items()}
     ends = last_ends(ctx)
-    return [exam_out(ctx, e, [work[i] for i in prep.get(e.id or 0, [])], done, left, finish, late, ends) for e in found]
+    cut, no_room = report.get("even_cut") or {}, set(report.get("no_room") or [])
+    return [
+        exam_out(ctx, e, [work[i] for i in prep.get(e.id or 0, [])], done, left, finish, late, ends, cut, no_room)
+        for e in found
+    ]
 
 
 @query("exam_focus_for")
@@ -152,24 +157,37 @@ def exam_out(
     finish: dict[int, str],
     late: dict[int, float] | None = None,
     ends: dict[int, int] | None = None,
+    cut: dict | None = None,
+    no_room: set[int] | None = None,
 ) -> ExamOut:
-    late = late or {}
+    late, no_room = late or {}, no_room or set()
     prep = sorted(prep, key=lambda p: (p.due_utc or "9999", p.id or 0))
     open_prep = [p for p in prep if p.status == "todo" and left.get(p.id or 0, 0) > 0]
     planned = [finish[p.id or 0] for p in open_prep if (p.id or 0) in finish]
+    # nothing of it planned, and not for want of room (that doesn't fit: the plan says so, and it's late)
+    nothing = [p for p in open_prep if (p.id or 0) not in finish and (p.id or 0) not in no_room]
     start = ctx.local(exam.start_utc) or ""
-    last = max(planned) if planned and len(planned) == len(open_prep) else None
+    last = max(planned) if planned and not nothing else None
     if not prep:
         status = "no_prep"
     elif not open_prep:
         status = "ready"
-    elif last is None:
+    elif nothing:
         status = "unplanned"
     else:
         # late as the plan says (audit, 8 Nov: a finish known only by its day sorted before the exam's time that day,
-        # so prep that didn't fit read as on track while the status said it would be late)
-        status = "late" if last > start or any((p.id or 0) in late for p in open_prep) else "on_track"
+        # so prep that didn't fit read as on track while the status said it would be late); prep with no room at all
+        # is late too
+        status = (
+            "late"
+            if (last is not None and last > start) or len(planned) < len(open_prep)
+            or any((p.id or 0) in late for p in open_prep)
+            else "on_track"
+        )  # fmt: skip
     each = ctx.settings["exam_focus_each"] or {}
+    # cut by your rule (planner/even_cut.py): its hours before and after, by prep, as the plan cut them
+    hours = (cut or {}).get("hours", {}) if (cut or {}).get("share", 1) < 1 else {}
+    cuts = [hours[str(p.id)] for p in open_prep if str(p.id) in hours]
     return ExamOut(
         item=item_out(ctx, exam),
         prep=[
@@ -185,6 +203,10 @@ def exam_out(
         focus_own=str(exam.id) in each,
         rule_days=rule_days(ctx, exam.title),
         unfit_min=unfit_minutes(open_prep, late, ends or {}) if status == "late" else 0,
+        unplanned_min=sum(left.get(p.id or 0, 0) for p in nothing),
+        cut_share=(cut or {}).get("share") if cuts else None,
+        cut_from_min=round(sum(was for was, _ in cuts) * 60),
+        cut_to_min=round(sum(now for _, now in cuts) * 60),
     )
 
 
