@@ -61,6 +61,9 @@ class Allocation:
     # every block against it, meals and goals too (15 Nov: a client's week read 1 h over with nothing late, their meals'
     # and goals' blocks counted in its hours and taken off its room as well).
     room: list[int]
+    # Work that stops at a wall inside these days (wall_of: its due, when never planned after it) and has no room for
+    # all of it before: the units that don't fit, by item key. Past the scheduler's days this is the plan's say on it.
+    no_room: dict[str, int] = field(default_factory=dict)
 
     def claimed(self) -> list[int]:
         """Per day, what elastic and target items took from the room before fixed work was placed."""
@@ -101,6 +104,24 @@ def day_due(day_of: DayIndex, due_utc: int) -> int:
     return day_of(due_utc - 1)
 
 
+def wall_of(item: EngineItem) -> int | None:
+    """Where an item's work must stop, as the scheduler's slots stop (engine/prune.py): its cutoff (late work's last
+    chance), and its due when it's never planned after it (a hard window: work pointless once late, an exam's prep).
+    None: no wall, only prices for lateness."""
+    walls = [t for t in (item.cutoff_utc, item.due_utc if item.window_is_hard else None) if t is not None]
+    return min(walls) if walls else None
+
+
+def part_before(day: AllocDay, wall: int) -> float:
+    """How much of a day is before `wall`: all of a day that ends by then, none of one that starts at or after it, and
+    of the day it falls in, the part before it (an exam at 9am leaves its prep the morning, not the day)."""
+    if day.end_utc <= wall:
+        return 1.0
+    if day.start_utc >= wall:
+        return 0.0
+    return (wall - day.start_utc) / max(1, day.end_utc - day.start_utc)
+
+
 def claim_reserved_time(inp: AllocatorInput, caps: list[int], day_of: DayIndex) -> None:
     """Elastic items take their ideal amount and target items their target before fixed work is placed."""
     days = len(caps)
@@ -133,7 +154,19 @@ def allocate(inp: AllocatorInput, cancel: np.ndarray | None = None) -> Allocatio
         if later == ready or (cancel is not None and cancel[0]):
             break
         ready = later
-    return Allocation(units, over, caps, quotas(inp, todo, units), room)
+    return Allocation(units, over, caps, quotas(inp, todo, units), room, no_room(inp, todo, over))
+
+
+def no_room(inp: AllocatorInput, todo: list[EngineItem], over: dict[str, float]) -> dict[str, int]:
+    """Whole units of walled work that don't fit before a wall inside the allocator's days. A wall past them says
+    nothing: what doesn't fit is only past the forecast's weeks."""
+    end = inp.days[-1].end_utc if inp.days else inp.now_utc
+    out = {}
+    for item in todo:
+        wall = wall_of(item)
+        if wall is not None and wall <= end and (units := round(over.get(item.key, 0.0))) > 0:
+            out[item.key] = units
+    return out
 
 
 def chain_depths(todo: list[EngineItem]) -> dict[str, int]:
@@ -329,11 +362,18 @@ class AllocatorLP:
         return out
 
     def add_item(self, item: EngineItem, ready_day: int) -> None:
+        """An item's days: from its release (and the day what it waits for is far enough along) up to its wall, if it
+        has one. Work never planned after its due stops there, as in the scheduler: priced only, the days after an
+        exam held its prep's overflow, so its finish read days after the exam ("Prep runs past the exam") and the weeks
+        after counted hours that would never be worked (8 Dec, the user: "do the cutoff"). What doesn't fit before the
+        wall is overflow: no room."""
         released = max(0, self.day_of(item.release_utc)) if item.release_utc is not None else 0
-        last = self.A if item.cutoff_utc is None else min(self.A, self.day_of(item.cutoff_utc - 1) + 1)
+        wall = wall_of(item)
+        last = self.A if wall is None else min(self.A, self.day_of(wall - 1) + 1)
         for d in range(max(released, ready_day), last):
-            if self.caps[d] > 0 and self.day_prices[item.key][d] != math.inf:
-                self.y[item.key, d] = self.lp.NumVar(0, min(self.caps[d], item.need), "")
+            room = self.caps[d] * (1.0 if wall is None else part_before(self.inp.days[d], wall))
+            if room > 0 and self.day_prices[item.key][d] != math.inf:
+                self.y[item.key, d] = self.lp.NumVar(0, min(room, item.need), "")
         self.over[item.key] = self.lp.NumVar(0, item.need, "")
         self.lp.Add(self.lp.Sum(self.days_of(item.key)) + self.over[item.key] == item.need)
 

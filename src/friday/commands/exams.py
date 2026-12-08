@@ -2,6 +2,7 @@
 much is done and left, when the last of it is planned, and whether that is before the exam."""
 
 import json
+from collections.abc import Mapping
 
 from friday.api.commands import ExamFocusForInput
 from friday.api.types import Empty
@@ -36,7 +37,10 @@ def exams(ctx: Ctx, inp: Empty) -> list[ExamOut]:
     report = json.loads(saved["report"]) if saved else {}
     late = {int(k): float(v) for k, v in report.get("late_hours", {}).items()}
     ends = last_ends(ctx)
-    cut, no_room = report.get("even_cut") or {}, set(report.get("no_room") or [])
+    cut = report.get("even_cut") or {}
+    # prep with no room before its due, and how much (minutes): inside the plan's days and past them alike
+    no_room = {int(k): round(h * 60) for k, h in (report.get("no_room_hours") or {}).items()}
+    no_room |= {i: no_room.get(i, 0) for i in report.get("no_room") or []}
     return [
         exam_out(ctx, e, [work[i] for i in prep.get(e.id or 0, [])], done, left, finish, late, ends, cut, no_room)
         for e in found
@@ -66,11 +70,17 @@ def last_ends(ctx: Ctx) -> dict[int, int]:
     return {r["item_id"]: parse_utc(r["last"]) for r in found}
 
 
-def unfit_minutes(prep: list[Item], late: dict[int, float], ends: dict[int, int]) -> int:
-    """Prep minutes the plan has no room for: each late prep's late hours, less the part that's only late because its
-    last block ends after its own due (that part is planned, just after)."""
-    out = 0.0
+def unfit_minutes(
+    prep: list[Item], late: dict[int, float], ends: dict[int, int], no_room: Mapping[int, int] | None = None
+) -> int:
+    """Prep minutes the plan has no room for: what the plan says has no room before its due (`no_room`, minutes: past
+    the plan's days too, where nothing is late yet), else each late prep's late hours, less the part that's only late
+    because its last block ends after its own due (that part is planned, just after)."""
+    out, no_room = 0.0, no_room or {}
     for p in prep:
+        if no_room.get(p.id or 0):
+            out += no_room[p.id or 0]
+            continue
         hours = late.get(p.id or 0, 0.0)
         if not hours:
             continue
@@ -158,9 +168,10 @@ def exam_out(
     late: dict[int, float] | None = None,
     ends: dict[int, int] | None = None,
     cut: dict | None = None,
-    no_room: set[int] | None = None,
+    no_room: Mapping[int, int] | None = None,
 ) -> ExamOut:
-    late, no_room = late or {}, no_room or set()
+    """`no_room`: prep the plan has no room for all of before its due, and the minutes that don't fit."""
+    late, no_room = late or {}, no_room or {}
     prep = sorted(prep, key=lambda p: (p.due_utc or "9999", p.id or 0))
     open_prep = [p for p in prep if p.status == "todo" and left.get(p.id or 0, 0) > 0]
     planned = [finish[p.id or 0] for p in open_prep if (p.id or 0) in finish]
@@ -176,12 +187,13 @@ def exam_out(
         status = "unplanned"
     else:
         # late as the plan says (audit, 8 Nov: a finish known only by its day sorted before the exam's time that day,
-        # so prep that didn't fit read as on track while the status said it would be late); prep with no room at all
-        # is late too
+        # so prep that didn't fit read as on track while the status said it would be late); prep with no room for all
+        # of it is late too, past the plan's days as well (8 Dec: there nothing is late yet, and the rest of it
+        # finishing before the exam read as on track)
         status = (
             "late"
             if (last is not None and last > start) or len(planned) < len(open_prep)
-            or any((p.id or 0) in late for p in open_prep)
+            or any((p.id or 0) in late or (p.id or 0) in no_room for p in open_prep)
             else "on_track"
         )  # fmt: skip
     each = ctx.settings["exam_focus_each"] or {}
@@ -202,7 +214,7 @@ def exam_out(
         focus_days=each.get(str(exam.id), exam_focus_days(ctx.settings, exam.id, exam.title)),
         focus_own=str(exam.id) in each,
         rule_days=rule_days(ctx, exam.title),
-        unfit_min=unfit_minutes(open_prep, late, ends or {}) if status == "late" else 0,
+        unfit_min=unfit_minutes(open_prep, late, ends or {}, no_room) if status == "late" else 0,
         unplanned_min=sum(left.get(p.id or 0, 0) for p in nothing),
         cut_share=(cut or {}).get("share") if cuts else None,
         cut_from_min=round(sum(was for was, _ in cuts) * 60),

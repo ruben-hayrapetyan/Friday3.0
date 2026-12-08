@@ -154,7 +154,8 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
     # what waits behind work with no room, read from the graph of waits (planner/graph.py): no time of theirs in the
     # plan, no later day either (20 Nov, a user's notes: "'no room before it's due' however other sub-tasks that are
     # dependent on it are scheduled, which makes no sense"; 23 Nov: one graph, in topological order)
-    held = graph.held(problem, evaluation.over_units)
+    short = short_units(solved)
+    held = graph.held(problem, short)
     out = held.out()
     blocks = [b for b in blocks if key_of(b.item_id) not in out]
     kept_closer = spaced_closer(snapshot, blocks)
@@ -193,12 +194,17 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         ],
         "allocation_capacity_hours": [round(units * UNIT_MIN / 60, 2) for units in solved.allocation.room],
         "allocation_start": problem.grid.slots[0].date.isoformat(),
-        # neither a later day for what has no room before its due, nor for what waits for it
+        # no later day for what waits behind work with no room, nor for work with no room inside the plan's days (its
+        # blocks are all it has room for); past them, the allocator's last day, never after its due (allocator.wall_of)
         "allocation_finish": {
-            k: v for k, v in allocation_finish(solved).items() if key_of(k) not in held.no_room | out
+            k: v
+            for k, v in allocation_finish(solved).items()
+            if key_of(k) not in out and not (key_of(k) in held.no_room and not past_horizon(problem, key_of(k)))
         },
         # the plan's say on what waits, so the pages read it rather than working it out again (23 Nov)
         "no_room": sorted(id_of(k) for k in held.no_room),
+        # and how much of each has no room, in hours: what an exam's popup says "doesn't fit before the exam"
+        "no_room_hours": {id_of(k): short[k] * UNIT_MIN / 60 for k in sorted(held.no_room) if short.get(k)},
         "waiting": {id_of(k): id_of(root) for k, root in held.waiting.items()},
         "waiting_why": {id_of(k): why for k, why in held.why.items()},
         # each weekly goal's time done as the plan counts it (your record, and past blocks not yet reviewed): the
@@ -219,6 +225,25 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         report,
         result.seconds.get("total", 0.0),
     )
+
+
+def past_horizon(problem: Problem, key: str) -> bool:
+    """Due after the scheduler's days: the allocator plans it past them (as quotas are given: apply_quotas)."""
+    due = problem.items[key].due_utc
+    return due is not None and due > problem.grid.horizon_end
+
+
+def short_units(solved: Solved) -> dict[str, int]:
+    """Units of each item the plan has no place for: the scheduler's overflow, and for work due past its days, what the
+    allocator has no room for before the item's wall either (its days stop at the due of work never planned after
+    it: allocator.wall_of). One count of "no room", wherever the due is (8 Dec, "do the cutoff": the allocator had put
+    an exam's prep that didn't fit on days after the exam, so its finish read after the exam)."""
+    problem, over = solved.problem, solved.result.evaluation.over_units
+    out = {k: v for k, v in over.items() if v}
+    for key, units in solved.allocation.no_room.items():
+        if key in problem.items and past_horizon(problem, key):
+            out[key] = out.get(key, 0) + units
+    return out
 
 
 def allocation_finish(solved: Solved) -> dict[int, int]:
