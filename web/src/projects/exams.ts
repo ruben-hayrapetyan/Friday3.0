@@ -67,10 +67,22 @@ export function prepState(prep: Exam["prep"][number], blocks: Block[], examStart
   return { item, state: "planned", sessions, note, left }
 }
 
-/** The one line under an exam that says where its prep stands, and how it should read. */
+/** Your rule's cut of an exam's prep, when not all exams' prep fits (planner/even_cut.py), in the words its prep's own
+ * details use ("Cut to 31 h 45 min of 60 h: your rule cuts every exam's prep to 53%"); null when nothing was cut. */
+export function cutSaid(exam: Exam): string | null {
+  const share = exam.cut_share
+  if (share == null || share >= 1 || !exam.cut_from_min) return null
+  return `Your rule cuts every exam's prep to ${Math.round(share * 100)}%: ${dur(exam.cut_to_min ?? 0)} of this one's ${dur(exam.cut_from_min)}`
+}
+
+/** The one line under an exam that says where its prep stands, and how it should read. As the plan says it, all of
+ * it: what isn't planned yet is only what has nothing planned (8 Dec, a tester's notes: "If this isn't planned, idk
+ * what is": an exam with most of its prep planned said "35h 4m of prep isn't planned yet"), and prep your rule cut
+ * says so, rather than counting the part it cut as not planned or doesn't fit. */
 export function summary(exam: Exam, states: PrepState[], today: string): { text: string; tone: Tone } {
   const start = exam.item.start ?? ""
-  const unplaced = states.filter((s) => s.state === "unplanned").reduce((sum, s) => sum + s.left, 0)
+  const unplaced = exam.unplanned_min || states.filter((s) => s.state === "unplanned").reduce((sum, s) => sum + s.left, 0)
+  const cut = cutSaid(exam)
   switch (exam.status) {
     case "no_prep":
       return { text: "Nothing to prepare yet. Add a study guide or a practice exam.", tone: "quiet" }
@@ -80,19 +92,29 @@ export function summary(exam: Exam, states: PrepState[], today: string): { text:
       // late, yet the planned part finishes in time: some has no room before the exam (the learned cushion, say), or
       // some is after its own earlier due (19 Nov, a user's notes: "Prep runs past the exam: it's planned to finish
       // 18:30" of an exam at 19:00: "this is technically not running past the exam")
-      const finish = exam.planned_finish as string
-      const past = finish.length > 10 ? finish > start : finish > start.slice(0, 10)
+      const finish = exam.planned_finish
       const unfit = exam.unfit_min ?? 0
-      if (!past && unfit > 0) return { text: `${dur(unfit)} of prep doesn't fit before the exam; the rest is planned to finish ${when(finish, today)}.`, tone: "due" }
+      if (!finish) return { text: `${cut ? `${cut}; none` : "None"} of it has room before the exam.`, tone: "due" }
+      const past = finish.length > 10 ? finish > start : finish > start.slice(0, 10)
+      if (!past && unfit > 0)
+        return {
+          text: cut
+            ? `${cut}, planned to finish ${when(finish, today)}; ${dur(unfit)} of that doesn't fit before the exam.`
+            : `${dur(unfit)} of prep doesn't fit before the exam; the rest is planned to finish ${when(finish, today)}.`,
+          tone: "due",
+        }
       if (!past) return { text: `Some prep is planned after its own due; all of it finishes ${when(finish, today)}, before the exam.`, tone: "warn" }
       return { text: `Prep runs past the exam: it's planned to finish ${when(finish, today)}.`, tone: "due" }
     }
     case "unplanned":
-      return { text: `${dur(unplaced || exam.remaining_min)} of prep isn't planned yet.`, tone: "warn" }
+      // never all of it for want of a count: what it counted was planned
+      return { text: `${unplaced ? `${dur(unplaced)} of prep` : "Some prep"} isn't planned yet${cut ? `. ${cut}` : ""}.`, tone: "warn" }
     default: {
       const finish = exam.planned_finish as string
       const slack = toMin(start) - toMin(finish.length > 10 ? finish : `${finish}T23:59`)
-      return { text: `${dur(exam.remaining_min)} to go, planned to finish ${when(finish, today)}${slack > 0 ? `, ${ahead(slack)} before` : ""}.`, tone: "good" }
+      const before = slack > 0 ? `, ${ahead(slack)} before` : ""
+      if (cut) return { text: `${cut}, planned to finish ${when(finish, today)}${before}.`, tone: "warn" }
+      return { text: `${dur(exam.remaining_min)} to go, planned to finish ${when(finish, today)}${before}.`, tone: "good" }
     }
   }
 }

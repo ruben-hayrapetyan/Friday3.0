@@ -87,6 +87,43 @@ describe("the line under an exam", () => {
     expect(late("2026-10-27T20:00", 15).text).toBe("Prep runs past the exam: it's planned to finish Tue 8pm.")
     expect(late("2026-10-28", 0).text).toBe("Prep runs past the exam: it's planned to finish Wed.")
   })
+
+  // 8 Dec, a tester's notes: "If this isn't planned, idk what is": "35h 4m of prep isn't planned yet" over a week of its
+  // prep's sessions. The server counts what has nothing planned (unplanned_min); the page never falls back to all of it.
+  it("counts as not planned only the prep with nothing planned, never all of it", () => {
+    const planned = { item: item({ id: 1, remaining_min: 2104 }), planned_finish: null }
+    const added = { item: item({ id: 2, title: "Practice final", remaining_min: 90 }), planned_finish: null }
+    const states = [prepState(planned, [block("2026-10-25T19:00", "2026-10-25T23:00", 1)], "2026-10-27T19:30", TODAY), prepState(added, [], "2026-10-27T19:30", TODAY)]
+    const both = exam({ prep: [planned, added], remaining_min: 2194, status: "unplanned", unplanned_min: 90 })
+    expect(summary(both, states, TODAY)).toEqual({ text: "1h 30m of prep isn't planned yet.", tone: "warn" })
+    expect(summary({ ...both, unplanned_min: 0 }, states, TODAY).text).toBe("1h 30m of prep isn't planned yet.") // an older server: the page's own count
+    // the notes' popup: its one prep planned all week, the exam still "unplanned": never all of it
+    const notes = exam({ prep: [planned], remaining_min: 2104, status: "unplanned", unplanned_min: 0 })
+    expect(summary(notes, states.slice(0, 1), TODAY)).toEqual({ text: "Some prep isn't planned yet.", tone: "warn" })
+    expect(summary(notes, states.slice(0, 1), TODAY).text).not.toContain("35h 4m")
+  })
+
+  // 8 Dec: the user's own Chem final, three finals' 60 hours of prep each cut by their rule to 53%, in the words the
+  // prep's own details use ("Cut to 31 h 45 min of 60 h: your rule cuts every exam's prep to 53%")
+  it("says what your rule cut, with when the rest finishes and what of that has no room", () => {
+    const cut = { cut_share: 0.533, cut_from_min: 3600, cut_to_min: 1905 }
+    const at = "2026-10-27T19:30"
+    const onTrack = summary(exam({ ...cut, status: "on_track", remaining_min: 3600, planned_finish: "2026-10-27T10:00" }, at), [], TODAY)
+    expect(onTrack.text).toMatch(/^Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h, planned to finish Tue 10am, .+ before\.$/)
+    expect(onTrack.tone).toBe("warn") // not all of its prep: the rule's choice, said, not "good"
+    const short = exam({ ...cut, status: "late", remaining_min: 3600, planned_finish: "2026-10-27T10:00", unfit_min: 60 }, at)
+    expect(summary(short, [], TODAY)).toEqual({ text: "Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h, planned to finish Tue 10am; 1h of that doesn't fit before the exam.", tone: "due" })
+    expect(summary(exam({ ...cut, status: "unplanned", unplanned_min: 90 }, at), [], TODAY).text).toBe("1h 30m of prep isn't planned yet. Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h.")
+    // no cut: as before, never "your rule"
+    expect(summary(exam({ status: "on_track", remaining_min: 120, planned_finish: "2026-10-26T16:00", cut_share: null }, at), [], TODAY).text).not.toContain("rule")
+    expect(summary(exam({ status: "on_track", remaining_min: 120, planned_finish: "2026-10-26T16:00", cut_share: 1, cut_from_min: 7200, cut_to_min: 7200 }, at), [], TODAY).text).not.toContain("rule")
+  })
+
+  it("says when none of its prep has room before the exam", () => {
+    expect(summary(exam({ status: "late", remaining_min: 120, planned_finish: null, unfit_min: 120 }), [], TODAY)).toEqual({ text: "None of it has room before the exam.", tone: "due" })
+    const cut = exam({ status: "late", remaining_min: 3600, planned_finish: null, unfit_min: 1905, cut_share: 0.533, cut_from_min: 3600, cut_to_min: 1905 })
+    expect(summary(cut, [], TODAY).text).toBe("Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h; none of it has room before the exam.")
+  })
 })
 
 describe("soon and later", () => {
