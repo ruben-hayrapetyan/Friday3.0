@@ -122,6 +122,20 @@ def test_prep_with_no_room_before_the_exam_is_late(friday: Friday) -> None:
         assert (got["planned_finish"] or "") > f"{d}T08:00" or got["unfit_min"] > 0
 
 
+def test_prep_with_no_room_before_an_exam_past_the_plan_is_never_planned_after_it(friday: Friday) -> None:
+    """The cutoff (8 Dec, the user: "do the cutoff"): past the plan's two weeks the allocator plans the prep, and stops
+    it at the exam as the plan's days do; what doesn't fit is said, not laid out on the days after the exam."""
+    d = day(18)
+    final = exam(friday, "PHYS 2213 Final", d, "09:00", "11:30")
+    prep = friday.c("add", title="Prep: PHYS 2213 Final", preset="Exam prep", duration_min=300 * 60, due=f"{d}T09:00",
+                    before=[final])["item"]["id"]  # fmt: skip
+    settled(friday)
+    got = friday.until(lambda: (e := exams(friday)[final])["status"] == "late" and e, 300)
+    assert got["planned_finish"] is not None and got["planned_finish"][:10] <= d  # it was days after the exam
+    assert got["unfit_min"] > 0 and got["unplanned_min"] == 0
+    assert [p["planned_finish"] for p in got["prep"] if p["item"]["id"] == prep] == [got["planned_finish"]]
+
+
 def test_exam_focus_for_follows_the_rule_its_days_and_its_switch(friday: Friday) -> None:
     assert focus_for(friday, "MATH 2940 Prelim 2") is None  # no rule yet
     target = exam(friday, "ENGL 2000 Prelim", day(10))

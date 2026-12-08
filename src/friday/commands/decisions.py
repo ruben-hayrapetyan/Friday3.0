@@ -114,20 +114,30 @@ def holding_up(
     the user: "scheduling issues when stuff is late ... subparts of a project depending on certain other ones but those
     subparts themselves were late"; a soft step's due passed, its next step waited behind it and was late, and the Inbox
     asked nothing: the step was left out of the question to be asked with the one it waits for, which wasn't asked
-    about at all). Asked about with the steps it holds up, their lateness its own; your choice, "Ask in the Inbox"."""
+    about at all). Asked about with the steps it holds up, their lateness its own; your choice, "Ask in the Inbox".
+    Asked once it or a step it holds up is due within the plan's days, as late work is (`slipping`): past them the
+    plan's say is a forecast, shown on the Projects page (8 Dec: since the allocator stops such work at its due, work
+    with no room before a due weeks away holds up its steps too)."""
     roots = [root for root in behind if root not in late]
     if not roots:
         return []
-    marks = ",".join("?" * len(roots))
+    ids = roots + [s for root in roots for s, _ in behind[root]]
+    marks = ",".join("?" * len(ids))
     found = {
         r["id"]: r
         for r in rows(
             ctx.conn,
             f"SELECT i.id, i.title, COALESCE(i.due_utc, p.due_utc) AS due_utc FROM items i "  # noqa: S608 (only ?s)
             f"LEFT JOIN items p ON p.id = i.parent_id WHERE i.user_id = ? AND i.status = 'todo' AND i.id IN ({marks})",
-            [ctx.user_id, *roots],
+            [ctx.user_id, *ids],
         )
     }
+    horizon_end = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
+
+    def soon(i: int) -> bool:
+        return i in found and found[i]["due_utc"] is not None and parse_utc(found[i]["due_utc"]) <= horizon_end
+
+    roots = [root for root in roots if soon(root) or any(soon(s) for s, _ in behind[root])]
     return [
         LateItem(
             item_id=root,

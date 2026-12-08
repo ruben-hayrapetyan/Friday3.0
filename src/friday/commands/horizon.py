@@ -44,15 +44,18 @@ def saved_plan(ctx: Ctx) -> tuple[int | None, dict[str, Any]]:
 def finishes(ctx: Ctx, remaining: dict[int, int]) -> dict[int, str]:
     """Each item's last planned work: its last block when the plan holds all it means to do of it, else the
     allocator's last day for it, as a date (the allocator plans whole days). All it means to do: what's left, less what
-    your rule cut (exam prep cut evenly, planner/even_cut.py); for work it never plans after its due, all it has room
-    for (no room for the rest). Measured against all that's left, a cut prep was never wholly planned and fell to the
-    allocator's day, which work with no room has none of, and which can be after the exam: an exam with most of its prep
-    planned said "35h 4m of prep isn't planned yet" (8 Dec, a tester's notes: "If this isn't planned, idk what is"),
-    and another that its prep ran past it."""
+    your rule cut (exam prep cut evenly, planner/even_cut.py), less what has no room before its due (work it never
+    plans after its due). Measured against all that's left, a cut prep was never wholly planned and fell to the
+    allocator's day, which work with no room has none of, and which could be after the exam: an exam with most of its
+    prep planned said "35h 4m of prep isn't planned yet" (8 Dec, a tester's notes: "If this isn't planned, idk what
+    is"), and another that its prep ran past it. Due past the plan's days, its blocks are only those days' share, so
+    the allocator's last day it is, which is never after its due (allocator.wall_of)."""
     plan_id, report = saved_plan(ctx)
     hours = (report.get("even_cut") or {}).get("hours") or {}
     cut = {int(k): round(now * 60) for k, (_, now) in hours.items()}
-    no_room = set(report.get("no_room") or [])
+    short = {int(k): round(h * 60) for k, h in (report.get("no_room_hours") or {}).items()}
+    # a plan saved before it said how much has no room: its blocks are all it has room for
+    before = set(report.get("no_room") or []) if "no_room_hours" not in report else set()
     out: dict[int, str] = {}
     for r in rows(
         ctx.conn,
@@ -61,8 +64,8 @@ def finishes(ctx: Ctx, remaining: dict[int, int]) -> dict[int, str]:
         [plan_id],
     ):
         left = remaining.get(r["item_id"], 0)
-        meant = min(left, cut.get(r["item_id"], left))
-        if round(r["minutes"]) >= meant or r["item_id"] in no_room:
+        meant = min(left, cut.get(r["item_id"], left)) - short.get(r["item_id"], 0)
+        if round(r["minutes"]) >= meant or r["item_id"] in before:
             out[r["item_id"]] = ctx.local(r["last"]) or ""
     if "allocation_start" in report:
         first = date.fromisoformat(report["allocation_start"])

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from friday.core.time import UNIT_MIN
-from friday.engine.allocator import AllocatorInput, day_capacities
+from friday.engine.allocator import AllocatorInput, day_capacities, part_before
 from friday.engine.problem import EngineItem, Problem
 
 RULE_TYPE = "even_cut"
@@ -57,14 +57,9 @@ def preps(problem: Problem) -> list[EngineItem]:
 
 
 def room_before(due: int, days: Sequence[Any], caps: Sequence[int]) -> float:
-    """Units free before `due`: whole days before it, and the part of its own day before it."""
-    room = 0.0
-    for day, cap in zip(days, caps, strict=True):
-        if day.end_utc <= due:
-            room += cap
-        elif day.start_utc < due:
-            room += cap * (due - day.start_utc) / max(1, day.end_utc - day.start_utc)
-    return room
+    """Units free before `due`: whole days before it, and of its own day the part before it, as the allocator counts
+    the day a wall falls in for work that stops at its due (allocator.part_before)."""
+    return sum(cap * part_before(day, due) for day, cap in zip(days, caps, strict=True))
 
 
 def other_work_by(problem: Problem, due: int, mine: set[str]) -> int:
