@@ -4,7 +4,7 @@
 
 import { cleanup, configure } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, expect, inject, vi } from "vitest"
-import { copyOf, freePort, SCREEN_ZONE, serve, stop } from "./server"
+import { copyOf, freePort, putAway, SCREEN_ZONE, serve } from "./server"
 
 process.env.TZ = SCREEN_ZONE // 25 Nov: the page's clock reads Alex's zone, as the server's does (server.ts)
 
@@ -16,6 +16,7 @@ type Sent = { name: string; body: unknown }
 /** The commands the app sent, oldest first: `sent.at(-1)?.name`. */
 export const sent: Sent[] = []
 let server: Awaited<ReturnType<typeof serve>> | null = null
+let copy: string | null = null // this file's copy of the sample, removed with its Friday
 let base = ""
 
 /** The server this file talks to: for a test that reads Friday's state directly. */
@@ -46,7 +47,8 @@ beforeAll(async () => {
   const shiftMinutes = inject("fridayShiftMinutes")
   // a *.linux.screen.test.tsx file's page is Friday for Linux's (host.ts): its Friday says so, as Linux/run.sh's does
   const linux = /\.linux\.screen\.test\.tsx$/.test(expect.getState().testPath ?? "")
-  server = await serve(copyOf(inject("fridaySample")), port, 60, shiftMinutes, linux ? { FRIDAY_APP_HOST: "linux" } : {})
+  copy = copyOf(inject("fridaySample"), inject("fridayRun"))
+  server = await serve(copy, port, 60, shiftMinutes, linux ? { FRIDAY_APP_HOST: "linux" } : {})
   // the page's clock as the server's: the same days ahead, still ticking (only Date; timers stay real)
   if (shiftMinutes) vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true, now: Date.now() + shiftMinutes * 60_000 })
   base = `http://127.0.0.1:${port}`
@@ -80,7 +82,7 @@ afterEach(() => {
 
 afterAll(async () => {
   vi.useRealTimers()
-  if (server) await stop(server)
+  await putAway(server, copy)
 })
 
 // What happy-dom lacks: the live updates' stream (the tests ask again instead), and a few measurements.
