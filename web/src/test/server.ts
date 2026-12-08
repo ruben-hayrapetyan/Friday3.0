@@ -4,7 +4,7 @@
 // another never sees. Node only: the screens reach it through fetch (setup.ts).
 
 import { type ChildProcess, spawn } from "node:child_process"
-import { cpSync, mkdtempSync } from "node:fs"
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { get } from "node:http"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
@@ -85,9 +85,28 @@ export function stop(child: ChildProcess): Promise<void> {
   })
 }
 
-/** A copy of the sample built this run, for one test file. */
-export function copyOf(built: string): string {
-  const folder = mkdtempSync(path.join(tmpdir(), "friday-screens-"))
+const COPY = "friday-screens-"
+
+/** A copy of the sample built this run, for one test file, named for the run (`run`); `putAway` removes it with the
+ * file's Friday. */
+export function copyOf(built: string, run: string, under = tmpdir()): string {
+  const folder = mkdtempSync(path.join(under, `${COPY}${run}-`))
   cpSync(built, folder, { recursive: true })
   return folder
+}
+
+/** A test file's Friday put away: stopped, and its copy of the sample removed. Left behind, 11 MB a file, they filled
+ * debian's 12 GB /tmp in the middle of a run, and a hundred tests failed with "database or disk is full" (8 Dec: 514
+ * copies there, about 9,000 on the Mac). */
+export async function putAway(child: ChildProcess | null, folder: string | null): Promise<void> {
+  if (child) await stop(child)
+  if (folder) rmSync(folder, { recursive: true, force: true })
+}
+
+/** At the end of a run, the copies it made that are still there (a test file that crashed before putting its own
+ * away), removed; how many. Only this run's, by its name: another run's, in use, stays. */
+export function sweepCopies(run: string, under = tmpdir()): number {
+  const mine = readdirSync(under).filter((name) => name.startsWith(`${COPY}${run}-`))
+  for (const name of mine) rmSync(path.join(under, name), { recursive: true, force: true })
+  return mine.length
 }

@@ -5,9 +5,10 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import type { TestProject } from "vitest/node"
-import { freePort, SCREEN_ZONE, serve, shiftToThursday, stop } from "./server"
+import { freePort, SCREEN_ZONE, serve, shiftToThursday, stop, sweepCopies } from "./server"
 
 export default async function setup(project: TestProject) {
+  const run = `${process.pid}${Date.now().toString(36)}` // this run's copies are named for it (sweepCopies)
   process.env.TZ = SCREEN_ZONE // 25 Nov: Thursday's 2pm is Alex's, and every file's page runs in his zone (server.ts)
   const folder = mkdtempSync(path.join(tmpdir(), "friday-sample-"))
   const port = await freePort()
@@ -33,12 +34,19 @@ export default async function setup(project: TestProject) {
   await stop(server)
   project.provide("fridaySample", folder)
   project.provide("fridayShiftMinutes", shiftMinutes)
-  return () => rmSync(folder, { recursive: true, force: true })
+  project.provide("fridayRun", run)
+  return () => {
+    rmSync(folder, { recursive: true, force: true })
+    // what a crashed test file left of its copy (setup.ts puts each away): never left behind (8 Dec)
+    const left = sweepCopies(run)
+    if (left) console.warn(`removed ${left} copies of the sample a test file left behind`)
+  }
 }
 
 declare module "vitest" {
   export interface ProvidedContext {
     fridaySample: string
     fridayShiftMinutes: number
+    fridayRun: string
   }
 }
