@@ -1,0 +1,89 @@
+"""The stand-in for iCloud keeps records as CloudKit's zone does, as far as the phone link uses it (9 Dec, C145): the
+contract the Mac's link and the iPhone app are written against, and that Mac/Tests checks of the Swift store too, so a
+store that passes here behaves like the one the real iCloud will be. Directly, and over HTTP as the Swift side asks."""
+
+import pytest
+from starlette.testclient import TestClient
+
+from tests.phone.standin import Zone, app
+
+
+@pytest.fixture
+def zone() -> Zone:
+    return Zone()
+
+
+def test_a_new_zone_has_nothing_and_token_0(zone: Zone) -> None:
+    assert zone.changes(0) == {"records": [], "deleted": [], "token": 0}
+
+
+def test_saving_replaces_a_record_whole_and_moves_its_change_on(zone: Zone) -> None:
+    first = zone.save("Snapshot", "mac-1", {"generation": 1, "made": "9am"})
+    second = zone.save("Snapshot", "mac-1", {"generation": 2})
+    assert (first["change"], second["change"]) == (1, 2)
+    [now] = zone.changes(0)["records"]
+    assert now["fields"] == {"generation": 2} and now["change"] == 2  # "made" went: saved whole
+
+
+def test_changes_since_a_token_are_only_what_came_after_it_oldest_first(zone: Zone) -> None:
+    zone.save("Command", "c1", {"name": "add"})
+    token = zone.changes(0)["token"]
+    zone.save("Command", "c2", {"name": "done"})
+    zone.save("Command", "c3", {"name": "start"})
+    later = zone.changes(token)
+    assert [r["name"] for r in later["records"]] == ["c2", "c3"] and later["token"] == 3
+    assert zone.changes(later["token"]) == {"records": [], "deleted": [], "token": 3}
+
+
+def test_a_record_changed_twice_comes_once_as_it_is_now(zone: Zone) -> None:
+    zone.save("Snapshot", "mac-1", {"generation": 1})
+    zone.save("Snapshot", "mac-1", {"generation": 2})
+    assert [r["fields"] for r in zone.changes(0)["records"]] == [{"generation": 2}]
+
+
+def test_deleting_leaves_a_mark_after_the_token_and_saving_again_takes_it_away(zone: Zone) -> None:
+    zone.save("Command", "c1", {})
+    token = zone.changes(0)["token"]
+    assert zone.delete("c1") is True
+    assert zone.changes(token) == {"records": [], "deleted": ["c1"], "token": 2}
+    assert zone.changes(0)["records"] == []
+    zone.save("Command", "c1", {"again": True})
+    assert zone.changes(token)["deleted"] == [] and zone.changes(token)["records"][0]["fields"] == {"again": True}
+
+
+def test_deleting_what_isnt_there_says_so_and_changes_nothing(zone: Zone) -> None:
+    assert zone.delete("nothing") is False
+    assert zone.changes(0)["token"] == 0
+
+
+def test_a_record_needs_a_type_and_a_name(zone: Zone) -> None:
+    with pytest.raises(ValueError):
+        zone.save("", "x", {})
+    with pytest.raises(ValueError):
+        zone.save("Command", "", {})
+
+
+def test_saving_keeps_a_copy_not_the_callers_dict(zone: Zone) -> None:
+    fields = {"name": "add"}
+    zone.save("Command", "c1", fields)
+    fields["name"] = "drop"
+    assert zone.changes(0)["records"][0]["fields"] == {"name": "add"}
+
+
+# over HTTP, as the Swift store and the simulator ask
+
+
+def test_over_http_save_changes_and_delete() -> None:
+    client = TestClient(app())
+    saved = client.post("/records", json={"type": "Command", "name": "phone/c1", "fields": {"name": "add"}})
+    assert saved.status_code == 200 and saved.json()["change"] == 1
+    assert client.get("/changes", params={"since": 0}).json()["records"][0]["name"] == "phone/c1"
+    assert client.delete("/records/phone/c1").status_code == 200  # a name with a slash in it
+    assert client.get("/changes", params={"since": 1}).json() == {"records": [], "deleted": ["phone/c1"], "token": 2}
+    assert client.delete("/records/phone/c1").status_code == 404
+
+
+def test_over_http_what_isnt_right_is_refused() -> None:
+    client = TestClient(app())
+    assert client.post("/records", json={"type": "Command"}).status_code == 400
+    assert client.get("/changes", params={"since": "soon"}).status_code == 400

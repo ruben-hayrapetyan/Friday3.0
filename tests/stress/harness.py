@@ -156,6 +156,8 @@ class World:
         grid = solved.problem.grid
         coarse = [int(grid.start[s]) for s in range(grid.S) if int(grid.units[s]) > 1]
         issues += plan_issues(self, assembled.status, min(coarse) if coarse else None)
+        if len(self.replans) % PHONE_EVERY == 0:
+            issues += phone_issues(self)
         status = self.do("status")
         record = Replan(
             scenario=self.name,
@@ -187,6 +189,36 @@ class World:
         from friday.core.time import format_local, to_local
 
         return format_local(to_local(minutes, self.tz))
+
+
+PHONE_EVERY = 10  # replans between looks at what the phone shows: its snapshot asks the Dock's question, which is slow
+
+
+def phone_issues(world: World) -> list[str]:
+    """What Friday on your iPhone would show that the Mac's pages don't (C145, 9 Dec): its week against the Plan page's
+    for the week from today's start, worked out here from the world's own zone and day start (daylight-saving nights,
+    half-hour zones, a day that turns late), and its to-dos, Inbox and badge against the Mac's own answers."""
+    from datetime import date, timedelta  # noqa: PLC0415
+
+    from friday.core.time import planning_day_start_utc  # noqa: PLC0415
+
+    said, status = world.do("phone_snapshot"), world.do("status")
+    settings = world.do("settings")["time"]
+    start = settings["day_start"]
+    day_start = int(start[:2]) * 60 + int(start[3:])
+    today = date.fromisoformat(said["today"])
+    first = planning_day_start_utc(today, world.tz, day_start)
+    last = planning_day_start_utc(today + timedelta(days=7), world.tz, day_start)
+    out = []
+    if said["plan"] != world.do("plan", start=world.local(first), end=world.local(last)):
+        out.append(f"phone: the week from {said['today']} isn't the Plan page's")
+    if said["todos"] != world.do("items"):
+        out.append("phone: its to-dos aren't To-do's")
+    if said["decisions"] != status["decisions"] or said["badge"] != len(status["decisions"]):
+        out.append(f"phone: its badge {said['badge']} isn't the Dock's {len(status['decisions'])}")
+    if (said["generation"], said["timer"]) != (status["generation"], status["timer"]):
+        out.append("phone: its generation or timer isn't the status's")
+    return out
 
 
 def moved_share(before: set[tuple[int, str, str]], after: set[tuple[int, str, str]]) -> float:

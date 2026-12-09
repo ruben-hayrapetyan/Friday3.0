@@ -944,5 +944,196 @@ test("nothing listening: no one to stop or move for") {
     check(TestUser.isFree(port) && PortChoice.listening(on: port).isEmpty, "free and no holder")
 }
 
+
+// MARK: - The iPhone link (C94, C143–C145, 9 Dec): the Mac's side, against a store and a server made up here
+
+final class Waiting<T>: @unchecked Sendable { var value: T? }
+
+/// What the link's async work comes to, waited for: these tests are a plain executable.
+func waited<T>(_ work: @escaping () async -> T) -> T {
+    let box = Waiting<T>(), done = DispatchSemaphore(value: 0)
+    Task.detached { box.value = await work(); done.signal() }
+    done.wait()
+    return box.value!
+}
+
+/// The zone as CloudKit's private database keeps it (the contract tests/phone/test_standin.py holds the stand-in to).
+final class MemoryStore: RecordStore {
+    var records: [String: (record: LinkRecord, change: Int)] = [:]
+    var deleted: [String: Int] = [:]
+    var change = 0
+    var failSaves = false
+    var saved: [LinkRecord] = []
+
+    func save(_ record: LinkRecord) async throws {
+        if failSaves { throw StandInStore.Refused(status: 503) }
+        change += 1
+        records[record.name] = (record, change)
+        deleted[record.name] = nil
+        saved.append(record)
+    }
+
+    func delete(_ name: String) async throws {
+        guard records.removeValue(forKey: name) != nil else { return }
+        change += 1
+        deleted[name] = change
+    }
+
+    func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
+        let since = Int(token ?? "0") ?? 0
+        let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
+        let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
+        return (changed, gone, String(change))
+    }
+
+    /// As the phone saves a change it made.
+    func phoneSends(_ id: String, _ name: String, _ input: String = "{}") {
+        _ = waited { try? await self.save(LinkRecord(type: "Command", name: "command/\(id)", fields: ["name": name, "input": input])) }
+    }
+}
+
+/// Friday's server, made up: answers each change as told, and keeps what it was sent.
+final class FakeFriday: FridayAPI {
+    var snapshot: [String: Any]? = ["version": 1, "generation": 7, "made": "2026-12-09T15:00", "badge": 2]
+    var sent: [(command: String, input: [String: Any], once: String)] = []
+    var answers: [String: (status: Int, answer: Any?)] = [:]
+    var silent = false
+
+    func query(_ name: String) async -> Any? { name == "phone_snapshot" ? snapshot : nil }
+
+    func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)? {
+        if silent { return nil }
+        sent.append((command, input, once))
+        return answers[command] ?? (200, ["command_id": sent.count, "result": ["message": "Done: \(command)"]])
+    }
+}
+
+func linked() -> (PhoneLink, MemoryStore, FakeFriday) {
+    let store = MemoryStore(), friday = FakeFriday()
+    return (PhoneLink(store: store, api: friday, mac: "mac-1"), store, friday)
+}
+
+test("phone link store: saved whole, changes since a token oldest first, deletions marked (the stand-in's contract)") {
+    let store = MemoryStore()
+    _ = waited { try? await store.save(LinkRecord(type: "Snapshot", name: "s", fields: ["generation": "1", "made": "9am"])) }
+    _ = waited { try? await store.save(LinkRecord(type: "Snapshot", name: "s", fields: ["generation": "2"])) }
+    let all = waited { try? await store.changes(since: nil) }
+    check(all?.records == [LinkRecord(type: "Snapshot", name: "s", fields: ["generation": "2"])], "once, as it is now: \(String(describing: all?.records))")
+    check(all?.token == "2", "two changes: \(String(describing: all?.token))")
+    store.phoneSends("c1", "add")
+    _ = waited { try? await store.delete("s") }
+    let later = waited { try? await store.changes(since: "2") }
+    check(later?.records.map(\.name) == ["command/c1"] && later?.deleted == ["s"], "only after the token: \(String(describing: later))")
+}
+
+test("phone link: what the phone shows is saved once, then again only when it changes, its time aside") {
+    let (link, store, friday) = linked()
+    check(waited { await link.publish() }, "the first is saved")
+    guard let record = store.saved.last else { return check(false, "nothing saved") }
+    check(record.type == "Snapshot" && record.name == "snapshot/mac-1", "named by this Mac: \(record.name)")
+    check(record.fields["version"] == "1" && record.fields["generation"] == "7" && record.fields["made"] == "2026-12-09T15:00"
+          && record.fields["mac"] == "mac-1", "its fields: \(record.fields)")
+    let body = record.fields["body"].flatMap(PhoneLink.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    check(body?["badge"] as? Int == 2 && body?["generation"] as? Int == 7, "the whole snapshot, packed: \(String(describing: body))")
+    friday.snapshot?["made"] = "2026-12-09T15:01"
+    check(!waited { await link.publish() } && store.saved.count == 1, "only its time changed: not saved")
+    friday.snapshot?["badge"] = 3
+    check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
+}
+
+test("phone link: restarted, the link doesn't save the same snapshot again, but a changed one it does") {
+    let (link, store, friday) = linked()
+    check(waited { await link.publish() }, "saved before the restart")
+    let restarted = PhoneLink(store: store, api: friday, mac: "mac-1")
+    waited { await restarted.round() }
+    check(store.saved.count == 1, "the same, not saved again: \(store.saved.count)")
+    friday.snapshot?["badge"] = 5
+    waited { await restarted.round() }
+    check(store.saved.count == 2, "changed since: saved")
+    let other = PhoneLink(store: store, api: friday, mac: "mac-2")
+    waited { await other.round() }
+    check(store.saved.count == 3 && store.saved.last?.name == "snapshot/mac-2", "another Mac's isn't this one's")
+}
+
+test("phone link: a snapshot not saved is tried again, and none when the server has none") {
+    let (link, store, friday) = linked()
+    store.failSaves = true
+    check(!waited { await link.publish() }, "iCloud refused: not saved")
+    store.failSaves = false
+    check(waited { await link.publish() }, "the next round saves it: not taken as sent")
+    let (other, otherStore, otherFriday) = linked()
+    otherFriday.snapshot = nil
+    check(!waited { await other.publish() } && otherStore.saved.isEmpty, "the server had nothing: nothing saved")
+}
+
+test("phone link: the phone's changes are run in the order made, once each, answered, and taken away") {
+    let (link, store, friday) = linked()
+    store.phoneSends("a", "add", #"{"text": "Call Sam ~15m"}"#)
+    store.phoneSends("b", "start", #"{"id": 4}"#)
+    check(waited { await link.apply() } == 2, "two answered")
+    check(friday.sent.map(\.command) == ["add", "start"] && friday.sent.map(\.once) == ["a", "b"], "in order, each with its id: \(friday.sent.map(\.command))")
+    check(friday.sent.first?.input["text"] as? String == "Call Sam ~15m", "its input as the phone sent it")
+    let results = store.records.values.map(\.record).filter { $0.type == "Result" }.sorted { $0.name < $1.name }
+    check(results.map(\.name) == ["result/a", "result/b"], "an answer each: \(results.map(\.name))")
+    check(results.first?.fields == ["ok": "true", "message": "Done: add", "command": "add", "command_id": "1"], "what came of it: \(String(describing: results.first?.fields))")
+    check(store.records["command/a"] == nil && store.records["command/b"] == nil, "and the changes are gone")
+    check(waited { await link.apply() } == 0 && friday.sent.count == 2, "nothing run twice")
+}
+
+test("phone link: a change Friday won't make is answered with its words, as the Mac's pages say them") {
+    let (link, store, friday) = linked()
+    friday.answers["settings_set"] = (422, ["field": "command", "message": "command: That's done in Friday on your Mac, not on your phone"])
+    store.phoneSends("s", "settings_set", #"{"key": "clock", "value": "24h"}"#)
+    waited { await link.apply() }
+    let result = store.records["result/s"]?.record.fields
+    check(result?["ok"] == "false" && result?["message"] == "That's done in Friday on your Mac, not on your phone", "refused in words: \(String(describing: result))")
+    check(store.records["command/s"] == nil, "answered, so gone")
+}
+
+test("phone link: with the server not answering nothing is lost; the next round makes each change once") {
+    let (link, store, friday) = linked()
+    store.phoneSends("a", "add")
+    friday.silent = true
+    check(waited { await link.apply() } == 0, "nothing answered")
+    check(store.records["command/a"] != nil && store.records["result/a"] == nil, "the change waits")
+    check(link.token == nil, "the token stays before it")
+    friday.silent = false
+    check(waited { await link.apply() } == 1 && friday.sent.count == 1, "the next round makes it, once")
+}
+
+test("phone link: a change the phone sends after a round is the next round's") {
+    let (link, store, friday) = linked()
+    store.phoneSends("a", "add")
+    waited { await link.round() }
+    store.phoneSends("b", "done", #"{"id": 1}"#)
+    waited { await link.round() }
+    check(friday.sent.map(\.once) == ["a", "b"], "each once: \(friday.sent.map(\.once))")
+}
+
+test("phone link: only the phone's changes are run, not answers or snapshots") {
+    let (link, store, friday) = linked()
+    _ = waited { try? await store.save(LinkRecord(type: "Result", name: "result/x", fields: ["ok": "true"])) }
+    _ = waited { try? await store.save(LinkRecord(type: "Snapshot", name: "snapshot/other-mac", fields: [:])) }
+    check(waited { await link.apply() } == 0 && friday.sent.isEmpty, "nothing sent")
+}
+
+test("phone link: the words of what happened") {
+    check(PhoneLink.withoutKeys("end: that's later than now", field: "end") == "That's later than now", "the field's name goes")
+    check(PhoneLink.withoutKeys("value: planner.debounce_s: Input should be a number", field: "value") == "Input should be a number", "a setting's path too")
+    check(PhoneLink.withoutKeys("lab_report: too long", field: "title") == "Lab_report: too long", "another name stays, as the pages keep it")
+    check(PhoneLink.withoutKeys("command: ", field: "command") == "command: ", "nothing left: as it came")
+    check(PhoneLink.words(of: nil, ok: false) == "Friday on your Mac couldn't do that", "no answer to read")
+    check(PhoneLink.words(of: ["result": [:]], ok: true) == "Done", "done, with no message")
+    check(PhoneLink.id(of: "command/abc-1") == "abc-1" && PhoneLink.id(of: "plain") == "plain", "a record's id")
+}
+
+test("phone link: a snapshot packed and unpacked is the same, and smaller") {
+    let big = Data(String(repeating: #"{"title": "Essay", "due": "2026-12-10T23:00"}, "#, count: 500).utf8)
+    let packed = PhoneLink.packed(big)
+    check(packed.flatMap(PhoneLink.unpacked) == big, "the same back")
+    check((packed?.count ?? .max) < big.count / 10, "and much smaller: \(packed?.count ?? 0) of \(big.count)")
+    check(PhoneLink.unpacked("not base64!") == nil, "not a packed one: nothing")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

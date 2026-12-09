@@ -35,6 +35,7 @@ from friday.commands import (  # noqa: F401
     napping,
     ongoing,
     optional_events,
+    phone_link,
     phones,
     pins,
     planning,
