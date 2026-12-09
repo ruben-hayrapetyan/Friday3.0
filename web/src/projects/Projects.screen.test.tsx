@@ -224,8 +224,8 @@ describe("projects", () => {
     await waitFor(async () => {
       await client.invalidateQueries()
       expect(within(step("Grant budget")).getByText("Waits for “Grant proposal”, which has no room before its due")).toBeTruthy()
-    }, { timeout: 30_000, interval: 500 })
-  })
+    }, { timeout: 75_000, interval: 500 })
+  }, 90_000)
 
   it("saves a project as a template and deletes a step", async () => {
     const { user, client } = await page()

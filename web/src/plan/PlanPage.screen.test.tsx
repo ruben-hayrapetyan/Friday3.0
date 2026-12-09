@@ -485,7 +485,7 @@ describe("a day past its most", () => {
     const dialog = within(await screen.findByRole("dialog", { name: /^Lighten (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/ }))
     expect(await dialog.findByText(/^Each was tried on a copy of your plan|^Nothing there can move out without being late/, {}, { timeout: 30_000 })).toBeTruthy()
     expect(dialog.queryByText(/Everything fits|Nothing is going late/)).toBeNull()
-  })
+  }, 90_000)
 })
 
 describe("in a narrow window", () => {

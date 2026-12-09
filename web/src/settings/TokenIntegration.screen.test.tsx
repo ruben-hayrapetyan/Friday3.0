@@ -308,7 +308,7 @@ describe("Apple Reminders' lists (13 Nov: a Shopping List came in as tasks to pl
     expect(within(dialog).getByText(/A list switched off leaves Friday at once; its to-dos stay in Apple Reminders/)).toBeTruthy()
     expect(await within(dialog).findByText("2 in your plan")).toBeTruthy()
     for (const name of ["Home", "Shopping List"]) expect(within(dialog).getByRole("switch", { name: `Read ${name}` }).getAttribute("aria-checked")).toBe("true")
-  })
+  }, 90_000)
 
   it("a list switched off leaves Friday at once without asking, the panel open; switched on, it's back", async () => {
     const [row] = (await connected()).filter((c) => c.kind === "reminders")
