@@ -28,7 +28,7 @@ from friday.commands.rules import readings, words
 from friday.commands.timer import running
 from friday.core.db import one, rows
 from friday.core.items import FieldError
-from friday.core.settings import validate_value
+from friday.core.settings import past_bed_words, validate_value
 from friday.core.time import clock_time, format_utc, parse_utc, planning_date, to_local
 from friday.engine.rules import RULE_TYPES, build_rules
 from friday.planner.snapshot import gone_to_titles, take_snapshot
@@ -98,10 +98,9 @@ def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
     # the Rules page's words for the built-in ones ("Wind down before bed", not "late night"; audit, 8 Nov)
     mine = readings(ctx)
     reasons = {r.name: words(r, mine) for r in ctx.settings["rules"]}
-    # work past bedtime, the late-night rule's part built in the deadlines stage ("Sleep first", planner/build.py)
-    reasons |= {
-        f"{r.name}:past_bed": "Working past your bedtime" for r in ctx.settings["rules"] if r.type == "late_night"
-    }
+    # work past bedtime (or midnight), the late-night rule's firm part ("Sleep first", planner/build.py)
+    late = f"Working {past_bed_words(ctx.settings)}"
+    reasons |= {f"{r.name}:past_bed": late for r in ctx.settings["rules"] if r.type == "late_night"}
     top = sorted(((name, cost) for name, cost in costs.items() if cost), key=lambda nc: -nc[1])[:2]
     parts += [f"costs {cost / 100:.1f} for {reasons.get(name, name).replace('_', ' ')}" for name, cost in top]
     shaped = shaping(ctx, parse_utc(start))
