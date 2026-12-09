@@ -10,6 +10,7 @@ from friday.api.types import Empty
 from friday.commands.fields import require_item
 from friday.commands.queries import block_out
 from friday.commands.registry import Ctx, command, query
+from friday.core.settings import past_bed_words
 from friday.core.time import format_utc, parse_utc
 from friday.planner.assemble import AssembledPlan
 from friday.planner.learning import learnable
@@ -53,7 +54,7 @@ def way_out(ctx: Ctx, current: dict[str, int], weights: dict[str, float], seed: 
     return OtherWay(
         weights=weights,
         seed=seed,
-        summary=difference(current, totals, learnable(ctx.settings)),
+        summary=difference(current, totals, learnable(ctx.settings), past_bed_words(ctx.settings)),
         blocks=[block_out(ctx, b.item_id, b.start_utc, b.end_utc) for b in plan.blocks],
         hours=round(sum(b.end_utc - b.start_utc for b in plan.blocks) / 60, 1),
         sessions=len(plan.blocks),
@@ -88,11 +89,15 @@ PHRASES = {
 }
 
 
-def difference(current: dict[str, int], other: dict[str, int], rules: tuple[str, ...]) -> str:
-    """What a way gains and gives up against your plan: the two rules it changes most each way, in words."""
-    changes = sorted(((other.get(r, 0) - current.get(r, 0), r) for r in rules if r in PHRASES), key=lambda c: c[0])
-    gains = [PHRASES[r][0] for d, r in changes if d < 0][:2]
-    costs = [PHRASES[r][1] for d, r in reversed(changes) if d > 0][:2]
+def difference(
+    current: dict[str, int], other: dict[str, int], rules: tuple[str, ...], late: str = "past your bedtime"
+) -> str:
+    """What a way gains and gives up against your plan: the two rules it changes most each way, in words. `late`: what
+    the late-night rule's firm part covers, as the Why says it (core/settings.past_bed_words)."""
+    phrases = PHRASES | {"late_night:past_bed": (f"less work {late}", f"more work {late}")}
+    changes = sorted(((other.get(r, 0) - current.get(r, 0), r) for r in rules if r in phrases), key=lambda c: c[0])
+    gains = [phrases[r][0] for d, r in changes if d < 0][:2]
+    costs = [phrases[r][1] for d, r in reversed(changes) if d > 0][:2]
     if not gains and not costs:
         return "Much the same, arranged differently"
     text = ", ".join(gains) if gains else "Arranged differently"

@@ -544,10 +544,12 @@ class Buffer(Rule):
                 window = before(grid, s, b)
                 if starts.is_const() or not window:
                     continue
-                # g = b × (a chunk starts here) + work in the buffer; above b only when something starts.
+                # g = w × (a chunk starts here) + work in the buffer, w its slots' units; above w only when something
+                # starts (window_units)
                 fixed = sum(int(grid.units[w]) for w in window if problem.blocked[w] and not problem.core[w])
-                expr = starts * b + ctx.busy_units(window) + fixed
-                yield Measure(f"{self.name}:b{b}@{s}", expr, "units", (Hinge("above", b, 1.0),))
+                w = window_units(grid, window)
+                expr = starts * w + ctx.busy_units(window) + fixed
+                yield Measure(f"{self.name}:b{b}@{s}", expr, "units", (Hinge("above", w, 1.0),))
         yield from travel_measures(self, ctx, self.scoped_items(), 1.0)
 
 
@@ -583,12 +585,14 @@ def travel_measures(rule: Rule, ctx: Any, scoped: list[Any], slope: float) -> It
                 if not window:
                     continue
                 if side == "before":
-                    # A chunk starting at s, with other work or an event in the b units before it.
+                    # A chunk starting at s, with other work or an event in the b units before it: above the window's
+                    # units only when both (window_units)
                     starts = lin_sum(ctx.start(m.key, s) for m in members)
                     if starts.is_const():
                         continue
                     events = sum(int(grid.units[w]) for w in window if problem.events[w])
-                    expr, limit = starts * b + ctx.busy_units(window, others) + events, b
+                    w = window_units(grid, window)
+                    expr, limit = starts * w + ctx.busy_units(window, others) + events, w
                 else:
                     # Other work at s, with one of these in the b units before it: b × (work at s) + its units
                     # there, above b × (the slot's units) only when both.
@@ -598,6 +602,16 @@ def travel_measures(rule: Rule, ctx: Any, scoped: list[Any], slope: float) -> It
                         continue
                     expr, limit = here * b + mine, b * int(grid.units[s])
                 yield Measure(f"{rule.name}:t{side[0]}{b}@{s}", expr, "units", (Hinge("above", limit, slope),))
+
+
+def window_units(grid: Any, window: list[int]) -> int:
+    """The units the slots before a start hold, the scale of "a start here, and anything in the time before it": its
+    slots are whole, so past the plan's first week (half-hour slots) a quarter hour's window is a half hour. Scaled by
+    the quarter hour, a half hour of work there was over the limit with nothing starting at all, so work was kept out
+    of the half hour before every time a meal could start, at the price of a skipped meal (9 Dec, the user's Friday
+    the 18th: 9-10pm free and a reading at 1am; "scheduling stuff from say 1-5am when it could be scheduled from
+    9-1am")."""
+    return sum(int(grid.units[w]) for w in window)
 
 
 def before(grid: Any, s: int, units: int) -> list[int]:

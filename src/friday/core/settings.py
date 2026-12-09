@@ -39,6 +39,18 @@ def bedtime_minutes(bedtime: str, wake: str, day_start: int) -> int:
     return bed + 1440 if bed < day_start or bed < minutes_of(wake) else bed
 
 
+def past_bed_words(settings: Mapping[str, Any]) -> str:
+    """What the late-night rule's firm part covers, in words: "past your bedtime", and midnight too when one of your
+    nights has its bedtime after midnight but no later than the day's turn, where it starts at midnight
+    (engine/rules/prices.late_from; 9 Dec, the user's choice "Earlier wins")."""
+    sleep, day_start = settings.get("sleep") or {}, minutes_of(settings["time"].day_start)
+    for n, weekday in enumerate(WEEKDAYS):
+        evening, morning = sleep.get(weekday), sleep.get(WEEKDAYS[(n + 1) % 7])
+        if evening and morning and 1440 < bedtime_minutes(evening.bedtime, morning.wake, day_start) <= 1440 + day_start:
+            return "past midnight or your bedtime"
+    return "past your bedtime"
+
+
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

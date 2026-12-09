@@ -22,7 +22,7 @@ OFFSET = 4 * 1440
 # on the hour after waking, and spreading over the days before a due rather than every day (14 Nov).
 ADDED_SINCE = {
     "even_load": {"floor": 0},
-    "late_night": {"morning": 0, "before_bed_h": 99, "night_before": False},
+    "late_night": {"morning": 0, "before_bed_h": 99, "night_before": False, "midnight": False},
     "spread": {"before_due": False},
 }
 
