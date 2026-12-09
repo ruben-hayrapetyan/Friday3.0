@@ -200,6 +200,7 @@ def other_times(ctx: Ctx, before: Snapshot, event: Item) -> list[FitTime]:
 
 
 def nights(report: dict[str, Any]) -> int:
-    """How late the nights are, by the late-night rule's two parts: the evening and past bedtime (build.sleep_first)."""
+    """How late the nights are, by the late-night rule's parts: the evening, after midnight and past bedtime
+    (build.sleep_first)."""
     totals = report.get("rule_totals", {})
-    return totals.get("late_night", 0) + totals.get("late_night:past_bed", 0)
+    return sum(totals.get(f"late_night{part}", 0) for part in ("", ":after_midnight", ":past_bed"))

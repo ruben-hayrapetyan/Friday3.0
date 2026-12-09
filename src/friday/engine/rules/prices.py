@@ -110,14 +110,14 @@ class LateNight(Rule):
     before's, whatever day Friday files it under (4 Dec, a tester's notes: with a bedtime of 4:30am and the day turning
     at 4am, 4:30-5:30am was priced as the new day's free morning, and readings went there with the evening free).
 
-    `part` splits it in two: "evening" (the price up to bedtime, the morning and the wind-down) stays yours in the
+    `part` splits it in three: "evening" (the price up to bedtime, the morning and the wind-down) stays yours in the
     wellbeing stage, weighed by the day's pace and what Friday learns of you; "past_bed" (work after bedtime) is built
     beside it, in the same stage, and no pace or learning makes it cheaper (the user's choice "Sleep first": work past
-    your bedtime only when it can't fit at normal hours before its due). "all" is both, as one rule.
-
-    Past bedtime starts at midnight on a night whose bedtime is after midnight but before the day turns (`late_from`):
-    a late bedtime doesn't make 1am normal (9 Dec, the user's choice "Earlier wins": with a 3am bedtime, 1am cost a
-    couple of points, learned down to 4%, and a reading went there from a free 9:30pm rather than switch courses)."""
+    your bedtime only when it can't fit at normal hours before its due); "after_midnight" (work after midnight before a
+    later bedtime, when that bedtime is no later than the day's turn: `late_from`, and on past it) is built beside them
+    too, firm and in the same stage as past bedtime, weighed as your sleep is (9 Dec, the user's choices "Earlier wins"
+    and "Strong": with a 3am bedtime, 1am cost a couple of points, learned down to 4%, and a reading went there from a
+    free 9:30pm rather than switch courses). "all" is the three, as one rule."""
 
     default_stage = "wellbeing"
 
@@ -131,9 +131,12 @@ class LateNight(Rule):
         morning: float = 2
         morning_min: int = 60
         evening: float = 2  # an hour in your learned wind-down before bed (tracked sleep), as the morning's
-        part: Literal["all", "evening", "past_bed"] = "all"
+        part: Literal["all", "evening", "past_bed", "after_midnight"] = "all"
+        # An hour after midnight on a night whose bedtime is after midnight (and no later than the day's turn), firm:
+        # a quarter hour of it costs more than a switch of course (9 Dec, "Earlier wins"); past bedtime adds `b`
+        after_midnight: float = 200
         night_before: bool = True  # an hour before you wake is the night before's (off: the research's pricing)
-        midnight: bool = True  # a late night's firm price starts at midnight (late_from; off: the research's pricing)
+        midnight: bool = True  # a late night's after-midnight price (late_from; off: the research's pricing)
 
     def prepare(self, problem):
         super().prepare(problem)
@@ -152,8 +155,9 @@ class LateNight(Rule):
         self.routine_on = {day + timedelta(days=1): night.routine_min for day, night in problem.nights.items()}
 
     def day_mult(self, day):
-        # past bedtime is sleep, which a pace doesn't trade ("Sleep first"); the evening is the pace's to weigh
-        return 1.0 if self.p.part == "past_bed" else self.problem.scales[day].late_night_weight
+        # past bedtime is sleep, and after midnight late whatever the bedtime: a pace trades neither ("Sleep first",
+        # "Earlier wins"); the evening is the pace's to weigh
+        return 1.0 if self.p.part in ("past_bed", "after_midnight") else self.problem.scales[day].late_night_weight
 
     def price(self, item, s):
         grid = self.problem.grid
@@ -175,9 +179,13 @@ class LateNight(Rule):
         firm = late_from(bed, self.problem.grid.spec.day_start / 60) if self.p.midnight else bed
         debt = self.problem.nights[night_of].debt_hours
         multiplier = 1 + self.p.debt_factor * self.problem.scales[slot.day].debt_factor * debt
-        past_bed = self.p.b * multiplier * max(0.0, tau - firm)
+        past_bed = self.p.b * multiplier * max(0.0, tau - bed)
         if self.p.part == "past_bed":
             return past_bed
+        # after midnight on a late night, all of it: past bedtime adds its own on top, so it never costs less
+        after_midnight = self.p.after_midnight if firm < bed and tau > firm else 0.0
+        if self.p.part == "after_midnight":
+            return after_midnight
         # late is late for you: 10pm for a bedtime of 1am or earlier, 1:30am for one of 4:30am (4 Dec, a tester's
         # notes: their evening from 10pm cost as late, and the hour after their bedtime, filed under the next day,
         # didn't)
@@ -189,13 +197,13 @@ class LateNight(Rule):
         wind = night.wind_down_min
         winding = self.p.evening if wind and slot.end_utc > night.bedtime_utc - wind else 0.0
         evening = self.p.a * max(0.0, min(tau, firm) - gradient) + waking + winding
-        return evening if self.p.part == "evening" else evening + past_bed
+        return evening if self.p.part == "evening" else evening + after_midnight + past_bed
 
 
 def late_from(bed: float, day_start: float) -> float:
-    """Where a night's firm price starts, in hours from its midnight: its bedtime, or midnight when the bedtime is
-    after midnight but no later than the day's turn (4am). A later bedtime is a day of another shape (a night shift,
-    asleep 8am to 4pm), whose midnight isn't late; it keeps its own."""
+    """Where a night's late hours stop being the evening's, in hours from its midnight: its bedtime, or midnight when
+    the bedtime is after midnight but no later than the day's turn (4am). A later bedtime is a day of another shape (a
+    night shift, asleep 8am to 4pm), whose midnight isn't late; it keeps its own."""
     return 24.0 if 24.0 < bed <= 24.0 + day_start else bed
 
 

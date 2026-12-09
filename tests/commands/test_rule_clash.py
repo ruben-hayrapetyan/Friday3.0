@@ -212,14 +212,16 @@ def test_a_clash_your_answer_decides_is_asked_in_the_inbox_until_answered(lab: A
 def test_a_mild_clash_says_why_and_isnt_asked(heavy: App) -> None:
     """Finishing a problem set a day early would cost "Fewer, longer sessions" more than ten times what it gains: no
     answer would change that, so Friday says why on the Rules page and asks nothing (a dearer trade than
-    planner/views.py ASK_MOST); keeping work to 3 hours in a row is a trade your answer decides, and is asked."""
+    planner/views.py ASK_MOST); a day's limit of hours is a trade your answer decides, and is asked. (It was keeping
+    work to 3 hours in a row, until work after midnight was weighed as sleep, 9 Dec: the weekend's half hours before
+    a 12:30am bedtime went to the days, and their limit is what bends now.)"""
     out = heavy.do("rule_clash", name="finish_early")
     assert out["other"] == "chunk_cost" and out["ask"] is False
     assert out["because"].endswith("into 2 sittings instead of 1") and out["said"].endswith("instead of 1.")
     assert "Which should win?" not in out["said"]
     find_clashes(heavy.conn, heavy.now_utc)
     asked = [c["rule"] for c in heavy.do("rule_clashes")]
-    assert "finish_early" not in asked and "deep_run" in asked
+    assert "finish_early" not in asked and "daily_load" in asked
 
 
 def test_the_nightly_job_looks_into_clashes_from_the_second_night(lab: App) -> None:

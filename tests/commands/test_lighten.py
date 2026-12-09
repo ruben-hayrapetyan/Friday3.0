@@ -11,6 +11,12 @@ from tests.commands.helpers import App, new_app
 @pytest.fixture
 def app(tmp_path: Path) -> App:
     app = new_app(tmp_path, horizon_days=14)
+    # about lightening a week, not late nights: the after-midnight price off (9 Dec: with it, "Earlier wins" moved the
+    # essay's half hours after the weekend's midnight, before its 12:30am bedtime, into the evenings, the side project
+    # left the week for the next, and there was nothing to lighten; tests/commands/test_late_after_midnight.py)
+    rules = app.do("settings")["rules"]
+    off = [r | {"params": r["params"] | {"midnight": False}} if r["type"] == "late_night" else r for r in rules]
+    app.do("settings_set", key="rules", value=off)
     app.do("add", title="Essay", duration_min=20 * 60, due="2026-10-25T23:00", firmness="hard")
     app.do("add", title="Side project", duration_min=5 * 60)
     app.do("add", title="Lab report", duration_min=2 * 60, due="2026-10-26T12:00", firmness="hard")

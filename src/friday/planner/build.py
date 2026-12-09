@@ -236,7 +236,13 @@ def sleep_first(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     halved it); the rule keeps the evening's price, which the pace still weighs. In the deadlines stage it outweighed
     keeping meals: Priya's packed fortnight skipped 13 meals rather than work a quarter hour past bedtime (the suite,
     4 Dec), so it stays where meals and the rest are weighed against it, at 20 an hour against the evening's 2. A
-    late-night rule at no weight stays as it is."""
+    late-night rule at no weight stays as it is.
+
+    Its price after midnight on a night whose bedtime is later goes beside it too, as firm, in the same stage (the
+    user's choices "Earlier wins" and "Strong", 9 Dec: work after midnight only when the evening before is full, and
+    what's planned there already moves; among the preferences, keeping your plan steady outranked it and blocks stayed
+    at 1:30am). Its drawback, said to the user: in a week with no room, soft work with a due is left unplanned rather
+    than done after midnight, as past bedtime."""
     out = []
     for r in rules:
         params = r.get("params") or {}
@@ -245,6 +251,7 @@ def sleep_first(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         out.append({**r, "params": {**params, "part": "evening"}})
         out.append({**r, "name": f"{r['name']}:past_bed", "params": {**params, "part": "past_bed"}})
+        out.append({**r, "name": f"{r['name']}:after_midnight", "params": {**params, "part": "after_midnight"}})
     return out
 
 
