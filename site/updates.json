@@ -1,6 +1,30 @@
 {
-  "current": "0.6.16",
+  "current": "0.6.17",
   "versions": [
+    {
+      "version": "0.6.17",
+      "released": "2026-12-09",
+      "url": "https://friday-scheduler.com/get/Friday-0.6.17.dmg?via=update",
+      "sha256": "3286e6b4552caccc6097056c58ec7df72eb630a4f580fd62523efb04fdd4fa7f",
+      "bytes": 237155583,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Late nights are kept for when the evening is full, exam prep is never planned after its exam, and you can fix when a session you're timing started.",
+        "new": [
+          "Started earlier than Friday thinks? “Wrong start time?” beside “Forgot to stop?”, or a click on the time the bar says you started, changes when the session you're timing began. Undo puts it back."
+        ],
+        "changed": [
+          "If your bedtime is after midnight, Friday plans work after midnight only when the evening before is full, and what was planned there moves earlier. In a week with no room left, a reading or other soft work with a due shows as not planned rather than landing after midnight. “Why this time” says “Working after midnight”.",
+          "Exam prep, and other work that's no use once late, is never planned after its due, even for an exam weeks away. The exam says how much of its prep doesn't fit before it, instead of saying its prep runs past the exam.",
+          "Your rule that cuts every exam's prep evenly counts the time meals and weekly goals take first, so every exam's cut prep fits before it."
+        ],
+        "fixed": [
+          "An exam whose prep your even-cut rule had cut said its prep wasn't planned yet, though its sessions were on your calendar.",
+          "A project's step with no room for all of it before its due said “Not planned yet”; it's planned as far as it goes and shown as behind.",
+          "From the plan's second week on, work was kept out of the half hour before every time a meal could start, so evenings stayed empty and work went late at night."
+        ]
+      }
+    },
     {
       "version": "0.6.16",
       "released": "2026-12-07",
