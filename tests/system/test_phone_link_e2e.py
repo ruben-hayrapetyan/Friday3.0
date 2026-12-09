@@ -1,0 +1,170 @@
+"""Friday on your iPhone, end to end on the Mac's side (C94, C143–C145, 9 Dec): a real `fridayd serve`, the stand-in for
+iCloud (tests/phone/standin.py) and the Mac app's own link (Mac/Sources/PhoneLink.swift, built as Mac/tools/
+PhoneLinkRound) between them, the phone played by this test writing to the stand-in as the iPhone app will write to
+iCloud: a change made on the phone is made on the Mac once, answered in Friday's words, and the next snapshot shows it.
+
+Needs the Mac's Swift compiler: run in the release check's Mac half (debian skips it)."""
+
+import json
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+import zlib
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+import uvicorn
+
+from tests.phone.standin import Zone, app
+from tests.system.test_beat_plan_system import Friday
+
+pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("xcrun"), reason="needs the Mac's Swift")
+MAC = Path(__file__).parents[2] / "Mac"
+NAME = "test-mac"
+Kept = tuple[Zone, int]  # the stand-in's zone, and its port
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def tool(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The link, built from the app's own source."""
+    out = tmp_path_factory.mktemp("phonelink") / "phonelink"
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True, check=True)
+    arch = subprocess.run(["uname", "-m"], capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(
+        ["xcrun", "swiftc", "-swift-version", "5", "-target", f"{arch}-apple-macos14.0", "-sdk", sdk.stdout.strip(),
+         str(MAC / "Sources/PhoneLink.swift"), str(MAC / "tools/PhoneLinkRound/main.swift"), "-o", str(out)],
+        check=True, capture_output=True,
+    )  # fmt: skip
+    return out
+
+
+@pytest.fixture(scope="module")
+def zone() -> Iterator[Kept]:
+    """The stand-in for iCloud, served from this process so the test reads what the link saved."""
+    kept, port = Zone(), free_port()
+    server = uvicorn.Server(uvicorn.Config(app(kept), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(200):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield kept, port
+    server.should_exit = True
+    thread.join(10)
+
+
+@pytest.fixture(scope="module")
+def friday(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Friday]:
+    server = Friday(tmp_path_factory.mktemp("phone-e2e"))
+    yield server
+    server.stop()
+
+
+def phone_sends(zone: Kept, name: str, ident: str | None = None, **given: object) -> str:
+    """As the iPhone app saves a change you made there."""
+    ident = ident or str(uuid.uuid4())
+    zone[0].save("Command", f"command/{ident}", {"name": name, "input": json.dumps(given)})
+    return ident
+
+
+def a_round(tool: Path, friday: Friday, zone: Kept) -> str:
+    out = subprocess.run(
+        [str(tool), "--server", f"http://127.0.0.1:{friday.port}/", "--store", f"http://127.0.0.1:{zone[1]}/",
+         "--mac", NAME],
+        capture_output=True, text=True, timeout=120, check=True,
+    )  # fmt: skip
+    return out.stdout
+
+
+def records(zone: Kept) -> dict[str, dict]:
+    return {r["name"]: r for r in zone[0].changes(0)["records"]}
+
+
+def snapshot(zone: Kept) -> dict:
+    """The snapshot as the phone reads it: deflated (raw), base64."""
+    import base64  # noqa: PLC0415
+
+    return json.loads(zlib.decompress(base64.b64decode(records(zone)[f"snapshot/{NAME}"]["fields"]["body"]), -15))
+
+
+def caught_up(friday: Friday) -> None:
+    friday.until(lambda: (s := friday.q("status"))["plan_generation"] is not None
+                 and s["plan_generation"] >= s["generation"])  # fmt: skip
+
+
+def test_a_round_saves_what_the_phone_shows(tool: Path, friday: Friday, zone: Kept) -> None:
+    caught_up(friday)
+    said = a_round(tool, friday, zone)
+    assert "snapshot saved" in said, said
+    record = records(zone)[f"snapshot/{NAME}"]
+    assert record["type"] == "Snapshot" and record["fields"]["mac"] == NAME and record["fields"]["version"] == "1"
+    shown = snapshot(zone)
+    assert shown["todos"] == friday.q("items") and shown["badge"] == len(friday.q("status")["decisions"])
+    # nothing changed but the time: not saved again, though the link started afresh (as the Mac app does when it
+    # opens): it reads what it saved from the zone
+    assert "snapshot unchanged" in a_round(tool, friday, zone)
+
+
+def test_a_change_on_the_phone_is_made_once_answered_and_shown(tool: Path, friday: Friday, zone: Kept) -> None:
+    ident = phone_sends(zone, "add", text="Call the bank ~15m")
+    assert "1 answered" in a_round(tool, friday, zone)
+    found = records(zone)
+    assert f"command/{ident}" not in found  # answered, so gone
+    result = found[f"result/{ident}"]["fields"]
+    assert result["ok"] == "true" and result["command"] == "add" and result["command_id"].isdigit()
+    assert [t["title"] for t in friday.q("items")].count("Call the bank") == 1
+    caught_up(friday)
+    a_round(tool, friday, zone)
+    assert "Call the bank" in {t["title"] for t in snapshot(zone)["todos"]}
+
+
+def test_the_phone_sending_a_change_again_makes_it_once(tool: Path, friday: Friday, zone: Kept) -> None:
+    """The phone sent it, heard nothing (it was offline), and sent it again with the same id."""
+    ident = phone_sends(zone, "add", text="Water the plants ~10m")
+    a_round(tool, friday, zone)
+    phone_sends(zone, "add", ident, text="Water the plants ~10m")
+    a_round(tool, friday, zone)
+    assert [t["title"] for t in friday.q("items")].count("Water the plants") == 1
+    assert records(zone)[f"result/{ident}"]["fields"]["ok"] == "true"
+
+
+def test_what_isnt_the_phones_is_answered_in_words(tool: Path, friday: Friday, zone: Kept) -> None:
+    ident = phone_sends(zone, "settings_set", key="clock", value="24h")
+    a_round(tool, friday, zone)
+    result = records(zone)[f"result/{ident}"]["fields"]
+    assert result["ok"] == "false"
+    assert result["message"] == "That's done in Friday on your Mac, not on your phone"
+    assert friday.q("settings")["clock"] == "12h"
+
+
+def test_the_timer_started_on_the_phone_shows_in_the_next_snapshot(tool: Path, friday: Friday, zone: Kept) -> None:
+    bank = next(t["id"] for t in friday.q("items") if t["title"] == "Call the bank")
+    phone_sends(zone, "start", id=bank)
+    a_round(tool, friday, zone)
+    a_round(tool, friday, zone)
+    assert snapshot(zone)["timer"]["item_id"] == bank
+    phone_sends(zone, "stop")
+    a_round(tool, friday, zone)
+    assert snapshot(zone)["timer"] is None or snapshot(zone)["timer"]["item_id"] is None
+
+
+def test_changes_are_made_in_the_order_made(tool: Path, friday: Friday, zone: Kept) -> None:
+    first = phone_sends(zone, "add", text="First thing ~10m")
+    second = phone_sends(zone, "add", text="Second thing ~10m")
+    a_round(tool, friday, zone)
+    found = records(zone)
+    assert int(found[f"result/{first}"]["fields"]["command_id"]) < int(
+        found[f"result/{second}"]["fields"]["command_id"]
+    )

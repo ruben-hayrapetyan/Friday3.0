@@ -219,6 +219,31 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
         )
 
 
+# What Friday on your iPhone may change (C94, C144, 9 Dec): quick add, the timer, done, moving or skipping a block,
+# and the Inbox's answers, as the Mac's pages send them; planning, rules and settings stay on the Mac. Its commands
+# reach the server through the Mac app's link (X-Friday-Client: phone), each with its own Idempotency-Key.
+PHONE = "phone"
+PHONE_COMMANDS = frozenset({
+    "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
+    "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
+})  # fmt: skip
+
+
+def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, user_id: int) -> None:
+    """Refuse the phone what's done on the Mac, in words that say so; and an undo of anything but its own."""
+    if actor != PHONE or not REGISTRY[name].mutates:
+        return
+    if name not in PHONE_COMMANDS:
+        raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
+    given = payload.model_dump() if isinstance(payload, BaseModel) else dict(payload or {})
+    if name == "undo":
+        undone = conn.execute(
+            "SELECT actor FROM command_log WHERE user_id = ? AND id = ?", [user_id, given.get("command_id")]
+        ).fetchone()
+        if undone is None or undone["actor"] != PHONE:
+            raise FieldError("command_id", "Your phone undoes only what it did: undo this in Friday on your Mac")
+
+
 def dispatch(
     conn: sqlite3.Connection,
     name: str,
@@ -236,6 +261,7 @@ def dispatch(
         raise FieldError("command", f"no command named {name!r}")
     inp = payload if isinstance(payload, BaseModel) else spec.input_type.model_validate(payload or {})
     assistant_may(conn, name, inp, actor, user_id)
+    phone_may(conn, name, inp, actor, user_id)
     if preview and spec.mutates and not spec.logged:  # it can't be rolled back, so a preview would do it (audit)
         raise FieldError("preview", f"{name} can't be previewed: it isn't a change to your plan, so it can't be undone")
     settings = load_settings(conn, user_id)

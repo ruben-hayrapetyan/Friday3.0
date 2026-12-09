@@ -8,8 +8,9 @@ from starlette.requests import Request
 
 from friday.commands.tokens import agent
 
-# The CLI says who it is; anything else without a token is you in the web app.
-CLIENT_ACTORS = {"cli": "cli"}
+# The CLI says who it is, and the Mac app's link to your iPhone (C145: what the phone may change is
+# registry.PHONE_COMMANDS); anything else without a token is you in the web app.
+CLIENT_ACTORS = {"cli": "cli", "phone": "phone"}
 
 
 def user_of(request: Request) -> int:

@@ -1190,3 +1190,25 @@ class TipOut(Model):
     id: str | None = None
     text: str | None = None
     page: str | None = None
+
+
+class PhoneSnapshot(Model):
+    """What Friday on your iPhone shows (C94, C143–C145, 9 Dec): the Mac's own answers, put together, so the phone says
+    what the Mac's pages say, in their words and numbers. The Mac app's link sends it to the phone through your iCloud
+    when it changes; the phone shows it, offline too, until the next."""
+
+    version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
+    made: str  # local: when the Mac made it
+    generation: int  # the changes it has seen: the phone's own change shows as done once this reaches its answer's
+    plan_id: int | None
+    timezone: str
+    day_start: str  # when your day turns ("04:00"): a block before it belongs to the day before
+    clock: Literal["12h", "24h"]
+    today: str  # your planning day
+    now: NowOut  # the Dock: what's on now and next
+    plan: PlanOut  # the Plan page, from today's start for a week
+    todos: list[ItemOut]  # To-do's list: everything open
+    decisions: list[Decision]  # the Inbox's questions, most pressing first
+    badge: int  # their count: the Dock's badge on the Mac, the app's badge on the phone
+    suggestions: int  # the Inbox's suggestions waiting
+    timer: TimerOut | None  # what you're timing, from when

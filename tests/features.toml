@@ -232,6 +232,12 @@ commands = ["event_mode", "event_optional"]
 pages = ["/"]
 
 [[feature]]
+id = "phone_link"
+name = "iPhone app: what the phone shows (the Mac's own answers) and may change (C94, C143–C145)"
+commands = ["phone_snapshot"]
+pages = []
+
+[[feature]]
 id = "phones"
 name = "Phone pairing"
 commands = ["phone_forget", "phone_pair", "phone_set", "phone_status"]
