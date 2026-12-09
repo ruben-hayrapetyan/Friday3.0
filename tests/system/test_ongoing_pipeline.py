@@ -125,16 +125,37 @@ def test_its_name_tag_hours_and_priority_change_on_the_shelf_its_week_and_the_pl
     assert shelf(friday)["Viola"]["area"] is None
 
 
+def minutes_by_day(blocks: list[dict], day_start: str) -> dict[str, int]:
+    """Each of your days' minutes, a day running from its day start (4am) to the next, as the planner counts a rhythm's
+    most a day: not by the calendar's date (8 Dec: at 4:55pm awake() keeps you up 3pm to 7am, and Friday night's piece
+    at 12am Saturday and Saturday's at 4:30pm, an hour each, read as two hours on Saturday)."""
+    hours, minutes = map(int, day_start.split(":"))
+    days: dict[str, int] = {}
+    for b in blocks:
+        start, end = datetime.fromisoformat(b["start"]), datetime.fromisoformat(b["end"])
+        day = (start - timedelta(hours=hours, minutes=minutes)).date().isoformat()
+        days[day] = days.get(day, 0) + int((end - start).total_seconds() // 60)
+    return days
+
+
+def test_minutes_by_day_counts_your_day_not_the_calendars_date() -> None:
+    late = [
+        {"start": "2026-12-12T00:00", "end": "2026-12-12T01:00"},
+        {"start": "2026-12-12T16:30", "end": "2026-12-12T17:30"},
+    ]
+    assert minutes_by_day(late, "04:00") == {"2026-12-11": 60, "2026-12-12": 60}  # it read {"2026-12-12": 120}
+    assert minutes_by_day([{"start": "2026-12-12T04:00", "end": "2026-12-12T05:30"}], "04:00") == {"2026-12-12": 90}
+    assert minutes_by_day([{"start": "2026-12-12T05:00", "end": "2026-12-12T06:00"}], "06:00") == {"2026-12-11": 60}
+
+
 def test_a_rhythm_spreads_the_week_and_whenever_it_fits_takes_it_back(friday: Friday) -> None:
     made = friday.c("ongoing_add", title="Sketching", hours_per_week=3)
     friday.c("ongoing_set", id=made["id"], rhythm_days=3)
     assert shelf(friday)["Sketching"]["rhythm_days"] == 3
     week = shelf(friday)["Sketching"]["week"]["item_id"]
     planned(friday)
-    days: dict[str, int] = {}
-    for b in blocks_of(friday, week):  # 3 hours in three pieces: at most an hour a day
-        minutes = (datetime.fromisoformat(b["end"]) - datetime.fromisoformat(b["start"])).seconds // 60
-        days[b["start"][:10]] = days.get(b["start"][:10], 0) + minutes
+    # 3 hours in three pieces: at most an hour on any of your days
+    days = minutes_by_day(blocks_of(friday, week), friday.q("settings")["time"]["day_start"])
     assert all(minutes <= 60 for minutes in days.values()), days
     friday.c("ongoing_set", id=made["id"], rhythm_days=0)
     assert shelf(friday)["Sketching"]["rhythm_days"] is None

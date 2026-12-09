@@ -136,13 +136,20 @@ def claim_reserved_time(inp: AllocatorInput, caps: list[int], day_of: DayIndex) 
                 caps[d] = max(0, caps[d] - round(share))
 
 
+def room_for_fixed(inp: AllocatorInput) -> list[int]:
+    """What fixed work may fill each day: the room less what elastic and target items (meals, weekly goals) claim
+    first, as `allocate` places it. Whatever asks how much fixed work fits counts this, so it fits where it's put."""
+    caps = day_capacities(inp)
+    claim_reserved_time(inp, caps, DayIndex(inp.days))
+    return caps
+
+
 def allocate(inp: AllocatorInput, cancel: np.ndarray | None = None) -> Allocation:
     """Each item's units a day. Spaced waits settle their ready days over rounds; a raised `cancel` stops after the
     round it's in (a replaced plan's had run every round, minutes on a user's week, 20 Nov): its plan isn't kept."""
-    caps = day_capacities(inp)
-    room = list(caps)
+    room = day_capacities(inp)
+    caps = room_for_fixed(inp)
     day_of = DayIndex(inp.days)
-    claim_reserved_time(inp, caps, day_of)
     todo = [it for it in inp.items if it.amount == "fixed" and it.need > 0]
     ready: dict[str, int] = {}
     units: dict[str, list[float]] = {}

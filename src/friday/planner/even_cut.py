@@ -7,8 +7,10 @@ One idea explains every case: fill the free time before each exam, earliest exam
 then, as a calendar fills up; every exam gets the same share of its prep, the largest that fits. Before exam k the
 prep due by then needs share × (their hours), and the free time before it must hold that, so the share is the
 smallest of (free time before exam k) ÷ (prep due by exam k), and never more than all of it. Free time is what the
-allocator counts each day (utilization × the day less events and sleep, within its daily cap), so an exam past the
-plan's two weeks counts the days your usual week would have free before it.
+allocator gives work like this each day (utilization × the day less events and sleep, within its daily cap, less what
+meals and weekly goals take first: allocator.room_for_fixed), so an exam past the plan's two weeks counts the days your
+usual week would have free before it, and the share fits where the planner puts it (8 Dec: counted before your weekly
+goals took theirs, a final past the plan was cut to 49% and still had 5h 30m that didn't fit).
 
 Only prep that's pointless late (planned before its exam, never after: build.expires) is cut; prep already done
 counts as done. The planner then plans each one's share where your other rules say."""
@@ -19,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from friday.core.time import UNIT_MIN
-from friday.engine.allocator import AllocatorInput, day_capacities, part_before
+from friday.engine.allocator import AllocatorInput, part_before, room_for_fixed
 from friday.engine.problem import EngineItem, Problem
 
 RULE_TYPE = "even_cut"
@@ -76,7 +78,7 @@ def share_that_fits(problem: Problem, alloc: AllocatorInput) -> float:
     """The largest share of every exam's prep that fits, earliest exam first; 1.0 when all of it does."""
     found = preps(problem)
     keys = {i.key for i in found}
-    caps = day_capacities(alloc)
+    caps = room_for_fixed(alloc)
     share, due_by = 1.0, 0
     for item in found:
         due_by += item.need
