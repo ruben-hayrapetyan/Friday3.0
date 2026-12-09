@@ -349,14 +349,49 @@ def preview(friday: Friday, **body: object) -> dict:
     return answer.json()
 
 
+def preview_of_saved(friday: Friday, tries: int = 5, **body: object) -> tuple[dict, dict]:
+    """A preview and the totals of the saved plan it started from. The worker saves its own re-plan as the clock passes
+    a block, and one saved between reading the totals and the preview made "before" look wrong (8 Dec, a busy debian:
+    daily_load 15000 against 5000); so they're read again until no plan was saved around the preview."""
+    for _ in range(tries):
+        plan_id, totals = friday.q("status")["plan_id"], friday.q("rule_totals")
+        answer = preview(friday, **body)
+        if friday.q("status")["plan_id"] == plan_id:
+            return answer, totals
+    raise AssertionError(f"a plan was saved around every one of {tries} previews")
+
+
+def test_a_preview_is_compared_with_the_plan_saved_around_it() -> None:
+    """The helper itself: a plan the worker saves during the first preview, and the second pair is the one kept."""
+
+    class Busy:
+        def __init__(self) -> None:
+            self.plan, self.previews = 1, 0
+            self.http = self
+
+        def q(self, name: str) -> dict:
+            return {"plan_id": self.plan} if name == "status" else {"daily_load": 5000 * self.plan}
+
+        def post(self, path: str, json: dict) -> object:
+            self.previews += 1
+            if self.previews == 1:
+                self.plan = 3  # the worker's re-plan lands while the first preview runs
+            said = {"rule_totals_before": {"daily_load": 5000 * self.plan}}
+            return type("A", (), {"status_code": 200, "text": "", "json": lambda _self: said})()
+
+    busy = Busy()
+    answer, totals = preview_of_saved(busy, off=["daily_load"])  # type: ignore[arg-type]
+    assert busy.previews == 2 and answer["rule_totals_before"] == totals == {"daily_load": 15000}
+
+
 def test_a_preview_tries_rules_off_weighed_or_replaced_and_saves_nothing(heavy: Friday) -> None:
     generation, totals, plan_id = heavy.q("status")["generation"], heavy.q("rule_totals"), heavy.q("status")["plan_id"]
     keys = {b["key"] for b in heavy.q("plan", start=f"{day(0)}T00:00", end=f"{day(7)}T00:00")["blocks"]}
     assert totals.get("daily_load", 0) > 0  # sixty hours in five days bends the day's limit
-    off = preview(heavy, off=["daily_load"])
-    assert off["rule_totals_before"] == totals and off["rule_totals_after"].get("daily_load", 0) == 0
-    heavier = preview(heavy, weights={"daily_load": 5.0})
-    assert heavier["rule_totals_before"] == totals
+    off, saved = preview_of_saved(heavy, off=["daily_load"])
+    assert off["rule_totals_before"] == saved and off["rule_totals_after"].get("daily_load", 0) == 0
+    heavier, saved = preview_of_saved(heavy, weights={"daily_load": 5.0})
+    assert heavier["rule_totals_before"] == saved
     # a whole list in place of yours: tomorrow forbidden all day, so nothing of the plan is left tomorrow
     rules_now = heavy.q("settings")["rules"]
     weekday = datetime.fromisoformat(day(1)).strftime("%a").lower()
