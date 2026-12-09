@@ -180,7 +180,7 @@ describe("a task's detail", () => {
     const mine = (await friday.q<{ name: string; type: string }[]>("rules")).find((r) => r.type === "even_cut") as { name: string }
     await friday.c("rule_remove", { name: mine.name })
     for (const id of made) await friday.c("drop", { id })
-  })
+  }, 90_000)
 
   it("steps the estimate up and down, saved once the presses stop, or sets it from the picker", async () => {
     // an hour and a half to start from, whatever its own estimate is

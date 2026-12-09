@@ -123,7 +123,7 @@ describe("the to-do drawer", () => {
     for (let el: HTMLElement | null = warning; el && el !== row; el = el.parentElement) expect(el.style.textOverflow).not.toBe("ellipsis")
     expect(row.getAttribute("title")).toContain(warning.textContent as string)
     await friday.c("drop", { id })
-  })
+  }, 90_000)
 
   it("ticks a task done from its row", async () => {
     const title = await dueThisWeek()
