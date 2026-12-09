@@ -221,10 +221,11 @@ def by_day(plan: AssembledPlan) -> dict[str, dict[str, int]]:
 
 
 def as_yours(totals: dict[str, int]) -> dict[str, int]:
-    """Rule totals by your rules: a part built beside one ("late_night:past_bed", build.sleep_first) counts as it."""
+    """Rule totals by your rules: a part built beside one ("late_night:past_bed", "late_night:after_midnight",
+    build.sleep_first) counts as it."""
     out: dict[str, int] = {}
     for name, cost in totals.items():
-        mine = name.removesuffix(":past_bed")
+        mine = name.removesuffix(":past_bed").removesuffix(":after_midnight")
         out[mine] = out.get(mine, 0) + cost
     return out
 

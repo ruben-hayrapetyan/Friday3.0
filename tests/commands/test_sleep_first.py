@@ -147,9 +147,14 @@ def slot_at(problem, local: str) -> int:  # noqa: ANN001
     return next(s for s, slot in enumerate(problem.grid.slots) if slot.start_utc == when)
 
 
-def test_the_rule_is_built_in_two_parts(app: App) -> None:
+def test_the_rule_is_built_in_three_parts(app: App) -> None:
     _, rules = late_night_rules(app)
-    assert set(rules) == {"late_night", "late_night:past_bed"}
+    assert set(rules) == {"late_night", "late_night:past_bed", "late_night:after_midnight"}
+    # after midnight on a late night, weighed as sleep is: "Earlier wins" and "Strong", 9 Dec
+    assert (rules["late_night:after_midnight"].p.part, rules["late_night:after_midnight"].stage) == (
+        "after_midnight",
+        "wellbeing",
+    )
     assert (rules["late_night"].p.part, rules["late_night"].stage) == ("evening", "wellbeing")
     # past bedtime in the same stage, where keeping meals is weighed against it (in the deadlines stage it outweighed
     # them: Priya's packed fortnight skipped 13 meals)
@@ -189,10 +194,10 @@ def test_past_bedtime_isnt_weighed_by_the_pace(app: App) -> None:
 def test_sleep_first_splits_only_a_whole_late_night_rule() -> None:
     whole = {"type": "late_night", "name": "late_night", "weight": 2.0, "params": {"b": 20}}
     out = sleep_first([whole, {"type": "buffer", "name": "buffer"}])
-    assert [r["name"] for r in out] == ["late_night", "late_night:past_bed", "buffer"]
+    assert [r["name"] for r in out] == ["late_night", "late_night:past_bed", "late_night:after_midnight", "buffer"]
     assert out[0]["params"] == {"b": 20, "part": "evening"} and out[0]["weight"] == 2.0
     assert out[1]["params"]["part"] == "past_bed" and out[1]["weight"] == 2.0 and "stage" not in out[1]
     staged = {**whole, "stage": "preferences"}
-    assert {r.get("stage") for r in sleep_first([staged])} == {"preferences"}  # both parts where you put the rule
+    assert {r.get("stage") for r in sleep_first([staged])} == {"preferences"}  # every part where you put the rule
     off = {**whole, "weight": 0}
     assert sleep_first([off]) == [off]  # at no weight, as it is
