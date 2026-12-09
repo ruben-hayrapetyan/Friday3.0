@@ -543,17 +543,19 @@ describe("sleep and meals, tracked", () => {
     // same refresh puts the server's now back, a lab until 4:25pm, and no meal is asked about during it (6 Dec, a
     // full run on a Linux server). One is made to land here, so the test meets it every time.
     await client.refetchQueries({ queryKey: ["now"] })
-    const another = await waitFor(
-      () => {
+    // and clicked until it's sent: a refresh can redraw the Dock between finding the button and the click, which then
+    // lands on a button no longer there (9 Dec, at 2pm: half the runs, with and without that day's changes)
+    const sentAgain = await waitFor(
+      async () => {
         client.setQueryData<Now>(["now"], (was) => was && { ...was, ...free })
         client.setQueryData<Schemas["MealsOut"]>(mealsKey(), (m) => m && { ...m, on: true, eating: null, next: null, again: "dinner" })
-        return inDock().getByRole("button", { name: /^Another dinner/ })
+        await user.click(inDock().getByRole("button", { name: /^Another dinner/ }))
+        return waitForSent("meal_start", 1000)
       },
-      { timeout: 15_000 },
+      { timeout: 20_000 },
     )
-    await user.click(another)
-    expect((await waitForSent("meal_start")).body).toEqual({ kind: "dinner" })
-  })
+    expect(sentAgain.body).toEqual({ kind: "dinner" })
+  }, 60_000)
 
   it("draws a meal you're eating on the calendar, opening Insights → Meals", async () => {
     const now = (await calendar()).now
