@@ -65,12 +65,16 @@ def test_the_server_plans_all_of_it_again(seeded: tuple[Friday, dict]) -> None:
     friday, ids = seeded
     friday.c("replan")
     assert friday.until(lambda: friday.q("item", id=ids["essay"])["item"]["remaining_min"] == 120)
-    now = datetime.now(ZoneInfo(TZ))
 
     def ahead() -> int | None:
+        # what's planned from the plan's cut, the next quarter hour (as the stress harness counts it): a block under
+        # way shows from its quarter's start, so near midnight, planned at once, 11:45pm-2am held 2 hours from midnight
+        # and read as 2h15m (found 9 Dec at 11:58pm)
+        now = datetime.now(ZoneInfo(TZ)).replace(tzinfo=None)
+        cut = now.replace(second=0, microsecond=0) + timedelta(minutes=-now.minute % 15)
         blocks = friday.q("plan", start=f"{now:%Y-%m-%dT%H:%M}", end=f"{(now + timedelta(days=3)).date()}T00:00")
         mins = [b for b in blocks["blocks"] if b["item_id"] == ids["essay"] and not b.get("state")]
-        total = sum(int((datetime.fromisoformat(b["end"]) - datetime.fromisoformat(b["start"])).seconds / 60)
+        total = sum(int((datetime.fromisoformat(b["end"]) - max(datetime.fromisoformat(b["start"]), cut)).seconds / 60)
                     for b in mins)  # fmt: skip
         return total if total == 120 else None
 
