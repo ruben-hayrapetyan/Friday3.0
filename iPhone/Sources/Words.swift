@@ -8,6 +8,8 @@ struct Words {
     var dayStart: String = "04:00"  // when your planning day turns
 
     static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    static let monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+                             "October", "November", "December"]
     static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
     /// "2:30pm" or "14:30".
@@ -58,6 +60,22 @@ struct Words {
     static func dayLabel(_ date: String) -> String {
         guard let parts = ymd(date) else { return date }
         return "\(weekday(date)) \(parts.day) \(months[parts.month - 1])"
+    }
+
+    /// "November", or "November 2027" in another year than `today`'s.
+    static func monthTitle(_ date: String, today: String) -> String {
+        guard let parts = ymd(date) else { return "" }
+        let name = monthNames[parts.month - 1]
+        return date.prefix(4) == today.prefix(4) ? name : "\(name) \(parts.year)"
+    }
+
+    /// "Thursday 12 Nov": a day named in full, as the calendar's detail says it.
+    static func longDay(_ date: String) -> String {
+        let full = ["Sun": "Sunday", "Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday",
+                    "Fri": "Friday", "Sat": "Saturday"]
+        let short = dayLabel(date)
+        let day = weekday(date)
+        return short.replacingOccurrences(of: day, with: full[day] ?? day, options: .anchored)
     }
 
     static func weekday(_ date: String) -> String {

@@ -168,8 +168,10 @@ await test("snapshot: each block wears the Mac's paint: work its kind's, an even
     check(Snapshot.paint(of: work("Routine")) == "yellow", "meals yellow")
     check(Snapshot.paint(of: work("Task")) == "manganese" && Snapshot.paint(of: work("Errand")) == "manganese", "errands")
     check(Snapshot.paint(of: work(nil)) == "graphite" && Snapshot.paint(of: work("Something new")) == "graphite", "else")
+    check(work("Assignment").isWork && work("Habit").isWork && !work("Routine").isWork, "meals aren't ticked")
     var event = work("Class")
     event.fixed = true
+    check(!event.isWork, "nor events")
     check(Snapshot.paint(of: event) == "graphite", "an event with no paint of its own")
     event.paint = "sapgreen"
     check(Snapshot.paint(of: event) == "sapgreen", "an event's own")
@@ -193,6 +195,80 @@ await test("snapshot: To-do lists a repeat once, at its next, in the order work 
                Snapshot.Todo(id: 8, title: "Gym", preset: "Habit", due: "2026-10-19T20:00"),
                Snapshot.Todo(id: 9, title: "Learn Italian", due: nil, longTerm: true)]
     check(s.todoList.map(\.id) == [-1, 5, 3, 1, 4], "\(s.todoList.map(\.id)): meals, habits, long term aside")
+}
+
+await test("day: blocks on the timeline from your day start, side by side where they overlap") {
+    let b = { (key: String, start: String, end: String) in
+        Snapshot.Block(key: key, itemId: 1, title: key, start: "2026-10-19T\(start)", end: "2026-10-19T\(end)")
+    }
+    let placed = Day.layout([b("lab", "13:00", "15:00"), b("meeting", "14:00", "14:30"), b("call", "14:15", "14:45"),
+                             b("dinner", "18:00", "19:00"), b("early", "02:00", "03:00")], on: "2026-10-19",
+                            dayStart: "04:00")
+    let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.block.key, $0) })
+    check(by["lab"]?.top == 540 && by["lab"]?.length == 120, "1pm is 9 hours after 4am")
+    check(by["lab"]?.column == 0 && by["meeting"]?.column == 1 && by["call"]?.column == 2, "three across")
+    check([by["lab"], by["meeting"], by["call"]].allSatisfy { $0?.columns == 3 }, "the cluster shares the width")
+    check(by["dinner"]?.columns == 1 && by["dinner"]?.column == 0, "alone again after")
+    check(by["early"] == nil, "2am that morning was the day before's")
+    let night = Day.layout([Snapshot.Block(key: "show", itemId: 2, title: "", start: "2026-10-20T00:30",
+                                           end: "2026-10-20T02:00")], on: "2026-10-19", dayStart: "04:00")
+    check(night.first?.top == 1230 && night.first?.length == 90, "12:30am is still Monday's, near its end")
+    let late = Day.layout([Snapshot.Block(key: "late", itemId: 3, title: "", start: "2026-10-20T03:30",
+                                          end: "2026-10-20T05:00")], on: "2026-10-19", dayStart: "04:00")
+    check(late.first?.length == 30, "clipped at the day's end: \(late.first?.length ?? -1)")
+    let lone = Day.layout([b("a", "09:00", "10:00"), b("b", "10:00", "11:00")], on: "2026-10-19", dayStart: "04:00")
+    check(lone.allSatisfy { $0.columns == 1 }, "one after another isn't overlapping")
+}
+
+await test("day: what's on now: the timer, else work at this time, else an event, else free until the next") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    guard case .timing(_, "History essay", "2026-10-19T09:00", let block) = Day.now(s, at: "2026-10-19T09:30")
+    else { return check(false, "timing: \(Day.now(s, at: "2026-10-19T09:30"))") }
+    check(block?.title == "History essay", "its block now")
+    s.timer = nil
+    check(Day.now(s, at: "2026-10-19T09:30") == .on(s.plan.blocks.first { $0.title == "History essay" }!), "work")
+    if case .on(let b) = Day.now(s, at: "2026-10-19T13:30") { check(b.title == "Chem lab", "the event") }
+    else { check(false, "an event on now") }
+    if case .free(let next) = Day.now(s, at: "2026-10-19T12:00") { check(next?.title == "Chem lab", "free until") }
+    else { check(false, "free") }
+    check(Day.now(s, at: "2026-10-20T03:00") == .free(next: nil), "nothing more today")
+    let lab = s.day("2026-10-19").first { $0.title == "Chem lab" }!
+    check(Day.progress(lab, at: "2026-10-19T14:00") == 0.5 && Day.progress(lab, at: "2026-10-19T12:00") == 0
+          && Day.progress(lab, at: "2026-10-19T16:00") == 1, "how far through it")
+}
+
+await test("to-do: the Mac's sections by when, and a search by words in the title or kind") {
+    let t = { (id: Int, due: String?) in Snapshot.Todo(id: id, title: "T\(id)", when: "window", due: due) }
+    let today = "2026-10-19"
+    check(Day.section(of: t(1, "2026-10-19T23:00"), next: nil, today: today) == "Today", "due today")
+    check(Day.section(of: t(1, "2026-10-17T23:00"), next: nil, today: today) == "Today", "overdue")
+    check(Day.section(of: t(1, "2026-10-30T23:00"), next: "2026-10-21T09:00", today: today) == "This week", "next")
+    check(Day.section(of: t(1, "2026-10-26T09:00"), next: nil, today: today) == "Later", "a week on")
+    check(Day.section(of: t(1, "2026-10-25T09:00"), next: nil, today: today) == "This week", "six days on")
+    check(Day.section(of: t(1, nil), next: nil, today: today) == "Someday", "no due, no block")
+    var open = t(1, nil)
+    open.amount = "open"
+    check(Day.section(of: open, next: nil, today: today) == "Ongoing", "ongoing")
+    var waits = t(1, "2026-10-19T23:00")
+    waits.waitingOn = [7]
+    check(Day.section(of: waits, next: nil, today: today) == "Waiting on", "waiting first")
+    let essay = Snapshot.Todo(id: 1, title: "History essay draft", preset: "Assignment")
+    check(Day.matches(essay, "") && Day.matches(essay, "ESSAY") && Day.matches(essay, "draft hist"), "words, any case")
+    check(Day.matches(essay, "assignment") && !Day.matches(essay, "essay lab"), "its kind; every word")
+    check(Day.matches(Snapshot.Todo(id: 2, title: "Café notes"), "cafe"), "accents aside")
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.todos.append(Snapshot.Todo(id: -1, title: "Buy milk", when: nil))
+    let sections = s.todoSections(today: today)
+    check(sections.first?.name == "" && sections.first?.todos.map(\.title) == ["Buy milk"], "just added, first")
+    check(sections.dropFirst().map(\.name) == ["Today", "This week"], "\(sections.map(\.name))")
+    check(s.todoSections(today: today, query: "bank").flatMap(\.todos).map(\.title) == ["Call the bank"], "found")
+    check(s.todoSections(today: today, query: "zzz").isEmpty, "nothing found: no sections")
+}
+
+await test("words: the month over the calendar, and a day named in full") {
+    check(Words.monthTitle("2026-11-12", today: "2026-11-12") == "November", "this year: the month")
+    check(Words.monthTitle("2027-01-02", today: "2026-12-30") == "January 2027", "another year: with it")
+    check(Words.longDay("2026-11-12") == "Thursday 12 Nov", Words.longDay("2026-11-12"))
 }
 
 // MARK: - black box: the phone, driven

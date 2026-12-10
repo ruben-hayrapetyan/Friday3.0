@@ -24,7 +24,7 @@ from tests.phone.standin import Zone
 
 ROOT = Path(__file__).parents[2]
 XCODE = "/Applications/Xcode.app/Contents/Developer"
-DEVICE = "Friday iPhone 17"
+DEVICE = "Friday iPhone tests"  # its own simulator: never the one you look at by hand (iPhone/run.sh's)
 
 
 def simulator_ready() -> bool:
@@ -57,7 +57,7 @@ def device() -> str:
                 return d["udid"]
     runtimes = json.loads(xcode("xcrun", "simctl", "list", "runtimes", "available", "-j", capture_output=True,
                                 check=True).stdout)["runtimes"]  # fmt: skip
-    ios = [r["identifier"] for r in runtimes if r["identifier"].split(".")[-1].startswith("iOS")]
+    ios = [r["identifier"] for r in runtimes if r["platform"] == "iOS" and "iPhone" not in r["identifier"]]  # general
     made = xcode("xcrun", "simctl", "create", DEVICE, "com.apple.CoreSimulator.SimDeviceType.iPhone-17", ios[-1],
                  capture_output=True, check=True)  # fmt: skip
     return made.stdout.strip()
@@ -131,4 +131,5 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     status = ask(friday_port, "status")
     assert not any("Seminar paper" in json.dumps(d) for d in status["decisions"])  # type: ignore[index]
     assert status["timer"] is None or status["timer"]["item_id"] is None  # type: ignore[index]
-    assert {p.stem for p in shots.glob("*.png")} >= {"1-today", "3-todo-made", "4-inbox", "5-timing", "6-no-mac"}
+    assert {p.stem for p in shots.glob("*.png")} >= {"1-calendar", "2-list", "3-todo", "4-search", "5-inbox",
+                                                     "6-timing", "7-no-mac"}  # fmt: skip

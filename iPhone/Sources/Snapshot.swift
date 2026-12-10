@@ -31,6 +31,8 @@ struct Snapshot: Decodable, Equatable {
         var paint: String? = nil  // an event's own paint (`Snapshot.day` sets it): the pigment's id
         var id: String { key }
         var isFixed: Bool { fixed ?? false }
+        /// Work you time and tick done here: not an event, and not a meal (eaten on the Mac's Now bar).
+        var isWork: Bool { !isFixed && preset != "Routine" }
     }
 
     struct Now: Decodable, Equatable {
@@ -65,6 +67,8 @@ struct Snapshot: Decodable, Equatable {
         var release: String? = nil
         var seriesId: Int? = nil
         var longTerm: Bool? = nil
+        var amount: String? = nil  // "open": ongoing, no end
+        var waitingOn: [Int]? = nil  // unfinished items it waits on
         var status: String? = nil
         var remainingMin: Int? = nil
         var durationMin: Int? = nil

@@ -8,6 +8,7 @@ import SwiftUI
 @main
 struct FridayPhoneApp: App {
     @StateObject private var phone: Phone
+    @StateObject private var place = Place()
     private let linked: Bool
 
     init() {
@@ -20,6 +21,8 @@ struct FridayPhoneApp: App {
         WindowGroup {
             RootView(linked: linked)
                 .environmentObject(phone)
+                .environmentObject(place)
+                .tint(Paint.color("blue"))  // Friday's blue for what you tap: red is kept for now and overdue
                 .task { await phone.follow() }
         }
     }
