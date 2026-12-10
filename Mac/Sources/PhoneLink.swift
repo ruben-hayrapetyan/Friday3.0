@@ -1,31 +1,11 @@
 import Foundation
 
 /// Friday on your iPhone, the Mac's side (C94, C143–C145, 9 Dec: "making an app to go with this and then somehow
-/// linking it via icloud to the persons friday on their mac"). The phone and this Mac share one zone of records in
-/// your iCloud's private database (a stand-in for it in tests: tests/phone/standin.py):
-///
-///     snapshot/<mac>   Snapshot   what the phone shows: the server's `phone_snapshot`, compressed; saved here
-///                                 whenever it changes (its time aside)
-///     command/<id>     Command    a change made on the phone, as a Friday command (`name`) and its `input` (JSON);
-///                                 saved by the phone, run here once (its id is the Idempotency-Key), then deleted
-///     result/<id>      Result     what came of it: `ok`, and Friday's words (`message`); saved here for the phone
+/// linking it via icloud to the persons friday on their mac"): saves what the phone shows, and runs the changes made
+/// there, through the zone of records the two share (LinkZone.swift).
 ///
 /// Planning, rules and settings stay on the Mac: the server runs only what the phone may send (actor `phone`,
 /// registry.PHONE_COMMANDS) and says why it won't the rest, which goes back as the Result's message.
-struct LinkRecord: Equatable {
-    var type: String
-    var name: String
-    var fields: [String: String]
-}
-
-/// Where the records are kept: iCloud (step 3), the stand-in over HTTP, or memory in the tests.
-protocol RecordStore: AnyObject {
-    func save(_ record: LinkRecord) async throws
-    func delete(_ name: String) async throws
-    /// Every record changed after `token` as it is now, oldest first; the names deleted after it; the token to ask
-    /// with next time. A nil token is the zone's start.
-    func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?)
-}
 
 /// Friday's server on this Mac, as the link asks it.
 protocol FridayAPI: AnyObject {
@@ -62,7 +42,7 @@ final class PhoneLink {
     func apply() async -> Int {
         guard let found = try? await store.changes(since: token) else { return 0 }
         if published == nil, let mine = found.records.first(where: { $0.name == "snapshot/\(mac)" }),
-           let body = mine.fields["body"].flatMap(PhoneLink.unpacked),
+           let body = mine.fields["body"].flatMap(LinkZone.unpacked),
            let saved = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             published = PhoneLink.steady(saved)  // what this Mac saved before it was restarted: not saved again as new
         }
@@ -78,12 +58,13 @@ final class PhoneLink {
 
     /// What came of one change, as its Result record; nil when the server didn't answer.
     func run(_ command: LinkRecord) async -> LinkRecord? {
-        let id = PhoneLink.id(of: command.name)
+        let id = LinkZone.id(of: command.name)
         let name = command.fields["name"] ?? ""
         let input = command.fields["input"].flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
         guard let reply = await api.send(name, input as? [String: Any] ?? [:], once: id) else { return nil }
         let ok = reply.status == 200
-        var fields = ["ok": ok ? "true" : "false", "message": PhoneLink.words(of: reply.answer, ok: ok), "command": name]
+        var fields = ["ok": ok ? "true" : "false", "message": PhoneLink.words(of: reply.answer, ok: ok, command: name),
+                      "command": name]
         if let answer = reply.answer as? [String: Any], let commandID = answer["command_id"] as? Int {
             fields["command_id"] = String(commandID)
         }
@@ -96,7 +77,7 @@ final class PhoneLink {
         guard let snapshot = await api.query("phone_snapshot") as? [String: Any],
               let whole = try? JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys]) else { return false }
         let key = PhoneLink.steady(snapshot)
-        guard key != published, let body = PhoneLink.packed(whole) else { return false }
+        guard key != published, let body = LinkZone.packed(whole) else { return false }
         let fields = [
             "version": "\(snapshot["version"] ?? "")", "generation": "\(snapshot["generation"] ?? "")",
             "made": snapshot["made"] as? String ?? "", "mac": mac, "body": body,
@@ -114,20 +95,32 @@ final class PhoneLink {
         return try? JSONSerialization.data(withJSONObject: steady, options: [.sortedKeys])
     }
 
-    /// A record's id: what follows its kind ("command/abc" → "abc").
-    static func id(of name: String) -> String {
-        name.firstIndex(of: "/").map { String(name[name.index(after: $0)...]) } ?? name
-    }
-
-    /// Friday's words for what happened: its message when done, its reason when refused, else a plain one.
-    static func words(of answer: Any?, ok: Bool) -> String {
+    /// Friday's words for what happened: its message when done, else what the Mac's pages say for that command
+    /// (web/src/hooks/useCommand.ts SAID: "Added", "Marked done"); its reason when refused, else a plain one.
+    static func words(of answer: Any?, ok: Bool, command: String = "") -> String {
         let said = answer as? [String: Any]
         let result = said?["result"] as? [String: Any]
-        if ok { return result?["message"] as? String ?? "Done" }
+        if ok {
+            if let message = result?["message"] as? String, !message.isEmpty { return message }
+            return PhoneLink.said[command] ?? sentence(command)
+        }
         if let message = said?["message"] as? String, !message.isEmpty {
             return withoutKeys(message, field: said?["field"] as? String)
         }
         return "Friday on your Mac couldn't do that"
+    }
+
+    /// The Mac's pages' words for a command done that said nothing itself (web/src/hooks/useCommand.ts SAID).
+    static let said = [
+        "add": "Added", "done": "Marked done", "drop": "Dropped", "edit": "Saved", "pin": "Pinned",
+        "progress": "Progress saved", "reopen": "Reopened", "shove": "Shoved", "start": "Timer started",
+        "stop": "Timer stopped", "unpin": "Unpinned",
+    ]
+
+    /// "late_accept" → "Late accept", as the pages say a command they have no words for; "Done" for none.
+    static func sentence(_ command: String) -> String {
+        let words = command.replacingOccurrences(of: "_", with: " ")
+        return words.isEmpty ? "Done" : words.prefix(1).uppercased() + words.dropFirst()
     }
 
     /// A refusal's words without the name of what it's about in front, as the Mac's pages say them (web/src/api/
@@ -143,15 +136,6 @@ final class PhoneLink {
         return said.isEmpty ? message : said.prefix(1).uppercased() + said.dropFirst()
     }
 
-    /// The snapshot as the phone reads it: deflated (raw, RFC 1951), then base64. A week's snapshot of 418 KB is
-    /// about 14 KB so (9 Dec, measured on a user's data with 350 open to-dos).
-    static func packed(_ data: Data) -> String? {
-        (try? (data as NSData).compressed(using: .zlib))?.base64EncodedString()
-    }
-
-    static func unpacked(_ text: String) -> Data? {
-        Data(base64Encoded: text).flatMap { try? ($0 as NSData).decompressed(using: .zlib) as Data }
-    }
 }
 
 /// Friday's server on this Mac over its own HTTP API.
@@ -181,49 +165,5 @@ final class LocalFriday: FridayAPI {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
         return (status, try? JSONSerialization.jsonObject(with: data))
-    }
-}
-
-/// The stand-in for iCloud (tests/phone/standin.py) over HTTP, for the tests and the simulator.
-final class StandInStore: RecordStore {
-    struct Refused: Error { let status: Int }
-    let base: URL
-
-    init(base: URL) {
-        self.base = base
-    }
-
-    func save(_ record: LinkRecord) async throws {
-        var request = URLRequest(url: base.appendingPathComponent("records"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["type": record.type, "name": record.name,
-                                                                        "fields": record.fields])
-        try check(try await URLSession.shared.data(for: request).1)
-    }
-
-    func delete(_ name: String) async throws {
-        var request = URLRequest(url: base.appendingPathComponent("records/\(name)"))
-        request.httpMethod = "DELETE"
-        let status = (try await URLSession.shared.data(for: request).1 as? HTTPURLResponse)?.statusCode ?? 0
-        if status != 200 && status != 404 { throw Refused(status: status) }  // already gone is gone
-    }
-
-    func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
-        var parts = URLComponents(url: base.appendingPathComponent("changes"), resolvingAgainstBaseURL: false)!
-        parts.queryItems = [URLQueryItem(name: "since", value: token ?? "0")]
-        let (data, response) = try await URLSession.shared.data(from: parts.url!)
-        try check(response)
-        let said = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-        let records = (said["records"] as? [[String: Any]] ?? []).map { found in
-            LinkRecord(type: found["type"] as? String ?? "", name: found["name"] as? String ?? "",
-                       fields: (found["fields"] as? [String: Any] ?? [:]).mapValues { "\($0)" })
-        }
-        return (records, said["deleted"] as? [String] ?? [], (said["token"] as? Int).map(String.init))
-    }
-
-    private func check(_ response: URLResponse) throws {
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status != 200 { throw Refused(status: status) }
     }
 }

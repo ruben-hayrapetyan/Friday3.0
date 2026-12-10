@@ -1,0 +1,84 @@
+import Foundation
+
+/// The zone of records Friday on your iPhone and Friday on your Mac share in your iCloud's private database (C145), and
+/// what both sides do with it: the Mac app (PhoneLink.swift) and the iPhone app (iPhone/) compile this same file.
+///
+///     snapshot/<mac>   Snapshot   what the phone shows: the server's `phone_snapshot`, packed; the Mac saves it
+///     command/<id>     Command    a change made on the phone: a Friday command (`name`) and its `input` (JSON); the
+///                                 phone saves it, the Mac runs it once (its id is the Idempotency-Key) and deletes it
+///     result/<id>      Result     what came of it: `ok`, Friday's words (`message`), `command`; the Mac saves it
+struct LinkRecord: Equatable {
+    var type: String
+    var name: String
+    var fields: [String: String]
+}
+
+/// Where the records are kept: iCloud (step 3), the stand-in over HTTP, or memory in the tests.
+protocol RecordStore: AnyObject {
+    func save(_ record: LinkRecord) async throws
+    func delete(_ name: String) async throws
+    /// Every record changed after `token` as it is now, oldest first; the names deleted after it; the token to ask
+    /// with next time. A nil token is the zone's start.
+    func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?)
+}
+
+enum LinkZone {
+    /// A record's id: what follows its kind ("command/abc" → "abc").
+    static func id(of name: String) -> String {
+        name.firstIndex(of: "/").map { String(name[name.index(after: $0)...]) } ?? name
+    }
+
+    /// The snapshot as the phone reads it: deflated (raw, RFC 1951), then base64. A week's snapshot of 418 KB is
+    /// about 14 KB so (9 Dec, measured on a user's data with 350 open to-dos).
+    static func packed(_ data: Data) -> String? {
+        (try? (data as NSData).compressed(using: .zlib))?.base64EncodedString()
+    }
+
+    static func unpacked(_ text: String) -> Data? {
+        Data(base64Encoded: text).flatMap { try? ($0 as NSData).decompressed(using: .zlib) as Data }
+    }
+}
+
+/// The stand-in for iCloud (tests/phone/standin.py) over HTTP, for the tests and the simulator.
+final class StandInStore: RecordStore {
+    struct Refused: Error { let status: Int }
+    let base: URL
+
+    init(base: URL) {
+        self.base = base
+    }
+
+    func save(_ record: LinkRecord) async throws {
+        var request = URLRequest(url: base.appendingPathComponent("records"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["type": record.type, "name": record.name,
+                                                                        "fields": record.fields])
+        try check(try await URLSession.shared.data(for: request).1)
+    }
+
+    func delete(_ name: String) async throws {
+        var request = URLRequest(url: base.appendingPathComponent("records/\(name)"))
+        request.httpMethod = "DELETE"
+        let status = (try await URLSession.shared.data(for: request).1 as? HTTPURLResponse)?.statusCode ?? 0
+        if status != 200 && status != 404 { throw Refused(status: status) }  // already gone is gone
+    }
+
+    func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
+        var parts = URLComponents(url: base.appendingPathComponent("changes"), resolvingAgainstBaseURL: false)!
+        parts.queryItems = [URLQueryItem(name: "since", value: token ?? "0")]
+        let (data, response) = try await URLSession.shared.data(from: parts.url!)
+        try check(response)
+        let said = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        let records = (said["records"] as? [[String: Any]] ?? []).map { found in
+            LinkRecord(type: found["type"] as? String ?? "", name: found["name"] as? String ?? "",
+                       fields: (found["fields"] as? [String: Any] ?? [:]).mapValues { "\($0)" })
+        }
+        return (records, said["deleted"] as? [String] ?? [], (said["token"] as? Int).map(String.init))
+    }
+
+    private func check(_ response: URLResponse) throws {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status != 200 { throw Refused(status: status) }
+    }
+}

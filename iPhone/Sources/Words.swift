@@ -1,0 +1,129 @@
+import Foundation
+
+/// Times and lengths as Friday on your Mac writes them (web/src/lib/format.ts and lib/time.ts), so the phone's words
+/// are the Mac's (C143: "its words kept the same as the Mac's"). Times are local to the Mac's zone, as the snapshot
+/// gives them: "2026-10-19T14:30".
+struct Words {
+    var clock: String = "12h"  // your Clock setting: "12h" or "24h"
+    var dayStart: String = "04:00"  // when your planning day turns
+
+    static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    /// "2:30pm" or "14:30".
+    func clockTime(_ local: String) -> String {
+        let (hour, minute) = Words.hourMinute(local)
+        if clock == "24h" { return String(format: "%02d:%02d", hour % 24, minute) }
+        let twelve = (hour + 11) % 12 + 1
+        return "\(twelve)\(minute == 0 ? "" : String(format: ":%02d", minute))\(hour % 24 < 12 ? "am" : "pm")"
+    }
+
+    /// "2pm" today, "Tue 2pm" within the week, "Fri 6 Nov 5pm" further off; a bare date has no time. A time at your
+    /// day start is the end of the day before.
+    func when(_ local: String, today: String) -> String {
+        let date = String(local.prefix(10))
+        let time = local.count > 10 ? clockTime(local) : ""
+        if local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart, let before = Words.adding(-1, to: date) {
+            return "\(when(before, today: today)), end of day"
+        }
+        if local.hasPrefix(today), !time.isEmpty { return time }
+        let days = Words.days(from: today, to: date) ?? -1
+        let day = days >= 0 && days < 7 ? Words.weekday(date) : Words.dayLabel(date)
+        return time.isEmpty ? day : "\(day) \(time)"
+    }
+
+    /// "2:30–3pm", "2pm–3:30pm"'s short form "2–3:30pm" when both are pm, or "14:30–15:00".
+    func span(_ start: String, _ end: String) -> String {
+        let a = clockTime(start), b = clockTime(end)
+        if clock == "24h" { return "\(a)–\(b)" }
+        return a.suffix(2) == b.suffix(2) ? "\(a.dropLast(2))–\(b)" : "\(a)–\(b)"
+    }
+
+    /// "2h 30m", "45m".
+    static func dur(_ minutes: Int) -> String {
+        let h = minutes / 60, r = minutes % 60
+        return h > 0 ? "\(h)h\(r > 0 ? " \(r)m" : "")" : "\(r)m"
+    }
+
+    /// How late the plan finishes something, roughly: "30m", "3h", "2 days".
+    static func lateBy(_ hours: Double) -> String {
+        if hours >= 24 {
+            let days = Int((hours / 24).rounded())
+            return "\(days) day\(days == 1 ? "" : "s")"
+        }
+        return dur(max(15, Int((hours * 60 / 15).rounded()) * 15))
+    }
+
+    /// "Mon 19 Oct".
+    static func dayLabel(_ date: String) -> String {
+        guard let parts = ymd(date) else { return date }
+        return "\(weekday(date)) \(parts.day) \(months[parts.month - 1])"
+    }
+
+    static func weekday(_ date: String) -> String {
+        guard let parts = ymd(date), let day = utcDate(parts) else { return "" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return weekdays[calendar.component(.weekday, from: day) - 1]
+    }
+
+    /// The planning day a local time belongs to: before your day start it's still the day before.
+    func planningDay(_ local: String) -> String {
+        let date = String(local.prefix(10))
+        guard local.count >= 16, String(local.dropFirst(11).prefix(5)) < dayStart else { return date }
+        return Words.adding(-1, to: date) ?? date
+    }
+
+    /// Now, as a local time in the Mac's zone: "2026-10-19T14:30".
+    static func localNow(_ timezone: String, at moment: Date = Date()) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: timezone) ?? .current
+        format.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return format.string(from: moment)
+    }
+
+    static func minutes(from start: String, to end: String) -> Int? {
+        guard let a = utcMinutes(start), let b = utcMinutes(end) else { return nil }
+        return b - a
+    }
+
+    // MARK: - plain date arithmetic on local strings, as the web does it (UTC days: no zone shifts a date)
+
+    static func hourMinute(_ local: String) -> (Int, Int) {
+        let time = local.suffix(5).split(separator: ":").compactMap { Int($0) }
+        return time.count == 2 ? (time[0], time[1]) : (0, 0)
+    }
+
+    static func ymd(_ date: String) -> (year: Int, month: Int, day: Int)? {
+        let parts = date.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]) else { return nil }
+        return (parts[0], parts[1], parts[2])
+    }
+
+    static func utcDate(_ parts: (year: Int, month: Int, day: Int)) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day))
+    }
+
+    static func utcMinutes(_ local: String) -> Int? {
+        guard let parts = ymd(local), let day = utcDate(parts) else { return nil }
+        let (hour, minute) = local.count >= 16 ? hourMinute(String(local.prefix(16))) : (0, 0)
+        return Int(day.timeIntervalSince1970 / 60) + hour * 60 + minute
+    }
+
+    static func days(from a: String, to b: String) -> Int? {
+        guard let x = ymd(a).flatMap(utcDate), let y = ymd(b).flatMap(utcDate) else { return nil }
+        return Int((y.timeIntervalSince(x) / 86400).rounded())
+    }
+
+    static func adding(_ days: Int, to date: String) -> String? {
+        guard let day = ymd(date).flatMap(utcDate) else { return nil }
+        let moved = day.addingTimeInterval(Double(days) * 86400)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let c = calendar.dateComponents([.year, .month, .day], from: moved)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+}

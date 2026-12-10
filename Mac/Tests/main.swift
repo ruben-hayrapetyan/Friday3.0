@@ -1033,7 +1033,7 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(record.type == "Snapshot" && record.name == "snapshot/mac-1", "named by this Mac: \(record.name)")
     check(record.fields["version"] == "1" && record.fields["generation"] == "7" && record.fields["made"] == "2026-12-09T15:00"
           && record.fields["mac"] == "mac-1", "its fields: \(record.fields)")
-    let body = record.fields["body"].flatMap(PhoneLink.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    let body = record.fields["body"].flatMap(LinkZone.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
     check(body?["badge"] as? Int == 2 && body?["generation"] as? Int == 7, "the whole snapshot, packed: \(String(describing: body))")
     friday.snapshot?["made"] = "2026-12-09T15:01"
     check(!waited { await link.publish() } && store.saved.count == 1, "only its time changed: not saved")
@@ -1124,15 +1124,20 @@ test("phone link: the words of what happened") {
     check(PhoneLink.withoutKeys("command: ", field: "command") == "command: ", "nothing left: as it came")
     check(PhoneLink.words(of: nil, ok: false) == "Friday on your Mac couldn't do that", "no answer to read")
     check(PhoneLink.words(of: ["result": [:]], ok: true) == "Done", "done, with no message")
-    check(PhoneLink.id(of: "command/abc-1") == "abc-1" && PhoneLink.id(of: "plain") == "plain", "a record's id")
+    check(LinkZone.id(of: "command/abc-1") == "abc-1" && LinkZone.id(of: "plain") == "plain", "a record's id")
+    check(PhoneLink.words(of: ["result": ["id": 3]], ok: true, command: "add") == "Added", "the pages' word for add")
+    check(PhoneLink.words(of: ["result": [:]], ok: true, command: "done") == "Marked done", "for done")
+    check(PhoneLink.words(of: ["result": [:]], ok: true, command: "late_accept") == "Late accept", "one with none")
+    check(PhoneLink.words(of: nil, ok: true) == "Done", "no command named")
+    check(PhoneLink.words(of: ["result": ["message": ""]], ok: true, command: "stop") == "Timer stopped", "empty")
 }
 
 test("phone link: a snapshot packed and unpacked is the same, and smaller") {
     let big = Data(String(repeating: #"{"title": "Essay", "due": "2026-12-10T23:00"}, "#, count: 500).utf8)
-    let packed = PhoneLink.packed(big)
-    check(packed.flatMap(PhoneLink.unpacked) == big, "the same back")
+    let packed = LinkZone.packed(big)
+    check(packed.flatMap(LinkZone.unpacked) == big, "the same back")
     check((packed?.count ?? .max) < big.count / 10, "and much smaller: \(packed?.count ?? 0) of \(big.count)")
-    check(PhoneLink.unpacked("not base64!") == nil, "not a packed one: nothing")
+    check(LinkZone.unpacked("not base64!") == nil, "not a packed one: nothing")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
