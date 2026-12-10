@@ -13804,6 +13804,24 @@
     }
    }
   },
+  "/api/q/phone_snapshot": {
+   "get": {
+    "summary": "What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open",
+    "operationId": "phone_snapshot",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneSnapshot"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/phone_status": {
    "get": {
     "summary": "Whether Friday answers on your tailnet, at what address, and the phones paired with it.",
@@ -29079,6 +29097,112 @@
      "result"
     ],
     "title": "PhoneSetResult"
+   },
+   "PhoneSnapshot": {
+    "properties": {
+     "version": {
+      "type": "integer",
+      "title": "Version"
+     },
+     "made": {
+      "type": "string",
+      "title": "Made"
+     },
+     "generation": {
+      "type": "integer",
+      "title": "Generation"
+     },
+     "plan_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Plan Id"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "Timezone"
+     },
+     "day_start": {
+      "type": "string",
+      "title": "Day Start"
+     },
+     "clock": {
+      "type": "string",
+      "enum": [
+       "12h",
+       "24h"
+      ],
+      "title": "Clock"
+     },
+     "today": {
+      "type": "string",
+      "title": "Today"
+     },
+     "now": {
+      "$ref": "#/components/schemas/NowOut"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/PlanOut"
+     },
+     "todos": {
+      "items": {
+       "$ref": "#/components/schemas/ItemOut"
+      },
+      "type": "array",
+      "title": "Todos"
+     },
+     "decisions": {
+      "items": {
+       "$ref": "#/components/schemas/Decision"
+      },
+      "type": "array",
+      "title": "Decisions"
+     },
+     "badge": {
+      "type": "integer",
+      "title": "Badge"
+     },
+     "suggestions": {
+      "type": "integer",
+      "title": "Suggestions"
+     },
+     "timer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TimerOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "version",
+     "made",
+     "generation",
+     "plan_id",
+     "timezone",
+     "day_start",
+     "clock",
+     "today",
+     "now",
+     "plan",
+     "todos",
+     "decisions",
+     "badge",
+     "suggestions",
+     "timer"
+    ],
+    "title": "PhoneSnapshot",
+    "description": "What Friday on your iPhone shows (C94, C143\u2013C145, 9 Dec): the Mac's own answers, put together, so the phone says\nwhat the Mac's pages say, in their words and numbers. The Mac app's link sends it to the phone through your iCloud\nwhen it changes; the phone shows it, offline too, until the next."
    },
    "PhoneStatus": {
     "properties": {

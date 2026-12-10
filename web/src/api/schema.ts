@@ -3696,6 +3696,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/phone_snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open */
+        get: operations["phone_snapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/phone_status": {
         parameters: {
             query?: never;
@@ -9034,6 +9051,44 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /**
+         * PhoneSnapshot
+         * @description What Friday on your iPhone shows (C94, C143–C145, 9 Dec): the Mac's own answers, put together, so the phone says
+         *     what the Mac's pages say, in their words and numbers. The Mac app's link sends it to the phone through your iCloud
+         *     when it changes; the phone shows it, offline too, until the next.
+         */
+        PhoneSnapshot: {
+            /** Version */
+            version: number;
+            /** Made */
+            made: string;
+            /** Generation */
+            generation: number;
+            /** Plan Id */
+            plan_id: number | null;
+            /** Timezone */
+            timezone: string;
+            /** Day Start */
+            day_start: string;
+            /**
+             * Clock
+             * @enum {string}
+             */
+            clock: "12h" | "24h";
+            /** Today */
+            today: string;
+            now: components["schemas"]["NowOut"];
+            plan: components["schemas"]["PlanOut"];
+            /** Todos */
+            todos: components["schemas"]["ItemOut"][];
+            /** Decisions */
+            decisions: components["schemas"]["Decision"][];
+            /** Badge */
+            badge: number;
+            /** Suggestions */
+            suggestions: number;
+            timer: components["schemas"]["TimerOut"] | null;
         };
         /** PhoneStatus */
         PhoneStatus: {
@@ -20853,6 +20908,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    phone_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneSnapshot"];
                 };
             };
         };

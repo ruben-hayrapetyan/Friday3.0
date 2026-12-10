@@ -967,6 +967,14 @@ VERBS = {
         False,
         "Use Friday on your phone over Tailscale, or stop: off, Friday answers on this Mac alone.",
     ),
+    "phone_snapshot": Verb(
+        "GET",
+        "/api/q/phone_snapshot",
+        commands.Empty,
+        False,
+        False,
+        "What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open",
+    ),
     "phone_status": Verb(
         "GET",
         "/api/q/phone_status",
