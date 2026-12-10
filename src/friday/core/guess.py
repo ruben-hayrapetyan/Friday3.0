@@ -7,6 +7,8 @@ import re
 from collections import Counter
 from collections.abc import Container, Iterable
 
+from friday.core.dates import MONTH_NAMES, TIME_WORDS, TOMORROW, WEEKDAY_NAMES
+
 COURSE = re.compile(r"\b([A-Z]{2,5})\s?(\d{4})\b")
 # Study guides, review sheets and practice exams are exam prep (personal's decision 45), ahead of everything else.
 STUDY = re.compile(
@@ -21,11 +23,35 @@ PROBLEM_SET = re.compile(
 # homework and problem sets as a title says them, or an assignment. An exam or quiz is read as one, with its prep.
 HANDED_IN = re.compile(rf"{PROBLEM_SET.pattern}|\bassignments?\b", re.IGNORECASE)
 WORDS = (  # the first that matches wins
-    ("Exam prep", re.compile(r"\b(prelim|midterm|exam|final exam|quiz)\b", re.IGNORECASE)),
     ("Project", re.compile(r"\bproject\b", re.IGNORECASE)),
     ("Assignment", re.compile(r"\b(essay|paper|draft|write[- ]?up|lab)\b", re.IGNORECASE)),
     ("Reading", re.compile(r"\b(read|reading|chapter|ch\.)", re.IGNORECASE)),
 )
+
+
+# An exam or quiz a title names. A title about it is its prep; one that names it in front of other work is that work,
+# for the exam (9 Dec, the user: "Quiz corrections", done after the quiz, was read as the quiz's prep and so never
+# planned after its due; "Midterm paper" was too). In English what a thing is comes last: "quiz corrections" are
+# corrections. So what follows the exam's name decides: nothing, its prep, a time or a little word between, and the
+# title is about the exam ("Quiz 3", "Midterm review", "Quiz on Friday", "Prelim 2 tomorrow"); another word, and it's
+# other work. Its number, a second name and a course code are part of the name ("Midterm exam II", "Quiz CS 2110").
+EXAM_NAME = re.compile(r"\b(prelim|midterm|exam|final exam|quiz)\b", re.IGNORECASE)
+PREP = frozenset({"prep", "preparation", "review", "reviewing", "study", "studying", "practice", "cram", "cramming"})
+WHEN = frozenset({*WEEKDAY_NAMES, *TOMORROW, *TIME_WORDS, *MONTH_NAMES, "today", "tonight", "morning", "afternoon",
+                  "evening", "night", "week", "weekend", "next", "this"})  # fmt: skip
+BETWEEN = frozenset({"for", "on", "in", "at", "by", "due", "before", "after", "about", "of", "from", "to", "the", "a",
+                     "an", "and", "or", "with", "is"})  # fmt: skip
+NAMED = re.compile(r"\b[a-z]{2,5}\s?\d{4}\b|\S*\d\S*|\b[ivx]{1,4}\b", re.IGNORECASE)  # a course code, a number
+
+
+def about_an_exam(title: str) -> bool:
+    """Whether a title is about the exam or quiz it names (its prep), not other work for it."""
+    found = EXAM_NAME.search(title)
+    if found is None:
+        return False
+    rest = NAMED.sub(" ", EXAM_NAME.sub(" ", title[found.end() :]))
+    after = re.search(r"[^\W\d_]+|[^\w\s]", rest.lower())
+    return after is None or not after[0].isalpha() or after[0] in PREP | WHEN | BETWEEN  # punctuation ends the name
 
 
 def guess_preset(title: str, presets: Container[str]) -> str | None:
@@ -34,8 +60,12 @@ def guess_preset(title: str, presets: Container[str]) -> str | None:
         found = "Exam prep"
     elif PROBLEM_SET.search(title):
         found = "Assignment"
+    elif about_an_exam(title):
+        found = "Exam prep"
     else:
         found = next((preset for preset, words in WORDS if words.search(title)), None)
+        if found is None and EXAM_NAME.search(title):
+            found = "Assignment"  # other work for an exam or quiz is schoolwork: "Quiz corrections"
     return found if found is not None and found in presets else None
 
 

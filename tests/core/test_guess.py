@@ -3,7 +3,7 @@
 import pytest
 
 from friday.core.calendars import fallback_level, rating_key
-from friday.core.guess import course_of, course_word, guess_preset, subject_of, subjects
+from friday.core.guess import about_an_exam, course_of, course_word, guess_preset, subject_of, subjects
 
 PRESETS = {"Assignment", "Reading", "Exam prep", "Project", "Errand"}
 
@@ -22,6 +22,30 @@ PRESETS = {"Assignment", "Reading", "Exam prep", "Project", "Errand"}
         ("Math quiz prep", "Exam prep"),
         ("Prep for midterm", "Exam prep"),
         ("ECON final exam", "Exam prep"),
+        # what follows an exam's name decides (9 Dec): nothing, prep, a time or a little word, and it's about the exam
+        ("Quiz 3", "Exam prep"),
+        ("CS 2110 Prelim 2", "Exam prep"),
+        ("Midterm review", "Exam prep"),
+        ("Exam review", "Exam prep"),
+        ("Midterm exam", "Exam prep"),
+        ("Quiz on Friday", "Exam prep"),
+        ("Prelim tomorrow", "Exam prep"),
+        ("Quiz tonight", "Exam prep"),
+        ("Quiz Dec 12", "Exam prep"),
+        ("Quiz: chapter 4", "Exam prep"),
+        ("Quiz #3 (ch 5)", "Exam prep"),
+        ("Prelim II", "Exam prep"),
+        ("Quiz CS 2110", "Exam prep"),
+        ("Study for quiz", "Exam prep"),
+        # ... another word, and it's other work for the exam: schoolwork, or the kind that word says
+        ("Quiz corrections", "Assignment"),
+        ("Math quiz 3 corrections", "Assignment"),
+        ("Midterm exam corrections", "Assignment"),
+        ("Quiz corrections for the midterm", "Assignment"),
+        ("Exam reflection", "Assignment"),
+        ("Midterm paper", "Assignment"),
+        ("Final exam project", "Project"),
+        ("Exam reading", "Reading"),
         ("History essay draft", "Assignment"),
         ("Lab report 3", "Assignment"),
         ("Read chapter 7", "Reading"),
@@ -38,6 +62,18 @@ def test_a_title_says_its_kind(title: str, preset: str | None) -> None:
 
 def test_only_kinds_you_have_are_guessed() -> None:
     assert guess_preset("Study guide", {"Assignment"}) is None
+    assert guess_preset("Quiz corrections", {"Exam prep"}) is None  # schoolwork, but you have no Assignment
+    assert guess_preset("Quiz 3", {"Assignment"}) is None
+
+
+@pytest.mark.parametrize("title", ["Quiz 3", "Midterm review", "Quiz on Friday", "Prelim II", "Quiz", "quiz  "])
+def test_a_title_about_an_exam_is_about_it(title: str) -> None:
+    assert about_an_exam(title)
+
+
+@pytest.mark.parametrize("title", ["Quiz corrections", "Midterm paper", "Buy groceries", "", "Final project"])
+def test_a_title_naming_other_work_or_no_exam_isnt(title: str) -> None:
+    assert not about_an_exam(title)
     assert guess_preset("pset 3", set()) is None
 
 
