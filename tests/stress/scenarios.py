@@ -616,10 +616,14 @@ def done_for_tonight(folder: Path) -> World:
 
 
 def check_done_for_tonight(w: World) -> list[str]:
-    tonight = [b for b in blocks_of(w, "Reading") if b["start"] < at(1, "04:00")]
-    corrections = blocks_of(w, "Quiz corrections")
+    """Done with work at 8pm: nothing more that night, what's due tonight included; what then can't be done on time
+    is late, and the Inbox asks about it (18939117, 13 Nov). This check was written on 26 Oct, before that, and wanted
+    the work due at 11pm kept tonight (found failing 9 Dec, before that day's changes as after)."""
+    both = blocks_of(w, "Reading") + blocks_of(w, "Quiz corrections")
+    tonight = [b for b in both if b["start"] < at(1, "04:00")]
+    asked = [d for d in w.do("status")["decisions"] if d.get("kind") == "late" and "Quiz corrections" in d["title"]]
     return expect(not tonight, f"work planned tonight after done with work: {tonight}") + expect(
-        bool(corrections) and corrections[0]["start"] < at(0, "23:00"), "work due tonight wasn't kept tonight"
+        bool(asked), "work due tonight, late once you were done, isn't asked about in the Inbox"
     )
 
 
