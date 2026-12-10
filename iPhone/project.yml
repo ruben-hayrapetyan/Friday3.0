@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: J9SGR27W4A  # Ruben Hayrapetyan's team (its Developer ID signs the Mac app)
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
@@ -24,6 +24,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.phone
         PRODUCT_NAME: Friday
+        CODE_SIGN_ENTITLEMENTS: FridayPhone.entitlements  # iCloud (Friday's container) and push
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Friday
@@ -35,6 +36,7 @@ targets:
       properties:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true  # the stand-in for iCloud on this Mac, in the simulator
+        UIBackgroundModes: [remote-notification]  # iCloud's silent push: the Mac saved something new
   FridayPhoneUITests:
     type: bundle.ui-testing
     platform: iOS

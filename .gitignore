@@ -66,3 +66,9 @@ mutants/
 # The iPhone app: its Xcode project and Info.plist are made from iPhone/project.yml (xcodegen)
 iPhone/FridayPhone.xcodeproj/
 iPhone/Generated/
+
+# Mac/provision.sh: the profiles it keeps (development ones name this Mac) and the project it makes them with
+Mac/profiles/
+Mac/Provisioning/FridayProvisioning.xcodeproj/
+# The iPhone app's exported and built leftovers
+iPhone/build/

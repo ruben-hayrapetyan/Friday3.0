@@ -1,0 +1,30 @@
+# Registers Friday's Mac app IDs with iCloud (Friday's container) and push, and makes their profiles: Mac/provision.sh.
+# Friday (com.rubenhayrapetyan.friday.web, CloudKit's Production) and Friday Test (….test, Development).
+name: FridayProvisioning
+options:
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: J9SGR27W4A
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  Friday:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.web
+        CODE_SIGN_ENTITLEMENTS: Friday-production.entitlements
+  FridayTest:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.test
+        CODE_SIGN_ENTITLEMENTS: Friday-development.entitlements
