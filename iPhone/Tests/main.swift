@@ -371,6 +371,20 @@ await test("phone: an event added shows on the calendar at once, and is sent as 
     check(phone.said == Said(message: "Added Study group", ok: true, undo: 51), "as the Mac's pane says it")
 }
 
+await test("Friday's ring: as far round the week as the Mac's icon, closed on Friday") {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "America/New_York")!
+    let at = { (y: Int, m: Int, d: Int, h: Int) in
+        FridayCountdown(at: calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h))!, calendar: calendar)
+    }
+    check(at(2026, 11, 14, 0).ringLevel == 0.02, "Saturday's start: where the ring begins")
+    let thursday = at(2026, 11, 19, 12).ringLevel
+    check(abs(thursday - 5.5 / 6) < 0.001, "Thursday noon: five and a half of the week's six days: \(thursday)")
+    check(abs(at(2026, 11, 17, 0).ringLevel - 0.5) < 0.001, "Tuesday's start: half way")
+    check(at(2026, 11, 20, 9).ringLevel == 1 && at(2026, 11, 20, 9).isFriday, "Friday: closed")
+    check(at(2026, 11, 19, 23).ringLevel <= 0.995, "never closed before Friday")
+}
+
 // MARK: - black box: the phone, driven
 
 await test("phone: no Mac yet says so once the zone's been read; a Mac's snapshot shows") {

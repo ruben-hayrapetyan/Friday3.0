@@ -40,13 +40,24 @@ enum Look {
     }
 }
 
-/// Friday's mark: a ring, as on the Mac's pages and its Dock icon (web/src/shell/Sidebar.tsx), in its ink.
+/// Friday's mark: the ring of the Mac's icon (Mac/Shared/FridayIcon.swift), filling clockwise from twelve as the week
+/// comes round to Friday and closed in gold all Friday, live, as the Mac's Dock icon (Mac/Shared/FridayCountdown.swift).
 struct FridayRing: View {
     var size: CGFloat = 12
     var color: Color = Look.accent
 
     var body: some View {
-        Circle().strokeBorder(color, lineWidth: size * 0.22).frame(width: size, height: size).accessibilityHidden(true)
+        let week = FridayCountdown(at: Clock.now(), calendar: .current)
+        let line = max(size * 0.2, 1.6)
+        ZStack {
+            Circle().stroke(color.opacity(0.22), lineWidth: line)
+            Circle().trim(from: 0, to: week.ringLevel)
+                .stroke(week.isFriday ? Look.mark : color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .padding(line / 2)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

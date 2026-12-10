@@ -3,6 +3,7 @@
 //
 //   makeicon <out.iconset> [--ribbon WORD]   the icon, every size macOS asks for (Friday Test's: "TEST")
 //   makeicon --week <out.png> [size]   Saturday to Friday side by side, for review
+//   makeicon --ios <out.png>           the iPhone app's icon: the whole square, opaque, 1024 pixels
 import AppKit
 
 func png(size: CGFloat, draw: (NSRect) -> Void) -> NSBitmapImageRep? {
@@ -19,6 +20,24 @@ func png(size: CGFloat, draw: (NSRect) -> Void) -> NSBitmapImageRep? {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "--ios", arguments.count >= 2 {
+    // The iPhone app's icon (iPhone/make-icon.sh): the bundle's own picture, the ring at about Thursday, on the whole
+    // square, opaque, 1024 pixels, as the home screen and the App Store want it; iOS rounds the corners.
+    let size = 1024
+    // drawn into a context with no alpha at all: the App Store turns an iPhone icon with an alpha channel away
+    guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { exit(1) }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    FridayIcon.draw(in: NSRect(x: 0, y: 0, width: size, height: size), progress: FridayIcon.restingProgress,
+                    isFriday: false, fullBleed: true)
+    NSGraphicsContext.restoreGraphicsState()
+    guard let image = context.makeImage(),
+          let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+    try! png.write(to: URL(fileURLWithPath: arguments[1]))
+    exit(0)
+}
 
 if arguments.first == "--week", arguments.count >= 2 {
     // Saturday morning through Friday, one tile a day, at noon.
