@@ -32,8 +32,9 @@ enum FridayIcon {
     }
 
     /// Draws into the current graphics context; `ribbon`, a band across the foot with its word (Friday Test's
-    /// "TEST", so the two Fridays can be told apart in the Dock).
-    static func draw(in canvas: NSRect, progress: Double, isFriday: Bool, ribbon: String? = nil) {
+    /// "TEST", so the two Fridays can be told apart in the Dock). `fullBleed`: the whole square, no margin or shadow,
+    /// as an iPhone's home screen wants it (iOS rounds the corners itself; iPhone/make-icon.sh).
+    static func draw(in canvas: NSRect, progress: Double, isFriday: Bool, ribbon: String? = nil, fullBleed: Bool = false) {
         let size = canvas.width
         // Under 64 pixels — the menu bar, a list, Finder at its smallest —
         // the drawing simplifies the way Apple's own icons do: less margin,
@@ -43,13 +44,13 @@ enum FridayIcon {
 
         // The rounded square, on the standard macOS icon grid, with the
         // shadow the system's own icons sit on.
-        let inset = size * (small ? 0.04 : 0.098)
+        let inset = fullBleed ? 0 : size * (small ? 0.04 : 0.098)
         let rect = canvas.insetBy(dx: inset, dy: inset)
-        let corner = rect.width * 0.225
+        let corner = fullBleed ? 0 : rect.width * 0.225
         let tile = NSBezierPath(roundedRect: rect, xRadius: corner, yRadius: corner)
 
         NSGraphicsContext.saveGraphicsState()
-        if !small {
+        if !small && !fullBleed {
             let shadow = NSShadow()
             shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
             shadow.shadowBlurRadius = size * 0.022

@@ -47,7 +47,9 @@ struct NowBar: View {
             switch state {
             case .timing(_, _, _, let block): return (Look.now, block.map { Day.progress($0, at: now) } ?? 1)
             case .on(let block): return (Paint.of(block), Day.progress(block, at: now))
-            case .free: return (Look.accent, 1)  // nothing on: Friday's ring, whole
+            case .free:  // nothing on: Friday's ring, as far round the week as it's come
+                let week = FridayCountdown(at: Clock.now(), calendar: .current)
+                return (week.isFriday ? Look.mark : Look.accent, week.ringLevel)
             }
         }()
         ZStack {

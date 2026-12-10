@@ -20,10 +20,13 @@ targets:
     sources:
       - Sources
       - path: ../Mac/Sources/LinkZone.swift  # the zone the Mac app shares: one file, both apps
+      - path: ../Mac/Shared/FridayCountdown.swift  # how far the week has come to Friday: the ring's, as the Mac's icon
+      - Resources  # the icon: the Mac's, drawn by iPhone/make-icon.sh
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.phone
         PRODUCT_NAME: Friday
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: FridayPhone.entitlements  # iCloud (Friday's container) and push
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES

@@ -191,3 +191,9 @@ struct EventDraft: Equatable {
         ]
     }
 }
+
+extension FridayCountdown {
+    /// How much of Friday's ring is drawn: never quite nothing (Saturday still shows where it starts), never quite
+    /// closed until Friday, as the Mac's icon draws it.
+    var ringLevel: Double { isFriday ? 1 : min(max(progress, 0.02), 0.995) }
+}
