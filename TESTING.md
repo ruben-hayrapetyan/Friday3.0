@@ -24,6 +24,12 @@ The iPhone link (C145) is tested on both sides of iCloud: the server's in `tests
 `tests/system/test_phone_link_pipeline.py`, the stand-in for iCloud in `tests/phone/`, the Mac app's link in
 `Mac/Tests/main.swift` (`Mac/test.sh`), and the three together in `tests/system/test_phone_link_e2e.py`, which builds
 the link from the app's own Swift: it needs the Mac, so it runs in the release check's Mac half (debian skips it).
+The iPhone app (iPhone/) has three layers of its own: its logic (words, the snapshot it reads, the changes it shows at
+once and sends) in `iPhone/test.sh`, run on the Mac against a real snapshot kept in the server's shape
+(`tests/phone/test_fixture.py`); its screens in `iPhone/UITests`, driven in the simulator by
+`tests/system/test_iphone_app.py` against the web screen tests' Friday (Alex's Thursday at 2pm, `tests/phone/demo.py
+--screen`) through the stand-in and the Mac's link, which then checks the Mac made each change once; and a look at
+its screenshots (SHOTS=folder). Both need the Mac (the simulator: Xcode, an iOS runtime, xcodegen): the Mac half.
 
 ## Fixing a bug
 

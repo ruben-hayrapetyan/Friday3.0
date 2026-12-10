@@ -62,3 +62,7 @@ site/downloads/
 # mutation runs (scripts/mutation.sh)
 .mutants/
 mutants/
+
+# The iPhone app: its Xcode project and Info.plist are made from iPhone/project.yml (xcodegen)
+iPhone/FridayPhone.xcodeproj/
+iPhone/Generated/

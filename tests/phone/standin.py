@@ -6,6 +6,10 @@ What it keeps is what CloudKit's zone does, as far as the link uses it: records 
 saving one replaces it; deleting one leaves a mark; and "what changed since this token" gives each changed record as it
 is now, the names deleted, and a new token. Nothing is kept on disk.
 
+One thing iCloud doesn't do, for the screen tests: `hold`. While on, the changes stop just before the first command a
+phone saved, so the Mac doesn't see it yet, and the token doesn't pass it, so nothing is lost: a screen test sees what
+the phone shows before the Mac answers (UI principles §2), however quick the Mac is, then lets go.
+
     uv run python -m tests.phone.standin --port 8790     (for the simulator: http://127.0.0.1:8790)
 """
 
@@ -27,6 +31,7 @@ class Zone:
     records: dict[str, dict[str, Any]] = field(default_factory=dict)
     deleted: dict[str, int] = field(default_factory=dict)
     change: int = 0
+    held: bool = False  # commands kept back from the changes, for screen tests: see the module's note
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def save(self, kind: str, name: str, fields: dict[str, Any]) -> dict[str, Any]:
@@ -53,13 +58,24 @@ class Zone:
         """Every record changed after `since`, as it is now, oldest change first; the names deleted after it; and the
         token to ask with next time."""
         with self.lock:
-            changed = sorted((r for r in self.records.values() if r["change"] > since), key=lambda r: r["change"])
-            gone = sorted((n for n, c in self.deleted.items() if c > since), key=lambda n: self.deleted[n])
-            return {"records": [dict(r) for r in changed], "deleted": gone, "token": self.change}
+            until = self.change
+            if self.held:  # up to the first command: it and everything after it wait for the hold to go
+                commands = [r["change"] for r in self.records.values()
+                            if r["type"] == "Command" and r["change"] > since]  # fmt: skip
+                until = min(commands, default=until + 1) - 1
+            changed = sorted((r for r in self.records.values() if since < r["change"] <= until),
+                             key=lambda r: r["change"])  # fmt: skip
+            gone = sorted((n for n, c in self.deleted.items() if since < c <= until), key=lambda n: self.deleted[n])
+            return {"records": [dict(r) for r in changed], "deleted": gone, "token": until}
+
+    def hold(self, on: bool) -> None:
+        with self.lock:
+            self.held = on
 
 
 def app(zone: Zone | None = None) -> Starlette:
-    """The zone over HTTP: POST /records {type, name, fields}, DELETE /records/{name}, GET /changes?since=N."""
+    """The zone over HTTP: POST /records {type, name, fields}, DELETE /records/{name}, GET /changes?since=N, and for
+    screen tests POST /hold {on}."""
     kept = zone or Zone()
 
     async def save(request: Request) -> JSONResponse:
@@ -81,10 +97,15 @@ def app(zone: Zone | None = None) -> Starlette:
             return JSONResponse({"error": "since is a token: a whole number"}, status_code=400)
         return JSONResponse(kept.changes(since))
 
+    async def hold(request: Request) -> JSONResponse:
+        kept.hold(bool((await request.json()).get("on")))
+        return JSONResponse({"held": kept.held})
+
     return Starlette(routes=[
         Route("/records", save, methods=["POST"]),
         Route("/records/{name:path}", delete, methods=["DELETE"]),
         Route("/changes", changes, methods=["GET"]),
+        Route("/hold", hold, methods=["POST"]),
     ])  # fmt: skip
 
 

@@ -87,3 +87,36 @@ def test_over_http_what_isnt_right_is_refused() -> None:
     client = TestClient(app())
     assert client.post("/records", json={"type": "Command"}).status_code == 400
     assert client.get("/changes", params={"since": "soon"}).status_code == 400
+
+
+def test_held_a_phones_command_waits_and_nothing_is_lost() -> None:
+    """For screen tests: while held, the changes stop just before the first command, and the token doesn't pass it."""
+    zone = Zone()
+    zone.save("Snapshot", "snapshot/mac", {"made": "9:00"})
+    zone.hold(True)
+    zone.save("Command", "command/a", {"name": "add"})
+    zone.save("Snapshot", "snapshot/mac", {"made": "9:01"})  # after it: waits too, in order
+    seen = zone.changes(0)
+    assert seen["records"] == [] and seen["token"] == 1  # the 9:00 one, change 1, was replaced at change 3: it waits
+    zone.hold(False)
+    seen = zone.changes(seen["token"])
+    assert [r["name"] for r in seen["records"]] == ["command/a", "snapshot/mac"] and seen["token"] == 3
+
+
+def test_held_what_came_before_the_command_still_comes() -> None:
+    zone = Zone()
+    zone.save("Result", "result/x", {"ok": "true"})
+    zone.hold(True)
+    zone.save("Command", "command/a", {"name": "add"})
+    assert [r["name"] for r in zone.changes(0)["records"]] == ["result/x"] and zone.changes(0)["token"] == 1
+    zone.hold(False)
+    assert [r["name"] for r in zone.changes(1)["records"]] == ["command/a"]
+
+
+def test_hold_over_http() -> None:
+    client = TestClient(app())
+    assert client.post("/hold", json={"on": True}).json() == {"held": True}
+    client.post("/records", json={"type": "Command", "name": "command/a", "fields": {}})
+    assert client.get("/changes", params={"since": 0}).json()["records"] == []
+    client.post("/hold", json={"on": False})
+    assert [r["name"] for r in client.get("/changes", params={"since": 0}).json()["records"]] == ["command/a"]

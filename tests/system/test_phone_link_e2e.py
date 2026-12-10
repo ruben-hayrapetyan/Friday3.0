@@ -43,7 +43,8 @@ def tool(tmp_path_factory: pytest.TempPathFactory) -> Path:
     arch = subprocess.run(["uname", "-m"], capture_output=True, text=True, check=True).stdout.strip()
     subprocess.run(
         ["xcrun", "swiftc", "-swift-version", "5", "-target", f"{arch}-apple-macos14.0", "-sdk", sdk.stdout.strip(),
-         str(MAC / "Sources/PhoneLink.swift"), str(MAC / "tools/PhoneLinkRound/main.swift"), "-o", str(out)],
+         str(MAC / "Sources/LinkZone.swift"), str(MAC / "Sources/PhoneLink.swift"),
+         str(MAC / "tools/PhoneLinkRound/main.swift"), "-o", str(out)],
         check=True, capture_output=True,
     )  # fmt: skip
     return out
