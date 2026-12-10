@@ -66,7 +66,7 @@ final class FridayPhoneUITests: XCTestCase {
     func test1_theCalendarShowsYourMacsDayAndWhatsOnNow() {
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 60))
         XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov")
-        XCTAssert(app.staticTexts["November"].exists, "the month, as Calendar heads it")
+        XCTAssertEqual(app.descendants(matching: .any)["calendar.month"].label, "November", "the month, by Friday's ring")
         XCTAssert(app.buttons["Thursday 12 Nov, today"].isSelected, "today chosen in the week")
         XCTAssert(block("CHEM 2090 Lab").exists && block("Advising appointment").exists, "the day's blocks")
         let line = app.descendants(matching: .any)["now.line"]
@@ -95,16 +95,17 @@ final class FridayPhoneUITests: XCTestCase {
     }
 
     func test3_aToDoAddedWithPlusShowsAtOnceThenAsYourMacMadeIt() {
-        XCTAssert(app.buttons["Add a to-do"].firstMatch.waitForExistence(timeout: 60))
+        XCTAssert(app.tabBars.buttons["To-do"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["To-do"].tap()
+        XCTAssert(app.buttons["Add a to-do"].waitForExistence(timeout: 10), "To-do's + adds a to-do")
         hold(true)
         addTeardownBlock { self.hold(false) }
-        app.buttons["Add a to-do"].firstMatch.tap()
+        app.buttons["Add a to-do"].tap()
         let field = app.textFields["todo.add"]
         XCTAssert(field.waitForExistence(timeout: 5))
         field.typeText("Buy oat milk ~20m")
         shot("3-add")
         app.buttons["Add"].tap()
-        app.tabBars.buttons["To-do"].tap()
         XCTAssert(containing("Buy oat milk ~20m").waitForExistence(timeout: 5), "shown at once, as typed")
         XCTAssert(containing("Sending to your Mac").exists, "before the Mac has it")
         shot("3-todo-sending")
@@ -116,6 +117,52 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(made.waitForExistence(timeout: 30), "made on the Mac")
         XCTAssert(!containing("Sending to your Mac").exists, "once")
         shot("3-todo")
+    }
+
+    func test3b_anEventAddedWithPlusOnTheCalendarShowsAtOnceThenAsYourMacMadeIt() {
+        XCTAssert(app.buttons["New event"].waitForExistence(timeout: 60), "the calendar's + adds an event")
+        hold(true)
+        addTeardownBlock { self.hold(false) }
+        app.buttons["New event"].tap()
+        let title = app.textFields["event.title"]
+        XCTAssert(title.waitForExistence(timeout: 5))
+        title.typeText("Study group")
+        XCTAssert(app.switches["All day"].exists && containing("Starts").exists && containing("Repeat").exists,
+                  "as Calendar's New Event: all day, its times, how it repeats")
+        shot("3b-new-event")
+        app.buttons["Add"].tap()
+        XCTAssert(block("Study group").waitForExistence(timeout: 5), "on the calendar at once")
+        XCTAssert(containing("Sending to your Mac").exists, "before the Mac has it")
+        shot("3b-event-sending")
+        hold(false)
+        XCTAssert(containing("Added Study group").waitForExistence(timeout: 90), "the Mac's words for it")
+        let made = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'block' AND label ENDSWITH %@", ", Study group")).firstMatch
+        XCTAssert(made.waitForExistence(timeout: 30))
+        XCTAssert(!containing("Sending to your Mac").exists, "made on the Mac, once")
+        shot("3b-event")
+    }
+
+    func test3c_showSwitchesWhatTheCalendarDraws() {
+        XCTAssert(app.buttons["Show"].waitForExistence(timeout: 60))
+        XCTAssert(block("Seminar paper").waitForExistence(timeout: 30), "Friday's plan: the paper's time tonight")
+        app.buttons["Show"].tap()
+        let plan = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday's plan")).firstMatch
+        XCTAssert(plan.waitForExistence(timeout: 5))
+        XCTAssertEqual(plan.value as? String, "1", "on at first")
+        XCTAssert(app.descendants(matching: .any).matching(identifier: "show.calendar").count >= 1, "the calendars")
+        XCTAssert(containing("What the calendar draws. It never changes the plan.").exists, "the Mac's words")
+        shot("3c-show")
+        plan.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()  // its switch
+        XCTAssertEqual(plan.value as? String, "0")
+        app.buttons["Done"].tap()
+        XCTAssert(!block("Seminar paper").exists, "Friday's plan off: its blocks aren't drawn")
+        XCTAssert(block("CHEM 2090 Lab").exists, "the events are")
+        app.buttons["Show"].tap()
+        XCTAssert(plan.waitForExistence(timeout: 5))
+        plan.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        app.buttons["Done"].tap()
+        XCTAssert(block("Seminar paper").waitForExistence(timeout: 5), "on again")
     }
 
     func test4_searchFindsToDosByWord() {

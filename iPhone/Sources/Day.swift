@@ -124,3 +124,70 @@ extension Snapshot {
         return out
     }
 }
+
+/// A new event, as the Mac's new-event pane has it (web/src/shell/EventPane.tsx): its title, where, all day or its
+/// times, how it repeats, notes. Times are local to the Mac's zone.
+struct EventDraft: Equatable {
+    var title = ""
+    var location = ""
+    var notes = ""
+    var allDay = false
+    var start: String
+    var end: String
+    var every = ""  // a repeat's rule, as the Mac's choices give it ("rrule:FREQ=DAILY"); "" doesn't repeat
+
+    /// A new event on `day`: at the next hour when that's today, else 9am; an hour long.
+    static func on(_ day: String, now: String) -> EventDraft {
+        let hour = day == String(now.prefix(10)) ? min(23, Words.hourMinute(String(now.prefix(16))).0 + 1) : 9
+        let start = String(format: "%@T%02d:00", day, hour)
+        return EventDraft(start: start, end: Words.shifted(start, by: 60))
+    }
+
+    /// The first and last day an all-day event covers, and the switch between all day and times (as the pane: 9 to 10).
+    var day: String { String(start.prefix(10)) }
+
+    mutating func setAllDay(_ on: Bool) {
+        allDay = on
+        start = on ? "\(day)T00:00" : "\(day)T09:00"
+        end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"
+    }
+
+    /// Starts moved: ends with it, keeping the length (as Calendar does).
+    mutating func move(to newStart: String) {
+        let length = Words.minutes(from: start, to: end) ?? 60
+        start = newStart
+        end = Words.shifted(newStart, by: max(length, allDay ? 1440 : 15))
+    }
+
+    var valid: Bool { !title.trimmingCharacters(in: .whitespaces).isEmpty && end > start }
+
+    /// What `add` is sent: an event at its time; all day, one that keeps no time from work (as the pane sends it).
+    var input: [String: Any]? {
+        guard valid else { return nil }
+        var out: [String: Any] = ["title": title.trimmingCharacters(in: .whitespaces), "when": "fixed", "start": start,
+                                  "end": end, "blocks_time": !allDay]
+        let place = location.trimmingCharacters(in: .whitespaces)
+        if !place.isEmpty { out["location"] = place }
+        if !notes.isEmpty { out["notes"] = notes }
+        if !every.isEmpty { out["every"] = every }
+        return out
+    }
+
+    /// The Mac's repeat choices for an event on this day (web/src/shell/repeats.ts repeatChoices), in its words.
+    var repeatChoices: [(value: String, label: String)] {
+        let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        let rrule = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+        let weekday = ["Sun": 6, "Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5][Words.weekday(day)] ?? 0
+        let date = Words.ymd(day)?.day ?? 1
+        let tail = (11...13).contains(date % 100) ? "th" : ["th", "st", "nd", "rd"].indices.contains(date % 10)
+            ? ["th", "st", "nd", "rd"][date % 10] : "th"
+        return [
+            ("", "Doesn't repeat"),
+            ("rrule:FREQ=DAILY", "Every day"),
+            ("rrule:FREQ=WEEKLY;BYDAY=\(rrule[weekday])", "Every week on \(names[weekday])"),
+            ("rrule:FREQ=WEEKLY;INTERVAL=2;BYDAY=\(rrule[weekday])", "Every other \(names[weekday])"),
+            ("rrule:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "Every weekday (Mon–Fri)"),
+            ("rrule:FREQ=MONTHLY;BYMONTHDAY=\(date)", "Every month on the \(date)\(tail)"),
+        ]
+    }
+}

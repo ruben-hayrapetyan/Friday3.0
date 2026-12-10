@@ -1,0 +1,58 @@
+import SwiftUI
+
+/// Friday's look, as the Mac's pages have it (web/src/theme/look.ts): paper and ink, a cool desk with pages on it,
+/// color spent on content and never on chrome; an iron-gall navy ink for what you tap; one red kept for now and
+/// overdue, a gold mark for what needs you. Three faces, one job each: serif headings (what you're looking at), sans
+/// for what people wrote, mono for what Friday prints. Apple's own faces: New York, SF and SF Mono.
+enum Look {
+    static let desk = paper(0xeceee9, 0x0f1113)  // the page behind
+    static let leaf = paper(0xfbfbf8, 0x1a1d20)  // a page on it: the day, a list's rows
+    static let ink = paper(0x1a1d1c, 0xe8ebe7)
+    static let accent = paper(0x1b395e, 0x91b4e1)  // Friday's navy ink (oklch 0.34/0.76, 0.075, 255)
+    static let now = paper(0xc7332a, 0xee6a5e)  // now and overdue, nothing else
+    static let mark = paper(0xb08423, 0xd8a94a)  // what needs you
+
+    static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
+        .system(style, design: .serif).weight(weight)
+    }
+
+    static func printed(_ style: Font.TextStyle, _ weight: Font.Weight = .regular) -> Font {
+        .system(style, design: .monospaced).weight(weight)
+    }
+
+    static func paper(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(UIColor { trait in rgb(trait.userInterfaceStyle == .dark ? dark : light) })
+    }
+
+    static func rgb(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+                blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+    }
+
+    /// Navigation titles in Friday's serif, as its pages head each place.
+    static func titles() {
+        func serif(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
+            let base = UIFont.systemFont(ofSize: size, weight: weight)
+            return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
+        }
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, .bold)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, .semibold)]
+    }
+}
+
+/// Friday's mark: a ring, as on the Mac's pages and its Dock icon (web/src/shell/Sidebar.tsx), in its ink.
+struct FridayRing: View {
+    var size: CGFloat = 12
+    var color: Color = Look.accent
+
+    var body: some View {
+        Circle().strokeBorder(color, lineWidth: size * 0.22).frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+/// Paper behind a list: the desk, rows on leaves.
+extension View {
+    func onPaper() -> some View {
+        scrollContentBackground(.hidden).background(Look.desk)
+    }
+}

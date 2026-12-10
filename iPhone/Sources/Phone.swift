@@ -12,6 +12,7 @@ enum Clock {
 /// shows its result at once, the Mac after).
 enum Change: Equatable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
+    case addedEvent(title: String, start: String, end: String)
     case started(itemId: Int, title: String, at: String)
     case stopped(done: Bool)
     case done(itemId: Int)
@@ -122,6 +123,13 @@ final class Phone: ObservableObject {
         await send("add", ["text": words], shows: .added(words))
     }
 
+    /// An event, as the Mac's new-event pane sends it (web/src/shell/EventPane.tsx): shown on the calendar at once.
+    func addEvent(_ draft: EventDraft) async {
+        guard let input = draft.input else { return }
+        await send("add", input, shows: .addedEvent(title: draft.title.trimmingCharacters(in: .whitespaces),
+                                                    start: draft.start, end: draft.end))
+    }
+
     func start(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
         await send("start", ["id": itemId], shows: .started(itemId: itemId, title: title, at: at))
@@ -168,7 +176,10 @@ final class Phone: ObservableObject {
         let id = LinkZone.id(of: result.name)
         guard let index = sent.firstIndex(where: { $0.id == id }) else { return }
         let ok = result.fields["ok"] == "true"
-        let message = result.fields["message"] ?? (ok ? "Done" : "Friday on your Mac couldn't do that")
+        var message = result.fields["message"] ?? (ok ? "Done" : "Friday on your Mac couldn't do that")
+        if ok, message == "Added", case .addedEvent(let title, _, _) = sent[index].change {
+            message = "Added \(title)"  // as the Mac's new-event pane says it (web/src/shell/EventPane.tsx)
+        }
         let undoable = ok && sent[index].name != "undo"
         said = Said(message: message, ok: ok, undo: undoable ? result.fields["command_id"].flatMap { Int($0) } : nil)
         if ok {
@@ -197,6 +208,8 @@ final class Phone: ObservableObject {
         switch change {
         case .added(let words):
             s.todos.append(Snapshot.Todo(id: local, title: words))
+        case .addedEvent(let title, let start, let end):
+            s.plan.fixed.append(Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event"))
         case .started(let itemId, let title, let at):
             s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)
         case .stopped(let done):

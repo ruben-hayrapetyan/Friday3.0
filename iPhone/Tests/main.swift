@@ -271,6 +271,106 @@ await test("words: the month over the calendar, and a day named in full") {
     check(Words.longDay("2026-11-12") == "Thursday 12 Nov", Words.longDay("2026-11-12"))
 }
 
+await test("showing: each calendar as the Mac shows it until switched here; Friday's plan, its past, the filter") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let event = { (id: Int, title: String, calendar: String?, hidden: String?, filtered: Bool?) in
+        Snapshot.Event(id: id, title: title, start: "2026-10-19T17:00", end: "2026-10-19T18:00", preset: "Event",
+                       calendar: calendar, hiddenCalendar: hidden, filtered: filtered)
+    }
+    s.plan.fixed += [event(90, "Rocketry meeting", "Clubs", "Clubs", nil), event(91, "Dentist", "Home", nil, nil),
+                     event(92, "Office hours", "Home", nil, true), event(93, "Dentist", "Work", nil, nil)]
+    s.plan.blocks[0].state = "done"  // the essay's 9am block, gone by
+    let titles = { (showing: Showing) in Set(s.day("2026-10-19", showing: showing).map(\.title)) }
+    var showing = Showing()
+    check(!titles(showing).contains("Rocketry meeting"), "hidden on the Mac: off at first")
+    check(titles(showing).contains("Dentist") && titles(showing).contains("Chem lab"), "the rest on")
+    check(s.day("2026-10-19", showing: showing).filter { $0.title == "Dentist" }.count == 1, "on two calendars: once")
+    check(!titles(showing).contains("Office hours"), "what the filter hides: off")
+    showing.calendars["Clubs"] = true
+    showing.filtered = true
+    check(titles(showing).isSuperset(of: ["Rocketry meeting", "Office hours"]), "switched on")
+    showing.calendars["Home"] = false
+    check(!titles(showing).contains("Office hours") && titles(showing).contains("Dentist"), "Home off; Work's still")
+    showing.calendars[""] = false
+    check(!titles(showing).contains("Chem lab"), "Only Friday off: events made in Friday")
+    check(titles(showing).contains("History essay"), "Friday's plan on")
+    showing.plan = false
+    check(!titles(showing).contains("History essay") && !titles(showing).contains("Call the bank"), "plan off")
+    showing.plan = true
+    check(s.day("2026-10-19", showing: showing).filter { $0.title == "History essay" }.count == 1, "past plan on")
+    s.showPastPlan = false
+    check(!s.day("2026-10-19", showing: Showing()).contains { $0.state != nil }, "the Mac's: off")
+    showing.pastPlan = true
+    check(s.day("2026-10-19", showing: showing).contains { $0.state != nil }, "switched on here")
+    check(!Set(s.day("2026-10-19").map(\.title)).contains("Rocketry meeting"), "now never reads a hidden calendar")
+    let clubs = Snapshot.Calendar(name: "Clubs", color: "pink", hidden: true)
+    check(!Showing().isOn(clubs) && Showing(calendars: ["Clubs": true]).isOn(clubs) && Showing().onlyFriday, "isOn")
+}
+
+await test("events: a new one at the next hour, an hour long; all day midnight to midnight; moved, its length kept") {
+    var draft = EventDraft.on("2026-11-12", now: "2026-11-12T14:20")
+    check(draft.start == "2026-11-12T15:00" && draft.end == "2026-11-12T16:00", "the next hour: \(draft.start)")
+    check(EventDraft.on("2026-11-13", now: "2026-11-12T14:20").start == "2026-11-13T09:00", "another day: 9am")
+    check(EventDraft.on("2026-11-12", now: "2026-11-12T23:40").end == "2026-11-13T00:00", "11pm runs to midnight")
+    draft.move(to: "2026-11-12T23:30")
+    check(draft.end == "2026-11-13T00:30", "moved past midnight, an hour still")
+    draft.setAllDay(true)
+    check(draft.start == "2026-11-12T00:00" && draft.end == "2026-11-13T00:00", "all day")
+    check(Words.shifted("2026-10-31T23:30", by: 60) == "2026-11-01T00:30", "across a month")
+    check(draft.input == nil, "no title: nothing to send")
+    draft.title = "  Hackathon "
+    draft.location = " Duffield "
+    let sent = draft.input!
+    check(sent["title"] as? String == "Hackathon" && sent["when"] as? String == "fixed", "an event, its title trimmed")
+    check(sent["blocks_time"] as? Bool == false && sent["location"] as? String == "Duffield", "all day: no time held")
+    check(sent["every"] == nil && sent["notes"] == nil, "nothing not given")
+    draft.setAllDay(false)
+    draft.every = "rrule:FREQ=DAILY"
+    check(draft.input?["blocks_time"] as? Bool == true && draft.input?["every"] as? String == "rrule:FREQ=DAILY", "timed")
+    draft.end = draft.start
+    check(!draft.valid, "ends before it starts: not yet")
+}
+
+await test("events: the Mac's repeat choices, in its words, for the event's day") {
+    let thursday = EventDraft(start: "2026-11-12T15:00", end: "2026-11-12T16:00")
+    check(thursday.repeatChoices.map(\.label) == ["Doesn't repeat", "Every day", "Every week on Thursday",
+                                                   "Every other Thursday", "Every weekday (Mon–Fri)",
+                                                   "Every month on the 12th"], "\(thursday.repeatChoices.map(\.label))")
+    check(thursday.repeatChoices[2].value == "rrule:FREQ=WEEKLY;BYDAY=TH", "the rule")
+    let ends = { (d: String) in EventDraft(start: "\(d)T09:00", end: "\(d)T10:00").repeatChoices.last!.label }
+    check(ends("2026-11-01") == "Every month on the 1st" && ends("2026-11-02") == "Every month on the 2nd"
+          && ends("2026-11-03") == "Every month on the 3rd" && ends("2026-11-11") == "Every month on the 11th"
+          && ends("2026-11-22") == "Every month on the 22nd" && ends("2026-11-15").hasPrefix("Every month on the 15th"),
+          "ordinals")
+    check(EventDraft(start: "2026-11-15T09:00", end: "2026-11-15T10:00").repeatChoices[3].label == "Every other Sunday",
+          "Sunday")
+}
+
+await test("events: all day shows in the day's all-day row, not on its hours, each day it covers") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.plan.fixed.append(Snapshot.Event(id: 70, title: "Fall break", start: "2026-10-19T00:00", end: "2026-10-21T00:00"))
+    check(s.plan.fixed.last!.isAllDay && !s.plan.fixed.first!.isAllDay, "midnight to midnight")
+    check(s.allDay("2026-10-19").map(\.title) == ["Fall break"] && s.allDay("2026-10-20").count == 1, "both days")
+    check(s.allDay("2026-10-21").isEmpty, "not the day it ends")
+    check(!s.day("2026-10-18").contains { $0.title == "Fall break" }, "never on the night before's hours")
+    check(!s.day("2026-10-19").contains { $0.title == "Fall break" }, "nor on its own day's")
+}
+
+await test("phone: an event added shows on the calendar at once, and is sent as the Mac's pane sends it") {
+    let (phone, zone) = await linked()
+    var draft = EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00")
+    draft.title = "Study group"
+    await phone.addEvent(draft)
+    let shown = phone.shown!.day("2026-10-19").first { $0.title == "Study group" }
+    check(shown != nil && shown!.isFixed && shown!.itemId < 0, "on the calendar, as sending")
+    check(zone.commands.count == 1 && input(zone.commands[0])["when"] as? String == "fixed", "one add, an event")
+    await phone.addEvent(EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00"))
+    check(zone.commands.count == 1, "no title: nothing sent")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added", id: 51)
+    await phone.refresh()
+    check(phone.said == Said(message: "Added Study group", ok: true, undo: 51), "as the Mac's pane says it")
+}
+
 // MARK: - black box: the phone, driven
 
 await test("phone: no Mac yet says so once the zone's been read; a Mac's snapshot shows") {

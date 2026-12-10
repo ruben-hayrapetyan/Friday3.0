@@ -7,9 +7,11 @@ import SwiftUI
 struct CalendarView: View {
     @EnvironmentObject var phone: Phone
     @EnvironmentObject var place: Place
+    @EnvironmentObject var store: ShowStore
     let s: Snapshot
     @State private var listed = false
     @State private var opened: Snapshot.Block?
+    @State private var choosing = false
 
     var body: some View {
         NavigationStack {
@@ -25,14 +27,14 @@ struct CalendarView: View {
                         listed = false  // a day tapped in the list: that day's hours
                     }
                     Text(listed ? "This week" : Words.longDay(chosen))
-                        .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        .font(Look.head(.footnote)).foregroundStyle(.secondary)
                         .padding(.bottom, 8)
                         .accessibilityIdentifier("calendar.day")
-                    Divider()
+                    if !listed { AllDayRow(events: s.allDay(chosen, showing: store.showing)) }
                     if listed {
-                        Agenda(s: s, today: today, now: now, opened: $opened)
+                        Agenda(s: s, today: today, now: now, showing: store.showing, opened: $opened)
                     } else {
-                        DayTimeline(s: s, day: chosen, now: now, opened: $opened)
+                        DayTimeline(s: s, day: chosen, now: now, showing: store.showing, opened: $opened)
                             .id(chosen)
                             .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the next or day before
                                 guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
@@ -42,10 +44,21 @@ struct CalendarView: View {
                             })
                     }
                 }
-                .navigationTitle(Words.monthTitle(chosen, today: today))
+                .background(Look.desk)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .principal) {  // the month, beside Friday's ring
+                        HStack(spacing: 7) {
+                            FridayRing(size: 11)
+                            Text(Words.monthTitle(chosen, today: today)).font(Look.head(.headline))
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("calendar.month")
+                    }
+                    ToolbarItemGroup(placement: .topBarLeading) {
+                        Button { choosing = true } label: { Image(systemName: "eye") }
+                            .accessibilityLabel("Show")
                         if chosen != today || listed {
                             Button("Today") {
                                 place.day = today
@@ -58,10 +71,11 @@ struct CalendarView: View {
                             Image(systemName: listed ? "calendar.day.timeline.left" : "list.bullet")
                         }
                         .accessibilityLabel(listed ? "Show the day" : "Show the week as a list")
-                        Button { place.adding = true } label: { Image(systemName: "plus") }
-                            .accessibilityLabel("Add a to-do")
+                        Button { place.adding = .event(day: chosen) } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("New event")
                     }
                 }
+                .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
                 .sheet(item: $opened) { block in
                     BlockDetail(block: block, s: s, now: now).presentationDetents([.height(320), .medium])
                 }
@@ -90,9 +104,9 @@ struct WeekStrip: View {
                         Text("\(Words.ymd(day)?.day ?? 0)")
                             .font(.system(size: 19, weight: isChosen ? .semibold : .regular))
                             .monospacedDigit()
-                            .foregroundStyle(isChosen ? Color.white : isToday ? Paint.color("red") : Color.primary)
+                            .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.now : Look.ink)
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(isChosen ? (isToday ? Paint.color("red") : Color.primary) : .clear))
+                            .background(Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear))
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -113,6 +127,7 @@ struct DayTimeline: View {
     let s: Snapshot
     let day: String
     let now: String
+    let showing: Showing
     @Binding var opened: Snapshot.Block?
 
     static let hour: CGFloat = 60  // points an hour
@@ -120,7 +135,7 @@ struct DayTimeline: View {
 
     var body: some View {
         let start = Words.hourMinute(s.dayStart).0
-        let placed = Day.layout(s.day(day), on: day, dayStart: s.dayStart)
+        let placed = Day.layout(s.day(day, showing: showing), on: day, dayStart: s.dayStart)
         let nowAt = Day.minutes(now, on: day, dayStart: s.dayStart).flatMap { (0..<1440).contains($0) ? $0 : nil }
         ScrollViewReader { reader in
             ScrollView {
@@ -156,6 +171,7 @@ struct DayTimeline: View {
                         .foregroundStyle(.secondary).padding()
                 }
             }
+            .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))  // the day: a leaf
             .onAppear {
                 let first = nowAt ?? placed.first?.top ?? 5 * 60
                 reader.scrollTo(max(0, first / 60 - 1), anchor: .top)
@@ -171,7 +187,7 @@ struct HourLine: View {
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
             Text(label)
-                .font(.caption2).monospacedDigit()
+                .font(Look.printed(.caption2))
                 .foregroundStyle(.secondary)
                 .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
                 .offset(y: -7)
@@ -188,12 +204,12 @@ struct NowLine: View {
     var body: some View {
         HStack(spacing: 0) {
             Text(label)
-                .font(.caption2.weight(.semibold)).monospacedDigit()
-                .foregroundStyle(Paint.color("red"))
+                .font(Look.printed(.caption2, .semibold))
+                .foregroundStyle(Look.now)
                 .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
                 .padding(.trailing, 2)
-            Circle().fill(Paint.color("red")).frame(width: 8, height: 8)
-            Rectangle().fill(Paint.color("red")).frame(height: 1.5)
+            Circle().fill(Look.now).frame(width: 8, height: 8)
+            Rectangle().fill(Look.now).frame(height: 1.5)
         }
         .frame(height: 12)
         .allowsHitTesting(false)
@@ -222,7 +238,8 @@ struct BlockTile: View {
                     .font(.system(size: height < 30 ? 11 : 13, weight: .semibold))
                     .lineLimit(height < 44 ? 1 : 2)
                 if height >= 44 {
-                    Text(s.words.span(block.start, block.end)).font(.system(size: 11)).monospacedDigit()
+                    Text(block.itemId < 0 ? "Sending to your Mac" : s.words.span(block.start, block.end))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -241,7 +258,7 @@ struct BlockTile: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(paint.opacity(scheme == .dark ? 0.3 : 0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .opacity(past ? 0.55 : 1)
+        .opacity(past ? 0.55 : block.itemId < 0 ? 0.7 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(s.words.span(block.start, block.end)), \(block.title)")
         .accessibilityIdentifier("block")
@@ -260,10 +277,10 @@ struct BlockDetail: View {
         let todo = s.todos.first { $0.id == block.itemId }
         let today = s.words.planningDay(now)
         VStack(alignment: .leading, spacing: 14) {
-            Text(block.title).font(.title2.weight(.bold)).accessibilityIdentifier("detail.title")
+            Text(block.title).font(.title2.weight(.bold)).accessibilityIdentifier("detail.title")  // what you wrote: sans
             VStack(alignment: .leading, spacing: 4) {
                 Text(Words.longDay(s.words.planningDay(block.start)))
-                Text(s.words.span(block.start, block.end)).monospacedDigit()
+                Text(s.words.span(block.start, block.end)).font(Look.printed(.body))
             }
             .foregroundStyle(.secondary)
             HStack(spacing: 8) {
@@ -275,7 +292,9 @@ struct BlockDetail: View {
                 if let left = todo?.remainingMin { Text("· \(Words.dur(left)) left").foregroundStyle(.secondary) }
             }
             .font(.subheadline)
-            if block.isWork {
+            if block.itemId < 0 {
+                Text("Sending to your Mac").font(.subheadline).foregroundStyle(.secondary)
+            } else if block.isWork {
                 HStack(spacing: 10) {
                     Button { Task { await phone.start(block.itemId, block.title); dismiss() } } label: {
                         Label("Start", systemImage: "play.fill").frame(maxWidth: .infinity)
@@ -306,20 +325,21 @@ struct Agenda: View {
     let s: Snapshot
     let today: String
     let now: String
+    let showing: Showing
     @Binding var opened: Snapshot.Block?
 
     var body: some View {
         List {
             ForEach((0..<7).compactMap { Words.adding($0, to: today) }, id: \.self) { day in
-                Section(day == today ? "Today · \(Words.dayLabel(day))" : Words.dayLabel(day)) {
-                    let rows = s.day(day)
+                Section {
+                    let rows = s.day(day, showing: showing)
                     if rows.isEmpty { Text("Nothing planned.").foregroundStyle(.secondary) }
                     ForEach(rows) { block in
                         Button { opened = block } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 RoundedRectangle(cornerRadius: 2).fill(Paint.of(block)).frame(width: 4, height: 16)
                                 Text(s.words.span(block.start, block.end))
-                                    .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                                    .font(Look.printed(.footnote)).foregroundStyle(.secondary)
                                     .lineLimit(1).minimumScaleFactor(0.75)
                                     .frame(width: 112, alignment: .leading)
                                 Text(block.title).foregroundStyle(Color.primary).lineLimit(2)
@@ -328,10 +348,47 @@ struct Agenda: View {
                             .opacity(block.end <= now ? 0.5 : 1)
                         }
                         .accessibilityLabel("\(s.words.span(block.start, block.end)), \(block.title)")
+                        .listRowBackground(Look.leaf)
                     }
+                } header: {
+                    Text(day == today ? "Today · \(Words.dayLabel(day))" : Words.dayLabel(day))
+                        .font(Look.head(.subheadline)).textCase(nil)
                 }
             }
         }
         .listStyle(.plain)
+        .onPaper()
+    }
+}
+
+/// A day's all-day events, as Calendar's all-day row: each a soft bar of its paint, over the day's hours.
+struct AllDayRow: View {
+    let events: [Snapshot.Event]
+
+    var body: some View {
+        if !events.isEmpty {
+            HStack(alignment: .top, spacing: 6) {
+                Text("all-day").font(Look.printed(.caption2)).foregroundStyle(.secondary)
+                    .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                VStack(spacing: 3) {
+                    ForEach(events, id: \.id) { event in
+                        let paint = Paint.color(event.paint ?? "graphite")
+                        HStack(spacing: 0) {
+                            Rectangle().fill(paint).frame(width: 3)
+                            Text(event.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).padding(.horizontal, 6)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(height: 22)
+                        .background(paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .opacity(event.id < 0 ? 0.7 : 1)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("all-day, \(event.title)")
+                        .accessibilityIdentifier("allday")
+                    }
+                }
+            }
+            .padding(.horizontal, 8).padding(.bottom, 8)
+        }
     }
 }
