@@ -95,7 +95,7 @@ def lock(pin_id: int, item_id: int, start: int = 1100, end: int = 1145) -> NS:
 def estimates(monkeypatch: pytest.MonkeyPatch) -> dict:
     """quick_late made to give these: "with" for the plan's input, "freed" with every lock let go, and by pin id."""
     given: dict = {}
-    monkeypatch.setattr(service, "build_input", lambda snapshot: "with")
+    monkeypatch.setattr(service, "build_input", lambda snapshot, **_: "with")
     monkeypatch.setattr(service, "with_pins_preferred", lambda ids: lambda inp: "freed" if ids is None else min(ids))
     monkeypatch.setattr(service, "quick_late", lambda inp, with_fallback: given[inp])
     return given

@@ -163,12 +163,16 @@ def test_every_query_that_reads_the_plan_reads_its_spacing(app: App, monkeypatch
     assert app.do("suggestion_effect", id=suggested(app, screening))["event"]
 
 
-def test_lock_conflicts_read_the_plan_just_made(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Checked right after a replan with that plan's report: its spacing, not worked out a second time."""
+def test_lock_conflicts_build_with_the_plan_just_made(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Checked right after a replan, on the snapshot it solved: the spacing the replan saved, whatever the plan before
+    it had (the snapshot's is the plan before's)."""
     stretch = next(i for i in app.do("items") if i["title"] == "Stretch")
     app.do("pin", id=stretch["id"], start="2026-11-02T10:00", kind="locked")
-    snapshot = take_snapshot(app.conn, app.now_utc)
-    report = {"late_hours": {"999": 3.0}, "spacing": saved(app)}  # late work besides what's locked: it's checked
-    working_it_out_fails(monkeypatch)
-    service.lock_conflicts(snapshot, AssembledPlan(generation=0, settings_version=0, blocks=[], stage_values={},
-                                                   report=report))  # fmt: skip
+    snapshot = replace(take_snapshot(app.conn, app.now_utc), spacing=Spacing())  # the plan before kept none closer
+    built: list = []
+    quick = service.quick_late
+    monkeypatch.setattr(service, "quick_late", lambda inp, **k: (built.append(inp.spacing), quick(inp, **k))[1])
+    report = {"late_hours": {"999": 3.0}}  # late work besides what's locked: it's checked
+    plan = AssembledPlan(generation=0, settings_version=0, blocks=[], stage_values={}, report=report)
+    service.lock_conflicts(snapshot, plan)
+    assert built and all(spacing == Spacing.read(saved(app)) for spacing in built[-2:])

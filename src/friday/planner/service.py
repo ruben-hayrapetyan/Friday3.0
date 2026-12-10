@@ -19,7 +19,7 @@ from friday.engine.executor import provisional_plan
 from friday.engine.repair import deadline_value, repair
 from friday.engine.scheduler import deadline_fallback
 from friday.planner.assemble import AssembledPlan, PlannedBlock, assemble, late_hours, planned_blocks
-from friday.planner.build import BuildInput, Spacing, build_problem, key_of, scheduler_config
+from friday.planner.build import BuildInput, build_problem, key_of, scheduler_config
 from friday.planner.learning import learnable
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_parts, away_this_morning, build_input
@@ -275,7 +275,7 @@ def lock_conflicts(snapshot: Snapshot, plan: AssembledPlan) -> list[dict]:
     late = {int(k): float(v) for k, v in plan.report.get("late_hours", {}).items()}
     if not any(k != p.item_id for p in locked for k in late):  # nothing late but what's locked: no lock costs it
         return []
-    inp = build_input(replace(snapshot, spacing=Spacing.read(plan.report.get("spacing"))))  # as the plan kept them
+    inp = build_input(snapshot, work_out_spacing=True)  # the snapshot just solved: its spacing is the plan's own
     points, _ = quick_late(inp, with_fallback=False)
     freed_points, _ = quick_late(with_pins_preferred(None)(inp), with_fallback=False)
     if points - freed_points <= snapshot.settings["planner"].lock_conflict_tolerance:
