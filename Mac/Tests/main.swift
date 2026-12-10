@@ -1,3 +1,4 @@
+import CloudKit
 import EventKit
 import Foundation
 
@@ -1039,6 +1040,28 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(!waited { await link.publish() } && store.saved.count == 1, "only its time changed: not saved")
     friday.snapshot?["badge"] = 3
     check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
+}
+
+test("phone link: only Friday Test with its iCloud profile links for now, under an id of its own") {
+    check(PhoneLinkService.links(isTest: true, hasProfile: true), "Friday Test, profiled: links")
+    check(!PhoneLinkService.links(isTest: false, hasProfile: true), "your Friday: not until the release")
+    check(!PhoneLinkService.links(isTest: true, hasProfile: false), "no profile: no iCloud, no link")
+    let defaults = UserDefaults(suiteName: "phone-link-test-\(UUID().uuidString)")!
+    let id = PhoneLinkService.macID(defaults)
+    check(id.hasPrefix("mac-") && id.count == 12 && id.allSatisfy(\.isASCII), "a plain id: \(id)")
+    check(PhoneLinkService.macID(defaults) == id, "kept from one start to the next")
+}
+
+test("phone link: a record kept in iCloud is the same record back; a change token survives as text") {
+    let zone = CKRecordZone.ID(zoneName: "FridayLink", ownerName: CKCurrentUserDefaultName)
+    let link = LinkRecord(type: "Command", name: "command/abc-1", fields: ["name": "add", "input": "{\"text\":\"Buy milk\"}"])
+    let record = CloudStore.record(link, in: zone)
+    check(record.recordType == "Command" && record.recordID.recordName == "command/abc-1", "its kind and name")
+    check(record.recordID.zoneID == zone, "in the zone")
+    check(CloudStore.link(record) == link, "and back, every field")
+    let snapshot = LinkRecord(type: "Snapshot", name: "snapshot/mac-1", fields: ["body": String(repeating: "x", count: 20_000)])
+    check(CloudStore.link(CloudStore.record(snapshot, in: zone)) == snapshot, "a week's snapshot, whole")
+    check(CloudStore.unpack("not a token") == nil && CloudStore.unpack("") == nil, "not a token: none")
 }
 
 test("phone link: restarted, the link doesn't save the same snapshot again, but a changed one it does") {

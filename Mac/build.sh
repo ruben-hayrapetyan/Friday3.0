@@ -130,9 +130,16 @@ echo "==> Building the website"
 # is signed again with your Developer ID (sign.sh).
 LOCAL_IDENTITY="${FRIDAY_LOCAL_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
   | sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' | sort -u | head -1)}"
+# Friday Test links to your iPhone through iCloud (C145, step 3): its profile and iCloud's entitlements, when
+# Mac/provision.sh has made the profile. Your own Friday isn't linked until the release.
+LINKED=()
+if $TEST && [ -f profiles/FridayTest.provisionprofile ] && [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
+  cp profiles/FridayTest.provisionprofile "$APP/Contents/embedded.provisionprofile"
+  LINKED=(--entitlements entitlements/test-icloud.plist)
+fi
 if [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
-  echo "==> Signing ($LOCAL_IDENTITY)"
-  codesign --force --sign "$LOCAL_IDENTITY" --timestamp=none "$APP"
+  echo "==> Signing ($LOCAL_IDENTITY)${LINKED[0]+, with iCloud for your iPhone}"
+  codesign --force --sign "$LOCAL_IDENTITY" ${LINKED[@]+"${LINKED[@]}"} --timestamp=none "$APP"
 else
   echo "==> Signing (ad-hoc): no Apple Development certificate in the keychain"
   codesign --force --sign - --timestamp=none "$APP"

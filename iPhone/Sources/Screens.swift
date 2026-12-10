@@ -37,8 +37,8 @@ struct RootView: View {
                                                                                             at: Clock.now())))
                     }
                 }
-        } else if phone.looked || !linked {
-            NoMacView()
+        } else if phone.looked || !linked || phone.iCloud != nil {
+            NoMacView(iCloud: phone.iCloud)
         } else {
             VStack(spacing: 14) {
                 FridayRing(size: 28)
@@ -143,11 +143,16 @@ struct DecisionCard: View {
 // MARK: - what's around the screens
 
 struct NoMacView: View {
+    var iCloud: String?  // what keeps this iPhone from iCloud, said first
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 FridayRing(size: 26)
                 Text("Friday").font(Look.head(.largeTitle, .bold))
+            }
+            if let iCloud {
+                Text(iCloud).font(Look.head(.title3)).accessibilityIdentifier("icloud.unavailable")
             }
             Text("Friday lives on your Mac").font(Look.head(.title2))
             Text("Friday on your iPhone shows what Friday on your Mac plans, through your iCloud. Open Friday on a Mac signed into this iCloud, and your day shows here.")

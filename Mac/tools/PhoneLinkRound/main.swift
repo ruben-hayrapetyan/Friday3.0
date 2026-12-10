@@ -5,6 +5,8 @@ import Foundation
 // (tests/phone/standin.py), and by hand before the real iCloud exists.
 //
 //     phonelink --server http://127.0.0.1:8765/ --store http://127.0.0.1:8790/ --mac mac-1 [--rounds 1] [--every 2]
+//     phonelink --store icloud --zone NAME ...   your iCloud (as an app with Friday Test's profile: PhoneLinkApp.sh)
+//     phonelink --store URL|icloud --contract    the zone's contract against that store; --drop deletes an iCloud zone
 //
 // Prints what each round did: the changes answered and whether the snapshot was saved. With --every, a round every that
 // many seconds until stopped, as the Mac app runs it (for the iPhone app in the simulator: tests/phone/demo.py).
@@ -14,23 +16,82 @@ func option(_ name: String) -> String? {
     return all.firstIndex(of: name).flatMap { $0 + 1 < all.count ? all[$0 + 1] : nil }
 }
 
-guard let server = option("--server").flatMap(URL.init(string:)), let store = option("--store").flatMap(URL.init(string:)),
-      let mac = option("--mac") else {
-    FileHandle.standardError.write(Data("usage: phonelink --server URL --store URL --mac NAME [--rounds N] [--every S]\n".utf8))
-    exit(2)
-}
-let link = PhoneLink(store: StandInStore(base: store), api: LocalFriday(base: server), mac: mac)
-let every = option("--every").flatMap(Double.init)
-let rounds = Int(option("--rounds") ?? (every == nil ? "1" : "0")) ?? 1  // 0: until stopped
 setvbuf(stdout, nil, _IOLBF, 0)
 let finished = DispatchSemaphore(value: 0)
+var failed = false
+
+/// iCloud (`--store icloud`, a zone of its own with `--zone`) or the stand-in (`--store URL`).
+func store() async -> RecordStore? {
+    guard let given = option("--store") else { return nil }
+    guard given == "icloud" else { return URL(string: given).map(StandInStore.init(base:)) }
+    if let why = await CloudStore.unavailable() {
+        FileHandle.standardError.write(Data("iCloud: \(why)\n".utf8))
+        exit(3)
+    }
+    return CloudStore(zoneName: option("--zone") ?? CloudStore.zoneName)
+}
+
+/// The zone's contract, as the stand-in's tests hold it (tests/phone/test_standin.py), against whatever --store names:
+/// saved whole, changes after a token oldest first, a deletion marked, a missing one deleted quietly.
+func contract(_ zone: RecordStore) async {
+    func expect(_ ok: Bool, _ what: String) {
+        print("\(ok ? "ok" : "FAILED"): \(what)")
+        if !ok { failed = true }
+    }
+    do {
+        let start = try await zone.changes(since: nil)
+        try await zone.save(LinkRecord(type: "Snapshot", name: "snapshot/contract", fields: ["made": "9:00", "body": "a"]))
+        try await zone.save(LinkRecord(type: "Command", name: "command/contract-1", fields: ["name": "add"]))
+        let first = try await zone.changes(since: start.token)
+        expect(first.records.map(\.name) == ["snapshot/contract", "command/contract-1"], "two saved, oldest first")
+        try await zone.save(LinkRecord(type: "Snapshot", name: "snapshot/contract", fields: ["made": "9:01"]))
+        let second = try await zone.changes(since: first.token)
+        expect(second.records == [LinkRecord(type: "Snapshot", name: "snapshot/contract", fields: ["made": "9:01"])],
+               "saved again: only it, whole (its old body gone)")
+        try await zone.delete("command/contract-1")
+        try await zone.delete("command/never-there")
+        let third = try await zone.changes(since: second.token)
+        expect(third.records.isEmpty && third.deleted == ["command/contract-1"], "a deletion marked, a missing one quiet")
+        let again = try await zone.changes(since: third.token)
+        expect(again.records.isEmpty && again.deleted.isEmpty, "nothing since: nothing")
+        try await zone.save(LinkRecord(type: "Result", name: "snapshot/contract", fields: ["ok": "1"]))
+        let retyped = try await zone.changes(since: again.token)
+        expect(retyped.records == [LinkRecord(type: "Result", name: "snapshot/contract", fields: ["ok": "1"])]
+               && !retyped.deleted.contains("snapshot/contract"), "saved as another kind: that kind, whole, not deleted")
+    } catch {
+        expect(false, "the zone answered: \(error)")
+    }
+}
+
 Task.detached {
+    guard let zone = await store() else {
+        FileHandle.standardError.write(Data("""
+            usage: phonelink --store URL|icloud [--zone NAME] --server URL --mac NAME [--rounds N] [--every S]
+                   phonelink --store URL|icloud [--zone NAME] --contract | --drop
+
+            """.utf8))
+        exit(2)
+    }
+    if CommandLine.arguments.contains("--contract") {
+        await contract(zone)
+        exit(failed ? 1 : 0)
+    }
+    if CommandLine.arguments.contains("--drop"), let cloud = zone as? CloudStore {
+        do { try await cloud.dropZone() } catch { print("FAILED: \(error)"); exit(1) }
+        print("dropped \(cloud.zone.zoneName)")
+        exit(0)
+    }
+    guard let server = option("--server").flatMap(URL.init(string:)), let mac = option("--mac") else { exit(2) }
+    let link = PhoneLink(store: zone, api: LocalFriday(base: server), mac: mac)
+    if let cloud = zone as? CloudStore { try? await cloud.subscribe() }
+    let every = option("--every").flatMap(Double.init)
+    let rounds = Int(option("--rounds") ?? (every == nil ? "1" : "0")) ?? 1  // 0: until stopped
     var round = 0
     while rounds == 0 || round < rounds {
         round += 1
         let answered = await link.apply()
         let saved = await link.publish()
-        print("round \(round): \(answered) answered, snapshot \(saved ? "saved" : "unchanged"), token \(link.token ?? "-")")
+        print("round \(round): \(answered) answered, snapshot \(saved ? "saved" : "unchanged"), token \(link.token == nil ? "-" : "kept")")
         if let every { try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000)) }
     }
     finished.signal()

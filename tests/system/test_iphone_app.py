@@ -124,6 +124,7 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     shots.mkdir(parents=True, exist_ok=True)
     tested = subprocess.run(
         ["xcodebuild", "test-without-building", "-xctestrun", str(run), "-destination", f"id={udid}",
+         "-only-testing:FridayPhoneUITests/FridayPhoneUITests",
          "-resultBundlePath", str(tmp_path / "results.xcresult")],
         env={**os.environ, "DEVELOPER_DIR": XCODE, "TEST_RUNNER_FRIDAY_STANDIN": f"http://127.0.0.1:{standin_port}/",
              "TEST_RUNNER_FRIDAY_SHIFT_MINUTES": str(shift), "TEST_RUNNER_SHOTS": str(shots)},

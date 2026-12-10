@@ -1,0 +1,120 @@
+import CloudKit
+import Foundation
+
+/// The zone the phone and the Mac share, kept in your iCloud (C145, step 3): the private database of Friday's container
+/// (iCloud.com.rubenhayrapetyan.friday), one record zone, its records as LinkZone.swift describes them. Each side keeps
+/// its place with CloudKit's change token, so a round fetches only what changed since; a silent push from the zone's
+/// subscription wakes the other side when something does. The Mac app (PhoneLink.swift) and the iPhone app compile
+/// this same file. Friday Test and builds from Xcode use CloudKit's Development environment, Friday its Production.
+final class CloudStore: RecordStore {
+    static let container = "iCloud.com.rubenhayrapetyan.friday"
+    static let zoneName = "FridayLink"  // tests use a zone of their own (FRIDAY_ZONE), deleted after
+
+    let database: CKDatabase
+    let zone: CKRecordZone.ID
+    private var made = false
+
+    init(container: CKContainer = CKContainer(identifier: CloudStore.container), zoneName: String = CloudStore.zoneName) {
+        database = container.privateCloudDatabase
+        zone = CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName)
+    }
+
+    /// Whether this device is signed into iCloud and may use it: nil when it is, else what to say.
+    static func unavailable(_ container: CKContainer = CKContainer(identifier: CloudStore.container)) async -> String? {
+        switch (try? await container.accountStatus()) ?? .couldNotDetermine {
+        case .available: return nil
+        case .noAccount: return "Sign into iCloud on this device, with the Apple ID your Mac uses."
+        case .restricted: return "iCloud is restricted on this device (Screen Time or a profile)."
+        case .temporarilyUnavailable: return "iCloud isn't ready yet: it may still be signing in."
+        default: return "iCloud can't be reached right now."
+        }
+    }
+
+    /// Saved whole, as the zone keeps records: CloudKit keeps a field the new version leaves out, so the one it has
+    /// is read first and what it had and this hasn't is cleared (found by the contract against iCloud, 10 Dec).
+    func save(_ record: LinkRecord) async throws {
+        try await makeZone()
+        let id = CKRecord.ID(recordName: record.name, zoneID: zone)
+        var kept: CKRecord?
+        do { kept = try await database.record(for: id) } catch let error as CKError where error.code == .unknownItem {}
+        if let old = kept, old.recordType != record.type {  // another kind by that name: it goes, this comes
+            try await delete(record.name)
+            kept = nil
+        }
+        let saving = kept ?? CKRecord(recordType: record.type, recordID: id)
+        for key in saving.allKeys() where record.fields[key] == nil { saving[key] = nil }
+        for (key, value) in record.fields { saving[key] = value as NSString }
+        let saved = try await database.modifyRecords(saving: [saving], deleting: [], savePolicy: .allKeys)
+        for (_, result) in saved.saveResults { _ = try result.get() }
+    }
+
+    func delete(_ name: String) async throws {
+        try await makeZone()
+        let id = CKRecord.ID(recordName: name, zoneID: zone)
+        let done = try await database.modifyRecords(saving: [], deleting: [id])
+        for (_, result) in done.deleteResults {
+            if case .failure(let error) = result, (error as? CKError)?.code != .unknownItem { throw error }  // gone is gone
+        }
+    }
+
+    func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
+        try await makeZone()
+        var since = token.flatMap(CloudStore.unpack)
+        var found: [CKRecord] = []
+        var deleted: [String] = []
+        while true {
+            let page = try await database.recordZoneChanges(inZoneWith: zone, since: since)
+            for (_, result) in page.modificationResultsByID { if let change = try? result.get() { found.append(change.record) } }
+            deleted += page.deletions.map(\.recordID.recordName)
+            since = page.changeToken
+            if !page.moreComing { break }
+        }
+        let ordered = found.sorted { ($0.modificationDate ?? .distantPast) < ($1.modificationDate ?? .distantPast) }
+        return (ordered.map(CloudStore.link), deleted, since.flatMap(CloudStore.pack))
+    }
+
+    /// Asks iCloud to wake this device (a silent push) when anything in the zone changes; once per device.
+    func subscribe() async throws {
+        try await makeZone()
+        let subscription = CKRecordZoneSubscription(zoneID: zone, subscriptionID: "friday-link-\(zone.zoneName)")
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        _ = try await database.modifySubscriptions(saving: [subscription], deleting: [])
+    }
+
+    /// The zone gone, with every record in it (a test's own, at its end).
+    func dropZone() async throws {
+        _ = try await database.modifyRecordZones(saving: [], deleting: [zone])
+        made = false
+    }
+
+    private func makeZone() async throws {
+        guard !made else { return }
+        _ = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: [])
+        made = true
+    }
+
+    // MARK: - the zone's records as CloudKit keeps them, and back
+
+    static func record(_ link: LinkRecord, in zone: CKRecordZone.ID) -> CKRecord {
+        let record = CKRecord(recordType: link.type, recordID: CKRecord.ID(recordName: link.name, zoneID: zone))
+        for (key, value) in link.fields { record[key] = value as NSString }
+        return record
+    }
+
+    static func link(_ record: CKRecord) -> LinkRecord {
+        var fields: [String: String] = [:]
+        for key in record.allKeys() { if let value = record[key] as? String { fields[key] = value } }
+        return LinkRecord(type: record.recordType, name: record.recordID.recordName, fields: fields)
+    }
+
+    /// A change token as text, for RecordStore's string tokens.
+    static func pack(_ token: CKServerChangeToken) -> String? {
+        (try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true))?.base64EncodedString()
+    }
+
+    static func unpack(_ text: String) -> CKServerChangeToken? {
+        Data(base64Encoded: text).flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: $0) }
+    }
+}

@@ -30,6 +30,12 @@ once and sends) in `iPhone/test.sh`, run on the Mac against a real snapshot kept
 `tests/system/test_iphone_app.py` against the web screen tests' Friday (Alex's Thursday at 2pm, `tests/phone/demo.py
 --screen`) through the stand-in and the Mac's link, which then checks the Mac made each change once; and a look at
 its screenshots (SHOTS=folder). Both need the Mac (the simulator: Xcode, an iOS runtime, xcodegen): the Mac half.
+Through your real iCloud (step 3), `tests/system/test_iphone_icloud.py`: the zone's contract (the one the stand-in
+holds, `--contract` in the e2e test) against CloudKit, and the phone in the simulator "Friday iPhone tests" (signed
+into your Apple ID) linked to a demo Friday by the Mac's link signed as Friday Test (`Mac/tools/PhoneLinkRound/
+PhoneLinkApp.sh`), each in a zone of its own in CloudKit's Development environment, deleted after. It uses your
+iCloud, so it runs only with FRIDAY_ICLOUD_TESTS=1 (and Mac/provision.sh's profiles): the release check's Mac half.
+It never touches your Friday or opens Friday Test.
 
 ## Fixing a bug
 
