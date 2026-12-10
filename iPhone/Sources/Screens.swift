@@ -7,7 +7,14 @@ final class Place: ObservableObject {
     enum Tab: Hashable { case calendar, todo, inbox }
     @Published var tab: Tab = .calendar
     @Published var day: String?  // nil: today
-    @Published var adding = false
+    @Published var adding: Adding?
+
+    /// What + adds where you are: on the calendar an event, on its day; in To-do a to-do.
+    enum Adding: Identifiable {
+        case event(day: String)
+        case todo
+        var id: String { if case .event(let day) = self { return "event \(day)" } else { return "todo" } }
+    }
 }
 
 /// Three places, as a calendar app has them: the calendar, To-do and the Inbox with its count; what's on now docked
@@ -21,13 +28,24 @@ struct RootView: View {
         if let shown = phone.shown {
             tabs(shown)
                 .overlay(alignment: .bottom) { Toast().padding(.bottom, 132) }
-                .sheet(isPresented: $place.adding) {
-                    AddSheet().presentationDetents([.height(230)]).presentationDragIndicator(.visible)
+                .sheet(item: $place.adding) { adding in
+                    switch adding {
+                    case .todo:
+                        AddSheet().presentationDetents([.height(230)]).presentationDragIndicator(.visible)
+                    case .event(let day):
+                        EventSheet(s: shown, draft: EventDraft.on(day, now: Words.localNow(shown.timezone,
+                                                                                            at: Clock.now())))
+                    }
                 }
         } else if phone.looked || !linked {
             NoMacView()
         } else {
-            ProgressView("Looking for Friday on your Mac…")
+            VStack(spacing: 14) {
+                FridayRing(size: 28)
+                Text("Looking for Friday on your Mac…").font(Look.head(.body, .regular)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Look.desk)
         }
     }
 
@@ -73,6 +91,7 @@ struct InboxView: View {
                     Section { DecisionCard(decision: decision, s: s) }
                 }
             }
+            .onPaper()
             .navigationTitle("Inbox")
         }
     }
@@ -88,7 +107,7 @@ struct DecisionCard: View {
     var body: some View {
         let today = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
         VStack(alignment: .leading, spacing: 10) {
-            Text(decision.title).font(.headline)
+            Text(decision.title).font(Look.head(.headline))
             ForEach(decision.late, id: \.itemId) { item in
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title)
@@ -125,14 +144,18 @@ struct DecisionCard: View {
 
 struct NoMacView: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: "laptopcomputer").font(.system(size: 40)).foregroundStyle(.secondary)
-            Text("Friday lives on your Mac").font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                FridayRing(size: 26)
+                Text("Friday").font(Look.head(.largeTitle, .bold))
+            }
+            Text("Friday lives on your Mac").font(Look.head(.title2))
             Text("Friday on your iPhone shows what Friday on your Mac plans, through your iCloud. Open Friday on a Mac signed into this iCloud, and your day shows here.")
                 .foregroundStyle(.secondary)
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Look.desk)
     }
 }
 

@@ -19,6 +19,16 @@ struct Snapshot: Decodable, Equatable {
     var decisions: [Decision]
     var badge: Int
     var timer: Timer?
+    var calendars: [Calendar]? = nil  // what the calendar draws (the Plan page's Show)
+    var showPastPlan: Bool? = nil
+    var filter: String? = nil  // what the categories' filter hides, by its label
+
+    struct Calendar: Decodable, Equatable, Identifiable {
+        var name: String
+        var color: String?
+        var hidden: Bool?  // hidden on the Mac
+        var id: String { name }
+    }
 
     struct Block: Decodable, Equatable, Identifiable {
         var key: String  // "T42@2026-10-20T14:00"
@@ -29,6 +39,7 @@ struct Snapshot: Decodable, Equatable {
         var end: String
         var fixed: Bool? = nil  // a class or event at its time, not planned work
         var paint: String? = nil  // an event's own paint (`Snapshot.day` sets it): the pigment's id
+        var state: String? = nil  // a past block: done, timed, missed or gone (Friday's past plan)
         var id: String { key }
         var isFixed: Bool { fixed ?? false }
         /// Work you time and tick done here: not an event, and not a meal (eaten on the Mac's Now bar).
@@ -50,7 +61,15 @@ struct Snapshot: Decodable, Equatable {
         var chromaColor: String?
         var categoryColor: String?
         var calendarColor: String?
+        var calendar: String? = nil  // the calendar it came from; none: only Friday
+        var hiddenCalendar: String? = nil  // on a calendar you hid on the Mac
+        var filtered: Bool? = nil  // what the categories' filter hides
         var paint: String? { color ?? chromaColor ?? categoryColor ?? calendarColor }
+        /// All day, as the Mac's pages tell it: from one midnight to a later one (web/src/shell/EventPane.tsx).
+        var isAllDay: Bool {
+            guard let start, let end else { return false }
+            return start.hasSuffix("T00:00") && end.hasSuffix("T00:00") && end > start
+        }
     }
 
     struct Plan: Decodable, Equatable {
@@ -136,16 +155,35 @@ struct Snapshot: Decodable, Equatable {
         }
     }
 
-    /// Everything at a time on one planning day, in order: planned work and events.
-    func day(_ date: String) -> [Block] {
+    /// Everything at a time on one planning day, in order, as anything but the calendar reads it (what's on now, the
+    /// week's list's count): planned work and the events of calendars you show on the Mac.
+    func day(_ date: String) -> [Block] { day(date, showing: Showing()) }
+
+    /// A day as the calendar draws it, with your switches (the Mac's Show): Friday's plan and its past, each calendar,
+    /// what the filter hides. An event on two calendars is drawn once.
+    func day(_ date: String, showing: Showing) -> [Block] {
         let w = words
-        let work = plan.blocks.filter { w.planningDay($0.start) == date }
+        let pastPlan = showing.pastPlan ?? showPastPlan ?? true
+        let work = showing.plan
+            ? plan.blocks.filter { w.planningDay($0.start) == date && (pastPlan || $0.state == nil) } : []
+        var seen = Set<String>()
         let events = plan.fixed.compactMap { e -> Block? in
-            guard let start = e.start, let end = e.end, w.planningDay(start) == date else { return nil }
+            guard let start = e.start, let end = e.end, w.planningDay(start) == date, !e.isAllDay,
+                  showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
             return Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
                          fixed: true, paint: e.paint)
         }
         return (work + events).sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
+    }
+
+    /// A day's all-day events, as Calendar's all-day row has them: each day from its first to the one before its end.
+    func allDay(_ date: String, showing: Showing = Showing()) -> [Event] {
+        var seen = Set<String>()
+        return plan.fixed.filter { e in
+            guard e.isAllDay, let start = e.start, let end = e.end, showing.shows(e) else { return false }
+            return String(start.prefix(10)) <= date && date < String(end.prefix(10))
+                && seen.insert("\(e.title)\u{0}\(start)").inserted
+        }
     }
 
     /// The paint a block wears, as the Mac's pages paint it (web/src/theme/LookProvider.tsx KIND_PAINT): an event its
@@ -164,4 +202,24 @@ struct Snapshot: Decodable, Equatable {
 
     /// The planning days the phone shows: today and the six after it.
     var week: [String] { (0..<7).compactMap { Words.adding($0, to: today) } }
+}
+
+/// What the calendar draws: the phone's own switches, as the Mac's Plan page has its Show (web/src/plan/shown.ts). Each
+/// calendar is as the Mac shows it until you switch it here; only this iPhone's calendar changes, never the plan.
+struct Showing: Codable, Equatable {
+    var plan = true  // the time Friday gave your to-dos
+    var pastPlan: Bool? = nil  // nil: as the Mac shows it
+    var filtered = false  // what the categories' filter hides
+    var calendars: [String: Bool] = [:]  // by name; "" is Only Friday (events not saved to a calendar)
+
+    /// Whether an event is drawn: off while the filter hides it, else as its calendar is switched (a calendar you hid
+    /// on the Mac starts off, every other on).
+    func shows(_ event: Snapshot.Event) -> Bool {
+        if event.filtered == true && !filtered { return false }
+        let name = event.hiddenCalendar ?? event.calendar ?? ""
+        return calendars[name] ?? (event.hiddenCalendar == nil)
+    }
+
+    func isOn(_ calendar: Snapshot.Calendar) -> Bool { calendars[calendar.name] ?? !(calendar.hidden ?? false) }
+    var onlyFriday: Bool { calendars[""] ?? true }
 }

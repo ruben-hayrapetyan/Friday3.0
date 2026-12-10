@@ -9,12 +9,14 @@ import SwiftUI
 struct FridayPhoneApp: App {
     @StateObject private var phone: Phone
     @StateObject private var place = Place()
+    @StateObject private var showing = ShowStore()
     private let linked: Bool
 
     init() {
         let standIn = ProcessInfo.processInfo.environment["FRIDAY_STANDIN"].flatMap(URL.init(string:))
         _phone = StateObject(wrappedValue: Phone(store: standIn.map(StandInStore.init(base:)) ?? NoZone()))
         linked = standIn != nil
+        Look.titles()
     }
 
     var body: some Scene {
@@ -22,7 +24,8 @@ struct FridayPhoneApp: App {
             RootView(linked: linked)
                 .environmentObject(phone)
                 .environmentObject(place)
-                .tint(Paint.color("blue"))  // Friday's blue for what you tap: red is kept for now and overdue
+                .environmentObject(showing)
+                .tint(Look.accent)  // Friday's navy ink for what you tap: red is kept for now and overdue
                 .task { await phone.follow() }
         }
     }

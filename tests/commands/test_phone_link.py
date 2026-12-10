@@ -14,6 +14,7 @@ from friday.commands.registry import PHONE, PHONE_COMMANDS, REGISTRY
 from friday.core.items import FieldError
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
+from tests.commands.test_hidden_calendars import CALENDARS, EVENTS, FRIENDS, INVITES, hide, post
 
 
 @pytest.fixture
@@ -31,7 +32,8 @@ def as_phone(app: App) -> App:
 
 
 def week_of(app: App) -> dict:
-    return app.do("plan", start="2026-10-19T04:00", end="2026-10-26T04:00")
+    """The Plan page's week as its calendar reads it: with hidden calendars' events, marked, for Show."""
+    return app.do("plan", start="2026-10-19T04:00", end="2026-10-26T04:00", with_hidden=True)
 
 
 # glass box: the snapshot is the Mac's own answers
@@ -90,7 +92,7 @@ def test_before_your_day_turns_today_is_still_yesterday(app: App) -> None:
     app.at("2026-10-20T02:30")  # Tuesday 2:30am: still Monday's day, which turns at 4am
     said = app.do("phone_snapshot")
     assert said["today"] == "2026-10-19"
-    assert said["plan"] == app.do("plan", start="2026-10-19T04:00", end="2026-10-26T04:00")
+    assert said["plan"] == week_of(app)
 
 
 def test_what_youre_timing_shows(app: App) -> None:
@@ -98,6 +100,61 @@ def test_what_youre_timing_shows(app: App) -> None:
     app.do("start", id=essay)
     timer = app.do("phone_snapshot")["timer"]
     assert timer["item_id"] == essay and timer["started"] == "2026-10-19T09:00"
+
+
+# what the calendar draws: the Plan page's Show, its calendars and switches
+
+
+@pytest.fixture
+def calendars(tmp_path: Path) -> App:
+    """The hidden-calendar tests' Mac calendars (Home, Clubs, Friends, Invites), Clubs and Invites hidden in Setup's
+    walk (tests/commands/test_hidden_calendars.py)."""
+    app = new_app(tmp_path)
+    post(app, CALENDARS, [])
+    for c in (FRIENDS, INVITES):
+        app.do("calendar_set", id=c["id"], mac=True, trusted=False)
+    post(app, CALENDARS, EVENTS, minutes_later=1)
+    hide(app)
+    return app
+
+
+def test_hidden_calendars_events_come_marked_as_the_calendar_reads_them(calendars: App) -> None:
+    said = calendars.do("phone_snapshot")
+    fixed = {f["title"]: f for f in said["plan"]["fixed"]}
+    assert fixed["Rocketry meeting"]["hidden_calendar"] == "Clubs" and fixed["Dentist"]["hidden_calendar"] is None
+    assert said["plan"] == week_of(calendars)  # what the Plan page's calendar asks for, Show switched off or on
+
+
+def test_each_calendar_with_its_paint_and_whether_you_hid_it_on_the_mac(calendars: App) -> None:
+    look = calendars.do("settings")["calendar_look"]
+    colors = look["colors"] | {"Home": "blue", "aj452@cornell.edu": "pink"}  # a calendar known by its paint alone
+    hidden = [*look["toolbar"], "Gone"]  # one known only as hidden on the Mac (its calendar since disconnected)
+    calendars.do("settings_set", key="calendar_look", value=look | {"colors": colors, "toolbar": hidden})
+    found = {c["name"]: c for c in calendars.do("phone_snapshot")["calendars"]}
+    assert {"Home", "Clubs", "Friends", "Invites", "aj452@cornell.edu", "Gone"} <= set(found)  # Friends: a source
+    assert found["Clubs"]["hidden"] and found["Gone"]["hidden"] and not found["Home"]["hidden"]
+    assert found["Home"]["color"] == "blue" and found["aj452@cornell.edu"] == {
+        "name": "aj452@cornell.edu",
+        "color": "pink",
+        "hidden": False,
+    }
+    names = [c["name"] for c in calendars.do("phone_snapshot")["calendars"]]
+    assert names[0] == "aj452@cornell.edu" and names == sorted(names, key=str.casefold)  # case aside, as you'd read
+
+
+def test_friday_s_past_plan_and_the_filter_as_the_mac_shows_them(app: App) -> None:
+    said = app.do("phone_snapshot")
+    assert said["show_past_plan"] is True and said["filter"] is None and said["calendars"] == []
+    look = app.do("settings")["calendar_look"]
+    app.do("settings_set", key="calendar_look", value=look | {"show_past_plan": False})
+    cats = app.do("settings")["categories"]
+    app.do(
+        "settings_set",
+        key="categories",
+        value=cats | {"filter": {"label": "TA & Advising Hours", "pattern": "office hours"}},
+    )
+    said = app.do("phone_snapshot")
+    assert said["show_past_plan"] is False and said["filter"] == "TA & Advising Hours"
 
 
 # glass box: what the phone may change

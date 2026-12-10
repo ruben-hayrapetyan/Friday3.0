@@ -1,5 +1,6 @@
 {
  "badge": 1,
+ "calendars": [],
  "clock": "12h",
  "day_start": "04:00",
  "decisions": [
@@ -30,6 +31,7 @@
    "update": null
   }
  ],
+ "filter": null,
  "generation": 8,
  "made": "2026-10-19T09:00",
  "now": {
@@ -250,6 +252,7 @@
   "sessions": []
  },
  "plan_id": 1,
+ "show_past_plan": true,
  "suggestions": 0,
  "timer": {
   "elapsed_s": 0,

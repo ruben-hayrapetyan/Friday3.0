@@ -72,6 +72,13 @@ def ask(port: int, verb: str, body: dict | None = None) -> object:
         return json.loads(answer.read())
 
 
+def ask_plan(port: int) -> dict:
+    """The Plan page's week from Alex's Thursday, as its calendar reads it."""
+    url = f"http://127.0.0.1:{port}/api/q/plan?start=2026-11-12T04:00&end=2026-11-19T04:00&with_hidden=true"
+    with urllib.request.urlopen(url, timeout=120) as answer:
+        return json.loads(answer.read())
+
+
 def phone_shows(zone: Zone) -> dict:
     import base64
     import zlib
@@ -128,8 +135,10 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     # what the phone changed, made on the Mac once
     titles = [i["title"] for i in ask(friday_port, "items")]  # type: ignore[union-attr]
     assert titles.count("Buy oat milk") == 1
+    events = [f for f in ask_plan(friday_port)["fixed"] if f["title"] == "Study group"]
+    assert len(events) == 1 and events[0]["when"] == "fixed"  # the calendar's + made an event, once
     status = ask(friday_port, "status")
     assert not any("Seminar paper" in json.dumps(d) for d in status["decisions"])  # type: ignore[index]
     assert status["timer"] is None or status["timer"]["item_id"] is None  # type: ignore[index]
-    assert {p.stem for p in shots.glob("*.png")} >= {"1-calendar", "2-list", "3-todo", "4-search", "5-inbox",
-                                                     "6-timing", "7-no-mac"}  # fmt: skip
+    assert {p.stem for p in shots.glob("*.png")} >= {"1-calendar", "2-list", "3-todo", "3b-event", "3c-show",
+                                                     "4-search", "5-inbox", "6-timing", "7-no-mac"}  # fmt: skip

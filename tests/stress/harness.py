@@ -224,7 +224,7 @@ def phone_issues(world: World) -> list[str]:
     first = planning_day_start_utc(today, world.tz, day_start)
     last = planning_day_start_utc(today + timedelta(days=7), world.tz, day_start)
     out = []
-    if said["plan"] != world.do("plan", start=world.local(first), end=world.local(last)):
+    if said["plan"] != world.do("plan", start=world.local(first), end=world.local(last), with_hidden=True):
         out.append(f"phone: the week from {said['today']} isn't the Plan page's")
     if said["todos"] != world.do("items"):
         out.append("phone: its to-dos aren't To-do's")

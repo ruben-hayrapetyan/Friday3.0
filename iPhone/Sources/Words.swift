@@ -101,6 +101,26 @@ struct Words {
         return format.string(from: moment)
     }
 
+    /// A local time moved by minutes: "2026-10-19T23:30" by 60 is "2026-10-20T00:30".
+    static func shifted(_ local: String, by minutes: Int) -> String {
+        guard let at = utcMinutes(local) else { return local }
+        let moved = Date(timeIntervalSince1970: Double(at + minutes) * 60)
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return format.string(from: moved)
+    }
+
+    /// A local time in the Mac's zone as a moment, for a date picker; and back.
+    static func date(_ local: String, in timezone: String) -> Date? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: timezone) ?? .current
+        format.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return format.date(from: String(local.prefix(16)))
+    }
+
     static func minutes(from start: String, to end: String) -> Int? {
         guard let a = utcMinutes(start), let b = utcMinutes(end) else { return nil }
         return b - a

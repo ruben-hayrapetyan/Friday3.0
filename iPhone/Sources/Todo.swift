@@ -18,11 +18,13 @@ struct TodoView: View {
                     Section {
                         ForEach(section.todos) { todo in TodoRow(todo: todo, s: s, today: today, now: now) }
                     } header: {
-                        if !section.name.isEmpty { Text(section.name) }
+                        if !section.name.isEmpty { Text(section.name).font(Look.head(.subheadline)).textCase(nil) }
                     }
+                    .listRowBackground(Look.leaf)
                 }
             }
             .listStyle(.insetGrouped)
+            .onPaper()
             .overlay {
                 if sections.isEmpty {
                     if query.isEmpty {
@@ -37,7 +39,7 @@ struct TodoView: View {
             .navigationTitle("To-do")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { place.adding = true } label: { Image(systemName: "plus") }
+                    Button { place.adding = .todo } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add a to-do")
                 }
             }
@@ -77,11 +79,11 @@ struct TodoRow: View {
                     .lineLimit(2)
                 (sending ? Text("") : Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5)
                     .foregroundColor(Paint.of(todo)) + Text("  "))  // the kind's dot, on the caption's first line
-                    + Text(caption).font(.caption).foregroundColor(overdue ? Paint.color("red") : .secondary)
+                    + Text(caption).font(.caption).foregroundColor(overdue ? Look.now : .secondary)
             }
             Spacer(minLength: 0)
             if let left = todo.remainingMin, !sending {
-                Text(Words.dur(left)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                Text(Words.dur(left)).font(Look.printed(.footnote)).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)
@@ -89,7 +91,7 @@ struct TodoRow: View {
         .swipeActions(edge: .leading) {
             if !sending {
                 Button { Task { await phone.start(todo.id, todo.title) } } label: { Label("Start", systemImage: "play.fill") }
-                    .tint(Paint.color("blue"))
+                    .tint(Look.accent)
             }
         }
         .swipeActions(edge: .trailing) {

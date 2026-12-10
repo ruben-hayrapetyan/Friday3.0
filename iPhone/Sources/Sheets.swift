@@ -1,0 +1,174 @@
+import SwiftUI
+
+/// The phone's own Show switches, kept on this iPhone (the Mac's are kept on the Mac).
+@MainActor
+final class ShowStore: ObservableObject {
+    static let key = "friday.showing"
+    @Published var showing: Showing {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(showing), forKey: Self.key) }
+    }
+
+    init() {
+        showing = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Showing.self, from: $0) }
+            ?? Showing()
+    }
+}
+
+/// What the calendar draws, as the Mac's Plan page has its Show (web/src/plan/PlanPage.tsx), laid out as Calendar's
+/// Calendars: Friday's plan and its past, what the filter hides, and each calendar with its paint, switched on or off
+/// with a tap. Only this iPhone's calendar changes, never the plan.
+struct ShowSheet: View {
+    @EnvironmentObject var store: ShowStore
+    @Environment(\.dismiss) var dismiss
+    let s: Snapshot
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Toggle(isOn: $store.showing.plan) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Friday's plan")
+                                Text("The time Friday gave your to-dos").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { FridayRing(size: 18) }
+                    }
+                    Toggle(isOn: Binding(get: { store.showing.pastPlan ?? s.showPastPlan ?? true },
+                                         set: { store.showing.pastPlan = $0 })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Friday's past plan")
+                            Text("Off: only when you worked").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(!store.showing.plan)
+                    if let filter = s.filter {
+                        Toggle(filter, isOn: $store.showing.filtered)
+                    }
+                } footer: {
+                    Text("What the calendar draws. It never changes the plan.")
+                }
+                Section {
+                    calendarRow(name: "Only Friday", paint: nil, hint: "Events not saved to a calendar",
+                                on: store.showing.onlyFriday) { store.showing.calendars[""] = !store.showing.onlyFriday }
+                    ForEach(s.calendars ?? []) { calendar in
+                        let on = store.showing.isOn(calendar)
+                        calendarRow(name: calendar.name, paint: calendar.color,
+                                    hint: calendar.hidden == true ? "Hidden on your Mac" : nil, on: on) {
+                            store.showing.calendars[calendar.name] = !on
+                        }
+                    }
+                } header: {
+                    Text("Calendars").font(Look.head(.subheadline)).textCase(nil)
+                } footer: {
+                    Text("Only on this iPhone: Friday on your Mac keeps its own Show.")
+                }
+            }
+            .onPaper()
+            .listRowBackground(Look.leaf)
+            .navigationTitle("Show")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    let all = (s.calendars ?? []).allSatisfy { store.showing.isOn($0) } && store.showing.onlyFriday
+                    Button(all ? "Hide All" : "Show All") {
+                        store.showing.calendars[""] = !all
+                        for calendar in s.calendars ?? [] { store.showing.calendars[calendar.name] = !all }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+
+    /// A calendar, as Calendar's list has it: its paint as a ticked circle while it shows, an empty one while it doesn't.
+    private func calendarRow(name: String, paint: String?, hint: String?, on: Bool, flip: @escaping () -> Void) -> some View {
+        Button(action: flip) {
+            HStack(spacing: 12) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22))
+                    .foregroundStyle(paint.map(Paint.color) ?? Look.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).foregroundStyle(Look.ink)
+                    if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityValue(on ? "shown" : "hidden")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("show.calendar")
+    }
+}
+
+/// A new event, as Calendar's New Event and the Mac's new-event pane have it: a title and where, all day or its times,
+/// how it repeats, notes. Times in the Mac's zone, as its calendar keeps them.
+struct EventSheet: View {
+    @EnvironmentObject var phone: Phone
+    @Environment(\.dismiss) var dismiss
+    let s: Snapshot
+    @State var draft: EventDraft
+    @FocusState private var titled: Bool
+
+    var body: some View {
+        let zone = TimeZone(identifier: s.timezone) ?? .current
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: $draft.title).focused($titled).accessibilityIdentifier("event.title")
+                    TextField("Location", text: $draft.location)
+                }
+                Section {
+                    Toggle("All day", isOn: Binding(get: { draft.allDay }, set: { draft.setAllDay($0) }))
+                    DatePicker("Starts", selection: moment(\.start, zone: zone, moves: true),
+                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                    DatePicker("Ends", selection: moment(\.end, zone: zone, moves: false),
+                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                }
+                .environment(\.timeZone, zone)
+                Section {
+                    Picker("Repeat", selection: $draft.every) {
+                        ForEach(draft.repeatChoices, id: \.value) { Text($0.label).tag($0.value) }
+                    }
+                }
+                Section {
+                    TextField("Notes", text: $draft.notes, axis: .vertical).lineLimit(3...8)
+                }
+            }
+            .onPaper()
+            .navigationTitle("New event")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        let made = draft
+                        dismiss()
+                        Task { await phone.addEvent(made) }
+                    }
+                    .disabled(!draft.valid)
+                }
+            }
+            .onAppear { titled = true }
+        }
+    }
+
+    /// A date picker's moment for one of the draft's times: all day, the day it covers (the end is the day before the
+    /// next midnight); moving the start moves the end with it.
+    private func moment(_ field: WritableKeyPath<EventDraft, String>, zone: TimeZone, moves: Bool) -> Binding<Date> {
+        Binding(get: {
+            let local = draft.allDay && !moves ? Words.shifted(draft[keyPath: field], by: -1440) : draft[keyPath: field]
+            return Words.date(local, in: s.timezone) ?? Date()
+        }, set: { picked in
+            var local = Words.localNow(s.timezone, at: picked)
+            if draft.allDay {
+                local = "\(local.prefix(10))T00:00"
+                if !moves { local = Words.shifted(local, by: 1440) }
+            }
+            if moves { draft.move(to: local) } else { draft[keyPath: field] = local }
+        })
+    }
+}

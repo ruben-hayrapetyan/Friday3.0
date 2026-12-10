@@ -25,7 +25,7 @@ struct NowBar: View {
                                 .font(.subheadline.weight(.semibold)).lineLimit(1)
                                 .accessibilityIdentifier("now.title")
                             Text(detail(state, now: now, today: today))
-                                .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                                .font(Look.printed(.caption)).foregroundStyle(.secondary).lineLimit(1)
                                 .accessibilityIdentifier("now.detail")
                         }
                         Spacer(minLength: 0)
@@ -45,9 +45,9 @@ struct NowBar: View {
     private func ring(_ state: Day.Now, now: String) -> some View {
         let (paint, filled): (Color, Double) = {
             switch state {
-            case .timing(_, _, _, let block): return (Paint.color("red"), block.map { Day.progress($0, at: now) } ?? 1)
+            case .timing(_, _, _, let block): return (Look.now, block.map { Day.progress($0, at: now) } ?? 1)
             case .on(let block): return (Paint.of(block), Day.progress(block, at: now))
-            case .free: return (Color.secondary, 0)
+            case .free: return (Look.accent, 1)  // nothing on: Friday's ring, whole
             }
         }()
         ZStack {
