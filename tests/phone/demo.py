@@ -54,14 +54,18 @@ def shift_to_screen() -> int:
     return int((SCREEN[1] - datetime.now(UTC)).total_seconds() // 60)
 
 
+# The link command's source, as Mac/tools/PhoneLinkRound/PhoneLinkApp.sh builds it: the Mac app's own files.
+LINK_SOURCES = ("Sources/LinkZone.swift", "Sources/CloudZone.swift", "Sources/PhoneLink.swift",
+                "tools/PhoneLinkRound/main.swift")  # fmt: skip
+
+
 def build_link(out: Path) -> Path:
-    """The Mac app's link as a command, from the app's own source."""
+    """The Mac app's link as a command, from the app's own source (unsigned: the stand-in only, no iCloud)."""
     sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True, check=True)
     arch = subprocess.run(["uname", "-m"], capture_output=True, text=True, check=True).stdout.strip()
     subprocess.run(
         ["xcrun", "swiftc", "-swift-version", "5", "-target", f"{arch}-apple-macos14.0", "-sdk", sdk.stdout.strip(),
-         str(MAC / "Sources/LinkZone.swift"), str(MAC / "Sources/PhoneLink.swift"),
-         str(MAC / "tools/PhoneLinkRound/main.swift"), "-o", str(out)],
+         *(str(MAC / source) for source in LINK_SOURCES), "-o", str(out)],
         check=True, capture_output=True,
     )  # fmt: skip
     return out
@@ -89,8 +93,9 @@ def shift_to(at: str | None) -> int:
 
 @contextlib.contextmanager
 def running(case: str | None, friday_port: int, standin_port: int, folder: Path, shift: int = 0,
-            ready: bool = False) -> Iterator[Zone]:  # fmt: skip
-    """The three, until the block ends; the zone, to look into."""
+            ready: bool = False, link: bool = True) -> Iterator[Zone]:  # fmt: skip
+    """The three, until the block ends; the zone, to look into. `link` False: no link to the stand-in (a test runs the
+    Mac's link to your iCloud instead)."""
     demo = ["uv", "run", "--quiet", "fridayd", "--data-dir", str(folder / "friday"), "demo", "--port", str(friday_port),
             *(["--shift-minutes", str(shift)] if shift else []), *(["--case", case] if case else []),
             *(["--ready"] if ready else [])]  # fmt: skip
@@ -99,19 +104,22 @@ def running(case: str | None, friday_port: int, standin_port: int, folder: Path,
     server = uvicorn.Server(uvicorn.Config(app(zone), host="127.0.0.1", port=standin_port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    link = None
+    link_process = None
     try:
         answers(f"http://127.0.0.1:{friday_port}/api/q/status", 300)  # a lived-in sample takes a minute or two
         answers(f"http://127.0.0.1:{standin_port}/changes?since=0")
+        if not link:
+            yield zone
+            return
         tool = build_link(folder / "phonelink")
-        link = subprocess.Popen(
+        link_process = subprocess.Popen(
             [str(tool), "--server", f"http://127.0.0.1:{friday_port}/", "--store", f"http://127.0.0.1:{standin_port}/",
              "--mac", "demo-mac", "--every", "2"],
             stdout=subprocess.DEVNULL,
         )  # fmt: skip
         yield zone
     finally:
-        for process in (link, friday):
+        for process in (link_process, friday):
             if process is not None:
                 process.terminate()
                 with contextlib.suppress(subprocess.TimeoutExpired):

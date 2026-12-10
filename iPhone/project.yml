@@ -20,6 +20,7 @@ targets:
     sources:
       - Sources
       - path: ../Mac/Sources/LinkZone.swift  # the zone the Mac app shares: one file, both apps
+      - path: ../Mac/Sources/CloudZone.swift  # that zone in your iCloud
       - path: ../Mac/Shared/FridayCountdown.swift  # how far the week has come to Friday: the ring's, as the Mac's icon
       - Resources  # the icon: the Mac's, drawn by iPhone/make-icon.sh
     settings:

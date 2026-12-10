@@ -48,6 +48,7 @@ final class Phone: ObservableObject {
     @Published private(set) var said: Said?
     @Published private(set) var looked = false  // the zone has been read once: no snapshot then means no Mac yet
     @Published private(set) var reachable = true
+    @Published var iCloud: String?  // what keeps this iPhone from your iCloud, when something does
     @Published private(set) var newerMac = false  // the Mac's Friday is newer than this phone's: update the phone
 
     private let store: RecordStore

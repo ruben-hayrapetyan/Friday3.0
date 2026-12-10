@@ -1,0 +1,37 @@
+#!/bin/bash
+# The Mac app's link as an app of its own with Friday Test's identity (com.rubenhayrapetyan.friday.test) and profile
+# (Mac/provision.sh), so it may use your iCloud, CloudKit's Development environment: what the tests play the Mac's
+# side with, against a demo Friday (never Friday Test itself, which you open; never your Friday).
+#
+#   Mac/tools/PhoneLinkRound/PhoneLinkApp.sh OUT_DIR      → OUT_DIR/PhoneLink.app/Contents/MacOS/phonelink
+set -euo pipefail
+cd "$(dirname "$0")"
+MAC="$(cd ../.. && pwd)"
+OUT="${1:?usage: PhoneLinkApp.sh OUT_DIR}"
+PROFILE="$MAC/profiles/FridayTest.provisionprofile"
+[ -f "$PROFILE" ] || { echo "no Friday Test profile: run Mac/provision.sh" >&2; exit 2; }
+IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: [^"]*\)"$/\1/p' | head -1)"
+[ -n "$IDENTITY" ] || { echo "no Apple Development certificate in your keychain" >&2; exit 2; }
+APP="$OUT/PhoneLink.app"
+[ -d "$APP" ] && rm -r "$APP"
+mkdir -p "$APP/Contents/MacOS"
+xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+  "$MAC/Sources/LinkZone.swift" "$MAC/Sources/CloudZone.swift" "$MAC/Sources/PhoneLink.swift" main.swift \
+  -o "$APP/Contents/MacOS/phonelink"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.rubenhayrapetyan.friday.test</string>
+  <key>CFBundleExecutable</key><string>phonelink</string>
+  <key>CFBundleName</key><string>PhoneLink</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
+cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+ENTITLEMENTS="$MAC/entitlements/test-icloud.plist"  # Friday Test's: CloudKit's Development, push
+codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS" --timestamp=none "$APP"
+echo "$APP"

@@ -1,21 +1,37 @@
 import SwiftUI
 
 /// Friday on your iPhone (C94, C142–C145): what Friday on your Mac plans, and the few changes made on the go: add a
-/// to-do, the timer, done, skip, the Inbox's answers. Planning, rules and settings stay on the Mac.
+/// to-do or an event, the timer, done, skip, the Inbox's answers. Planning, rules and settings stay on the Mac.
 ///
-/// It reads the zone your Mac shares through iCloud (LinkZone.swift). Until iCloud is set up (step 3), the stand-in
-/// for it (tests/phone/standin.py) is named at launch: FRIDAY_STANDIN=http://127.0.0.1:8790/.
+/// It reads the zone your Mac shares through your iCloud (CloudZone.swift), woken by iCloud's silent push when the Mac
+/// saves something, and every 20 seconds while open in case a push is late. Tests name the stand-in for iCloud
+/// instead (FRIDAY_STANDIN=http://127.0.0.1:8790/; empty: no zone at all, as before any Mac), or a zone of their own in
+/// your iCloud (FRIDAY_ZONE).
 @main
 struct FridayPhoneApp: App {
+    @UIApplicationDelegateAdaptor(Pushes.self) private var pushes
     @StateObject private var phone: Phone
     @StateObject private var place = Place()
     @StateObject private var showing = ShowStore()
     private let linked: Bool
+    private let cloud: CloudStore?
+    private let every: Double
 
     init() {
-        let standIn = ProcessInfo.processInfo.environment["FRIDAY_STANDIN"].flatMap(URL.init(string:))
-        _phone = StateObject(wrappedValue: Phone(store: standIn.map(StandInStore.init(base:)) ?? NoZone()))
-        linked = standIn != nil
+        let given = ProcessInfo.processInfo.environment
+        let store: RecordStore
+        if let standIn = given["FRIDAY_STANDIN"] {
+            store = URL(string: standIn).map(StandInStore.init(base:)) ?? NoZone()
+            cloud = nil
+            every = 2
+        } else {
+            let zone = CloudStore(zoneName: given["FRIDAY_ZONE"] ?? CloudStore.zoneName)
+            store = zone
+            cloud = zone
+            every = Double(given["FRIDAY_POLL_SECONDS"] ?? "") ?? 20
+        }
+        linked = !(store is NoZone)
+        _phone = StateObject(wrappedValue: Phone(store: store))
         Look.titles()
     }
 
@@ -26,12 +42,33 @@ struct FridayPhoneApp: App {
                 .environmentObject(place)
                 .environmentObject(showing)
                 .tint(Look.accent)  // Friday's navy ink for what you tap: red is kept for now and overdue
-                .task { await phone.follow() }
+                .task { await phone.follow(every: every) }
+                .task {
+                    guard let cloud else { return }
+                    phone.iCloud = await CloudStore.unavailable()
+                    guard phone.iCloud == nil else { return }
+                    try? await cloud.subscribe()  // iCloud wakes the phone when the Mac saves something
+                    UIApplication.shared.registerForRemoteNotifications()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: Pushes.changed)) { _ in
+                    Task { await phone.refresh() }
+                }
         }
     }
 }
 
-/// No zone to read yet (no iCloud until step 3): the phone says how to get Friday on a Mac.
+/// iCloud's silent push: something changed in the zone; the phone reads it at once.
+final class Pushes: NSObject, UIApplicationDelegate {
+    static let changed = Notification.Name("FridayZoneChanged")
+
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        NotificationCenter.default.post(name: Pushes.changed, object: nil)
+        done(.newData)
+    }
+}
+
+/// No zone at all (a screen test of a phone with no Mac): the phone says how to get Friday on a Mac.
 final class NoZone: RecordStore {
     func save(_ record: LinkRecord) async throws {}
     func delete(_ name: String) async throws {}

@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             calendars.start()
             reminders.start()
             things.start()
+            await PhoneLinkService.shared.start()  // Friday on your iPhone, through your iCloud (Friday Test for now)
         }
         if !TestUser.isTest { LoginItem.enableOnFirstLaunch() }
     }
@@ -52,6 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// iCloud's silent push: the phone changed something; the link makes a round now rather than in 15 seconds.
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        Task { await PhoneLinkService.shared.round() }
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { show(then: nil) }

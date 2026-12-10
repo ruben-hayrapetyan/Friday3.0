@@ -6,6 +6,7 @@ iCloud: a change made on the phone is made on the Mac once, answered in Friday's
 Needs the Mac's Swift compiler: run in the release check's Mac half (debian skips it)."""
 
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -15,11 +16,13 @@ import time
 import uuid
 import zlib
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 import uvicorn
 
+from tests.phone.demo import LINK_SOURCES, build_link
 from tests.phone.standin import Zone, app
 from tests.system.test_beat_plan_system import Friday
 
@@ -38,22 +41,13 @@ def free_port() -> int:
 @pytest.fixture(scope="module")
 def tool(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The link, built from the app's own source."""
-    out = tmp_path_factory.mktemp("phonelink") / "phonelink"
-    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True, check=True)
-    arch = subprocess.run(["uname", "-m"], capture_output=True, text=True, check=True).stdout.strip()
-    subprocess.run(
-        ["xcrun", "swiftc", "-swift-version", "5", "-target", f"{arch}-apple-macos14.0", "-sdk", sdk.stdout.strip(),
-         str(MAC / "Sources/LinkZone.swift"), str(MAC / "Sources/PhoneLink.swift"),
-         str(MAC / "tools/PhoneLinkRound/main.swift"), "-o", str(out)],
-        check=True, capture_output=True,
-    )  # fmt: skip
-    return out
+    return build_link(tmp_path_factory.mktemp("phonelink") / "phonelink")
 
 
-@pytest.fixture(scope="module")
-def zone() -> Iterator[Kept]:
-    """The stand-in for iCloud, served from this process so the test reads what the link saved."""
-    kept, port = Zone(), free_port()
+@contextmanager
+def served(kept: Zone) -> Iterator[int]:
+    """The stand-in for iCloud, served from this process so the test reads what the link saved: its port."""
+    port = free_port()
     server = uvicorn.Server(uvicorn.Config(app(kept), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -61,9 +55,18 @@ def zone() -> Iterator[Kept]:
         if server.started:
             break
         time.sleep(0.05)
-    yield kept, port
-    server.should_exit = True
-    thread.join(10)
+    try:
+        yield port
+    finally:
+        server.should_exit = True
+        thread.join(10)
+
+
+@pytest.fixture(scope="module")
+def zone() -> Iterator[Kept]:
+    kept = Zone()
+    with served(kept) as port:
+        yield kept, port
 
 
 @pytest.fixture(scope="module")
@@ -169,3 +172,25 @@ def test_changes_are_made_in_the_order_made(tool: Path, friday: Friday, zone: Ke
     assert int(found[f"result/{first}"]["fields"]["command_id"]) < int(
         found[f"result/{second}"]["fields"]["command_id"]
     )
+
+
+def test_the_link_holds_the_zones_contract_on_the_stand_in(tool: Path) -> None:
+    """The contract the iCloud zone is held to (test_iphone_icloud.py), held by the stand-in too: what the tests link
+    through is what iCloud does. Saved again, a record is whole (iCloud kept a field the new one left out, 10 Dec)."""
+    with served(Zone()) as port:
+        out = subprocess.run([str(tool), "--store", f"http://127.0.0.1:{port}/", "--contract"],
+                             capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0 and "FAILED" not in out.stdout, out.stdout + out.stderr
+    assert out.stdout.count("ok: ") == 5
+
+
+def test_every_build_of_the_link_compiles_the_same_files() -> None:
+    """The demo's and these tests' link (LINK_SOURCES) and the signed one the iCloud tests use (PhoneLinkApp.sh): a
+    file the link needs, missing from one, broke it (CloudZone.swift, 10 Dec)."""
+    script = (MAC / "tools/PhoneLinkRound/PhoneLinkApp.sh").read_text()
+    signed = {f"Sources/{name}" for name in re.findall(r'"\$MAC/Sources/(\w+\.swift)"', script)}
+    assert signed | {"tools/PhoneLinkRound/main.swift"} == set(LINK_SOURCES)
+    assert all((MAC / source).exists() for source in LINK_SOURCES)
+    used = re.findall(r"\b(CloudStore|StandInStore|PhoneLink|LocalFriday|LinkRecord)\b",
+                      (MAC / "tools/PhoneLinkRound/main.swift").read_text())  # fmt: skip
+    assert "CloudStore" in used and "Sources/CloudZone.swift" in LINK_SOURCES
