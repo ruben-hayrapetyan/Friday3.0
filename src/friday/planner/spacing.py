@@ -6,6 +6,7 @@ it, as the plan places it (a dependency with a lag). A strong preference, not a 
 leaves the time's own length before its due, so keeping times apart never makes one late; it's closer then."""
 
 import math
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, replace
 
 from friday.core.items import Item
@@ -45,14 +46,26 @@ def spaced(
     return [changed.get(item.id, item) for item in items], waits, originals
 
 
+def over_of(late: dict[int, float], originals: dict[int, Item]) -> dict[int, int]:
+    """Minutes to bring each spaced time that would be late closer: as much as it would be late, and an hour more."""
+    return {
+        i: math.ceil(hours * 60 / UNIT_MIN) * UNIT_MIN + 60 for i, hours in late.items() if i in originals and hours
+    }
+
+
 def loosened(
     items: list[Item], waits: list[Dependency], originals: dict[int, Item], late: dict[int, float]
 ) -> tuple[list[Item], list[Dependency]]:
-    """Spaced times that would be late, brought closer by as much as they'd be late (and an hour more): a wait shorter
-    by that, or a next time allowed that much earlier. A wait that would go to nothing goes, the time as it was."""
-    over = {
-        i: math.ceil(hours * 60 / UNIT_MIN) * UNIT_MIN + 60 for i, hours in late.items() if i in originals and hours
-    }
+    """Spaced times that would be late, brought closer by as much as they'd be late (and an hour more)."""
+    return brought_closer(items, waits, originals, over_of(late, originals))
+
+
+def brought_closer(
+    items: list[Item], waits: list[Dependency], originals: dict[int, Item], over: Mapping[int, int]
+) -> tuple[list[Item], list[Dependency]]:
+    """Spaced times brought `over` minutes closer: a wait shorter by that, or a next time allowed that much earlier.
+    A wait that would go to nothing goes, the time as it was. Bringing a time closer twice is bringing it closer by
+    both at once (a plan's spacing is saved as the sum: planner/build.Spacing)."""
     if not over:
         return items, waits
     kept = []
@@ -72,11 +85,20 @@ def loosened(
     return moved, kept
 
 
+def still_late(late: dict[int, float], originals: dict[int, Item]) -> frozenset[int]:
+    return frozenset(i for i, hours in late.items() if i in originals and hours)
+
+
 def let_go(
     items: list[Item], waits: list[Dependency], originals: dict[int, Item], late: dict[int, float]
 ) -> tuple[list[Item], list[Dependency]]:
     """Spaced times still late once brought closer: no wait on the one before, and their own window back."""
-    still = {i for i, hours in late.items() if i in originals and hours}
+    return let_go_of(items, waits, originals, still_late(late, originals))
+
+
+def let_go_of(
+    items: list[Item], waits: list[Dependency], originals: dict[int, Item], still: Container[int]
+) -> tuple[list[Item], list[Dependency]]:
     if not still:
         return items, waits
     return [originals[i.id] if i.id in still else i for i in items], [w for w in waits if w.item_id not in still]

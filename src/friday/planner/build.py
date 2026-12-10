@@ -106,6 +106,27 @@ class Dependency:
     why: str = "yours"
 
 
+@dataclass(frozen=True)
+class Spacing:
+    """How a plan kept a repeat's times apart where the whole gap would make them late (planner/spacing.py): minutes
+    each time was brought closer to the one before, and the times let go of the one before altogether. A replan works
+    it out with quick trial plans and saves it with the plan; what reads the plan builds with the spacing the plan was
+    made with (9 Dec: the Dock's `now` worked it out again on every call, three trial plans, 8 s on a user's week)."""
+
+    closer: Mapping[int, int] = field(default_factory=dict)
+    let_go: frozenset[int] = frozenset()
+
+    def saved(self) -> dict[str, Any]:
+        return {"closer": {str(k): v for k, v in sorted(self.closer.items())}, "let_go": sorted(self.let_go)}
+
+    @staticmethod
+    def read(saved: Mapping[str, Any] | None) -> "Spacing | None":
+        """As saved in a plan's report; None from a plan saved before it was (it's worked out then)."""
+        if not saved:
+            return None
+        return Spacing({int(k): int(v) for k, v in saved["closer"].items()}, frozenset(saved["let_go"]))
+
+
 @dataclass
 class BuildInput:
     items: Sequence[Item]
@@ -140,6 +161,7 @@ class BuildInput:
     away: tuple[str, int, int] | None = None  # a nap or a snack now: no work from start to end (`prepare.away_hold`)
     paused_tags: Mapping[tuple[str, ...], Sequence[str]] = field(default_factory=dict)  # a break's tags: their days
     last_quotas: Mapping[int, Mapping[int, int]] = field(default_factory=dict)  # the current plan's weekly shares
+    spacing: Spacing | None = None  # how spaced times were brought closer; None: no repeat is spaced
 
 
 def key_of(item_id: int) -> str:
