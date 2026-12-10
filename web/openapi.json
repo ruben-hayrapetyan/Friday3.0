@@ -28860,6 +28860,36 @@
     "title": "PauseIn",
     "description": "What a break pauses (core/settings.py `Pause`)."
    },
+   "PhoneCalendar": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "hidden": {
+      "type": "boolean",
+      "title": "Hidden",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "PhoneCalendar"
+   },
    "PhoneForgetResult": {
     "properties": {
      "command_id": {
@@ -29180,6 +29210,30 @@
         "type": "null"
        }
       ]
+     },
+     "calendars": {
+      "items": {
+       "$ref": "#/components/schemas/PhoneCalendar"
+      },
+      "type": "array",
+      "title": "Calendars",
+      "default": []
+     },
+     "show_past_plan": {
+      "type": "boolean",
+      "title": "Show Past Plan",
+      "default": true
+     },
+     "filter": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Filter"
      }
     },
     "additionalProperties": false,

@@ -59,6 +59,13 @@ def written_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
     return {r["item_id"]: names.get(r["calendar_id"]) for r in found}
 
 
+def calendar_names(conn: sqlite3.Connection, user_id: int) -> set[str]:
+    """Every calendar Friday reads, by name: Google's, the Mac's and calendar links."""
+    marks = ", ".join("?" * len(CALENDAR_KINDS))
+    found = rows(conn, f"SELECT name FROM sources WHERE user_id = ? AND kind IN ({marks})", [user_id, *CALENDAR_KINDS])
+    return {r["name"] for r in found if r["name"]}
+
+
 def event_calendars(conn: sqlite3.Connection, user_id: int) -> dict[int, str]:
     """Each event's calendar by item id, every kind of calendar: the source of the latest suggestion accepted for it,
     else the calendar it's being saved to."""

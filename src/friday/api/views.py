@@ -1212,3 +1212,15 @@ class PhoneSnapshot(Model):
     badge: int  # their count: the Dock's badge on the Mac, the app's badge on the phone
     suggestions: int  # the Inbox's suggestions waiting
     timer: TimerOut | None  # what you're timing, from when
+    # What the calendar draws (the Plan page's Show): your calendars, each with its paint and whether you hid it on the
+    # Mac (its events come in the plan marked `hidden_calendar`, off until switched on); Friday's past plan; and what
+    # the categories' filter hides, by its label (its events come marked `filtered`). The phone keeps its own switches.
+    calendars: list["PhoneCalendar"] = []
+    show_past_plan: bool = True
+    filter: str | None = None
+
+
+class PhoneCalendar(Model):
+    name: str
+    color: str | None = None  # its pigment, set in Settings → Calendars
+    hidden: bool = False  # hidden on the Mac: its events are off until you switch them on

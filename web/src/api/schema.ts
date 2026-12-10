@@ -8979,6 +8979,18 @@ export interface components {
              */
             tags?: string[];
         };
+        /** PhoneCalendar */
+        PhoneCalendar: {
+            /** Name */
+            name: string;
+            /** Color */
+            color?: string | null;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden?: boolean;
+        };
         /** PhoneForgetResult */
         PhoneForgetResult: {
             /** Command Id */
@@ -9089,6 +9101,18 @@ export interface components {
             /** Suggestions */
             suggestions: number;
             timer: components["schemas"]["TimerOut"] | null;
+            /**
+             * Calendars
+             * @default []
+             */
+            calendars?: components["schemas"]["PhoneCalendar"][];
+            /**
+             * Show Past Plan
+             * @default true
+             */
+            show_past_plan?: boolean;
+            /** Filter */
+            filter?: string | null;
         };
         /** PhoneStatus */
         PhoneStatus: {
