@@ -186,6 +186,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
             "cancelled": result.cancelled,
         },
         "quotas": {id_of(k): v for k, v in solved.allocation.quotas.items()},
+        "spacing": solved.inp.spacing.saved() if solved.inp.spacing is not None else None,
         # The forecast holds meals and goals too, and the room is before they claim their part (allocator.py `room`):
         # the load ahead counts their blocks among the planned hours, so they were counted twice against the room.
         "allocation_hours": [

@@ -23,7 +23,8 @@ from friday.core.quickadd import MEAL
 from friday.core.time import format_utc, parse_local, parse_utc, to_utc
 from friday.engine.checker import check
 from friday.planner.assemble import assemble
-from friday.planner.build import MEAL_REACH_MIN
+from friday.planner.build import MEAL_REACH_MIN, BuildInput
+from friday.planner.prepare import build_input
 from friday.planner.service import lock_conflicts, save_plan
 from friday.planner.snapshot import take_snapshot
 from friday.planner.solve import solve
@@ -156,6 +157,7 @@ class World:
         grid = solved.problem.grid
         coarse = [int(grid.start[s]) for s in range(grid.S) if int(grid.units[s]) > 1]
         issues += plan_issues(self, assembled.status, min(coarse) if coarse else None)
+        issues += spacing_issues(self, solved.inp)
         if len(self.replans) % PHONE_EVERY == 0:
             issues += phone_issues(self)
         status = self.do("status")
@@ -189,6 +191,18 @@ class World:
         from friday.core.time import format_local, to_local
 
         return format_local(to_local(minutes, self.tz))
+
+
+def spacing_issues(world: World, made: BuildInput) -> list[str]:
+    """What the pages read the plan with (the Dock's now, Try elsewhere, what gives) isn't what the plan was made
+    from: they build with the spacing the replan saved (9 Dec), so their repeats must wait on each other as the plan's
+    do, with no trial plan of their own."""
+    read = build_input(take_snapshot(world.conn, world.now))
+    if read.spacing != made.spacing:
+        return [f"spacing: the pages read {read.spacing}, the plan was made with {made.spacing}"]
+    if list(read.items) != list(made.items) or list(read.dependencies) != list(made.dependencies):
+        return ["spacing: the pages' repeats wait on each other otherwise than the plan's"]
+    return []
 
 
 PHONE_EVERY = 10  # replans between looks at what the phone shows: its snapshot asks the Dock's question, which is slow

@@ -25,6 +25,7 @@ from friday.core.time import format_utc, parse_utc, planning_date, to_local, to_
 from friday.learn import guard
 from friday.learn.sleep import NAP_USUAL_MIN, Mark, evening_of, learn, nights_from, usual_nap
 from friday.learn.state import loadings
+from friday.planner.build import Spacing
 from friday.planner.cushion import SHARES, cushion, cushioned, shortened
 from friday.planner.hidden import event_calendars, hidden_of, with_their_repeats
 from friday.planner.ongoing import carried_minutes, priorities, project_pacing
@@ -100,6 +101,7 @@ class Snapshot:
     profile_version: int = 0  # 0: nothing learned yet
     cold_once: bool = False  # the next solve starts afresh, not from the current plan (a picked other way)
     last_quotas: dict[int, dict[int, int]] = field(default_factory=dict)  # the current plan's weekly shares, by item
+    spacing: Spacing | None = None  # how the current plan kept repeats apart (None: it didn't save it, or no plan)
     sleep: SleepFacts | None = None
     eating: tuple[int, int] | None = None  # the routine of the meal you're eating (Sleep & meals), and its start
     going: frozenset[int] = frozenset()  # optional events you said you'd go to this time (`event_keep`): walled off
@@ -222,6 +224,7 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         }
         if plan
         else {},  # fmt: skip
+        spacing=Spacing.read(json.loads(plan["report"]).get("spacing")) if plan else None,
         sleep=sleep_facts(conn, now_utc, settings, user_id),
         eating=eating(conn, user_id) if settings["meal_tracking"].on else None,
         away=away(conn, now_utc, settings, user_id),

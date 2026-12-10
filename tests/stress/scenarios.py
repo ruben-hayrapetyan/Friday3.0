@@ -678,6 +678,25 @@ def check_repeats_of_every_kind(w: World) -> list[str]:
     )
 
 
+def kept_apart(folder: Path) -> World:
+    """Repeats kept apart (planner/spacing.py) that can't all keep their gap: a trip over the next laundry's due, and
+    stretching every day asked to be 3 days apart. The plan brings times closer and lets some go; every replan's
+    pages must read the plan with the spacing it saved (harness.spacing_issues)."""
+    w = World.fresh(folder, "repeats-kept-apart", at(0, "09:00"), ZONE, horizon_days=14)
+    laundry = w.do("series_add", title="Laundry", every="mon", due_offset_min=20 * 60,
+                   release_offset_min=20 * 60 - 7 * 1440, duration_min=180)  # fmt: skip
+    w.do("series_spacing", id=laundry["id"], days=7)
+    w.do("add", title="Trip", when="fixed", start=at(2, "08:00"), end=at(7, "23:59"))
+    stretch = w.do("series_add", title="Stretch", every="day", duration_min=60, start_date=at(0, "00:00")[:10])
+    w.do("series_spacing", id=stretch["id"], days=3)
+    return w
+
+
+def check_kept_apart(w: World) -> list[str]:
+    late = w.do("status")["late"]
+    return expect(not any("Laundry" in title for title in late), f"laundry late rather than closer: {late}")
+
+
 EDGES = (
     Edge("DST fall back (1 Nov 2026)", dst_fall_back),
     Edge("DST spring forward (14 Mar 2027)", dst_spring_forward),
@@ -718,4 +737,5 @@ EDGES = (
     Edge("Eating lunch now", eating_now, check_eating_now, {"tick"}),
     Edge("Monthly, fortnightly and weekly errands", repeats_of_every_kind, check_repeats_of_every_kind),
     Edge("Lunch and dinner kept on an overloaded day", meals_kept_by_rule, check_meals_kept_by_rule, {"tick"}),
+    Edge("Repeats kept apart that can't all be", kept_apart, check_kept_apart),
 )

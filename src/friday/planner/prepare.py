@@ -5,14 +5,15 @@ from datetime import date, timedelta
 from typing import Any
 
 from friday.core import vacations as breaks
+from friday.core.items import Item
 from friday.core.pace import dials_on, scales
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, planning_date, planning_day_start_utc, to_local
-from friday.planner.build import BuildInput, Dependency, Pin, cap_hours_on, night_times
+from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours_on, night_times
 from friday.planner.cushion import past_shortened
 from friday.planner.progress import recorded_minutes, remaining_minutes
 from friday.planner.snapshot import BlockRow, Snapshot
-from friday.planner.spacing import LastDone, let_go, loosened, spaced
+from friday.planner.spacing import LastDone, brought_closer, let_go_of, over_of, spaced, still_late
 from friday.planner.timed import timed_over, with_running
 
 
@@ -241,7 +242,9 @@ def break_tags(snapshot: Snapshot) -> dict[tuple[str, ...], list[str]]:
     return breaks.paused_tags(snapshot.vacations, *break_days(snapshot)) if snapshot.vacations else {}
 
 
-def build_input(snapshot: Snapshot, end_utc: int | None = None) -> BuildInput:
+def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing: bool = False) -> BuildInput:
+    """What the planner plans from. Spaced repeats are kept apart as the current plan kept them (`Snapshot.spacing`):
+    a replan works that out afresh (`work_out_spacing`), as does anything when the plan didn't save it."""
     done, on_today = progress_minutes(snapshot)
     pins = [Pin(p.item_id, p.start_utc, p.end_utc, p.kind, p.id, p.want_min) for p in snapshot.pins]  # type: ignore[arg-type]
     current: dict[int, list[tuple[int, int]]] = {}
@@ -292,21 +295,35 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None) -> BuildInput:
     )
     if not originals:
         return inp
-    # Keeping times apart is a strong preference, not a wall (C50): a spaced time that would be late with its wait is
-    # brought closer to the one before, by as much as it would be late (8 Nov: dropping the wait outright put the next
-    # laundry 2.5 days after the last, where 6.6 fit).
+    others = [d for d in inp.dependencies if d not in waits]
+    kept = snapshot.spacing
+    if kept is None or work_out_spacing:
+        kept = kept_apart(inp, waits, originals, others)
+    items, waits = brought_closer(list(inp.items), waits, originals, kept.closer)
+    items, waits = let_go_of(items, waits, originals, kept.let_go)
+    return dataclasses.replace(inp, items=items, dependencies=[*others, *waits], spacing=kept)
+
+
+def kept_apart(
+    inp: BuildInput, waits: list[Dependency], originals: dict[int, Item], others: list[Dependency]
+) -> Spacing:
+    """How far to bring spaced times closer, worked out with quick trial plans. Keeping times apart is a strong
+    preference, not a wall (C50): a spaced time that would be late with its wait is brought closer to the one before,
+    by as much as it would be late (8 Nov: dropping the wait outright put the next laundry 2.5 days after the last,
+    where 6.6 fit)."""
     from friday.planner.service import quick_late  # the planner's own quick check; it builds from this input
 
-    others = [d for d in inp.dependencies if d not in waits]
+    closer: dict[int, int] = {}
     for _ in range(3):  # brought closer by as much as they'd be late, checked again
         _, late = quick_late(inp, with_fallback=False)
-        loose, kept = loosened(list(inp.items), waits, originals, late)
+        over = over_of(late, originals)
+        loose, kept = brought_closer(list(inp.items), waits, originals, over)
         if kept == waits and loose == list(inp.items):
-            return inp
+            return Spacing(closer)
+        closer = {i: closer.get(i, 0) + over.get(i, 0) for i in closer.keys() | over.keys()}
         waits = kept
         inp = dataclasses.replace(inp, items=loose, dependencies=[*others, *waits])
     # Still late after three rounds: something long covers its due (a trip), so a few hours closer isn't enough.
     # Those times wait for nothing and get their own windows back (8 Nov: laundry went 10 h late past a trip).
     _, late = quick_late(inp, with_fallback=False)
-    loose, kept = let_go(list(inp.items), waits, originals, late)
-    return dataclasses.replace(inp, items=loose, dependencies=[*others, *kept])
+    return Spacing(closer, still_late(late, originals))

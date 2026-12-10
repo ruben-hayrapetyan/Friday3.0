@@ -46,8 +46,10 @@ def built(inp: BuildInput) -> Problem:
     return problem
 
 
-def prepared_problem(snapshot: Snapshot, cancel: np.ndarray | None = None) -> tuple[BuildInput, Problem, Allocation]:
-    inp = build_input(snapshot)
+def prepared_problem(
+    snapshot: Snapshot, cancel: np.ndarray | None = None, work_out_spacing: bool = False
+) -> tuple[BuildInput, Problem, Allocation]:
+    inp = build_input(snapshot, work_out_spacing=work_out_spacing)
     problem = built(inp)
     allocation = allocate(allocator_input(inp, problem), cancel)
     apply_quotas(problem.items.values(), allocation, problem.grid.horizon_end, problem.grid.units)
@@ -55,7 +57,7 @@ def prepared_problem(snapshot: Snapshot, cancel: np.ndarray | None = None) -> tu
 
 
 def solve(snapshot: Snapshot, warm: bool, cancel: np.ndarray | None = None, threads: int | None = None) -> Solved:
-    inp, problem, allocation = prepared_problem(snapshot, cancel)
+    inp, problem, allocation = prepared_problem(snapshot, cancel, work_out_spacing=True)  # saved with the plan
     deadlines = executor_input(inp, problem)
     overloaded = not edf(deadlines.jobs, deadlines.free).feasible
     config = scheduler_config(snapshot.settings, threads)
