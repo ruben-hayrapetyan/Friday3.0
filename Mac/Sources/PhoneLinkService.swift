@@ -5,20 +5,23 @@ import Foundation
 /// (PhoneLink.swift) makes a round through your iCloud (CloudZone.swift) every 15 seconds and whenever iCloud's
 /// silent push says the phone changed something, and says how it's going for Settings → Phone (LinkReporter): linked,
 /// or why not. Until it can link (no iCloud profile in this build, or iCloud not ready on this Mac) it asks again each
-/// round, so signing in to iCloud links it without starting Friday again. Friday Test links until the release; your
-/// own Friday then, and until then it says nothing (no iPhone line on its Settings).
+/// round, so signing in to iCloud links it without starting Friday again. A build with its iCloud profile links: your
+/// Friday as deploy.sh installs it on this Mac (11 Dec, the user: "i want to try with my phone on my fridya"), Friday
+/// Test always, in a zone of its own so the two never both answer your phone. A download has no profile until the
+/// release, and says nothing (no iPhone line on its Settings).
 @MainActor
 final class PhoneLinkService {
     static let shared = PhoneLinkService()
     static let every: TimeInterval = 15
     static let noProfile = "This build of Friday Test has no iCloud profile. Run Mac/provision.sh, then build it again."
+    static let testZone = "FridayTestLink"  // Friday Test's own: your iPhone reads your Friday's (CloudStore.zoneName)
     private var link: PhoneLink?
     private var reporter: LinkReporter?
     private var timer: Timer?
     private var going = false
 
-    /// What this build does about your iPhone: yours says nothing until the release; Friday Test without its iCloud
-    /// profile says why it can't link; with it, it may.
+    /// What this build does about your iPhone: with its iCloud profile it may link; without, Friday Test says why it
+    /// can't and your Friday says nothing (a download, until the release).
     enum Build: Equatable {
         case silent
         case unlinked(String)
@@ -26,9 +29,12 @@ final class PhoneLinkService {
     }
 
     nonisolated static func build(isTest: Bool, hasProfile: Bool) -> Build {
-        guard isTest else { return .silent }
-        return hasProfile ? .may : .unlinked(noProfile)
+        if hasProfile { return .may }
+        return isTest ? .unlinked(noProfile) : .silent
     }
+
+    /// The zone this Friday shares with your iPhone: Friday Test's own, so a change made on the phone is made once.
+    nonisolated static func zone(isTest: Bool) -> String { isTest ? testZone : CloudStore.zoneName }
 
     /// This Mac in the zone ("snapshot/<mac>"): an id of its own, kept, since names can be anything ("Ruben's MacBook").
     nonisolated static func macID(_ defaults: UserDefaults = .standard) -> String {
@@ -66,7 +72,7 @@ final class PhoneLinkService {
                 await reporter.say(.unlinked(why))
                 return
             }
-            let store = CloudStore()
+            let store = CloudStore(zoneName: PhoneLinkService.zone(isTest: TestUser.isTest))
             try? await store.subscribe()  // iCloud's push when the phone changes something
             NSApplication.shared.registerForRemoteNotifications()
             link = PhoneLink(store: store, api: LocalFriday(base: Server.base), mac: PhoneLinkService.macID())

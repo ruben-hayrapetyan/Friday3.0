@@ -130,12 +130,19 @@ echo "==> Building the website"
 # is signed again with your Developer ID (sign.sh).
 LOCAL_IDENTITY="${FRIDAY_LOCAL_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
   | sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' | sort -u | head -1)}"
-# Friday Test links to your iPhone through iCloud (C145, step 3): its profile and iCloud's entitlements, when
-# Mac/provision.sh has made the profile. Your own Friday isn't linked until the release.
+# Friday links to your iPhone through iCloud (C145), with a profile and iCloud's entitlements when Mac/provision.sh
+# has made the profile: Friday Test always (its own zone), your Friday only as installed on this Mac (--install, what
+# deploy.sh runs; 11 Dec, the user: "Test environment now"). A plain build, the one a release signs, has none: its
+# development profile names this Mac, and sign.sh refuses one.
 LINKED=()
-if $TEST && [ -f profiles/FridayTest.provisionprofile ] && [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
-  cp profiles/FridayTest.provisionprofile "$APP/Contents/embedded.provisionprofile"
-  LINKED=(--entitlements entitlements/test-icloud.plist)
+if [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
+  if $TEST && [ -f profiles/FridayTest.provisionprofile ]; then
+    cp profiles/FridayTest.provisionprofile "$APP/Contents/embedded.provisionprofile"
+    LINKED=(--entitlements entitlements/test-icloud.plist)
+  elif $INSTALL && [ -f profiles/Friday-development.provisionprofile ]; then
+    cp profiles/Friday-development.provisionprofile "$APP/Contents/embedded.provisionprofile"
+    LINKED=(--entitlements entitlements/friday-icloud-dev.plist)
+  fi
 fi
 if [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
   echo "==> Signing ($LOCAL_IDENTITY)${LINKED[0]+, with iCloud for your iPhone}"

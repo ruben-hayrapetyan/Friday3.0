@@ -14,6 +14,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 IDENTITY="${2:-${FRIDAY_SIGN_IDENTITY:-}}"
 die() { echo "Not signed: $1" >&2; exit 1; }
 [ -d "$APP/Contents/MacOS" ] || die "no app at $APP"
+# A development profile (build.sh --install's, for this Mac) lists this Mac's devices and links to your iCloud's test
+# side: never in a download (C145).
+if [ -f "$APP/Contents/embedded.provisionprofile" ] && LC_ALL=C grep -aq "<key>ProvisionedDevices</key>" "$APP/Contents/embedded.provisionprofile"; then
+  die "$APP carries a development profile, for this Mac only: build it again with Mac/build.sh (no --install)"
+fi
 
 if [ -z "$IDENTITY" ]; then
   FOUND="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | sort -u)"
