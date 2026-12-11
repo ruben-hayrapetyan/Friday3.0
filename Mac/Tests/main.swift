@@ -1067,6 +1067,28 @@ test("phone link: a build with its iCloud profile links, each Friday in its own 
     check(PhoneLinkService.macID(defaults) == id, "kept from one start to the next")
 }
 
+test("phone link: the app's profile is found where the build puts it, beside Info.plist") {
+    let app = FileManager.default.temporaryDirectory.appendingPathComponent("profile-\(UUID().uuidString)/Friday.app")
+    let contents = app.appendingPathComponent("Contents")
+    try? FileManager.default.createDirectory(at: contents.appendingPathComponent("Resources"), withIntermediateDirectories: true)
+    let info: [String: Any] = ["CFBundleIdentifier": "test.friday.profile", "CFBundleExecutable": "Friday",
+                               "CFBundlePackageType": "APPL"]
+    (info as NSDictionary).write(to: contents.appendingPathComponent("Info.plist"), atomically: true)
+    let bundle = Bundle(url: app)!
+    check(!PhoneLinkService.hasProfile(bundle), "none yet")
+    FileManager.default.createFile(atPath: contents.appendingPathComponent("embedded.provisionprofile").path, contents: Data("p".utf8))
+    check(PhoneLinkService.hasProfile(Bundle(url: app)!), "Contents/embedded.provisionprofile: found (build.sh puts it there)")
+    let elsewhere = app.deletingLastPathComponent().appendingPathComponent("Other.app/Contents/Resources")
+    try? FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+    (info as NSDictionary).write(to: elsewhere.deletingLastPathComponent().appendingPathComponent("Info.plist"), atomically: true)
+    FileManager.default.createFile(atPath: elsewhere.appendingPathComponent("embedded.provisionprofile").path, contents: Data("p".utf8))
+    check(!PhoneLinkService.hasProfile(Bundle(url: elsewhere.deletingLastPathComponent().deletingLastPathComponent())!),
+          "a resource of that name isn't the app's profile")
+    let built = (try? String(contentsOfFile: "build.sh", encoding: .utf8)) ?? ""
+    check(built.contains("\"$APP/Contents/embedded.provisionprofile\""), "build.sh puts it in Contents/")
+    try? FileManager.default.removeItem(at: app.deletingLastPathComponent())
+}
+
 test("phone link: iCloud's states and errors in words, on this Mac or on the iPhone") {
     check(CloudStore.words(for: .available, on: .mac) == nil, "signed in: nothing to say")
     check(CloudStore.words(for: .noAccount, on: .mac)
