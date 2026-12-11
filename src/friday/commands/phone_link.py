@@ -8,11 +8,15 @@ import json
 from datetime import timedelta
 
 from friday.api.commands import Changed, ItemsInput, PhoneLinkReport, RangeInput
-from friday.api.types import Empty
-from friday.api.views import IPhoneLink, PhoneCalendar, PhoneSnapshot, PlanOut
+from friday.api.types import BlockOut, Empty, ItemOut
+from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSnapshot, PlanOut
+from friday.commands.calendar import areas
+from friday.commands.eating import meals_today
 from friday.commands.queries import items, now, plan, status
 from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import hidden_calendars
+from friday.core.db import rows
+from friday.core.paints import kind_paints, tag_paints, taken_paints
 from friday.core.time import format_local, format_utc, parse_utc, planning_day_start_utc, to_local
 from friday.planner.hidden import calendar_names
 from friday.planner.store import kv_get
@@ -72,6 +76,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
     said = status(ctx, Empty())  # pragma: no mutate (the status takes no input: None is the same)
     first, last = week_of(ctx)
     week = plan(ctx, RangeInput(start=ctx.local(format_utc(first)), end=ctx.local(format_utc(last)), with_hidden=True))
+    todos = items(ctx, ItemsInput())
     return PhoneSnapshot(
         version=VERSION,
         made=format_local(to_local(ctx.now_utc, ctx.tz)),
@@ -83,7 +88,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         today=ctx.today.isoformat(),
         now=now(ctx, Empty()),  # pragma: no mutate (the Dock's question takes no input: None is the same)
         plan=week,
-        todos=items(ctx, ItemsInput()),
+        todos=todos,
         decisions=said.decisions,
         badge=len(said.decisions),
         suggestions=said.suggestions,
@@ -91,7 +96,49 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         calendars=calendars_of(ctx, week),
         show_past_plan=ctx.settings["calendar_look"].show_past_plan,
         filter=filter_of(ctx),
+        alongside=said.alongside,
+        meals=meals_today(ctx),
+        paints=paints_of(ctx),
+        todo_view=ctx.settings["todo_view"],
+        next=next_starts(plan(ctx, RangeInput()).blocks, todos),  # the To-do page's horizon, from now
+        done_today=done_today(ctx),
+        late=[*said.late_items, *said.slipping],
     )
+
+
+def paints_of(ctx: Ctx) -> PhonePaints:
+    """Each tag's and kind's paint, as the Mac's pages decide them: tags by the areas query's order, kinds moved off
+    the paints your events wear by category or calendar."""
+    tags = tag_paints((a.name, a.color) for a in areas(ctx, Empty()))  # pragma: no mutate (the areas take no input)
+    worn = taken_paints((c.color for c in ctx.settings["categories"].categories), ctx.settings["calendar_look"].colors)
+    return PhonePaints(tags=[PhonePaint(name=n, paint=p) for n, p in tags.items()],
+                       kinds=[PhonePaint(name=n, paint=p) for n, p in kind_paints(worn).items()])  # fmt: skip
+
+
+def next_starts(blocks: list[BlockOut], todos: list[ItemOut]) -> dict[str, str]:
+    """Each to-do's next planned start, as the To-do page reads it (web/src/lib/todo.ts `nextBlocks`): its own soonest
+    block's, and a project's the soonest of its steps' (the planner plans the steps, never the project)."""
+    parent = {i.id: i.parent_id for i in todos}
+    out: dict[str, str] = {}
+    for block in sorted(blocks, key=lambda b: b.start):
+        at: int | None = block.item_id
+        for _ in range(32):  # pragma: no mutate (a loop of projects can't be saved; this guards all the same)
+            if at is None:
+                break
+            out.setdefault(str(at), block.start)
+            at = parent.get(at)
+    return out
+
+
+def done_today(ctx: Ctx) -> list[ItemOut]:
+    """What you finished since your day began: To-do's Show done on the phone."""
+    since = format_utc(planning_day_start_utc(ctx.today, ctx.tz, ctx.day_start))
+    # SQL reads its words in any case: changing theirs changes nothing (so no mutation of it)
+    finished = "SELECT id FROM items WHERE user_id = ? AND status = 'done' AND completed_utc >= ?"  # pragma: no mutate
+    done = {r["id"] for r in rows(ctx.conn, finished, [ctx.user_id, since])}
+    if not done:
+        return []  # none: the done list isn't read at all
+    return [i for i in items(ctx, ItemsInput(status="done")) if i.id in done]
 
 
 def calendars_of(ctx: Ctx, week: PlanOut) -> list[PhoneCalendar]:

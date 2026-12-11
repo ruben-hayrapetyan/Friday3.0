@@ -6,13 +6,15 @@ Glass box: the snapshot's parts against the queries they come from, the allowlis
 scratch Friday driven as the phone would drive it."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
-from friday.commands.phone_link import VERSION, WEEK_DAYS
+from friday.commands.phone_link import VERSION, WEEK_DAYS, next_starts
 from friday.commands.registry import PHONE, PHONE_COMMANDS, REGISTRY, run
 from friday.core.items import FieldError
+from friday.core.paints import AUTO_PAINTS, kind_paints, tag_paints
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
 from tests.commands.test_hidden_calendars import CALENDARS, EVENTS, FRIENDS, INVITES, hide, post
@@ -167,10 +169,13 @@ def test_every_command_the_phone_may_send_is_a_change_friday_has() -> None:
 
 
 def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
-    """Quick add, the timer, done, moving or skipping a block and the Inbox's answers; nothing that's the Mac's."""
+    """Quick add, the timer, done, moving or skipping a block, every Inbox answer (a learned rule's and a break's,
+    11 Dec) and a block's card as the Mac's (11 Dec); planning, rules and settings stay the Mac's."""
     assert {
         "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
         "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
+        "conflict_resolve", "break_suggestion",
+        "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep",
     } == PHONE_COMMANDS  # fmt: skip
 
 
@@ -191,8 +196,8 @@ def test_what_the_phone_sends_is_done_and_kept_as_the_phones(app: App) -> None:
         ("rule_add", {"text": "no work after 10pm"}),
         ("phone_set", {"on": True}),
         ("token_add", {"name": "x"}),
-        ("drop", {"id": 1}),
-        ("edit", {"id": 1, "title": "Essay 2"}),
+        ("edit", {"id": 1, "title": "Essay 2"}),  # only "Might not happen" is the phone's
+        ("edit", {"id": 1, "certainty": "tentative", "due": "2026-10-30T12:00"}),
         ("replan", {}),
     ],
 )
@@ -201,6 +206,22 @@ def test_what_isnt_the_phones_is_refused_in_words(app: App, name: str, body: dic
         as_phone(app).do(name, **body)
     assert refused.value.field == "command"
     assert "That's done in Friday on your Mac, not on your phone" in str(refused.value)
+
+
+def test_the_phone_may_do_what_a_blocks_card_offers(app: App) -> None:
+    """11 Dec, the user: "when i click an event it should give be basically all the options as in mac": Might not
+    happen, Delete, an event gone to or skipped, a past block settled."""
+    essay = item_id(app, "Essay")
+    phone = as_phone(app)
+    assert phone.do("edit", id=essay, certainty="tentative")["item"]["certainty"] == "tentative"
+    lab = next(
+        f for f in phone.do("plan", start="2026-10-19T04:00", end="2026-10-20T04:00")["fixed"] if f["title"] == "Lab"
+    )
+    phone.do("event_choice", id=lab["id"], choice="skip")
+    assert app.do("item", id=lab["id"])["item"]["left_out"] == "skipped"
+    phone.do("drop", id=essay)
+    assert app.do("item", id=essay)["item"]["status"] == "dropped"
+    assert {r["actor"] for r in app.table("command_log") if r["command"] in ("edit", "event_choice", "drop")} == {PHONE}
 
 
 def test_the_phone_reads_what_it_likes(app: App) -> None:
@@ -332,3 +353,124 @@ def test_a_report_says_one_of_three_things_briefly(app: App, body: dict) -> None
     with pytest.raises(ValidationError):
         app.do("phone_link_report", **body)
     assert link(app) is None
+
+
+# what else the Mac's pages draw (11 Dec, the user on the phone: two timers, timed sittings, breakfast eaten, the
+# colors, the Inbox's answers), and To-do as the Mac lists it
+
+
+def snap(app: App) -> dict:
+    return app.do("phone_snapshot")
+
+
+def item_id(app: App, title: str) -> int:
+    return next(i["id"] for i in app.do("items") if i["title"] == title)
+
+
+def test_both_timers_as_the_dock_has_them(app: App) -> None:
+    app.do("add", title="Laundry", duration_min=60)
+    app.do("start", id=item_id(app, "Laundry"))
+    app.do("start", id=item_id(app, "Essay"), alongside=True)
+    said, status = snap(app), app.do("status")
+    assert (said["timer"], said["alongside"]) == (status["timer"], status["alongside"])
+    assert len(said["alongside"]) == 1 and said["timer"]["item_id"] != said["alongside"][0]["item_id"]
+
+
+def test_a_sitting_you_timed_is_in_the_week(app: App) -> None:
+    app.do("start", id=item_id(app, "Essay"))
+    app.at("2026-10-19T09:40").do("stop")
+    (sitting,) = snap(app)["plan"]["sessions"]
+    assert (sitting["item_id"], sitting["start"], sitting["end"]) == (item_id(app, "Essay"), "2026-10-19T09:00",
+                                                                      "2026-10-19T09:40")  # fmt: skip
+
+
+def test_todays_meals_as_insights_has_them_and_the_one_being_eaten(app: App) -> None:
+    assert snap(app)["meals"] == {**snap(app)["meals"], "on": False, "days": [], "eating": None}  # tracking off
+    app.do("settings_set", key="meal_tracking", value={"on": True})
+    app.do("meal_log", kind="dinner", start="2026-10-18T18:30", end="2026-10-18T19:00")  # yesterday's
+    app.do("meal_log", kind="breakfast", start="2026-10-19T07:40", end="2026-10-19T08:00")
+    app.do("meal_start", kind="snack")
+    said, insights = snap(app)["meals"], app.do("meals")
+    assert said["days"] == [d for d in insights["days"] if d["date"] == "2026-10-19"]
+    assert [m["kind"] for m in said["days"][0]["meals"]] == ["breakfast", "snack"]
+    assert said["eating"] == insights["eating"] and said["eating"]["kind"] == "snack"
+    assert said["on"] and said["learned"] == [] and said["next"] is None  # nothing of Insights' or the Now bar's
+
+
+def test_paints_as_the_macs_pages_decide_them(app: App) -> None:
+    app.do("area_add", name="Biology")
+    app.do("area_add", name="Chem", color="sapgreen")
+    app.do("settings_set", key="calendar_look", value={"colors": {"Work": "purple"}})
+    paints = snap(app)["paints"]
+    said = {part: {p["name"]: p["paint"] for p in paints[part]} for part in ("tags", "kinds")}  # lists: see PhonePaints
+    assert [p["name"] for p in paints["tags"]] == [a["name"] for a in app.do("areas")]  # in the areas query's order
+    assert said["tags"] == tag_paints((a["name"], a["color"]) for a in app.do("areas"))
+    assert said["tags"]["Chem"] == "sapgreen" and said["tags"]["Biology"] in AUTO_PAINTS
+    settings = app.do("settings")
+    worn = {c["color"] for c in settings["categories"]["categories"]} | set(
+        settings["calendar_look"]["colors"].values()
+    )
+    assert "purple" in worn and said["kinds"] == kind_paints(worn)  # by your events' categories and calendars
+    assert said["kinds"]["Side project"] == "graphite"  # violet is a category's: moved to the first spare
+
+
+def test_the_todo_pages_choice_and_changing_it_never_replans(app: App) -> None:
+    assert snap(app)["todo_view"] == {"group": "Kind", "sort": "Next up", "show_done": False}
+    before = app.do("status")["generation"]
+    app.do("settings_set", key="todo_view", value={"group": "Tag", "sort": "Title", "show_done": True})
+    assert snap(app)["todo_view"] == {"group": "Tag", "sort": "Title", "show_done": True}
+    assert app.do("status")["generation"] == before  # how a list is shown: nothing planned moves
+    app.do("settings_set", key="clock", value="24h")
+    assert app.do("status")["generation"] > before  # any other setting still replans
+    with pytest.raises(FieldError, match="todo_view.group"):
+        app.do("settings_set", key="todo_view", value={"group": "Due"})  # the Mac's page has no Due grouping
+
+
+def test_each_todos_next_start_as_the_todo_page_reads_the_horizon(app: App) -> None:
+    said = snap(app)["next"]
+    horizon = sorted(app.do("plan")["blocks"], key=lambda b: b["start"])
+    assert said == {str(b["item_id"]): b["start"] for b in reversed(horizon)}  # each one's soonest
+    assert said[str(item_id(app, "Essay"))] >= "2026-10-19T09:00"
+
+
+def test_a_projects_next_start_is_its_steps_soonest_and_a_loop_ends() -> None:
+    blocks = [
+        SimpleNamespace(item_id=3, start="2026-10-20T10:00"),
+        SimpleNamespace(item_id=2, start="2026-10-19T15:00"),
+    ]
+    todos = [
+        SimpleNamespace(id=1, parent_id=None),
+        SimpleNamespace(id=2, parent_id=1),
+        SimpleNamespace(id=3, parent_id=1),
+    ]
+    assert next_starts(blocks, todos) == {"2": "2026-10-19T15:00", "1": "2026-10-19T15:00", "3": "2026-10-20T10:00"}
+    looped = [SimpleNamespace(id=1, parent_id=2), SimpleNamespace(id=2, parent_id=1)]
+    at = "2026-10-19T15:00"
+    assert next_starts([SimpleNamespace(item_id=1, start=at)], looped) == {"1": at, "2": at}
+    assert next_starts([], todos) == {}
+
+
+def test_what_you_finished_today_and_not_before(app: App) -> None:
+    assert snap(app)["done_today"] == []
+    app.do("add", title="Old reading", duration_min=30)
+    app.at("2026-10-19T03:30").do("done", id=item_id(app, "Old reading"))  # before your day began (4am)
+    app.at("2026-10-19T09:00").do("add", title="Quiz review", duration_min=30)
+    app.do("done", id=item_id(app, "Quiz review"))
+    assert [i["title"] for i in snap(app)["done_today"]] == ["Quiz review"]
+
+
+def test_the_late_and_slipping_work_as_the_status_says(app: App) -> None:
+    app.do("add", title="Huge report", duration_min=40 * 60, due="2026-10-20T12:00")
+    replan(app.conn, app.now_utc)
+    status = app.do("status")
+    said = snap(app)["late"]
+    assert said == [*status["late_items"], *status["slipping"]] and any(x["title"] == "Huge report" for x in said)
+
+
+@pytest.mark.parametrize(("name", "body"), [("break_suggestion", {"key": "break:2026-12-20:2026-12-27"}),
+                                            ("conflict_resolve", {"key": "sleep:mon", "option": "rule"})])  # fmt: skip
+def test_the_phone_may_answer_a_break_or_what_friday_learned(app: App, name: str, body: dict) -> None:
+    """Past the phone's gate: none waits by that key, so it's the key that's refused, not the phone."""
+    with pytest.raises(FieldError) as refused:
+        as_phone(app).do(name, **body)
+    assert refused.value.field != "command"

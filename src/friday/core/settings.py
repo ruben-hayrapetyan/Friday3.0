@@ -596,6 +596,19 @@ class BreakSettings(Model):
         return data
 
 
+class TodoView(Model):
+    """How your To-do page lists your work: grouped by kind, by when or by tag; sorted by next up, due date, length or
+    title; and whether what's done shows. Kept with your settings, not in one browser, so the iPhone app can list things
+    in the same order (11 Dec, the user: "Follow my Mac's choice")."""
+
+    group: Literal["Kind", "When", "Tag"] = "Kind"
+    sort: Literal["Next up", "Due date", "Length", "Title"] = "Next up"
+    show_done: bool = False
+
+
+# How things are shown, never what's planned: changing one doesn't replan.
+VIEW_ONLY = frozenset({"todo_view"})
+
 SETTINGS_TYPES: dict[str, Any] = {
     "time": TimeSettings,
     # the clock every time is shown on (Settings → Appearance → Clock): the app, the server's sentences and the command
@@ -635,6 +648,7 @@ SETTINGS_TYPES: dict[str, Any] = {
     "sittings": Sittings,  # one go, and which kinds to split first
     "calendar_look": CalendarLook,  # each calendar's pigment and toolbar button
     "breaks": BreakSettings,  # your defaults for a break (vacation days)
+    "todo_view": TodoView,  # how the To-do page lists your work, followed by the iPhone app
     # an exam's own days of focus before it, by its id: 0 its own day, null none; one not here follows the rule (19 Nov)
     "exam_focus_each": dict[str, int | None],
     **INTEGRATION_TYPES,
@@ -685,6 +699,7 @@ DEFAULTS: dict[str, Any] = {
     "sittings": Sittings(),
     "calendar_look": CalendarLook(),
     "breaks": BreakSettings(),
+    "todo_view": TodoView(),
     "exam_focus_each": {},
     **INTEGRATION_DEFAULTS,
 }

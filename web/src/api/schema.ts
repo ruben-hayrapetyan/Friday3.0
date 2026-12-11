@@ -9081,6 +9081,30 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** PhonePaint */
+        PhonePaint: {
+            /** Name */
+            name: string;
+            /** Paint */
+            paint: string | number;
+        };
+        /**
+         * PhonePaints
+         * @description Each tag's and kind's paint. Lists, not maps by name: the phone reads keys as snake_case to camelCase, which
+         *     would change a name like "lab_notes".
+         */
+        PhonePaints: {
+            /**
+             * Tags
+             * @default []
+             */
+            tags?: components["schemas"]["PhonePaint"][];
+            /**
+             * Kinds
+             * @default []
+             */
+            kinds?: components["schemas"]["PhonePaint"][];
+        };
         /** PhonePairResult */
         PhonePairResult: {
             /** Command Id */
@@ -9182,6 +9206,31 @@ export interface components {
             show_past_plan?: boolean;
             /** Filter */
             filter?: string | null;
+            /**
+             * Alongside
+             * @default []
+             */
+            alongside?: components["schemas"]["TimerOut"][];
+            meals?: components["schemas"]["MealsOut"] | null;
+            paints?: components["schemas"]["PhonePaints"] | null;
+            todo_view?: components["schemas"]["TodoView"] | null;
+            /**
+             * Next
+             * @default {}
+             */
+            next?: {
+                [key: string]: string;
+            };
+            /**
+             * Done Today
+             * @default []
+             */
+            done_today?: components["schemas"]["ItemOut"][];
+            /**
+             * Late
+             * @default []
+             */
+            late?: components["schemas"]["LateItem"][];
         };
         /** PhoneStatus */
         PhoneStatus: {
@@ -12399,6 +12448,31 @@ export interface components {
             team: boolean;
             /** Made */
             made: number;
+        };
+        /**
+         * TodoView
+         * @description How your To-do page lists your work: grouped by kind, by when or by tag; sorted by next up, due date, length or
+         *     title; and whether what's done shows. Kept with your settings, not in one browser, so the iPhone app can list things
+         *     in the same order (11 Dec, the user: "Follow my Mac's choice").
+         */
+        TodoView: {
+            /**
+             * Group
+             * @default Kind
+             * @enum {string}
+             */
+            group?: "Kind" | "When" | "Tag";
+            /**
+             * Sort
+             * @default Next up
+             * @enum {string}
+             */
+            sort?: "Next up" | "Due date" | "Length" | "Title";
+            /**
+             * Show Done
+             * @default false
+             */
+            show_done?: boolean;
         };
         /** TokenAddResult */
         TokenAddResult: {

@@ -29183,6 +29183,56 @@
     ],
     "title": "PhoneLinkReportResult"
    },
+   "PhonePaint": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "paint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       }
+      ],
+      "title": "Paint"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "paint"
+    ],
+    "title": "PhonePaint"
+   },
+   "PhonePaints": {
+    "properties": {
+     "tags": {
+      "items": {
+       "$ref": "#/components/schemas/PhonePaint"
+      },
+      "type": "array",
+      "title": "Tags",
+      "default": []
+     },
+     "kinds": {
+      "items": {
+       "$ref": "#/components/schemas/PhonePaint"
+      },
+      "type": "array",
+      "title": "Kinds",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "PhonePaints",
+    "description": "Each tag's and kind's paint. Lists, not maps by name: the phone reads keys as snake_case to camelCase, which\nwould change a name like \"lab_notes\"."
+   },
    "PhonePairResult": {
     "properties": {
      "command_id": {
@@ -29457,6 +29507,68 @@
        }
       ],
       "title": "Filter"
+     },
+     "alongside": {
+      "items": {
+       "$ref": "#/components/schemas/TimerOut"
+      },
+      "type": "array",
+      "title": "Alongside",
+      "default": []
+     },
+     "meals": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MealsOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "paints": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PhonePaints"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "todo_view": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TodoView"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "next": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Next",
+      "default": {}
+     },
+     "done_today": {
+      "items": {
+       "$ref": "#/components/schemas/ItemOut"
+      },
+      "type": "array",
+      "title": "Done Today",
+      "default": []
+     },
+     "late": {
+      "items": {
+       "$ref": "#/components/schemas/LateItem"
+      },
+      "type": "array",
+      "title": "Late",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -39138,6 +39250,40 @@
     ],
     "title": "TodoListOut",
     "description": "One of a service's to-do lists (Notion's databases), as its box shows it."
+   },
+   "TodoView": {
+    "properties": {
+     "group": {
+      "type": "string",
+      "enum": [
+       "Kind",
+       "When",
+       "Tag"
+      ],
+      "title": "Group",
+      "default": "Kind"
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "Next up",
+       "Due date",
+       "Length",
+       "Title"
+      ],
+      "title": "Sort",
+      "default": "Next up"
+     },
+     "show_done": {
+      "type": "boolean",
+      "title": "Show Done",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "TodoView",
+    "description": "How your To-do page lists your work: grouped by kind, by when or by tag; sorted by next up, due date, length or\ntitle; and whether what's done shows. Kept with your settings, not in one browser, so the iPhone app can list things\nin the same order (11 Dec, the user: \"Follow my Mac's choice\")."
    },
    "TokenAddResult": {
     "properties": {

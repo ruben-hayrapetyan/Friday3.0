@@ -226,7 +226,15 @@ PHONE = "phone"
 PHONE_COMMANDS = frozenset({
     "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
     "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
+    "conflict_resolve", "break_suggestion",  # every Inbox answer (11 Dec: "i can't approve things ... in the inbox")
+    # a block's card, as the Mac's (11 Dec: "all the options as in mac - like alongside, start, etc etc"): settled,
+    # might not happen (edit), deleted, a repeat ended or deleted from one time on, going to an event or not
+    "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep",
 })  # fmt: skip
+
+
+# What the phone may change of an item: whether it might happen, as its card offers (the rest is edited on the Mac).
+PHONE_EDITS = frozenset({"id", "certainty"})
 
 
 def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, user_id: int) -> None:
@@ -235,7 +243,9 @@ def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, use
         return
     if name not in PHONE_COMMANDS:
         raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
-    given = payload.model_dump() if isinstance(payload, BaseModel) else dict(payload or {})
+    given = payload.model_dump(exclude_unset=True) if isinstance(payload, BaseModel) else dict(payload or {})
+    if name == "edit" and set(given) - PHONE_EDITS:  # the card's "Might not happen", no other change of an item
+        raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
     if name == "undo":
         undone = conn.execute(
             "SELECT actor FROM command_log WHERE user_id = ? AND id = ?", [user_id, given.get("command_id")]

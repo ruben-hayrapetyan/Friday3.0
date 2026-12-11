@@ -26,7 +26,8 @@ import { pigment } from "@/lib/pigments"
 import { useShell } from "@/shell/ShellContext"
 import { AddBox } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
-import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, OTHER, plural, progress, SORTS, type SortBy, summary } from "./groups"
+import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, OTHER, plural, progress, type SortBy, summary } from "./groups"
+import { useTodoView } from "./todoView"
 import { flashRow, listHolding } from "./found"
 import { DuePicker, LengthInput } from "./Pickers"
 import { useDuplicates } from "@/inbox/queries"
@@ -84,9 +85,11 @@ export function TodoPage() {
     if (done.length) toast({ message: `Moved ${tasks(done.length)} to ${where}. ⌘Z undoes it`, action: { label: "Undo", run: () => undoAll(client, toast, done) } })
   }
   const [over, setOver] = useState<string | null>(null) // the section a task is being dragged over
-  const [by, setBy] = useStored<GroupBy>("friday-todo-group", "Kind", GROUPS)
-  const [sort, setSort] = useStored<SortBy>("friday-todo-sort", "Next up", SORTS)
-  const [showDone, setShowDone] = useState(false)
+  const [view, setView] = useTodoView() // kept with your settings: the iPhone app follows it
+  const { group: by, sort, show_done: showDone } = view
+  const setBy = (group: GroupBy) => setView({ group })
+  const setSort = (next: SortBy) => setView({ sort: next })
+  const setShowDone = (show: boolean) => setView({ show_done: show })
   const [fresh, setFresh] = useState<number[]>([])
   const [params, setParams] = useSearchParams()
   const selected = params.get("item") ? Number(params.get("item")) : null
@@ -586,27 +589,6 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
       </div>
     </div>
   )
-}
-
-/** A choice kept on this device. */
-function useStored<T extends string>(key: string, initial: T, allowed: readonly T[]): [T, (value: T) => void] {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const saved = localStorage.getItem(key) as T | null
-      return saved && allowed.includes(saved) ? saved : initial
-    } catch {
-      return initial
-    }
-  })
-  const set = (next: T) => {
-    setValue(next)
-    try {
-      localStorage.setItem(key, next)
-    } catch {
-      // private mode: kept for this visit
-    }
-  }
-  return [value, set]
 }
 
 

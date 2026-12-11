@@ -506,6 +506,31 @@ def linked(ctx: Ctx, m: Meal) -> Meal:
     return replace(m, item_id=int(routine["id"])) if routine else m
 
 
+def as_days(shown: list[Meal]) -> tuple[list[MealDayOut], MealOut | None, Meal | None]:
+    """Meals as the calendar draws them, newest day first, each with its place among its day's of its kind; and the one
+    you're eating now (as shown, and as it is)."""
+    place = nths(shown)
+    days: dict[str, list[MealOut]] = {}
+    for m in shown:
+        days.setdefault(m.date.isoformat(), []).append(meal_out(m, place.get(m.id, 1)))
+    now = next((m for m in reversed(shown) if not m.skipped and m.start and m.end is None), None)
+    eating = meal_out(now, place.get(now.id, 1)) if now else None
+    return [MealDayOut(date=d, meals=ms) for d, ms in sorted(days.items(), reverse=True)], eating, now
+
+
+def meals_today(ctx: Ctx) -> MealsOut:
+    """Today's meals and the one you're eating, as the meals query has them, for the calendar to draw them in place of
+    the routines they ticked off (the iPhone app's week, C145; 11 Dec, the user: "it doesn't show that ive eaten
+    breakfast"). Nothing learned or offered: that's Insights' and the Now bar's."""
+    settings = ctx.settings["meal_tracking"]
+    if not settings.on:
+        return MealsOut(on=False, min_days=settings.min_days)
+    lately = recorded(ctx, 1)  # pragma: no mutate (any days back: only today's are kept)
+    shown = [linked(ctx, m) for m in lately if m.date >= ctx.today]
+    days, eating, _ = as_days(shown)
+    return MealsOut(on=True, eating=eating, days=days, min_days=settings.min_days)
+
+
 def meal_out(m: Meal, nth: int = 1) -> MealOut:
     local = lambda t: format_local(t) if t else None  # noqa: E731
     return MealOut(
@@ -561,13 +586,8 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
     if not settings.on:
         return MealsOut(on=False, min_days=settings.min_days)
     every = recorded(ctx, max(LEARN_DAYS, inp.weeks * 7))
-    shown = [m for m in every if m.date > ctx.today - timedelta(days=inp.weeks * 7)]
-    days: dict[str, list[MealOut]] = {}
-    shown = [linked(ctx, m) for m in shown]
-    place = nths(shown)
-    for m in shown:
-        days.setdefault(m.date.isoformat(), []).append(meal_out(m, place.get(m.id, 1)))
-    now = next((m for m in reversed(shown) if not m.skipped and m.start and m.end is None), None)
+    shown = [linked(ctx, m) for m in every if m.date > ctx.today - timedelta(days=inp.weeks * 7)]
+    days, eating, now = as_days(shown)
     away = not_counted(ctx, "meals")  # a break's meals only when it counts them (30 Nov), as `learned` does
     since = ctx.today - timedelta(days=LEARN_DAYS)
     found = learn([m for m in every if m.date >= since and not away(m.date)], settings.min_days)  # what Friday plans by
@@ -576,10 +596,10 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
     changes = length_changes(found, {kind: minutes for kind, (_, minutes) in planned.items()})
     return MealsOut(
         on=True,
-        eating=meal_out(now, place.get(now.id, 1)) if now else None,
+        eating=eating,
         next=None if now or no_meals_today(ctx) else offer(ctx, {m.kind for m in shown if m.date == ctx.today}),
         again=None if now else again(ctx, shown),
-        days=[MealDayOut(date=d, meals=ms) for d, ms in sorted(days.items(), reverse=True)],
+        days=days,
         learned=[MealLearnedOut(**vars(x)) for x in usual],
         weeks=inp.weeks,
         changes=[
