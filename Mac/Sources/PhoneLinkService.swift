@@ -44,9 +44,14 @@ final class PhoneLinkService {
         return made
     }
 
+    /// Whether the app carries its profile: Contents/embedded.provisionprofile, beside Info.plist (not a resource:
+    /// Bundle.url(forResource:) looks only in Contents/Resources, and missed it, 11 Dec).
+    nonisolated static func hasProfile(_ bundle: Bundle = .main) -> Bool {
+        FileManager.default.fileExists(atPath: bundle.bundleURL.appendingPathComponent("Contents/embedded.provisionprofile").path)
+    }
+
     private var thisBuild: Build {
-        PhoneLinkService.build(isTest: TestUser.isTest,
-                               hasProfile: Bundle.main.url(forResource: "embedded", withExtension: "provisionprofile") != nil)
+        PhoneLinkService.build(isTest: TestUser.isTest, hasProfile: PhoneLinkService.hasProfile())
     }
 
     func start() async {
