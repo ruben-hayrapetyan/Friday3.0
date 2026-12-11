@@ -1284,6 +1284,14 @@ class MacList(Model):
 MacKind = Literal["reminders", "things"]
 
 
+class PhoneLinkReport(Model):
+    """How the link to your iPhone is going, from Friday's Mac app (C145): `linked` (a round went through iCloud),
+    `unlinked` (it can't link, `said` says why) or `failed` (a round didn't go through, `said` says why)."""
+
+    state: Literal["linked", "unlinked", "failed"]
+    said: str | None = Field(None, max_length=300)
+
+
 class RemindersSyncInput(Model):
     """Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS
     didn't let it read them, `missing` when the app isn't on this Mac."""

@@ -194,3 +194,40 @@ def test_every_build_of_the_link_compiles_the_same_files() -> None:
     used = re.findall(r"\b(CloudStore|StandInStore|PhoneLink|LocalFriday|LinkRecord)\b",
                       (MAC / "tools/PhoneLinkRound/main.swift").read_text())  # fmt: skip
     assert "CloudStore" in used and "Sources/CloudZone.swift" in LINK_SOURCES
+
+
+def test_the_link_says_how_its_going_on_settings_phone(tool: Path, friday: Friday, zone: Kept) -> None:
+    """Each round, the link tells the server how it went (phone_link_report, as the Mac's own), and Settings → Phone
+    reads it in phone_status: a round that can't reach the zone says why and keeps when one last went through; the
+    next that does is linked again."""
+    out = a_round(tool, friday, zone)
+    assert out.rstrip().endswith(", linked")
+    linked = friday.q("phone_status")["iphone"]
+    assert (linked["state"], linked["said"]) == ("linked", None) and linked["synced"] == linked["at"]
+    gone = subprocess.run(
+        [str(tool), "--server", f"http://127.0.0.1:{friday.port}/", "--store", f"http://127.0.0.1:{free_port()}/",
+         "--mac", NAME],
+        capture_output=True, text=True, timeout=120, check=True,
+    )  # fmt: skip
+    assert gone.stdout.rstrip().endswith(", The stand-in for iCloud can't be reached.")
+    failed = friday.q("phone_status")["iphone"]
+    assert (failed["state"], failed["said"]) == ("failed", "The stand-in for iCloud can't be reached.")
+    assert failed["synced"] == linked["synced"]  # when one last went through, kept
+    a_round(tool, friday, zone)
+    assert friday.q("phone_status")["iphone"]["state"] == "linked"
+
+
+def test_the_mac_app_reports_over_http_and_the_phone_cannot(friday: Friday) -> None:
+    """phone_link_report as the Mac app sends it (X-Friday-Client: mac): kept and shown; the same from the phone
+    (X-Friday-Client: phone) refused, so a phone can't say its own link is fine."""
+    said = "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses."
+    answer = friday.http.post("/api/c/phone_link_report", json={"state": "unlinked", "said": said},
+                              headers={"X-Friday-Client": "mac"})  # fmt: skip
+    assert answer.status_code == 200, answer.text
+    shown = friday.q("phone_status")["iphone"]
+    assert (shown["state"], shown["said"]) == ("unlinked", said)
+    refused = friday.http.post("/api/c/phone_link_report", json={"state": "linked"},
+                               headers={"X-Friday-Client": "phone"})  # fmt: skip
+    assert refused.status_code == 422 and refused.json()["field"] == "command", refused.text
+    assert friday.q("phone_status")["iphone"]["state"] == "unlinked"
+    assert friday.c("phone_link_report", state="failed", said="This Mac isn't online.") == {"message": "Not linked"}

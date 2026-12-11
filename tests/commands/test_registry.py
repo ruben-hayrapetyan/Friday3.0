@@ -718,6 +718,7 @@ def test_unlogged_commands_are_only_those_with_no_undo_or_a_secret_result() -> N
         "mail_app_set",  # a mailbox's app password: never logged (C99)
         "reminders_sync",  # the Mac app's reading of your reminders, like mac_sync (C100)
         "reminder_written",  # the Mac app saying a change reached Reminders (C100)
+        "phone_link_report",  # the Mac app saying how its iPhone link is going, every minute: a reading (C145)
         "mail_app_forget",
         "local_model_use",  # a download or a removal on this Mac: nothing Friday can take back
         "local_model_cancel",

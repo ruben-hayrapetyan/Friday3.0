@@ -4,19 +4,54 @@ Dock, the Plan page's week, To-do and the Inbox, put together, so nothing on the
 differently. What you change there comes back as Friday's own commands, sent by the Mac app's link as actor `phone`
 (server/auth.py) with the phone's id for each as its Idempotency-Key: only what registry.PHONE_COMMANDS lists."""
 
+import json
 from datetime import timedelta
 
-from friday.api.commands import ItemsInput, RangeInput
+from friday.api.commands import Changed, ItemsInput, PhoneLinkReport, RangeInput
 from friday.api.types import Empty
-from friday.api.views import PhoneCalendar, PhoneSnapshot, PlanOut
+from friday.api.views import IPhoneLink, PhoneCalendar, PhoneSnapshot, PlanOut
 from friday.commands.queries import items, now, plan, status
-from friday.commands.registry import Ctx, query
+from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import hidden_calendars
-from friday.core.time import format_local, format_utc, planning_day_start_utc, to_local
+from friday.core.time import format_local, format_utc, parse_utc, planning_day_start_utc, to_local
 from friday.planner.hidden import calendar_names
+from friday.planner.store import kv_get
 
 VERSION = 1  # the snapshot's shape: raised when a field changes meaning or goes
 WEEK_DAYS = 7  # the Plan page's week, from today's start
+LINK_KEY = "iphone_link"  # what the Mac app last said about its link (kv)
+STALE_MINUTES = 3  # the Mac app says how its link is going every minute: three missed, it has stopped
+
+
+@command("phone_link_report", logged=False)  # a reading of the link, like mac_sync's of calendars: nothing to undo
+def phone_link_report(ctx: Ctx, inp: PhoneLinkReport) -> Changed:
+    """How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked
+    through iCloud, not linked and why, or a round that didn't go through and why. Settings → Phone shows it."""
+    kept = kv_get(ctx.conn, LINK_KEY, {}, ctx.user_id) or {}
+    linked = inp.state == "linked"
+    said = {
+        "state": inp.state,
+        "said": None if linked else inp.said,
+        "at": ctx.now_text,
+        "synced": ctx.now_text if linked else kept.get("synced"),  # a round that failed keeps when one last went
+    }
+    ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": LINK_KEY}, {"value": json.dumps(said)})
+    return Changed(message="Linked" if linked else "Not linked")
+
+
+def iphone_link_of(ctx: Ctx) -> IPhoneLink | None:
+    """The link as the Mac app last said, local times; `stopped` when it hasn't said for STALE_MINUTES. None before
+    it ever has (a Friday that doesn't link to an iPhone)."""
+    said = kv_get(ctx.conn, LINK_KEY, None, ctx.user_id)
+    if not said:
+        return None
+    at = parse_utc(said["at"])
+    return IPhoneLink(
+        state="stopped" if ctx.now_utc - at >= STALE_MINUTES else said["state"],
+        said=said.get("said"),
+        at=format_local(to_local(at, ctx.tz)),
+        synced=ctx.local(said.get("synced")),
+    )
 
 
 @query("phone_snapshot")

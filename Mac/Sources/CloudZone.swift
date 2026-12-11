@@ -19,13 +19,44 @@ final class CloudStore: RecordStore {
         zone = CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName)
     }
 
+    /// This side and the other, for the words: this Mac (System Settings) and your iPhone, or the other way round.
+    struct Side: Equatable {
+        let device: String, other: String, settings: String
+        static let mac = Side(device: "Mac", other: "iPhone", settings: "System Settings")
+        static let iPhone = Side(device: "iPhone", other: "Mac", settings: "Settings")
+        #if os(macOS)
+        static let here = mac
+        #else
+        static let here = iPhone
+        #endif
+    }
+
     /// Whether this device is signed into iCloud and may use it: nil when it is, else what to say.
-    static func unavailable(_ container: CKContainer = CKContainer(identifier: CloudStore.container)) async -> String? {
-        switch (try? await container.accountStatus()) ?? .couldNotDetermine {
+    static func unavailable(_ container: CKContainer = CKContainer(identifier: CloudStore.container),
+                            on side: Side = .here) async -> String? {
+        words(for: (try? await container.accountStatus()) ?? .couldNotDetermine, on: side)
+    }
+
+    static func words(for status: CKAccountStatus, on side: Side) -> String? {
+        switch status {
         case .available: return nil
-        case .noAccount: return "Sign into iCloud on this device, with the Apple ID your Mac uses."
-        case .restricted: return "iCloud is restricted on this device (Screen Time or a profile)."
-        case .temporarilyUnavailable: return "iCloud isn't ready yet: it may still be signing in."
+        case .noAccount:
+            return "Sign in to iCloud in \(side.settings) on this \(side.device), with the Apple ID your \(side.other) uses."
+        case .restricted: return "iCloud is restricted on this \(side.device) (Screen Time or a profile)."
+        case .temporarilyUnavailable: return "iCloud isn't ready on this \(side.device) yet: it may still be signing in."
+        default: return "iCloud can't be reached right now."
+        }
+    }
+
+    func words(for error: Error) -> String { CloudStore.words(for: error, on: .here) }
+
+    /// What iCloud said went wrong, as a person would say it; anything else, that it can't be reached.
+    static func words(for error: Error, on side: Side) -> String {
+        switch (error as? CKError)?.code {
+        case .networkUnavailable?, .networkFailure?: return "This \(side.device) isn't online."
+        case .notAuthenticated?: return words(for: .noAccount, on: side) ?? ""
+        case .quotaExceeded?: return "Your iCloud storage is full."
+        case .serviceUnavailable?, .requestRateLimited?, .zoneBusy?: return "iCloud is busy. Friday tries again by itself."
         default: return "iCloud can't be reached right now."
         }
     }

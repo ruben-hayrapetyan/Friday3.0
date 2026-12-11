@@ -234,7 +234,7 @@ pages = ["/"]
 [[feature]]
 id = "phone_link"
 name = "iPhone app: what the phone shows (the Mac's own answers) and may change (C94, C143–C145); the app (iPhone/): its logic in iPhone/test.sh, its screens in iPhone/UITests run by tests/system/test_iphone_app.py; through your iCloud (Mac/Sources/CloudZone.swift, run by Friday Test: PhoneLinkService.swift) in tests/system/test_iphone_icloud.py"
-commands = ["phone_snapshot"]
+commands = ["phone_link_report", "phone_snapshot"]
 pages = []
 
 [[feature]]

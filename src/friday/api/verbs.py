@@ -951,6 +951,14 @@ VERBS = {
         False,
         "Remove a paired phone: it can't open Friday again until it's paired again.",
     ),
+    "phone_link_report": Verb(
+        "POST",
+        "/api/c/phone_link_report",
+        commands.PhoneLinkReport,
+        True,
+        False,
+        "How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked",
+    ),
     "phone_pair": Verb(
         "POST",
         "/api/c/phone_pair",
@@ -981,7 +989,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Whether Friday answers on your tailnet, at what address, and the phones paired with it.",
+        "Whether Friday answers on your tailnet, at what address, and the phones paired with it; and how the iPhone",
     ),
     "pin": Verb(
         "POST",

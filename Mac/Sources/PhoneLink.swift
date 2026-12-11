@@ -13,6 +13,48 @@ protocol FridayAPI: AnyObject {
     /// A change made on the phone, sent as the phone's (X-Friday-Client: phone) with its id: the server's status
     /// and answer, or nil when nothing answered.
     func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)?
+    /// Something the Mac app says itself (X-Friday-Client: mac), as its other reports (mac_sync): whether it was taken.
+    func tell(_ command: String, _ input: [String: Any]) async -> Bool
+}
+
+/// How the link is going, as the Mac app says it for Settings → Phone (phone_link_report).
+enum LinkReport: Equatable {
+    case linked
+    case unlinked(String)  // it can't link: why
+    case failed(String)  // a round didn't go through: why
+
+    var input: [String: Any] {
+        switch self {
+        case .linked: return ["state": "linked"]
+        case .unlinked(let why): return ["state": "unlinked", "said": why]
+        case .failed(let why): return ["state": "failed", "said": why]
+        }
+    }
+}
+
+/// Says how the link is going to Friday's server: when that changes, and every minute while it stays the same, so the
+/// page knows the link still goes (the server calls three quiet minutes stopped). One not taken is said next round.
+final class LinkReporter {
+    static let every: TimeInterval = 60
+    private let api: FridayAPI
+    private(set) var last: (report: LinkReport, at: Date)?
+
+    init(api: FridayAPI) {
+        self.api = api
+    }
+
+    static func due(_ report: LinkReport, after last: (report: LinkReport, at: Date)?, now: Date) -> Bool {
+        guard let last else { return true }
+        return last.report != report || now.timeIntervalSince(last.at) >= every
+    }
+
+    @discardableResult
+    func say(_ report: LinkReport, now: Date = Date()) async -> Bool {
+        guard LinkReporter.due(report, after: last, now: now), await api.tell("phone_link_report", report.input)
+        else { return false }
+        last = (report, now)
+        return true
+    }
 }
 
 final class PhoneLink {
@@ -22,6 +64,10 @@ final class PhoneLink {
     let mac: String
     private(set) var token: String?
     private var published: Data?  // the last snapshot saved, without its time: saved again only when this changes
+    private(set) var failure: String?  // what kept the last round from going through, in the zone's words
+
+    /// How the last round went, as Settings → Phone says it.
+    var report: LinkReport { failure.map(LinkReport.failed) ?? .linked }
 
     init(store: RecordStore, api: FridayAPI, mac: String) {
         self.store = store
@@ -40,7 +86,8 @@ final class PhoneLink {
     /// past what's been answered. Returns how many were answered.
     @discardableResult
     func apply() async -> Int {
-        guard let found = try? await store.changes(since: token) else { return 0 }
+        failure = nil  // each round says afresh how it went (it starts here)
+        guard let found = await attempt({ try await self.store.changes(since: self.token) }) else { return 0 }
         if published == nil, let mine = found.records.first(where: { $0.name == "snapshot/\(mac)" }),
            let body = mine.fields["body"].flatMap(LinkZone.unpacked),
            let saved = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
@@ -48,8 +95,9 @@ final class PhoneLink {
         }
         var answered = 0
         for record in found.records where record.type == "Command" {
-            guard let result = await run(record), (try? await store.save(result)) != nil else { return answered }
-            try? await store.delete(record.name)
+            guard let result = await run(record), await attempt({ try await self.store.save(result) }) != nil
+            else { return answered }
+            _ = await attempt { try await self.store.delete(record.name) }
             answered += 1
         }
         token = found.token
@@ -82,10 +130,20 @@ final class PhoneLink {
             "version": "\(snapshot["version"] ?? "")", "generation": "\(snapshot["generation"] ?? "")",
             "made": snapshot["made"] as? String ?? "", "mac": mac, "body": body,
         ]
-        guard (try? await store.save(LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: fields))) != nil
-        else { return false }
+        let saving = LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: fields)
+        guard await attempt({ try await self.store.save(saving) }) != nil else { return false }
         published = key
         return true
+    }
+
+    /// The zone's work; when it fails, what went wrong is kept in words for the report (the first, if more do).
+    private func attempt<T>(_ work: () async throws -> T) async -> T? {
+        do {
+            return try await work()
+        } catch {
+            if failure == nil { failure = store.words(for: error) }
+            return nil
+        }
     }
 
     /// A snapshot without its time, the same bytes for the same snapshot: what says whether it changed.
@@ -165,5 +223,16 @@ final class LocalFriday: FridayAPI {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
         return (status, try? JSONSerialization.jsonObject(with: data))
+    }
+
+    func tell(_ command: String, _ input: [String: Any]) async -> Bool {
+        var request = URLRequest(url: base.appendingPathComponent("api/c/\(command)"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue("mac", forHTTPHeaderField: "X-Friday-Client")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: input)
+        request.timeoutInterval = 30
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 }
