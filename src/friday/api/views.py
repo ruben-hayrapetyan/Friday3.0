@@ -709,8 +709,9 @@ class MacWriteOut(Model):
     calendar (`create`)."""
 
     id: int
-    op: Literal["save", "delete", "delete_from", "create", "repeat", "end_repeat"]
+    op: Literal["save", "delete", "delete_from", "create", "repeat", "end_repeat", "move"]
     calendar: str  # EventKit's calendarIdentifier
+    to: str | None = None  # a move: the calendar it goes to (another of the Mac's)
     event: str = ""  # the occurrence's id, as the Mac app sent it ("<identifier>@<occurrence start, Unix seconds>")
     title: str | None = None  # only when you renamed it in Friday (always for a new one): else the calendar's stays
     start: str | None = None
@@ -1243,6 +1244,20 @@ class PhoneSnapshot(Model):
     next: dict[str, str] = {}  # item id → its next block's start, local
     done_today: list[ItemOut] = []
     late: list[LateItem] = []
+    # An event's Calendar row (11 Dec): the calendars it can be on, and where a new one goes ("" only Friday)
+    calendar_targets: list["CalendarTarget"] = []
+    new_events_to: str | None = None
+
+
+class CalendarTarget(Model):
+    """A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts
+    newEventTargets)."""
+
+    id: str
+    name: str
+    via: Literal["google", "mac"]
+    account: str | None = None
+    color: str | None = None
 
 
 class PhonePaint(Model):

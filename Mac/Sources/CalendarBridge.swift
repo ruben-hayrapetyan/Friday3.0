@@ -127,6 +127,7 @@ enum MacWriter {
         }
         guard let event = find(occurrence, calendar: calendar, in: store) else {
             if op == "delete" || op == "delete_from" { return ["id": id, "ok": true] }  // gone already
+            if op == "move" { return ["id": id, "ok": true] }  // nothing to move: Friday makes it where it's going
             // Friday makes it again, for a change (31 Oct: one Saturday's Salsa had gone from Google)
             return ["id": id, "ok": false, "gone": true, "error": "The event isn't on that calendar any more"]
         }
@@ -146,6 +147,19 @@ enum MacWriter {
                 first.recurrenceRules = [ended(current, at: job["rule"] as? String ?? "")]
                 try store.save(first, span: .futureEvents, commit: true)
                 return ["id": id, "ok": true]
+            }
+            if op == "move" {
+                // to another of the Mac's calendars (11 Dec, the user: "there is no way to easily change the clanedar
+                // of an event"), as Calendar's Calendar row moves it: the same event, its alarms and notes kept
+                guard let to = job["to"] as? String, let calendar = store.calendar(withIdentifier: to),
+                      calendar.allowsContentModifications else {
+                    return ["id": id, "ok": false, "error": "That calendar isn't on this Mac, or doesn't take changes"]
+                }
+                event.calendar = calendar
+                try store.save(event, span: .thisEvent, commit: true)
+                var answer: [String: Any] = ["id": id, "ok": true]
+                if let now = MacPayload.event(event) { answer["event"] = now }
+                return answer
             }
             if op == "repeat" {
                 guard let text = job["rule"] as? String, let rule = recurrence(text) else {

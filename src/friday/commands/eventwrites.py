@@ -349,6 +349,10 @@ def send(
     tz = settings["time"].timezone
     if link is not None and link.kind != "gcal":
         return  # queued before its calendar turned out to be the Mac's: nothing to send to Google
+    if job["op"] == "move":  # to another calendar, or only Friday (commands/moving.py)
+        if item is not None and link is not None and link.calendar_id:
+            move_there(conn, google_for, job, item, link, settings, now_utc, user_id)
+        return
     if job["op"] == "repeat":
         if item is not None and item.start_utc and link is not None and link.calendar_id:
             repeat_there(conn, google_for(link.calendar_id), link, item, job["rule"], tz)
@@ -394,6 +398,71 @@ def send(
     source_id = source["id"] if source is not None else quiet_source(conn, calendar, user_id)
     remember(conn, source_id, made, tz, settings, now_utc, user_id, item)
     deleted_meanwhile(conn, item.id or 0, user_id, now_utc)  # deleted here while Google made it: gone there too
+
+
+def move_there(
+    conn: sqlite3.Connection,
+    google_for: Callable[[str], Any],
+    job: dict[str, Any],
+    item: Item,
+    link: Any,
+    settings: dict,
+    now_utc: int,
+    user_id: int,
+) -> None:
+    """A Google event to the calendar the job names: within your Google calendars Google moves it (the same event, its
+    guests kept) and Friday reads it there from then on; to one of the Mac's, or out to only Friday, it's deleted here
+    and lands where it goes (`land`)."""
+    to = job["calendar_id"] or ""
+    google = {c["id"] for c in kv_get(conn, "google_calendars", [], user_id)}
+    if to in google:
+        moved = gcal.move_event(google_for(link.calendar_id), link.calendar_id, link.event_id, to)
+        relink(conn, link, to, "gcal", moved["id"], user_id)
+        remember(conn, link_source(conn, to, "gcal", user_id), moved, settings["time"].timezone, settings, now_utc,
+                 user_id, None)  # fmt: skip
+        return
+    gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
+    land(conn, item.id or 0, link, to, now_utc, user_id)
+
+
+def land(conn: sqlite3.Connection, item_id: int, link: Any, to: str, now_utc: int, user_id: int) -> None:
+    """An event gone from the calendar it was moved off: made on the one it's going to (the Mac app makes it there,
+    or Google), or kept only in Friday."""
+    let_go(conn, item_id, link)
+    if to:
+        conn.execute(
+            "INSERT INTO event_writes (user_id, item_id, op, calendar_id, queued_utc) VALUES (?, ?, 'save', ?, ?)",
+            [user_id, item_id, to, format_utc(now_utc)],
+        )
+        return
+    only = [i for i in kv_get(conn, "friday_only_events", [], user_id) or [] if i != item_id] + [item_id]
+    conn.execute("INSERT INTO kv (user_id, key, value) VALUES (?, 'friday_only_events', ?) ON CONFLICT (user_id, key) "
+                 "DO UPDATE SET value = excluded.value", [user_id, json.dumps(only)])  # fmt: skip
+
+
+def link_source(conn: sqlite3.Connection, calendar: str, kind: str, user_id: int) -> int:
+    """The source an event on `calendar` is read through: the one Friday reads it by, else (Google's) a quiet one."""
+    found = one(
+        conn,
+        "SELECT id FROM sources WHERE user_id = ? AND kind = ? AND json_extract(config, '$.calendar') = ?",
+        [user_id, kind, calendar],
+    )
+    if found is not None:
+        return int(found["id"])
+    if kind == "gcal":
+        return quiet_source(conn, calendar, user_id)
+    return int(conn.execute(
+        "INSERT INTO sources (user_id, kind, name, config, trusted, enabled) VALUES (?, 'mac', ?, ?, 0, 0)",
+        [user_id, calendar, json.dumps({"calendar": calendar})],
+    ).lastrowid or 0)  # fmt: skip
+
+
+def relink(conn: sqlite3.Connection, link: Any, calendar: str, kind: str, event_id: str, user_id: int) -> None:
+    """The event's record moved with it to the calendar it's on now (and its id there): the next reading of either
+    calendar finds it where it is, not deleted from one and new on the other."""
+    source = link_source(conn, calendar, kind, user_id)
+    conn.execute("UPDATE raw_inputs SET source_id = ?, external_id = ? WHERE source_id = ? AND external_id = ?",
+                 [source, event_id, link.source_id, link.event_id])  # fmt: skip
 
 
 def new_event_id(job: dict[str, Any], user_id: int) -> str:

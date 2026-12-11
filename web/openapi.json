@@ -1794,6 +1794,77 @@
     }
    }
   },
+  "/api/c/event_calendar": {
+   "post": {
+    "summary": "Move an event to another calendar, or keep it only in Friday (`calendar` \"\"); a repeat of Friday's own from this",
+    "operationId": "event_calendar",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EventCalendarInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EventCalendarResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/event_category": {
    "post": {
     "summary": "The category you choose for an event, for every event with its title: it comes before your words, Claude's",
@@ -17450,6 +17521,57 @@
     ],
     "title": "CalendarSetResult"
    },
+   "CalendarTarget": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "via": {
+      "type": "string",
+      "enum": [
+       "google",
+       "mac"
+      ],
+      "title": "Via"
+     },
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "via"
+    ],
+    "title": "CalendarTarget",
+    "description": "A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts\nnewEventTargets)."
+   },
    "CategoryMergeInput": {
     "properties": {
      "name": {
@@ -19821,6 +19943,96 @@
     "additionalProperties": false,
     "type": "object",
     "title": "Empty"
+   },
+   "EventCalendarInput": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "calendar": {
+      "type": "string",
+      "title": "Calendar"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "calendar"
+    ],
+    "title": "EventCalendarInput",
+    "description": "An event to another calendar, as Apple Calendar's Calendar row: `calendar` is its id (as new events name it),\nor \"\" to keep it only in Friday."
+   },
+   "EventCalendarResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "EventCalendarResult"
    },
    "EventCategoryInput": {
     "properties": {
@@ -24936,13 +25148,25 @@
        "delete_from",
        "create",
        "repeat",
-       "end_repeat"
+       "end_repeat",
+       "move"
       ],
       "title": "Op"
      },
      "calendar": {
       "type": "string",
       "title": "Calendar"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "To"
      },
      "event": {
       "type": "string",
@@ -29569,6 +29793,25 @@
       "type": "array",
       "title": "Late",
       "default": []
+     },
+     "calendar_targets": {
+      "items": {
+       "$ref": "#/components/schemas/CalendarTarget"
+      },
+      "type": "array",
+      "title": "Calendar Targets",
+      "default": []
+     },
+     "new_events_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "New Events To"
      }
     },
     "additionalProperties": false,

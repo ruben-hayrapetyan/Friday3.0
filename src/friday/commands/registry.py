@@ -229,7 +229,7 @@ PHONE_COMMANDS = frozenset({
     "conflict_resolve", "break_suggestion",  # every Inbox answer (11 Dec: "i can't approve things ... in the inbox")
     # a block's card, as the Mac's (11 Dec: "all the options as in mac - like alongside, start, etc etc"): settled,
     # might not happen (edit), deleted, a repeat ended or deleted from one time on, going to an event or not
-    "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep",
+    "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep", "event_calendar",
 })  # fmt: skip
 
 

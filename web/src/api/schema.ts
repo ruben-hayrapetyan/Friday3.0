@@ -429,6 +429,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/event_calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move an event to another calendar, or keep it only in Friday (`calendar` ""); a repeat of Friday's own from this */
+        post: operations["event_calendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/event_category": {
         parameters: {
             query?: never;
@@ -5094,6 +5111,26 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /**
+         * CalendarTarget
+         * @description A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts
+         *     newEventTargets).
+         */
+        CalendarTarget: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Via
+             * @enum {string}
+             */
+            via: "google" | "mac";
+            /** Account */
+            account?: string | null;
+            /** Color */
+            color?: string | null;
+        };
         /** CategoryMergeInput */
         CategoryMergeInput: {
             /** Name */
@@ -5887,6 +5924,38 @@ export interface components {
         };
         /** Empty */
         Empty: Record<string, never>;
+        /**
+         * EventCalendarInput
+         * @description An event to another calendar, as Apple Calendar's Calendar row: `calendar` is its id (as new events name it),
+         *     or "" to keep it only in Friday.
+         */
+        EventCalendarInput: {
+            /** Id */
+            id: number;
+            /** Calendar */
+            calendar: string;
+        };
+        /** EventCalendarResult */
+        EventCalendarResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** EventCategoryInput */
         EventCategoryInput: {
             /** Id */
@@ -7694,9 +7763,11 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "save" | "delete" | "delete_from" | "create" | "repeat" | "end_repeat";
+            op: "save" | "delete" | "delete_from" | "create" | "repeat" | "end_repeat" | "move";
             /** Calendar */
             calendar: string;
+            /** To */
+            to?: string | null;
             /**
              * Event
              * @default
@@ -9231,6 +9302,13 @@ export interface components {
              * @default []
              */
             late?: components["schemas"]["LateItem"][];
+            /**
+             * Calendar Targets
+             * @default []
+             */
+            calendar_targets?: components["schemas"]["CalendarTarget"][];
+            /** New Events To */
+            new_events_to?: string | null;
         };
         /** PhoneStatus */
         PhoneStatus: {
@@ -14518,6 +14596,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EditResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    event_calendar: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventCalendarInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventCalendarResult"];
                 };
             };
             /** @description Validation Error */

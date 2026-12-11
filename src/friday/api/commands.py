@@ -650,6 +650,14 @@ class CategoryMergeInput(Model):
     into: str  # the one its events join
 
 
+class EventCalendarInput(Model):
+    """An event to another calendar, as Apple Calendar's Calendar row: `calendar` is its id (as new events name it),
+    or "" to keep it only in Friday."""
+
+    id: int
+    calendar: str
+
+
 class EventKeepInput(Model):
     id: int  # one occurrence of an optional event (gym on Thursday)
     going: bool = True  # you're going this time, so work keeps off it; False leaves it to Friday again

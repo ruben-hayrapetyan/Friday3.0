@@ -1,0 +1,124 @@
+"""An event moved to another calendar (11 Dec, the user: "there is no way to easily change the clanedar of an event in
+friday ... replicating the way that apple calendar has done it"): the Calendar row of an event, on the Mac's pages and
+the phone. Where it goes is a calendar new events may be made on (Google's, the Mac's that take changes), or only
+Friday. The write queue does the moving (eventwrites.move_there, the Mac app's `move`): within Google the event moves
+whole, guests and all; within the Mac's calendars too; between them, or out to only Friday, it's deleted where it was
+and made where it goes. A calendar's own repeat stays where its calendar has it (as any change to such a repeat);
+Friday's own repeats move this time and the later ones, and new times follow."""
+
+import json
+import re
+from collections.abc import Iterable
+from typing import Any
+
+from friday.api.commands import Changed, EventCalendarInput
+from friday.api.types import Empty
+from friday.api.views import CalendarTarget
+from friday.commands.calendars import google_calendars
+from friday.commands.eventwrites import new_event_calendars, writes_to
+from friday.commands.fields import require_item
+from friday.commands.registry import Ctx, command
+from friday.commands.series import is_external, keep_calendar
+from friday.core.db import rows
+from friday.core.items import FieldError, Item
+from friday.planner.hidden import calendar_named
+from friday.planner.store import event_links, kv_get
+
+ONLY_FRIDAY = "Only Friday"
+# "Family (Google)", as Friday names one of two Mac calendars called Family, is the calendar "Family".
+SUFFIX = re.compile(r"\s*\((?:Google|iCloud|Exchange|On My Mac|Other|CalDAV|Local)\)\s*\d*$", re.IGNORECASE)
+
+
+def calendar_targets(ctx: Ctx) -> list[CalendarTarget]:
+    """The calendars an event can be on, each once, as the Mac's event editor lists them (web/src/lib/calendars.ts
+    newEventTargets): the writable ones; of two by one name, the one Friday reads, else Google's (your Gmail calendar
+    comes in through the Mac, so it's the Mac's there)."""
+    from friday.commands.mac import mac_calendars  # noqa: PLC0415 (mac imports the write queue, as this does)
+
+    chosen = ctx.settings["calendar_look"].colors  # the color you gave it in Settings, as its events wear it
+    targets = targets_of(google_calendars(ctx, Empty()), mac_calendars(ctx, Empty()))  # pragma: no mutate (no input)
+    return [t.model_copy(update={"color": chosen.get(t.name) or t.color}) for t in targets]
+
+
+def targets_of(google: Iterable[Any], mac: Iterable[Any]) -> list[CalendarTarget]:
+    chosen: dict[str, tuple[CalendarTarget, bool]] = {}
+    for via, listed in (("google", google), ("mac", mac)):
+        for c in listed:
+            if not c.writable:
+                continue
+            key = SUFFIX.sub("", c.name).strip().lower()  # pragma: no mutate (upper case matches the same)
+            had = chosen.get(key)
+            if had is not None and (had[1] or not c.on):
+                continue
+            chosen[key] = (CalendarTarget(id=c.id, name=c.name, via=via, account=c.account, color=c.color), c.on)
+    return [target for target, _ in chosen.values()]
+
+
+@command("event_calendar", affects_plan=True)
+def event_calendar(ctx: Ctx, inp: EventCalendarInput) -> Changed:
+    """Move an event to another calendar, or keep it only in Friday (`calendar` ""); a repeat of Friday's own from this
+    time on."""
+    item = require_item(ctx, inp.id)
+    if item.when != "fixed" or item.event_kind == "shove":
+        raise FieldError("id", "only an event is on a calendar")
+    if item.series_id is not None and is_external(ctx, item.series_id):
+        raise FieldError("id", "it repeats in your calendar; change its calendar there")
+    if inp.calendar and inp.calendar not in new_event_calendars(ctx.conn, ctx.user_id):
+        raise FieldError("calendar", "Friday can't save to that calendar: Settings → Calendars says which take changes")
+    times = [item]
+    if item.series_id is not None:  # this time and the later ones; new times follow (series_calendars)
+        later = rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND series_id = ? AND status = 'todo' "
+                               "AND occurrence_date > ? ORDER BY occurrence_date",
+                     [ctx.user_id, item.series_id, item.occurrence_date or ""])  # fmt: skip
+        times += [require_item(ctx, r["id"]) for r in later]
+        keep_calendar(ctx, item.series_id, inp.calendar)
+    moved = sum(move(ctx, time, inp.calendar) for time in times)
+    name = calendar_named(ctx.conn, ctx.user_id, inp.calendar) if inp.calendar else ONLY_FRIDAY
+    if not moved:
+        return Changed(message=f"It's in {name} already")
+    return Changed(message=f"Moved to {name}" if inp.calendar else "Kept only in Friday")
+
+
+# What's still to be written for an event, oldest first; one written. (SQLite reads its words in any case.)
+WAITING = "SELECT id, op, calendar_id FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
+DROP = "DELETE FROM event_writes WHERE id = ?"  # pragma: no mutate
+
+
+def queue(ctx: Ctx, item_id: int, op: str, calendar: str) -> None:
+    """A write for the write job: `op` the event to `calendar`."""
+    row = {"item_id": item_id, "op": op, "calendar_id": calendar, "queued_utc": ctx.now_text}  # pragma: no mutate
+    ctx.db.insert("event_writes", row)  # pragma: no mutate (SQLite's names in any case)
+
+
+def move(ctx: Ctx, item: Item, calendar: str) -> bool:
+    """One event to `calendar` ("" only Friday): whether anything changed. One on a calendar goes through the write
+    queue; one only in Friday (or on its way to a calendar) is simply aimed elsewhere; one moved back where it is
+    before it went stays there."""
+    assert item.id is not None
+    link = event_links(ctx.conn, ctx.user_id).get(item.id)
+    waiting = rows(ctx.conn, WAITING, [ctx.user_id, item.id])
+    pending = next((w for w in reversed(waiting) if w["op"] == "move" or (link is None and w["op"] == "save")), None)
+    now = pending["calendar_id"] if pending is not None else link.calendar_id if link is not None else ""
+    if (now or "") == calendar:
+        return False
+    kept_here = kv_get(ctx.conn, "friday_only_events", [], ctx.user_id)  # pragma: no mutate (a null reads as none)
+    only = [i for i in kept_here or [] if i != item.id]
+    if link is None:  # only in Friday, or still to be made somewhere: made where it's going now, if anywhere
+        for w in waiting:
+            ctx.conn.execute(DROP, [w["id"]])
+        if calendar:
+            queue(ctx, item.id, "save", calendar)
+        else:
+            only.append(item.id)
+    else:
+        if not writes_to(ctx.conn, ctx.user_id, link.source_id):
+            raise FieldError("calendar", f"{link.calendar} doesn't take changes from Friday: switch on Save changes "
+                                         "in Settings → Calendars to move its events")  # fmt: skip
+        for w in waiting:
+            if w["op"] == "move":
+                ctx.conn.execute(DROP, [w["id"]])  # moved again: only the last
+        if calendar != link.calendar_id:  # back where it is: it stays (no move of a calendar's event onto itself)
+            queue(ctx, item.id, "move", calendar)
+    kept = json.dumps(only)
+    ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "friday_only_events"}, {"value": kept})  # pragma: no mutate
+    return True

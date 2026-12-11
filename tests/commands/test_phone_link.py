@@ -175,7 +175,7 @@ def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
         "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
         "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
         "conflict_resolve", "break_suggestion",
-        "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep",
+        "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep", "event_calendar",
     } == PHONE_COMMANDS  # fmt: skip
 
 

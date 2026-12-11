@@ -12,6 +12,7 @@ from friday.api.types import BlockOut, Empty, ItemOut
 from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSnapshot, PlanOut
 from friday.commands.calendar import areas
 from friday.commands.eating import meals_today
+from friday.commands.moving import calendar_targets
 from friday.commands.queries import items, now, plan, status
 from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import hidden_calendars
@@ -103,6 +104,8 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         next=next_starts(plan(ctx, RangeInput()).blocks, todos),  # the To-do page's horizon, from now
         done_today=done_today(ctx),
         late=[*said.late_items, *said.slipping],
+        calendar_targets=calendar_targets(ctx),
+        new_events_to=ctx.settings["gcal"].new_events_to,
     )
 
 

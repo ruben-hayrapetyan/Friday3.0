@@ -129,11 +129,17 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const lastDay = draft.allDay ? addDays(draft.end.slice(0, 10), -1) : day
   // Where a new event is saved (26 Oct: they stayed only in Friday, and wore no color): your choice here, else
   // Settings' "New events go to". It wears that calendar's color until a category or a color of its own says else.
-  const settings = useSettings().data as { gcal?: { new_events_to?: string | null }; categories?: { categories?: { color: string; pattern: string }[] } } | undefined
+  const settings = useSettings().data as { gcal?: { new_events_to?: string | null }; categories?: { categories?: { color: string; pattern: string }[] }; calendar_look?: { colors?: Record<string, string> } } | undefined
   // Google's calendars and the Mac's, each once, the way Friday reads it (lib/calendars.ts): your Gmail calendar comes
   // in through the Mac, so a new event goes there through the Mac app (27 Oct).
-  const writable = newEventTargets(useCalendars().data ?? [], useMacCalendars().data ?? [])
+  // each in the color you gave it in Settings, as its events wear it (the phone's list too: moving.calendar_targets)
+  const chosen = settings?.calendar_look?.colors ?? {}
+  const writable = newEventTargets(useCalendars().data ?? [], useMacCalendars().data ?? []).map((c) => ({ ...c, color: chosen[c.name] ?? c.color }))
   const accounts = new Set(writable.map((c) => c.account)).size
+  // An event you have can move to another calendar: one only in Friday, or on a calendar Friday writes to (and not a
+  // calendar's own repeat, which moves in its calendar). The same list as a new event's.
+  const here = writable.find((c) => c.name === draft.calendar)
+  const move = useCommand("event_calendar", { label: (o) => o.result.message })
   const saveTo = draft.saveTo ?? settings?.gcal?.new_events_to ?? ""
   const savingTo = writable.find((c) => c.id === saveTo)
   const auto = draft.auto ?? (isNew && savingTo?.color ? { color: savingTo.color, from: savingTo.name } : undefined)
@@ -145,6 +151,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const sending = useRef(false) // ⌘↩ and a click, or two clicks, make one event
   // A calendar's own repeat changes there: this time only, never asked (review, 8 Nov)
   const repeating = !isNew && draft.seriesId !== null && staged === null && !external
+  const movable = !isNew && draft.id != null && staged === null && !external && (!draft.calendar || (!!here && !!draft.savesToCalendar))
   // `scope`: for a repeat, this time only or this one and every later one (8 Nov: "ask on save"); asked first.
   const save = async (scope?: "one" | "later") => {
     if (!valid || sending.current) return
@@ -324,10 +331,28 @@ export function EventPane({ draft }: { draft: EventDraft }) {
               ...writable.map((c) => ({ value: c.id, label: <CalendarName name={c.name} color={c.color} light={light} />, hint: accounts > 1 && c.account && c.account !== c.name ? c.account : undefined })),
             ]}
           />
+        ) : movable ? (
+          // An event moved to another calendar, as Calendar's Calendar row moves it (11 Dec, the user: "there is no way
+          // to easily change the clanedar of an event in friday"): the event itself, not a copy.
+          <Menu
+            label="Calendar"
+            value={here?.id ?? ""}
+            onPick={(id) => {
+              if (id === (here?.id ?? "") || draft.id == null) return
+              const to = writable.find((c) => c.id === id)
+              set({ calendar: to?.name ?? null, savesToCalendar: !!to })
+              move({ id: draft.id, calendar: id })
+            }}
+            options={[
+              { value: "", label: <CalendarName name="Only Friday" light={light} hollow />, hint: "Taken off its calendar, kept here" },
+              ...writable.map((c) => ({ value: c.id, label: <CalendarName name={c.name} color={c.color} light={light} />, hint: accounts > 1 && c.account && c.account !== c.name ? c.account : undefined })),
+            ]}
+          />
         ) : (
-          <span style={{ fontSize: 13, color: "var(--color-neutral-300)" }} title={draft.calendar && !draft.savesToCalendar ? "Changes here stay in Friday: switch on “Save changes” for this calendar in Settings → Calendars" : undefined}>
+          <span style={{ fontSize: 13, color: "var(--color-neutral-300)" }} title={external ? "It repeats in its calendar: change its calendar there" : draft.calendar && !draft.savesToCalendar ? "Changes here stay in Friday: switch on “Save changes” for this calendar in Settings → Calendars" : undefined}>
             {draft.calendar ?? "Only Friday"}
             {draft.calendar && !draft.savesToCalendar && <span style={{ color: "var(--color-neutral-500)" }}> · changes stay in Friday</span>}
+            {external && <span style={{ color: "var(--color-neutral-500)" }}> · its repeat's calendar is changed there</span>}
           </span>
         )}
       </Row>

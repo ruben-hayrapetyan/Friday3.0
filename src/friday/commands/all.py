@@ -32,6 +32,7 @@ from friday.commands import (  # noqa: F401
     mac_plan,
     mail,
     mail_app,
+    moving,
     napping,
     ongoing,
     optional_events,
