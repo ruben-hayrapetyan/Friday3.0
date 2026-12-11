@@ -117,6 +117,18 @@ class Events:
 
         return Call(make)
 
+    def move(self, calendarId: str, eventId: str, destination: str) -> Call:  # noqa: N803
+        def take() -> dict[str, Any]:
+            events = self.google.calendars_by_id[calendarId]
+            found = next((e for e in events if e["id"] == eventId), None)
+            if found is None:
+                raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"Not Found")
+            events.remove(found)
+            self.google.calendars_by_id[destination].append(found)
+            return self.write("move", found | {"destination": destination})
+
+        return Call(take)
+
     def update(self, calendarId: str, eventId: str, body: dict[str, Any]) -> Call:  # noqa: N803
         def change() -> dict[str, Any]:
             events = self.google.calendars_by_id[calendarId]

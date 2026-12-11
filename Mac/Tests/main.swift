@@ -268,6 +268,12 @@ test("new events Friday made are made once") {
     }
 }
 
+test("calendar writes: a move of an event no longer on its calendar is done: Friday makes it where it's going") {
+    let moved = MacWriter.apply(["id": 10, "op": "move", "calendar": "no-such-calendar", "event": "ABC@1761000000",
+                                 "to": "home"], in: EKEventStore())
+    check(moved["ok"] as? Bool == true && moved["event"] == nil && moved["gone"] == nil, "\(moved)")
+}
+
 test("the start's ring creeps while it waits, never closing on its own") {
     var last = 0.0
     for tenth in 0 ... 1200 {  // two minutes

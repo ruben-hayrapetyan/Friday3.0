@@ -129,6 +129,14 @@ struct EventSheet: View {
                                displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
                 }
                 .environment(\.timeZone, zone)
+                Section {  // where it's saved, as Calendar's New Event asks (the Mac's "New events go to" unless you pick)
+                    NavigationLink {
+                        CalendarPicker(s: s, current: draft.calendar ?? s.newEventsTo ?? "") { draft.calendar = $0 }
+                    } label: {
+                        CalendarRow(s: s, current: draft.calendar ?? s.newEventsTo ?? "")
+                    }
+                    .accessibilityIdentifier("calendar.row")
+                }
                 Section {
                     Picker("Repeat", selection: $draft.every) {
                         ForEach(draft.repeatChoices, id: \.value) { Text($0.label).tag($0.value) }

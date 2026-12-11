@@ -38,15 +38,41 @@ struct NowBar: View {
             }
             .padding(.horizontal, 14)
             .frame(maxHeight: .infinity)
+            .contextMenu {  // what the ring says; what's timed alongside, each with the Mac's Done and Stop (Dock.tsx)
+                let said = line(state, now: now).words
+                if !said.isEmpty { Text(said) }
+                ForEach(s.alongside ?? [], id: \.itemId) { t in
+                    let title = t.title ?? "it"
+                    Section("Also timing \(title)") {
+                        Button("Done: stop it and mark \(title) done", systemImage: "checkmark") {
+                            Task { await phone.stop(t.itemId, done: true) }
+                        }
+                        Button("Stop timing \(title)", systemImage: "stop.fill") { Task { await phone.stop(t.itemId, done: false) } }
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the ring fills with, as the Mac's Now bar's line (Day.taskLine, Day.eventLine): for work, how much of it is
+    /// done, with what the timer has run; in an event, how much of it has gone.
+    private func line(_ state: Day.Now, now: String) -> Day.Line {
+        switch state {
+        case .timing(let itemId, _, let since, _):
+            return Day.taskLine(s.todos.first { $0.id == itemId }, runningMin: since.flatMap { Words.minutes(from: $0, to: now) } ?? 0)
+        case .on(let block):
+            return block.isFixed ? Day.eventLine(block, at: now) : Day.taskLine(s.todos.first { $0.id == block.itemId })
+        case .free:
+            return Day.Line(share: 0, words: "")
         }
     }
 
     @ViewBuilder
     private func ring(_ state: Day.Now, now: String) -> some View {
+        let line = line(state, now: now)
         let (paint, filled): (Color, Double) = {
             switch state {
-            case .timing(_, _, _, let block): return (Look.now, block.map { Day.progress($0, at: now) } ?? 1)
-            case .on(let block): return (Paint.of(block), Day.progress(block, at: now))
+            case .timing, .on: return (line.muted ? Color.secondary : Look.accent, line.share)  // the Mac's: ink, an event's gray
             case .free:  // nothing on: Friday's ring, as far round the week as it's come
                 let week = FridayCountdown(at: Clock.now(), calendar: .current)
                 return (week.isFriday ? Look.mark : Look.accent, week.ringLevel)
@@ -59,7 +85,10 @@ struct NowBar: View {
             if case .timing = state { Circle().fill(paint).frame(width: 7, height: 7) }
         }
         .frame(width: 26, height: 26)
-        .accessibilityHidden(true)
+        .accessibilityElement()
+        .accessibilityLabel(line.words)
+        .accessibilityHidden(line.words.isEmpty)
+        .accessibilityIdentifier("now.ring")
     }
 
     @ViewBuilder
@@ -92,7 +121,8 @@ struct NowBar: View {
         switch state {
         case .timing(_, _, let since, _):
             let minutes = since.flatMap { Words.minutes(from: $0, to: now) } ?? 0
-            return "Timing · \(Words.dur(max(0, minutes)))"
+            let also = s.alongside?.count ?? 0  // as the Mac's Dock: "+1" for each timed alongside
+            return "Timing · \(Words.dur(max(0, minutes)))" + (also > 0 ? " · +\(also)" : "")
         case .on(let block): return "Now · until \(s.words.when(block.end, today: today))"
         case .free(let next): return next.map { "Next: \($0.title)" } ?? "Nothing needs this time. It's yours."
         }

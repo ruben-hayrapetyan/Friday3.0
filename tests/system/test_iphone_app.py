@@ -107,32 +107,51 @@ def until(check: object, seconds: float = 180) -> None:
     raise AssertionError("not in time")
 
 
-def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world: tuple[int, int, Zone, int],
-                                                                          tmp_path: Path) -> None:  # fmt: skip
-    friday_port, standin_port, zone, shift = world
-    # work that will be late, so the Inbox asks: a paper due tomorrow morning far bigger than the evening left
-    ask(friday_port, "add", {"title": "Seminar paper", "duration_min": 1800, "due": "2026-11-13T09:00",
-                             "firmness": "hard"})  # fmt: skip
-    until(lambda: any("Seminar paper" in json.dumps(d) for d in phone_shows(zone).get("decisions", [])))
+@pytest.fixture(scope="module")
+def app(tmp_path_factory: pytest.TempPathFactory) -> tuple[str, Path]:
+    """The simulator, booted, and the app with its screen tests built once: its id and the test run's file."""
     udid = device()
     xcode("xcrun", "simctl", "boot", udid, capture_output=True)
     xcode("xcrun", "simctl", "bootstatus", udid, "-b", capture_output=True, check=True)
-    built = xcode(str(ROOT / "iPhone" / "build.sh"), str(tmp_path / "dd"), capture_output=True)
+    folder = tmp_path_factory.mktemp("dd")
+    built = xcode(str(ROOT / "iPhone" / "build.sh"), str(folder), capture_output=True)
     assert built.returncode == 0, built.stderr[-3000:]
-    run = next((tmp_path / "dd" / "Build" / "Products").glob("*.xctestrun"))
-    shots = Path(os.environ.get("SHOTS") or tmp_path / "shots")
-    shots.mkdir(parents=True, exist_ok=True)
+    return udid, next((folder / "Build" / "Products").glob("*.xctestrun"))
+
+
+def screen_tests(app: tuple[str, Path], world: tuple[int, int, Zone, int], only: str, shots: Path) -> None:
+    """The screen tests named (`only`: a class), against the world; each step they took kept in `shots`."""
+    (udid, run), (_, standin_port, _, shift) = app, world
     tested = subprocess.run(
         ["xcodebuild", "test-without-building", "-xctestrun", str(run), "-destination", f"id={udid}",
-         "-only-testing:FridayPhoneUITests/FridayPhoneUITests",
-         "-resultBundlePath", str(tmp_path / "results.xcresult")],
+         f"-only-testing:FridayPhoneUITests/{only}"],
         env={**os.environ, "DEVELOPER_DIR": XCODE, "TEST_RUNNER_FRIDAY_STANDIN": f"http://127.0.0.1:{standin_port}/",
              "TEST_RUNNER_FRIDAY_SHIFT_MINUTES": str(shift), "TEST_RUNNER_SHOTS": str(shots)},
         capture_output=True, text=True, timeout=1800,
     )  # fmt: skip
-    (shots / "steps.txt").write_text(tested.stdout)  # each step the screen tests took, timed
+    (shots / f"steps-{only}.txt").write_text(tested.stdout)  # each step the screen tests took, timed
     failed = [line for line in tested.stdout.splitlines() if "error:" in line or "failed" in line.lower()]
     assert tested.returncode == 0, "\n".join(failed[-30:]) or tested.stdout[-3000:]
+
+
+@pytest.fixture(scope="module")
+def shots(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = Path(os.environ.get("SHOTS") or tmp_path_factory.mktemp("shots"))
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+World = tuple[int, int, Zone, int]
+
+
+def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world: World, app: tuple[str, Path],
+                                                                          shots: Path) -> None:  # fmt: skip
+    friday_port, _, zone, _ = world
+    # work that will be late, so the Inbox asks: a paper due tomorrow morning far bigger than the evening left
+    ask(friday_port, "add", {"title": "Seminar paper", "duration_min": 1800, "due": "2026-11-13T09:00",
+                             "firmness": "hard"})  # fmt: skip
+    until(lambda: any("Seminar paper" in json.dumps(d) for d in phone_shows(zone).get("decisions", [])))
+    screen_tests(app, world, "FridayPhoneUITests", shots)
     # what the phone changed, made on the Mac once
     titles = [i["title"] for i in ask(friday_port, "items")]  # type: ignore[union-attr]
     assert titles.count("Buy oat milk") == 1
@@ -142,4 +161,59 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     assert not any("Seminar paper" in json.dumps(d) for d in status["decisions"])  # type: ignore[index]
     assert status["timer"] is None or status["timer"]["item_id"] is None  # type: ignore[index]
     assert {p.stem for p in shots.glob("*.png")} >= {"1-calendar", "2-list", "3-todo", "3b-event", "3c-show",
-                                                     "4-search", "5-inbox", "6-timing", "7-no-mac"}  # fmt: skip
+                                                     "4-search", "5-inbox", "6-timing", "7-no-mac", "8-todo-by-tag",
+                                                     "8-two-days", "8-month"}  # fmt: skip
+
+
+def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone, int], app: tuple[str, Path],
+                                                     shots: Path) -> None:  # fmt: skip
+    """11 Dec, the user: "i'm timing laundry now and i did some chem prep, then got breakfast, then did more chem prep
+    but none of that shows cuz the current timinig is overshadowwing all of that". Alex's Friday times two things since
+    lunchtime, with a sitting logged and lunch eaten in those hours; the phone shows each beside the timers, and stops
+    the one alongside from the Now bar's menu."""
+    friday_port, _, zone, _ = world
+    items = ask(friday_port, "items")
+    # the phone times Seminar paper (made by the first run: a paper, so an Assignment) alongside from its card: the
+    # three timed here are others
+    seminar = next(i["id"] for i in items if i["title"] == "Seminar paper")  # type: ignore[union-attr,index]
+    work = [i for i in items if i["preset"] == "Assignment" and i["status"] == "todo" and i["id"] != seminar]  # type: ignore[union-attr,index]
+    main, along, did = work[0]["id"], work[1]["id"], work[2]["id"]
+    # a sitting timed 12:15–12:45 (timed: the calendar draws what you timed, not work logged afterwards)
+    ask(friday_port, "start", {"id": did})
+    ask(friday_port, "started_at", {"id": did, "at": "2026-11-12T12:15"})
+    ask(friday_port, "stop", {})
+    timed = next(x for x in ask_plan(friday_port)["sessions"] if x["item_id"] == did)
+    ask(friday_port, "sitting_edit", {"id": did, "start": timed["start"], "end": timed["end"],
+                                      "new_start": "2026-11-12T12:15", "new_end": "2026-11-12T12:45"})  # fmt: skip
+    # timing one since noon, and another alongside it since 1pm: the newer is what the Now bar shows, the first
+    # "Also timing" (as the Mac's status has them)
+    ask(friday_port, "start", {"id": main})
+    ask(friday_port, "started_at", {"id": main, "at": "2026-11-12T12:00"})
+    ask(friday_port, "start", {"id": along, "alongside": True})
+    ask(friday_port, "started_at", {"id": along, "at": "2026-11-12T13:00"})
+    # a calendar of the Mac's that takes changes, for Study group to move to
+    home = {"id": "home", "name": "Home", "account": "iCloud", "type": "caldav", "color": "#3a5a8c", "writable": True}
+    ask(friday_port, "mac_sync", {"calendars": [home], "events": [], "since": "2026-11-01T00:00:00-04:00",
+                                  "until": "2026-12-31T00:00:00-05:00"})  # fmt: skip
+    ask(friday_port, "settings_set", {"key": "meal_tracking", "value": {"on": True}})
+    ask(friday_port, "meal_log", {"kind": "lunch", "start": "2026-11-12T12:50", "end": "2026-11-12T13:20"})
+    until(lambda: (lambda s: len(s.get("alongside", [])) == 1 and s.get("meals", {}).get("days")
+                   and s.get("plan", {}).get("sessions")
+                   and any(t["name"] == "Home" for t in s.get("calendar_targets", [])))(phone_shows(zone)))  # fmt: skip
+    screen_tests(app, world, "FridayPhoneDidTests", shots)
+    # the first (noon's) stopped from the Now bar's menu; Seminar paper timed alongside from its card, so it's what the
+    # Now bar shows and 1pm's goes on beside it; each once (the phone's last taps on their way to the Mac as its
+    # screens end)
+    timing = lambda: (ask(friday_port, "status")["timer"]["item_id"],  # type: ignore[index]  # noqa: E731
+                      [t["item_id"] for t in ask(friday_port, "status")["alongside"]])  # type: ignore[index]  # fmt: skip
+    try:
+        until(lambda: timing() == (seminar, [along]), seconds=60)
+    except AssertionError:
+        said = [(r["fields"].get("command"), r["fields"].get("ok"), r["fields"].get("message"))
+                for r in zone.records.values() if r["type"] == "Result"]  # fmt: skip
+        waiting = [r["fields"].get("name") for r in zone.records.values() if r["type"] == "Command"]
+        raise AssertionError(f"timing {timing()}: wanted Seminar paper ({seminar}) with {along} beside it, {main} "
+                             f"stopped; the Mac said {said}; still waiting: {waiting}") from None  # fmt: skip
+    # moved on the Mac, once, from the phone's Calendar row (the plan made again after it)
+    until(lambda: [f["calendar"] for f in ask_plan(friday_port)["fixed"] if f["title"] == "Study group"] == ["Home"])
+    assert {p.stem for p in shots.glob("*.png")} >= {"9-did", "9-alongside-menu", "9-card", "9-calendars", "9-moved"}

@@ -14,9 +14,17 @@ enum Change: Equatable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
     case addedEvent(title: String, start: String, end: String)
     case started(itemId: Int, title: String, at: String)
-    case stopped(done: Bool)
+    case stopped(itemId: Int?, done: Bool)  // nil: the main timer; else one timed alongside it
     case done(itemId: Int)
     case skipped(key: String)
+    case startedAlongside(itemId: Int, title: String, at: String)
+    case settled(key: String, done: Bool)  // a past block: done, or not (planned again)
+    case pinned(itemId: Int, how: String?)  // "preferred" (pinned here), nil (Friday decides)
+    case loosely(itemId: Int, tentative: Bool)  // might not happen, or will
+    case dropped(itemId: Int)
+    case seriesFrom(seriesId: Int, start: String, ended: Bool)  // a repeat's times from this one go (or after it, ended)
+    case chose(eventId: Int, choice: String)  // going, through or skip
+    case recalendared(eventId: Int, name: String?, color: String?)  // moved to another calendar (nil: only Friday)
     case answered(decision: String)  // an Inbox question answered
     case undone
 }
@@ -136,16 +144,92 @@ final class Phone: ObservableObject {
         await send("start", ["id": itemId], shows: .started(itemId: itemId, title: title, at: at))
     }
 
-    func stop(done: Bool) async {
-        await send("stop", done ? ["done": true] : [:], shows: .stopped(done: done))
+    /// The main timer stopped, or one timed alongside it (`itemId`), as the Mac's Dock stops either; done marks it done.
+    func stop(_ itemId: Int? = nil, done: Bool) async {
+        var input: [String: Any] = done ? ["done": true] : [:]
+        if let itemId { input["id"] = itemId }
+        await send("stop", input, shows: .stopped(itemId: itemId, done: done))
     }
 
     func done(_ itemId: Int) async {
         await send("done", ["id": itemId], shows: .done(itemId: itemId))
     }
 
+    /// Something else timed too, as the Mac's card's Alongside: what you're timing goes on.
+    func startAlongside(_ itemId: Int, _ title: String) async {
+        let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
+        await send("start", ["id": itemId, "alongside": true], shows: .startedAlongside(itemId: itemId, title: title, at: at))
+    }
+
+    /// A past block settled: you did it after all, or you didn't and Friday plans it again.
+    func settle(_ block: Snapshot.Block, done: Bool) async {
+        await send("settle", ["block_key": block.key, "status": done ? "done" : "not_done", "until": block.end],
+                   shows: .settled(key: block.key, done: done))
+    }
+
+    func reopen(_ itemId: Int) async {
+        await send("reopen", ["id": itemId], shows: .undone)
+    }
+
+    /// Pinned where it is (it resists moving), or Friday decides again; a locked one unlocked is pinned here.
+    func pin(_ block: Snapshot.Block, here: Bool) async {
+        if here {
+            await send("pin", ["id": block.itemId, "start": block.start, "end": block.end, "kind": "preferred",
+                               "from_start": block.start, "from_end": block.end], shows: .pinned(itemId: block.itemId, how: "preferred"))
+        } else {
+            await send("unpin", ["id": block.itemId], shows: .pinned(itemId: block.itemId, how: nil))
+        }
+    }
+
+    /// Might not happen: planned loosely, Friday doesn't count on it; or it will.
+    func loosely(_ itemId: Int, _ tentative: Bool) async {
+        await send("edit", ["id": itemId, "certainty": tentative ? "tentative" : "planned"],
+                   shows: .loosely(itemId: itemId, tentative: tentative))
+    }
+
+    func drop(_ itemId: Int) async {
+        await send("drop", ["id": itemId], shows: .dropped(itemId: itemId))
+    }
+
+    /// A repeat's times from this one on deleted (on its calendar too, when asked), or this one made the last.
+    func seriesFrom(_ block: Snapshot.Block, seriesId: Int, fromCalendar: Bool = false, endHere: Bool = false) async {
+        if endHere {
+            await send("series_end", ["id": seriesId, "last_id": block.itemId],
+                       shows: .seriesFrom(seriesId: seriesId, start: block.start, ended: true))
+        } else {
+            await send("series_delete", ["id": seriesId, "from_id": block.itemId, "from_calendar": fromCalendar],
+                       shows: .seriesFrom(seriesId: seriesId, start: block.start, ended: false))
+        }
+    }
+
+    /// What you'll do in an event's time: go, work through it, or skip it; an optional one (gym) gone to is kept.
+    func choose(_ event: Snapshot.Event, _ choice: String) async {
+        if event.optional == true, (choice == "going") != (event.going == true) {
+            await send("event_keep", ["id": event.id, "going": choice == "going"], shows: .undone)
+        }
+        await send("event_choice", ["id": event.id, "choice": choice], shows: .chose(eventId: event.id, choice: choice))
+    }
+
+    /// An event to another calendar, as Calendar's Calendar row moves it (11 Dec): `to` a target's id, "" only Friday.
+    func moveCalendar(_ event: Snapshot.Event, to: String) async {
+        let target = snapshot?.calendarTargets?.first { $0.id == to }
+        await send("event_calendar", ["id": event.id, "calendar": to],
+                   shows: .recalendared(eventId: event.id, name: target?.name, color: target?.color))
+    }
+
     func skip(_ block: Snapshot.Block) async {
         await send("skip", ["key": block.key], shows: .skipped(key: block.key))
+    }
+
+    /// An answer to what Friday learned against a rule of yours (its key without "learned:"), as the Mac's Inbox sends it.
+    func resolve(_ decision: Snapshot.Decision, option: String) async {
+        let key = decision.key.hasPrefix("learned:") ? String(decision.key.dropFirst("learned:".count)) : decision.key
+        await send("conflict_resolve", ["key": key, "option": option], shows: .answered(decision: decision.key))
+    }
+
+    /// A break Friday saw coming, taken or not.
+    func takeBreak(_ decision: Snapshot.Decision, take: Bool) async {
+        await send("break_suggestion", ["key": decision.key, "take": take], shows: .answered(decision: decision.key))
     }
 
     func leaveLate(_ decision: Snapshot.Decision) async {
@@ -213,15 +297,61 @@ final class Phone: ObservableObject {
             s.plan.fixed.append(Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event"))
         case .started(let itemId, let title, let at):
             s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)
-        case .stopped(let done):
-            if done, let item = s.timer?.itemId { s = apply(.done(itemId: item), to: s, local: local) }
-            s.timer = nil
+        case .stopped(let itemId, let done):
+            let item = itemId ?? s.timer?.itemId
+            if done, let item { s = apply(.done(itemId: item), to: s, local: local) }
+            if itemId == nil || s.timer?.itemId == itemId { s.timer = nil }
+            s.alongside?.removeAll { $0.itemId == item }
         case .done(let itemId):
             s.todos.removeAll { $0.id == itemId }
             s.plan.blocks.removeAll { $0.itemId == itemId }
             if s.timer?.itemId == itemId { s.timer = nil }
+            s.alongside?.removeAll { $0.itemId == itemId }
         case .skipped(let key):
             s.plan.blocks.removeAll { $0.key == key }
+        case .startedAlongside(let itemId, let title, let at):
+            s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)]
+        case .settled(let key, let done):
+            if done {
+                s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.key == key { b.state = "done" }; return b }
+            } else {
+                s.plan.blocks.removeAll { $0.key == key }  // planned again: where, the Mac says
+            }
+        case .pinned(let itemId, let how):
+            s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.pinned = how }; return b }
+        case .loosely(let itemId, let tentative):
+            s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.tentative = tentative }; return b }
+            s.todos = s.todos.map { t in var t = t; if t.id == itemId { t.certainty = tentative ? "tentative" : "planned" }; return t }
+        case .dropped(let itemId):
+            s.todos.removeAll { $0.id == itemId }
+            s.plan.blocks.removeAll { $0.itemId == itemId }
+            s.plan.fixed.removeAll { $0.id == itemId }
+        case .seriesFrom(let seriesId, let start, let ended):
+            let goes = { (at: String?) in at.map { ended ? $0 > start : $0 >= start } ?? false }
+            let gone = Set(s.plan.fixed.filter { $0.seriesId == seriesId && goes($0.start) }.map(\.id)
+                           + s.todos.filter { $0.seriesId == seriesId && goes($0.due ?? $0.release) }.map(\.id))
+            s.plan.fixed.removeAll { gone.contains($0.id) }
+            s.todos.removeAll { gone.contains($0.id) }
+            s.plan.blocks.removeAll { gone.contains($0.itemId) }
+        case .recalendared(let eventId, let name, let color):
+            s.plan.fixed = s.plan.fixed.map { e in
+                var e = e
+                if e.id == eventId {
+                    e.calendar = name
+                    e.calendarColor = color
+                    e.savesToCalendar = name != nil
+                }
+                return e
+            }
+        case .chose(let eventId, let choice):
+            s.plan.fixed = s.plan.fixed.map { e in
+                var e = e
+                if e.id == eventId {
+                    e.leftOut = choice == "skip" ? "skipped" : choice == "through" ? "through" : nil
+                    if e.optional == true { e.going = choice == "going" }
+                }
+                return e
+            }
         case .answered(let decision):
             s.decisions.removeAll { $0.key == decision }
         case .undone:

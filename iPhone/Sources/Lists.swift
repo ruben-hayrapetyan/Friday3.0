@@ -1,0 +1,171 @@
+import Foundation
+
+/// To-do as the Mac lists it, with the phone's own view settings (11 Dec, the user: "what if you don't want to see it in
+/// sorted order but rather the order that you see it on the mac. what if you don'twant to see overdue assgnments"):
+/// grouped as the Mac's To-do page groups (by kind, when or tag; web/src/todo/groups.ts) or as its drawer's Due view
+/// (web/src/lib/dueSoon.ts), sorted as it sorts, overdue work hidden or not, today's done work shown or not. Same as
+/// your Mac by default: its To-do page's choice (settings `todo_view`). tests/phone/todo_views.json holds what the
+/// web's own functions say for one case; this is held to it (iPhone/Tests/main.swift).
+struct ListView: Codable, Equatable {
+    static let groups = ["Due", "When", "Tag", "Kind"]
+    static let sorts = ["Next up", "Due date", "Length", "Title"]
+
+    var sameAsMac = true  // the Mac's To-do page's grouping, sort and Show done
+    var group = "When"
+    var sort = "Next up"
+    var showDone = false
+    var hideOverdue = false  // the phone's own: the Mac lists overdue work
+
+    /// What's in effect: the Mac's choice when following it (and it said), else the phone's own.
+    func effective(_ mac: Snapshot.TodoView?) -> ListView {
+        guard sameAsMac, let mac else { return self }
+        var out = self
+        out.group = mac.group
+        out.sort = mac.sort
+        out.showDone = mac.showDone
+        return out
+    }
+}
+
+enum Lists {
+    static let kindsFirst = ["Reading", "Assignment", "Exam prep", "Errand"]
+    static let other = "Other"
+    static let noTag = "No tag"
+
+    /// A kind as a section's name, as the Mac's To-do page says it: "Readings", "Assignments", "Exam prep", "Other".
+    static func plural(_ kind: String) -> String {
+        kind == other || kind.range(of: "(prep|s|work)$", options: [.regularExpression, .caseInsensitive]) != nil ? kind : kind + "s"
+    }
+
+    /// "Today", "Tomorrow", else the weekday and date: "Thu 6" (web/src/lib/dueSoon.ts dayLabel).
+    static func dueDay(_ day: String, today: String) -> String {
+        if day == today { return "Today" }
+        if day == Words.adding(1, to: today) { return "Tomorrow" }
+        return "\(Words.weekday(day)) \(Int(day.suffix(2)) ?? 0)"
+    }
+
+    /// Why a day has nothing listed: before today, past the week your Mac planned, or nothing on it.
+    static func empty(_ day: String, today: String) -> String {
+        guard let gap = Words.days(from: today, to: day) else { return "Nothing planned." }
+        if gap < 0 { return "Before today: Friday on your Mac has the past." }
+        return gap >= 7 ? "Not planned yet: Friday on your Mac plans a week ahead." : "Nothing planned."
+    }
+
+    /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
+    static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
+
+    /// One project's steps next to each other, where its first one falls, so they read under its heading.
+    static func stepsTogether(_ todos: [Snapshot.Todo]) -> [Snapshot.Todo] {
+        var out: [Snapshot.Todo] = []
+        var placed = Set<Int>()
+        for todo in todos where !placed.contains(todo.id) {
+            let mates = todo.parentId.map { p in todos.filter { $0.parentId == p } } ?? [todo]
+            for mate in mates { out.append(mate); placed.insert(mate.id) }
+        }
+        return out
+    }
+
+    /// Within a group: by title A to Z, the most left first, the soonest due first, or when it happens (next block,
+    /// else due), each then by id (web/src/todo/groups.ts sorter).
+    static func sorted(_ todos: [Snapshot.Todo], by sort: String, next: [Int: String]) -> [Snapshot.Todo] {
+        let never = Int.max
+        let at = { (t: Snapshot.Todo) in (next[t.id] ?? t.due).flatMap(Words.utcMinutes) ?? never }
+        let due = { (t: Snapshot.Todo) in t.due.flatMap(Words.utcMinutes) ?? never }
+        let left = { (t: Snapshot.Todo) in t.remainingMin ?? t.durationMin ?? 0 }
+        return todos.sorted { a, b in
+            switch sort {
+            case "Title": return a.title.localizedCompare(b.title) == .orderedAscending
+            case "Length": return (left(b), a.id) < (left(a), b.id)
+            case "Due date": return (due(a), a.id) < (due(b), b.id)
+            default: return (at(a), a.id) < (at(b), b.id)
+            }
+        }
+    }
+}
+
+extension Snapshot {
+    /// Each to-do's next planned start: the Mac's, past the week too (a project's from its steps'); else the week's.
+    var nextStarts: [Int: String] {
+        guard let sent = next else { return nextBlocks }
+        return Dictionary(sent.compactMap { key, start in Int(key).map { ($0, start) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// To-do in its groups, as `view` says (ListView.effective), what a search finds: what you just added, still on its
+    /// way to the Mac, first; a group with nothing in it isn't shown. `red`: Overdue, as the Mac's Due view draws it.
+    func todoGroups(_ view: ListView, today: String, now: String, query: String = "")
+        -> [(name: String, todos: [Todo], red: Bool)] {
+        let next = nextStarts
+        let parents = Set(openTodos.compactMap(\.parentId))
+        let nowAt = Words.utcMinutes(now) ?? 0
+        let overdue = { (t: Todo) in t.due.flatMap(Words.utcMinutes).map { $0 < nowAt } ?? false }
+        // what To-do lists (todoList: Short term, meals and habits left to the calendar); a project made of steps is
+        // its steps, never a to-do itself (web/src/lib/todo.ts withoutStepProjects)
+        let keep = { (t: Todo) in !parents.contains(t.id) && Day.matches(t, query) && !(view.hideOverdue && overdue(t)) }
+        let found = todoList.filter(keep)
+        let sending = found.filter { $0.id < 0 }
+        let listed = found.filter { $0.id >= 0 }  // a repeat once, at its next time (web/src/lib/todo.ts nextOccurrences)
+        var out: [(name: String, todos: [Todo], red: Bool)] = sending.isEmpty ? [] : [("", sending, false)]
+        if view.group == "Due" {
+            // the drawer's Due view: every deadline of the week, a repeat's each time (web/src/lib/dueSoon.ts)
+            let every = openTodos.filter { $0.id >= 0 && $0.longTerm != true && $0.preset != "Routine" && $0.preset != "Habit" && keep($0) }
+            let open = every.filter { $0.due != nil && Lists.isDeadline($0) }
+                .sorted { ($0.due!, $0.id) < ($1.due!, $1.id) }
+            let late = open.filter { overdue($0) && $0.stillMatters }
+            if !late.isEmpty { out.append(("Overdue", late, true)) }
+            let end = (Words.adding(7, to: today) ?? today) + "T00:00"
+            for todo in open where !overdue(todo) && todo.due! < end {
+                let name = Lists.dueDay(String(todo.due!.prefix(10)), today: today)
+                if out.last?.name == name, !out.last!.red { out[out.count - 1].todos.append(todo) } else { out.append((name, [todo], false)) }
+            }
+        } else {
+            let key = { (t: Todo) -> String in
+                switch view.group {
+                case "Tag": return t.area ?? Lists.noTag
+                case "Kind": return t.preset ?? Lists.other
+                default: return Day.section(of: t, next: next[t.id], today: today)
+                }
+            }
+            let rank = { (name: String) -> Int in
+                name == Lists.other || name == Lists.noTag ? 2 : view.group == "Kind" && Lists.kindsFirst.contains(name) ? 0 : 1
+            }
+            let names = view.group == "When" ? Day.sections : Array(Set(listed.map(key))).sorted { a, b in
+                let first = Lists.kindsFirst.firstIndex(of: a) ?? -1, second = Lists.kindsFirst.firstIndex(of: b) ?? -1
+                if rank(a) != rank(b) { return rank(a) < rank(b) }
+                if view.group == "Kind" && first != second { return first < second }
+                return a.localizedCompare(b) == .orderedAscending
+            }
+            for name in names {
+                let rows = Lists.stepsTogether(Lists.sorted(listed.filter { key($0) == name }, by: view.sort, next: next))
+                if !rows.isEmpty { out.append((view.group == "Kind" ? Lists.plural(name) : name, rows, false)) }
+            }
+        }
+        if view.showDone, let done = doneToday?.filter({ Day.matches($0, query) }), !done.isEmpty {
+            out.append(("Done", Lists.sorted(done, by: view.group == "Due" ? "Due date" : view.sort, next: next), false))
+        }
+        return out
+    }
+}
+
+/// A month's days in weeks from Sunday, as Calendar lays them out; and the first day of the months before and after.
+struct MonthGrid: Equatable {
+    var weeks: [[String?]] = []
+    var before: String?
+    var after: String?
+
+    init(of day: String) {
+        guard let parts = Words.ymd(day), let first = Words.utcDate((parts.year, parts.month, 1)) else { return }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let length = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
+        let lead = calendar.component(.weekday, from: first) - 1  // Sunday first
+        let days: [String?] = Array(repeating: nil, count: lead)
+            + (1...length).map { String(format: "%04d-%02d-%02d", parts.year, parts.month, $0) }
+        weeks = stride(from: 0, to: days.count, by: 7).map { i in
+            let week = Array(days[i..<min(i + 7, days.count)])
+            return week + Array(repeating: nil, count: 7 - week.count)
+        }
+        let monthStart = String(format: "%04d-%02d-01", parts.year, parts.month)
+        before = Words.adding(-1, to: monthStart).map { String($0.prefix(8)) + "01" }
+        after = Words.adding(length, to: monthStart)
+    }
+}

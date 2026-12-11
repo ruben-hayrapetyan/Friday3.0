@@ -36,6 +36,12 @@ into your Apple ID) linked to a demo Friday by the Mac's link signed as Friday T
 PhoneLinkApp.sh`), each in a zone of its own in CloudKit's Development environment, deleted after. It uses your
 iCloud, so it runs only with FRIDAY_ICLOUD_TESTS=1 (and Mac/provision.sh's profiles): the release check's Mac half.
 It never touches your Friday or opens Friday Test.
+What the phone draws and lists is decided by the Mac's own rules, held on both sides to shared files: the paints
+(tests/phone/paints.json: src/friday/core/paints.py, the web's LookProvider and look.ts, the phone's Shade), and To-do's
+groupings and sorts (tests/phone/todo_views.json: written from the web's groups.ts and dueSoon.ts with
+UPDATE_PHONE_VIEWS=1, checked by web/src/todo/phoneViews.agreement.test.ts and iPhone/Tests/main.swift). Change a rule
+on one side and a test fails until the file and the other side agree. The screen tests' second run
+(FridayPhoneDidTests) times two things with a sitting and a meal in their hours, and checks none is drawn under another.
 
 ## Fixing a bug
 

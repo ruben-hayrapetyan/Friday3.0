@@ -42,6 +42,13 @@ struct Words {
     }
 
     /// "2h 30m", "45m".
+    /// A running time as the Mac's timers count it (web/src/lib/format.ts hms): "4:05", "1:23:45".
+    static func hms(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds))
+        let h = s / 3600, m = s / 60 % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s % 60) : String(format: "%d:%02d", m, s % 60)
+    }
+
     static func dur(_ minutes: Int) -> String {
         let h = minutes / 60, r = minutes % 60
         return h > 0 ? "\(h)h\(r > 0 ? " \(r)m" : "")" : "\(r)m"

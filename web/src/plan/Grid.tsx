@@ -31,7 +31,7 @@ import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
 import { eatenRoutines, pastMeals } from "./pastMeals"
-import { laneBox, spanIn, timerLanes } from "./timerLanes"
+import { laneBox, type Running, runningSpans, timerLanes } from "./timerLanes"
 import { isWholeDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
 import { inSpan, spanDay, useSpan } from "@/breaks/daySpan"
@@ -114,7 +114,11 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   // A break day has a list, not times (breaks/BreakDay.tsx): its planned blocks aren't drawn; what you timed is.
   const onBreak = new Map(calendar.days.filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
   const shown = plan.blocks.filter((b) => b.state !== "timed" && b.state !== "gone" && !eaten.has(b.item_id) && !onBreak.has(b.start.slice(0, 10)))
-  const axis: Axis = allDay24 ? { startMin: 0, endMin: 1440 } : fitAxis({ startMin: calendar.axis_start_min, endMin: calendar.axis_end_min }, [...fixed, ...plan.blocks, ...sessions, ...mealBlocks, ...nowSpan(now, dated, dates)], dates)
+  // What you're timing, from when you started to now, laid out with the blocks, sittings and meals of its hours, side
+  // by side (11 Dec, the user: "i did some chem prep, then got breakfast ... none of that shows cuz the current timinig
+  // is overshadowwing all of that"): drawn over the column, it hid them.
+  const running = runningSpans(timerLanes(timer && nowData?.current_source === "timer" ? { key: "main", title: nowData.current?.title ?? "", seconds: elapsed } : null, status?.alongside ?? [], drift), now)
+  const axis: Axis = allDay24 ? { startMin: 0, endMin: 1440 } : fitAxis({ startMin: calendar.axis_start_min, endMin: calendar.axis_end_min }, [...fixed, ...plan.blocks, ...sessions, ...mealBlocks, ...running, ...nowSpan(now, dated, dates)], dates)
   const panel = useRef<HTMLDivElement>(null)
   useGlide(panel, plan, dates.join())
   // All 24 hours open at the wake time, as a paper calendar opens at the morning.
@@ -194,16 +198,11 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
           )
           // A dashed event, which lets work over it, beside the work rather than under it (plan/layers.ts)
           // a held block over its event, in the event's column, whatever is beside it (plan/layers.ts)
-          const placed = sideBySide(going, [...shown, ...sessions, ...mealBlocks], date, axis, givesTimeToWork, (b) => holderOf(going, b))
+          const placed = sideBySide(going, [...shown, ...sessions, ...mealBlocks, ...running] as (Block | Running)[], date, axis, givesTimeToWork, (b) => holderOf(going, b))
+          const timing = placed.blocks.filter((p): p is Placed<Running> => "timer" in p.item)
+          const work = placed.blocks.filter((p): p is Placed<Block> => !("timer" in p.item))
           // what's drawn over an event: its words stop above them (lines.roomAbove)
-          const timers = timerLanes(timer && nowData?.current_source === "timer" ? { key: "main", title: nowData.current?.title ?? "", seconds: elapsed } : null, status?.alongside ?? [], drift)
-          const coverings: Over[] = [
-            ...placed.blocks.map((b) => ({ top: b.top, from: b.column / b.columns, to: (b.column + 1) / b.columns })),
-            ...timers.flatMap((t) => {
-              const at = spanIn(now, t.seconds, toMin(date) + axis.startMin, toMin(date) + axis.endMin)
-              return at ? [{ top: at.top, from: t.lane / t.lanes, to: (t.lane + 1) / t.lanes }] : []
-            }),
-          ]
+          const coverings: Over[] = placed.blocks.map((b) => ({ top: b.top, from: b.column / b.columns, to: (b.column + 1) / b.columns }))
           return (
             <div
               key={date}
@@ -233,7 +232,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
               {layout(notGoing, date, axis).map((p) => fixedBox(p))}
               {placed.events.map((p) => fixedBox(p, false, coverings))}
               {event && !event.allDay && layout([event], date, axis).map((p) => <DraftBox key="draft" p={p} title={event.title} />)}
-              {placed.blocks.map((p) =>
+              {work.map((p) =>
                 p.item.key.startsWith("M") ? (
                   // A meal you ate: a done Lunch where you had it, opening Insights → Meals to change it.
                   <BlockBox
@@ -281,11 +280,10 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                 <GhostBox key={`g${p.item.key}`} p={p} />
               ))}
               {drag?.moved && drag.at && drag.over === "calendar" && (drag.group || drag.rows ? <GroupPreview drag={drag} list={picked} date={date} axis={axis} /> : <Preview drag={drag} date={date} axis={axis} today={today} />)}
-              {timerLanes(timer && nowData?.current_source === "timer" ? { key: "main", title: nowData.current?.title ?? "", seconds: elapsed } : null, status?.alongside ?? [], drift).map((t) => {
-                // in every day it spans: begun before midnight, yesterday's column shows its part too
-                const at = spanIn(now, t.seconds, toMin(date) + axis.startMin, toMin(date) + axis.endMin)
-                return at && <TimerBox key={t.key} title={t.title} top={at.top * PX} seconds={t.seconds} shown={at.minutes} lane={t.lane} lanes={t.lanes} />
-              })}
+              {/* in every day it spans: begun before midnight, yesterday's column shows its part too */}
+              {timing.map((p) => (
+                <TimerBox key={p.item.key} title={p.item.timer.title} top={p.top * PX} seconds={p.item.timer.seconds} shown={p.height} lane={p.column} lanes={p.columns} />
+              ))}
               {nowAt >= 0 && nowAt <= axis.endMin - axis.startMin && <NowLine top={nowAt * PX} today={date === dated} />}
             </div>
           )

@@ -19,7 +19,7 @@ from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, format_utc, parse_utc
 from friday.planner.cushion import cushion
-from friday.planner.hidden import written_to
+from friday.planner.hidden import moving_to, written_to
 from friday.planner.progress import remaining_minutes
 from friday.planner.snapshot import going_ids
 from friday.planner.store import EventLink, area_names, event_links, kv_get, load_item
@@ -300,7 +300,11 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     if item.when != "fixed":
         return {}
     link = links(ctx).get(item.id or 0)
-    calendar = shown_calendar(ctx, item.id or 0, link.calendar if link else going_to(ctx, item.id))
+    if "moving_to" not in ctx.memo:
+        ctx.memo["moving_to"] = moving_to(ctx.conn, ctx.user_id)
+    moving = ctx.memo["moving_to"]
+    now = moving[item.id] if item.id in moving else link.calendar if link else going_to(ctx, item.id)
+    calendar = shown_calendar(ctx, item.id or 0, now)
     placed = place(ctx, item.id, item.title, calendar, item.location)
     category = placed.category
     reason = left_out(item.title, calendar, item.free, ctx.settings["categories"], ctx.settings["busy"])
@@ -330,7 +334,9 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
         "calendar_color": (ctx.settings["calendar_look"].colors.get(calendar) or own_color(ctx, calendar))
         if calendar
         else None,
-        "saves_to_calendar": bool(link) and saves(ctx, link.source_id),
+        # read from a calendar that takes changes; or on its way to one (made or moved here, not read back yet): the
+        # save waiting carries every change (11 Dec: a moved event's Calendar row locked until the calendar read it)
+        "saves_to_calendar": saves(ctx, link.source_id) if link else now is not None,
         "calendar_repeat": calendar_repeat(ctx, item.series_id),
         "category": category.name if category else None,
         "category_color": category.color if category else None,

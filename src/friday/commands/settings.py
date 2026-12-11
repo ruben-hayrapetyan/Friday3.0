@@ -19,7 +19,7 @@ from friday.core.dates import read_date
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace
-from friday.core.settings import SleepDay, check_hhmm, to_json, validate_value
+from friday.core.settings import VIEW_ONLY, SleepDay, check_hhmm, to_json, validate_value
 from friday.core.time import format_utc, parse_utc, to_local, to_utc
 from friday.ingest import local_models
 from friday.planner.snapshot import pace_periods
@@ -79,6 +79,7 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
     before = ctx.settings["llm"]  # saving refreshes ctx.settings: the AI as it was, kept first
     old_zone, old_day_start = ctx.settings["time"].timezone, ctx.settings["time"].day_start
     write_setting(ctx, inp.key, value)
+    ctx.plan_unchanged = inp.key in VIEW_ONLY  # how a list is shown: nothing planned moves
     if inp.key == "time" and old_zone and ctx.settings["time"].timezone not in (None, old_zone):
         keep_whole_days(ctx, old_zone, ctx.settings["time"].timezone)
     if inp.key == "time":

@@ -10,6 +10,22 @@ enum Paint {
         "graphite": (0x6e7a8c, 0x9aa5b5), "manganese": (0x17a7d2, 0x19c4ec),
     ]
 
+    static func color(_ shade: Shade) -> Color {
+        switch shade {
+        case .pigment(let id): return color(id)
+        case .ink: return Look.accent
+        case .hue, .neutral: return paper(shade.hex(dark: false) ?? 0, shade.hex(dark: true) ?? 0)
+        }
+    }
+
+    static func paper(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(UIColor { trait in
+            let hex = trait.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+                           blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+        })
+    }
+
     static func color(_ id: String) -> Color {
         let pair = pigments[id] ?? pigments["graphite"]!
         return Color(UIColor { trait in
@@ -19,9 +35,7 @@ enum Paint {
         })
     }
 
-    static func of(_ block: Snapshot.Block) -> Color { color(Snapshot.paint(of: block)) }
+    static func of(_ block: Snapshot.Block, in s: Snapshot) -> Color { color(s.shade(of: block)) }
 
-    static func of(_ todo: Snapshot.Todo) -> Color {
-        color(Snapshot.kindPaints[todo.preset ?? ""] ?? "graphite")
-    }
+    static func of(_ todo: Snapshot.Todo, in s: Snapshot) -> Color { color(s.shade(area: todo.area, preset: todo.preset)) }
 }

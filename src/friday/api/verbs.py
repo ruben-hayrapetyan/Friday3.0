@@ -284,6 +284,14 @@ VERBS = {
         True,
         "Change an item's fields; `from_date` changes a repeating item's series from that date on.",
     ),
+    "event_calendar": Verb(
+        "POST",
+        "/api/c/event_calendar",
+        commands.EventCalendarInput,
+        True,
+        True,
+        'Move an event to another calendar, or keep it only in Friday (`calendar` ""); a repeat of Friday\'s own from this',
+    ),
     "event_category": Verb(
         "POST",
         "/api/c/event_category",

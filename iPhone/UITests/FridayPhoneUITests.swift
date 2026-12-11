@@ -85,7 +85,8 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(block("ENGL 1170 Seminar").waitForExistence(timeout: 5), "Friday's class")
         XCTAssert(app.buttons["Today"].exists, "a way back to today")
         shot("2-friday")
-        app.buttons["Show the week as a list"].tap()
+        app.buttons["View"].tap()  // as Calendar switches its view
+        app.buttons["List"].tap()
         XCTAssert(containing("Today · Thu 12 Nov").waitForExistence(timeout: 5))
         shot("2-list")
         XCTAssert(scrolled(to: containing("Wed 18 Nov")), "the seventh day")
@@ -114,8 +115,10 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(app.buttons["Undo"].exists)
         let made = app.descendants(matching: .any).matching(NSPredicate(
             format: "label BEGINSWITH %@ AND NOT (label CONTAINS %@)", "Buy oat milk", "~20m")).firstMatch
-        XCTAssert(made.waitForExistence(timeout: 30), "made on the Mac")
-        XCTAssert(!containing("Sending to your Mac").exists, "once")
+        let sent = NSPredicate { _, _ in !self.containing("Sending to your Mac").exists }
+        wait(for: [XCTNSPredicateExpectation(predicate: sent, object: nil)], timeout: 30)
+        // in its group, as the Mac's To-do lists it (by kind: one with no kind is under Other, last)
+        XCTAssert(made.exists || scrolled(to: made), "made on the Mac, once")
         shot("3-todo")
     }
 
@@ -139,6 +142,8 @@ final class FridayPhoneUITests: XCTestCase {
         let made = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == 'block' AND label ENDSWITH %@", ", Study group")).firstMatch
         XCTAssert(made.waitForExistence(timeout: 30))
+        let sent = NSPredicate { _, _ in !self.containing("Sending to your Mac").exists }  // a moment after it shows
+        wait(for: [XCTNSPredicateExpectation(predicate: sent, object: nil)], timeout: 30)
         XCTAssert(!containing("Sending to your Mac").exists, "made on the Mac, once")
         shot("3b-event")
     }
@@ -201,6 +206,9 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["detail.title"].label, "Seminar paper")
         shot("6-detail")
         app.buttons["Start the timer"].tap()
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pause")).firstMatch.waitForExistence(timeout: 5),
+                  "the card stays open, and offers Pause at once")
+        app.swipeDown(velocity: .fast)  // the card closed, as you'd close it
         XCTAssert(app.staticTexts["now.title"].waitForExistence(timeout: 5))
         XCTAssertEqual(nowBar().title, "Seminar paper", "timing at once, in the Now bar")
         XCTAssert(nowBar().detail.hasPrefix("Timing"))
@@ -208,6 +216,40 @@ final class FridayPhoneUITests: XCTestCase {
         sleep(8)  // the Mac starts it on its next round
         app.buttons["Pause the timer"].tap()
         XCTAssertEqual(nowBar().title, "CHEM 2090 Lab", "paused at once: the lab again")
+    }
+
+    func test8_toDoAndTheCalendarAreShownAsYouChoose() {
+        // 11 Dec, the user: "what if you don't want to see it in sorted order but rather the order that you see it on
+        // the mac" and "do 2 day view or list view of items + the day in the month (like apple calendar has)"
+        XCTAssert(app.tabBars.buttons["To-do"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["To-do"].tap()
+        XCTAssert(app.staticTexts["Assignments"].waitForExistence(timeout: 15), "same as the Mac's To-do page: by kind")
+        app.buttons["View"].tap()
+        app.buttons["Group by"].tap()
+        app.buttons["By tag"].tap()
+        XCTAssert(app.staticTexts["MATH 1910"].waitForExistence(timeout: 5), "by tag, the phone's own")
+        XCTAssert(!app.staticTexts["Assignments"].exists)
+        shot("8-todo-by-tag")
+        app.buttons["View"].tap()
+        app.buttons["Same as my Mac"].tap()
+        XCTAssert(app.staticTexts["Assignments"].waitForExistence(timeout: 5), "the Mac's way again")
+        app.tabBars.buttons["Calendar"].tap()
+        app.buttons["View"].tap()
+        app.buttons["2 days"].tap()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov and Friday 13 Nov")
+        XCTAssert(block("ENGL 1170 Seminar").exists, "Friday's class, beside Thursday's day")
+        shot("8-two-days")
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5), "the day's list under the month")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 13 Nov")).firstMatch.tap()
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday 13 Nov")
+        XCTAssert(containing("ENGL 1170 Seminar").waitForExistence(timeout: 5), "Friday's, listed")
+        shot("8-month")
+        app.buttons["View"].tap()
+        app.buttons["Day"].tap()  // as the next test expects it
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
     }
 
     func test7_withNoMacItSaysHowToGetFriday() {

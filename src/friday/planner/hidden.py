@@ -44,17 +44,39 @@ class Hidden:
 NOTHING = Hidden()
 
 
-def written_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
-    """Each event made here on its way to a calendar (saved within the minute), by item id: the calendar's name.
-    Google's calendars and the Mac's: your Gmail calendar is written through the Mac (28 Oct: until the Mac read it
-    back it wore no calendar, so no color)."""
-    names = {
+def calendar_ids(conn: sqlite3.Connection, user_id: int) -> dict[str, str]:
+    """Each calendar Friday may write to, by id: its name (Google's and the Mac's)."""
+    return {
         c["id"]: c.get("source_name", c["name"])
         for key in ("google_calendars", "mac_calendars")
         for c in kv_get(conn, key, [], user_id) or []
     }
+
+
+def calendar_named(conn: sqlite3.Connection, user_id: int, calendar_id: str) -> str:
+    return calendar_ids(conn, user_id).get(calendar_id, calendar_id)
+
+
+def moving_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
+    """Each event moved to another calendar and not there yet (event_calendar): that calendar's name, None for only in
+    Friday. Shown at once, as where it is."""
+    names = calendar_ids(conn, user_id)
+    found = rows(conn, "SELECT item_id, calendar_id FROM event_writes WHERE user_id = ? AND op = 'move' "
+                       "AND done_utc IS NULL ORDER BY id", [user_id])  # fmt: skip
+    return {r["item_id"]: names.get(r["calendar_id"]) if r["calendar_id"] else None for r in found}
+
+
+def written_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
+    """Each event made here on its way to a calendar (saved within the minute), by item id: the calendar's name.
+    Google's calendars and the Mac's: your Gmail calendar is written through the Mac (28 Oct: until the Mac read it
+    back it wore no calendar, so no color). The latest says: a move made since counts (one moved out to only Friday
+    has none), one still waiting doesn't (`moving_to` shows it)."""
+    names = calendar_ids(conn, user_id)
     found = rows(
-        conn, "SELECT item_id, calendar_id FROM event_writes WHERE user_id = ? AND calendar_id IS NOT NULL", [user_id]
+        conn,
+        "SELECT item_id, calendar_id FROM event_writes WHERE user_id = ? AND calendar_id IS NOT NULL "
+        "AND (op != 'move' OR done_utc IS NOT NULL) ORDER BY id",
+        [user_id],
     )
     return {r["item_id"]: names.get(r["calendar_id"]) for r in found}
 
@@ -78,7 +100,9 @@ def event_calendars(conn: sqlite3.Connection, user_id: int) -> dict[int, str]:
         [user_id, *CALENDAR_KINDS],
     )
     linked = {r["item_id"]: r["name"] for r in found}
-    return {k: v for k, v in written_to(conn, user_id).items() if v} | linked
+    moving = moving_to(conn, user_id)  # where a move takes it: there at once (out of a hidden calendar, say)
+    shown = {k: v for k, v in written_to(conn, user_id).items() if v} | linked
+    return {k: v for k, v in (shown | moving).items() if v}
 
 
 def also_on(conn: sqlite3.Connection, user_id: int) -> dict[int, set[str]]:

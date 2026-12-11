@@ -21,6 +21,7 @@ from tests.commands.helpers import MONDAY_9, TZ, App, new_app
 # Tables a command's undo doesn't restore: the log itself, the plan generation, and derived plans.
 DERIVED = {"command_log", "kv", "plans", "blocks", "users", "sqlite_sequence"}
 KV_STATE = {
+    "event_calendar",  # an event kept only in Friday is listed in kv: moved onto a calendar, it leaves the list
     "sleep_skip",
     "archived_ok",  # the Inbox's notes of work archived at its due are kept in kv
     "archived_restore",
@@ -423,6 +424,14 @@ def a_break(app: App) -> int:
     return app.do("vacation_add", name="Fall break", start="2026-10-19", end="2026-10-21")["vacation"]["id"]
 
 
+HOME_CALENDAR = {
+    "id": "home",
+    "name": "Home",
+    "account": "iCloud",
+    "type": "caldav",
+    "color": "#3a5a8c",
+    "writable": True,
+}
 SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     "vacation_add": lambda app: {"name": "Fall break", "start": "2026-10-21", "end": "2026-10-23", "mode": "off"},
     "vacation_edit": lambda app: {"id": a_break(app), "mode": "off", "pause": {"repeating": "only", "tags": ["CS"]}},
@@ -521,6 +530,19 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     "repeat": lambda app: {"id": essay(app), "every": "week"},
     "event_keep": lambda app: {
         "id": app.do("add", title="Gym", when="fixed", start="2026-10-20T12:00", end="2026-10-20T13:00")["item"]["id"]
+    },
+    "event_calendar": lambda app: {  # one kept only in Friday, onto a calendar of the Mac's
+        "id": (
+            app.do(
+                "mac_sync",
+                calendars=[HOME_CALENDAR],
+                events=[],
+                since="2026-10-18T00:00:00-04:00",
+                until="2026-12-14T00:00:00-05:00",
+            ),  # fmt: skip
+            app.do("add", title="Lab", when="fixed", start="2026-10-21T10:00", end="2026-10-21T11:00", calendar=""),
+        )[1]["item"]["id"],
+        "calendar": "home",
     },
     "event_choice": lambda app: {
         "id": app.do("add", title="Lecture", when="fixed", start="2026-10-20T10:00", end="2026-10-20T11:00")["item"][

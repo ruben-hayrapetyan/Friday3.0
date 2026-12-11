@@ -70,11 +70,59 @@ enum Day {
         return .free(next: today.first { $0.start > local })
     }
 
+    /// The line along the Mac's Now bar (web/src/now/lineShare.ts; 11 Dec, the user: "the red dot that fill on the
+    /// app should match the bar in the mac app. idk what it means now"): for work, how much of it is done, with what
+    /// the timer has run; in an event, how much of it has gone. `share` 0–1, as the Mac rounds it; its words; `muted`:
+    /// an event's, drawn gray.
+    struct Line: Equatable {
+        var share: Double
+        var words: String
+        var muted = false
+    }
+
+    static func taskLine(_ todo: Snapshot.Todo?, runningMin: Int = 0) -> Line {
+        guard let todo else { return Line(share: 0, words: "") }
+        if todo.amount == "open" { return Line(share: 0, words: "Fills free time: no length to fill") }
+        let total = (todo.doneMin ?? 0) + (todo.remainingMin ?? 0)
+        guard total > 0 else { return Line(share: 0, words: "No length yet") }
+        let done = (todo.doneMin ?? 0) + max(0, runningMin)
+        let pct = min(100, (Double(done) / Double(total) * 100).rounded(.toNearestOrAwayFromZero))
+        return Line(share: pct / 100, words: "\(Words.dur(done)) of \(Words.dur(total)) done")
+    }
+
+    static func eventLine(_ block: Snapshot.Block, at local: String) -> Line {
+        let length = max(1, Words.minutes(from: block.start, to: block.end) ?? 1)
+        let gone = max(0, min(length, Words.minutes(from: block.start, to: local) ?? 0))
+        return Line(share: (Double(gone) / Double(length) * 100).rounded(.toNearestOrAwayFromZero) / 100,
+                    words: "\(Words.dur(gone)) of \(Words.dur(length)) gone", muted: true)
+    }
+
     /// How much of a block's time has gone by at `local`: 0 before it starts, 1 once it's over.
     static func progress(_ block: Snapshot.Block, at local: String) -> Double {
         guard let length = Words.minutes(from: block.start, to: block.end), length > 0,
               let gone = Words.minutes(from: block.start, to: local) else { return 0 }
         return min(1, max(0, Double(gone) / Double(length)))
+    }
+
+    /// What the card says it is, in the Mac's words (web/src/plan/BlockPopover.tsx KIND).
+    static let cardKinds = ["planned": "Planned · Friday decides", "preferred": "Pinned here · resists moving",
+                        "locked": "Locked · won’t move", "tentative": "Tentative · could fit here", "fixed": "Fixed time",
+                        "timed": "Timed · when you worked on it", "missed": "Missed · Friday planned it again",
+                        "counted": "Past · counted as done", "meal": "Eaten", "running": "Timing now"]
+    static let firm = ["hard": "Hard deadline", "soft": "Soft deadline", "none": "No deadline"]
+
+    /// As the Mac's card sorts a block: an event, a sitting you timed, one missed or counted done, what you're timing
+    /// or eating, else how it's pinned (locked, pinned here, tentative, or Friday's to decide).
+    static func cardKind(of b: Snapshot.Block) -> String {
+        if b.isFixed { return "fixed" }
+        if b.look == "sitting" { return "timed" }
+        if b.look == "meal" || b.look == "eating" { return "meal" }
+        if b.look == "running" { return "running" }
+        if b.state == "missed" { return "missed" }
+        if b.state == "done" { return "counted" }
+        if b.pinned == "locked" { return "locked" }
+        if b.pinned == "preferred" { return "preferred" }
+        return b.tentative == true ? "tentative" : "planned"
     }
 
     // MARK: - To-do
@@ -109,20 +157,6 @@ extension Snapshot {
         }
         return next
     }
-
-    /// To-do in its sections, in the order work happens, what a search finds; what you just added, still on its way
-    /// to the Mac, first. Sections with nothing in them aren't shown.
-    func todoSections(today: String, query: String = "") -> [(name: String, todos: [Todo])] {
-        let next = nextBlocks
-        let found = todoList.filter { Day.matches($0, query) }
-        let sending = found.filter { $0.id < 0 }
-        var out: [(name: String, todos: [Todo])] = sending.isEmpty ? [] : [("", sending)]
-        for name in Day.sections {
-            let rows = found.filter { $0.id >= 0 && Day.section(of: $0, next: next[$0.id], today: today) == name }
-            if !rows.isEmpty { out.append((name, rows)) }
-        }
-        return out
-    }
 }
 
 /// A new event, as the Mac's new-event pane has it (web/src/shell/EventPane.tsx): its title, where, all day or its
@@ -135,6 +169,7 @@ struct EventDraft: Equatable {
     var start: String
     var end: String
     var every = ""  // a repeat's rule, as the Mac's choices give it ("rrule:FREQ=DAILY"); "" doesn't repeat
+    var calendar: String? = nil  // its calendar's id, "" only Friday; none: where new events go (Settings on the Mac)
 
     /// A new event on `day`: at the next hour when that's today, else 9am; an hour long.
     static func on(_ day: String, now: String) -> EventDraft {
@@ -170,6 +205,7 @@ struct EventDraft: Equatable {
         if !place.isEmpty { out["location"] = place }
         if !notes.isEmpty { out["notes"] = notes }
         if !every.isEmpty { out["every"] = every }
+        if let calendar { out["calendar"] = calendar }
         return out
     }
 

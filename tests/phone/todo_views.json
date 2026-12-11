@@ -1,0 +1,1168 @@
+{
+  "about": "One To-do list the iPhone app groups and sorts as the Mac does: `expected` is what the web's own functions say (web/src/todo/phoneViews.agreement.test.ts writes it with UPDATE_PHONE_VIEWS=1 and checks it otherwise); iPhone/Tests/main.swift holds the phone's Lists to it. Items are what the phone lists (open, Short term, no meals or habits).",
+  "today": "2026-10-19",
+  "now": "2026-10-19T14:00",
+  "items": [
+    {
+      "id": 1,
+      "title": "MATH 1910 WebWork 9",
+      "preset": "Assignment",
+      "area": "MATH 1910",
+      "due": "2026-10-20T23:59",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 75,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 2,
+      "title": "PHYS 1112 Mastering Physics 9",
+      "preset": "Assignment",
+      "area": "PHYS 1112",
+      "due": "2026-10-23T23:59",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 120,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 3,
+      "title": "CHEM 2090 lab report 6",
+      "preset": "Assignment",
+      "area": "CHEM 2090",
+      "due": "2026-10-26T12:00",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 195,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 4,
+      "title": "Read chapter 5",
+      "preset": "Reading",
+      "area": "PHYS 1112",
+      "due": "2026-10-18T09:00",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 40,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "soft",
+      "pointless_late": false,
+      "fading_late": true,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 5,
+      "title": "Problem set 3",
+      "preset": "Assignment",
+      "area": "MATH 1910",
+      "due": "2026-10-17T23:59",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 90,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 6,
+      "title": "Laundry",
+      "preset": "Chore",
+      "area": null,
+      "due": "2026-10-24T23:59",
+      "status": "todo",
+      "series_id": 9,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": null,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "soft",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 7,
+      "title": "Laundry",
+      "preset": "Chore",
+      "area": null,
+      "due": "2026-10-31T23:59",
+      "status": "todo",
+      "series_id": 9,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": null,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "soft",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 8,
+      "title": "Review titration",
+      "preset": "Exam prep",
+      "area": "CHEM 2090",
+      "due": "2026-10-22T09:00",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": 20,
+      "remaining_min": 45,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 9,
+      "title": "Practice exam",
+      "preset": "Exam prep",
+      "area": "CHEM 2090",
+      "due": "2026-10-21T09:00",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": 20,
+      "remaining_min": 90,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 10,
+      "title": "Buy milk",
+      "preset": "Errand",
+      "area": null,
+      "due": null,
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": null,
+      "duration_min": 15,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 11,
+      "title": "Club newsletter",
+      "preset": "Side project",
+      "area": "Clubs",
+      "due": null,
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": null,
+      "duration_min": null,
+      "amount": "open",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 12,
+      "title": "Ask about extension",
+      "preset": "Task",
+      "area": null,
+      "due": "2026-10-21T17:00",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": null,
+      "duration_min": 10,
+      "amount": "once",
+      "waiting_on": [
+        1
+      ],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 13,
+      "title": "History essay outline",
+      "preset": "Assignment",
+      "area": "HIST 1500",
+      "due": "2026-10-29T23:59",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 60,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 14,
+      "title": "Call the bank",
+      "preset": "Errand",
+      "area": null,
+      "due": "2026-10-19T17:00",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": null,
+      "duration_min": 15,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 15,
+      "title": "Weekly quiz",
+      "preset": "Assignment",
+      "area": "MATH 1910",
+      "due": "2026-10-20T10:00",
+      "status": "todo",
+      "series_id": 11,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 20,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 16,
+      "title": "Weekly quiz",
+      "preset": "Assignment",
+      "area": "MATH 1910",
+      "due": "2026-10-22T10:00",
+      "status": "todo",
+      "series_id": 11,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 20,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 17,
+      "title": "anatomy flashcards",
+      "preset": "Reading",
+      "area": "BIO 1010",
+      "due": "2026-10-25T23:59",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 30,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 20,
+      "title": "CHEM 2090 final prep",
+      "preset": "Project",
+      "area": "CHEM 2090",
+      "due": "2026-10-23T09:00",
+      "status": "todo",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 135,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    }
+  ],
+  "next": {
+    "1": "2026-10-19T20:00",
+    "2": "2026-10-21T10:00",
+    "6": "2026-10-24T10:00",
+    "7": "2026-10-31T10:00",
+    "8": "2026-10-21T09:00",
+    "9": "2026-10-20T09:00",
+    "13": "2026-10-27T15:00",
+    "14": "2026-10-19T16:00",
+    "15": "2026-10-20T08:00",
+    "16": "2026-10-22T08:00",
+    "20": "2026-10-20T09:00"
+  },
+  "late": [
+    {
+      "item_id": 2,
+      "hours": 5,
+      "planned": true
+    }
+  ],
+  "done": [
+    {
+      "id": 30,
+      "title": "Lab prelab",
+      "preset": "Assignment",
+      "area": "CHEM 2090",
+      "due": "2026-10-19T08:00",
+      "status": "done",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": 0,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    },
+    {
+      "id": 31,
+      "title": "Email TA",
+      "preset": "Task",
+      "area": null,
+      "due": null,
+      "status": "done",
+      "series_id": null,
+      "release": null,
+      "parent_id": null,
+      "remaining_min": null,
+      "duration_min": 60,
+      "amount": "once",
+      "waiting_on": [],
+      "firmness": "hard",
+      "pointless_late": false,
+      "fading_late": false,
+      "long_term": false,
+      "when": "flexible"
+    }
+  ],
+  "expected": {
+    "Kind/Next up": [
+      [
+        "Readings",
+        [
+          4,
+          17
+        ]
+      ],
+      [
+        "Assignments",
+        [
+          5,
+          1,
+          15,
+          2,
+          3,
+          13
+        ]
+      ],
+      [
+        "Exam prep",
+        [
+          9,
+          8
+        ]
+      ],
+      [
+        "Errands",
+        [
+          14,
+          10
+        ]
+      ],
+      [
+        "Chores",
+        [
+          6
+        ]
+      ],
+      [
+        "Side projects",
+        [
+          11
+        ]
+      ],
+      [
+        "Tasks",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          30,
+          31
+        ]
+      ]
+    ],
+    "Kind/Due date": [
+      [
+        "Readings",
+        [
+          4,
+          17
+        ]
+      ],
+      [
+        "Assignments",
+        [
+          5,
+          15,
+          1,
+          2,
+          3,
+          13
+        ]
+      ],
+      [
+        "Exam prep",
+        [
+          9,
+          8
+        ]
+      ],
+      [
+        "Errands",
+        [
+          14,
+          10
+        ]
+      ],
+      [
+        "Chores",
+        [
+          6
+        ]
+      ],
+      [
+        "Side projects",
+        [
+          11
+        ]
+      ],
+      [
+        "Tasks",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          30,
+          31
+        ]
+      ]
+    ],
+    "Kind/Length": [
+      [
+        "Readings",
+        [
+          4,
+          17
+        ]
+      ],
+      [
+        "Assignments",
+        [
+          3,
+          2,
+          5,
+          1,
+          13,
+          15
+        ]
+      ],
+      [
+        "Exam prep",
+        [
+          9,
+          8
+        ]
+      ],
+      [
+        "Errands",
+        [
+          10,
+          14
+        ]
+      ],
+      [
+        "Chores",
+        [
+          6
+        ]
+      ],
+      [
+        "Side projects",
+        [
+          11
+        ]
+      ],
+      [
+        "Tasks",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          31,
+          30
+        ]
+      ]
+    ],
+    "Kind/Title": [
+      [
+        "Readings",
+        [
+          17,
+          4
+        ]
+      ],
+      [
+        "Assignments",
+        [
+          3,
+          13,
+          1,
+          2,
+          5,
+          15
+        ]
+      ],
+      [
+        "Exam prep",
+        [
+          9,
+          8
+        ]
+      ],
+      [
+        "Errands",
+        [
+          10,
+          14
+        ]
+      ],
+      [
+        "Chores",
+        [
+          6
+        ]
+      ],
+      [
+        "Side projects",
+        [
+          11
+        ]
+      ],
+      [
+        "Tasks",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          31,
+          30
+        ]
+      ]
+    ],
+    "When/Next up": [
+      [
+        "Today",
+        [
+          5,
+          4,
+          14,
+          1
+        ]
+      ],
+      [
+        "This week",
+        [
+          15,
+          9,
+          8,
+          2,
+          6,
+          17
+        ]
+      ],
+      [
+        "Later",
+        [
+          3,
+          13
+        ]
+      ],
+      [
+        "Someday",
+        [
+          10
+        ]
+      ],
+      [
+        "Ongoing",
+        [
+          11
+        ]
+      ],
+      [
+        "Waiting on",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          30,
+          31
+        ]
+      ]
+    ],
+    "When/Due date": [
+      [
+        "Today",
+        [
+          5,
+          4,
+          14,
+          1
+        ]
+      ],
+      [
+        "This week",
+        [
+          15,
+          9,
+          8,
+          2,
+          6,
+          17
+        ]
+      ],
+      [
+        "Later",
+        [
+          3,
+          13
+        ]
+      ],
+      [
+        "Someday",
+        [
+          10
+        ]
+      ],
+      [
+        "Ongoing",
+        [
+          11
+        ]
+      ],
+      [
+        "Waiting on",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          30,
+          31
+        ]
+      ]
+    ],
+    "When/Length": [
+      [
+        "Today",
+        [
+          5,
+          1,
+          4,
+          14
+        ]
+      ],
+      [
+        "This week",
+        [
+          2,
+          9,
+          8,
+          6,
+          17,
+          15
+        ]
+      ],
+      [
+        "Later",
+        [
+          3,
+          13
+        ]
+      ],
+      [
+        "Someday",
+        [
+          10
+        ]
+      ],
+      [
+        "Ongoing",
+        [
+          11
+        ]
+      ],
+      [
+        "Waiting on",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          31,
+          30
+        ]
+      ]
+    ],
+    "When/Title": [
+      [
+        "Today",
+        [
+          14,
+          1,
+          5,
+          4
+        ]
+      ],
+      [
+        "This week",
+        [
+          17,
+          6,
+          2,
+          9,
+          8,
+          15
+        ]
+      ],
+      [
+        "Later",
+        [
+          3,
+          13
+        ]
+      ],
+      [
+        "Someday",
+        [
+          10
+        ]
+      ],
+      [
+        "Ongoing",
+        [
+          11
+        ]
+      ],
+      [
+        "Waiting on",
+        [
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          31,
+          30
+        ]
+      ]
+    ],
+    "Tag/Next up": [
+      [
+        "BIO 1010",
+        [
+          17
+        ]
+      ],
+      [
+        "CHEM 2090",
+        [
+          9,
+          8,
+          3
+        ]
+      ],
+      [
+        "Clubs",
+        [
+          11
+        ]
+      ],
+      [
+        "HIST 1500",
+        [
+          13
+        ]
+      ],
+      [
+        "MATH 1910",
+        [
+          5,
+          1,
+          15
+        ]
+      ],
+      [
+        "PHYS 1112",
+        [
+          4,
+          2
+        ]
+      ],
+      [
+        "No tag",
+        [
+          14,
+          12,
+          6,
+          10
+        ]
+      ],
+      [
+        "Done",
+        [
+          30,
+          31
+        ]
+      ]
+    ],
+    "Tag/Due date": [
+      [
+        "BIO 1010",
+        [
+          17
+        ]
+      ],
+      [
+        "CHEM 2090",
+        [
+          9,
+          8,
+          3
+        ]
+      ],
+      [
+        "Clubs",
+        [
+          11
+        ]
+      ],
+      [
+        "HIST 1500",
+        [
+          13
+        ]
+      ],
+      [
+        "MATH 1910",
+        [
+          5,
+          15,
+          1
+        ]
+      ],
+      [
+        "PHYS 1112",
+        [
+          4,
+          2
+        ]
+      ],
+      [
+        "No tag",
+        [
+          14,
+          12,
+          6,
+          10
+        ]
+      ],
+      [
+        "Done",
+        [
+          30,
+          31
+        ]
+      ]
+    ],
+    "Tag/Length": [
+      [
+        "BIO 1010",
+        [
+          17
+        ]
+      ],
+      [
+        "CHEM 2090",
+        [
+          3,
+          9,
+          8
+        ]
+      ],
+      [
+        "Clubs",
+        [
+          11
+        ]
+      ],
+      [
+        "HIST 1500",
+        [
+          13
+        ]
+      ],
+      [
+        "MATH 1910",
+        [
+          5,
+          1,
+          15
+        ]
+      ],
+      [
+        "PHYS 1112",
+        [
+          2,
+          4
+        ]
+      ],
+      [
+        "No tag",
+        [
+          6,
+          10,
+          14,
+          12
+        ]
+      ],
+      [
+        "Done",
+        [
+          31,
+          30
+        ]
+      ]
+    ],
+    "Tag/Title": [
+      [
+        "BIO 1010",
+        [
+          17
+        ]
+      ],
+      [
+        "CHEM 2090",
+        [
+          3,
+          9,
+          8
+        ]
+      ],
+      [
+        "Clubs",
+        [
+          11
+        ]
+      ],
+      [
+        "HIST 1500",
+        [
+          13
+        ]
+      ],
+      [
+        "MATH 1910",
+        [
+          1,
+          5,
+          15
+        ]
+      ],
+      [
+        "PHYS 1112",
+        [
+          2,
+          4
+        ]
+      ],
+      [
+        "No tag",
+        [
+          12,
+          10,
+          14,
+          6
+        ]
+      ],
+      [
+        "Done",
+        [
+          31,
+          30
+        ]
+      ]
+    ],
+    "Due": [
+      [
+        "Overdue",
+        [
+          5
+        ]
+      ],
+      [
+        "Today",
+        [
+          14
+        ]
+      ],
+      [
+        "Tomorrow",
+        [
+          15,
+          1
+        ]
+      ],
+      [
+        "Wed 21",
+        [
+          9,
+          12
+        ]
+      ],
+      [
+        "Thu 22",
+        [
+          8,
+          16
+        ]
+      ],
+      [
+        "Fri 23",
+        [
+          2
+        ]
+      ],
+      [
+        "Sun 25",
+        [
+          17
+        ]
+      ]
+    ]
+  }
+}

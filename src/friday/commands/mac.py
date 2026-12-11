@@ -27,8 +27,10 @@ from friday.commands.eventwrites import (
     deleted_meanwhile,
     event_body,
     event_digest,
+    land,
     let_go,
     mac_calendar_ids,
+    relink,
     relocated,
     remember,
     renamed,
@@ -132,7 +134,10 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
             "calendar": link.calendar_id,
             "event": occurrence_of(ctx, link.source_id, link.event_id),
         }
-        if job["op"] in ("delete", "delete_from"):
+        if job["op"] == "move":  # to another of the Mac's calendars; elsewhere: deleted here, made there (`moved`)
+            to = job["calendar_id"] or ""
+            out.append(MacWriteOut(op="move", to=to, **where) if to in mac else MacWriteOut(op="delete", **where))
+        elif job["op"] in ("delete", "delete_from"):
             out.append(MacWriteOut(op=job["op"], **where))
         elif job["op"] == "repeat":
             out.append(MacWriteOut(op="repeat", rule=job["rule"], **where))
@@ -184,7 +189,9 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
         return Changed(message="Kept, to try again")
     # what it made of it first, then done: a failure between leaves the change to be asked for again, not done with
     # the event's raw input still under its old id (which the next reading would take for gone)
-    if inp.event is not None and job["op"] in ("save", "repeat"):
+    if job["op"] == "move":
+        moved(ctx, job, inp.event)
+    elif inp.event is not None and job["op"] in ("save", "repeat"):
         # repeating now, this time's id carries its start, as every occurrence's does: the raw input takes it
         if job["item_id"] in event_links(ctx.conn, ctx.user_id):
             settle(ctx, job["item_id"], inp.event)
@@ -196,8 +203,24 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
         "save": "Saved to your calendar",
         "repeat": "Repeats in your calendar",
         "end_repeat": "Its end is in your calendar",
+        "move": "Moved",
     }
     return Changed(message=said.get(job["op"], "Deleted from your calendar"))
+
+
+def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None) -> None:
+    """A move the Mac app made (commands/moving.py): on another of the Mac's calendars, the event's record moves with
+    it (its id there) and takes it as it now is; deleted from the Mac's to go to Google's or only Friday, it lands
+    there (`eventwrites.land`)."""
+    link = event_links(ctx.conn, ctx.user_id).get(job["item_id"])
+    if link is None:
+        return
+    to = job["calendar_id"] or ""
+    if to in mac_calendar_ids(ctx.conn, ctx.user_id) and event is not None:
+        relink(ctx.conn, link, to, "mac", google_shape(event)["id"], ctx.user_id)
+        settle(ctx, job["item_id"], event)
+    else:
+        land(ctx.conn, job["item_id"], link, to, ctx.now_utc, ctx.user_id)
 
 
 def remake(ctx: Ctx, job: dict[str, Any]) -> bool:

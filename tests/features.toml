@@ -281,8 +281,8 @@ pages = ["/projects"]
 
 [[feature]]
 id = "rating"
-name = "Events: category, going, keep, hold a task"
-commands = ["category_merge", "event_category", "event_choice", "event_going", "event_hold", "event_keep"]
+name = "Events: category, going, keep, hold a task, its calendar (moved as Calendar moves it)"
+commands = ["category_merge", "event_calendar", "event_category", "event_choice", "event_going", "event_hold", "event_keep"]
 pages = ["/"]
 
 [[feature]]

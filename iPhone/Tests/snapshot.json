@@ -1,5 +1,7 @@
 {
+ "alongside": [],
  "badge": 1,
+ "calendar_targets": [],
  "calendars": [],
  "clock": "12h",
  "day_start": "04:00",
@@ -31,9 +33,40 @@
    "update": null
   }
  ],
+ "done_today": [],
  "filter": null,
  "generation": 8,
+ "late": [
+  {
+   "due": "2026-10-20T09:00",
+   "hours": 60.0,
+   "item_id": 4,
+   "planned": true,
+   "title": "Huge report",
+   "waiting": [],
+   "waits_for": null
+  }
+ ],
  "made": "2026-10-19T09:00",
+ "meals": {
+  "again": null,
+  "changes": [],
+  "days": [],
+  "decided": [],
+  "eating": null,
+  "learned": [],
+  "min_days": 4,
+  "next": null,
+  "on": false,
+  "plans": [],
+  "times": [],
+  "weeks": 2
+ },
+ "new_events_to": null,
+ "next": {
+  "1": "2026-10-19T09:00",
+  "5": "2026-10-19T11:00"
+ },
  "now": {
   "alerts": [
    {
@@ -90,6 +123,55 @@
   ],
   "then_same": false,
   "timer_minutes": 0
+ },
+ "paints": {
+  "kinds": [
+   {
+    "name": "Assignment",
+    "paint": "green"
+   },
+   {
+    "name": "Reading",
+    "paint": "green"
+   },
+   {
+    "name": "Exam prep",
+    "paint": "green"
+   },
+   {
+    "name": "Project",
+    "paint": "green"
+   },
+   {
+    "name": "Routine",
+    "paint": "yellow"
+   },
+   {
+    "name": "Errand",
+    "paint": "manganese"
+   },
+   {
+    "name": "Task",
+    "paint": "manganese"
+   },
+   {
+    "name": "Work task",
+    "paint": "blue"
+   },
+   {
+    "name": "Side project",
+    "paint": "graphite"
+   },
+   {
+    "name": "Habit",
+    "paint": "purple"
+   },
+   {
+    "name": "Maybe",
+    "paint": "graphite"
+   }
+  ],
+  "tags": []
  },
  "plan": {
   "blocks": [
@@ -264,6 +346,11 @@
  },
  "timezone": "America/New_York",
  "today": "2026-10-19",
+ "todo_view": {
+  "group": "Kind",
+  "show_done": false,
+  "sort": "Next up"
+ },
  "todos": [
   {
    "amount": "fixed",

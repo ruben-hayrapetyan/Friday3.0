@@ -1,0 +1,183 @@
+{
+  "about": "One case Friday's paint rules are held to on both sides: src/friday/core/paints.py (tests/phone/test_paints.py) and the web's LookProvider (web/src/theme/paints.agreement.test.ts). Change a rule in one, and both tests say so until the other and this file agree. area_hexes: a hue's (and \"n\", the neutral gray's) color on the light and the dark page, as the web's areaHex mixes it and the iPhone app's Shade.oklch must (iPhone/Tests/main.swift).",
+  "cases": [
+    {
+      "name": "tags painted every way, events wearing purple and blue",
+      "areas": [
+        [
+          "Advising",
+          "green"
+        ],
+        [
+          "Biology",
+          null
+        ],
+        [
+          "CHEM 2090",
+          "200"
+        ],
+        [
+          "Clubs",
+          "#3b6fd4"
+        ],
+        [
+          "Errands",
+          "n"
+        ],
+        [
+          "Gym",
+          null
+        ],
+        [
+          "History",
+          "#c2402d"
+        ],
+        [
+          "Jobs",
+          null
+        ],
+        [
+          "Lab",
+          null
+        ],
+        [
+          "Music",
+          null
+        ],
+        [
+          "Notes",
+          null
+        ],
+        [
+          "Office",
+          "pink"
+        ],
+        [
+          "Pencil",
+          "#808080"
+        ],
+        [
+          "Pitch",
+          "#000000"
+        ]
+      ],
+      "categories": [
+        "purple",
+        null
+      ],
+      "calendar_colors": {
+        "Work": "blue",
+        "Home": "purple"
+      },
+      "tags": {
+        "Advising": "green",
+        "Biology": "orange",
+        "CHEM 2090": 200,
+        "Clubs": 262,
+        "Errands": "n",
+        "Gym": "pink",
+        "History": 31,
+        "Jobs": "purple",
+        "Lab": "graphite",
+        "Music": "blue",
+        "Notes": "orange",
+        "Office": "pink",
+        "Pencil": 90,
+        "Pitch": 0
+      },
+      "kinds": {
+        "Assignment": "green",
+        "Reading": "green",
+        "Exam prep": "green",
+        "Project": "green",
+        "Routine": "yellow",
+        "Errand": "manganese",
+        "Task": "manganese",
+        "Work task": "orange",
+        "Side project": "violet",
+        "Habit": "graphite",
+        "Maybe": "pink"
+      }
+    },
+    {
+      "name": "no events painted: every kind keeps its own",
+      "areas": [],
+      "categories": [],
+      "calendar_colors": {},
+      "tags": {},
+      "kinds": {
+        "Assignment": "green",
+        "Reading": "green",
+        "Exam prep": "green",
+        "Project": "green",
+        "Routine": "yellow",
+        "Errand": "manganese",
+        "Task": "manganese",
+        "Work task": "blue",
+        "Side project": "violet",
+        "Habit": "purple",
+        "Maybe": "graphite"
+      }
+    }
+  ],
+  "hex_hues": {
+    "#ff0000": 29,
+    "#00ff00": 142,
+    "#0000ff": 264,
+    "#3b6fd4": 262,
+    "#c2402d": 31,
+    "#0a0b0c": 248,
+    "#030a20": 264,
+    "#100508": 360,
+    "#ff8000": 53,
+    "#800080": 328,
+    "#f5f5dc": 107,
+    "#ff1493": 357,
+    "#ff69b4": 352,
+    "#e0115f": 9,
+    "#c71585": 350,
+    "#fe0055": 15,
+    "#ef0078": 2,
+    "#0b0a01": 105,
+    "#08090a": 246,
+    "#FFAA00": 73
+  },
+  "area_hexes": {
+    "0": [
+      "#c66b89",
+      "#e696ae"
+    ],
+    "31": [
+      "#ca6e5e",
+      "#ea998a"
+    ],
+    "142": [
+      "#5f9e59",
+      "#8cc186"
+    ],
+    "200": [
+      "#00a1a9",
+      "#56c4ca"
+    ],
+    "262": [
+      "#638bd5",
+      "#8eb1f1"
+    ],
+    "264": [
+      "#668ad5",
+      "#91b1f1"
+    ],
+    "300": [
+      "#987aca",
+      "#bba3e8"
+    ],
+    "359": [
+      "#c66b8a",
+      "#e596b0"
+    ],
+    "n": [
+      "#8c958d",
+      "#929b93"
+    ]
+  }
+}

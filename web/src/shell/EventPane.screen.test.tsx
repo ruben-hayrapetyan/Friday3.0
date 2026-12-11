@@ -3,6 +3,7 @@
 // `edit`, a repeat asking which times, and deleting one, this one or every one.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
+import { pigment } from "@/lib/pigments"
 import { asCalendarRepeat, friday, openFriday, waitForSent } from "@/test/friday"
 
 const host = (action: string) => act(() => void window.dispatchEvent(new CustomEvent("friday:host", { detail: { action } })))
@@ -421,3 +422,27 @@ function addDaysTo(day: string, n: number): string {
   d.setDate(d.getDate() + n)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
+
+describe("an event's calendar, changed as Calendar changes it", () => {
+  // 11 Dec, the user: "there is no way to easily change the clanedar of an event in friday"
+  it("moves an event kept only in Friday onto one of your calendars, shown there at once", async () => {
+    const day = dayOn(2)
+    const offset = (d: string) => `${d}T00:00:00-05:00`
+    const home = { id: "move-home", name: "Home move", account: "iCloud", type: "caldav", color: "#3a5a8c", writable: true }
+    await friday.c("mac_sync", { calendars: [home], events: [], since: offset(dayOn(-1)), until: offset(dayOn(14)) })
+    await friday.c("settings_set", { key: "calendar_look", value: { colors: { "Home move": "violet" } } })
+    const made = ((await friday.c("add", { title: "Mover meeting", when: "fixed", start: `${day}T15:00`, end: `${day}T16:00`, calendar: "" })) as { result: { item: { id: number } } }).result
+    const { user } = await openFriday("/")
+    await openEvent(user, "Mover meeting")
+    const row = await screen.findByRole("button", { name: "Calendar" })
+    expect(row.textContent).toContain("Only Friday")
+    await user.click(row)
+    const option = await screen.findByRole("option", { name: /Home move/ })
+    const dot = within(option).getByText("Home move").previousElementSibling as HTMLElement
+    expect([pigment("violet", true), pigment("violet", false)]).toContain(dot.style.background) // as its events wear it
+    await user.click(option)
+    expect((await waitForSent("event_calendar")).body).toEqual({ id: made.item.id, calendar: "move-home" })
+    expect(screen.getByRole("button", { name: "Calendar" }).textContent).toContain("Home move") // at once
+    await waitFor(async () => expect(((await friday.q("item", { id: made.item.id })) as { item: { calendar: string | null } }).item.calendar).toBe("Home move"))
+  })
+})

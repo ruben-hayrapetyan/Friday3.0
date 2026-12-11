@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from friday.api.commands import TimerOut
 from friday.api.types import BlockOut, ItemOut, Model
+from friday.core.settings import TodoView
 
 
 class PlanOut(Model):
@@ -711,8 +712,9 @@ class MacWriteOut(Model):
     calendar (`create`)."""
 
     id: int
-    op: Literal["save", "delete", "delete_from", "create", "repeat", "end_repeat"]
+    op: Literal["save", "delete", "delete_from", "create", "repeat", "end_repeat", "move"]
     calendar: str  # EventKit's calendarIdentifier
+    to: str | None = None  # a move: the calendar it goes to (another of the Mac's)
     event: str = ""  # the occurrence's id, as the Mac app sent it ("<identifier>@<occurrence start, Unix seconds>")
     title: str | None = None  # only when you renamed it in Friday (always for a new one): else the calendar's stays
     start: str | None = None
@@ -1231,6 +1233,47 @@ class PhoneSnapshot(Model):
     calendars: list["PhoneCalendar"] = []
     show_past_plan: bool = True
     filter: str | None = None
+    # What else the Mac's pages draw (11 Dec, the user, on the phone: two timers, "it doesn't show that i have been
+    # timing some stuff", "it doesn't show that ive eaten breakfast", the colors): the timers alongside, today's meals
+    # (in place of the routines they ticked off; your timed sittings are the plan's `sessions`), and each tag's and
+    # kind's paint, decided as the Mac's pages decide it (core/paints.py).
+    alongside: list[TimerOut] = []
+    meals: "MealsOut | None" = None
+    paints: "PhonePaints | None" = None
+    # To-do as the Mac lists it: your To-do page's grouping and sort (settings `todo_view`), each to-do's next planned
+    # start past the week too (the To-do page's horizon, a project's from its steps'), what you finished today, and the
+    # plan's late and slipping work (the Due view says which Friday has late).
+    todo_view: TodoView | None = None
+    next: dict[str, str] = {}  # item id → its next block's start, local
+    done_today: list[ItemOut] = []
+    late: list[LateItem] = []
+    # An event's Calendar row (11 Dec): the calendars it can be on, and where a new one goes ("" only Friday)
+    calendar_targets: list["CalendarTarget"] = []
+    new_events_to: str | None = None
+
+
+class CalendarTarget(Model):
+    """A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts
+    newEventTargets)."""
+
+    id: str
+    name: str
+    via: Literal["google", "mac"]
+    account: str | None = None
+    color: str | None = None
+
+
+class PhonePaint(Model):
+    name: str  # the tag's or kind's
+    paint: str | int  # a pigment's id, a hue (an older tag's), or "n", the neutral gray
+
+
+class PhonePaints(Model):
+    """Each tag's and kind's paint. Lists, not maps by name: the phone reads keys as snake_case to camelCase, which
+    would change a name like "lab_notes"."""
+
+    tags: list[PhonePaint] = []
+    kinds: list[PhonePaint] = []
 
 
 class PhoneCalendar(Model):

@@ -2,11 +2,21 @@
 // changes in place (done, the title, the due, the length), opening a task beside the list, picking several, dragging
 // tasks onto another section, and a task found from the calendar.
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { dur } from "@/lib/format"
 import { addDays } from "@/lib/time"
 import { friday, openFriday, waitForSent } from "@/test/friday"
+import { DEFAULT_VIEW, KEPT_HERE } from "./todoView"
+
+type View = { group: string; sort: string; show_done: boolean }
+const savedView = async () => (await friday.q<{ todo_view: View }>("settings")).todo_view
+// The page's grouping, sort and Show done are kept with your settings (11 Dec): put back after each test, so the next
+// starts from the defaults as a new Friday does.
+afterEach(async () => {
+  await friday.c("settings_set", { key: "todo_view", value: DEFAULT_VIEW })
+  for (const key of Object.values(KEPT_HERE)) window.localStorage.removeItem(key)
+})
 
 // A real server, replanning after each change: a moment longer than the default second to answer.
 configure({ asyncUtilTimeout: 5000 })
@@ -232,7 +242,7 @@ describe("the To-do page", () => {
     await row(await nextHomework())
     await viewOptions(user)
     await user.click(screen.getByRole("button", { name: "By when" }))
-    expect(window.localStorage.getItem("friday-todo-group")).toBe("When")
+    await waitFor(async () => expect((await savedView()).group).toBe("When")) // with your settings: the phone follows
     expect(screen.getByLabelText("Add a to-do…")).toBeTruthy()
     expect(screen.queryByLabelText("Add an assignment…")).toBeNull()
     await user.click(screen.getByRole("button", { name: "By tag" }))
@@ -240,6 +250,24 @@ describe("the To-do page", () => {
     expect(screen.getByText("No tag")).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "By kind" }))
     expect(await screen.findByLabelText("Add an assignment…")).toBeTruthy()
+  })
+
+  it("shows done work when asked, and keeps that with your settings", async () => {
+    const { user } = await openFriday("/todo")
+    await row(await nextHomework())
+    await viewOptions(user)
+    await user.click(screen.getByRole("button", { name: /Show done/ }))
+    await waitFor(async () => expect((await savedView()).show_done).toBe(true))
+    expect(await screen.findByText("Done")).toBeTruthy()
+  })
+
+  it("moves a choice this browser kept before to your settings, once", async () => {
+    window.localStorage.setItem(KEPT_HERE.group, "Tag")
+    window.localStorage.setItem(KEPT_HERE.sort, "Length")
+    await openFriday("/todo")
+    await waitFor(async () => expect(await savedView()).toEqual({ group: "Tag", sort: "Length", show_done: false }), { timeout: 10_000 })
+    expect([window.localStorage.getItem(KEPT_HERE.group), window.localStorage.getItem(KEPT_HERE.sort)]).toEqual([null, null])
+    expect(await screen.findByLabelText("Add to MATH 1910…")).toBeTruthy() // drawn by tag at once
   })
 
   it("gives a task a tag when it's dragged onto that tag's section", async () => {
@@ -265,7 +293,8 @@ describe("the To-do page", () => {
     expect(screen.getByRole("radio", { name: /Title/ }).getAttribute("aria-checked")).toBe("true")
     const byTitle = titlesIn("Assignments")
     expect(byTitle).toEqual([...byTitle].sort((a, b) => a.localeCompare(b)))
-    expect(window.localStorage.getItem("friday-todo-sort")).toBe("Title")
+    await waitFor(async () => expect((await savedView()).sort).toBe("Title"))
+    expect(window.localStorage.getItem(KEPT_HERE.sort)).toBeNull() // not in this browser: with your settings
     await user.click(screen.getByRole("radio", { name: /Length/ }))
     // the most left first (what's left of each depends on the day the sample is lived to)
     const left = new Map((await items()).filter((i) => i.status === "todo").map((i) => [i.title, i.remaining_min ?? i.duration_min ?? 0]))

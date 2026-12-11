@@ -22,6 +22,34 @@ struct Snapshot: Decodable, Equatable {
     var calendars: [Calendar]? = nil  // what the calendar draws (the Plan page's Show)
     var showPastPlan: Bool? = nil
     var filter: String? = nil  // what the categories' filter hides, by its label
+    // What else the Mac's pages draw (11 Dec): the timers alongside, today's meals, each tag's and kind's paint; and
+    // To-do as the Mac lists it: the To-do page's choice, each to-do's next start, what's done today, the late work.
+    var alongside: [Timer]? = nil
+    var meals: Meals? = nil
+    var paints: Paints? = nil
+    var todoView: TodoView? = nil
+    var next: [String: String]? = nil  // item id → its next block's start (past the week too)
+    var doneToday: [Todo]? = nil
+    var late: [LateItem]? = nil
+    var calendarTargets: [Target]? = nil  // the calendars an event can be on (the Mac's event editor's list)
+    var newEventsTo: String? = nil  // where a new event goes: a calendar's id, "" only Friday, none: only Friday
+
+    /// A calendar an event can be on: its id, name, the account it's in, its paint.
+    struct Target: Decodable, Equatable, Identifiable {
+        var id: String
+        var name: String
+        var via: String  // "google" or "mac"
+        var account: String?
+        var color: String?
+    }
+
+    /// Whether an event's calendar can be changed here, and its target now: one only in Friday (nil), or on a
+    /// calendar Friday writes to; not a calendar's own repeat, which moves in its calendar.
+    func movable(_ e: Event) -> Bool {
+        if e.calendarRepeat == true { return false }
+        guard let name = e.calendar else { return true }
+        return e.savesToCalendar == true && (calendarTargets ?? []).contains { $0.name == name }
+    }
 
     struct Calendar: Decodable, Equatable, Identifiable {
         var name: String
@@ -40,6 +68,10 @@ struct Snapshot: Decodable, Equatable {
         var fixed: Bool? = nil  // a class or event at its time, not planned work
         var paint: String? = nil  // an event's own paint (`Snapshot.day` sets it): the pigment's id
         var state: String? = nil  // a past block: done, timed, missed or gone (Friday's past plan)
+        var area: String? = nil  // its tag, for its paint
+        var pinned: String? = nil  // "preferred" (pinned here) or "locked"
+        var tentative: Bool? = nil  // might not happen: planned loosely
+        var look: String? = nil  // drawn as: "sitting" (you timed it), "meal" (you ate it), "eating", "running" (timing now)
         var id: String { key }
         var isFixed: Bool { fixed ?? false }
         /// Work you time and tick done here: not an event, and not a meal (eaten on the Mac's Now bar).
@@ -64,7 +96,21 @@ struct Snapshot: Decodable, Equatable {
         var calendar: String? = nil  // the calendar it came from; none: only Friday
         var hiddenCalendar: String? = nil  // on a calendar you hid on the Mac
         var filtered: Bool? = nil  // what the categories' filter hides
+        var leftOut: String? = nil  // why it doesn't hold its time: skipped, through, free, paused, calendar, filtered
+        var givesWayTo: String? = nil  // the work Friday would skip it for
+        var optional: Bool? = nil  // an optional event (gym): Friday's to give to work until you choose
+        var going: Bool? = nil  // you said you're going this time
+        var eventKind: String? = nil  // "shove": time you shoved
+        var seriesId: Int? = nil
+        var holds: Holds? = nil  // an event whose time is for a task
+        var savesToCalendar: Bool? = nil  // changes made here are saved back to its calendar
+        var calendarRepeat: Bool? = nil  // one of a calendar's own repeats: Delete asks whether it goes there too
         var paint: String? { color ?? chromaColor ?? categoryColor ?? calendarColor }
+
+        struct Holds: Decodable, Equatable {
+            var id: Int?
+            var title: String?
+        }
         /// All day, as the Mac's pages tell it: from one midnight to a later one (web/src/shell/EventPane.tsx).
         var isAllDay: Bool {
             guard let start, let end else { return false }
@@ -75,6 +121,7 @@ struct Snapshot: Decodable, Equatable {
     struct Plan: Decodable, Equatable {
         var blocks: [Block]
         var fixed: [Event]
+        var sessions: [Block]? = nil  // what you timed, when you did it (keys S<id>@<start>)
     }
 
     struct Todo: Decodable, Equatable, Identifiable {
@@ -91,7 +138,16 @@ struct Snapshot: Decodable, Equatable {
         var status: String? = nil
         var remainingMin: Int? = nil
         var durationMin: Int? = nil
+        var area: String? = nil  // its tag
+        var parentId: Int? = nil  // the project it's a step of
+        var doneMin: Int? = nil
+        var firmness: String? = nil  // "hard": a deadline that holds
+        var pointlessLate: Bool? = nil  // never planned after its due
+        var fadingLate: Bool? = nil  // matters less the longer it's overdue
+        var certainty: String? = nil  // "tentative": might not happen
         var isOpen: Bool { (status ?? "todo") == "todo" && when != "fixed" }
+        /// Overdue work that still has to be done: a hard deadline that doesn't fade or stop mattering once passed.
+        var stillMatters: Bool { firmness == "hard" && !(pointlessLate ?? false) && !(fadingLate ?? false) }
     }
 
     struct LateItem: Decodable, Equatable {
@@ -109,8 +165,78 @@ struct Snapshot: Decodable, Equatable {
         var detail: String?
         var pinId: Int?
         var items: [LateItem]?
+        var options: [Option]? = nil  // learned: its answers
+        var update: String? = nil  // learned: "rule" or "learned", the side Friday would change
+        var evidence: [Evidence]? = nil  // learned: where it comes from
+        var start: String? = nil  // a break: its first day
+        var end: String? = nil  // and its last
+        var name: String? = nil  // what it would be called
         var id: String { key }
         var late: [LateItem] { items ?? [] }
+
+        struct Option: Decodable, Equatable, Identifiable {
+            var id: String
+            var label: String
+            var detail: String?
+            var recommended: Bool?
+        }
+
+        struct Evidence: Decodable, Equatable {
+            var label: String
+            var text: String
+        }
+    }
+
+    /// Meals as Insights → Meals has them: today's, each where you ate it, and the one you're eating.
+    struct Meals: Decodable, Equatable {
+        var on: Bool
+        var eating: Meal? = nil
+        var days: [MealDay]? = nil
+
+        struct Meal: Decodable, Equatable {
+            var id: Int
+            var kind: String
+            var date: String
+            var start: String?
+            var end: String?
+            var skipped: Bool?
+            var itemId: Int?
+            var nth: Int?
+        }
+
+        struct MealDay: Decodable, Equatable {
+            var date: String
+            var meals: [Meal]?
+        }
+    }
+
+    /// Each tag's and kind's paint, as the Mac's pages decide them (src/friday/core/paints.py).
+    struct Paints: Decodable, Equatable {
+        var tags: [Named]
+        var kinds: [Named]
+
+        struct Named: Decodable, Equatable {
+            var name: String
+            var paint: Pigment
+        }
+
+        /// A pigment's id ("green"), a hue (an older tag's, 0–359), or "n", the neutral gray.
+        enum Pigment: Decodable, Equatable {
+            case id(String)
+            case hue(Int)
+
+            init(from decoder: Decoder) throws {
+                let one = try decoder.singleValueContainer()
+                if let hue = try? one.decode(Int.self) { self = .hue(hue) } else { self = .id(try one.decode(String.self)) }
+            }
+        }
+    }
+
+    /// How your Mac's To-do page lists things (settings `todo_view`).
+    struct TodoView: Decodable, Equatable {
+        var group: String
+        var sort: String
+        var showDone: Bool
     }
 
     struct Timer: Decodable, Equatable {
@@ -118,6 +244,7 @@ struct Snapshot: Decodable, Equatable {
         var title: String?
         var started: String?
         var minutes: Int?
+        var elapsedS: Int? = nil  // the running sitting so far, when the Mac said
     }
 
     /// A snapshot record's body: deflated JSON, base64 (LinkZone.packed); nil when it isn't one this phone reads.
@@ -137,8 +264,7 @@ struct Snapshot: Decodable, Equatable {
     /// in the order work happens, by next block, then due; what you just added here, still on its way to the Mac,
     /// first. Meals and habits are left to Today and the week, where they happen (as the Mac's Due list leaves them).
     var todoList: [Todo] {
-        var next: [Int: String] = [:]
-        for block in plan.blocks where next[block.itemId].map({ block.start < $0 }) ?? true { next[block.itemId] = block.start }
+        let next = nextStarts  // the Mac's, past the week too
         let key = { (t: Todo) in next[t.id] ?? t.release ?? t.due ?? "" }
         var rows: [Todo] = []
         var bySeries: [Int: Todo] = [:]
@@ -159,13 +285,27 @@ struct Snapshot: Decodable, Equatable {
     /// week's list's count): planned work and the events of calendars you show on the Mac.
     func day(_ date: String) -> [Block] { day(date, showing: Showing()) }
 
-    /// A day as the calendar draws it, with your switches (the Mac's Show): Friday's plan and its past, each calendar,
-    /// what the filter hides. An event on two calendars is drawn once.
-    func day(_ date: String, showing: Showing) -> [Block] {
+    /// A day as the calendar draws it, as the Mac's Plan page does (web/src/plan/Grid.tsx), with your switches (its
+    /// Show): Friday's plan and its past, each calendar, what the filter hides; and what you did: the sittings you timed,
+    /// in place of the planned blocks they covered; the meals you ate (Insights → Meals), in place of the routines they
+    /// ticked off; and what you're timing `now`, from when you started. Each is laid out beside the rest of its hours,
+    /// never over them (11 Dec, the user: "the current timinig is overshadowwing all of that"). An event on two
+    /// calendars is drawn once.
+    func day(_ date: String, showing: Showing, now: String? = nil) -> [Block] {
         let w = words
         let pastPlan = showing.pastPlan ?? showPastPlan ?? true
+        let meals = eaten(now: now)
+        let ate = Set(meals.map(\.itemId).filter { $0 > 0 })  // the routines a meal stands for: they give way
+        let on = { (b: Block) in w.planningDay(b.start) <= date && date <= w.planningDay(b.end) }
         let work = showing.plan
-            ? plan.blocks.filter { w.planningDay($0.start) == date && (pastPlan || $0.state == nil) } : []
+            ? plan.blocks.filter { w.planningDay($0.start) == date && (pastPlan || $0.state == nil)
+                && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
+        let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
+            var b = sitting
+            b.look = "sitting"
+            return b
+        }
+        let did = sittings + meals.filter(on) + timing(now: now).filter(on)
         var seen = Set<String>()
         let events = plan.fixed.compactMap { e -> Block? in
             guard let start = e.start, let end = e.end, w.planningDay(start) == date, !e.isAllDay,
@@ -173,7 +313,48 @@ struct Snapshot: Decodable, Equatable {
             return Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
                          fixed: true, paint: e.paint)
         }
-        return (work + events).sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
+        return (work + did + events).sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
+    }
+
+    /// Every meal eaten today and the one being eaten (to `now`), as blocks that look like the routine they ticked off
+    /// (web/src/plan/pastMeals.ts): its name, or "Second dinner"; skipped ones draw nothing.
+    func eaten(now: String?) -> [Block] {
+        guard let meals, meals.on else { return [] }
+        let routine = Dictionary((plan.blocks + (plan.sessions ?? [])).map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<Int>()
+        var out: [Block] = []
+        for m in (meals.days ?? []).flatMap({ $0.meals ?? [] }) + (meals.eating.map { [$0] } ?? []) {
+            guard !(m.skipped ?? false), let start = m.start, seen.insert(m.id).inserted,
+                  let end = m.end ?? now, end > start else { continue }
+            let of = m.itemId.flatMap { routine[$0] }
+            let title = (m.nth ?? 1) > 1 ? Snapshot.mealLabel(m.kind, nth: m.nth ?? 1) : of?.title ?? Snapshot.mealLabel(m.kind)
+            out.append(Block(key: "M\(m.id)", itemId: m.itemId ?? -m.id, title: title, preset: of?.preset ?? "Routine",
+                             start: start, end: end, state: m.end == nil ? nil : "done", area: of?.area,
+                             look: m.end == nil ? "eating" : "meal"))
+        }
+        return out
+    }
+
+    /// "Dinner", "Second dinner", "Third dinner"; past the fifth, "Dinner 6". A snack is always "Snack"
+    /// (web/src/body/mealNames.ts).
+    static func mealLabel(_ kind: String, nth: Int = 1) -> String {
+        let named = kind.prefix(1).uppercased() + kind.dropFirst()
+        let ordinals = ["", "Second", "Third", "Fourth", "Fifth"]
+        if nth <= 1 || kind == "snack" { return named }
+        return nth <= ordinals.count ? "\(ordinals[nth - 1]) \(kind)" : "\(named) \(nth)"
+    }
+
+    /// What you're timing, each from when you started to `now` (a minute at least, so one just started shows): the
+    /// main timer, then those alongside it, as the Mac's Plan page draws them.
+    func timing(now: String?) -> [Block] {
+        guard let now else { return [] }
+        return ([timer].compactMap { $0 } + (alongside ?? [])).compactMap { t -> Block? in
+            guard let item = t.itemId, let start = t.started ?? t.elapsedS.map({ Words.shifted(now, by: -($0 / 60)) })
+            else { return nil }
+            let end = max(now, Words.shifted(start, by: 1))
+            return Block(key: "R\(item)", itemId: item, title: t.title ?? "", preset: todos.first { $0.id == item }?.preset,
+                         start: start, end: end, area: todos.first { $0.id == item }?.area, look: "running")
+        }
     }
 
     /// A day's all-day events, as Calendar's all-day row has them: each day from its first to the one before its end.
@@ -186,12 +367,29 @@ struct Snapshot: Decodable, Equatable {
         }
     }
 
-    /// The paint a block wears, as the Mac's pages paint it (web/src/theme/LookProvider.tsx KIND_PAINT): an event its
-    /// own; work its kind's, everything towards finishing schoolwork one green, meals yellow, errands and personal
-    /// to-dos Manganese Blue; anything else Payne's Gray.
-    static func paint(of block: Block) -> String {
-        if block.isFixed { return block.paint ?? "graphite" }
-        return kindPaints[block.preset ?? ""] ?? "graphite"
+    /// The paint a block wears, as the Mac's pages paint it (web/src/theme/LookProvider.tsx `paint`): an event its own;
+    /// work its tag's paint first, else its kind's (moved off the paints your events wear), and work with neither in
+    /// Friday's ink; a meal or a routine with no paint the neutral gray. The tags' and kinds' paints come decided by the
+    /// Mac (src/friday/core/paints.py; 11 Dec, the user: "the oclors are not preserved from the actual friday to the app").
+    func shade(of block: Block) -> Shade {
+        if block.isFixed { return .pigment(block.paint ?? "graphite") }
+        let painted = block.area != nil || block.preset == "Routine" || block.preset.map { kinds[$0] != nil } == true
+        return painted ? shade(area: block.area, preset: block.preset) : .ink
+    }
+
+    /// A tag's or a kind's paint, as the Mac's `color(area, preset)`: the tag's when it has one, else the kind's, else
+    /// the neutral gray. A to-do's dot.
+    func shade(area: String?, preset: String?) -> Shade {
+        if let area, let tagged = tags[area] { return Shade(tagged) }
+        return preset.flatMap { kinds[$0] }.map(Shade.init) ?? .neutral
+    }
+
+    var tags: [String: Paints.Pigment] { Dictionary((paints?.tags ?? []).map { ($0.name, $0.paint) }, uniquingKeysWith: { a, _ in a }) }
+
+    /// The kinds' paints, as the Mac sent them; a Mac from before it sent them, their own (KIND_PAINT).
+    var kinds: [String: Paints.Pigment] {
+        guard let sent = paints?.kinds else { return Snapshot.kindPaints.mapValues { .id($0) } }
+        return Dictionary(sent.map { ($0.name, $0.paint) }, uniquingKeysWith: { a, _ in a })
     }
 
     static let kindPaints: [String: String] = [
@@ -222,4 +420,49 @@ struct Showing: Codable, Equatable {
 
     func isOn(_ calendar: Snapshot.Calendar) -> Bool { calendars[calendar.name] ?? !(calendar.hidden ?? false) }
     var onlyFriday: Bool { calendars[""] ?? true }
+}
+
+/// What a block or a dot is painted with: a pigment, a hue (an older tag's), the neutral gray, or Friday's ink
+/// (Paint.color draws each).
+enum Shade: Equatable {
+    case pigment(String)
+    case hue(Int)
+    case neutral
+    case ink
+
+    /// A hue's or the neutral gray's color as the Mac's pages mix it (web/src/theme/look.ts `areaHex`): OKLCH 0.64/0.12
+    /// on the light page and 0.76/0.10 on the dark; the gray 0.66/0.68 at 0.015 chroma, hue 150. Nil for a pigment's or
+    /// the ink's, which have their own.
+    func hex(dark: Bool) -> UInt32? {
+        switch self {
+        case .hue(let h): return dark ? Shade.oklch(0.76, 0.1, Double(h)) : Shade.oklch(0.64, 0.12, Double(h))
+        case .neutral: return Shade.oklch(dark ? 0.68 : 0.66, 0.015, 150)
+        default: return nil
+        }
+    }
+
+    /// A color from OKLCH, each channel clamped to sRGB, as the Mac's pages mix one (web/src/theme/look.ts `oklch`).
+    static func oklch(_ lightness: Double, _ chroma: Double, _ hue: Double) -> UInt32 {
+        let a = chroma * cos(hue * .pi / 180), b = chroma * sin(hue * .pi / 180)
+        let l = pow(lightness + 0.3963377774 * a + 0.2158037573 * b, 3)
+        let m = pow(lightness - 0.1055613458 * a - 0.0638541728 * b, 3)
+        let s = pow(lightness - 0.0894841775 * a - 1.291485548 * b, 3)
+        let rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                   -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                   -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+        let channel = { (x: Double) -> UInt32 in
+            let c = max(0, min(1, x))
+            let g = c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055
+            return UInt32((g * 255).rounded(.toNearestOrAwayFromZero))
+        }
+        return rgb.map(channel).reduce(0) { $0 << 8 | $1 }
+    }
+
+    init(_ sent: Snapshot.Paints.Pigment) {
+        switch sent {
+        case .hue(let h): self = .hue(h)
+        case .id("n"): self = .neutral
+        case .id(let id): self = .pigment(id)
+        }
+    }
 }

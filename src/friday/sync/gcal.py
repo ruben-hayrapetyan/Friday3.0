@@ -60,6 +60,12 @@ def insert_once(service: Any, calendar_id: str, event_id: str, body: dict[str, A
         return dict(api.get(calendarId=calendar_id, eventId=event_id).execute())
 
 
+def move_event(service: Any, calendar_id: str, event_id: str, destination: str) -> dict[str, Any]:
+    """Move an event to another of your calendars, as Google Calendar's calendar menu does: the same event, its id,
+    guests and the rest kept (a repeating one moves whole)."""
+    return dict(service.events().move(calendarId=calendar_id, eventId=event_id, destination=destination).execute())
+
+
 def delete_event(service: Any, calendar_id: str, event_id: str) -> None:
     """Delete an event; one already gone is fine."""
     try:
