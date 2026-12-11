@@ -8,6 +8,7 @@ final class Place: ObservableObject {
     @Published var tab: Tab = .calendar
     @Published var day: String?  // nil: today
     @Published var adding: Adding?
+    @Published var nowOpen = false  // the Now bar opened: NowSheet
 
     /// What + adds where you are: on the calendar an event, on its day; in To-do a to-do.
     enum Adding: Identifiable {
@@ -27,6 +28,7 @@ struct RootView: View {
     var body: some View {
         if let shown = phone.shown {
             tabs(shown)
+                .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown) }
                 .overlay(alignment: .bottom) { Toast().padding(.bottom, 132) }
                 .sheet(item: $place.adding) { adding in
                     switch adding {

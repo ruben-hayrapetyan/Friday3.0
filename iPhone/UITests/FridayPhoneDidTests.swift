@@ -51,14 +51,26 @@ final class FridayPhoneDidTests: XCTestCase {
         }
         XCTAssert(app.staticTexts["now.detail"].label.contains("+1"), "the Now bar says one more is timed")
         shot("9-did")
-        app.staticTexts["now.title"].press(forDuration: 1.2)  // its menu: what's timed alongside, with Done and Stop
+        // tapped, the Now bar opens as a player does (11 Dec: "i don't like the 'mark it done' popup"): the dial, and
+        // what's timed alongside as a row with Done and Stop
+        app.staticTexts["now.title"].tap()
+        XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5), "what's on now, opened")
+        let timedRow = app.descendants(matching: .any)["now.alongside"]
+        XCTAssert(timedRow.waitForExistence(timeout: 5), "the one timed alongside, a row of its own")
         let stop = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Stop timing")).firstMatch
-        XCTAssert(stop.waitForExistence(timeout: 5))
-        shot("9-alongside-menu")
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Done: stop it")).firstMatch
+        XCTAssert(stop.exists && done.exists, "Done and Stop on its row")
+        XCTAssert(abs(stop.frame.maxX - timedRow.frame.maxX) < 20 && abs(stop.frame.midY - done.frame.midY) < 2,
+                  "at the row's end, side by side: \(stop.frame) \(done.frame) \(timedRow.frame)")
+        shot("9-now")
         stop.tap()
         let one = NSPredicate { _, _ in self.looks("running").count == 1 }
         wait(for: [XCTNSPredicateExpectation(predicate: one, object: nil)], timeout: 10)
         XCTAssert(!app.staticTexts["now.detail"].label.contains("+1"), "stopped at once")
+        XCTAssert(app.staticTexts["now.sheet.title"].exists && !timedRow.exists, "the sheet stays open, the row gone")
+        app.buttons["Show on the calendar"].tap()
+        let closed = NSPredicate { _, _ in !self.app.staticTexts["now.sheet.title"].exists }
+        wait(for: [XCTNSPredicateExpectation(predicate: closed, object: nil)], timeout: 5)
         // a planned block's card, as the Mac's (11 Dec: "all the options as in mac - like alongside, start, etc etc")
         let planned = block("Seminar paper")  // work planned later today (the first run's)
         XCTAssert(planned.waitForExistence(timeout: 10) && scrolled(to: planned), "a planned block to open")
@@ -67,6 +79,13 @@ final class FridayPhoneDidTests: XCTestCase {
         for option in ["Switch", "Alongside", "Done", "Might not happen", "Pin here", "Delete"] {
             XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", option)).firstMatch.exists, "\(option) on the card")
         }
+        // three never share a row: Switch takes the width, Alongside and Done the row under it (11 Dec: "Along- side")
+        let switching = app.buttons["Switch: time this instead"]
+        let along = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Alongside")).firstMatch
+        let tick = app.buttons["Mark it done"]
+        XCTAssert(switching.frame.width > along.frame.width * 1.7, "Switch across: \(switching.frame) \(along.frame)")
+        XCTAssert(abs(along.frame.midY - tick.frame.midY) < 2 && abs(along.frame.height - tick.frame.height) < 2
+                  && along.frame.minY > switching.frame.maxY, "Alongside and Done together under it, alike")
         shot("9-card")
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Alongside")).firstMatch.tap()
         XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pause")).firstMatch.waitForExistence(timeout: 5),
