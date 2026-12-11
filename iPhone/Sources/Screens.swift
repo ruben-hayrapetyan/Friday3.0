@@ -127,6 +127,37 @@ struct DecisionCard: View {
                     Button("Let it move") { Task { await phone.letMove(decision) } }.buttonStyle(.borderedProminent)
                     Button("Keep it") { Task { await phone.keepLock(decision) } }.buttonStyle(.bordered)
                 }
+            case "learned":  // what Friday learned against a rule of yours, as the Mac's Inbox asks it
+                ForEach(decision.evidence ?? [], id: \.label) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(line.label).foregroundStyle(.secondary)
+                        Text(line.text)
+                    }
+                    .font(.footnote)
+                }
+                Text(decision.update == "rule" ? "Friday would update the rule."
+                     : "Friday would keep your rule and change what it learned.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                ForEach(decision.options ?? []) { option in
+                    (Text("\(option.label): ").fontWeight(.medium) + Text(option.detail ?? "").foregroundColor(.secondary))
+                        .font(.footnote)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(decision.options ?? []) { option in
+                        if option.recommended == true {
+                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.borderedProminent)
+                        } else {
+                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.bordered)
+                        }
+                    }
+                }
+                Text("Nothing waits on your answer: the plan goes on meanwhile.").font(.caption).foregroundStyle(.secondary)
+            case "break":  // a break Friday saw coming, as the Mac's Inbox asks it
+                HStack {
+                    Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.buttonStyle(.borderedProminent)
+                    Button("Not a break") { Task { await phone.takeBreak(decision, take: false) } }.buttonStyle(.bordered)
+                }
+                Text("To change it first, open it in Friday on your Mac.").font(.caption).foregroundStyle(.secondary)
             default:
                 Text("Answer this in Friday on your Mac.").font(.caption).foregroundStyle(.secondary)
             }

@@ -13,6 +13,7 @@ struct FridayPhoneApp: App {
     @StateObject private var phone: Phone
     @StateObject private var place = Place()
     @StateObject private var showing = ShowStore()
+    @StateObject private var lists = ListStore()
     private let linked: Bool
     private let cloud: CloudStore?
     private let every: Double
@@ -41,6 +42,7 @@ struct FridayPhoneApp: App {
                 .environmentObject(phone)
                 .environmentObject(place)
                 .environmentObject(showing)
+                .environmentObject(lists)
                 .tint(Look.accent)  // Friday's navy ink for what you tap: red is kept for now and overdue
                 .task { await phone.follow(every: every) }
                 .task {

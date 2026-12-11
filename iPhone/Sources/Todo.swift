@@ -2,9 +2,32 @@ import SwiftUI
 
 /// To-do, as Things lists a day's work: a round box to tick, the title, when it's due beneath; in the Mac's sections by
 /// when (Today, This week, Later, Someday, Ongoing, Waiting on), with a search over them all.
+/// The phone's own way of listing To-do (ListView), kept on this iPhone: the Mac's To-do page's choice until you pick
+/// your own here.
+@MainActor
+final class ListStore: ObservableObject {
+    static let key = "friday.todoView"
+    @Published var view: ListView {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(view), forKey: Self.key) }
+    }
+
+    init() {
+        view = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(ListView.self, from: $0) } ?? ListView()
+    }
+
+    /// A grouping, sort or Show done of your own: from what's shown now (the Mac's, while following it), this changed.
+    func choose(_ mac: Snapshot.TodoView?, _ change: (inout ListView) -> Void) {
+        var own = view.effective(mac)
+        own.sameAsMac = false
+        change(&own)
+        view = own
+    }
+}
+
 struct TodoView: View {
     @EnvironmentObject var phone: Phone
     @EnvironmentObject var place: Place
+    @EnvironmentObject var lists: ListStore
     let s: Snapshot
     @State private var query = ""
 
@@ -12,13 +35,17 @@ struct TodoView: View {
         NavigationStack {
             let now = Words.localNow(s.timezone, at: Clock.now())
             let today = s.words.planningDay(now)
-            let sections = s.todoSections(today: today, query: query)
+            let view = lists.view.effective(s.todoView)
+            let sections = s.todoGroups(view, today: today, now: now, query: query)
             List {
                 ForEach(sections, id: \.name) { section in
                     Section {
                         ForEach(section.todos) { todo in TodoRow(todo: todo, s: s, today: today, now: now) }
                     } header: {
-                        if !section.name.isEmpty { Text(section.name).font(Look.head(.subheadline)).textCase(nil) }
+                        if !section.name.isEmpty {
+                            Text(section.name).font(Look.head(.subheadline)).textCase(nil)
+                                .foregroundStyle(section.red ? Look.now : .secondary)  // red: overdue, as the Mac's
+                        }
                     }
                     .listRowBackground(Look.leaf)
                 }
@@ -38,6 +65,7 @@ struct TodoView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search to-dos")
             .navigationTitle("To-do")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { viewMenu(view) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { place.adding = .todo } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add a to-do")
@@ -45,6 +73,34 @@ struct TodoView: View {
             }
         }
     }
+}
+
+extension TodoView {
+    /// How the list is grouped and sorted, in your Mac's To-do words; the same as your Mac's until you pick your own.
+    @ViewBuilder func viewMenu(_ view: ListView) -> some View {
+        Menu {
+            Toggle("Same as my Mac", isOn: Binding(get: { lists.view.sameAsMac }, set: { lists.view.sameAsMac = $0 }))
+            Picker("Group by", selection: Binding(get: { view.group }, set: { g in lists.choose(s.todoView) { $0.group = g } })) {
+                ForEach(ListView.groups, id: \.self) { g in Text(TodoView.groupNames[g] ?? g).tag(g) }
+            }
+            .pickerStyle(.menu)
+            if view.group != "Due" {  // the Due view goes by due, as the Mac's drawer
+                Picker("Sort by", selection: Binding(get: { view.sort }, set: { o in lists.choose(s.todoView) { $0.sort = o } })) {
+                    ForEach(ListView.sorts, id: \.self) { o in Text(o).tag(o) }
+                }
+                .pickerStyle(.menu)
+            }
+            Toggle("Show done", isOn: Binding(get: { view.showDone }, set: { on in lists.choose(s.todoView) { $0.showDone = on } }))
+            Toggle("Hide overdue", isOn: Binding(get: { lists.view.hideOverdue }, set: { lists.view.hideOverdue = $0 }))
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+        }
+        .accessibilityLabel("View")
+        .accessibilityValue("\(TodoView.groupNames[view.group] ?? view.group), \(view.sort)\(view.sameAsMac && s.todoView != nil ? ", same as my Mac" : "")")
+    }
+
+    /// The Mac's words for each grouping: its To-do page's, and its drawer's Due.
+    static let groupNames = ["Due": "Due", "When": "By when", "Tag": "By tag", "Kind": "By kind"]
 }
 
 struct TodoRow: View {
@@ -67,7 +123,7 @@ struct TodoRow: View {
             } label: {
                 Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 21, weight: .light))
-                    .foregroundStyle(ticked ? Paint.of(todo) : Color.secondary)
+                    .foregroundStyle(ticked ? Paint.of(todo, in: s) : Color.secondary)
             }
             .buttonStyle(.plain)
             .disabled(sending)
@@ -78,7 +134,7 @@ struct TodoRow: View {
                     .foregroundStyle(ticked ? .secondary : .primary)
                     .lineLimit(2)
                 (sending ? Text("") : Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5)
-                    .foregroundColor(Paint.of(todo)) + Text("  "))  // the kind's dot, on the caption's first line
+                    .foregroundColor(Paint.of(todo, in: s)) + Text("  "))  // the kind's dot, on the caption's first line
                     + Text(caption).font(.caption).foregroundColor(overdue ? Look.now : .secondary)
             }
             Spacer(minLength: 0)

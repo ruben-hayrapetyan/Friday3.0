@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 OUT="${TMPDIR:-/tmp}/friday-iphone-tests-$$"
 mkdir -p "$OUT"
 xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-  ../Mac/Sources/LinkZone.swift ../Mac/Shared/FridayCountdown.swift Sources/Words.swift Sources/Snapshot.swift Sources/Phone.swift Sources/Day.swift Tests/main.swift \
+  ../Mac/Sources/LinkZone.swift ../Mac/Shared/FridayCountdown.swift Sources/Words.swift Sources/Snapshot.swift Sources/Lists.swift Sources/Phone.swift Sources/Day.swift Tests/main.swift \
   -o "$OUT/tests"
 FIXTURE="$PWD/Tests/snapshot.json" "$OUT/tests" "$@"
 status=$?
