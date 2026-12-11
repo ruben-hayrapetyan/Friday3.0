@@ -27,6 +27,7 @@ enum Change: Equatable {
     case recalendared(eventId: Int, name: String?, color: String?)  // moved to another calendar (nil: only Friday)
     case answered(decision: String)  // an Inbox question answered
     case undone
+    case reopened(itemId: Int)  // a done one open again: back on the list
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
@@ -168,7 +169,7 @@ final class Phone: ObservableObject {
     }
 
     func reopen(_ itemId: Int) async {
-        await send("reopen", ["id": itemId], shows: .undone)
+        await send("reopen", ["id": itemId], shows: .reopened(itemId: itemId))
     }
 
     /// Pinned where it is (it resists moving), or Friday decides again; a locked one unlocked is pinned here.
@@ -189,6 +190,12 @@ final class Phone: ObservableObject {
 
     func drop(_ itemId: Int) async {
         await send("drop", ["id": itemId], shows: .dropped(itemId: itemId))
+    }
+
+    /// A repeating to-do from this one on, deleted from its To-do card: its times from its own on.
+    func seriesFrom(todo: Snapshot.Todo, seriesId: Int) async {
+        await send("series_delete", ["id": seriesId, "from_id": todo.id, "from_calendar": false],
+                   shows: .seriesFrom(seriesId: seriesId, start: todo.due ?? todo.release ?? "", ended: false))
     }
 
     /// A repeat's times from this one on deleted (on its calendar too, when asked), or this one made the last.
@@ -303,6 +310,10 @@ final class Phone: ObservableObject {
             if itemId == nil || s.timer?.itemId == itemId { s.timer = nil }
             s.alongside?.removeAll { $0.itemId == item }
         case .done(let itemId):
+            if var finished = s.todos.first(where: { $0.id == itemId }) {  // done today: shown so at once (Show done, its card)
+                finished.status = "done"
+                s.doneToday = [finished] + (s.doneToday ?? []).filter { $0.id != itemId }
+            }
             s.todos.removeAll { $0.id == itemId }
             s.plan.blocks.removeAll { $0.itemId == itemId }
             if s.timer?.itemId == itemId { s.timer = nil }
@@ -356,6 +367,12 @@ final class Phone: ObservableObject {
             s.decisions.removeAll { $0.key == decision }
         case .undone:
             break
+        case .reopened(let itemId):
+            if var open = s.doneToday?.first(where: { $0.id == itemId }) {
+                open.status = "todo"
+                s.doneToday?.removeAll { $0.id == itemId }
+                if !s.todos.contains(where: { $0.id == itemId }) { s.todos.append(open) }
+            }
         }
         return s
     }

@@ -30,6 +30,7 @@ struct TodoView: View {
     @EnvironmentObject var lists: ListStore
     let s: Snapshot
     @State private var query = ""
+    @State private var opened: Snapshot.Todo?  // tapped: its card (TodoDetail)
 
     var body: some View {
         NavigationStack {
@@ -40,7 +41,9 @@ struct TodoView: View {
             List {
                 ForEach(sections, id: \.name) { section in
                     Section {
-                        ForEach(section.todos) { todo in TodoRow(todo: todo, s: s, today: today, now: now) }
+                        ForEach(section.todos) { todo in
+                            TodoRow(todo: todo, s: s, today: today, now: now) { opened = todo }
+                        }
                     } header: {
                         if !section.name.isEmpty {
                             Text(section.name).font(Look.head(.subheadline)).textCase(nil)
@@ -52,6 +55,7 @@ struct TodoView: View {
             }
             .listStyle(.insetGrouped)
             .onPaper()
+            .sheet(item: $opened) { todo in TodoDetail(id: todo.id, s: phone.shown ?? s, now: now) }
             .overlay {
                 if sections.isEmpty {
                     if query.isEmpty {
@@ -109,6 +113,7 @@ struct TodoRow: View {
     let s: Snapshot
     let today: String
     let now: String
+    var open: () -> Void = {}  // tapped anywhere but its box: its card
     @State private var ticked = false
 
     var body: some View {
@@ -143,7 +148,12 @@ struct TodoRow: View {
             }
         }
         .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture { if !sending { open() } }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens it")
+        .accessibilityIdentifier("todo.row")
         .swipeActions(edge: .leading) {
             if !sending {
                 Button { Task { await phone.start(todo.id, todo.title) } } label: { Label("Start", systemImage: "play.fill") }

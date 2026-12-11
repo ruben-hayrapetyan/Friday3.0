@@ -844,6 +844,29 @@ await test("phone: an event moves to another calendar as Calendar moves it, show
     check(draft.input?["calendar"] as? String == "", "only in Friday")
 }
 
+await test("phone: a to-do's card: Done shows it done at once, Open again brings it back; a repeat from it on (11 Dec)") {
+    // the user: "can you click into a todo or no?" ... "add those when i click into it"; its card stays open after Done
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let essay = s.todos.first { $0.status != "done" }!
+    let done = Phone.apply(.done(itemId: essay.id), to: s, local: -1)
+    check(!done.todos.contains { $0.id == essay.id } && !done.plan.blocks.contains { $0.itemId == essay.id }, "off the list")
+    check(done.doneToday?.first?.id == essay.id && done.doneToday?.first?.status == "done", "done today at once: its card says so")
+    let back = Phone.apply(.reopened(itemId: essay.id), to: done, local: -1)
+    check(back.todos.filter { $0.id == essay.id }.map(\.status) == ["todo"], "open again: back on the list, once")
+    check(!(back.doneToday ?? []).contains { $0.id == essay.id }, "and off today's done")
+    let twice = Phone.apply(.reopened(itemId: essay.id), to: back, local: -1)
+    check(twice.todos.filter { $0.id == essay.id }.count == 1, "open already: not listed twice")
+    let (phone, zone) = await linked()
+    var weekly = phone.shown!.todos.first { $0.status != "done" }!
+    weekly.seriesId = 9
+    await phone.seriesFrom(todo: weekly, seriesId: 9)
+    await phone.reopen(weekly.id)
+    let sent = zone.commands.filter { ["series_delete", "reopen"].contains($0.fields["name"] ?? "") }.map(input)
+    check(sent.contains { $0["id"] as? Int == 9 && $0["from_id"] as? Int == weekly.id && $0["from_calendar"] as? Bool == false },
+          "from this one on, by the series and this one: \(sent)")
+    check(sent.contains { $0["id"] as? Int == weekly.id && $0.count == 1 }, "Open again, by its id")
+}
+
 await test("phone: Undo undoes the Mac's command; an undo has no Undo of its own") {
     let (phone, zone) = await linked()
     await phone.add("Buy milk")
