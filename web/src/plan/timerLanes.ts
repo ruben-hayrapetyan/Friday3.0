@@ -1,6 +1,7 @@
 // Everything being timed, drawn live on the calendar side by side (15 Nov, a client: "timing two tasks at once but only
 // one is getting recorded in the calendar as im doing it"; you chose both, side by side): the main timer, when the
 // calendar draws it from the timer, and each one timed alongside it, each in its share of the column.
+import { fromMin, type Span } from "@/lib/time"
 
 export type Timed = { key: string; title: string; seconds: number }
 export type Lane = Timed & { lane: number; lanes: number }
@@ -17,11 +18,15 @@ export function laneBox(lane: number, lanes: number): { left: string; width: str
   return { left: `calc(${(lane * 100) / lanes}% + 3px)`, width: `calc(${100 / lanes}% - 6px)` }
 }
 
-/** Where a timed stretch from `seconds` ago to `now` (minutes) falls in a day's column from `from` to `to` (minutes):
- * its top and length there, or null when none of it does. A timer begun before midnight shows in both days (17 Nov:
- * "when tasks roll over to the next day it doesn't show progress from the previous day"). */
-export function spanIn(now: number, seconds: number, from: number, to: number): { top: number; minutes: number } | null {
-  const start = Math.max(now - seconds / 60, from)
-  const end = Math.min(now, to)
-  return end > start ? { top: start - from, minutes: end - start } : null
+/** A running timer as a stretch of the calendar, from when it began to now (at least a minute, so one just started
+ * shows), laid out with the blocks, sittings and meals of those hours, side by side (11 Dec, the user: the current
+ * timing was "overshadowwing" what else was timed and eaten meanwhile). One begun before midnight is in both days'
+ * columns, as any block over midnight is (17 Nov: "when tasks roll over to the next day it doesn't show progress"). */
+export type Running = Span & { key: string; timer: Lane }
+
+export function runningSpans(timers: Lane[], now: number): Running[] {
+  return timers.map((timer) => {
+    const start = Math.floor(now - timer.seconds / 60)
+    return { key: `R${timer.key}`, start: fromMin(start), end: fromMin(Math.max(start + 1, Math.ceil(now))), timer }
+  })
 }

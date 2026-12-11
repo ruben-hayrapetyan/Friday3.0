@@ -1,7 +1,8 @@
 // Everything being timed shows on the calendar while it runs, side by side (15 Nov, a client: only one of two timers
 // showed until they were stopped).
 import { describe, expect, it } from "vitest"
-import { laneBox, spanIn, timerLanes } from "./timerLanes"
+import { layout, toMin } from "@/lib/time"
+import { laneBox, runningSpans, timerLanes } from "./timerLanes"
 
 describe("the timers drawn on the calendar", () => {
   it("draws the one timed alongside beside the main one, each half the column, counting on since the server said", () => {
@@ -22,22 +23,33 @@ describe("the timers drawn on the calendar", () => {
 describe("a timer's part of a day's column", () => {
   // 17 Nov, the user: "when tasks roll over to the next day it doesn't show progress from the previous day" (timed
   // since 9:43pm, at 12:18am Monday's column showed nothing of it)
-  const monday = 0
-  const tuesday = 1440
-  const now = tuesday + 18 // 12:18am Tuesday
-  const seconds = (now - (monday + 21 * 60 + 43)) * 60 // since 9:43pm Monday
+  const MONDAY = "2026-11-16"
+  const TUESDAY = "2026-11-17"
+  const now = toMin(`${TUESDAY}T00:18`)
+  const seconds = (now - toMin(`${MONDAY}T21:43`)) * 60 // since 9:43pm Monday
+  const [span] = runningSpans(timerLanes({ key: "main", title: "Essay", seconds }, [], 0), now)
+  const day = { startMin: 0, endMin: 1440 }
+  const at = (date: string, axis = day) => layout([span], date, axis).map((p) => [p.top, p.height])
 
+  it("runs from when it began to now", () => {
+    expect([span.start, span.end]).toEqual([`${MONDAY}T21:43`, `${TUESDAY}T00:18`])
+  })
   it("shows in the day it began, from its start to midnight", () => {
-    expect(spanIn(now, seconds, monday, monday + 1440)).toEqual({ top: 21 * 60 + 43, minutes: 2 * 60 + 17 })
+    expect(at(MONDAY)).toEqual([[21 * 60 + 43, 2 * 60 + 17]])
   })
   it("and in today's, from midnight to now", () => {
-    expect(spanIn(now, seconds, tuesday, tuesday + 1440)).toEqual({ top: 0, minutes: 18 })
+    expect(at(TUESDAY)).toEqual([[0, 18]])
   })
   it("in no day it doesn't reach", () => {
-    expect(spanIn(now, seconds, tuesday + 1440, tuesday + 2880)).toBeNull()
-    expect(spanIn(now, seconds, monday - 1440, monday)).toBeNull()
+    expect(at("2026-11-18")).toEqual([])
+    expect(at("2026-11-15")).toEqual([])
   })
   it("within a column that starts at 7am, cut to it", () => {
-    expect(spanIn(monday + 600, 3 * 3600, monday + 420, monday + 1440)).toEqual({ top: 0, minutes: 180 })
+    const [morning] = runningSpans(timerLanes({ key: "main", title: "Essay", seconds: 3 * 3600 }, [], 0), toMin(`${MONDAY}T10:00`))
+    expect(layout([morning], MONDAY, { startMin: 420, endMin: 1440 }).map((p) => [p.top, p.height])).toEqual([[0, 180]])
+  })
+  it("one just started still shows: a minute at least", () => {
+    const [fresh] = runningSpans(timerLanes({ key: "main", title: "Essay", seconds: 5 }, [], 0), toMin(`${MONDAY}T10:00`))
+    expect(layout([fresh], MONDAY, day).map((p) => p.height)).toEqual([1])
   })
 })
