@@ -216,4 +216,4 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
                              f"stopped; the Mac said {said}; still waiting: {waiting}") from None  # fmt: skip
     # moved on the Mac, once, from the phone's Calendar row (the plan made again after it)
     until(lambda: [f["calendar"] for f in ask_plan(friday_port)["fixed"] if f["title"] == "Study group"] == ["Home"])
-    assert {p.stem for p in shots.glob("*.png")} >= {"9-did", "9-alongside-menu", "9-card", "9-calendars", "9-moved"}
+    assert {p.stem for p in shots.glob("*.png")} >= {"9-did", "9-now", "9-card", "9-calendars", "9-moved"}

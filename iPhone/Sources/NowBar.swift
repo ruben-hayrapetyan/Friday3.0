@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Friday's own on the phone: what's on now, docked over the tabs as a player docks what's playing (Music's mini
-/// player). A ring fills as the block's time goes by; Start, Pause and Done are a thumb away; tap it and the calendar
-/// shows now. Its words are the Mac's Now bar's (web/src/now/Dock.tsx).
+/// player). A ring fills as the block's time goes by; Start, Pause and Done are a thumb away; tap it and it opens, as
+/// the player does (NowSheet: the dial, and what's timed alongside). Its words are the Mac's Now bar's
+/// (web/src/now/Dock.tsx).
 struct NowBar: View {
     @EnvironmentObject var phone: Phone
     @EnvironmentObject var place: Place
@@ -15,8 +16,7 @@ struct NowBar: View {
             let state = Day.now(s, at: now)
             HStack(spacing: 12) {
                 Button {
-                    place.tab = .calendar
-                    place.day = today
+                    place.nowOpen = true
                 } label: {
                     HStack(spacing: 12) {
                         ring(state, now: now)
@@ -33,51 +33,30 @@ struct NowBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Show now on the calendar")
+                .accessibilityLabel("What's on now")
+                .accessibilityHint("Opens it: the timer, and what's timed alongside")
                 controls(state)
             }
             .padding(.horizontal, 14)
             .frame(maxHeight: .infinity)
-            .contextMenu {  // what the ring says; what's timed alongside, each with the Mac's Done and Stop (Dock.tsx)
-                let said = line(state, now: now).words
-                if !said.isEmpty { Text(said) }
-                ForEach(s.alongside ?? [], id: \.itemId) { t in
-                    let title = t.title ?? "it"
-                    Section("Also timing \(title)") {
-                        Button("Done: stop it and mark \(title) done", systemImage: "checkmark") {
-                            Task { await phone.stop(t.itemId, done: true) }
-                        }
-                        Button("Stop timing \(title)", systemImage: "stop.fill") { Task { await phone.stop(t.itemId, done: false) } }
-                    }
-                }
-            }
         }
     }
 
-    /// What the ring fills with, as the Mac's Now bar's line (Day.taskLine, Day.eventLine): for work, how much of it is
-    /// done, with what the timer has run; in an event, how much of it has gone.
-    private func line(_ state: Day.Now, now: String) -> Day.Line {
+    /// The ring's paint and how far round it is: for work, how much is done, in ink; in an event, how much of it has
+    /// gone, in gray (the Mac's Now bar's line, Day.line); nothing on, Friday's ring, as far round the week as it's come.
+    static func ringStyle(_ state: Day.Now, line: Day.Line) -> (Color, Double) {
         switch state {
-        case .timing(let itemId, _, let since, _):
-            return Day.taskLine(s.todos.first { $0.id == itemId }, runningMin: since.flatMap { Words.minutes(from: $0, to: now) } ?? 0)
-        case .on(let block):
-            return block.isFixed ? Day.eventLine(block, at: now) : Day.taskLine(s.todos.first { $0.id == block.itemId })
+        case .timing, .on: return (line.muted ? Color.secondary : Look.accent, line.share)
         case .free:
-            return Day.Line(share: 0, words: "")
+            let week = FridayCountdown(at: Clock.now(), calendar: .current)
+            return (week.isFriday ? Look.mark : Look.accent, week.ringLevel)
         }
     }
 
     @ViewBuilder
     private func ring(_ state: Day.Now, now: String) -> some View {
-        let line = line(state, now: now)
-        let (paint, filled): (Color, Double) = {
-            switch state {
-            case .timing, .on: return (line.muted ? Color.secondary : Look.accent, line.share)  // the Mac's: ink, an event's gray
-            case .free:  // nothing on: Friday's ring, as far round the week as it's come
-                let week = FridayCountdown(at: Clock.now(), calendar: .current)
-                return (week.isFriday ? Look.mark : Look.accent, week.ringLevel)
-            }
-        }()
+        let line = Day.line(s, state, at: now)
+        let (paint, filled) = Self.ringStyle(state, line: line)
         ZStack {
             Circle().stroke(paint.opacity(0.22), lineWidth: 3.5)
             Circle().trim(from: 0, to: filled).stroke(paint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))

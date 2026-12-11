@@ -11,6 +11,7 @@ enum Day {
         let length: Int
         let column: Int
         let columns: Int
+        var span = 1  // columns it covers: the free ones to its right, for its whole time, as Calendar widens an event
         var id: String { block.key }
     }
 
@@ -20,7 +21,8 @@ enum Day {
     }
 
     /// The day's blocks laid out as a calendar lays out events: side by side where they overlap, each cluster of
-    /// overlapping blocks sharing the width, each block in the first column free; clipped to the day.
+    /// overlapping blocks sharing the width, each block in the first column free and widened over the columns to its
+    /// right that are free for its whole time (11 Dec: "some things are squished"); clipped to the day.
     static func layout(_ blocks: [Snapshot.Block], on date: String, dayStart: String) -> [Placed] {
         let spans = blocks.compactMap { b -> (block: Snapshot.Block, top: Int, end: Int)? in
             guard let a = minutes(b.start, on: date, dayStart: dayStart),
@@ -32,8 +34,14 @@ enum Day {
         var clusterEnd = Int.min
         func flush() {
             let columns = (cluster.map(\.column).max() ?? -1) + 1
-            out += cluster.map { Placed(block: $0.block, top: $0.top, length: $0.end - $0.top, column: $0.column,
-                                        columns: columns) }
+            out += cluster.map { one in
+                var span = 1
+                while one.column + span < columns, !cluster.contains(where: {
+                    $0.column == one.column + span && $0.top < one.end && one.top < $0.end
+                }) { span += 1 }
+                return Placed(block: one.block, top: one.top, length: one.end - one.top, column: one.column,
+                              columns: columns, span: span)
+            }
             cluster = []
         }
         for span in spans {
@@ -78,6 +86,19 @@ enum Day {
         var share: Double
         var words: String
         var muted = false
+    }
+
+    /// What the ring fills with, as the Mac's Now bar's line: for work, how much of it is done, with what the timer has
+    /// run; in an event, how much of it has gone; free time, nothing (the Now bar and its sheet both draw it).
+    static func line(_ s: Snapshot, _ state: Now, at now: String) -> Line {
+        switch state {
+        case .timing(let itemId, _, let since, _):
+            return taskLine(s.todos.first { $0.id == itemId }, runningMin: since.flatMap { Words.minutes(from: $0, to: now) } ?? 0)
+        case .on(let block):
+            return block.isFixed ? eventLine(block, at: now) : taskLine(s.todos.first { $0.id == block.itemId })
+        case .free:
+            return Line(share: 0, words: "")
+        }
     }
 
     static func taskLine(_ todo: Snapshot.Todo?, runningMin: Int = 0) -> Line {

@@ -179,9 +179,11 @@ struct DayTimeline: View {
                             }
                             ForEach(column) { p in
                                 let w = dayWidth / CGFloat(p.columns)
+                                let wide = max(w * CGFloat(p.span) - 2, 10)  // over the columns free beside it
                                 BlockTile(block: p.block, s: s, past: p.block.end <= now && p.block.look != "running"
-                                              && p.block.look != "eating", height: CGFloat(p.length) * Self.hour / 60)
-                                    .frame(width: max(w - 2, 10), height: max(CGFloat(p.length) * Self.hour / 60 - 2, 18))
+                                              && p.block.look != "eating", height: CGFloat(p.length) * Self.hour / 60,
+                                          width: wide)
+                                    .frame(width: wide, height: max(CGFloat(p.length) * Self.hour / 60 - 2, 18))
                                     .offset(x: Self.gutter + CGFloat(index) * dayWidth + CGFloat(p.column) * w,
                                             y: CGFloat(p.top) * Self.hour / 60 + 1)
                                     .onTapGesture { opened = p.block }
@@ -258,6 +260,7 @@ struct BlockTile: View {
     let s: Snapshot
     var past = false
     var height: CGFloat = 60
+    var width: CGFloat = 200
 
     /// What you're timing or eating now: drawn in Friday's ink, as the Mac's Plan page draws a running timer.
     private var live: Bool { block.look == "running" || block.look == "eating" }
@@ -270,16 +273,19 @@ struct BlockTile: View {
                 HStack(spacing: 3) {
                     if block.look == "sitting" { Image(systemName: "timer").font(.system(size: 10)) }  // as the Mac's
                     if live { Circle().fill(paint).frame(width: 6, height: 6) }
+                    // the title takes the lines the tile has, the line under it one (11 Dec: "squished")
                     Text(block.title)
-                        .font(.system(size: height < 30 ? 11 : 13, weight: .semibold))
-                        .lineLimit(height < 44 ? 1 : 2)
+                        .font(.system(size: height < 30 || width < 84 ? 11.5 : 13, weight: .semibold))
+                        .lineLimit(height < 44 ? 1 : max(2, Int((height - 26) / 16)))
+                        .minimumScaleFactor(width < 84 ? 0.85 : 1)
                 }
+                .layoutPriority(1)
                 if height >= 44 { second }
             }
             .padding(.horizontal, 5)
             .padding(.vertical, height < 30 ? 1 : 4)
             Spacer(minLength: 0)
-            if block.isWork && !past && block.look == nil {
+            if block.isWork && !past && block.look == nil && width >= 96 {  // a narrow tile's is on its card
                 Button { Task { await phone.done(block.itemId) } } label: {
                     Image(systemName: "circle").font(.system(size: 15)).foregroundStyle(paint)
                 }
@@ -298,23 +304,36 @@ struct BlockTile: View {
         .accessibilityIdentifier(block.look.map { "block.\($0)" } ?? "block")
     }
 
-    /// The line under the title: its times; a sitting's with its length, as the Mac's; a timer counting up.
+    /// The line under the title: its times; a sitting's with its length, as the Mac's; a timer counting up. One line
+    /// always: where the whole doesn't fit, its shorter form ("1:05:32" for "Timing · 1:05:32", the start for 1–4pm).
     @ViewBuilder private var second: some View {
         Group {
             if block.look == "running", let since = Words.date(block.start, in: s.timezone) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in  // by the app's clock (a test's is shifted)
-                    Text("Timing · " + Words.hms(Clock.now(context.date).timeIntervalSince(since)))
+                    let clock = Words.hms(Clock.now(context.date).timeIntervalSince(since))
+                    fitted(["Timing · " + clock, clock])
                 }
             } else if block.look == "sitting" {
-                Text("\(s.words.span(block.start, block.end)) · \(Words.dur(Words.minutes(from: block.start, to: block.end) ?? 0))")
+                let length = Words.dur(Words.minutes(from: block.start, to: block.end) ?? 0)
+                fitted(["\(s.words.span(block.start, block.end)) · \(length)", length])
             } else if block.look == "eating" {
-                Text("Eating since \(s.words.clockTime(block.start))")
+                fitted(["Eating since \(s.words.clockTime(block.start))", "since \(s.words.clockTime(block.start))"])
+            } else if block.itemId < 0 {
+                fitted(["Sending to your Mac", "Sending"])
             } else {
-                Text(block.itemId < 0 ? "Sending to your Mac" : s.words.span(block.start, block.end))
+                fitted([s.words.span(block.start, block.end), s.words.clockTime(block.start)])
             }
         }
         .font(.system(size: 11, design: .monospaced))
         .foregroundStyle(.secondary)
+    }
+
+    /// The first of `forms` that fits on one line, else nothing.
+    private func fitted(_ forms: [String]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(forms, id: \.self) { Text($0).lineLimit(1).fixedSize() }
+            Color.clear.frame(width: 0, height: 0)
+        }
     }
 
     /// As the Mac's block says itself: "Timed Essay: 9–9:40am (40m)".
@@ -390,7 +409,11 @@ struct BlockDetail: View {
                         Button("Didn’t do it? Plan it again") { Task { await phone.settle(block, done: false); dismiss() } }
                             .font(.footnote)
                     } else if flexible && !past {
-                        HStack(spacing: 8) {  // large and first: what you came to the block for
+                        // large and first: what you came to the block for. Three never share a row (11 Dec: "Along-
+                        // side" broke in two): Switch takes the width, Alongside and Done share the row under it
+                        let three = !timedNow && other != nil
+                        let layout = three ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                        layout {
                             if timedNow {
                                 BigButton(icon: "pause.fill", label: "Pause", note: "Keeps the time for next time") {
                                     Task { await phone.stop(block.itemId, done: false) }
@@ -403,17 +426,19 @@ struct BlockDetail: View {
                                     Task { await phone.start(block.itemId, block.title) }
                                 }
                                 .accessibilityLabel(other != nil ? "Switch: time this instead" : "Start the timer")
-                                if other != nil {  // two things at once: this one too, and what you're timing goes on
+                            }
+                            HStack(spacing: 8) {
+                                if three {  // two things at once: this one too, and what you're timing goes on
                                     BigButton(icon: "plus", label: "Alongside", note: "Both at once") {
                                         Task { await phone.startAlongside(block.itemId, block.title) }
                                     }
                                     .accessibilityHint("Times this too: \(other ?? "") keeps going")
                                 }
+                                BigButton(icon: "checkmark", label: "Done", note: "Ticks it off") {
+                                    Task { timedNow ? await phone.stop(block.itemId, done: true) : await phone.done(block.itemId) }
+                                }
+                                .accessibilityLabel("Mark it done")
                             }
-                            BigButton(icon: "checkmark", label: "Done", note: "Ticks it off") {
-                                Task { timedNow ? await phone.stop(block.itemId, done: true) : await phone.done(block.itemId) }
-                            }
-                            .accessibilityLabel("Mark it done")
                         }
                     }
                     Text(Day.cardKinds[kind] ?? "").font(.footnote).foregroundStyle(Look.accent)
@@ -548,8 +573,9 @@ struct BigButton: View {
 
     var body: some View {
         let content = VStack(spacing: 3) {
-            Label(label, systemImage: icon).font(.subheadline.weight(.semibold))
+            Label(label, systemImage: icon).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
             Text(note).font(.caption2).multilineTextAlignment(.center).opacity(0.8).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)

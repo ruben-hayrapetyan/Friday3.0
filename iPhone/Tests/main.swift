@@ -382,6 +382,25 @@ await test("day: blocks on the timeline from your day start, side by side where 
     check(lone.allSatisfy { $0.columns == 1 }, "one after another isn't overlapping")
 }
 
+await test("day: a block widens over the columns to its right that are free for its whole time (11 Dec: squished)") {
+    let b = { (key: String, start: String, end: String) in
+        Snapshot.Block(key: key, itemId: 1, title: key, start: "2026-10-19T\(start)", end: "2026-10-19T\(end)")
+    }
+    // at 9 three begin, shortest first: lunch (column 0), a sitting (1), the timer (2); the lab at 9:40 finds column 0
+    // free and column 1 free for its whole time; the seminar at 10:15 has a call beside it in column 1
+    let placed = Day.layout([b("timer", "09:00", "11:00"), b("sitting", "09:00", "09:30"), b("lunch", "09:00", "09:20"),
+                             b("lab", "09:40", "10:10"), b("seminar", "10:15", "10:50"), b("call", "10:20", "10:40")],
+                            on: "2026-10-19", dayStart: "04:00")
+    let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.block.key, $0) })
+    check(placed.allSatisfy { $0.columns == 3 }, "one cluster, three across: \(placed.map(\.columns))")
+    check([by["lunch"]?.column, by["sitting"]?.column, by["timer"]?.column] == [0, 1, 2], "shortest first")
+    check(by["lab"]?.column == 0 && by["lab"]?.span == 2, "the lab takes column 1 too, free for its whole time")
+    check(by["lunch"]?.span == 1 && by["sitting"]?.span == 1, "never over what's beside it at the same time")
+    check(by["seminar"]?.column == 0 && by["seminar"]?.span == 1, "column 1 is the call's for part of its time")
+    check(by["call"]?.column == 1 && by["call"]?.span == 1, "the timer holds column 2 through the call")
+    check(by["timer"]?.span == 1, "the last column has nothing to its right")
+}
+
 await test("day: what's on now: the timer, else work at this time, else an event, else free until the next") {
     var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
     guard case .timing(_, "History essay", "2026-10-19T09:00", let block) = Day.now(s, at: "2026-10-19T09:30")
