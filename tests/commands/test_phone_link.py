@@ -8,9 +8,10 @@ scratch Friday driven as the phone would drive it."""
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from friday.commands.phone_link import VERSION, WEEK_DAYS
-from friday.commands.registry import PHONE, PHONE_COMMANDS, REGISTRY
+from friday.commands.registry import PHONE, PHONE_COMMANDS, REGISTRY, run
 from friday.core.items import FieldError
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
@@ -245,3 +246,89 @@ def test_the_phones_changes_reach_the_snapshot(app: App) -> None:
     said = phone.do("phone_snapshot")
     assert "Buy milk" in {t["title"] for t in said["todos"]}
     assert "Buy milk" in {b["title"] for b in said["plan"]["blocks"]}
+
+
+# the link's own word on how it's going (Settings → Phone): what the Mac app said, and when it stopped saying
+
+
+def link(app: App) -> dict | None:
+    return app.do("phone_status")["iphone"]
+
+
+def test_before_the_mac_app_says_anything_there_is_no_line(app: App) -> None:
+    """A Friday that doesn't link to an iPhone (yours, until the release) shows no iPhone line at all."""
+    assert link(app) is None
+
+
+def test_a_round_through_icloud_is_linked_and_synced_then(app: App) -> None:
+    app.do("phone_link_report", state="linked", said="ignored when linked")
+    assert link(app) == {"state": "linked", "said": None, "at": "2026-10-19T09:00", "synced": "2026-10-19T09:00"}
+
+
+def test_a_failed_round_says_why_and_keeps_when_one_last_went_through(app: App) -> None:
+    app.do("phone_link_report", state="linked")
+    app.at("2026-10-19T09:02").do("phone_link_report", state="failed", said="This Mac isn't online.")
+    assert link(app) == {"state": "failed", "said": "This Mac isn't online.", "at": "2026-10-19T09:02",
+                         "synced": "2026-10-19T09:00"}  # fmt: skip
+    app.at("2026-10-19T09:03").do("phone_link_report", state="linked")
+    assert link(app) == {"state": "linked", "said": None, "at": "2026-10-19T09:03", "synced": "2026-10-19T09:03"}
+
+
+def test_not_linked_says_why_and_never_synced_before_the_first_round(app: App) -> None:
+    said = "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses."
+    app.do("phone_link_report", state="unlinked", said=said)
+    assert link(app) == {"state": "unlinked", "said": said, "at": "2026-10-19T09:00", "synced": None}
+    app.at("2026-10-19T09:01").do("phone_link_report", state="failed", said="iCloud can't be reached right now.")
+    assert link(app)["synced"] is None  # no round ever went through: still none
+
+
+def test_three_minutes_without_a_word_the_link_has_stopped(app: App) -> None:
+    app.do("phone_link_report", state="linked")
+    assert link(app.at("2026-10-19T09:02"))["state"] == "linked"  # two quiet minutes: a report is due any moment
+    stopped = link(app.at("2026-10-19T09:03"))
+    assert stopped == {"state": "stopped", "said": None, "at": "2026-10-19T09:00", "synced": "2026-10-19T09:00"}
+    app.do("phone_link_report", state="failed", said="iCloud is busy.")  # stopped saying as it failed: still stopped
+    assert link(app.at("2026-10-19T09:06"))["state"] == "stopped"
+    app.do("phone_link_report", state="linked")
+    assert link(app)["state"] == "linked"
+
+
+def test_the_times_are_yours(app: App) -> None:
+    """Stored in UTC, shown in your time zone (New York here: 9am is 13:00Z)."""
+    app.do("phone_link_report", state="linked")
+    [row] = [r for r in app.table("kv") if r["key"] == "iphone_link"]
+    assert '"at": "2026-10-19T13:00Z"' in row["value"]
+    assert link(app)["at"] == "2026-10-19T09:00"
+
+
+def test_each_user_has_their_own_link(app: App) -> None:
+    """Friday's test users share a Mac's Friday (H224): one's iPhone link isn't another's."""
+    app.do("phone_link_report", state="linked")
+    assert run(app.conn, "phone_status", {}, now_utc=app.now_utc, user_id=2).result["iphone"] is None
+    run(app.conn, "phone_link_report", {"state": "failed", "said": "Not yours."}, now_utc=app.now_utc, user_id=2)
+    assert link(app)["state"] == "linked"
+
+
+def test_a_report_is_a_reading_not_a_change(app: App) -> None:
+    """Every minute, so nothing in your history, nothing to undo, and the plan isn't asked to change."""
+    before = app.do("status")["generation"]
+    for minute in range(3):
+        app.at(f"2026-10-19T09:0{minute}").do("phone_link_report", state="linked")
+    assert [r for r in app.table("command_log") if r["command"] == "phone_link_report"] == []
+    assert app.do("status")["generation"] == before
+
+
+def test_only_the_mac_app_says_how_the_link_is_going(app: App) -> None:
+    """The phone can't (registry.PHONE_COMMANDS): it would only be saying it's fine."""
+    assert "phone_link_report" not in PHONE_COMMANDS
+    with pytest.raises(FieldError) as refused:
+        as_phone(app).do("phone_link_report", state="linked")
+    assert refused.value.field == "command"
+    assert link(app) is None
+
+
+@pytest.mark.parametrize("body", [{"state": "fine"}, {"state": "failed", "said": "x" * 301}, {}])
+def test_a_report_says_one_of_three_things_briefly(app: App, body: dict) -> None:
+    with pytest.raises(ValidationError):
+        app.do("phone_link_report", **body)
+    assert link(app) is None

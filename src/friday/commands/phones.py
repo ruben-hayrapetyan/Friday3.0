@@ -16,6 +16,7 @@ from typing import Any
 from friday.api.commands import Changed, PhoneRef, PhoneSetInput
 from friday.api.types import Empty
 from friday.api.views import PairCode, PairedPhone, PhoneStatus
+from friday.commands.phone_link import iphone_link_of
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.core.items import FieldError
@@ -162,11 +163,13 @@ def phone_forget(ctx: Ctx, inp: PhoneRef) -> Changed:
 
 @query("phone_status")
 def phone_status(ctx: Ctx, inp: Empty) -> PhoneStatus:
-    """Whether Friday answers on your tailnet, at what address, and the phones paired with it."""
+    """Whether Friday answers on your tailnet, at what address, and the phones paired with it; and how the iPhone
+    app's link through iCloud is going, as the Mac app last said."""
     from friday.sync.tailnet import address, name  # what this Mac's Tailscale says, read when asked
 
     phones = [
         PairedPhone(id=k, name=p["name"], paired=ctx.local(p["paired"]) or "", last_used=ctx.local(p["last_used"]))
         for k, p in stored(ctx.conn, ctx.user_id, "phones").items()
     ]
-    return PhoneStatus(on=ctx.settings["phone"].on, address=address(), name=name(), phones=phones)
+    return PhoneStatus(on=ctx.settings["phone"].on, address=address(), name=name(), phones=phones,
+                       iphone=iphone_link_of(ctx))  # fmt: skip

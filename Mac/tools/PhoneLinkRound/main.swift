@@ -83,6 +83,7 @@ Task.detached {
     }
     guard let server = option("--server").flatMap(URL.init(string:)), let mac = option("--mac") else { exit(2) }
     let link = PhoneLink(store: zone, api: LocalFriday(base: server), mac: mac)
+    let reporter = LinkReporter(api: LocalFriday(base: server))  // as the app says how it's going (Settings → Phone)
     if let cloud = zone as? CloudStore { try? await cloud.subscribe() }
     let every = option("--every").flatMap(Double.init)
     let rounds = Int(option("--rounds") ?? (every == nil ? "1" : "0")) ?? 1  // 0: until stopped
@@ -91,7 +92,8 @@ Task.detached {
         round += 1
         let answered = await link.apply()
         let saved = await link.publish()
-        print("round \(round): \(answered) answered, snapshot \(saved ? "saved" : "unchanged"), token \(link.token == nil ? "-" : "kept")")
+        await reporter.say(link.report)
+        print("round \(round): \(answered) answered, snapshot \(saved ? "saved" : "unchanged"), token \(link.token == nil ? "-" : "kept"), \(link.failure ?? "linked")")
         if let every { try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000)) }
     }
     finished.signal()

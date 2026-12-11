@@ -1466,6 +1466,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/phone_link_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked */
+        post: operations["phone_link_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/phone_pair": {
         parameters: {
             query?: never;
@@ -3720,7 +3737,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether Friday answers on your tailnet, at what address, and the phones paired with it. */
+        /** Whether Friday answers on your tailnet, at what address, and the phones paired with it; and how the iPhone */
         get: operations["phone_status"];
         put?: never;
         post?: never;
@@ -6533,6 +6550,23 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /**
+         * IPhoneLink
+         * @description The Mac app's link to the iPhone app through iCloud, as it last said (C145; Settings → Phone).
+         */
+        IPhoneLink: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "linked" | "unlinked" | "failed" | "stopped";
+            /** Said */
+            said: string | null;
+            /** At */
+            at: string;
+            /** Synced */
+            synced: string | null;
+        };
         /** ImportChromaColorsResult */
         ImportChromaColorsResult: {
             /** Command Id */
@@ -9012,6 +9046,41 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /**
+         * PhoneLinkReport
+         * @description How the link to your iPhone is going, from Friday's Mac app (C145): `linked` (a round went through iCloud),
+         *     `unlinked` (it can't link, `said` says why) or `failed` (a round didn't go through, `said` says why).
+         */
+        PhoneLinkReport: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "linked" | "unlinked" | "failed";
+            /** Said */
+            said?: string | null;
+        };
+        /** PhoneLinkReportResult */
+        PhoneLinkReportResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** PhonePairResult */
         PhonePairResult: {
             /** Command Id */
@@ -9124,6 +9193,7 @@ export interface components {
             name: string | null;
             /** Phones */
             phones: components["schemas"]["PairedPhone"][];
+            iphone?: components["schemas"]["IPhoneLink"] | null;
         };
         /**
          * PinInput
@@ -16631,6 +16701,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PhoneForgetResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    phone_link_report: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneLinkReport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneLinkReportResult"];
                 };
             };
             /** @description Validation Error */

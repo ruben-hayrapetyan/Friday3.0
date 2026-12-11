@@ -6216,6 +6216,77 @@
     }
    }
   },
+  "/api/c/phone_link_report": {
+   "post": {
+    "summary": "How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked",
+    "operationId": "phone_link_report",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PhoneLinkReport"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneLinkReportResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/phone_pair": {
    "post": {
     "summary": "A one-time code for the QR code a phone scans to pair, good for ten minutes.",
@@ -13824,7 +13895,7 @@
   },
   "/api/q/phone_status": {
    "get": {
-    "summary": "Whether Friday answers on your tailnet, at what address, and the phones paired with it.",
+    "summary": "Whether Friday answers on your tailnet, at what address, and the phones paired with it; and how the iPhone",
     "operationId": "phone_status",
     "responses": {
      "200": {
@@ -21599,6 +21670,56 @@
     "title": "Happening",
     "description": "One thing in `diagnose`'s timeline."
    },
+   "IPhoneLink": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "enum": [
+       "linked",
+       "unlinked",
+       "failed",
+       "stopped"
+      ],
+      "title": "State"
+     },
+     "said": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Said"
+     },
+     "at": {
+      "type": "string",
+      "title": "At"
+     },
+     "synced": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Synced"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "state",
+     "said",
+     "at",
+     "synced"
+    ],
+    "title": "IPhoneLink",
+    "description": "The Mac app's link to the iPhone app through iCloud, as it last said (C145; Settings \u2192 Phone)."
+   },
    "ImportChromaColorsResult": {
     "properties": {
      "command_id": {
@@ -28960,6 +29081,108 @@
     ],
     "title": "PhoneForgetResult"
    },
+   "PhoneLinkReport": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "enum": [
+       "linked",
+       "unlinked",
+       "failed"
+      ],
+      "title": "State"
+     },
+     "said": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 300
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Said"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "state"
+    ],
+    "title": "PhoneLinkReport",
+    "description": "How the link to your iPhone is going, from Friday's Mac app (C145): `linked` (a round went through iCloud),\n`unlinked` (it can't link, `said` says why) or `failed` (a round didn't go through, `said` says why)."
+   },
+   "PhoneLinkReportResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "PhoneLinkReportResult"
+   },
    "PhonePairResult": {
     "properties": {
      "command_id": {
@@ -29292,6 +29515,16 @@
       },
       "type": "array",
       "title": "Phones"
+     },
+     "iphone": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/IPhoneLink"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,

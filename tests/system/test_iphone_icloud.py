@@ -87,3 +87,5 @@ def test_the_phone_and_the_mac_link_through_your_icloud(world: tuple[int, str, i
     assert tested.returncode == 0, "\n".join(failed[-30:]) or tested.stdout[-3000:]
     titles = [i["title"] for i in ask(friday_port, "items")]  # type: ignore[union-attr]
     assert titles.count("Pick up the dry cleaning") == 1  # made on the Mac, once, from the phone through iCloud
+    link = ask(friday_port, "phone_status")["iphone"]  # type: ignore[index]
+    assert (link["state"], link["said"]) == ("linked", None)  # Settings → Phone: linked through iCloud

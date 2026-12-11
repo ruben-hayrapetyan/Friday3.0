@@ -119,6 +119,37 @@ describe("Phone", () => {
     expect((await waitForSent("phone_forget")).body).toEqual({ id: 1 })
     expect(await screen.findByText("Alex's iPhone removed")).toBeTruthy()
   })
+
+  it("has no iPhone line until the Mac app says how its link is going (your Friday, until the release)", async () => {
+    undo.push(answer("phone_status", () => ({ json: off })))
+    await openFriday("/settings/phone")
+    await screen.findByText("Off: Friday answers on this Mac alone.")
+    expect(screen.queryByText("iPhone app")).toBeNull()
+  })
+
+  it("says how the iPhone app's link through iCloud is going, in the Mac app's words", async () => {
+    const link = { state: "linked", said: null, at: "2026-11-12T13:58", synced: "2026-11-12T13:58" }
+    let iphone: Record<string, unknown> = link
+    undo.push(answer("phone_status", () => ({ json: { ...off, iphone } })))
+    const { client } = await openFriday("/settings/phone")
+    expect(await screen.findByText("iPhone app")).toBeTruthy()
+    const line = () => screen.getByText("iPhone app").nextElementSibling as HTMLElement
+    expect(line().textContent).toBe("Linked through iCloud · last synced 1:58pm")
+    expect(line().style.color).toBe("")
+    const shown = async (said: Record<string, unknown>, words: string) => {
+      iphone = said
+      await client.invalidateQueries({ queryKey: ["phone_status"] })
+      await waitFor(() => expect(line().textContent).toBe(words))
+      expect(line().style.color).toBe(said.state === "linked" ? "" : "var(--fr-warn)")
+    }
+    await shown({ state: "failed", said: "This Mac isn't online.", at: "2026-11-12T14:00", synced: "2026-11-12T13:58" },
+                "Couldn't sync at 2pm. This Mac isn't online.")
+    await shown({ state: "unlinked", said: "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses.", at: "2026-11-12T14:00", synced: null },
+                "Not linked. Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses.")
+    await shown({ state: "stopped", said: null, at: "2026-11-12T13:58", synced: "2026-11-12T13:58" }, "Hasn't synced since 1:58pm.")
+    await shown({ state: "stopped", said: "This Mac isn't online.", at: "2026-11-12T13:58", synced: null }, "Not linked.")
+    await shown(link, "Linked through iCloud · last synced 1:58pm")
+  })
 })
 
 type Status = Record<string, unknown>

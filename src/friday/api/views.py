@@ -833,11 +833,21 @@ class PairedPhone(Model):
     last_used: str | None
 
 
+class IPhoneLink(Model):
+    """The Mac app's link to the iPhone app through iCloud, as it last said (C145; Settings → Phone)."""
+
+    state: Literal["linked", "unlinked", "failed", "stopped"]  # stopped: not heard from in three minutes
+    said: str | None  # why not linked, or why a round didn't go through, in the Mac app's words
+    at: str  # when the Mac app last said, local
+    synced: str | None  # when a round last went through, local; None before the first
+
+
 class PhoneStatus(Model):
     on: bool
     address: str | None  # this Mac's Tailscale address, when Tailscale is up
     name: str | None  # and its name there
     phones: list[PairedPhone]
+    iphone: IPhoneLink | None = None  # the iPhone app's link, once the Mac app has said how it's going
 
 
 class EventModeOut(Model):

@@ -1,7 +1,8 @@
 // Settings → Phone (C61, 8 Nov: your phone's browser over Tailscale, everything Friday does; paired by scanning a QR
 // code; paired until you remove it). The switch makes Friday answer on this Mac's Tailscale address too; a phone
 // opens Friday only once paired. Everything stays on this Mac: the phone is a window onto it, so the Mac must be on
-// and awake for the phone to reach it.
+// and awake for the phone to reach it. Below, the iPhone app's link through iCloud (C145, 10 Dec: "yes" to a line
+// saying how it's going), once the Mac app has said: linked and when it last synced, or why not.
 
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
@@ -11,6 +12,21 @@ import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { SectionHead } from "./SettingsPage"
+
+/** The iPhone app's link as the Mac app last said it (phone_status.iphone): one line, in the Mac app's own words. */
+export function iphoneWords(link: Schemas["IPhoneLink"], today: string): string {
+  const since = link.synced ? when(link.synced, today) : null
+  switch (link.state) {
+    case "linked":
+      return `Linked through iCloud · last synced ${since ?? when(link.at, today)}`
+    case "unlinked":
+      return `Not linked. ${link.said ?? ""}`.trim()
+    case "failed":
+      return `Couldn't sync at ${when(link.at, today)}. ${link.said ?? ""}`.trim()
+    case "stopped":
+      return since ? `Hasn't synced since ${since}.` : "Not linked."
+  }
+}
 
 export function Phone() {
   const { today } = useShell()
@@ -75,6 +91,14 @@ export function Phone() {
           </div>
         ))}
       </div>
+      {status.iphone && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span className="fr-eyebrow">iPhone app</span>
+          <span className="fr-kicker" style={{ color: status.iphone.state === "linked" ? undefined : "var(--fr-warn)" }}>
+            {iphoneWords(status.iphone, today)}
+          </span>
+        </div>
+      )}
     </div>
   )
 }

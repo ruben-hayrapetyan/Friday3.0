@@ -964,6 +964,7 @@ final class MemoryStore: RecordStore {
     var deleted: [String: Int] = [:]
     var change = 0
     var failSaves = false
+    var failChanges = false
     var saved: [LinkRecord] = []
 
     func save(_ record: LinkRecord) async throws {
@@ -981,6 +982,7 @@ final class MemoryStore: RecordStore {
     }
 
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
+        if failChanges { throw StandInStore.Refused(status: 503) }
         let since = Int(token ?? "0") ?? 0
         let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
         let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
@@ -999,8 +1001,15 @@ final class FakeFriday: FridayAPI {
     var sent: [(command: String, input: [String: Any], once: String)] = []
     var answers: [String: (status: Int, answer: Any?)] = [:]
     var silent = false
+    var told: [(command: String, input: [String: Any])] = []
 
     func query(_ name: String) async -> Any? { name == "phone_snapshot" ? snapshot : nil }
+
+    func tell(_ command: String, _ input: [String: Any]) async -> Bool {
+        if silent { return false }
+        told.append((command, input))
+        return true
+    }
 
     func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)? {
         if silent { return nil }
@@ -1042,14 +1051,82 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
 }
 
-test("phone link: only Friday Test with its iCloud profile links for now, under an id of its own") {
-    check(PhoneLinkService.links(isTest: true, hasProfile: true), "Friday Test, profiled: links")
-    check(!PhoneLinkService.links(isTest: false, hasProfile: true), "your Friday: not until the release")
-    check(!PhoneLinkService.links(isTest: true, hasProfile: false), "no profile: no iCloud, no link")
+test("phone link: your Friday says nothing until the release; Friday Test links with its iCloud profile, under an id of its own") {
+    check(PhoneLinkService.build(isTest: false, hasProfile: true) == .silent, "yours: not until the release")
+    check(PhoneLinkService.build(isTest: false, hasProfile: false) == .silent, "yours, no profile: silent all the same")
+    check(PhoneLinkService.build(isTest: true, hasProfile: true) == .may, "Friday Test, profiled: links")
+    check(PhoneLinkService.build(isTest: true, hasProfile: false) == .unlinked(PhoneLinkService.noProfile),
+          "Friday Test without it: says why")
     let defaults = UserDefaults(suiteName: "phone-link-test-\(UUID().uuidString)")!
     let id = PhoneLinkService.macID(defaults)
     check(id.hasPrefix("mac-") && id.count == 12 && id.allSatisfy(\.isASCII), "a plain id: \(id)")
     check(PhoneLinkService.macID(defaults) == id, "kept from one start to the next")
+}
+
+test("phone link: iCloud's states and errors in words, on this Mac or on the iPhone") {
+    check(CloudStore.words(for: .available, on: .mac) == nil, "signed in: nothing to say")
+    check(CloudStore.words(for: .noAccount, on: .mac)
+          == "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses.", "no account, Mac")
+    check(CloudStore.words(for: .noAccount, on: .iPhone)
+          == "Sign in to iCloud in Settings on this iPhone, with the Apple ID your Mac uses.", "no account, iPhone")
+    check(CloudStore.words(for: .restricted, on: .mac) == "iCloud is restricted on this Mac (Screen Time or a profile).", "restricted")
+    check(CloudStore.words(for: .temporarilyUnavailable, on: .iPhone)
+          == "iCloud isn't ready on this iPhone yet: it may still be signing in.", "signing in")
+    check(CloudStore.words(for: .couldNotDetermine, on: .mac) == "iCloud can't be reached right now.", "unknown")
+    check(CloudStore.words(for: CKError(.networkUnavailable), on: .mac) == "This Mac isn't online.", "offline")
+    check(CloudStore.words(for: CKError(.networkFailure), on: .iPhone) == "This iPhone isn't online.", "network failed")
+    check(CloudStore.words(for: CKError(.notAuthenticated), on: .mac) == CloudStore.words(for: .noAccount, on: .mac),
+          "signed out mid-round: sign in")
+    check(CloudStore.words(for: CKError(.quotaExceeded), on: .mac) == "Your iCloud storage is full.", "full")
+    for busy in [CKError.Code.serviceUnavailable, .requestRateLimited, .zoneBusy] {
+        check(CloudStore.words(for: CKError(busy), on: .mac) == "iCloud is busy. Friday tries again by itself.", "busy \(busy)")
+    }
+    check(CloudStore.words(for: CKError(.internalError), on: .mac) == "iCloud can't be reached right now.", "anything else")
+    check(CloudStore.words(for: URLError(.timedOut), on: .mac) == "iCloud can't be reached right now.", "not iCloud's own")
+    check(CloudStore.Side.here == .mac, "on the Mac, the Mac's words")
+    let standIn = StandInStore(base: URL(string: "http://127.0.0.1:9/")!)
+    check(standIn.words(for: StandInStore.Refused(status: 503)) == "The stand-in for iCloud answered 503.", "stand-in refused")
+    check(standIn.words(for: URLError(.cannotConnectToHost)) == "The stand-in for iCloud can't be reached.", "stand-in gone")
+    check(MemoryStore().words(for: URLError(.timedOut)) == "The link's records can't be reached right now.", "any other zone")
+}
+
+test("phone link: a round that doesn't go through says why; the next that does says linked") {
+    let (link, _, _) = linked()
+    waited { await link.round() }
+    check(link.report == .linked && link.failure == nil, "went through: \(link.report)")
+    let (fresh, failing, _) = linked()
+    failing.failSaves = true
+    waited { await fresh.round() }
+    check(fresh.report == .failed("The link's records can't be reached right now."), "saving failed: \(fresh.report)")
+    failing.failSaves = false
+    waited { await fresh.round() }
+    check(fresh.report == .linked, "the next round went: linked again")
+    failing.failChanges = true
+    waited { await fresh.round() }
+    check(fresh.report == .failed("The link's records can't be reached right now."), "reading failed: \(fresh.report)")
+    check(LinkReport.failed("x").input as NSDictionary == ["state": "failed", "said": "x"] as NSDictionary, "as sent")
+    check(LinkReport.unlinked("y").input as NSDictionary == ["state": "unlinked", "said": "y"] as NSDictionary, "as sent")
+    check(LinkReport.linked.input as NSDictionary == ["state": "linked"] as NSDictionary, "as sent")
+}
+
+test("phone link: how it's going is said when it changes and every minute, again when not taken") {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    check(LinkReporter.due(.linked, after: nil, now: start), "never said: due")
+    check(!LinkReporter.due(.linked, after: (.linked, start), now: start.addingTimeInterval(59)), "the same, within the minute")
+    check(LinkReporter.due(.linked, after: (.linked, start), now: start.addingTimeInterval(60)), "the same, a minute on")
+    check(LinkReporter.due(.failed("offline"), after: (.linked, start), now: start.addingTimeInterval(1)), "changed: at once")
+    check(LinkReporter.due(.failed("full"), after: (.failed("offline"), start), now: start.addingTimeInterval(1)),
+          "another reason: at once")
+    let friday = FakeFriday()
+    let reporter = LinkReporter(api: friday)
+    check(waited { await reporter.say(.linked, now: start) }, "first: said")
+    check(!waited { await reporter.say(.linked, now: start.addingTimeInterval(15)) }, "a round later: not again")
+    friday.silent = true
+    check(!waited { await reporter.say(.failed("offline"), now: start.addingTimeInterval(30)) }, "the server didn't take it")
+    friday.silent = false
+    check(waited { await reporter.say(.failed("offline"), now: start.addingTimeInterval(45)) }, "so said next round")
+    check(friday.told.map(\.command) == ["phone_link_report", "phone_link_report"]
+          && friday.told.last?.input["said"] as? String == "offline", "as the Mac's own: \(friday.told.map(\.input))")
 }
 
 test("phone link: a record kept in iCloud is the same record back; a change token survives as text") {

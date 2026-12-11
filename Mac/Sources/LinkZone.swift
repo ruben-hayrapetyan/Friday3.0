@@ -20,6 +20,12 @@ protocol RecordStore: AnyObject {
     /// Every record changed after `token` as it is now, oldest first; the names deleted after it; the token to ask
     /// with next time. A nil token is the zone's start.
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?)
+    /// What went wrong with the zone, in words for Settings → Phone ("This Mac isn't online.").
+    func words(for error: Error) -> String
+}
+
+extension RecordStore {
+    func words(for error: Error) -> String { "The link's records can't be reached right now." }
 }
 
 enum LinkZone {
@@ -46,6 +52,10 @@ final class StandInStore: RecordStore {
 
     init(base: URL) {
         self.base = base
+    }
+
+    func words(for error: Error) -> String {
+        (error as? Refused).map { "The stand-in for iCloud answered \($0.status)." } ?? "The stand-in for iCloud can't be reached."
     }
 
     func save(_ record: LinkRecord) async throws {
