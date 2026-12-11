@@ -3,13 +3,23 @@
 # (Mac/provision.sh), so it may use your iCloud, CloudKit's Development environment: what the tests play the Mac's
 # side with, against a demo Friday (never Friday Test itself, which you open; never your Friday).
 #
-#   Mac/tools/PhoneLinkRound/PhoneLinkApp.sh OUT_DIR      → OUT_DIR/PhoneLink.app/Contents/MacOS/phonelink
+#   Mac/tools/PhoneLinkRound/PhoneLinkApp.sh OUT_DIR [friday]  → OUT_DIR/PhoneLink.app/Contents/MacOS/phonelink
+#
+# `friday`: signed as your Friday is when deploy.sh installs it (its id, development profile and iCloud entitlements),
+# to prove that signature runs and reaches iCloud before your Friday is deployed with it.
 set -euo pipefail
 cd "$(dirname "$0")"
 MAC="$(cd ../.. && pwd)"
-OUT="${1:?usage: PhoneLinkApp.sh OUT_DIR}"
+OUT="${1:?usage: PhoneLinkApp.sh OUT_DIR [friday]}"
+ID=com.rubenhayrapetyan.friday.test
 PROFILE="$MAC/profiles/FridayTest.provisionprofile"
-[ -f "$PROFILE" ] || { echo "no Friday Test profile: run Mac/provision.sh" >&2; exit 2; }
+ENTITLEMENTS="$MAC/entitlements/test-icloud.plist"  # Friday Test's: CloudKit's Development, push
+if [ "${2:-}" = friday ]; then
+  ID=com.rubenhayrapetyan.friday.web
+  PROFILE="$MAC/profiles/Friday-development.provisionprofile"
+  ENTITLEMENTS="$MAC/entitlements/friday-icloud-dev.plist"
+fi
+[ -f "$PROFILE" ] || { echo "no profile $PROFILE: run Mac/provision.sh" >&2; exit 2; }
 IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: [^"]*\)"$/\1/p' | head -1)"
 [ -n "$IDENTITY" ] || { echo "no Apple Development certificate in your keychain" >&2; exit 2; }
 APP="$OUT/PhoneLink.app"
@@ -22,7 +32,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>com.rubenhayrapetyan.friday.test</string>
+  <key>CFBundleIdentifier</key><string>$ID</string>
   <key>CFBundleExecutable</key><string>phonelink</string>
   <key>CFBundleName</key><string>PhoneLink</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -32,6 +42,5 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
-ENTITLEMENTS="$MAC/entitlements/test-icloud.plist"  # Friday Test's: CloudKit's Development, push
 codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS" --timestamp=none "$APP"
 echo "$APP"

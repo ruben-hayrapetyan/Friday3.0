@@ -1051,12 +1051,16 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
 }
 
-test("phone link: your Friday says nothing until the release; Friday Test links with its iCloud profile, under an id of its own") {
-    check(PhoneLinkService.build(isTest: false, hasProfile: true) == .silent, "yours: not until the release")
-    check(PhoneLinkService.build(isTest: false, hasProfile: false) == .silent, "yours, no profile: silent all the same")
+test("phone link: a build with its iCloud profile links, each Friday in its own zone, under an id of its own") {
+    check(PhoneLinkService.build(isTest: false, hasProfile: true) == .may, "yours as deploy.sh installs it: links")
+    check(PhoneLinkService.build(isTest: false, hasProfile: false) == .silent, "a download, no profile: says nothing")
     check(PhoneLinkService.build(isTest: true, hasProfile: true) == .may, "Friday Test, profiled: links")
     check(PhoneLinkService.build(isTest: true, hasProfile: false) == .unlinked(PhoneLinkService.noProfile),
           "Friday Test without it: says why")
+    check(PhoneLinkService.zone(isTest: false) == CloudStore.zoneName && CloudStore.zoneName == "FridayLink",
+          "yours: the zone your iPhone reads")
+    check(PhoneLinkService.zone(isTest: true) == "FridayTestLink" && PhoneLinkService.zone(isTest: true) != CloudStore.zoneName,
+          "Friday Test's own: a change on your phone is never made by both")
     let defaults = UserDefaults(suiteName: "phone-link-test-\(UUID().uuidString)")!
     let id = PhoneLinkService.macID(defaults)
     check(id.hasPrefix("mac-") && id.count == 12 && id.allSatisfy(\.isASCII), "a plain id: \(id)")
