@@ -442,7 +442,7 @@ struct BlockDetail: View {
                         }
                     }
                     Text(Day.cardKinds[kind] ?? "").font(.footnote).foregroundStyle(Look.accent)
-                    if let todo, !block.isFixed, kind != "meal" { facts(todo, today: today, worked: worked) }
+                    if let todo, !block.isFixed, kind != "meal" { TodoFacts(todo: todo, s: s, today: today) }
                     actions(kind: kind, flexible: flexible, past: past, todo: todo, event: event)
                     if let series = event?.seriesId {
                         Button("Make this the last one") {
@@ -490,19 +490,6 @@ struct BlockDetail: View {
     /// An event whose time you choose what to do with: not one you hid, filtered, or that holds a to-do's time alone.
     static func choosable(_ e: Snapshot.Event) -> Bool {
         e.leftOut == nil || ["skipped", "through", "free"].contains(e.leftOut ?? "")
-    }
-
-    @ViewBuilder private func facts(_ todo: Snapshot.Todo, today: String, worked: Int) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-            GridRow { Text("Due").foregroundStyle(.secondary); Text(todo.due.map { s.words.when($0, today: today) } ?? "—") }
-            GridRow { Text("Deadline").foregroundStyle(.secondary); Text(Day.firm[todo.firmness ?? ""] ?? "—") }
-            GridRow {
-                Text("Remaining").foregroundStyle(.secondary)
-                Text(todo.remainingMin.map { "\(Words.dur($0)) left" + (todo.durationMin.map { " of \(Words.dur($0))" } ?? "") } ?? "—")
-            }
-            if worked > 0 { GridRow { Text("Done so far").foregroundStyle(.secondary); Text(Words.dur(worked)) } }
-        }
-        .font(.footnote)
     }
 
     /// The card's last row, as the Mac's: might not happen, pin or unlock, skip this one, delete (a repeat asks which).
@@ -702,5 +689,26 @@ struct AllDayRow: View {
             }
             .padding(.horizontal, 8).padding(.bottom, 8)
         }
+    }
+}
+
+/// A to-do's facts, as the Mac's card lists them: due, how hard the deadline is, what's left, what's done so far.
+struct TodoFacts: View {
+    let todo: Snapshot.Todo
+    let s: Snapshot
+    let today: String
+
+    var body: some View {
+        let worked = todo.doneMin ?? 0
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            GridRow { Text("Due").foregroundStyle(.secondary); Text(todo.due.map { s.words.when($0, today: today) } ?? "—") }
+            GridRow { Text("Deadline").foregroundStyle(.secondary); Text(Day.firm[todo.firmness ?? ""] ?? "—") }
+            GridRow {
+                Text("Remaining").foregroundStyle(.secondary)
+                Text(todo.remainingMin.map { "\(Words.dur($0)) left" + (todo.durationMin.map { " of \(Words.dur($0))" } ?? "") } ?? "—")
+            }
+            if worked > 0 { GridRow { Text("Done so far").foregroundStyle(.secondary); Text(Words.dur(worked)) } }
+        }
+        .font(.footnote)
     }
 }

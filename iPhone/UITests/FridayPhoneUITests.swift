@@ -184,6 +184,47 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(containing("No Results").waitForExistence(timeout: 5), "nothing matches: said so")
     }
 
+    func test4b_aToDoOpensItsCardAsTheMacsToDoDetailsDoes() {
+        // 11 Dec, the user: "can you click into a todo or no?" ... "add those when i click into it"
+        XCTAssert(app.tabBars.buttons["To-do"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["To-do"].tap()
+        let search = app.searchFields["Search to-dos"]
+        XCTAssert(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("seminar")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'todo.row' AND label CONTAINS %@", "Seminar paper")).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssert(app.staticTexts["todo.title"].waitForExistence(timeout: 5), "its card")
+        XCTAssertEqual(app.staticTexts["todo.title"].label, "Seminar paper")
+        for (name, what) in [("Start the timer", "Start"), ("Mark it done", "Done"), ("Might not happen", "might not happen"),
+                             ("Delete", "Delete")] {
+            XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.exists, "\(what) on the card")
+        }
+        XCTAssert(containing("Due").exists && containing("Deadline").exists && containing("Remaining").exists, "its facts")
+        let session = app.buttons["todo.session"].firstMatch
+        XCTAssert(containing("Planned sessions").exists && session.exists, "when it's planned")
+        shot("4b-todo-card")
+        session.tap()  // that day on the calendar, the card closed
+        XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 5))
+        let calendarShown = NSPredicate { _, _ in self.app.tabBars.buttons["Calendar"].isSelected && !self.app.staticTexts["todo.title"].exists }
+        wait(for: [XCTNSPredicateExpectation(predicate: calendarShown, object: nil)], timeout: 5)
+        // Done shows at once and the card stays open, to open it again
+        app.tabBars.buttons["To-do"].tap()
+        let essay = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'todo.row' AND label CONTAINS %@", "FWS essay draft")).firstMatch
+        XCTAssert(search.waitForExistence(timeout: 5))
+        search.tap()
+        if search.buttons["Clear text"].exists { search.buttons["Clear text"].tap() }  // the search before, if it's kept
+        search.typeText("essay draft")
+        XCTAssert(essay.waitForExistence(timeout: 5), "found")
+        essay.tap()
+        XCTAssert(app.staticTexts["todo.title"].waitForExistence(timeout: 5))
+        app.buttons["Mark it done"].tap()
+        XCTAssert(app.buttons["Open again"].waitForExistence(timeout: 2), "done at once, the card still open")
+        app.buttons["Open again"].tap()
+        XCTAssert(app.buttons["Mark it done"].waitForExistence(timeout: 2), "open again at once")
+    }
+
     func test5_theInboxAsksAndIsAnsweredAtOnce() {
         let inbox = app.tabBars.buttons["Inbox"]
         XCTAssert(inbox.waitForExistence(timeout: 60))
