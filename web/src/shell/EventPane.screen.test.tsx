@@ -443,6 +443,6 @@ describe("an event's calendar, changed as Calendar changes it", () => {
     await user.click(option)
     expect((await waitForSent("event_calendar")).body).toEqual({ id: made.item.id, calendar: "move-home" })
     expect(screen.getByRole("button", { name: "Calendar" }).textContent).toContain("Home move") // at once
-    await waitFor(async () => expect(((await friday.q("item", { id: made.item.id })) as { item: { calendar: string | null } }).item.calendar).toBe("Home move"))
+    await waitFor(async () => expect(((await friday.q("item", { id: String(made.item.id) })) as { item: { calendar: string | null } }).item.calendar).toBe("Home move"))
   })
 })
