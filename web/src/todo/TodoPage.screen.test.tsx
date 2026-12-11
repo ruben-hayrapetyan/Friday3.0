@@ -360,6 +360,18 @@ describe("the To-do page", () => {
     await waitFor(() => expect(screen.queryAllByRole("checkbox", { name: "Mark not done" })).toHaveLength(0))
   })
 
+  it("shows done work under Show done, never what you deleted (11 Dec: deleted ones were listed with it)", async () => {
+    const add = async (title: string) => ((await friday.c("add", { title, duration_min: 30 })) as { result: { item: Item } }).result.item.id
+    const finished = await add("Return the library book")
+    const deleted = await add("Abandoned essay idea")
+    await friday.c("done", { id: finished })
+    await friday.c("drop", { id: deleted })
+    await friday.c("settings_set", { key: "todo_view", value: { ...DEFAULT_VIEW, show_done: true } })
+    await openFriday("/todo")
+    expect(await row("Return the library book")).toBeTruthy()
+    expect(screen.queryByTitle(`Abandoned essay idea${TIP}`)).toBeNull()
+  })
+
   it("names the done section Done", async () => {
     const { user } = await openFriday("/todo")
     await row(await nextHomework())

@@ -95,7 +95,8 @@ export function TodoPage() {
   const selected = params.get("item") ? Number(params.get("item")) : null
   const found = params.get("found") === "1"
   const list: List = (LISTS as readonly string[]).includes(params.get("list") ?? "") ? (params.get("list") as List) : "Short term"
-  const all = (useAllItems(showDone).data ?? []).filter((i) => showDone || i.status === "todo")
+  // Show done adds what's done, never what you deleted or a repeat's skipped time (11 Dec: deleted ones were listed)
+  const all = (useAllItems(showDone).data ?? []).filter((i) => i.status === "todo" || (showDone && i.status === "done"))
   const listed = withoutStepProjects(all) // a project made of steps isn't a to-do: its steps are (proposal (h))
   const items = list === "Due" ? listed.filter(isDueWork) : listed.filter((i) => i.long_term === (list === "Long term"))
   const blocks = useHorizon().data?.blocks ?? []

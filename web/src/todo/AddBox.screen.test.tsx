@@ -2,8 +2,9 @@
 // each field yourself (kind, tag, due, length, repeat), the question when there's no due date, Shift-Enter from any
 // field, Escape, the Long term list and the AI fallback for a line the grammar can't read.
 import { configure, screen, waitFor, within } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
+import { DEFAULT_VIEW } from "./todoView"
 
 // A real server, replanning after each change: a moment longer than the default second to answer.
 configure({ asyncUtilTimeout: 5000 })
@@ -20,6 +21,11 @@ async function todo(route = "/todo") {
 const chip = (tip: string) => screen.getByTitle(tip)
 /** The open chip's panel, by its tip. */
 const panel = (tip: string) => screen.getByText(tip, { selector: "span" }).parentElement as HTMLElement
+
+// the To-do page's view is kept with your settings (todo_view), so one test's Show done or grouping would be the next's
+afterEach(async () => {
+  await friday.c("settings_set", { key: "todo_view", value: DEFAULT_VIEW })
+})
 
 describe("the add line", () => {
   it("reads a line as you type it, fills in its section's kind, and adds it on Enter", async () => {
