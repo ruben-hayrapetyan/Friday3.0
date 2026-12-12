@@ -345,6 +345,7 @@
   "sessions": []
  },
  "plan_id": 1,
+ "repeats": [],
  "show_past_plan": true,
  "sleep": null,
  "suggestions": 0,

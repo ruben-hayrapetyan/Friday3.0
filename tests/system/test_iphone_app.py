@@ -155,11 +155,19 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     home = {"id": "home", "name": "Home", "account": "iCloud", "type": "caldav", "color": "#3a5a8c", "writable": True}
     flight = {"id": "f1", "calendar": "home", "title": "Flight to Denver", "start": "2027-04-16T08:00:00-04:00",
               "end": "2027-04-16T11:30:00-04:00", "location": "ITH"}  # fmt: skip
-    ask(friday_port, "mac_sync", {"calendars": [home], "events": [flight], "since": "2026-11-11T00:00:00-05:00",
+    # and a club on Tuesdays and Thursdays since September: drawn on the phone from its rule past the Mac's year
+    club = [{"id": f"club@{n}", "calendar": "home", "title": "Climbing Club", "start": f"2027-06-0{n}T19:00:00-04:00",
+             "end": f"2027-06-0{n}T21:00:00-04:00", "series": "club", "rule": "FREQ=WEEKLY;BYDAY=TU,TH",
+             "series_start": "2026-09-01T19:00:00-04:00"} for n in (1, 3)]  # fmt: skip
+    ask(friday_port, "mac_sync", {"calendars": [home], "events": [flight, *club], "since": "2026-11-11T00:00:00-05:00",
                                   "until": "2027-11-12T00:00:00-05:00"})  # fmt: skip
-    asks = lambda s: any("Seminar paper" in json.dumps(d) for d in s.get("decisions", []))  # noqa: E731
-    flies = lambda s: any(e["title"] == "Flight to Denver" for e in s.get("ahead", []))  # noqa: E731
-    until(lambda: asks(phone_shows(zone)) and flies(phone_shows(zone)))
+
+    def ready(s: dict) -> bool:  # the Inbox asks; the flight and the club have reached the phone
+        asks = any("Seminar paper" in json.dumps(d) for d in s.get("decisions", []))
+        flies = any(e["title"] == "Flight to Denver" for e in s.get("ahead", []))
+        return asks and flies and any(r["title"] == "Climbing Club" for r in s.get("repeats", []))
+
+    until(lambda: ready(phone_shows(zone)))
     screen_tests(app, world, "FridayPhoneUITests", shots)
     # what the phone changed, made on the Mac once
     titles = [i["title"] for i in ask(friday_port, "items")]  # type: ignore[union-attr]
@@ -170,7 +178,7 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     assert not any("Seminar paper" in json.dumps(d) for d in status["decisions"])  # type: ignore[index]
     assert status["timer"] is None or status["timer"]["item_id"] is None  # type: ignore[index]
     expected = {"1-calendar", "2-list", "3-todo", "3b-event", "3c-show", "4-search", "4b-todo-card", "5-inbox",
-                "6-timing", "7-no-mac", "8-todo-by-tag", "8-two-days", "8-month", "8b-ahead"}  # fmt: skip
+                "6-timing", "7-no-mac", "8-todo-by-tag", "8-two-days", "8-month", "8b-ahead", "8c-repeat"}  # fmt: skip
     assert {p.stem for p in shots.glob("*.png")} >= expected
 
 

@@ -21,7 +21,7 @@ from typing import Any
 from friday.api.commands import Changed, MacCalendar, MacEvent, MacSyncInput, MacWrittenInput
 from friday.api.types import Empty
 from friday.api.views import GoogleCalendarOut, MacWriteOut
-from friday.commands.ahead import keep, read_ahead, window_end
+from friday.commands.ahead import from_mac, keep, read_ahead, window_end
 from friday.commands.calendars import editable, natural, source_of
 from friday.commands.eventwrites import (
     MAX_TRIES,
@@ -82,7 +82,7 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
     put(ctx, "mac_events", events)
     put(ctx, "mac_window", window | {"until": min(window["until"], cut)})
     if window["until"] > cut:  # a Mac app that reads past Friday's weeks
-        keep_ahead(ctx, inp.calendars, named, later)
+        keep_ahead(ctx, inp.calendars, named, events, later, ctx.local(format_utc(window["until"]))[:16])
     put(ctx, "mac_sync_now", ctx.now_text)
     n = len(inp.events)
     return Changed(message=f"Read {n} event{'' if n == 1 else 's'} on {len(inp.calendars)} Mac calendars")
@@ -346,8 +346,10 @@ def occurrence_of(ctx: Ctx, source_id: int, external_id: str) -> str:
     return f"{external_id}@{seconds}"
 
 
-def keep_ahead(ctx: Ctx, calendars: list[Any], named: dict[str, str], later: dict[str, list[dict[str, Any]]]) -> None:
-    """Each Mac calendar's events past Friday's weeks, read as its kind reads (as `read_mac` reads it), kept ahead."""
+def keep_ahead(ctx: Ctx, calendars: list[Any], named: dict[str, str], posted: dict[str, list[dict[str, Any]]],
+               later: dict[str, list[dict[str, Any]]], until: str) -> None:  # fmt: skip
+    """Each Mac calendar's events past Friday's weeks, read as its kind reads (as `read_mac` reads it), kept ahead;
+    its repeats past what the app posted (`until`, local), drawn on the phone from their rules."""
     from friday.commands.fetching import event_reading  # noqa: PLC0415 (the sync job imports this module's reader)
 
     sources = rows(ctx.conn, "SELECT config FROM sources WHERE user_id = ? AND kind = 'mac'", [ctx.user_id])
@@ -355,7 +357,8 @@ def keep_ahead(ctx: Ctx, calendars: list[Any], named: dict[str, str], later: dic
     tz, all_day = ctx.settings["time"].timezone or "UTC", ctx.settings["gcal"].include_all_day
     for c in calendars:
         way = event_reading(ctx.settings, kinds.get(c.id), all_day)
-        keep(ctx.conn, ctx.user_id, named[c.id], read_ahead(later[c.id], tz, way), ctx.now_text)
+        found = from_mac(posted[c.id] + later[c.id], tz, way, until)
+        keep(ctx.conn, ctx.user_id, named[c.id], read_ahead(later[c.id], tz, way), ctx.now_text, found, tz)
 
 
 def google_shape(e: MacEvent) -> dict[str, Any]:
@@ -366,6 +369,8 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["recurringEventId"] = e.series
     if e.series and e.rule:
         shaped["recurrence"] = e.rule  # kept with the event, read as Google's is (commands/fetching.py)
+    if e.series and e.series_start:
+        shaped["seriesStart"] = {when: e.series_start}  # where its rule counts from (commands/ahead.from_mac)
     if e.free:
         shaped["transparency"] = "transparent"
     if e.declined:

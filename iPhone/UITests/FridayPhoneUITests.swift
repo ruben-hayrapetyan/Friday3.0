@@ -325,6 +325,27 @@ final class FridayPhoneUITests: XCTestCase {
         app.buttons["Today"].tap()
     }
 
+    func test8c_aRepeatShowsYearsAheadFromItsRule() {
+        // 11 Dec, the user: "what's stopping the calendar from being shown 10 years ahead", then "do the proper fix":
+        // a club on Tuesdays and Thursdays, past the year the Mac read time by time, drawn here from its rule
+        XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Calendar"].tap()
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5))
+        for _ in 0..<13 { app.buttons["The month after"].tap() }  // November 2026 to December 2027
+        XCTAssertEqual(app.staticTexts["month.title"].label, "December  2027")
+        for (day, there) in [("Tuesday 7 Dec", true), ("Wednesday 8 Dec", false), ("Thursday 9 Dec", true)] {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", day)).firstMatch.tap()
+            let club = containing("Climbing Club")
+            XCTAssertEqual(club.waitForExistence(timeout: there ? 5 : 1), there, "\(day): \(there ? "the club" : "none")")
+            if day == "Tuesday 7 Dec" { shot("8c-repeat") }
+        }
+        app.buttons["View"].tap()
+        app.buttons["Day"].tap()
+        app.buttons["Today"].tap()
+    }
+
     func test7_withNoMacItSaysHowToGetFriday() {
         app.terminate()
         app.launchEnvironment["FRIDAY_STANDIN"] = ""

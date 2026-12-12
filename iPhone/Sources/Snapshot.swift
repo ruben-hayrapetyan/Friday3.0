@@ -37,6 +37,7 @@ struct Snapshot: Decodable, Equatable {
     var later: Plan? = nil
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
+    var repeats: [Repeat]? = nil  // your calendars' repeats past what was read time by time: drawn here (Repeats.swift)
 
     /// Your sleep, as the Mac's Now bar taps it: the tap to make now, this morning's and tonight's, the nap you're taking,
     /// the last week's nights.
@@ -364,7 +365,7 @@ struct Snapshot: Decodable, Equatable {
         }
         let did = sittings + meals.filter(on) + timing(now: now).filter(on)
         var seen = Set<String>()
-        let events = plan.fixed.compactMap { e -> Block? in
+        let events = (plan.fixed + repeating(around: date)).compactMap { e -> Block? in
             guard let start = e.start, let end = e.end, w.planningDay(start) == date, !e.isAllDay,
                   showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
             return Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
@@ -417,7 +418,7 @@ struct Snapshot: Decodable, Equatable {
     /// A day's all-day events, as Calendar's all-day row has them: each day from its first to the one before its end.
     func allDay(_ date: String, showing: Showing = Showing()) -> [Event] {
         var seen = Set<String>()
-        return plan.fixed.filter { e in
+        return (plan.fixed + repeating(around: date)).filter { e in
             guard e.isAllDay, let start = e.start, let end = e.end, showing.shows(e) else { return false }
             return String(start.prefix(10)) <= date && date < String(end.prefix(10))
                 && seen.insert("\(e.title)\u{0}\(start)").inserted

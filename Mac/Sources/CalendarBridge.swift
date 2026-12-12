@@ -95,10 +95,25 @@ final class CalendarBridge {
         let until = Calendar.current.date(byAdding: .day, value: 7 * Self.weeks, to: since)!
         // the "Friday" calendar holds your plan (C113): never read back as busy time
         let calendars = store.calendars(for: .event).filter { $0.calendarIdentifier != PlanCalendar.identifier }
-        let found = store.events(matching: store.predicateForEvents(withStart: since, end: until, calendars: calendars))
+        var found = store.events(matching: store.predicateForEvents(withStart: since, end: until, calendars: calendars))
+        // past the year, the one-offs for ten years (Apple's search reaches four at a time); repeats go as their rules,
+        // each with its first time, so the phone draws them however far (11 Dec: "do the proper fix")
+        var from = until
+        let far = Calendar.current.date(byAdding: .year, value: 10, to: since)!
+        while from < far {
+            let to = min(Calendar.current.date(byAdding: .year, value: 4, to: from)!, far)
+            found += store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: calendars))
+                .filter { !$0.hasRecurrenceRules }
+            from = to
+        }
+        var firsts: [String: Date] = [:]
+        for e in found where e.hasRecurrenceRules {
+            let identifier = e.eventIdentifier ?? e.calendarItemIdentifier
+            if firsts[identifier] == nil { firsts[identifier] = store.event(withIdentifier: identifier)?.startDate }
+        }
         let body = MacPayload.body(
             calendars: calendars.map(MacPayload.calendar),
-            events: found.compactMap(MacPayload.event),
+            events: found.compactMap { MacPayload.event($0, seriesStart: firsts[$0.eventIdentifier ?? $0.calendarItemIdentifier]) },
             since: since, until: until
         )
         // the same as last time, within the hour: nothing to say
@@ -381,7 +396,7 @@ enum MacPayload {
         return out
     }
 
-    static func event(_ e: EKEvent) -> [String: Any]? {
+    static func event(_ e: EKEvent, seriesStart: Date? = nil) -> [String: Any]? {
         guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate else { return nil }
         let identifier = e.eventIdentifier ?? e.calendarItemIdentifier
         var out: [String: Any] = [
@@ -404,6 +419,7 @@ enum MacPayload {
         }
         if e.hasRecurrenceRules {
             out["series"] = identifier
+            if let first = seriesStart { out["series_start"] = e.isAllDay ? day(first) : timestamp(first) }
             // its repeat, as Google gives one with its events (27 Nov, a user's notes: every birthday read "Repeats
             // every Tuesday": without it, Friday took a yearly event seen once for a weekly one)
             if let rule = e.recurrenceRules?.first { out["rule"] = Self.rrule(rule) }
@@ -411,7 +427,9 @@ enum MacPayload {
         return out
     }
 
-    /// A repeat as an RRULE: how often, every how many, and on which weekdays ("FREQ=WEEKLY;BYDAY=MO,WE").
+    /// A repeat as an RRULE, all of it as Calendar keeps it: how often, every how many, which weekdays (numbered in a
+    /// month: "2TU", "-1FR"), days of the month, months, which of them (BYSETPOS), its end or count, the week's first
+    /// day ("FREQ=WEEKLY;BYDAY=MO,WE"); the phone draws a repeat from it years ahead (commands/ahead.py).
     static func rrule(_ rule: EKRecurrenceRule) -> String {
         let frequency: String
         switch rule.frequency {
@@ -424,8 +442,32 @@ enum MacPayload {
         var out = "FREQ=\(frequency)"
         if rule.interval > 1 { out += ";INTERVAL=\(rule.interval)" }
         let names = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]  // EKWeekday: Sunday is 1
-        let days = (rule.daysOfTheWeek ?? []).map { names[($0.dayOfTheWeek.rawValue - 1) % 7] }
+        let days = (rule.daysOfTheWeek ?? []).map { d -> String in
+            let name = names[(d.dayOfTheWeek.rawValue - 1) % 7]
+            return d.weekNumber == 0 ? name : "\(d.weekNumber)\(name)"
+        }
         if !days.isEmpty { out += ";BYDAY=" + days.joined(separator: ",") }
+        let listed = { (name: String, values: [NSNumber]?) in
+            if let values, !values.isEmpty { out += ";\(name)=" + values.map { "\($0.intValue)" }.joined(separator: ",") }
+        }
+        listed("BYMONTHDAY", rule.daysOfTheMonth)
+        listed("BYMONTH", rule.monthsOfTheYear)
+        listed("BYSETPOS", rule.setPositions)
+        if let end = rule.recurrenceEnd {
+            if let date = end.endDate {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.timeZone = TimeZone(identifier: "UTC")
+                format.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+                out += ";UNTIL=" + format.string(from: date)
+            } else if end.occurrenceCount > 0 {
+                out += ";COUNT=\(end.occurrenceCount)"
+            }
+        }
+        // the week's first day: what an every-other-week counts its weeks by, and only there
+        if rule.frequency == .weekly, rule.interval > 1, (1...7).contains(rule.firstDayOfTheWeek) {
+            out += ";WKST=" + names[rule.firstDayOfTheWeek - 1]
+        }
         return out
     }
 

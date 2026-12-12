@@ -157,3 +157,99 @@ def test_the_mac_app_reads_the_year_the_server_shows() -> None:
     swift = (Path(__file__).parents[2] / "Mac" / "Sources" / "CalendarBridge.swift").read_text()
     weeks = re.search(r"static let weeks = (\d+)", swift)
     assert weeks is not None and int(weeks.group(1)) == ahead.AHEAD_WEEKS
+
+
+# Repeats past the year, as the calendar keeps them (11 Dec: "what's stopping the calendar from being shown 10 years
+# ahead", then "do the proper fix"): sent once, drawn on the phone (iPhone/Sources/Repeats.swift), never time by time.
+
+CLUB = {
+    "id": "club",
+    "summary": "Climbing Club",
+    "start": {"dateTime": "2026-09-01T19:00:00-04:00"},
+    "end": {"dateTime": "2026-09-01T21:00:00-04:00"},
+    "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=TU,TH", "EXDATE;TZID=America/New_York:20271130T190000"],
+}
+MOVED = {
+    "id": "club_1",
+    "recurringEventId": "club",
+    "summary": "Climbing Club (gym closed)",
+    "originalStartTime": {"dateTime": "2027-12-02T19:00:00-05:00"},
+    "start": {"dateTime": "2027-12-03T19:00:00-05:00"},
+    "end": {"dateTime": "2027-12-03T21:00:00-05:00"},
+}
+CANCELLED = {
+    "id": "club_2",
+    "recurringEventId": "club",
+    "status": "cancelled",
+    "originalStartTime": {"dateTime": "2027-12-07T19:00:00-05:00"},
+}
+FLIGHT = {
+    "id": "f2031",
+    "summary": "Flight to Lisbon",
+    "start": {"dateTime": "2031-06-20T18:00:00-04:00"},
+    "end": {"dateTime": "2031-06-21T06:00:00-04:00"},
+}
+PAYDAY = {"id": "pay", "summary": "Payday", "start": {"date": "2026-09-30"}, "end": {"date": "2026-10-01"},
+          "recurrence": ["RRULE:FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR"]}  # fmt: skip
+
+
+def kept_by_google(monkeypatch: pytest.MonkeyPatch, *items: dict) -> None:
+    from friday.sync import gcal
+
+    monkeypatch.setattr(gcal, "series", lambda service, calendar_id, time_min: list(items))
+
+
+def repeats_of(app: App) -> dict[str, dict]:
+    return {r["title"]: r for r in app.do("phone_snapshot")["repeats"]}
+
+
+def test_google_s_repeats_past_the_year_are_sent_once_with_whats_taken_out(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept_by_google(monkeypatch, CLUB, MOVED, CANCELLED, FLIGHT)
+    read(app, classes())
+    club = repeats_of(app)["Climbing Club"]
+    assert (club["start"], club["minutes"], club["calendar"]) == ("2026-09-01T19:00", 120, "Classes")
+    assert club["rule"] == {"freq": "WEEKLY", "interval": 1, "by_day": ["TU", "TH"], "by_month_day": [],
+                            "by_month": [], "until": None, "wkst": "MO"}  # fmt: skip
+    assert club["gone"] == ["2027-11-30T19:00", "2027-12-02T19:00", "2027-12-07T19:00"]  # EXDATE, moved, cancelled
+    assert club["after"] == "2027-10-18T09:00"  # where the year read time by time ends
+    ahead_titles = [e["title"] for e in app.do("phone_snapshot")["ahead"]]
+    assert "Flight to Lisbon" in ahead_titles  # a one-off, however far
+    assert "Climbing Club (gym closed)" in ahead_titles  # its moved time, where it went
+    assert "Climbing Club" not in ahead_titles  # the repeat itself: once, as a rule
+    assert not any(i["title"].startswith("Climbing") for i in app.table("items"))  # nothing of it Friday's
+
+
+def test_a_repeat_the_phone_doesnt_draw_is_written_out_for_ten_years(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The last weekday of each month (BYSETPOS): its times, not its rule."""
+    kept_by_google(monkeypatch, PAYDAY)
+    read(app, classes())
+    assert "Payday" not in repeats_of(app)
+    paydays = [e["start"] for e in app.do("phone_snapshot")["ahead"] if e["title"] == "Payday"]
+    assert len(paydays) == 120 and paydays[0] == "2027-10-29T00:00" and paydays[-1].startswith("2037-09")  # Fridays
+
+
+def test_the_macs_repeats_count_from_their_first_time(app: App) -> None:
+    """The Mac app sends each repeat's rule, as Calendar keeps it, and its first time: every other Friday is counted
+    from there; a counted one ends where its count does."""
+
+    def times(series: str, title: str, first: str, rule: str, starts: list[str]) -> list[dict]:
+        return [mac_event(f"{series}{n}", "home", title, at, at.replace("T18:00", "T19:00"), series=series, rule=rule,
+                          series_start=f"{first}:00-04:00") for n, at in enumerate(starts)]  # fmt: skip
+
+    fortnight = times("p", "Pottery", "2026-10-02T18:00", "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR",
+                      ["2027-08-06T18:00", "2027-08-20T18:00"])  # fmt: skip
+    counted = times("c", "Course", "2026-10-02T18:00", "FREQ=WEEKLY;BYDAY=FR;COUNT=60", ["2027-08-06T18:00"])
+    post(app, [HOME], fortnight + counted)
+    found = repeats_of(app)
+    assert found["Pottery"]["start"] == "2026-10-02T18:00" and found["Pottery"]["rule"]["interval"] == 2
+    assert found["Pottery"]["after"] == "2027-10-18T00:00"  # where the Mac app's year ends
+    assert found["Course"]["rule"]["until"] == "2027-11-19T18:00"  # its sixtieth Friday
+
+
+def test_repeats_come_from_the_calendars_friday_reads_only(app: App) -> None:
+    post(app, [HOME, calendar("bday", "Birthdays", type="birthday")],
+         [mac_event("b1", "bday", "Sam's birthday", "2027-05-01T09:00", "2027-05-01T10:00", series="b",
+                    rule="FREQ=YEARLY")])  # fmt: skip
+    assert repeats_of(app) == {}

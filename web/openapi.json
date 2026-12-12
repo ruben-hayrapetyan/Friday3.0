@@ -24942,6 +24942,17 @@
       ],
       "title": "Rule"
      },
+     "series_start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series Start"
+     },
      "free": {
       "type": "boolean",
       "title": "Free",
@@ -30045,6 +30056,14 @@
         "type": "null"
        }
       ]
+     },
+     "repeats": {
+      "items": {
+       "$ref": "#/components/schemas/RepeatOut"
+      },
+      "type": "array",
+      "title": "Repeats",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -31729,6 +31748,129 @@
     ],
     "title": "RepeatInput"
    },
+   "RepeatOut": {
+    "properties": {
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "start": {
+      "type": "string",
+      "title": "Start"
+     },
+     "minutes": {
+      "type": "integer",
+      "title": "Minutes"
+     },
+     "all_day": {
+      "type": "boolean",
+      "title": "All Day",
+      "default": false
+     },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location"
+     },
+     "gone": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Gone",
+      "default": []
+     },
+     "after": {
+      "type": "string",
+      "title": "After"
+     },
+     "rule": {
+      "$ref": "#/components/schemas/RepeatRule"
+     },
+     "calendar": {
+      "type": "string",
+      "title": "Calendar"
+     },
+     "calendar_color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calendar Color"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "category_color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category Color"
+     },
+     "filtered": {
+      "type": "boolean",
+      "title": "Filtered",
+      "default": false
+     },
+     "hidden_calendar": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hidden Calendar"
+     },
+     "left_out": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left Out"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "title",
+     "start",
+     "minutes",
+     "after",
+     "rule",
+     "calendar"
+    ],
+    "title": "RepeatOut",
+    "description": "A repeat of a calendar Friday reads, past what's read time by time (commands/ahead.py): drawn on the phone\nfrom `after` (iPhone/Sources/Repeats.swift), as an event of its calendar's, not Friday's yet."
+   },
    "RepeatPick": {
     "properties": {
      "batch": {
@@ -31834,6 +31976,72 @@
      "result"
     ],
     "title": "RepeatResult"
+   },
+   "RepeatRule": {
+    "properties": {
+     "freq": {
+      "type": "string",
+      "enum": [
+       "DAILY",
+       "WEEKLY",
+       "MONTHLY",
+       "YEARLY"
+      ],
+      "title": "Freq"
+     },
+     "interval": {
+      "type": "integer",
+      "title": "Interval",
+      "default": 1
+     },
+     "by_day": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "By Day",
+      "default": []
+     },
+     "by_month_day": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "By Month Day",
+      "default": []
+     },
+     "by_month": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "By Month",
+      "default": []
+     },
+     "until": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Until"
+     },
+     "wkst": {
+      "type": "string",
+      "title": "Wkst",
+      "default": "MO"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "freq"
+    ],
+    "title": "RepeatRule",
+    "description": "A repeat's parts the phone draws (core/repeats.for_phone): how often, every how many, which days and months,\nits last time, the day its weeks start."
    },
    "RepeatsImportInput": {
     "properties": {

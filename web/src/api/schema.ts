@@ -7656,6 +7656,8 @@ export interface components {
             series?: string | null;
             /** Rule */
             rule?: string | null;
+            /** Series Start */
+            series_start?: string | null;
             /**
              * Free
              * @default false
@@ -9380,6 +9382,11 @@ export interface components {
              */
             ahead?: components["schemas"]["AheadEvent"][];
             sleep?: components["schemas"]["PhoneSleep"] | null;
+            /**
+             * Repeats
+             * @default []
+             */
+            repeats?: components["schemas"]["RepeatOut"][];
         };
         /** PhoneStatus */
         PhoneStatus: {
@@ -9976,6 +9983,51 @@ export interface components {
             /** Every */
             every: string;
         };
+        /**
+         * RepeatOut
+         * @description A repeat of a calendar Friday reads, past what's read time by time (commands/ahead.py): drawn on the phone
+         *     from `after` (iPhone/Sources/Repeats.swift), as an event of its calendar's, not Friday's yet.
+         */
+        RepeatOut: {
+            /** Title */
+            title: string;
+            /** Start */
+            start: string;
+            /** Minutes */
+            minutes: number;
+            /**
+             * All Day
+             * @default false
+             */
+            all_day?: boolean;
+            /** Location */
+            location?: string | null;
+            /**
+             * Gone
+             * @default []
+             */
+            gone?: string[];
+            /** After */
+            after: string;
+            rule: components["schemas"]["RepeatRule"];
+            /** Calendar */
+            calendar: string;
+            /** Calendar Color */
+            calendar_color?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Category Color */
+            category_color?: string | null;
+            /**
+             * Filtered
+             * @default false
+             */
+            filtered?: boolean;
+            /** Hidden Calendar */
+            hidden_calendar?: string | null;
+            /** Left Out */
+            left_out?: string | null;
+        };
         /** RepeatPick */
         RepeatPick: {
             /** Batch */
@@ -10005,6 +10057,45 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /**
+         * RepeatRule
+         * @description A repeat's parts the phone draws (core/repeats.for_phone): how often, every how many, which days and months,
+         *     its last time, the day its weeks start.
+         */
+        RepeatRule: {
+            /**
+             * Freq
+             * @enum {string}
+             */
+            freq: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
+            /**
+             * Interval
+             * @default 1
+             */
+            interval?: number;
+            /**
+             * By Day
+             * @default []
+             */
+            by_day?: string[];
+            /**
+             * By Month Day
+             * @default []
+             */
+            by_month_day?: number[];
+            /**
+             * By Month
+             * @default []
+             */
+            by_month?: number[];
+            /** Until */
+            until?: string | null;
+            /**
+             * Wkst
+             * @default MO
+             */
+            wkst?: string;
         };
         /** RepeatsImportInput */
         RepeatsImportInput: {

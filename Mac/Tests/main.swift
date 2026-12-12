@@ -153,8 +153,28 @@ test("calendar payload: a repeat's rule as an RRULE") {
     let days = [EKRecurrenceDayOfWeek(.monday), EKRecurrenceDayOfWeek(.wednesday), EKRecurrenceDayOfWeek(.sunday)]
     let weekly = EKRecurrenceRule(recurrenceWith: .weekly, interval: 2, daysOfTheWeek: days, daysOfTheMonth: nil,
                                   monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil)
-    check(MacPayload.rrule(weekly) == "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,SU", "every other week on its days, Sunday too")
+    check(MacPayload.rrule(weekly) == "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,SU;WKST=MO",
+          "every other week on its days, Sunday too, its weeks from their first day")
     check(MacPayload.rrule(EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil)) == "FREQ=WEEKLY", "plain weekly")
+    // all of a rule, so the phone draws it years ahead (11 Dec: "do the proper fix")
+    let second = EKRecurrenceRule(recurrenceWith: .monthly, interval: 1,
+                                  daysOfTheWeek: [EKRecurrenceDayOfWeek(.tuesday, weekNumber: 2), EKRecurrenceDayOfWeek(.friday, weekNumber: -1)],
+                                  daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil,
+                                  setPositions: nil, end: EKRecurrenceEnd(occurrenceCount: 10))
+    check(MacPayload.rrule(second) == "FREQ=MONTHLY;BYDAY=2TU,-1FR;COUNT=10", "numbered weekdays, a count: \(MacPayload.rrule(second))")
+    let thanks = EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, daysOfTheWeek: [EKRecurrenceDayOfWeek(.thursday, weekNumber: 4)],
+                                  daysOfTheMonth: nil, monthsOfTheYear: [11], weeksOfTheYear: nil, daysOfTheYear: nil,
+                                  setPositions: nil, end: nil)
+    check(MacPayload.rrule(thanks) == "FREQ=YEARLY;BYDAY=4TH;BYMONTH=11", "a month: \(MacPayload.rrule(thanks))")
+    let payday = EKRecurrenceRule(recurrenceWith: .monthly, interval: 1,
+                                  daysOfTheWeek: [.init(.monday), .init(.tuesday), .init(.wednesday), .init(.thursday), .init(.friday)],
+                                  daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil,
+                                  setPositions: [-1], end: EKRecurrenceEnd(end: Date(timeIntervalSince1970: 1_835_000_000)))
+    check(MacPayload.rrule(payday) == "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;UNTIL=20280224T101320Z",
+          "which of them, its end in UTC: \(MacPayload.rrule(payday))")
+    let fifteenth = EKRecurrenceRule(recurrenceWith: .monthly, interval: 2, daysOfTheWeek: nil, daysOfTheMonth: [15, -1],
+                                     monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil)
+    check(MacPayload.rrule(fifteenth) == "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=15,-1", "days of the month: \(MacPayload.rrule(fifteenth))")
 }
 
 test("calendar payload: times with the Mac's offset") {

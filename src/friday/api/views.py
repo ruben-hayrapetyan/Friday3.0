@@ -1252,6 +1252,7 @@ class PhoneSnapshot(Model):
     later: "PlanOut | None" = None
     ahead: list["AheadEvent"] = []
     sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
+    repeats: list["RepeatOut"] = []  # your calendars' repeats past `ahead`, drawn there (11 Dec: "do the proper fix")
 
 
 class PhoneSleep(Model):
@@ -1266,6 +1267,40 @@ class PhoneSleep(Model):
     nights: list[SleepNightOut] = []
     napping: NapOut | None = None
     usual_nap_min: int | None = None
+
+
+class RepeatRule(Model):
+    """A repeat's parts the phone draws (core/repeats.for_phone): how often, every how many, which days and months,
+    its last time, the day its weeks start."""
+
+    freq: Literal["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]
+    interval: int = 1
+    by_day: list[str] = []
+    by_month_day: list[int] = []
+    by_month: list[int] = []
+    until: str | None = None
+    wkst: str = "MO"
+
+
+class RepeatOut(Model):
+    """A repeat of a calendar Friday reads, past what's read time by time (commands/ahead.py): drawn on the phone
+    from `after` (iPhone/Sources/Repeats.swift), as an event of its calendar's, not Friday's yet."""
+
+    title: str
+    start: str  # its first time, local
+    minutes: int
+    all_day: bool = False
+    location: str | None = None
+    gone: list[str] = []  # times taken out of it
+    after: str
+    rule: RepeatRule
+    calendar: str
+    calendar_color: str | None = None
+    category: str | None = None
+    category_color: str | None = None
+    filtered: bool = False
+    hidden_calendar: str | None = None
+    left_out: str | None = None
 
 
 class AheadEvent(Model):
