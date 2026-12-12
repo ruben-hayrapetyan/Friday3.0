@@ -19,8 +19,15 @@ struct FridayPhoneApp: App {
     private let cloud: CloudStore?
     private let every: Double
 
+    /// The views you last chose: the calendar's (Day, 2 days, Month, List), its Show, To-do's.
+    static let keptViews = ["friday.calendarView", ShowStore.key, ListStore.key]
+
     init() {
         let given = ProcessInfo.processInfo.environment
+        if given["FRIDAY_FRESH_VIEWS"] != nil {  // the screen tests: each from the views a new phone has, whatever the
+            // test before left (12 Dec: one left Month when its tap back to Day was lost, and every test after failed)
+            for key in Self.keptViews { UserDefaults.standard.removeObject(forKey: key) }
+        }
         let store: RecordStore
         if let standIn = given["FRIDAY_STANDIN"] {
             store = URL(string: standIn).map(StandInStore.init(base:)) ?? NoZone()

@@ -30,7 +30,7 @@ from typing import Any
 from friday.commands import updates
 from friday.commands.eating import decide
 from friday.commands.eventwrites import failed_writes, write_events
-from friday.commands.fetching import failing_sources, sync
+from friday.commands.fetching import failing_sources, gone_calendars, sync
 from friday.commands.google import publish_plan
 from friday.commands.learned import learn_lengths_soon, learn_nightly
 from friday.commands.pointless import archive_pointless
@@ -282,6 +282,10 @@ def sync_sources(
     made = sync(conn, now_utc, user_id, folder=backups.parent, **SAMPLE_APIS)
     if made:
         log.info("sync: %d suggestions", made)
+    for calendar, mac in gone_calendars(conn, user_id):  # gone from its account: no longer read, said in the history
+        run(conn, "calendar_set", {"id": calendar, "mac": mac, "on": False}, now_utc=now_utc, actor="job",
+            user_id=user_id, provisional=False)  # fmt: skip
+        made += 1
     set_problem(conn, user_id, "sources", "; ".join(failing_sources(conn, user_id)) or None)
     set_problem(conn, user_id, "google", None if SAMPLE_APIS else google_problem(conn, settings, backups.parent))
     if made:

@@ -59,6 +59,7 @@
       "body-parser@>=2.0.0 <2.4.0": "2.4.0",
       "minimatch@>=7.0.0 <11.0.1": "11.0.1",
       "glob@>=9.0.0 <14.0.6": "14.0.6",
+      "terser@>=5.0.0 <5.51.3": "5.51.3",
       "deepmerge": "file:vendor/deepmerge"
     },
     "patchedDependencies": {

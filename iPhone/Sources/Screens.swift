@@ -42,12 +42,7 @@ struct RootView: View {
         } else if phone.looked || !linked || phone.iCloud != nil {
             NoMacView(iCloud: phone.iCloud)
         } else {
-            VStack(spacing: 14) {
-                FridayRing(size: 28)
-                Text("Looking for Friday on your Mac…").font(Look.head(.body, .regular)).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Look.desk)
+            LookingView()
         }
     }
 
@@ -179,6 +174,61 @@ struct DecisionCard: View {
 }
 
 // MARK: - what's around the screens
+
+/// Before the zone's first answer (12 Dec, the user: "when it says looking for friday on your mac, there should be
+/// some sort of loading animation"): Friday's ring, looking, its arc going round; with Reduce Motion, breathing
+/// instead. A while on, what to do if it doesn't come: Friday on the Mac open, and iCloud the same.
+struct LookingView: View {
+    @State private var longWait = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            LookingRing(size: 46)
+            Text("Looking for Friday on your Mac…").font(Look.head(.body, .regular)).foregroundStyle(.secondary)
+            if longWait {
+                Text("Open Friday on a Mac signed into this iCloud: it shares your plan from there.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .frame(maxWidth: 280)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.desk)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("looking")
+        .task {
+            try? await Task.sleep(nanoseconds: UInt64(LookingView.hintAfter * 1_000_000_000))
+            withAnimation(.easeOut(duration: 0.4)) { longWait = true }
+        }
+    }
+
+    static let hintAfter: Double = 10  // seconds: a first read through iCloud can take a few
+}
+
+/// Friday's ring while it looks: a third of its arc going round its faint track, as the ring fills toward Friday
+/// elsewhere; with Reduce Motion it stays still and breathes.
+struct LookingRing: View {
+    var size: CGFloat = 46
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var going = false
+
+    var body: some View {
+        let line = max(size * 0.12, 2)
+        ZStack {
+            Circle().stroke(Look.accent.opacity(0.16), lineWidth: line)
+            Circle().trim(from: 0, to: 0.3)
+                .stroke(Look.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .rotationEffect(.degrees(reduceMotion || !going ? -90 : 270))
+        }
+        .padding(line / 2)
+        .frame(width: size, height: size)
+        .opacity(reduceMotion && going ? 0.4 : 1)
+        .animation(reduceMotion ? .easeInOut(duration: 1.4).repeatForever(autoreverses: true)
+                                : .linear(duration: 1.1).repeatForever(autoreverses: false), value: going)
+        .onAppear { going = true }
+        .accessibilityHidden(true)
+    }
+}
 
 struct NoMacView: View {
     @EnvironmentObject var samples: SampleSwitch

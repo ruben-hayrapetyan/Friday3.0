@@ -458,12 +458,30 @@ def provider_down(error: Exception) -> bool:
     return unreachable or about_model or status in (401, 403, 429) or (status or 0) >= 500
 
 
+def gone_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bool]]:
+    """The calendars Friday reads that their account no longer lists (id, whether the Mac's): deleted, or their
+    account signed out, so they're no longer read (12 Dec, the user: "Stop reading it on its own"). A list that's empty
+    says nothing (calendars not shared with Friday look the same), so nothing is gone then."""
+    gone = []
+    for kind, key in (("mac", "mac_calendars"), ("gcal", "google_calendars")):
+        listed = {c["id"] for c in kv_get(conn, key, [], user_id)}
+        if not listed:
+            continue
+        for source in rows(conn, "SELECT config FROM sources WHERE user_id = ? AND kind = ? AND enabled = 1",
+                           [user_id, kind]):  # fmt: skip
+            calendar = json.loads(source["config"]).get("calendar")
+            if calendar and calendar not in listed:
+                gone.append((calendar, kind == "mac"))
+    return gone
+
+
 def failing_sources(conn: sqlite3.Connection, user_id: int) -> list[str]:
-    """Sources that failed often enough in a row for a banner, in words that say what to do (2 Nov: the banner read
-    "RefreshError: ('invalid_grant: Token has been expired or revoked.', …)"); with no internet, one line for all."""
+    """Sources still read that failed often enough in a row for a banner, in words that say what to do (2 Nov: the
+    banner read "RefreshError: ('invalid_grant: Token has been expired or revoked.', …)"); with no internet, one line
+    for all. One you stopped reading isn't said (12 Dec: switched off, it was still "can't be read")."""
     found = rows(
         conn,
-        "SELECT name, last_error FROM sources WHERE user_id = ? AND failures >= ? ORDER BY id",
+        "SELECT name, last_error FROM sources WHERE user_id = ? AND enabled = 1 AND failures >= ? ORDER BY id",
         [user_id, FAILURES_FOR_BANNER],
     )
     away = [r["name"] for r in found if is_offline(r["last_error"])]

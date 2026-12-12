@@ -58,11 +58,19 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
     through the inbox."""
     kind = "mac" if inp.mac else "gcal"
     listed = {c["id"]: c for c in kv_get(ctx.conn, "mac_calendars" if inp.mac else "google_calendars", [], ctx.user_id)}
-    if inp.id not in listed:
+    gone = source_of(ctx, inp.id, kind) if inp.id not in listed else None
+    if inp.id not in listed and not (gone and inp.on is False and (inp.kind, inp.trusted, inp.editable) == (None,) * 3):
         where = (
             "on the Mac (as the Mac app last saw them)" if inp.mac else "in your Google account (as of the last sync)"
         )
         raise FieldError("id", f"no such calendar {where}")
+    if gone is not None:  # read once, gone since (12 Dec: "Gmail can't be read: No longer on your Mac"): it can stop
+        config = json.loads(gone["config"])
+        config = put_away(ctx, gone["id"], config) if gone["enabled"] else config
+        ctx.db.update("sources", {"id": gone["id"]}, {"enabled": 0, "config": json.dumps(config)})
+        forget_unanswered(ctx, gone["id"])
+        where = "on your Mac" if inp.mac else "in your Google account"
+        return Changed(message=f"Stopped reading {gone['name']}: it's no longer {where}")
     if inp.kind not in (None, "auto") and inp.kind not in ctx.settings["presets"]:
         raise FieldError("kind", f"no kind called {inp.kind}")
     name = listed[inp.id].get("source_name", listed[inp.id]["name"])
