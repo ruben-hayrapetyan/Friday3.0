@@ -1,0 +1,159 @@
+"""Your calendars past Friday's own weeks (11 Dec, the user: "events far into the future don't show up ... events that
+i have on my calendar no matter when should show up"): Friday makes its own what it reads in its twelve weeks, as
+before; past them, the calendars it reads are read a year ahead and shown as they are (the phone's `ahead`), never an
+item, a plan's or an Inbox question, until they come within those weeks. Friday's own events past the week go to the
+phone too (`later`). The clock: Monday 19 October 2026, 9am in New York; Friday's weeks end Monday 11 January."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from friday.commands import ahead
+from friday.commands.fetching import sync
+from friday.sim.fakes import FakeGoogle, event
+from tests.commands.helpers import App, new_app
+from tests.sync.test_mac_calendars import calendar, mac_event
+
+SINCE, YEAR = "2026-10-18T00:00:00-04:00", "2027-10-18T00:00:00-04:00"
+HOME, LIBRARY = calendar("home", "Home"), calendar("library", "Library Rooms")
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> App:
+    return new_app(tmp_path)
+
+
+def post(app: App, calendars: list[dict], events: list[dict], until: str = YEAR, minutes_later: int = 0) -> None:
+    """The Mac app posting a year, as it does now, then the job's next minute."""
+    app.do("mac_sync", calendars=calendars, events=events, since=SINCE, until=until)
+    sync(app.conn, app.now_utc + minutes_later)
+
+
+def titles(app: App) -> set[str]:
+    return {i["title"] for i in app.table("items")}
+
+
+def shown(app: App) -> dict[str, dict]:
+    return {e["title"]: e for e in app.do("phone_snapshot")["ahead"]}
+
+
+def test_the_macs_year_past_fridays_weeks_is_shown_not_made_friday_s(app: App) -> None:
+    soon = mac_event("s1", "home", "Dentist", "2026-11-03T10:00", "2026-11-03T11:00")
+    spring = mac_event("f1", "home", "Flight to Denver", "2027-04-16T08:00", "2027-04-16T11:30", location="ITH")
+    post(app, [HOME], [soon, spring])
+    assert "Dentist" in titles(app) and "Flight to Denver" not in titles(app)  # Friday's: only within its weeks
+    assert app.table("suggestions") == [] or all(s["status"] != "pending" for s in app.table("suggestions"))
+    flight = shown(app)["Flight to Denver"]
+    assert (flight["start"], flight["end"], flight["calendar"], flight["location"]) == (
+        "2027-04-16T08:00", "2027-04-16T11:30", "Home", "ITH")  # fmt: skip
+    assert flight["ahead"] is True and flight["id"] >= ahead.IDS
+    assert flight["calendar_color"] is not None  # its calendar's own color, as Friday's events wear it
+    window = json.loads(next(r["value"] for r in app.table("kv") if r["key"] == "mac_window"))
+    assert window["until"] == app.now_utc + 12 * 7 * 1440  # what's dropped when gone: only within Friday's weeks
+
+
+def test_an_all_day_one_ahead_runs_midnight_to_midnight(app: App) -> None:
+    trip = {"id": "t1", "calendar": "home", "title": "Spring break", "start": "2027-03-13", "end": "2027-03-21",
+            "all_day": True}  # fmt: skip
+    post(app, [HOME], [trip])
+    assert (shown(app)["Spring break"]["start"], shown(app)["Spring break"]["end"]) == (
+        "2027-03-13T00:00",
+        "2027-03-21T00:00",
+    )
+
+
+def test_only_the_calendars_friday_reads_and_one_on_two_calendars_once(app: App) -> None:
+    party = lambda eid, cid: mac_event(eid, cid, "Party", "2027-04-02T20:00", "2027-04-02T23:00")  # noqa: E731
+    post(app, [HOME, LIBRARY, calendar("bday", "Birthdays", type="birthday")],
+         [party("p1", "home"), party("p2", "library"), mac_event("b1", "bday", "Sam's birthday", "2027-05-01T00:00",
+                                                                  "2027-05-01T23:59")])  # fmt: skip
+    assert [e["title"] for e in app.do("phone_snapshot")["ahead"]] == ["Party"]  # birthdays aren't read: not shown
+
+
+def test_as_it_comes_within_fridays_weeks_it_becomes_friday_s(app: App) -> None:
+    spring = mac_event("f1", "home", "Flight to Denver", "2027-01-20T08:00", "2027-01-20T11:30")
+    post(app, [HOME], [spring])
+    assert "Flight to Denver" in shown(app) and "Flight to Denver" not in titles(app)
+    app.now_utc += 14 * 1440  # two weeks on: the 20th of January is within the twelve weeks
+    post(app, [HOME], [spring])
+    assert "Flight to Denver" in titles(app)
+    assert "Flight to Denver" not in shown(app)  # once, as Friday's own
+
+
+def test_a_mac_app_that_reads_only_fridays_weeks_keeps_what_was_ahead(app: App) -> None:
+    post(app, [HOME], [mac_event("f1", "home", "Flight to Denver", "2027-04-16T08:00", "2027-04-16T11:30")])
+    post(app, [HOME], [], until="2026-12-14T00:00:00-05:00", minutes_later=5)  # an older Mac app: twelve weeks
+    assert "Flight to Denver" in shown(app)
+
+
+def test_your_colors_and_hidden_calendars_as_friday_s_events_have_them(app: App) -> None:
+    post(app, [HOME], [mac_event("f1", "home", "Flight to Denver", "2027-04-16T08:00", "2027-04-16T11:30")])
+    app.do("settings_set", key="calendar_look", value={"colors": {"Home": "violet"}, "toolbar": ["Home"]})
+    flight = shown(app)["Flight to Denver"]
+    assert (flight["calendar_color"], flight["hidden_calendar"]) == ("violet", "Home")
+
+
+CLASSES = "Classes@group"
+
+
+def classes(*extra: dict) -> FakeGoogle:
+    near = event("a1", "CS 1110 Lecture", "2026-10-20T10:00", "2026-10-20T11:15")
+    return FakeGoogle({CLASSES: [near, *extra]})
+
+
+def read(app: App, google: FakeGoogle, minutes_later: int = 0, trusted: bool = True) -> None:
+    app.do("settings_set", key="gcal", value={"read": ["Classes"], "trusted": ["Classes"] if trusted else []})
+    sync(app.conn, app.now_utc + minutes_later, google=google)
+
+
+def test_google_s_year_ahead_is_read_once_an_hour_and_shown(app: App) -> None:
+    google = classes(event("z1", "Commencement", "2027-05-23T09:00", "2027-05-23T12:00"))
+    read(app, google)
+    assert "CS 1110 Lecture" in titles(app) and "Commencement" not in titles(app)
+    assert shown(app)["Commencement"]["calendar"] == "Classes"
+    google.calendars_by_id[CLASSES].append(event("z2", "Reunion", "2027-06-05T18:00", "2027-06-05T21:00"))
+    read(app, google, minutes_later=20)
+    assert "Reunion" not in shown(app)  # not this hour
+    read(app, google, minutes_later=61)
+    assert {"Commencement", "Reunion"} <= set(shown(app))
+
+
+def test_an_untrusted_calendar_asks_about_its_weeks_only(app: App) -> None:
+    """Past Friday's weeks nothing waits in the Inbox: a year of a calendar you don't trust would flood it."""
+    read(app, classes(event("z1", "Commencement", "2027-05-23T09:00", "2027-05-23T12:00")), trusted=False)
+    asked = [json.loads(s["input"]).get("title") for s in app.table("suggestions") if s["status"] == "pending"]
+    assert "CS 1110 Lecture" in asked and "Commencement" not in asked
+    assert "Commencement" in shown(app)
+
+
+def test_a_year_ahead_that_cant_be_read_never_stops_the_sync(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    from friday.sync import gcal
+
+    real = gcal.events
+
+    def fails_ahead(service: object, calendar_id: str, time_min: str, time_max: str | None = None) -> list[dict]:
+        if time_min > "2027-01-01":
+            raise TimeoutError("Google didn't answer")
+        return real(service, calendar_id, time_min, time_max)
+
+    monkeypatch.setattr(gcal, "events", fails_ahead)
+    read(app, classes(event("z1", "Commencement", "2027-05-23T09:00", "2027-05-23T12:00")))
+    assert "CS 1110 Lecture" in titles(app) and shown(app) == {}
+
+
+def test_the_phone_gets_friday_s_own_past_the_week_then_the_calendars_ahead(app: App) -> None:
+    app.do("add", title="Advising", when="fixed", start="2026-11-09T14:00", end="2026-11-09T15:00", calendar="")
+    post(app, [HOME], [mac_event("f1", "home", "Flight to Denver", "2027-04-16T08:00", "2027-04-16T11:30")])
+    said = app.do("phone_snapshot")
+    assert "Advising" not in [f["title"] for f in said["plan"]["fixed"]]  # three weeks on: past the week
+    assert "Advising" in [f["title"] for f in said["later"]["fixed"]]  # Friday's own, as the week's are
+    assert [e["title"] for e in said["ahead"]] == ["Flight to Denver"]
+    assert all(e["start"] >= "2027-01-11" for e in said["ahead"])  # after Friday's weeks: never twice
+
+
+def test_the_mac_app_reads_the_year_the_server_shows() -> None:
+    swift = (Path(__file__).parents[2] / "Mac" / "Sources" / "CalendarBridge.swift").read_text()
+    weeks = re.search(r"static let weeks = (\d+)", swift)
+    assert weeks is not None and int(weeks.group(1)) == ahead.AHEAD_WEEKS

@@ -33,8 +33,33 @@ final class FridayPhoneDidTests: XCTestCase {
         return element.exists && element.isHittable
     }
 
+    func containing(_ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
     func looks(_ look: String) -> [XCUIElement] {
         app.descendants(matching: .any).matching(identifier: "block.\(look)").allElementsBoundByIndex
+    }
+
+    func testMealsAndSleepAreTappedFromTheirTab() {
+        // 11 Dec, the user: "if i have it selected, start and stop meals and sleep from the app so add those two in a
+        // single tab": both tracked here, so both, named so
+        let tab = app.tabBars.buttons["Meals & sleep"]
+        XCTAssert(tab.waitForExistence(timeout: 90), "the tab, named for what's tracked")
+        tab.tap()
+        XCTAssert(app.descendants(matching: .any)["meals.card"].waitForExistence(timeout: 5))
+        XCTAssert(app.descendants(matching: .any)["sleep.card"].exists)
+        shot("10-meals-sleep")
+        app.buttons["Snack"].tap()
+        XCTAssert(app.buttons["Done eating"].waitForExistence(timeout: 2), "eating a snack at once")
+        XCTAssert(containing("Eating snack since").exists, "said so")
+        app.buttons["Done eating"].tap()
+        XCTAssert(containing("Snack").waitForExistence(timeout: 2) && !app.buttons["Done eating"].exists, "on today's list")
+        app.buttons["Take a nap"].tap()
+        XCTAssert(app.buttons["I'm up"].waitForExistence(timeout: 2) && containing("Napping since").exists, "napping at once")
+        app.buttons["I'm up"].tap()
+        XCTAssert(app.buttons["Take a nap"].waitForExistence(timeout: 2), "up at once")
+        app.tabBars.buttons["Calendar"].tap()
     }
 
     func testWhatYouDidSitsBesideWhatYoureTimingAndTheOneAlongsideStops() {

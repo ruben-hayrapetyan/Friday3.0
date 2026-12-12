@@ -26,15 +26,19 @@ struct CalendarView: View {
                 VStack(spacing: 0) {
                     Banners(s: s, now: now)
                     if mode == "Month" {
-                        MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $opened) {
-                            place.day = $0
-                        }
+                        MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $opened,
+                                  open: { day in place.day = day; mode = "Day" }) { place.day = $0 }
                     } else {
-                    WeekStrip(days: (0..<7).compactMap { Words.adding($0, to: today) }, today: today,
+                    WeekStrip(days: listed ? Day.weekOf(today, today: today) : Day.weekOf(chosen, today: today), today: today,
                               chosen: listed ? nil : chosen) {
                         place.day = $0
                         if listed { mode = "Day" }  // a day tapped in the list: that day's hours
                     }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe the strip: a week on or back
+                        guard !listed, abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                        Day.stepped(chosen, by: drag.translation.width < 0 ? 7 : -7, today: today).map { place.day = $0 }
+                    })
                     Text(listed ? "This week" : days.map(Words.longDay).joined(separator: " and "))
                         .font(Look.head(.footnote)).foregroundStyle(.secondary)
                         .padding(.bottom, 8)
@@ -47,9 +51,8 @@ struct CalendarView: View {
                             .id(chosen)
                             .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the next or day before
                                 guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                                let step = drag.translation.width < 0 ? 1 : -1
-                                if let day = Words.adding(step, to: chosen),
-                                   let gap = Words.days(from: today, to: day), (0..<7).contains(gap) { place.day = day }
+                                // a day on or back, to a year ahead (11 Dec: the week was as far as a swipe went)
+                                Day.stepped(chosen, by: drag.translation.width < 0 ? 1 : -1, today: today).map { place.day = $0 }
                             })
                     }
                     }
@@ -57,10 +60,12 @@ struct CalendarView: View {
                 .background(Look.desk)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .principal) {  // the month, beside Friday's ring
+                    ToolbarItem(placement: .principal) {  // the month, beside Friday's ring (the month view heads its own)
                         HStack(spacing: 7) {
-                            FridayRing(size: 11)
-                            Text(Words.monthTitle(chosen, today: today)).font(Look.head(.headline))
+                            if mode != "Month" {
+                                FridayRing(size: 11)
+                                Text(Words.monthTitle(chosen, today: today)).font(Look.head(.headline))
+                            }
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isHeader)
@@ -198,9 +203,7 @@ struct DayTimeline: View {
                 .frame(height: Self.hour * 24 + 12)
                 .padding(.top, 8)
                 if placed.isEmpty {
-                    Text(Words.days(from: s.today, to: days.last ?? s.today).map { $0 >= 7 } == true
-                         ? "Not planned yet: Friday on your Mac plans a week ahead." : "Nothing planned.")
-                        .foregroundStyle(.secondary).padding()
+                    Text(Lists.empty(days.last ?? s.today, today: s.today)).foregroundStyle(.secondary).padding()
                 }
             }
             .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))  // the day: a leaf
@@ -386,6 +389,8 @@ struct BlockDetail: View {
                     .font(Look.printed(.subheadline)).foregroundStyle(.secondary)
                 if block.itemId < 0 {
                     Text("Sending to your Mac").font(.subheadline).foregroundStyle(.secondary)
+                } else if let event, event.ahead == true {  // on your calendar, past Friday's weeks: as it is
+                    aheadFacts(event)
                 } else {
                     if let event, event.eventKind != "shove", Self.choosable(event) { EventChoice(event: event) }
                     if let event, event.eventKind != "shove" { calendarRow(event) }
@@ -441,7 +446,8 @@ struct BlockDetail: View {
                             }
                         }
                     }
-                    Text(Day.cardKinds[kind] ?? "").font(.footnote).foregroundStyle(Look.accent)
+                    // what it is ("Planned · Friday decides"): said in gray, as a fact, not in the ink of what you tap
+                    Text(Day.cardKinds[kind] ?? "").font(.footnote).foregroundStyle(.secondary)
                     if let todo, !block.isFixed, kind != "meal" { TodoFacts(todo: todo, s: s, today: today) }
                     actions(kind: kind, flexible: flexible, past: past, todo: todo, event: event)
                     if let series = event?.seriesId {
@@ -455,6 +461,21 @@ struct BlockDetail: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// An event on your calendar past Friday's weeks: where it is, and that Friday hasn't made it its own yet.
+    @ViewBuilder private func aheadFacts(_ event: Snapshot.Event) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            if let calendar = event.calendar {
+                GridRow { Text("Calendar").foregroundStyle(.secondary); Text(calendar) }
+            }
+            if let place = event.location?.nonEmpty {
+                GridRow { Text("Where").foregroundStyle(.secondary); Text(place) }
+            }
+        }
+        .font(.footnote)
+        Text("Not in Friday's plan yet: Friday plans around it from 12 weeks before.")
+            .font(.footnote).foregroundStyle(.secondary)
     }
 
     /// Its calendar, as Calendar shows it in an event: tapped, the calendars to move it to; a calendar's own repeat (or

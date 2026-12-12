@@ -4537,6 +4537,45 @@ export interface components {
             generation?: number | null;
         };
         /**
+         * AheadEvent
+         * @description An event on a calendar Friday reads, past Friday's own weeks: shown as it is, not Friday's yet
+         *     (commands/ahead.py). In the phone's event's shape, `ahead` marking it.
+         */
+        AheadEvent: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Location */
+            location?: string | null;
+            /** Calendar */
+            calendar: string;
+            /** Calendar Color */
+            calendar_color?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Category Color */
+            category_color?: string | null;
+            /**
+             * Filtered
+             * @default false
+             */
+            filtered?: boolean;
+            /** Hidden Calendar */
+            hidden_calendar?: string | null;
+            /** Left Out */
+            left_out?: string | null;
+            /**
+             * Ahead
+             * @default true
+             */
+            ahead?: boolean;
+        };
+        /**
          * AiKeyInput
          * @description An AI service's key, kept in secrets.toml (never in settings, never sent back); "" forgets it.
          */
@@ -9229,6 +9268,31 @@ export interface components {
             generation?: number | null;
         };
         /**
+         * PhoneSleep
+         * @description Your sleep, as the phone's Meals & sleep tab shows it: the tap to offer now (the Now bar's), this morning's and
+         *     tonight's marks, the last week's nights, the nap you're taking.
+         */
+        PhoneSleep: {
+            /** On */
+            on: boolean;
+            /** Next */
+            next?: ("up" | "ready" | "done" | "bed") | null;
+            /** Up */
+            up?: string | null;
+            /** Ready */
+            ready?: string | null;
+            /** Done */
+            done?: string | null;
+            /**
+             * Nights
+             * @default []
+             */
+            nights?: components["schemas"]["SleepNightOut"][];
+            napping?: components["schemas"]["NapOut"] | null;
+            /** Usual Nap Min */
+            usual_nap_min?: number | null;
+        };
+        /**
          * PhoneSnapshot
          * @description What Friday on your iPhone shows (C94, C143–C145, 9 Dec): the Mac's own answers, put together, so the phone says
          *     what the Mac's pages say, in their words and numbers. The Mac app's link sends it to the phone through your iCloud
@@ -9309,6 +9373,13 @@ export interface components {
             calendar_targets?: components["schemas"]["CalendarTarget"][];
             /** New Events To */
             new_events_to?: string | null;
+            later?: components["schemas"]["PlanOut"] | null;
+            /**
+             * Ahead
+             * @default []
+             */
+            ahead?: components["schemas"]["AheadEvent"][];
+            sleep?: components["schemas"]["PhoneSleep"] | null;
         };
         /** PhoneStatus */
         PhoneStatus: {

@@ -32,6 +32,44 @@ struct Snapshot: Decodable, Equatable {
     var doneToday: [Todo]? = nil
     var late: [LateItem]? = nil
     var calendarTargets: [Target]? = nil  // the calendars an event can be on (the Mac's event editor's list)
+    // Past the week (11 Dec: "events far into the future don't show up"): Friday's plan to the end of its weeks, then
+    // your calendars a year ahead as they are; taken into `plan` as it's read (taking(later:)), so every view has them
+    var later: Plan? = nil
+    var ahead: [Event]? = nil
+    var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
+
+    /// Your sleep, as the Mac's Now bar taps it: the tap to make now, this morning's and tonight's, the nap you're taking,
+    /// the last week's nights.
+    struct Sleep: Decodable, Equatable {
+        var on: Bool
+        var next: String? = nil  // "done", "bed", "up", "ready"
+        var up: String? = nil
+        var ready: String? = nil
+        var done: String? = nil
+        var nights: [Night]? = nil
+        var napping: Nap? = nil
+        var usualNapMin: Int? = nil
+
+        struct Night: Decodable, Equatable {
+            var date: String  // the evening's
+            var bed: String? = nil
+            var up: String? = nil
+            var sleptMin: Int? = nil
+        }
+
+        struct Nap: Decodable, Equatable {
+            var start: String
+            var end: String? = nil
+        }
+
+        /// The Mac's Now bar's words for each tap (web/src/now/Dock.tsx TAPS): what it asks, and its button.
+        static let taps: [String: (ask: String, button: String)] = [
+            "up": ("Just up?", "I'm up"), "ready": ("Morning routine done?", "Ready to work"),
+            "done": ("Done with work for the night?", "Done with work"), "bed": ("Heading to sleep?", "Going to bed"),
+        ]
+        /// The tap after one, as a night goes: done with work, to bed, up, ready to work.
+        static let after = ["done": "bed", "bed": "up", "up": "ready"]
+    }
     var newEventsTo: String? = nil  // where a new event goes: a calendar's id, "" only Friday, none: only Friday
 
     /// A calendar an event can be on: its id, name, the account it's in, its paint.
@@ -104,6 +142,8 @@ struct Snapshot: Decodable, Equatable {
         var seriesId: Int? = nil
         var holds: Holds? = nil  // an event whose time is for a task
         var savesToCalendar: Bool? = nil  // changes made here are saved back to its calendar
+        var location: String? = nil
+        var ahead: Bool? = nil  // on your calendar past Friday's weeks: shown as it is, not Friday's yet
         var calendarRepeat: Bool? = nil  // one of a calendar's own repeats: Delete asks whether it goes there too
         var paint: String? { color ?? chromaColor ?? categoryColor ?? calendarColor }
 
@@ -192,6 +232,8 @@ struct Snapshot: Decodable, Equatable {
         var on: Bool
         var eating: Meal? = nil
         var days: [MealDay]? = nil
+        var next: String? = nil  // the meal it's time for, as the Mac's Now bar offers it ("Lunch?")
+        var again: String? = nil  // the last one today, offered again ("Another dinner")
 
         struct Meal: Decodable, Equatable {
             var id: Int
@@ -252,7 +294,22 @@ struct Snapshot: Decodable, Equatable {
         guard let data = LinkZone.unpacked(body) else { return nil }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try? decoder.decode(Snapshot.self, from: data)
+        return (try? decoder.decode(Snapshot.self, from: data))?.takingLater()
+    }
+
+    /// The week with what's past it: Friday's blocks and events to the end of its weeks, then your calendars ahead;
+    /// each once (a day the week and the rest both reach).
+    func takingLater() -> Snapshot {
+        var s = self
+        if let later {
+            let keys = Set(s.plan.blocks.map(\.key)), ids = Set(s.plan.fixed.map(\.id))
+            s.plan.blocks += later.blocks.filter { !keys.contains($0.key) }
+            s.plan.fixed += later.fixed.filter { !ids.contains($0.id) }
+        }
+        s.plan.fixed += ahead ?? []
+        s.later = nil
+        s.ahead = nil
+        return s
     }
 
     var words: Words { Words(clock: clock, dayStart: dayStart) }

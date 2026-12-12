@@ -521,14 +521,17 @@ def as_days(shown: list[Meal]) -> tuple[list[MealDayOut], MealOut | None, Meal |
 def meals_today(ctx: Ctx) -> MealsOut:
     """Today's meals and the one you're eating, as the meals query has them, for the calendar to draw them in place of
     the routines they ticked off (the iPhone app's week, C145; 11 Dec, the user: "it doesn't show that ive eaten
-    breakfast"). Nothing learned or offered: that's Insights' and the Now bar's."""
+    breakfast"), and the meal the Now bar offers now, or again, as the meals query does (its Meals & sleep tab, 11 Dec:
+    "start and stop meals and sleep from the app"). Nothing learned: that's Insights'."""
     settings = ctx.settings["meal_tracking"]
     if not settings.on:
         return MealsOut(on=False, min_days=settings.min_days)
     lately = recorded(ctx, 1)  # pragma: no mutate (any days back: only today's are kept)
     shown = [linked(ctx, m) for m in lately if m.date >= ctx.today]
-    days, eating, _ = as_days(shown)
-    return MealsOut(on=True, eating=eating, days=days, min_days=settings.min_days)
+    days, eating, now = as_days(shown)
+    offered = None if now or no_meals_today(ctx) else offer(ctx, {m.kind for m in shown})
+    return MealsOut(on=True, eating=eating, next=offered, again=None if now else again(ctx, shown), days=days,
+                    min_days=settings.min_days)  # fmt: skip
 
 
 def meal_out(m: Meal, nth: int = 1) -> MealOut:

@@ -4,7 +4,7 @@ import SwiftUI
 /// the + buttons move you between them.
 @MainActor
 final class Place: ObservableObject {
-    enum Tab: Hashable { case calendar, todo, inbox }
+    enum Tab: Hashable { case calendar, todo, mealsSleep, inbox }
     @Published var tab: Tab = .calendar
     @Published var day: String?  // nil: today
     @Published var adding: Adding?
@@ -60,6 +60,11 @@ struct RootView: View {
             TodoView(s: shown)
                 .tabItem { Label("To-do", systemImage: "checklist") }
                 .tag(Place.Tab.todo)
+            if let name = shown.mealsSleepTab {  // only what you track (11 Dec: "if i have it selected")
+                MealsSleepView(s: shown)
+                    .tabItem { Label(name, systemImage: shown.mealsSleepIcon) }
+                    .tag(Place.Tab.mealsSleep)
+            }
             InboxView(s: shown)
                 .tabItem { Label("Inbox", systemImage: "tray") }
                 .badge(shown.badge)
@@ -123,7 +128,7 @@ struct DecisionCard: View {
             switch decision.kind {
             case "late":
                 Button("Leave it late") { Task { await phone.leaveLate(decision) } }.buttonStyle(.bordered)
-                Text("Friday on your Mac shows the options.").font(.caption).foregroundStyle(.secondary)
+                Text("To make room instead, choose a way in Friday's Inbox on your Mac.").font(.caption).foregroundStyle(.secondary)
             case "lock":
                 HStack {
                     Button("Let it move") { Task { await phone.letMove(decision) } }.buttonStyle(.borderedProminent)

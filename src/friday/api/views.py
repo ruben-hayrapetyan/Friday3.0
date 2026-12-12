@@ -1247,6 +1247,44 @@ class PhoneSnapshot(Model):
     # An event's Calendar row (11 Dec): the calendars it can be on, and where a new one goes ("" only Friday)
     calendar_targets: list["CalendarTarget"] = []
     new_events_to: str | None = None
+    # Past the week (11 Dec: "events far into the future don't show up"): Friday's plan to the end of its own weeks,
+    # and past them, your calendars a year ahead as they are
+    later: "PlanOut | None" = None
+    ahead: list["AheadEvent"] = []
+    sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
+
+
+class PhoneSleep(Model):
+    """Your sleep, as the phone's Meals & sleep tab shows it: the tap to offer now (the Now bar's), this morning's and
+    tonight's marks, the last week's nights, the nap you're taking."""
+
+    on: bool
+    next: Literal["up", "ready", "done", "bed"] | None = None
+    up: str | None = None
+    ready: str | None = None
+    done: str | None = None
+    nights: list[SleepNightOut] = []
+    napping: NapOut | None = None
+    usual_nap_min: int | None = None
+
+
+class AheadEvent(Model):
+    """An event on a calendar Friday reads, past Friday's own weeks: shown as it is, not Friday's yet
+    (commands/ahead.py). In the phone's event's shape, `ahead` marking it."""
+
+    id: int
+    title: str
+    start: str
+    end: str
+    location: str | None = None
+    calendar: str
+    calendar_color: str | None = None
+    category: str | None = None
+    category_color: str | None = None
+    filtered: bool = False
+    hidden_calendar: str | None = None
+    left_out: str | None = None
+    ahead: bool = True
 
 
 class CalendarTarget(Model):

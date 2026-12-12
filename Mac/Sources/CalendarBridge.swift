@@ -1,9 +1,10 @@
 import AppKit
 import EventKit
 
-/// The Mac's calendars, fed to Friday's server: what EventKit sees from yesterday to twelve weeks out,
-/// posted to `mac_sync` at launch, whenever a calendar changes and every ten minutes. The server reads each calendar
-/// you switch on in Settings → Calendars, as it reads Google's. The other way, every twenty seconds: what you changed
+/// The Mac's calendars, fed to Friday's server: what EventKit sees from yesterday to a year out (Friday makes its
+/// own weeks' events its own and shows the rest), posted to `mac_sync` at launch, whenever a calendar changes and
+/// every ten minutes. The server reads each calendar you switch on in Settings → Calendars, as it reads Google's.
+/// The other way, every twenty seconds: what you changed
 /// in Friday about those calendars' events (`mac_writes`), made here so a Google or iCloud calendar gets it from the
 /// Mac's own sync, each answered (`mac_written`).
 @MainActor
@@ -16,7 +17,7 @@ final class CalendarBridge {
     private var lastSent: (body: Data, at: Date)?
     private var lastPlan: Int?  // the plan the "Friday" calendar holds (C113)
     private var planning = false
-    static let weeks = 12
+    static let weeks = 52  // a year: Friday makes its own weeks' events its own, and shows the rest (commands/ahead.py)
 
     /// Whether this Mac's calendars go to Friday: as you set it in Friday's settings, else yes in your Friday and no in
     /// Friday Test (23 Nov: Friday Test is a demo to show people, "i don't like how it automatically connects to my

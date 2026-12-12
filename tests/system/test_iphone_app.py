@@ -150,7 +150,16 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     # work that will be late, so the Inbox asks: a paper due tomorrow morning far bigger than the evening left
     ask(friday_port, "add", {"title": "Seminar paper", "duration_min": 1800, "due": "2026-11-13T09:00",
                              "firmness": "hard"})  # fmt: skip
-    until(lambda: any("Seminar paper" in json.dumps(d) for d in phone_shows(zone).get("decisions", [])))
+    # a flight in April on the Mac's calendar, past Friday's twelve weeks: the Mac app reads a year (11 Dec: "events far
+    # into the future don't show up")
+    home = {"id": "home", "name": "Home", "account": "iCloud", "type": "caldav", "color": "#3a5a8c", "writable": True}
+    flight = {"id": "f1", "calendar": "home", "title": "Flight to Denver", "start": "2027-04-16T08:00:00-04:00",
+              "end": "2027-04-16T11:30:00-04:00", "location": "ITH"}  # fmt: skip
+    ask(friday_port, "mac_sync", {"calendars": [home], "events": [flight], "since": "2026-11-11T00:00:00-05:00",
+                                  "until": "2027-11-12T00:00:00-05:00"})  # fmt: skip
+    asks = lambda s: any("Seminar paper" in json.dumps(d) for d in s.get("decisions", []))  # noqa: E731
+    flies = lambda s: any(e["title"] == "Flight to Denver" for e in s.get("ahead", []))  # noqa: E731
+    until(lambda: asks(phone_shows(zone)) and flies(phone_shows(zone)))
     screen_tests(app, world, "FridayPhoneUITests", shots)
     # what the phone changed, made on the Mac once
     titles = [i["title"] for i in ask(friday_port, "items")]  # type: ignore[union-attr]
@@ -160,9 +169,9 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     status = ask(friday_port, "status")
     assert not any("Seminar paper" in json.dumps(d) for d in status["decisions"])  # type: ignore[index]
     assert status["timer"] is None or status["timer"]["item_id"] is None  # type: ignore[index]
-    assert {p.stem for p in shots.glob("*.png")} >= {"1-calendar", "2-list", "3-todo", "3b-event", "3c-show",
-                                                     "4-search", "4b-todo-card", "5-inbox", "6-timing", "7-no-mac", "8-todo-by-tag",
-                                                     "8-two-days", "8-month"}  # fmt: skip
+    expected = {"1-calendar", "2-list", "3-todo", "3b-event", "3c-show", "4-search", "4b-todo-card", "5-inbox",
+                "6-timing", "7-no-mac", "8-todo-by-tag", "8-two-days", "8-month", "8b-ahead"}  # fmt: skip
+    assert {p.stem for p in shots.glob("*.png")} >= expected
 
 
 def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone, int], app: tuple[str, Path],
@@ -196,10 +205,12 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
     ask(friday_port, "mac_sync", {"calendars": [home], "events": [], "since": "2026-11-01T00:00:00-04:00",
                                   "until": "2026-12-31T00:00:00-05:00"})  # fmt: skip
     ask(friday_port, "settings_set", {"key": "meal_tracking", "value": {"on": True}})
+    ask(friday_port, "settings_set", {"key": "sleep_tracking", "value": {"on": True}})  # the Meals & sleep tab's
     ask(friday_port, "meal_log", {"kind": "lunch", "start": "2026-11-12T12:50", "end": "2026-11-12T13:20"})
     until(lambda: (lambda s: len(s.get("alongside", [])) == 1 and s.get("meals", {}).get("days")
                    and s.get("plan", {}).get("sessions")
-                   and any(t["name"] == "Home" for t in s.get("calendar_targets", [])))(phone_shows(zone)))  # fmt: skip
+                   and any(t["name"] == "Home" for t in s.get("calendar_targets", []))
+                   and (s.get("sleep") or {}).get("on"))(phone_shows(zone)))  # fmt: skip
     screen_tests(app, world, "FridayPhoneDidTests", shots)
     # the first (noon's) stopped from the Now bar's menu; Seminar paper timed alongside from its card, so it's what the
     # Now bar shows and 1pm's goes on beside it; each once (the phone's last taps on their way to the Mac as its
@@ -214,6 +225,12 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
         waiting = [r["fields"].get("name") for r in zone.records.values() if r["type"] == "Command"]
         raise AssertionError(f"timing {timing()}: wanted Seminar paper ({seminar}) with {along} beside it, {main} "
                              f"stopped; the Mac said {said}; still waiting: {waiting}") from None  # fmt: skip
+    # a snack eaten and a nap taken from the Meals & sleep tab, each on the Mac once
+    days = ask(friday_port, "meals")["days"]  # type: ignore[index]
+    snacks = [m for d in days for m in d["meals"] if m["kind"] == "snack"]
+    assert len(snacks) == 1 and snacks[0]["end"] is not None
+    assert len(ask(friday_port, "sleep")["naps"]) == 1  # type: ignore[index]
     # moved on the Mac, once, from the phone's Calendar row (the plan made again after it)
     until(lambda: [f["calendar"] for f in ask_plan(friday_port)["fixed"] if f["title"] == "Study group"] == ["Home"])
-    assert {p.stem for p in shots.glob("*.png")} >= {"9-did", "9-now", "9-card", "9-calendars", "9-moved"}
+    taken = {"9-did", "9-now", "9-card", "9-calendars", "9-moved", "10-meals-sleep"}
+    assert {p.stem for p in shots.glob("*.png")} >= taken

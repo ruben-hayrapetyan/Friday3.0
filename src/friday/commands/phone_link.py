@@ -7,14 +7,16 @@ differently. What you change there comes back as Friday's own commands, sent by 
 import json
 from datetime import timedelta
 
-from friday.api.commands import Changed, ItemsInput, PhoneLinkReport, RangeInput
+from friday.api.commands import Changed, ItemsInput, PeriodInput, PhoneLinkReport, RangeInput
 from friday.api.types import BlockOut, Empty, ItemOut
-from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSnapshot, PlanOut
+from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSleep, PhoneSnapshot, PlanOut
+from friday.commands.ahead import ahead_events, window_end
 from friday.commands.calendar import areas
 from friday.commands.eating import meals_today
 from friday.commands.moving import calendar_targets
 from friday.commands.queries import items, now, plan, status
 from friday.commands.registry import Ctx, command, query
+from friday.commands.sleeping import sleep
 from friday.core.calendars import hidden_calendars
 from friday.core.db import rows
 from friday.core.paints import kind_paints, tag_paints, taken_paints
@@ -77,6 +79,9 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
     said = status(ctx, Empty())  # pragma: no mutate (the status takes no input: None is the same)
     first, last = week_of(ctx)
     week = plan(ctx, RangeInput(start=ctx.local(format_utc(first)), end=ctx.local(format_utc(last)), with_hidden=True))
+    # past the week: Friday's plan to the end of its weeks, then your calendars as they are, a year ahead
+    ends = ctx.local(format_utc(window_end(ctx.settings, ctx.now_utc)))
+    later = plan(ctx, RangeInput(start=ctx.local(format_utc(last)), end=ends, with_hidden=True))
     todos = items(ctx, ItemsInput())
     return PhoneSnapshot(
         version=VERSION,
@@ -105,6 +110,9 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         done_today=done_today(ctx),
         late=[*said.late_items, *said.slipping],
         calendar_targets=calendar_targets(ctx),
+        later=later.model_copy(update={"sessions": [], "day_hours": {}}),  # the week has what was done
+        ahead=ahead_events(ctx, ends[:16]),
+        sleep=sleep_of(ctx),
         new_events_to=ctx.settings["gcal"].new_events_to,
     )
 
@@ -142,6 +150,15 @@ def done_today(ctx: Ctx) -> list[ItemOut]:
     if not done:
         return []  # none: the done list isn't read at all
     return [i for i in items(ctx, ItemsInput(status="done")) if i.id in done]
+
+
+def sleep_of(ctx: Ctx) -> PhoneSleep | None:
+    """Your sleep for the phone, when you track it: the Now bar's tap, the last week's nights, the nap you're taking."""
+    said = sleep(ctx, PeriodInput())
+    if not said.on:
+        return None
+    return PhoneSleep(on=True, next=said.next, up=said.up, ready=said.ready, done=said.done, nights=said.nights[:7],
+                      napping=said.napping, usual_nap_min=said.usual_nap_min)  # fmt: skip
 
 
 def calendars_of(ctx: Ctx, week: PlanOut) -> list[PhoneCalendar]:

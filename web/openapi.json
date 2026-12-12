@@ -15817,6 +15817,117 @@
     ],
     "title": "AddResult"
    },
+   "AheadEvent": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "start": {
+      "type": "string",
+      "title": "Start"
+     },
+     "end": {
+      "type": "string",
+      "title": "End"
+     },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location"
+     },
+     "calendar": {
+      "type": "string",
+      "title": "Calendar"
+     },
+     "calendar_color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calendar Color"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "category_color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category Color"
+     },
+     "filtered": {
+      "type": "boolean",
+      "title": "Filtered",
+      "default": false
+     },
+     "hidden_calendar": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hidden Calendar"
+     },
+     "left_out": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left Out"
+     },
+     "ahead": {
+      "type": "boolean",
+      "title": "Ahead",
+      "default": true
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "start",
+     "end",
+     "calendar"
+    ],
+    "title": "AheadEvent",
+    "description": "An event on a calendar Friday reads, past Friday's own weeks: shown as it is, not Friday's yet\n(commands/ahead.py). In the phone's event's shape, `ahead` marking it."
+   },
    "AiKeyInput": {
     "properties": {
      "provider": {
@@ -29625,6 +29736,100 @@
     ],
     "title": "PhoneSetResult"
    },
+   "PhoneSleep": {
+    "properties": {
+     "on": {
+      "type": "boolean",
+      "title": "On"
+     },
+     "next": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "up",
+         "ready",
+         "done",
+         "bed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next"
+     },
+     "up": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Up"
+     },
+     "ready": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ready"
+     },
+     "done": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Done"
+     },
+     "nights": {
+      "items": {
+       "$ref": "#/components/schemas/SleepNightOut"
+      },
+      "type": "array",
+      "title": "Nights",
+      "default": []
+     },
+     "napping": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/NapOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "usual_nap_min": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usual Nap Min"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "on"
+    ],
+    "title": "PhoneSleep",
+    "description": "Your sleep, as the phone's Meals & sleep tab shows it: the tap to offer now (the Now bar's), this morning's and\ntonight's marks, the last week's nights, the nap you're taking."
+   },
    "PhoneSnapshot": {
     "properties": {
      "version": {
@@ -29812,6 +30017,34 @@
        }
       ],
       "title": "New Events To"
+     },
+     "later": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlanOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ahead": {
+      "items": {
+       "$ref": "#/components/schemas/AheadEvent"
+      },
+      "type": "array",
+      "title": "Ahead",
+      "default": []
+     },
+     "sleep": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PhoneSleep"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,

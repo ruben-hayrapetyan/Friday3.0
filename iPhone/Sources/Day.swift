@@ -15,6 +15,23 @@ enum Day {
         var id: String { block.key }
     }
 
+    /// The days you can go to on the phone: today and the year after it (the past is your Mac's; 11 Dec, a year ahead).
+    static let reach = 0...365
+
+    /// The week strip's seven days: the week from today that holds `chosen`, so a day far ahead shows in its own week
+    /// (11 Dec: the strip stayed on this week, a far day chosen in the month marked nowhere).
+    static func weekOf(_ chosen: String, today: String) -> [String] {
+        let gap = max(0, Words.days(from: today, to: chosen) ?? 0)
+        let first = Words.adding(gap / 7 * 7, to: today) ?? today
+        return (0..<7).compactMap { Words.adding($0, to: first) }
+    }
+
+    /// A day `step` days from `chosen`, if it's one you can go to.
+    static func stepped(_ chosen: String, by step: Int, today: String) -> String? {
+        guard let day = Words.adding(step, to: chosen), let gap = Words.days(from: today, to: day) else { return nil }
+        return reach.contains(gap) ? day : step < 0 && reach.contains(0) ? today : nil
+    }
+
     /// Minutes from the start of `date`'s planning day to `local`.
     static func minutes(_ local: String, on date: String, dayStart: String) -> Int? {
         Words.minutes(from: "\(date)T\(dayStart)", to: local)
