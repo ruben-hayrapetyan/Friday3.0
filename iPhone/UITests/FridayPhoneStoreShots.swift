@@ -10,6 +10,7 @@ final class FridayPhoneStoreShots: XCTestCase {
         continueAfterFailure = false
         app.launchEnvironment["FRIDAY_STANDIN"] = ""  // no Mac: the sample opens on its own
         app.launchEnvironment["FRIDAY_SAMPLE"] = "quiet"
+        app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"  // never what a run before left
         app.launch()
     }
 

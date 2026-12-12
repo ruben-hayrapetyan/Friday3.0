@@ -13,6 +13,7 @@ final class FridayPhoneReviewTour: XCTestCase {
         app.launchEnvironment["FRIDAY_STANDIN"] = given["FRIDAY_STANDIN"] ?? ""
         app.launchEnvironment["FRIDAY_SHIFT_MINUTES"] = given["FRIDAY_SHIFT_MINUTES"] ?? "0"
         if let sample = given["FRIDAY_SAMPLE"] { app.launchEnvironment["FRIDAY_SAMPLE"] = sample }
+        app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"  // never what a run before left
         app.launch()
     }
 

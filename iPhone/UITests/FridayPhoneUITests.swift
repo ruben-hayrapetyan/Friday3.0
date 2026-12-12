@@ -13,6 +13,7 @@ final class FridayPhoneUITests: XCTestCase {
         app = XCUIApplication()
         app.launchEnvironment["FRIDAY_STANDIN"] = given["FRIDAY_STANDIN"] ?? "http://127.0.0.1:8790/"
         app.launchEnvironment["FRIDAY_SHIFT_MINUTES"] = given["FRIDAY_SHIFT_MINUTES"] ?? "0"
+        app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"  // never what the test before left
         app.launch()
     }
 
@@ -344,6 +345,23 @@ final class FridayPhoneUITests: XCTestCase {
         app.buttons["View"].tap()
         app.buttons["Day"].tap()
         app.buttons["Today"].tap()
+    }
+
+    func test7c_lookingForTheMacItsRingTurns() {
+        // 12 Dec, the user: "when it says looking for friday on your mac, there should be some sort of loading
+        // animation": a link that doesn't answer yet keeps the phone looking
+        app.terminate()
+        app.launchEnvironment["FRIDAY_STANDIN"] = "http://127.0.0.1:9/"  // nothing there
+        app.launch()
+        let looking = app.descendants(matching: .any)["looking"]
+        XCTAssert(looking.waitForExistence(timeout: 10))
+        XCTAssert(looking.label.hasPrefix("Looking for Friday on your Mac"), looking.label)
+        let first = XCUIScreen.main.screenshot().pngRepresentation
+        usleep(350_000)
+        shot("7c-looking")
+        XCTAssertNotEqual(first, XCUIScreen.main.screenshot().pngRepresentation, "the ring going round")
+        let hinted = NSPredicate(format: "label CONTAINS %@", "Open Friday on a Mac")
+        wait(for: [XCTNSPredicateExpectation(predicate: hinted, object: looking)], timeout: 15)
     }
 
     func test7_withNoMacItSaysHowToGetFriday() {

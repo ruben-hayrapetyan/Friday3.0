@@ -13,6 +13,7 @@ final class FridayPhoneDidTests: XCTestCase {
         app = XCUIApplication()
         app.launchEnvironment["FRIDAY_STANDIN"] = given["FRIDAY_STANDIN"] ?? "http://127.0.0.1:8790/"
         app.launchEnvironment["FRIDAY_SHIFT_MINUTES"] = given["FRIDAY_SHIFT_MINUTES"] ?? "0"
+        app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"  // never what the test before left
         app.launch()
     }
 
@@ -63,7 +64,9 @@ final class FridayPhoneDidTests: XCTestCase {
     }
 
     func testWhatYouDidSitsBesideWhatYoureTimingAndTheOneAlongsideStops() {
-        XCTAssert(app.descendants(matching: .any).matching(identifier: "block.running").firstMatch.waitForExistence(timeout: 90))
+        let found = app.descendants(matching: .any).matching(identifier: "block.running").firstMatch.waitForExistence(timeout: 90)
+        if !found { shot("debug-did") }  // what showed instead, to look at
+        XCTAssert(found)
         let running = looks("running")
         XCTAssertEqual(running.count, 2, "both timers")
         let did = looks("sitting") + looks("meal")
