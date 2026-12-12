@@ -63,7 +63,13 @@ struct FridayRing: View {
 
 /// Paper behind a list: the desk, rows on leaves.
 extension View {
-    func onPaper() -> some View {
-        scrollContentBackground(.hidden).background(Look.desk)
+    /// A list on Friday's desk; on iOS 26 its top edge solid, so what scrolls under the search field or the bar is
+    /// hidden there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
+    @ViewBuilder func onPaper() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            scrollContentBackground(.hidden).background(Look.desk)
+        }
     }
 }

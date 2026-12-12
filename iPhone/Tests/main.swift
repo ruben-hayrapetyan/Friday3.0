@@ -323,7 +323,9 @@ await test("month: its days in weeks from Sunday, the months either side; why a 
     check(february.weeks.first == [nil, "2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06"], "Monday the 1st")
     check(february.after == "2027-03-01" && MonthGrid(of: "2027-01-31").before == "2026-12-01", "across a year")
     check(Lists.empty("2026-11-11", today: "2026-11-12") == "Before today: Friday on your Mac has the past.", "before")
-    check(Lists.empty("2026-11-19", today: "2026-11-12") == "Not planned yet: Friday on your Mac plans a week ahead.", "past the week")
+    check(Lists.empty("2026-11-19", today: "2026-11-12") == "Nothing on your calendar.", "past the week: the calendar's")
+    check(Lists.empty("2027-11-13", today: "2026-11-12") == "Friday reads your calendars a year ahead.", "past the year")
+    check(Lists.empty("2027-11-12", today: "2026-11-12") == "Nothing on your calendar.", "a year on: still read")
     check(Lists.empty("2026-11-18", today: "2026-11-12") == "Nothing planned.", "in the week")
 }
 
@@ -399,6 +401,42 @@ await test("day: a block widens over the columns to its right that are free for 
     check(by["seminar"]?.column == 0 && by["seminar"]?.span == 1, "column 1 is the call's for part of its time")
     check(by["call"]?.column == 1 && by["call"]?.span == 1, "the timer holds column 2 through the call")
     check(by["timer"]?.span == 1, "the last column has nothing to its right")
+}
+
+await test("calendar: past the week, Friday's own and your calendars a year ahead, each once (11 Dec)") {
+    // the user: "events far into the future don't show up ... events that i have on my calendar no matter when"
+    var sent = fixture
+    var plan = sent["plan"] as! [String: Any]
+    let week = (plan["fixed"] as! [[String: Any]])
+    let advising: [String: Any] = ["id": 9001, "title": "Advising", "start": "2026-11-30T14:00", "end": "2026-11-30T15:00"]
+    sent["later"] = ["blocks": [], "fixed": [advising] + week.prefix(1), "day_hours": [:]]  // one of the week's again
+    sent["ahead"] = [["id": 1_000_000_000, "title": "Flight to Denver", "start": "2027-04-16T08:00",
+                      "end": "2027-04-16T11:30", "calendar": "Home", "calendar_color": "violet", "location": "ITH",
+                      "ahead": true],
+                     ["id": 1_000_000_001, "title": "Spring break", "start": "2027-03-13T00:00", "end": "2027-03-21T00:00",
+                      "calendar": "Home", "ahead": true]]
+    plan["fixed"] = week
+    sent["plan"] = plan
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    check(s.later == nil && s.ahead == nil, "taken into the plan as it's read")
+    check(s.plan.fixed.filter { $0.id == week.first?["id"] as? Int }.count == 1, "a day both reach: once")
+    check(s.day("2026-11-30").map(\.title).contains("Advising"), "Friday's own, three weeks on")
+    let flight = s.day("2027-04-16").first { $0.title == "Flight to Denver" }
+    check(flight != nil && s.plan.fixed.first { $0.title == "Flight to Denver" }?.ahead == true, "a year ahead, as it is")
+    check(s.plan.fixed.first { $0.title == "Flight to Denver" }?.location == "ITH", "where it is")
+    check(s.allDay("2027-03-15").map(\.title) == ["Spring break"], "all day, across its days")
+}
+
+await test("day: the week strip shows the week from today that holds the day; a swipe goes as far as a year (11 Dec)") {
+    check(Day.weekOf("2026-11-12", today: "2026-11-12") == (0..<7).compactMap { Words.adding($0, to: "2026-11-12") }, "this week")
+    check(Day.weekOf("2026-11-18", today: "2026-11-12").first == "2026-11-12", "its last day: still this week")
+    check(Day.weekOf("2026-11-19", today: "2026-11-12").first == "2026-11-19", "a day on: the next week")
+    check(Day.weekOf("2027-04-16", today: "2026-11-12").contains("2027-04-16"), "April: its own week")
+    check(Day.weekOf("2026-11-01", today: "2026-11-12").first == "2026-11-12", "before today: this week")
+    check(Day.stepped("2026-11-18", by: 1, today: "2026-11-12") == "2026-11-19", "past the week: on")
+    check(Day.stepped("2027-11-12", by: 1, today: "2026-11-12") == nil, "past the year: no further")
+    check(Day.stepped("2026-11-12", by: -1, today: "2026-11-12") == "2026-11-12", "before today: today")
+    check(Day.stepped("2026-11-15", by: -7, today: "2026-11-12") == "2026-11-12", "a week back from early on: today")
 }
 
 await test("day: what's on now: the timer, else work at this time, else an event, else free until the next") {
@@ -865,6 +903,41 @@ await test("phone: a to-do's card: Done shows it done at once, Open again brings
     check(sent.contains { $0["id"] as? Int == 9 && $0["from_id"] as? Int == weekly.id && $0["from_calendar"] as? Bool == false },
           "from this one on, by the series and this one: \(sent)")
     check(sent.contains { $0["id"] as? Int == weekly.id && $0.count == 1 }, "Open again, by its id")
+}
+
+await test("phone: meals and sleep, tapped from their tab, show at once as the Mac's Now bar's taps (11 Dec)") {
+    // the user: "start and stop meals and sleep from the app"
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.meals = Snapshot.Meals(on: true, eating: nil, days: [], next: "lunch")
+    s.sleep = Snapshot.Sleep(on: true, next: "done")
+    check(s.mealsSleepTab == "Meals & sleep", "both tracked: both named")
+    var eating = Phone.apply(.mealStarted(kind: "lunch", at: "2026-10-19T12:30"), to: s, local: -1)
+    check(eating.meals?.eating?.kind == "lunch" && eating.meals?.next == nil, "eating lunch at once, not offered again")
+    eating = Phone.apply(.mealEnded(at: "2026-10-19T12:55"), to: eating, local: -1)
+    let lunch = eating.meals?.days?.first { $0.date == "2026-10-19" }?.meals?.last
+    check(eating.meals?.eating == nil && lunch?.kind == "lunch" && lunch?.end == "2026-10-19T12:55", "done: on today's list")
+    let skipped = Phone.apply(.mealSkipped(kind: "lunch", day: "2026-10-19"), to: s, local: -1)
+    check(skipped.meals?.days?.first?.meals?.first?.skipped == true && skipped.meals?.next == nil, "skipped, said so")
+    var night = Phone.apply(.sleepMarked(kind: "done", at: "2026-10-19T22:00"), to: s, local: -1)
+    check(night.sleep?.next == "bed" && night.sleep?.done == "2026-10-19T22:00", "done with work: bed next")
+    night = Phone.apply(.sleepMarked(kind: "bed", at: "2026-10-19T23:30"), to: night, local: -1)
+    check(night.sleep?.next == "up", "in bed: up next")
+    night = Phone.apply(.sleepMarked(kind: "ready", at: "2026-10-20T08:30"), to: night, local: -1)
+    check(night.sleep?.next == nil && night.sleep?.ready == "2026-10-20T08:30", "ready: nothing more to tap")
+    let nap = Phone.apply(.napStarted(at: "2026-10-19T14:00"), to: s, local: -1)
+    check(nap.sleep?.napping?.start == "2026-10-19T14:00", "napping at once")
+    check(Phone.apply(.napEnded, to: nap, local: -1).sleep?.napping == nil, "up at once")
+    var off = s
+    off.sleep = nil
+    check(off.mealsSleepTab == "Meals", "only what's tracked")
+    off.meals?.on = false
+    check(off.mealsSleepTab == nil, "nothing tracked: no tab")
+    let (phone, zone) = await linked()
+    await phone.mealStart("snack")
+    await phone.sleepMark("bed")
+    await phone.napStart()
+    let names = zone.commands.compactMap { $0.fields["name"] }
+    check(["meal_start", "sleep_mark", "nap_start"].allSatisfy(names.contains), "the Mac's commands: \(names)")
 }
 
 await test("phone: Undo undoes the Mac's command; an undo has no Undo of its own") {

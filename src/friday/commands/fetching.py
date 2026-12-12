@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from friday.commands import ahead
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
 from friday.commands.mail import read_mail
@@ -175,6 +176,21 @@ def read_calendars(
             return [f for f in found if f is not None]
 
         made += take(conn, source, read, settings, now_utc, user_id, until, client, since)
+        calendar_id = config.get("calendar")
+        readable = calendar_id in owners and owners[calendar_id] not in broken
+        if readable and ahead.due(conn, user_id, source["name"], now_utc):
+            account = google_auth.which(services, owners[calendar_id])
+            year = gcal.rfc3339(now_utc + ahead.AHEAD_WEEKS * 7 * 24 * 60)
+            try:  # past Friday's weeks, a year ahead, as it is (commands/ahead.py); shown when it can be read
+                far = (
+                    gcal.events(services[account], calendar_id, gcal.rfc3339(until), year)
+                    if account is not None
+                    else None
+                )
+            except Exception:  # noqa: BLE001 (the sync goes on; the year ahead is read again next hour)
+                far = None
+            if far is not None:
+                ahead.keep(conn, user_id, source["name"], ahead.read_ahead(far, tz, way), format_utc(now_utc))
     return made
 
 

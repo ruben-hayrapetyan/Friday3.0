@@ -293,6 +293,38 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
     }
 
+    func test8b_aYearAheadShowsAsYourCalendarHasIt() {
+        // 11 Dec, the user: "events far into the future don't show up ... events that i have on my calendar no matter
+        // when should show up": a flight in April, past Friday's twelve weeks, on its day as the Mac's calendar has it
+        XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Calendar"].tap()
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5))
+        for _ in 0..<5 { app.buttons["The month after"].tap() }  // November to April
+        let day = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 16 Apr")).firstMatch
+        XCTAssert(day.waitForExistence(timeout: 5), "April, five months on")
+        XCTAssert(day.label.contains("1 on it"), "a dot on its day: \(day.label)")
+        day.tap()
+        XCTAssert(containing("Flight to Denver").waitForExistence(timeout: 5), "listed on its day")
+        containing("Flight to Denver").tap()
+        XCTAssert(app.staticTexts["detail.title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["detail.title"].label, "Flight to Denver")
+        XCTAssert(containing("Not in Friday's plan yet").exists && containing("ITH").exists, "as it is, where it is")
+        XCTAssert(!app.buttons["Delete"].exists, "not Friday's: nothing to do with it here")
+        shot("8b-ahead")
+        app.swipeDown(velocity: .fast)
+        XCTAssertEqual(app.staticTexts["month.title"].label, "April  2027", "the month, its year as written")
+        day.tap()  // the chosen day again: its hours, as Calendar opens a day
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday 16 Apr", "its hours")
+        XCTAssert(app.buttons["Friday 16 Apr"].exists, "the strip shows its own week")
+        XCTAssert(block("Flight to Denver").exists, "on its hours")
+        app.buttons["View"].tap()
+        app.buttons["Day"].tap()  // as the next test expects it
+        app.buttons["Today"].tap()
+    }
+
     func test7_withNoMacItSaysHowToGetFriday() {
         app.terminate()
         app.launchEnvironment["FRIDAY_STANDIN"] = ""

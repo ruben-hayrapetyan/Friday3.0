@@ -21,6 +21,7 @@ from typing import Any
 from friday.api.commands import Changed, MacCalendar, MacEvent, MacSyncInput, MacWrittenInput
 from friday.api.types import Empty
 from friday.api.views import GoogleCalendarOut, MacWriteOut
+from friday.commands.ahead import keep, read_ahead, window_end
 from friday.commands.calendars import editable, natural, source_of
 from friday.commands.eventwrites import (
     MAX_TRIES,
@@ -39,7 +40,7 @@ from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import nearest_pigment
 from friday.core.db import one, rows
 from friday.core.items import FieldError
-from friday.core.time import format_local, local_midnight, parse_utc, to_local, to_utc
+from friday.core.time import format_local, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.planner.store import event_links, kv_get, load_item
 
 OFF_TYPES = ("subscription", "birthday")
@@ -66,15 +67,22 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
                 (date.fromisoformat if e.all_day else datetime.fromisoformat)(at)
         except ValueError:
             raise FieldError("events", f"{e.title or e.id}: {e.start} to {e.end} isn't a time") from None
+    # Friday's own weeks are read as Google's are; past them (the Mac app reads a year), kept ahead (commands/ahead.py)
+    cut = window_end(ctx.settings, ctx.now_utc)
+    cut_local = ctx.local(format_utc(cut))[:16]
     events: dict[str, list[dict[str, Any]]] = {c.id: [] for c in inp.calendars}
+    later: dict[str, list[dict[str, Any]]] = {c.id: [] for c in inp.calendars}
     for e in inp.events:
-        events[e.calendar].append(google_shape(e))
+        starts = f"{e.start}T00:00" if e.all_day else ctx.local(format_utc(parse_utc(e.start)))[:16]
+        (later if starts >= cut_local else events)[e.calendar].append(google_shape(e))
     listed = [c.model_dump() | {"source_name": named[c.id]} for c in inp.calendars]
     seed(ctx, inp.calendars, named)
     keep_one_offs(ctx, inp.events)
     put(ctx, "mac_calendars", listed)
     put(ctx, "mac_events", events)
-    put(ctx, "mac_window", window)
+    put(ctx, "mac_window", window | {"until": min(window["until"], cut)})
+    if window["until"] > cut:  # a Mac app that reads past Friday's weeks
+        keep_ahead(ctx, inp.calendars, named, later)
     put(ctx, "mac_sync_now", ctx.now_text)
     n = len(inp.events)
     return Changed(message=f"Read {n} event{'' if n == 1 else 's'} on {len(inp.calendars)} Mac calendars")
@@ -336,6 +344,18 @@ def occurrence_of(ctx: Ctx, source_id: int, external_id: str) -> str:
     else:
         return external_id
     return f"{external_id}@{seconds}"
+
+
+def keep_ahead(ctx: Ctx, calendars: list[Any], named: dict[str, str], later: dict[str, list[dict[str, Any]]]) -> None:
+    """Each Mac calendar's events past Friday's weeks, read as its kind reads (as `read_mac` reads it), kept ahead."""
+    from friday.commands.fetching import event_reading  # noqa: PLC0415 (the sync job imports this module's reader)
+
+    sources = rows(ctx.conn, "SELECT config FROM sources WHERE user_id = ? AND kind = 'mac'", [ctx.user_id])
+    kinds = {json.loads(r["config"]).get("calendar"): json.loads(r["config"]).get("kind") for r in sources}
+    tz, all_day = ctx.settings["time"].timezone or "UTC", ctx.settings["gcal"].include_all_day
+    for c in calendars:
+        way = event_reading(ctx.settings, kinds.get(c.id), all_day)
+        keep(ctx.conn, ctx.user_id, named[c.id], read_ahead(later[c.id], tz, way), ctx.now_text)
 
 
 def google_shape(e: MacEvent) -> dict[str, Any]:

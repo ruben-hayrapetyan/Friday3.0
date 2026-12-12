@@ -176,6 +176,7 @@ def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
         "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
         "conflict_resolve", "break_suggestion",
         "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep", "event_calendar",
+        "meal_start", "meal_end", "meal_skip", "sleep_mark", "nap_start", "nap_end",
     } == PHONE_COMMANDS  # fmt: skip
 
 
@@ -394,7 +395,24 @@ def test_todays_meals_as_insights_has_them_and_the_one_being_eaten(app: App) -> 
     assert said["days"] == [d for d in insights["days"] if d["date"] == "2026-10-19"]
     assert [m["kind"] for m in said["days"][0]["meals"]] == ["breakfast", "snack"]
     assert said["eating"] == insights["eating"] and said["eating"]["kind"] == "snack"
-    assert said["on"] and said["learned"] == [] and said["next"] is None  # nothing of Insights' or the Now bar's
+    assert said["on"] and said["learned"] == [] and said["next"] is None  # nothing of Insights'; eating: none offered
+
+
+def test_the_meals_and_sleep_tab_offers_what_the_macs_now_bar_does(app: App) -> None:
+    """11 Dec, the user: "start and stop meals and sleep from the app": the meal to eat now, the sleep tap, the nap."""
+    assert snap(app)["sleep"] is None  # sleep not tracked: no tab's worth
+    app.do("settings_set", key="meal_tracking", value={"on": True})
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    meals, sleep = snap(app)["meals"], snap(app)["sleep"]
+    assert meals["next"] == app.do("meals")["next"] and meals["again"] == app.do("meals")["again"]
+    assert sleep["on"] and sleep["next"] == app.do("sleep")["next"]
+    app.do("sleep_mark", kind="bed")
+    assert snap(app)["sleep"]["next"] == app.do("sleep")["next"]
+    app.do("nap_start")
+    assert snap(app)["sleep"]["napping"]["start"] == app.do("sleep")["napping"]["start"]
+    app.do("nap_end")
+    assert snap(app)["sleep"]["napping"] is None
+    assert len(snap(app)["sleep"]["nights"]) <= 7  # the last week's
 
 
 def test_paints_as_the_macs_pages_decide_them(app: App) -> None:

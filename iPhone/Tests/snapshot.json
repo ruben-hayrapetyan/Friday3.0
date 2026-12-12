@@ -1,4 +1,5 @@
 {
+ "ahead": [],
  "alongside": [],
  "badge": 1,
  "calendar_targets": [],
@@ -47,6 +48,16 @@
    "waits_for": null
   }
  ],
+ "later": {
+  "blocks": [],
+  "day_hours": {},
+  "fixed": [],
+  "generation": 8,
+  "paused": [],
+  "plan_id": 1,
+  "provisional": false,
+  "sessions": []
+ },
  "made": "2026-10-19T09:00",
  "meals": {
   "again": null,
@@ -335,6 +346,7 @@
  },
  "plan_id": 1,
  "show_past_plan": true,
+ "sleep": null,
  "suggestions": 0,
  "timer": {
   "elapsed_s": 0,

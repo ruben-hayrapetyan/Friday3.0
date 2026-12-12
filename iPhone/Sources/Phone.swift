@@ -28,6 +28,12 @@ enum Change: Equatable {
     case answered(decision: String)  // an Inbox question answered
     case undone
     case reopened(itemId: Int)  // a done one open again: back on the list
+    case mealStarted(kind: String, at: String)  // the Meals & sleep tab's (11 Dec), as the Mac's Now bar taps them
+    case mealEnded(at: String)
+    case mealSkipped(kind: String, day: String)
+    case sleepMarked(kind: String, at: String)
+    case napStarted(at: String)
+    case napEnded
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
@@ -140,6 +146,34 @@ final class Phone: ObservableObject {
                                                     start: draft.start, end: draft.end))
     }
 
+    private var localNow: String { Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
+
+    /// Eating now, as the Mac's Now bar's Eating now: the meal it's time for, or the one you chose.
+    func mealStart(_ kind: String) async {
+        await send("meal_start", ["kind": kind], shows: .mealStarted(kind: kind, at: localNow))
+    }
+
+    func mealEnd() async {
+        await send("meal_end", [:], shows: .mealEnded(at: localNow))
+    }
+
+    func mealSkip(_ kind: String) async {
+        await send("meal_skip", ["kind": kind], shows: .mealSkipped(kind: kind, day: String(localNow.prefix(10))))
+    }
+
+    /// Done with work, going to bed, up, ready to work: the Mac's sleep taps.
+    func sleepMark(_ kind: String) async {
+        await send("sleep_mark", ["kind": kind], shows: .sleepMarked(kind: kind, at: localNow))
+    }
+
+    func napStart() async {
+        await send("nap_start", [:], shows: .napStarted(at: localNow))
+    }
+
+    func napEnd() async {
+        await send("nap_end", [:], shows: .napEnded)
+    }
+
     func start(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
         await send("start", ["id": itemId], shows: .started(itemId: itemId, title: title, at: at))
@@ -190,6 +224,19 @@ final class Phone: ObservableObject {
 
     func drop(_ itemId: Int) async {
         await send("drop", ["id": itemId], shows: .dropped(itemId: itemId))
+    }
+
+    /// A meal on its day's list, the day made when it's the first.
+    static func listing(_ meal: Snapshot.Meals.Meal, in meals: Snapshot.Meals) -> Snapshot.Meals {
+        var meals = meals
+        var days = meals.days ?? []
+        if let i = days.firstIndex(where: { $0.date == meal.date }) {
+            days[i].meals = (days[i].meals ?? []) + [meal]
+        } else {
+            days.insert(Snapshot.Meals.MealDay(date: meal.date, meals: [meal]), at: 0)
+        }
+        meals.days = days
+        return meals
     }
 
     /// A repeating to-do from this one on, deleted from its To-do card: its times from its own on.
@@ -367,6 +414,28 @@ final class Phone: ObservableObject {
             s.decisions.removeAll { $0.key == decision }
         case .undone:
             break
+        case .mealStarted(let kind, let at):
+            s.meals?.eating = Snapshot.Meals.Meal(id: -1, kind: kind, date: String(at.prefix(10)), start: at, end: nil)
+            s.meals?.next = nil
+        case .mealEnded(let at):
+            if var meal = s.meals?.eating {  // eaten: on today's list at once
+                meal.end = at
+                s.meals?.eating = nil
+                s.meals = s.meals.map { Self.listing(meal, in: $0) }
+            }
+        case .mealSkipped(let kind, let day):
+            let skipped = Snapshot.Meals.Meal(id: -1, kind: kind, date: day, start: nil, end: nil, skipped: true)
+            s.meals = s.meals.map { Self.listing(skipped, in: $0) }
+            s.meals?.next = nil
+        case .sleepMarked(let kind, let at):
+            if kind == "up" { s.sleep?.up = at }
+            if kind == "ready" { s.sleep?.ready = at }
+            if kind == "done" { s.sleep?.done = at }
+            s.sleep?.next = Snapshot.Sleep.after[kind]
+        case .napStarted(let at):
+            s.sleep?.napping = Snapshot.Sleep.Nap(start: at)
+        case .napEnded:
+            s.sleep?.napping = nil
         case .reopened(let itemId):
             if var open = s.doneToday?.first(where: { $0.id == itemId }) {
                 open.status = "todo"

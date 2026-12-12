@@ -44,11 +44,13 @@ enum Lists {
         return "\(Words.weekday(day)) \(Int(day.suffix(2)) ?? 0)"
     }
 
-    /// Why a day has nothing listed: before today, past the week your Mac planned, or nothing on it.
+    /// Why a day has nothing listed: before today; past the year your calendars are read; nothing on your calendar
+    /// (past the week, where Friday's own work thins out); or nothing planned.
     static func empty(_ day: String, today: String) -> String {
         guard let gap = Words.days(from: today, to: day) else { return "Nothing planned." }
         if gap < 0 { return "Before today: Friday on your Mac has the past." }
-        return gap >= 7 ? "Not planned yet: Friday on your Mac plans a week ahead." : "Nothing planned."
+        if gap > 365 { return "Friday reads your calendars a year ahead." }
+        return gap >= 7 ? "Nothing on your calendar." : "Nothing planned."
     }
 
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
@@ -84,6 +86,18 @@ enum Lists {
 }
 
 extension Snapshot {
+    /// The Meals & sleep tab's name: what you track of the two; none, no tab.
+    var mealsSleepTab: String? {
+        switch (meals?.on == true, sleep?.on == true) {
+        case (true, true): return "Meals & sleep"
+        case (true, false): return "Meals"
+        case (false, true): return "Sleep"
+        default: return nil
+        }
+    }
+
+    var mealsSleepIcon: String { sleep?.on == true ? (meals?.on == true ? "sun.horizon" : "bed.double") : "fork.knife" }
+
     /// Each to-do's next planned start: the Mac's, past the week too (a project's from its steps'); else the week's.
     var nextStarts: [Int: String] {
         guard let sent = next else { return nextBlocks }

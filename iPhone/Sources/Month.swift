@@ -11,20 +11,31 @@ struct MonthView: View {
     let now: String
     let showing: Showing
     @Binding var opened: Snapshot.Block?
+    var open: (String) -> Void = { _ in }  // the chosen day tapped again: its hours, as Calendar opens a day
     let choose: (String) -> Void
 
     var body: some View {
         let month = MonthGrid(of: chosen)
+        let parts = Words.ymd(chosen)
         VStack(spacing: 0) {
-            HStack {
-                Button { month.before.map(choose) } label: { Image(systemName: "chevron.left") }
-                    .accessibilityLabel("The month before")
-                Spacer()
-                Button { month.after.map(choose) } label: { Image(systemName: "chevron.right") }
-                    .accessibilityLabel("The month after")
+            // the month as a page's heading, its year beside it in gray; the months before and after a thumb's press
+            // away, or a swipe across the grid (11 Dec: "more clean than just two small arrows with the text cut off")
+            HStack(alignment: .center, spacing: 10) {
+                (Text(verbatim: parts.map { Words.monthNames[$0.month - 1] } ?? "")
+                    + Text(verbatim: parts.map { "  " + String($0.year) } ?? "")
+                    .font(Look.head(.title2, .regular)).foregroundColor(.secondary))
+                    .font(Look.head(.title2))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("month.title")
+                Spacer(minLength: 8)
+                step("chevron.left", "The month before") { month.before.map(choose) }
+                step("chevron.right", "The month after") { month.after.map(choose) }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .padding(.leading, 20)
+            .padding(.trailing, 14)
+            .padding(.top, 6)
+            .padding(.bottom, 6)
             HStack(spacing: 0) {
                 ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, letter in
                     Text(letter).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
@@ -42,6 +53,11 @@ struct MonthView: View {
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the month after or before
+                guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                (drag.translation.width < 0 ? month.after : month.before).map(choose)
+            })
             Text(Words.longDay(chosen)).font(Look.head(.footnote)).foregroundStyle(.secondary)
                 .padding(.bottom, 6)
                 .accessibilityIdentifier("calendar.day")
@@ -49,10 +65,25 @@ struct MonthView: View {
         }
     }
 
+    /// A month step: a round button, a thumb's size, in Friday's ink.
+    private func step(_ icon: String, _ said: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Look.accent)
+                .frame(width: 38, height: 38)
+                .background(Look.accent.opacity(0.1), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(said)
+    }
+
     private func cell(_ day: String) -> some View {
         let isToday = day == today, isChosen = day == chosen
         let paints = dots(day)
-        return Button { choose(day) } label: {
+        return Button { isChosen ? open(day) : choose(day) } label: {
             VStack(spacing: 3) {
                 Text("\(Words.ymd(day)?.day ?? 0)")
                     .font(.system(size: 16, weight: isChosen ? .semibold : .regular))
@@ -71,6 +102,7 @@ struct MonthView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Words.longDay(day) + (isToday ? ", today" : "") + (paints.isEmpty ? "" : ", \(s.day(day, showing: showing).count) on it"))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .accessibilityHint(isChosen ? "Opens its hours" : "")
     }
 
     /// Up to three dots for a day: the paints of what's on it, one each.
