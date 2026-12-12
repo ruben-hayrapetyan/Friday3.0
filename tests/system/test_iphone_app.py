@@ -238,7 +238,19 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
     snacks = [m for d in days for m in d["meals"] if m["kind"] == "snack"]
     assert len(snacks) == 1 and snacks[0]["end"] is not None
     assert len(ask(friday_port, "sleep")["naps"]) == 1  # type: ignore[index]
+    # skipped, its place, moved, longer and locked from the phone, each on the Mac
+    advising = lambda: next(f for f in ask_plan(friday_port)["fixed"] if f["title"] == "Advising appointment")  # noqa: E731
+    until(lambda: (advising()["left_out"], advising()["location"]) == ("skipped", "Day Hall 360"))
+    # dragged, its start dragged later (both pinned where let go, which Friday keeps if it can, as the Mac's drag), then
+    # locked from its card: on the Mac, locked, and no pin of it left that isn't
+    paper = lambda: [(b["start"][11:], b["pinned"]) for b in ask_plan(friday_port)["blocks"]  # noqa: E731
+                     if b["title"] == "Seminar paper" and b.get("pinned")]  # fmt: skip
+    try:
+        until(lambda: (lambda p: bool(p) and all(kind == "locked" for _, kind in p))(paper()))
+    except AssertionError:
+        raise AssertionError(f"Seminar paper's pinned blocks on the Mac: {paper()}") from None
     # moved on the Mac, once, from the phone's Calendar row (the plan made again after it)
     until(lambda: [f["calendar"] for f in ask_plan(friday_port)["fixed"] if f["title"] == "Study group"] == ["Home"])
-    taken = {"9-did", "9-now", "9-card", "9-calendars", "9-moved", "10-meals-sleep"}
+    taken = {"9-did", "9-now", "9-card", "9-calendars", "9-moved", "10-meals-sleep", "11-not-going", "11-moved",
+             "11-handles", "11-locked", "11-new-at"}  # fmt: skip
     assert {p.stem for p in shots.glob("*.png")} >= taken

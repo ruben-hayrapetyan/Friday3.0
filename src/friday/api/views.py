@@ -1211,7 +1211,9 @@ class PhoneSnapshot(Model):
 
     version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
     made: str  # local: when the Mac made it
-    generation: int  # the changes it has seen: the phone's own change shows as done once this reaches its answer's
+    # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches
+    # its answer's, so a moved block doesn't jump back while the Mac plans again (12 Dec)
+    generation: int
     plan_id: int | None
     timezone: str
     day_start: str  # when your day turns ("04:00"): a block before it belongs to the day before

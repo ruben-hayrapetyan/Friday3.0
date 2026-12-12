@@ -19,7 +19,9 @@ enum Change: Equatable {
     case skipped(key: String)
     case startedAlongside(itemId: Int, title: String, at: String)
     case settled(key: String, done: Bool)  // a past block: done, or not (planned again)
-    case pinned(itemId: Int, how: String?)  // "preferred" (pinned here), nil (Friday decides)
+    case pinned(itemId: Int, how: String?, key: String? = nil)  // key: that block alone (Pin here, Lock here); else all  // "preferred" (pinned here), "locked", nil (Friday decides)
+    case moved(key: String, itemId: Int, start: String, end: String, how: String)  // moved by hand: pinned where let go
+    case eventEdited(eventId: Int, title: String?, start: String?, end: String?, location: String?, notes: String?)
     case loosely(itemId: Int, tentative: Bool)  // might not happen, or will
     case dropped(itemId: Int)
     case seriesFrom(seriesId: Int, start: String, ended: Bool)  // a repeat's times from this one go (or after it, ended)
@@ -42,9 +44,31 @@ struct Sent: Equatable {
     let name: String
     let input: String  // JSON
     let change: Change
+    var says: String? = nil  // its toast, as the Mac words it, where the Mac's own message is for its log
     let local: Int  // negative: the id a to-do added here has until the Mac gives it one
     var saved = false  // in the zone: false while offline, saved on the next round
     var answered = false  // the Mac made it: shown as it was until a snapshot made after has it
+    var generation: Int? = nil  // which of the plan's changes it was, as the Mac answered (none: it didn't touch the plan)
+    var seen = false  // a snapshot saved after the Mac made it came: all of it is in that but, maybe, the plan's blocks
+
+    /// Whether a snapshot has it: one the Mac made, in a snapshot saved after; a change to the plan's blocks only once
+    /// the snapshot's plan has seen it (12 Dec: else a block moved here jumped back while the Mac planned again).
+    func isIn(_ snapshot: Snapshot) -> Bool {
+        guard answered else { return false }
+        guard change.showsOnPlan, let generation else { return true }
+        return snapshot.generation >= generation
+    }
+}
+
+extension Change {
+    /// Whether it shows on the plan's blocks, which a snapshot has only once Friday planned with it. The rest (a to-do
+    /// added, an event, a timer) is in the next snapshot as it is: kept longer, it would show twice.
+    var showsOnPlan: Bool {
+        switch self {
+        case .moved, .pinned, .skipped, .settled, .loosely, .done, .dropped: return true
+        default: return false
+        }
+    }
 }
 
 /// What came of a change, in Friday's words, with Undo when it can be undone (UI principles §1: anything that can be
@@ -78,7 +102,10 @@ final class Phone: ObservableObject {
     var shown: Snapshot? {
         guard var shown = snapshot else { return nil }
         for each in sent {
-            shown = Phone.apply(each.change, to: shown, local: each.local)
+            let applied = Phone.apply(each.change, to: shown, local: each.local)
+            // in a snapshot already but for the plan's blocks: only those (the list, the timer are the snapshot's own,
+            // with any change made after it, as a to-do opened again after it was done)
+            if each.seen { shown.plan.blocks = applied.plan.blocks } else { shown = applied }
         }
         shown.badge = shown.decisions.count
         return shown
@@ -117,12 +144,12 @@ final class Phone: ObservableObject {
     }
 
     /// A change made here: shown at once, sent as a command for the Mac to make.
-    func send(_ name: String, _ input: [String: Any], shows change: Change) async {
+    func send(_ name: String, _ input: [String: Any], shows change: Change, says: String? = nil) async {
         counter += 1
         let id = "\(UUID().uuidString.lowercased())-\(counter)"
         let json = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        sent.append(Sent(id: id, name: name, input: json, change: change, local: -counter))
+        sent.append(Sent(id: id, name: name, input: json, change: change, says: says, local: -counter))
         said = nil
         if (try? await store.save(record(of: sent[sent.count - 1]))) != nil, let index = sent.firstIndex(where: { $0.id == id }) {
             sent[index].saved = true
@@ -210,10 +237,52 @@ final class Phone: ObservableObject {
     func pin(_ block: Snapshot.Block, here: Bool) async {
         if here {
             await send("pin", ["id": block.itemId, "start": block.start, "end": block.end, "kind": "preferred",
-                               "from_start": block.start, "from_end": block.end], shows: .pinned(itemId: block.itemId, how: "preferred"))
+                               "from_start": block.start, "from_end": block.end], shows: .pinned(itemId: block.itemId, how: "preferred", key: block.key),
+                       says: "Pinned \(block.title)")
         } else {
-            await send("unpin", ["id": block.itemId], shows: .pinned(itemId: block.itemId, how: nil))
+            await send("unpin", ["id": block.itemId], shows: .pinned(itemId: block.itemId, how: nil),
+                       says: "Friday decides \(block.title) again")  // the Mac's words for letting a pin go
         }
+    }
+
+    /// Locked here: Friday never moves it (the Mac's Lock), as a pin it can't give way.
+    func lock(_ block: Snapshot.Block) async {
+        await send("pin", ["id": block.itemId, "start": block.start, "end": block.end, "kind": "locked",
+                           "from_start": block.start, "from_end": block.end], shows: .pinned(itemId: block.itemId, how: "locked", key: block.key),
+                   says: "Locked \(block.title)")
+    }
+
+    /// Moved or resized by hand, as the Mac's Plan page drags it: pinned where it's let go, locked if it was locked.
+    func move(_ block: Snapshot.Block, to start: String, _ end: String) async {
+        let how = block.pinned == "locked" ? "locked" : "preferred"
+        await send("pin", ["id": block.itemId, "start": start, "end": end, "kind": how, "from_start": block.start,
+                           "from_end": block.end],
+                   shows: .moved(key: block.key, itemId: block.itemId, start: start, end: end, how: how),
+                   says: "\(how == "locked" ? "Locked" : "Pinned") \(block.title): \(spoken(start, end))")
+    }
+
+    /// An event at a new time, as the Mac's drag gives it one (its calendar gets it, if it takes Friday's changes).
+    func retime(_ eventId: Int, title: String, to start: String, _ end: String) async {
+        await send("edit", ["id": eventId, "start": start, "end": end],
+                   shows: .eventEdited(eventId: eventId, title: nil, start: start, end: end, location: nil, notes: nil),
+                   says: "\(title): \(spoken(start, end))")  // the Mac's (web/src/hooks/useDrop.ts retimeEvent)
+    }
+
+    /// A time from `start` to `end` in Friday's words ("6:15–9:15pm"), on the Mac's clock.
+    private func spoken(_ start: String, _ end: String) -> String { (shown?.words ?? Words()).span(start, end) }
+
+    /// An event's details, as the Mac's event editor saves them: only what changed is sent.
+    func editEvent(_ e: Snapshot.Event, title: String, start: String, end: String, location: String, notes: String) async {
+        var input: [String: Any] = ["id": e.id]
+        if title != e.title { input["title"] = title }
+        if start != e.start || end != e.end { input["start"] = start; input["end"] = end }
+        if location != (e.location ?? "") { input["location"] = location }
+        if notes != (e.notes ?? "") { input["notes"] = notes }
+        guard input.count > 1 else { return }
+        await send("edit", input, shows: .eventEdited(eventId: e.id, title: input["title"] as? String,
+                                                     start: input["start"] as? String, end: input["end"] as? String,
+                                                     location: input["location"] as? String, notes: input["notes"] as? String),
+                   says: "Saved")  // the Mac's event editor's
     }
 
     /// Might not happen: planned loosely, Friday doesn't count on it; or it will.
@@ -319,10 +388,14 @@ final class Phone: ObservableObject {
         if ok, message == "Added", case .addedEvent(let title, _, _) = sent[index].change {
             message = "Added \(title)"  // as the Mac's new-event pane says it (web/src/shell/EventPane.tsx)
         }
+        if ok, let says = sent[index].says {  // as the Mac's page words it, never its log's "2026-11-12T18:15" (12 Dec)
+            message = says
+        }
         let undoable = ok && sent[index].name != "undo"
         said = Said(message: message, ok: ok, undo: undoable ? result.fields["command_id"].flatMap { Int($0) } : nil)
         if ok {
             sent[index].answered = true
+            sent[index].generation = result.fields["generation"].flatMap { Int($0) }
         } else {
             sent.remove(at: index)  // refused: as it was, and the Mac's words say why
         }
@@ -337,7 +410,8 @@ final class Phone: ObservableObject {
         guard let read = Snapshot.read(body) else { return }
         if let current = snapshot, read.made < current.made { return }  // another Mac's older one
         snapshot = read
-        sent.removeAll { $0.answered }  // made by the Mac before it saved this: in it now
+        sent.removeAll { $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now
+        for index in sent.indices where sent[index].answered { sent[index].seen = true }  // its plan still to come
     }
 
     // MARK: - a change on top of a snapshot
@@ -375,8 +449,35 @@ final class Phone: ObservableObject {
             } else {
                 s.plan.blocks.removeAll { $0.key == key }  // planned again: where, the Mac says
             }
-        case .pinned(let itemId, let how):
-            s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.pinned = how }; return b }
+        case .pinned(let itemId, let how, let key):  // as the Mac pins: the block it's on; let go, all of its pins
+            s.plan.blocks = s.plan.blocks.map { b in
+                var b = b
+                if b.itemId == itemId && (key == nil || b.key == key) { b.pinned = how }
+                return b
+            }
+        case .moved(let key, _, let start, let end, let how):
+            s.plan.blocks = s.plan.blocks.map { b in
+                var b = b
+                if b.key == key {  // its key names its start: a new one where it was let go
+                    b.key = "\(key.split(separator: "@").first ?? "T")@\(start)"
+                    b.start = start
+                    b.end = end
+                    b.pinned = how
+                }
+                return b
+            }
+        case .eventEdited(let id, let title, let start, let end, let location, let notes):
+            s.plan.fixed = s.plan.fixed.map { e in
+                var e = e
+                if e.id == id {
+                    if let title { e.title = title }
+                    if let start { e.start = start }
+                    if let end { e.end = end }
+                    if let location { e.location = location }
+                    if let notes { e.notes = notes }
+                }
+                return e
+            }
         case .loosely(let itemId, let tentative):
             s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.tentative = tentative }; return b }
             s.todos = s.todos.map { t in var t = t; if t.id == itemId { t.certainty = tentative ? "tentative" : "planned" }; return t }

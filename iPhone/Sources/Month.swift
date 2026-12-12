@@ -108,7 +108,8 @@ struct MonthView: View {
     /// Up to three dots for a day: the paints of what's on it, one each.
     private func dots(_ day: String) -> [Color] {
         var seen = Set<String>()
-        let shades = (s.allDay(day, showing: showing).map { Shade.pigment($0.paint ?? "graphite") } + s.day(day, showing: showing).map(s.shade(of:)))
+        let going = s.day(day, showing: showing).filter { $0.held != "off" }  // one you're not going to: no dot
+        let shades = (s.allDay(day, showing: showing).map { Shade.pigment($0.paint ?? "graphite") } + going.map(s.shade(of:)))
         return shades.filter { seen.insert("\($0)").inserted }.prefix(3).map(Paint.color)
     }
 }
@@ -140,7 +141,8 @@ struct DayList: View {
                         RoundedRectangle(cornerRadius: 2).fill(block.look == "running" ? Look.accent : Paint.of(block, in: s))
                             .frame(width: 4, height: 16)
                         Text(s.words.span(block.start, block.end)).font(Look.printed(.footnote)).foregroundStyle(.secondary)
-                        Text(block.title).foregroundStyle(Look.ink)
+                        Text(block.title).foregroundStyle(block.held == "off" ? Color.secondary : Look.ink)
+                            .strikethrough(block.held == "off")  // not going: struck through, as the Mac's
                         Spacer(minLength: 0)
                     }
                 }

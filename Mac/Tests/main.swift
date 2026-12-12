@@ -1232,6 +1232,17 @@ test("phone link: the phone's changes are run in the order made, once each, answ
     check(waited { await link.apply() } == 0 && friday.sent.count == 2, "nothing run twice")
 }
 
+test("phone link: an answer says which of the plan's changes it was, so the phone waits for a plan that has it") {
+    // 12 Dec: a block moved on the phone jumped back while the Mac planned again
+    let (link, store, friday) = linked()
+    friday.answers["pin"] = (200, ["command_id": 7, "generation": 42, "result": ["message": "Pinned"]])
+    store.phoneSends("p", "pin", #"{"id": 4, "start": "2026-10-20T08:00"}"#)
+    store.phoneSends("n", "add", #"{"text": "Milk"}"#)
+    waited { await link.apply() }
+    check(store.records["result/p"]?.record.fields["generation"] == "42", "the pin's: 42")
+    check(store.records["result/n"]?.record.fields["generation"] == nil, "a change with none (it didn't touch the plan): none")
+}
+
 test("phone link: a change Friday won't make is answered with its words, as the Mac's pages say them") {
     let (link, store, friday) = linked()
     friday.answers["settings_set"] = (422, ["field": "command", "message": "command: That's done in Friday on your Mac, not on your phone"])

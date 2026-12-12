@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 from friday.api.types import ChangeOut, CommandResult
 from friday.commands.writer import Writer
 from friday.core.dates import read_moment
-from friday.core.db import SLOW_MS, begin_write, waited
+from friday.core.db import SLOW_MS, begin_write, one, waited
 from friday.core.items import FieldError
 from friday.core.settings import minutes_of
 from friday.core.time import (
@@ -235,8 +235,11 @@ PHONE_COMMANDS = frozenset({
 })  # fmt: skip
 
 
-# What the phone may change of an item: whether it might happen, as its card offers (the rest is edited on the Mac).
+# What the phone may change of an item: whether it might happen, as its card offers (a to-do's details are edited on
+# the Mac); of an event, also what the Mac's event editor changes: its title, time, place and notes (12 Dec: "you
+# should be able to do the same kinds of event manipulations as mac").
 PHONE_EDITS = frozenset({"id", "certainty"})
+PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes"}
 
 
 def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, user_id: int) -> None:
@@ -246,8 +249,11 @@ def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, use
     if name not in PHONE_COMMANDS:
         raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
     given = payload.model_dump(exclude_unset=True) if isinstance(payload, BaseModel) else dict(payload or {})
-    if name == "edit" and set(given) - PHONE_EDITS:  # the card's "Might not happen", no other change of an item
-        raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
+    if name == "edit":  # the card's "Might not happen"; an event's details, as the Mac's event editor's
+        kind = one(conn, "SELECT when_kind FROM items WHERE id = ? AND user_id = ?", [given.get("id"), user_id])
+        allowed = PHONE_EVENT_EDITS if kind is not None and kind["when_kind"] == "fixed" else PHONE_EDITS
+        if set(given) - allowed:
+            raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
     if name == "undo":
         undone = conn.execute(
             "SELECT actor FROM command_log WHERE user_id = ? AND id = ?", [user_id, given.get("command_id")]

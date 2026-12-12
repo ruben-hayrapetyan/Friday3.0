@@ -111,6 +111,7 @@ struct EventSheet: View {
     @Environment(\.dismiss) var dismiss
     let s: Snapshot
     @State var draft: EventDraft
+    var editing: Snapshot.Event? = nil  // an event's details changed, as the Mac's event editor saves them (12 Dec)
     @FocusState private var titled: Bool
 
     var body: some View {
@@ -137,9 +138,11 @@ struct EventSheet: View {
                     }
                     .accessibilityIdentifier("calendar.row")
                 }
-                Section {
-                    Picker("Repeat", selection: $draft.every) {
-                        ForEach(draft.repeatChoices, id: \.value) { Text($0.label).tag($0.value) }
+                if editing == nil {  // a new one's repeat; an event's own is changed on your Mac
+                    Section {
+                        Picker("Repeat", selection: $draft.every) {
+                            ForEach(draft.repeatChoices, id: \.value) { Text($0.label).tag($0.value) }
+                        }
                     }
                 }
                 Section {
@@ -147,20 +150,26 @@ struct EventSheet: View {
                 }
             }
             .onPaper()
-            .navigationTitle("New event")
+            .navigationTitle(editing == nil ? "New event" : "Edit event")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
+                    Button(editing == nil ? "Add" : "Save") {
                         let made = draft
                         dismiss()
-                        Task { await phone.addEvent(made) }
+                        Task {
+                            guard let e = editing else { return await phone.addEvent(made) }
+                            await phone.editEvent(e, title: made.title.trimmingCharacters(in: .whitespaces), start: made.start,
+                                                  end: made.end, location: made.location, notes: made.notes)
+                            let was = s.calendarTargets?.first { $0.name == e.calendar }?.id ?? ""
+                            if let to = made.calendar, to != was, s.movable(e) { await phone.moveCalendar(e, to: to) }
+                        }
                     }
                     .disabled(!draft.valid)
                 }
             }
-            .onAppear { titled = true }
+            .onAppear { titled = editing == nil }
         }
     }
 

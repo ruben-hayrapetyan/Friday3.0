@@ -32,6 +32,55 @@ enum Day {
         return reach.contains(gap) ? day : step < 0 && reach.contains(0) ? today : nil
     }
 
+    /// The minutes a drag of `points` comes to on a timeline of `perHour` points an hour, in quarter hours, as the Mac's
+    /// drag snaps.
+    static func quarterHours(_ points: Double, perHour: Double) -> Int {
+        Int((points / (perHour / 60) / 15).rounded()) * 15
+    }
+
+    /// An event's say over its time, as the Mac's Plan page tells them apart (web/src/plan/Pieces.tsx, layers.ts):
+    /// Friday's suggestion to give it to work first, then one you're not going to (or a break pauses), then one whose
+    /// time is free for work, then one holding a task's time.
+    static func held(_ e: Snapshot.Event) -> String? {
+        if e.givesWayTo != nil { return "proposed" }
+        if e.leftOut == "skipped" || e.leftOut == "paused" { return "off" }
+        if e.leftOut != nil { return "open" }
+        return e.holds != nil ? "holds" : nil
+    }
+
+    /// How a tile is drawn, as the Mac draws its kind (web/src/theme/skin.ts, plan/Pieces.tsx): filled with its paint's
+    /// wash or not; its edge; its words gray, struck through; a pin, a lock or "Skip?"; behind the day's work.
+    struct TileLook: Equatable {
+        enum Edge { case none, solid, dashed, dotted }
+        var fill = true
+        var edge = Edge.none
+        var grayEdge = false
+        var stripe = true
+        var faded = false
+        var struck = false
+        var badge: String? = nil  // "pin", "lock", "Skip?"
+        var behind = false
+    }
+
+    static func tileLook(_ b: Snapshot.Block) -> TileLook {
+        var t = TileLook()
+        if b.isFixed {
+            switch b.held {
+            case "proposed": t.edge = .dotted; t.badge = "Skip?"  // still in its color: yours to decide
+            case "off": t = TileLook(fill: false, edge: .dashed, grayEdge: true, stripe: false, faded: true, struck: true, behind: true)
+            case "open": t.fill = false; t.edge = .dashed; t.faded = true  // work may go over it
+            case "holds": t.edge = .dashed  // a frame round the task it holds
+            default: break
+            }
+            return t
+        }
+        if b.state == "missed" { return TileLook(fill: false, edge: .dashed, stripe: false, faded: true) }
+        if b.pinned == "locked" { t.edge = .solid; t.badge = "lock" }
+        if b.pinned == "preferred" { t.badge = "pin" }
+        if b.tentative == true && b.pinned == nil { t = TileLook(fill: false, edge: .dashed, stripe: false, faded: true) }
+        return t
+    }
+
     /// Minutes from the start of `date`'s planning day to `local`.
     static func minutes(_ local: String, on date: String, dayStart: String) -> Int? {
         Words.minutes(from: "\(date)T\(dayStart)", to: local)
@@ -208,6 +257,19 @@ struct EventDraft: Equatable {
     var end: String
     var every = ""  // a repeat's rule, as the Mac's choices give it ("rrule:FREQ=DAILY"); "" doesn't repeat
     var calendar: String? = nil  // its calendar's id, "" only Friday; none: where new events go (Settings on the Mac)
+
+    /// An event as it is, to change: its title, place, notes, times, calendar.
+    static func of(_ e: Snapshot.Event, in s: Snapshot) -> EventDraft {
+        var d = EventDraft(title: e.title, location: e.location ?? "", notes: e.notes ?? "", allDay: e.isAllDay,
+                           start: e.start ?? "", end: e.end ?? "")
+        d.calendar = s.calendarTargets?.first { $0.name == e.calendar }?.id ?? ""
+        return d
+    }
+
+    /// A new event at a time held on the calendar: an hour from there.
+    static func at(_ start: String) -> EventDraft {
+        EventDraft(start: start, end: Repeat.later(start, by: 60))
+    }
 
     /// A new event on `day`: at the next hour when that's today, else 9am; an hour long.
     static func on(_ day: String, now: String) -> EventDraft {
