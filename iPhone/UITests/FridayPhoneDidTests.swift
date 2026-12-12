@@ -135,4 +135,78 @@ final class FridayPhoneDidTests: XCTestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 5)
         shot("9-moved")
     }
+
+    func testYourHandsSkipEditMoveResizeLockAndMakeAsOnTheMac() {
+        // 12 Dec, the user: "why does my phone show events that i'm skipping" ... "make it show the same kinds of things
+        // as a mac (and also you should be able to do the same kinds of event manipulations as mac (locking, making,
+        // moving etc))"
+        let advising = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", Advising appointment")).firstMatch
+        XCTAssert(advising.waitForExistence(timeout: 60) && scrolled(to: advising))
+        advising.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Skip it")).firstMatch.tap()
+        app.swipeDown(velocity: .fast)
+        let skipped = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Not going", "Advising appointment")).firstMatch
+        XCTAssert(skipped.waitForExistence(timeout: 5), "not going: drawn so, at once")
+        shot("11-not-going")
+        skipped.tap()  // its details, as the Mac's event editor changes them
+        XCTAssert(app.buttons["event.edit"].waitForExistence(timeout: 5))
+        app.buttons["event.edit"].tap()
+        XCTAssert(app.navigationBars["Edit event"].waitForExistence(timeout: 5))
+        let place = app.textFields["Location"]
+        place.tap()
+        place.typeText("Day Hall 360")
+        app.buttons["Save"].tap()
+        XCTAssert(containing("Day Hall 360").waitForExistence(timeout: 5), "its place, at once")
+        app.swipeDown(velocity: .fast)
+        // a work block held and dragged an hour later: pinned there, its time said as it moves
+        let paper = block("Seminar paper")
+        XCTAssert(paper.waitForExistence(timeout: 10) && scrolled(to: paper))
+        let was = paper.label
+        let from = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+        from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned", "Seminar paper")).firstMatch
+        XCTAssert(pinned.waitForExistence(timeout: 5), "moved, pinned there: \(was)")
+        shot("11-moved")
+        // the Mac's answer, in Friday's words (never its log's "2026-11-12T18:15"), then its plan made again with it
+        let answered = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pinned Seminar paper: 6:15")).firstMatch
+        XCTAssert(answered.waitForExistence(timeout: 20), "the Mac's answer, as the Mac's page words it")
+        XCTAssert(!app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "T18:")).firstMatch.exists)
+        let optimistic = pinned.label
+        let replanned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@ AND label != %@", "Pinned", "Seminar paper", optimistic)).firstMatch
+        _ = replanned.waitForExistence(timeout: 15)  // the hold below isn't cut short by the plan landing under it
+        // held and let go: its edges to drag; its start, half an hour later (near its top: the toast is below)
+        pinned.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.08)).press(forDuration: 0.8)
+        let top = app.descendants(matching: .any)["handle.top"]
+        let shown = top.waitForExistence(timeout: 5)
+        shot("11-handles")
+        XCTAssert(shown && app.descendants(matching: .any)["handle.bottom"].exists, "its edges, as Calendar's dots")
+        let long = pinned.label
+        top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 30)))
+        let shorter = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@ AND label != %@", "Pinned", "Seminar paper", long)).firstMatch
+        XCTAssert(shorter.waitForExistence(timeout: 5), "its start half an hour later: \(long)")
+        // locked from its card (a tap on it, selected, opens it, as Calendar's)
+        shorter.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.08)).tap()
+        XCTAssert(app.buttons["Lock here"].waitForExistence(timeout: 5))
+        app.buttons["Lock here"].tap()
+        let unlock = app.buttons["Unlock"].waitForExistence(timeout: 3)
+        shot("11-locked")
+        XCTAssert(unlock, "locked at once, the card open")
+        app.swipeDown(velocity: .fast)
+        let locked = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Locked", "Seminar paper")).firstMatch
+        XCTAssert(locked.waitForExistence(timeout: 5), "its lock on the calendar")
+        // an empty time held: a new event there
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 13 Nov")).firstMatch.tap()
+        for _ in 0..<4 { app.swipeDown() }
+        let fourAM = app.staticTexts["4am"]
+        XCTAssert(fourAM.waitForExistence(timeout: 5))
+        fourAM.tap()  // the swipes' scroll stopped first, as a finger does: a touch on a moving list only stops it
+        fourAM.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 200, dy: 20)).press(forDuration: 0.9)
+        let made = app.navigationBars["New event"].waitForExistence(timeout: 5)
+        shot("11-new-at")
+        XCTAssert(made, "New event, where it was held")
+        XCTAssert(containing("Nov 13, 2026").exists, "on that day")
+        app.buttons["Cancel"].tap()
+        app.buttons["Today"].tap()
+    }
 }

@@ -58,10 +58,11 @@ final class MemoryZone: RecordStore {
     }
 
     /// The Mac answering a command, as PhoneLink.run does: a Result, the command gone.
-    func macAnswers(_ command: LinkRecord, ok: Bool, message: String, id: Int? = nil) {
+    func macAnswers(_ command: LinkRecord, ok: Bool, message: String, id: Int? = nil, generation: Int? = nil) {
         let key = LinkZone.id(of: command.name)
         var fields = ["ok": ok ? "true" : "false", "message": message, "command": command.fields["name"] ?? ""]
         if let id { fields["command_id"] = String(id) }
+        if let generation { fields["generation"] = String(generation) }
         change += 1
         records["result/\(key)"] = (LinkRecord(type: "Result", name: "result/\(key)", fields: fields), change)
         records[command.name] = nil
@@ -480,6 +481,217 @@ await test("day: the week strip shows the week from today that holds the day; a 
     check(Day.stepped("2027-11-12", by: 1, today: "2026-11-12") == nil, "past the year: no further")
     check(Day.stepped("2026-11-12", by: -1, today: "2026-11-12") == "2026-11-12", "before today: today")
     check(Day.stepped("2026-11-15", by: -7, today: "2026-11-12") == "2026-11-12", "a week back from early on: today")
+}
+
+await test("day: each tile looks as the Mac draws its kind; one you're not going to sits behind (12 Dec)") {
+    // the user: "why does my phone show events that i'm skipping" ... "make it show the same kinds of things as a mac"
+    let ev = { (leftOut: String?, gives: String?, holds: Bool) -> Snapshot.Event in
+        var e = Snapshot.Event(id: 1, title: "Gym", start: "2026-10-19T18:00", end: "2026-10-19T19:00", preset: nil, color: nil,
+                               chromaColor: nil, categoryColor: nil, calendarColor: nil)
+        e.leftOut = leftOut
+        e.givesWayTo = gives
+        e.holds = holds ? Snapshot.Event.Holds(id: 9, title: "Essay") : nil
+        return e
+    }
+    check(Day.held(ev("skipped", nil, false)) == "off" && Day.held(ev("paused", nil, false)) == "off", "skipped, paused: off")
+    check(Day.held(ev("skipped", "Essay", false)) == "proposed", "Friday's suggestion first")
+    check(Day.held(ev("through", nil, false)) == "open" && Day.held(ev("free", nil, false)) == "open", "its time free for work")
+    check(Day.held(ev(nil, nil, true)) == "holds" && Day.held(ev(nil, nil, false)) == nil, "holding a task's time; going")
+    var b = Snapshot.Block(key: "F1@x", itemId: 1, title: "Gym", start: "2026-10-19T18:00", end: "2026-10-19T19:00", fixed: true)
+    b.held = "off"
+    let off = Day.tileLook(b)
+    check(!off.fill && off.edge == .dashed && off.grayEdge && off.struck && off.faded && off.behind && !off.stripe, "not going: \(off)")
+    b.held = "proposed"
+    check(Day.tileLook(b).edge == .dotted && Day.tileLook(b).badge == "Skip?" && Day.tileLook(b).fill, "Skip?: in its color, dotted")
+    b.held = "open"
+    check(!Day.tileLook(b).fill && Day.tileLook(b).edge == .dashed && !Day.tileLook(b).behind, "free for work: dashed, beside")
+    var w = Snapshot.Block(key: "T2@x", itemId: 2, title: "Essay", start: "2026-10-19T09:00", end: "2026-10-19T10:00")
+    check(Day.tileLook(w) == Day.TileLook(), "planned: as it is")
+    w.pinned = "locked"
+    check(Day.tileLook(w).edge == .solid && Day.tileLook(w).badge == "lock", "locked: a solid edge and its lock")
+    w.pinned = "preferred"
+    check(Day.tileLook(w).badge == "pin", "pinned: its pin")
+    w.pinned = nil
+    w.tentative = true
+    check(!Day.tileLook(w).fill && Day.tileLook(w).edge == .dashed && Day.tileLook(w).faded, "could fit here: dashed, gray")
+    w.tentative = nil
+    w.state = "missed"
+    check(!Day.tileLook(w).fill && Day.tileLook(w).faded, "missed: faint")
+}
+
+await test("phone: work moved by hand is pinned where it's let go, an event retimed or edited, each at once (12 Dec)") {
+    // the user: "you should be able to do the same kinds of event manipulations as mac (locking, making, moving etc)"
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let block = s.plan.blocks.first { !$0.isFixed }!
+    let moved = Phone.apply(.moved(key: block.key, itemId: block.itemId, start: "2026-10-20T08:00", end: "2026-10-20T09:00",
+                                   how: "preferred"), to: s, local: -1)
+    let now = moved.plan.blocks.first { $0.itemId == block.itemId && $0.start == "2026-10-20T08:00" }
+    check(now?.pinned == "preferred" && now?.key.hasSuffix("@2026-10-20T08:00") == true, "pinned there, keyed by its new start")
+    let event = s.plan.fixed.first!
+    s = Phone.apply(.eventEdited(eventId: event.id, title: "Lab (204)", start: nil, end: nil, location: "Baker 204", notes: nil),
+                    to: s, local: -1)
+    let edited = s.plan.fixed.first { $0.id == event.id }!
+    check(edited.title == "Lab (204)" && edited.location == "Baker 204" && edited.start == event.start, "only what changed")
+    let draft = EventDraft.of(edited, in: s)
+    check(draft.title == "Lab (204)" && draft.location == "Baker 204" && draft.start == edited.start, "its sheet, as it is")
+    check(EventDraft.at("2026-10-20T15:15").end == "2026-10-20T16:15", "held at 3:15: an hour from there")
+    let q = { (points: Double) in Day.quarterHours(points, perHour: 60) }
+    check(q(31) == 30 && q(-7) == 0 && q(-8) == -15 && q(-23) == -30, "quarter hours, either way, to the nearest")
+    let (phone, zone) = await linked()
+    let work = phone.shown!.plan.blocks.first { !$0.isFixed }!
+    await phone.move(work, to: "2026-10-20T08:00", "2026-10-20T09:00")
+    await phone.lock(work)
+    let lab = phone.shown!.plan.fixed.first!
+    await phone.retime(lab.id, title: lab.title, to: "2026-10-20T15:00", "2026-10-20T16:00")
+    let sent = zone.commands.compactMap { $0.fields["name"] }
+    check(sent.filter { $0 == "pin" }.count == 2 && sent.contains("edit"), "the Mac's pin and edit: \(sent)")
+}
+
+await test("card: a work block's card shows it pinned, locked or let go at once, open (12 Dec)") {
+    // Lock here on a card left it saying "Lock here": the card showed the block as it opened
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let block = s.plan.blocks.first { !$0.isFixed && $0.pinned == nil }!
+    let locked = Phone.apply(.pinned(itemId: block.itemId, how: "locked"), to: s, local: -1)
+    check(locked.live(block).pinned == "locked", "locked")
+    check(Phone.apply(.pinned(itemId: block.itemId, how: "preferred"), to: s, local: -1).live(block).pinned == "preferred", "pinned")
+    check(Phone.apply(.pinned(itemId: block.itemId, how: nil), to: locked, local: -1).live(block).pinned == nil, "let go")
+    // Lock here on one block locks that one, as the Mac's pin does; the item's other blocks stay as they are
+    var two = s
+    var other = block
+    other.key = "T\(block.itemId)@2026-10-21T09:00"
+    other.start = "2026-10-21T09:00"
+    other.end = "2026-10-21T10:00"
+    two.plan.blocks.append(other)
+    let one = Phone.apply(.pinned(itemId: block.itemId, how: "locked", key: block.key), to: two, local: -1)
+    check(one.live(block).pinned == "locked" && one.live(other).pinned == nil, "that block alone")
+    let all = Phone.apply(.pinned(itemId: block.itemId, how: nil), to: one, local: -1)
+    check(all.live(block).pinned == nil && all.live(other).pinned == nil, "let go: all of it")
+    let (phone, zone) = await linked()
+    let first = phone.shown!.plan.blocks.first { !$0.isFixed && $0.pinned == nil }!
+    await phone.lock(first)
+    check(phone.shown!.plan.blocks.filter { $0.itemId == first.itemId && $0.key != first.key }.allSatisfy { $0.pinned == nil },
+          "the phone shows that block alone locked")
+    check(zone.commands.count == 1, "one pin")
+    var gone = s
+    gone.plan.blocks.removeAll { $0.key == block.key }
+    check(gone.live(block) == block, "no longer planned: as it opened")
+    // planned again around its time: a pinned block grew, starting earlier, so its key changed (Lock here then sent
+    // the block as it opened, and the card stayed "Lock here")
+    var grown = s
+    grown.plan.blocks = grown.plan.blocks.map { b in
+        guard b.key == block.key else { return b }
+        var g = b
+        g.start = Repeat.later(b.start, by: -60)
+        g.key = "T\(b.itemId)@\(g.start)"
+        g.pinned = "preferred"
+        return g
+    }
+    check(grown.live(block).start == Repeat.later(block.start, by: -60) && grown.live(block).pinned == "preferred",
+          "followed to its new start")
+    var elsewhere = gone
+    var far = block
+    far.key = "T\(block.itemId)@2026-12-01T09:00"
+    far.start = "2026-12-01T09:00"
+    far.end = "2026-12-01T10:00"
+    elsewhere.plan.blocks.append(far)
+    check(elsewhere.live(block) == block, "another time of its task: not this one")
+    let event = s.day(s.plan.fixed.first!.start.map { String($0.prefix(10)) } ?? "").first { $0.isFixed }
+    if let event { check(s.live(event) == event, "an event's card reads its event") }
+}
+
+await test("phone: a block moved here stays moved until a snapshot whose plan has it, never jumping back (12 Dec)") {
+    // a snapshot saved after the Mac's answer, its plan not yet made again, had the block back where it was
+    let (phone, zone) = await linked()
+    let block = phone.shown!.plan.blocks.first { !$0.isFixed }!
+    let before = fixture["generation"] as! Int
+    await phone.move(block, to: "2026-10-20T08:00", "2026-10-20T09:00")
+    let moved = { phone.shown!.plan.blocks.contains { $0.itemId == block.itemId && $0.start == "2026-10-20T08:00" } }
+    check(moved(), "at once")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Pinned", id: 9, generation: before + 1)
+    await phone.refresh()
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:01"; $0["generation"] = before })  // its plan the one before
+    await phone.refresh()
+    check(moved(), "a snapshot whose plan hasn't seen it: still where it was put")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:02"; $0["generation"] = before + 1 })
+    await phone.refresh()
+    check(phone.sent.isEmpty, "a plan that has it: the Mac's from here on")
+    // a to-do added: the next snapshot has it, as it is (kept, it would show twice)
+    await phone.add("Buy milk")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added", id: 10, generation: before + 2)
+    await phone.refresh()
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:03"; $0["generation"] = before + 1 })
+    await phone.refresh()
+    check(phone.sent.isEmpty, "added: in the next snapshot")
+    // an answer with no generation (the Mac before 12 Dec, or a change that didn't touch the plan): as before
+    await phone.pin(phone.shown!.plan.blocks.first { !$0.isFixed }!, here: true)
+    zone.macAnswers(zone.commands[0], ok: true, message: "Pinned", id: 11)
+    await phone.refresh()
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:04"; $0["generation"] = before })
+    await phone.refresh()
+    check(phone.sent.isEmpty, "no generation: in the next snapshot")
+}
+
+await test("phone: a change kept for the plan's sake never undoes a later one: done, then open again (12 Dec)") {
+    // the to-do card's Open again went back to done: Done, kept until the plan had it, was made again over a snapshot
+    // that had the to-do open
+    let (phone, zone) = await linked()
+    let before = fixture["generation"] as! Int
+    let block = phone.shown!.plan.blocks.first { !$0.isFixed && $0.itemId > 0 }!
+    let id = block.itemId
+    await phone.done(id)
+    zone.macAnswers(zone.commands[0], ok: true, message: "Done", id: 20, generation: before + 1)
+    await phone.refresh()
+    let finished = changed { s in  // the Mac's next snapshot: the to-do done, its plan the one before
+        s["made"] = "2026-10-19T09:01"
+        s["todos"] = (s["todos"] as! [[String: Any]]).filter { ($0["id"] as? Int) != id }
+    }
+    zone.macSaves(finished)
+    await phone.refresh()
+    check(!phone.shown!.plan.blocks.contains { $0.itemId == id }, "its blocks gone, though its plan is the one before")
+    await phone.reopen(id)
+    zone.macAnswers(zone.commands.first { $0.fields["name"] == "reopen" }!, ok: true, message: "Opened", id: 21)
+    await phone.refresh()
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:02" })  // open again; its plan still the one before
+    await phone.refresh()
+    check(phone.shown!.todos.contains { $0.id == id }, "open again: the snapshot's list, not Done made again over it")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:03"; $0["generation"] = before + 1 })
+    await phone.refresh()
+    check(phone.sent.isEmpty && phone.shown!.todos.contains { $0.id == id }, "a plan that has both: the Mac's")
+}
+
+await test("phone: a pin's toast in the Mac's words, never its log's times (12 Dec)") {
+    // the phone showed "Pinned Seminar paper 2026-11-12T18:15–21:15 (preferred)": the Mac's message for its log
+    let raw = "Pinned Essay 2026-10-20T08:00–09:00 (preferred)"
+    let said = { (act: (Phone) async -> Void) async -> String? in
+        let (phone, zone) = await linked()
+        await act(phone)
+        zone.macAnswers(zone.commands[0], ok: true, message: raw, id: 7)
+        await phone.refresh()
+        return phone.said?.message
+    }
+    let work = { (p: Phone) in p.shown!.plan.blocks.first { !$0.isFixed }! }
+    let title = await { let (p, _) = await linked(); return work(p).title }()
+    check(await said { await $0.move(work($0), to: "2026-10-20T08:00", "2026-10-20T09:15") } == "Pinned \(title): 8–9:15am",
+          "moved: where to")
+    check(await said { await $0.pin(work($0), here: true) } == "Pinned \(title)", "Pin here")
+    check(await said { await $0.pin(work($0), here: false) } == "Friday decides \(title) again", "Unpin")
+    check(await said { await $0.lock(work($0)) } == "Locked \(title)", "Lock here")
+    let retimed = await said { p in
+        let e = p.shown!.plan.fixed.first!
+        await p.retime(e.id, title: e.title, to: "2026-10-20T15:00", "2026-10-20T16:30")
+    }
+    check(retimed?.hasSuffix(": 3–4:30pm") == true, "an event's new time, as the Mac's drag says it: \(retimed ?? "")")
+    let edited = await said { p in
+        let e = p.shown!.plan.fixed.first!
+        await p.editEvent(e, title: e.title, start: e.start ?? "", end: e.end ?? "", location: "Baker 204", notes: "")
+    }
+    check(edited == "Saved", "edited: the Mac's Saved")
+    check(await said { await $0.add("Buy milk") } == raw, "the rest: the Mac's message, as before")
+    let (phone, zone) = await linked()
+    await phone.move(work(phone), to: "2026-10-20T08:00", "2026-10-20T09:00")
+    zone.macAnswers(zone.commands[0], ok: false, message: "That can't be pinned: it's an event at a set time, or it's done")
+    await phone.refresh()
+    check(phone.said?.message.hasPrefix("That can't be pinned") == true, "refused: the Mac's reason, never ours")
 }
 
 await test("day: what's on now: the timer, else work at this time, else an event, else free until the next") {

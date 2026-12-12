@@ -97,7 +97,7 @@ struct CalendarView: View {
                 }
                 .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
                 .sheet(item: $opened) { block in
-                    BlockDetail(block: block, s: s, now: now).presentationDetents([.medium, .large])
+                    BlockDetail(block: s.live(block), s: s, now: now).presentationDetents([.medium, .large])
                 }
             }
         }
@@ -149,19 +149,36 @@ struct WeekStrip: View {
 /// A day's hours from your day start, as Calendar's day view: hour lines, the blocks, the red line at now.
 struct DayTimeline: View {
     @EnvironmentObject var phone: Phone
+    @EnvironmentObject var place: Place
     let s: Snapshot
     let days: [String]  // one, or two side by side (2 days)
     let now: String
     let showing: Showing
     @Binding var opened: Snapshot.Block?
+    @State private var lifted: String?  // a block held and let go: selected, its edges to drag (its length)
+    @State private var change: Change?  // a move or a new length under way, as Calendar drags an event
+
+    /// What's being dragged: a block's key, by which part (its body moves it, an edge changes its length), how far.
+    struct Change: Equatable {
+        enum Grab { case move, top, bottom }
+        var key: String
+        var grab: Grab
+        var dy: CGFloat
+    }
 
     static let hour: CGFloat = 60  // points an hour
     static let gutter: CGFloat = 58
 
+    /// Minutes a drag of `dy` points comes to, in quarter hours, as the Mac's drag snaps.
+    static func snapped(_ dy: CGFloat) -> Int { Day.quarterHours(Double(dy), perHour: Double(hour)) }
+
     var body: some View {
         let start = Words.hourMinute(s.dayStart).0
-        let columns = days.map { d in Day.layout(s.day(d, showing: showing, now: now), on: d, dayStart: s.dayStart) }
-        let placed = columns.flatMap { $0 }
+        // as the Mac's Plan page lays a day out: events you're not going to behind, on their own; the rest side by side
+        let shown = days.map { d in s.day(d, showing: showing, now: now) }
+        let columns = zip(days, shown).map { d, all in Day.layout(all.filter { !Day.tileLook($0).behind }, on: d, dayStart: s.dayStart) }
+        let behind = zip(days, shown).map { d, all in Day.layout(all.filter { Day.tileLook($0).behind }, on: d, dayStart: s.dayStart) }
+        let placed = columns.flatMap { $0 } + behind.flatMap { $0 }
         let nowAt = days.lazy.compactMap { Day.minutes(now, on: $0, dayStart: self.s.dayStart) }
             .first { (0..<1440).contains($0) }
         ScrollViewReader { reader in
@@ -177,22 +194,16 @@ struct DayTimeline: View {
                     }
                     GeometryReader { geo in
                         let dayWidth = (geo.size.width - Self.gutter - 6) / CGFloat(max(days.count, 1))
-                        ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
+                        // hold an empty time: a new event there, as Calendar makes one (12 Dec: "making"); a tap on
+                        // it lets a selected block go. Under the blocks: a touch on one is the block's.
+                        emptyTime(width: geo.size.width, dayWidth: dayWidth)
+                        ForEach(Array(days.enumerated()), id: \.offset) { index, _ in
                             if index > 0 {  // the line between two days
                                 Rectangle().fill(Color(.separator)).frame(width: 0.5, height: Self.hour * 24)
                                     .offset(x: Self.gutter + CGFloat(index) * dayWidth - 1)
                             }
-                            ForEach(column) { p in
-                                let w = dayWidth / CGFloat(p.columns)
-                                let wide = max(w * CGFloat(p.span) - 2, 10)  // over the columns free beside it
-                                BlockTile(block: p.block, s: s, past: p.block.end <= now && p.block.look != "running"
-                                              && p.block.look != "eating", height: CGFloat(p.length) * Self.hour / 60,
-                                          width: wide)
-                                    .frame(width: wide, height: max(CGFloat(p.length) * Self.hour / 60 - 2, 18))
-                                    .offset(x: Self.gutter + CGFloat(index) * dayWidth + CGFloat(p.column) * w,
-                                            y: CGFloat(p.top) * Self.hour / 60 + 1)
-                                    .onTapGesture { opened = p.block }
-                            }
+                            ForEach(behind[index]) { p in tile(p, index: index, dayWidth: dayWidth) }
+                            ForEach(columns[index]) { p in tile(p, index: index, dayWidth: dayWidth) }
                         }
                         if let at = nowAt {
                             NowLine(label: s.words.clockTime(now))
@@ -212,6 +223,167 @@ struct DayTimeline: View {
                 reader.scrollTo(max(0, first / 60 - 1), anchor: .top)
             }
         }
+    }
+
+    /// The day's empty time: held, a new event where the finger is (to the quarter hour); tapped, nothing selected.
+    @ViewBuilder private func emptyTime(width: CGFloat, dayWidth: CGFloat) -> some View {
+        let make = { (point: CGPoint) in
+            let index = min(days.count - 1, max(0, Int((point.x - Self.gutter) / dayWidth)))
+            let minute = max(0, Int(point.y / (Self.hour / 60)) / 15 * 15)
+            lifted = nil
+            place.adding = .event(day: days[index], at: Repeat.later("\(days[index])T\(s.dayStart)", by: minute))
+        }
+        if #available(iOS 18.0, *) {  // as SwiftUI's own gesture, under the blocks (a UIKit view in a scroll view misses it)
+            Color.clear.contentShape(Rectangle())
+                .frame(width: width, height: Self.hour * 24)
+                .gesture(HoldGesture(onHold: make))
+                .simultaneousGesture(TapGesture().onEnded { lifted = nil })  // never in the hold's way
+                .accessibilityHidden(true)
+        } else {
+            HoldCatcher(onTap: { lifted = nil }, onHold: make)
+                .frame(width: width, height: Self.hour * 24)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Whether a block can be moved by hand here, as on the Mac's Plan page: not what's past, timed, eaten or done,
+    /// nor what's still on its way to the Mac, nor an event of your calendar's that isn't Friday's yet.
+    private func movable(_ b: Snapshot.Block) -> Bool {
+        b.end > now && b.look == nil && b.state == nil && b.itemId > 0 && b.itemId < Snapshot.aheadIDs
+    }
+
+    /// A block on its day, where a drag under way puts it: held, it lifts; let go, it's pinned there (work) or given that
+    /// time (an event), as the Mac's drag saves it.
+    @ViewBuilder private func tile(_ p: Day.Placed, index: Int, dayWidth: CGFloat) -> some View {
+        let b = p.block
+        let w = dayWidth / CGFloat(p.columns)
+        let wide = max(w * CGFloat(p.span) - 2, 10)  // over the columns free beside it
+        let mine = change?.key == b.key ? change : nil
+        let by = mine.map { Self.snapped($0.dy) } ?? 0
+        let top = p.top + (mine?.grab == .bottom ? 0 : by)
+        let length = max(15, p.length + (mine?.grab == .top ? -by : mine?.grab == .bottom ? by : 0))
+        let held = lifted == b.key || mine != nil
+        let canMove = movable(b)
+        BlockTile(block: b, s: s, past: b.end <= now && b.look != "running" && b.look != "eating",
+                  height: CGFloat(length) * Self.hour / 60, width: wide)
+            .frame(width: wide, height: max(CGFloat(length) * Self.hour / 60 - 2, 18))
+            .overlay { if held { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Look.accent, lineWidth: 1.5) } }
+            .overlay(alignment: .top) { if held && canMove { handle(b, .top).offset(y: -7) } }
+            .overlay(alignment: .bottom) { if held && canMove { handle(b, .bottom).offset(y: 7) } }
+            .overlay(alignment: .topLeading) {
+                if mine != nil {  // where it'll be, as you drag: the time in Friday's print
+                    Text(s.words.span(Repeat.later(b.start, by: mine?.grab == .bottom ? 0 : by),
+                                      Repeat.later(b.end, by: mine?.grab == .top ? 0 : by)))
+                        .font(Look.printed(.caption2, .semibold)).foregroundStyle(Look.leaf)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Look.accent, in: Capsule())
+                        .fixedSize()
+                        .offset(y: -22)
+                        .accessibilityIdentifier("drag.time")
+                }
+            }
+            .shadow(color: .black.opacity(mine?.grab == .move ? 0.18 : 0), radius: 8, y: 4)
+            .scaleEffect(mine?.grab == .move ? 1.02 : 1)
+            .offset(x: Self.gutter + CGFloat(index) * dayWidth + CGFloat(p.column) * w, y: CGFloat(top) * Self.hour / 60 + 1)
+            .zIndex(held ? 2 : 1)
+            .sensoryFeedback(.selection, trigger: by)
+            .onTapGesture {  // its card, selected or not, as Calendar opens an event's details
+                lifted = nil
+                opened = b
+            }
+            .gesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    guard canMove, case .second(true, let drag) = value else { return }
+                    lifted = b.key
+                    change = Change(key: b.key, grab: .move, dy: drag?.translation.height ?? 0)
+                }
+                .onEnded { value in
+                    defer { change = nil }
+                    guard canMove, case .second(true, let drag?) = value else { return }
+                    let moved = Self.snapped(drag.translation.height)
+                    if moved != 0 { lifted = nil; commit(b, start: moved, end: moved) }  // let go elsewhere: moved
+                })
+            .accessibilityHint(canMove ? "Hold and drag to move it" : "")
+            .accessibilityAction(named: "Later by 15 minutes") { if canMove { commit(b, start: 15, end: 15) } }
+            .accessibilityAction(named: "Earlier by 15 minutes") { if canMove { commit(b, start: -15, end: -15) } }
+    }
+
+    /// An edge of a selected block, as Calendar's dots: dragged, its start or end moves, a quarter hour at a time.
+    private func handle(_ b: Snapshot.Block, _ grab: Change.Grab) -> some View {
+        Circle().fill(Look.leaf).overlay(Circle().strokeBorder(Look.accent, lineWidth: 2))
+            .frame(width: 13, height: 13)
+            .frame(width: 44, height: 30)  // a thumb's target
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { change = Change(key: b.key, grab: grab, dy: $0.translation.height) }
+                .onEnded { value in
+                    change = nil
+                    let moved = Self.snapped(value.translation.height)
+                    if moved != 0 { commit(b, start: grab == .top ? moved : 0, end: grab == .bottom ? moved : 0) }
+                })
+            .accessibilityLabel(grab == .top ? "Its start" : "Its end")
+            .accessibilityIdentifier(grab == .top ? "handle.top" : "handle.bottom")
+    }
+
+    /// A block's new time saved as the Mac saves a drag: work pinned there (locked if it was), an event given it.
+    private func commit(_ b: Snapshot.Block, start: Int, end: Int) {
+        let from = Repeat.later(b.start, by: start), to = Repeat.later(b.end, by: end)
+        guard (Words.minutes(from: from, to: to) ?? 0) >= 15 else { return }
+        Task { b.isFixed ? await phone.retime(b.itemId, title: b.title, to: from, to) : await phone.move(b, to: from, to) }
+    }
+}
+
+/// A long press, where it lands (SwiftUI's own long press doesn't say where): making an event at the time held.
+@available(iOS 18.0, *)
+struct HoldGesture: UIGestureRecognizerRepresentable {
+    let onHold: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.minimumPressDuration = 0.45
+        return press
+    }
+
+    func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
+        if press.state == .began { onHold(context.converter.localLocation) }
+    }
+}
+
+/// The same on iOS 17, as a UIKit view under the blocks.
+struct HoldCatcher: UIViewRepresentable {
+    var onTap: () -> Void = {}
+    let onHold: (CGPoint) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
+        press.minimumPressDuration = 0.45
+        view.addGestureRecognizer(press)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        tap.require(toFail: press)  // a tap is one that wasn't held
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.onHold = onHold
+        context.coordinator.onTap = onTap
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onHold: onHold, onTap: onTap) }
+
+    final class Coordinator: NSObject {
+        var onHold: (CGPoint) -> Void
+        var onTap: () -> Void
+        init(onHold: @escaping (CGPoint) -> Void, onTap: @escaping () -> Void) {
+            self.onHold = onHold
+            self.onTap = onTap
+        }
+        @objc func held(_ press: UILongPressGestureRecognizer) {
+            if press.state == .began { onHold(press.location(in: press.view)) }
+        }
+        @objc func tapped() { onTap() }
     }
 }
 
@@ -270,15 +442,22 @@ struct BlockTile: View {
 
     var body: some View {
         let paint = live ? Look.accent : Paint.of(block, in: s)
+        let t = live || block.look != nil ? Day.TileLook() : Day.tileLook(block)  // as the Mac draws its kind
         HStack(alignment: .top, spacing: 0) {
-            Rectangle().fill(paint).frame(width: 3)
+            Rectangle().fill(t.stripe ? paint : .clear).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 3) {
                     if block.look == "sitting" { Image(systemName: "timer").font(.system(size: 10)) }  // as the Mac's
                     if live { Circle().fill(paint).frame(width: 6, height: 6) }
+                    if let badge = t.badge, badge != "Skip?" {  // pinned or locked, as the Mac's corner says
+                        Image(systemName: badge == "lock" ? "lock.fill" : "pin.fill").font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Look.ink.opacity(0.75))
+                    }
                     // the title takes the lines the tile has, the line under it one (11 Dec: "squished")
                     Text(block.title)
                         .font(.system(size: height < 30 || width < 84 ? 11.5 : 13, weight: .semibold))
+                        .strikethrough(t.struck)
+                        .foregroundStyle(t.faded ? Color.secondary : Look.ink)
                         .lineLimit(height < 44 ? 1 : max(2, Int((height - 26) / 16)))
                         .minimumScaleFactor(width < 84 ? 0.85 : 1)
                 }
@@ -288,6 +467,12 @@ struct BlockTile: View {
             .padding(.horizontal, 5)
             .padding(.vertical, height < 30 ? 1 : 4)
             Spacer(minLength: 0)
+            if t.badge == "Skip?" && width >= 80 {  // Friday would give it to work: yours to decide, on its card
+                Text("Skip?").font(.caption2.weight(.semibold)).foregroundStyle(Look.ink)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(paint.opacity(0.25), in: Capsule())
+                    .padding(4)
+            }
             if block.isWork && !past && block.look == nil && width >= 96 {  // a narrow tile's is on its card
                 Button { Task { await phone.done(block.itemId) } } label: {
                     Image(systemName: "circle").font(.system(size: 15)).foregroundStyle(paint)
@@ -298,9 +483,25 @@ struct BlockTile: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(paint.opacity(live ? 0.16 : scheme == .dark ? 0.3 : 0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .overlay { if live { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(paint.opacity(0.55)) } }
+        .background(t.fill ? paint.opacity(live ? 0.16 : scheme == .dark ? 0.3 : 0.18) : .clear,
+                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .overlay {
+            let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+            let ink = t.grayEdge ? Color.secondary : paint
+            if live {
+                shape.strokeBorder(paint.opacity(0.55))
+            } else {
+                switch t.edge {
+                case .solid: shape.strokeBorder(ink, lineWidth: 1.2)
+                case .dashed: shape.strokeBorder(ink.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                case .dotted: shape.strokeBorder(ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [0.1, 3.6]))
+                case .none: EmptyView()
+                }
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        // all of it answers a tap or a hold: an unfilled one (not going, could fit here) is otherwise only its words
+        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .opacity(past ? 0.55 : block.itemId < 0 && block.look == nil ? 0.7 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(said)
@@ -347,7 +548,13 @@ struct BlockTile: View {
         case "running": return "Timing \(block.title) since \(s.words.clockTime(block.start))"
         case "eating": return "Eating \(block.title) since \(s.words.clockTime(block.start))"
         case "meal": return "Ate \(block.title): \(span)"
-        default: return "\(span), \(block.title)"
+        default:
+            // as the Mac's Plan page says each kind
+            let said = ["off": "Not going: ", "proposed": "Skip? Friday would give it to work: ", "open": "Its time free for work: "]
+            let kind = block.isFixed ? said[block.held ?? ""] ?? ""
+                : block.pinned == "locked" ? "Locked: " : block.pinned == "preferred" ? "Pinned: "
+                : block.tentative == true ? "Could fit here: " : block.state == "missed" ? "Missed: " : ""
+            return "\(kind)\(span), \(block.title)"
         }
     }
 }
@@ -361,6 +568,7 @@ struct BlockDetail: View {
     let now: String
     @State private var asking = false  // a repeat's Delete: just this one, or from this one on
     @State private var choosingCalendar = false
+    @State private var editingEvent = false  // its details, in the event sheet (12 Dec: "event manipulations as mac")
     @State private var whereToo = false  // a calendar's own repeat: only in Friday, or on the calendar too
 
     var body: some View {
@@ -384,9 +592,28 @@ struct BlockDetail: View {
                         .compactMap { $0 }.joined(separator: ", ").nonEmpty ?? "No tag"))
                 }
                 .font(.footnote).foregroundStyle(.secondary)
-                Text(block.title).font(.title2.weight(.bold)).accessibilityIdentifier("detail.title")  // what you wrote: sans
+                HStack(alignment: .firstTextBaseline) {
+                    Text(block.title).font(.title2.weight(.bold)).accessibilityIdentifier("detail.title")  // what you wrote: sans
+                    Spacer(minLength: 8)
+                    if let event, event.ahead != true, event.eventKind != "shove", block.itemId > 0 {
+                        Button("Edit") { editingEvent = true }  // as Calendar's: its title, time, place, notes
+                            .font(.body.weight(.medium))
+                            .accessibilityIdentifier("event.edit")
+                            .sheet(isPresented: $editingEvent) {
+                                EventSheet(s: s, draft: EventDraft.of(event, in: s), editing: event)
+                            }
+                    }
+                }
                 Text("\(Words.longDay(s.words.planningDay(block.start))) · \(s.words.span(block.start, block.end))")
                     .font(Look.printed(.subheadline)).foregroundStyle(.secondary)
+                if let event, event.ahead != true, let place = event.location?.nonEmpty {
+                    Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
+                }
+                if block.end > now && block.look == nil && block.state == nil && block.itemId > 0
+                    && block.itemId < Snapshot.aheadIDs {  // the way to move it, where it's done: on the calendar
+                    Text("Hold it on the calendar to move it, or to change its length.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if block.itemId < 0 {
                     Text("Sending to your Mac").font(.subheadline).foregroundStyle(.secondary)
                 } else if let event, event.ahead == true {  // on your calendar, past Friday's weeks: as it is
@@ -520,15 +747,23 @@ struct BlockDetail: View {
             HStack(spacing: 8) {
                 if flexible && !past {
                     let loose = block.tentative == true || todo?.certainty == "tentative"
-                    Button(loose ? "It will happen" : "Might not happen", systemImage: "cloud") {
+                    let looseButton = Button(loose ? "It will happen" : "Might not happen", systemImage: "cloud") {
                         Task { await phone.loosely(block.itemId, !loose) }
                     }
-                    if kind == "locked" {
-                        Button("Unlock", systemImage: "lock.open") { Task { await phone.pin(block, here: true) } }
-                    } else {
-                        Button(kind == "preferred" ? "Unpin" : "Pin here", systemImage: "pin") {
-                            Task { await phone.pin(block, here: kind != "preferred") }
+                    // pinned: Friday keeps it here if it can; locked: never moved (the Mac's Pin and Lock)
+                    let keep = Group {
+                        if kind == "locked" {
+                            Button("Unlock", systemImage: "lock.open") { Task { await phone.pin(block, here: true) } }
+                        } else {
+                            Button(kind == "preferred" ? "Unpin" : "Pin here", systemImage: "pin") {
+                                Task { await phone.pin(block, here: kind != "preferred") }
+                            }
+                            Button("Lock here", systemImage: "lock") { Task { await phone.lock(block) } }
                         }
+                    }
+                    ViewThatFits(in: .horizontal) {  // one row if it fits, else two: never a button squeezed
+                        HStack(spacing: 8) { looseButton; keep }
+                        VStack(alignment: .leading, spacing: 8) { looseButton; HStack(spacing: 8) { keep } }
                     }
                 }
             }
@@ -662,7 +897,8 @@ struct Agenda: View {
                                     .font(Look.printed(.footnote)).foregroundStyle(.secondary)
                                     .lineLimit(1).minimumScaleFactor(0.75)
                                     .frame(width: 112, alignment: .leading)
-                                Text(block.title).foregroundStyle(Color.primary).lineLimit(2)
+                                Text(block.title).foregroundStyle(block.held == "off" ? Color.secondary : Color.primary)
+                                    .strikethrough(block.held == "off").lineLimit(2)  // not going: struck, as the Mac's
                                 Spacer(minLength: 0)
                             }
                             .opacity(block.end <= now ? 0.5 : 1)

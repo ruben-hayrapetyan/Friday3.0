@@ -12,9 +12,9 @@ final class Place: ObservableObject {
 
     /// What + adds where you are: on the calendar an event, on its day; in To-do a to-do.
     enum Adding: Identifiable {
-        case event(day: String)
+        case event(day: String, at: String? = nil)  // at: a time held on the calendar (12 Dec: "making")
         case todo
-        var id: String { if case .event(let day) = self { return "event \(day)" } else { return "todo" } }
+        var id: String { if case .event(let day, let at) = self { return "event \(day) \(at ?? "")" } else { return "todo" } }
     }
 }
 
@@ -34,9 +34,9 @@ struct RootView: View {
                     switch adding {
                     case .todo:
                         AddSheet().presentationDetents([.height(230)]).presentationDragIndicator(.visible)
-                    case .event(let day):
-                        EventSheet(s: shown, draft: EventDraft.on(day, now: Words.localNow(shown.timezone,
-                                                                                            at: Clock.now())))
+                    case .event(let day, let at):
+                        EventSheet(s: shown, draft: at.map(EventDraft.at)
+                                   ?? EventDraft.on(day, now: Words.localNow(shown.timezone, at: Clock.now())))
                     }
                 }
         } else if phone.looked || !linked || phone.iCloud != nil {

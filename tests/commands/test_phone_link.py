@@ -50,7 +50,38 @@ def test_the_snapshot_is_the_macs_own_answers(app: App) -> None:
     assert said["todos"] == app.do("items")
     assert said["decisions"] == status["decisions"]
     assert (said["suggestions"], said["timer"]) == (status["suggestions"], status["timer"])
-    assert (said["generation"], said["plan_id"]) == (status["generation"], status["plan_id"])
+    assert (said["generation"], said["plan_id"]) == (said["plan"]["generation"], status["plan_id"])
+    assert said["generation"] == status["plan_generation"] == status["generation"]  # planned: it has seen every change
+
+
+def test_the_snapshot_says_the_changes_its_plan_has_seen_not_the_ones_made(app: App) -> None:
+    """12 Dec: the snapshot said it had seen every change (the count of them) even when its plan hadn't: a change with
+    no quick placement of its own (as when a calendar's sync changes things too) left the plan as it was until Friday
+    planned again, and the phone, told its change was in, showed a moved block back where it was. Now it says its
+    plan's, and the answer says the change's, so the phone keeps its change until a plan that has it."""
+    essay = item_id(app, "Essay")
+    at = lambda s: any(b["start"] == "2026-10-20T08:00" for b in s["plan"]["blocks"] if b["item_id"] == essay)  # noqa: E731
+    block = next(b for b in week_of(app)["blocks"] if b["item_id"] == essay)
+    pin = {"id": essay, "start": "2026-10-20T08:00", "end": "2026-10-20T09:00", "kind": "preferred",
+           "from_start": block["start"], "from_end": block["end"]}  # fmt: skip
+    made = as_phone(app).full("pin", payload=pin, provisional=False).generation
+    app.actor = "you"
+    assert made is not None and made > 0  # the answer: the change's
+    stale = app.do("phone_snapshot")
+    assert stale["generation"] < made and not at(stale)  # its plan hasn't seen it, and says so
+    replan(app.conn, app.now_utc)
+    planned = app.do("phone_snapshot")
+    assert planned["generation"] >= made and at(planned)
+    # with the quick placement a command makes, the snapshot right after has it, and says so
+    later = dict(pin, start="2026-10-20T10:00", end="2026-10-20T11:00", from_start=pin["start"], from_end=pin["end"])
+    made = as_phone(app).full("pin", payload=later).generation
+    app.actor = "you"
+    quick = app.do("phone_snapshot")
+    assert made is not None and quick["generation"] >= made
+    covers = [
+        b for b in quick["plan"]["blocks"] if b["item_id"] == essay and b["start"] <= "2026-10-20T10:00" < b["end"]
+    ]
+    assert covers and covers[0]["pinned"] == "preferred"  # where the phone put it (a pinned block may grow around it)
 
 
 def test_its_shape_and_your_settings(app: App) -> None:
@@ -197,7 +228,7 @@ def test_what_the_phone_sends_is_done_and_kept_as_the_phones(app: App) -> None:
         ("rule_add", {"text": "no work after 10pm"}),
         ("phone_set", {"on": True}),
         ("token_add", {"name": "x"}),
-        ("edit", {"id": 1, "title": "Essay 2"}),  # only "Might not happen" is the phone's
+        ("edit", {"id": 1, "title": "Essay 2"}),  # a to-do's: only "Might not happen" is the phone's
         ("edit", {"id": 1, "certainty": "tentative", "due": "2026-10-30T12:00"}),
         ("replan", {}),
     ],
@@ -207,6 +238,39 @@ def test_what_isnt_the_phones_is_refused_in_words(app: App, name: str, body: dic
         as_phone(app).do(name, **body)
     assert refused.value.field == "command"
     assert "That's done in Friday on your Mac, not on your phone" in str(refused.value)
+
+
+def test_the_phone_moves_and_edits_events_and_moves_and_locks_work_as_the_mac_does(app: App) -> None:
+    """12 Dec, the user: "you should be able to do the same kinds of event manipulations as mac (locking, making,
+    moving etc)": an event's title, time, place and notes, as the Mac's event editor; work dragged (pinned where it's
+    let go) or locked; never an event's other details."""
+    phone = as_phone(app)
+    lab = next(
+        f for f in phone.do("plan", start="2026-10-19T04:00", end="2026-10-20T04:00")["fixed"] if f["title"] == "Lab"
+    )
+    moved = phone.do("edit", id=lab["id"], title="Lab (room 204)", start="2026-10-19T15:00", end="2026-10-19T17:00",
+                     location="Baker 204", notes="bring goggles")["item"]  # fmt: skip
+    assert (moved["title"], moved["start"], moved["end"], moved["location"], moved["notes"]) == (
+        "Lab (room 204)", "2026-10-19T15:00", "2026-10-19T17:00", "Baker 204", "bring goggles")  # fmt: skip
+    with pytest.raises(FieldError, match="not on your phone"):
+        phone.do("edit", id=lab["id"], preset="Errand")  # an event's kind: the Mac's
+    essay = item_id(app, "Essay")
+    # a to-do's details are the Mac's
+    for refused in ({"title": "Essay 2"}, {"notes": "x"}, {"start": "2026-10-20T08:00"}):
+        with pytest.raises(FieldError, match="not on your phone"):
+            phone.do("edit", id=essay, **refused)
+    with pytest.raises(FieldError, match="not on your phone"):  # nothing of yours by that id: as a to-do
+        phone.do("edit", id=987654, title="Lab")
+    assert app.do("item", id=essay)["item"]["title"] == "Essay"
+    block = next(b for b in phone.do("plan", start="2026-10-19T04:00", end="2026-10-26T04:00")["blocks"]
+                 if b["item_id"] == essay)  # fmt: skip
+    phone.do("pin", id=essay, start="2026-10-20T08:00", end="2026-10-20T09:00", kind="locked",
+             from_start=block["start"], from_end=block["end"])  # fmt: skip
+    replan(app.conn, app.now_utc)  # as the Mac plans again after it
+    pinned = [
+        b for b in app.do("plan", start="2026-10-19T04:00", end="2026-10-26T04:00")["blocks"] if b["item_id"] == essay
+    ]
+    assert any((b["start"], b["pinned"]) == ("2026-10-20T08:00", "locked") for b in pinned)
 
 
 def test_the_phone_may_do_what_a_blocks_card_offers(app: App) -> None:

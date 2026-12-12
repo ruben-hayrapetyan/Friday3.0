@@ -116,6 +116,10 @@ final class PhoneLink {
         if let answer = reply.answer as? [String: Any], let commandID = answer["command_id"] as? Int {
             fields["command_id"] = String(commandID)
         }
+        // the change's place among the plan's changes: the phone shows it until a snapshot's plan has seen it (12 Dec)
+        if let answer = reply.answer as? [String: Any], let generation = answer["generation"] as? Int {
+            fields["generation"] = String(generation)
+        }
         return LinkRecord(type: "Result", name: "result/\(id)", fields: fields)
     }
 

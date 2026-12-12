@@ -37,6 +37,20 @@ struct Snapshot: Decodable, Equatable {
     var later: Plan? = nil
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
+    static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)
+
+    /// A work block as the plan has it now: pinned, locked or let go since its card opened (the card stays open and
+    /// shows it); planned again around its time (a pinned block grows around where it was put, so its start and key
+    /// change), the one of its task over most of that time; as it was when it's no longer there. An event's card reads
+    /// its event, so it's itself.
+    func live(_ b: Block) -> Block {
+        if b.isFixed { return b }
+        if let same = plan.blocks.first(where: { $0.key == b.key }) { return same }
+        let overlap = { (o: Block) in
+            Words.minutes(from: max(o.start, b.start), to: min(o.end, b.end)) ?? 0
+        }
+        return plan.blocks.filter { $0.itemId == b.itemId && overlap($0) > 0 }.max { overlap($0) < overlap($1) } ?? b
+    }
     var repeats: [Repeat]? = nil  // your calendars' repeats past what was read time by time: drawn here (Repeats.swift)
 
     /// Your sleep, as the Mac's Now bar taps it: the tap to make now, this morning's and tonight's, the nap you're taking,
@@ -111,6 +125,10 @@ struct Snapshot: Decodable, Equatable {
         var pinned: String? = nil  // "preferred" (pinned here) or "locked"
         var tentative: Bool? = nil  // might not happen: planned loosely
         var look: String? = nil  // drawn as: "sitting" (you timed it), "meal" (you ate it), "eating", "running" (timing now)
+        // an event's say over its time, as the Mac's Plan page draws it: "off" (you're not going, or a break pauses it),
+        // "proposed" (Friday would give it to work: yours to decide), "open" (its time free for work), "holds" (its
+        // time is a task's)
+        var held: String? = nil
         var id: String { key }
         var isFixed: Bool { fixed ?? false }
         /// Work you time and tick done here: not an event, and not a meal (eaten on the Mac's Now bar).
@@ -144,6 +162,7 @@ struct Snapshot: Decodable, Equatable {
         var holds: Holds? = nil  // an event whose time is for a task
         var savesToCalendar: Bool? = nil  // changes made here are saved back to its calendar
         var location: String? = nil
+        var notes: String? = nil
         var ahead: Bool? = nil  // on your calendar past Friday's weeks: shown as it is, not Friday's yet
         var calendarRepeat: Bool? = nil  // one of a calendar's own repeats: Delete asks whether it goes there too
         var paint: String? { color ?? chromaColor ?? categoryColor ?? calendarColor }
@@ -368,8 +387,10 @@ struct Snapshot: Decodable, Equatable {
         let events = (plan.fixed + repeating(around: date)).compactMap { e -> Block? in
             guard let start = e.start, let end = e.end, w.planningDay(start) == date, !e.isAllDay,
                   showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
-            return Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
-                         fixed: true, paint: e.paint)
+            var b = Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
+                          fixed: true, paint: e.paint)
+            b.held = Day.held(e)
+            return b
         }
         return (work + did + events).sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
     }
