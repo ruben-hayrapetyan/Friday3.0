@@ -14,6 +14,7 @@ struct FridayPhoneApp: App {
     @StateObject private var place = Place()
     @StateObject private var showing = ShowStore()
     @StateObject private var lists = ListStore()
+    @StateObject private var samples = SampleSwitch()  // the sample week, when it's open
     private let linked: Bool
     private let cloud: CloudStore?
     private let every: Double
@@ -38,13 +39,22 @@ struct FridayPhoneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(linked: linked)
-                .environmentObject(phone)
+            RootView(linked: linked || samples.phone != nil)
+                .environmentObject(samples.phone ?? phone)
+                .environmentObject(samples)
                 .environmentObject(place)
                 .environmentObject(showing)
                 .environmentObject(lists)
                 .tint(Look.accent)  // Friday's navy ink for what you tap: red is kept for now and overdue
                 .task { await phone.follow(every: every) }
+                .task(id: samples.phone.map(ObjectIdentifier.init)) {  // the sample answers at once
+                    if let sample = samples.phone { await sample.follow(every: 0.3) }
+                }
+                .task {  // FRIDAY_SAMPLE: opened at once (its screen tests; "quiet": the App Store's screenshots)
+                    guard let asked = ProcessInfo.processInfo.environment["FRIDAY_SAMPLE"] else { return }
+                    samples.quiet = asked == "quiet"
+                    samples.open()
+                }
                 .task {
                     guard let cloud else { return }
                     phone.iCloud = await CloudStore.unavailable()

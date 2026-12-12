@@ -178,7 +178,8 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
     assert not any("Seminar paper" in json.dumps(d) for d in status["decisions"])  # type: ignore[index]
     assert status["timer"] is None or status["timer"]["item_id"] is None  # type: ignore[index]
     expected = {"1-calendar", "2-list", "3-todo", "3b-event", "3c-show", "4-search", "4b-todo-card", "5-inbox",
-                "6-timing", "7-no-mac", "8-todo-by-tag", "8-two-days", "8-month", "8b-ahead", "8c-repeat"}  # fmt: skip
+                "6-timing", "7-no-mac", "7b-sample", "8-todo-by-tag", "8-two-days", "8-month", "8b-ahead",
+                "8c-repeat"}  # fmt: skip
     assert {p.stem for p in shots.glob("*.png")} >= expected
 
 

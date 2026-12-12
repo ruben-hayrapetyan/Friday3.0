@@ -659,6 +659,47 @@ await test("phone: a change kept for the plan's sake never undoes a later one: d
     check(phone.sent.isEmpty && phone.shown!.todos.contains { $0.id == id }, "a plan that has both: the Mac's")
 }
 
+await test("sample week: Alex's Thursday at 2pm, every change answered at once and kept on this phone (12 Dec)") {
+    // for App Review and anyone without a Mac: "See a sample week" on the no-Mac screen
+    let json = try Data(contentsOf: URL(fileURLWithPath: "Resources/SampleWeek.json"))
+    let store = SampleStore(json: json)!
+    check(store.made.hasPrefix("2026-11-12T1") && store.timezone == "America/New_York", "its moment: \(store.made)")
+    let at = Words.date("2026-11-12T13:00", in: "America/New_York")!
+    check(abs(store.shift(from: at) - Double(Words.minutes(from: "2026-11-12T13:00", to: store.made)!)) < 1,
+          "the clock moved to it")
+    let phone = Phone(store: store, sample: true)
+    await phone.refresh()
+    let s = phone.shown!
+    check(s.today == "2026-11-12" && s.timer?.title == "MATH 1910 WebWork 9" && s.plan.blocks.count > 20,
+          "Alex's week, timing since 1:30pm: \(s.plan.blocks.count) blocks")
+    check(s.mealsSleepTab != nil && !s.day("2026-11-12").isEmpty, "every tab has something")
+    let week = (12...18).map { "2026-11-\($0)" }
+    let drawn = week.map { s.day($0, showing: Showing(), now: "2026-11-12T14:00").count }
+    check(drawn.allSatisfy { $0 > 0 }, "every day of its week drawn: \(drawn)")
+    let work = s.plan.blocks.first { !$0.isFixed && $0.end > "2026-11-12T14:00" && $0.look == nil }!
+    await phone.move(work, to: "2026-11-13T08:00", "2026-11-13T09:00")
+    await phone.refresh()
+    check(phone.said?.message.hasPrefix("Pinned \(work.title): 8") == true && phone.said?.undo == nil,
+          "answered at once, the Mac's words, no Undo: \(phone.said?.message ?? "nothing")")
+    for _ in 0..<3 { await phone.refresh() }
+    check(phone.shown!.plan.blocks.contains { $0.itemId == work.itemId && $0.start == "2026-11-13T08:00" },
+          "kept where it was put")
+    await phone.add("Call Sam 15m")
+    await phone.refresh()
+    check(phone.said?.message == "Added" && phone.shown!.todos.contains { $0.title == "Call Sam 15m" },
+          "a to-do added stays")
+    check(phone.sendingWords.long == "Kept on this phone (a sample)", "never 'Sending to your Mac'")
+    check(Phone(store: store).sendingWords.long == "Sending to your Mac", "a real one says it is")
+    // opened and left: the clock on the sample's moment, then back
+    let samples = SampleSwitch()
+    samples.open(SampleStore(json: json))
+    check(samples.phone?.sample == true && abs(Clock.shift - store.shift()) < 2, "open: its own phone, its clock")
+    samples.close()
+    check(samples.phone == nil && Clock.shift == Clock.given, "left: as before")
+    samples.open(nil)
+    check(samples.phone == nil && Clock.shift == Clock.given, "no sample in the app: nothing opens")
+}
+
 await test("phone: a pin's toast in the Mac's words, never its log's times (12 Dec)") {
     // the phone showed "Pinned Seminar paper 2026-11-12T18:15–21:15 (preferred)": the Mac's message for its log
     let raw = "Pinned Essay 2026-10-20T08:00–09:00 (preferred)"

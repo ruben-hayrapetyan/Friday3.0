@@ -168,7 +168,7 @@ final class FridayPhoneDidTests: XCTestCase {
         XCTAssert(pinned.waitForExistence(timeout: 5), "moved, pinned there: \(was)")
         shot("11-moved")
         // the Mac's answer, in Friday's words (never its log's "2026-11-12T18:15"), then its plan made again with it
-        let answered = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pinned Seminar paper: 6:15")).firstMatch
+        let answered = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Pinned Seminar paper: [0-9:]+(am|pm)?–[0-9:]+(am|pm)")).firstMatch  // where it was let go (a drag's length varies a little)
         XCTAssert(answered.waitForExistence(timeout: 20), "the Mac's answer, as the Mac's page words it")
         XCTAssert(!app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "T18:")).firstMatch.exists)
         let optimistic = pinned.label

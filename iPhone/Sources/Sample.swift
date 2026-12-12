@@ -1,0 +1,79 @@
+import Combine
+import Foundation
+
+/// Friday on your iPhone without a Mac: a sample week to try it with (12 Dec, for App Review and anyone curious, from
+/// "See a sample week" on the no-Mac screen). Resources/SampleWeek.json is what a Mac's Friday sends the phone
+/// (tests/phone/sample_week.py made it: the screen tests' made-up student, Alex, at 2pm on Thursday 12 Nov 2026). It's
+/// a zone of its own on this phone: each change is answered at once, in the Mac's words, and stays here until you
+/// leave; nothing is sent anywhere, and with no Mac there's nothing to undo against, so no Undo.
+final class SampleStore: RecordStore {
+    private(set) var records: [LinkRecord]
+    let made: String  // the sample's moment, on its clock: "2026-11-12T14:00"
+    let timezone: String
+
+    /// The Mac's word for each change it makes (its toasts, as the phone shows them); a pin, a move, an edit are
+    /// worded by the phone itself (Sent.says).
+    static let words = [
+        "add": "Added", "start": "Started", "stop": "Stopped", "started_at": "Saved", "done": "Done",
+        "reopen": "Open again", "skip": "Skipped", "drop": "Deleted", "pin": "Pinned", "unpin": "Unpinned",
+        "edit": "Saved", "event_choice": "Saved", "event_calendar": "Moved", "resolve": "Answered",
+        "late_accept": "Left late", "meal_start": "Eating", "meal_end": "Eaten", "meal_skip": "Skipped",
+        "sleep_mark": "Saved", "nap_start": "Napping", "nap_end": "Saved",
+    ]
+
+    init?(json: Data) {
+        guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let made = object["made"] as? String, let timezone = object["timezone"] as? String,
+              let body = LinkZone.packed(json) else { return nil }
+        self.made = made
+        self.timezone = timezone
+        records = [LinkRecord(type: "Snapshot", name: "snapshot/sample",
+                              fields: ["version": "\(object["version"] ?? 1)", "made": made, "mac": "sample", "body": body])]
+    }
+
+    /// The sample the app carries.
+    static func bundled() -> SampleStore? {
+        Bundle.main.url(forResource: "SampleWeek", withExtension: "json")
+            .flatMap { try? Data(contentsOf: $0) }.flatMap(SampleStore.init(json:))
+    }
+
+    /// Minutes from `now` to the sample's moment: the phone's clock while it's open, so it's that Thursday at 2pm.
+    func shift(from now: Date = Date()) -> Double {
+        guard let at = Words.date(made, in: timezone) else { return 0 }
+        return (at.timeIntervalSince(now) / 60).rounded()
+    }
+
+    func save(_ record: LinkRecord) async throws {
+        guard record.type == "Command" else { return }
+        let name = record.fields["name"] ?? ""
+        records.append(LinkRecord(type: "Result", name: "result/\(LinkZone.id(of: record.name))",
+                                  fields: ["ok": "true", "message": Self.words[name] ?? "Done", "command": name]))
+    }
+
+    func delete(_ name: String) async throws {}
+
+    func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
+        let after = min(Int(token ?? "0") ?? 0, records.count)
+        return (Array(records[after...]), [], String(records.count))
+    }
+
+    func words(for error: Error) -> String { "" }
+}
+
+/// The sample week, open or not: its own Phone, on the sample's clock; leaving puts the clock back.
+@MainActor
+final class SampleSwitch: ObservableObject {
+    @Published private(set) var phone: Phone?
+    var quiet = false  // the App Store's screenshots: the sample without its banner
+
+    func open(_ sample: SampleStore? = SampleStore.bundled()) {
+        guard let store = sample else { return }
+        Clock.shift = store.shift()
+        phone = Phone(store: store, sample: true)
+    }
+
+    func close() {
+        Clock.shift = Clock.given
+        phone = nil
+    }
+}

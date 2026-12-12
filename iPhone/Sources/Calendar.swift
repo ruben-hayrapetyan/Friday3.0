@@ -523,7 +523,7 @@ struct BlockTile: View {
             } else if block.look == "eating" {
                 fitted(["Eating since \(s.words.clockTime(block.start))", "since \(s.words.clockTime(block.start))"])
             } else if block.itemId < 0 {
-                fitted(["Sending to your Mac", "Sending"])
+                fitted([phone.sendingWords.long, phone.sendingWords.short])
             } else {
                 fitted([s.words.span(block.start, block.end), s.words.clockTime(block.start)])
             }
@@ -615,7 +615,7 @@ struct BlockDetail: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if block.itemId < 0 {
-                    Text("Sending to your Mac").font(.subheadline).foregroundStyle(.secondary)
+                    Text(phone.sendingWords.long).font(.subheadline).foregroundStyle(.secondary)
                 } else if let event, event.ahead == true {  // on your calendar, past Friday's weeks: as it is
                     aheadFacts(event)
                 } else {
