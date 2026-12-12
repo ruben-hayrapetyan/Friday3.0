@@ -10,7 +10,7 @@ from datetime import timedelta
 from friday.api.commands import Changed, ItemsInput, PeriodInput, PhoneLinkReport, RangeInput
 from friday.api.types import BlockOut, Empty, ItemOut
 from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSleep, PhoneSnapshot, PlanOut
-from friday.commands.ahead import ahead_events, window_end
+from friday.commands.ahead import ahead_events, ahead_repeats, window_end
 from friday.commands.calendar import areas
 from friday.commands.eating import meals_today
 from friday.commands.moving import calendar_targets
@@ -112,6 +112,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         calendar_targets=calendar_targets(ctx),
         later=later.model_copy(update={"sessions": [], "day_hours": {}}),  # the week has what was done
         ahead=ahead_events(ctx, ends[:16]),
+        repeats=ahead_repeats(ctx),
         sleep=sleep_of(ctx),
         new_events_to=ctx.settings["gcal"].new_events_to,
     )

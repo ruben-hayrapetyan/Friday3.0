@@ -81,6 +81,14 @@ def events(service: Any, calendar_id: str, time_min: str, time_max: str | None =
     return paged(service.events(), calendarId=calendar_id, singleEvents=True, maxResults=2500, **window)
 
 
+def series(service: Any, calendar_id: str, time_min: str) -> list[dict[str, Any]]:
+    """Events as the calendar keeps them, ending after `time_min`, with no end to how far: a repeat once (its
+    `recurrence`), a time moved or taken out of one (by its `originalStartTime`; a taken-out one `cancelled`), and
+    each one-off: the calendar past what's read time by time (commands/ahead.py)."""
+    return paged(service.events(), calendarId=calendar_id, singleEvents=False, showDeleted=True, maxResults=2500,
+                 timeMin=time_min)  # fmt: skip
+
+
 def delete_from(service: Any, calendar_id: str, event_id: str) -> None:
     """Delete an event and, when it's one time of a repeat, every later time too: the whole repeat from its first
     time, else the repeat ended just before this one. One already gone is fine."""

@@ -22,7 +22,7 @@ from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
 from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, status_of
 from friday.core.settings import minutes_of
-from friday.core.time import format_utc, parse_utc, planning_date
+from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.ingest import extract, ics, llm
 from friday.ingest.ics import Found
 from friday.integrations import canvas, outlook
@@ -180,17 +180,19 @@ def read_calendars(
         readable = calendar_id in owners and owners[calendar_id] not in broken
         if readable and ahead.due(conn, user_id, source["name"], now_utc):
             account = google_auth.which(services, owners[calendar_id])
-            year = gcal.rfc3339(now_utc + ahead.AHEAD_WEEKS * 7 * 24 * 60)
-            try:  # past Friday's weeks, a year ahead, as it is (commands/ahead.py); shown when it can be read
-                far = (
-                    gcal.events(services[account], calendar_id, gcal.rfc3339(until), year)
-                    if account is not None
-                    else None
-                )
+            year_utc = now_utc + ahead.AHEAD_WEEKS * 7 * 24 * 60
+            year = gcal.rfc3339(year_utc)
+            try:  # past Friday's weeks: a year time by time, then as the calendar keeps it (commands/ahead.py)
+                if account is None:
+                    raise LookupError("no account")
+                far = gcal.events(services[account], calendar_id, gcal.rfc3339(until), year)
+                kept = gcal.series(services[account], calendar_id, year)
             except Exception:  # noqa: BLE001 (the sync goes on; the year ahead is read again next hour)
-                far = None
-            if far is not None:
-                ahead.keep(conn, user_id, source["name"], ahead.read_ahead(far, tz, way), format_utc(now_utc))
+                far = kept = None
+            if far is not None and kept is not None:
+                later, found = ahead.from_google(kept, tz, way, format_local(to_local(year_utc, tz))[:16])
+                ahead.keep(conn, user_id, source["name"], ahead.read_ahead(far, tz, way) + later, format_utc(now_utc),
+                           found, tz)  # fmt: skip
     return made
 
 

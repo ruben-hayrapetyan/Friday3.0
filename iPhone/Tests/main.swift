@@ -329,6 +329,49 @@ await test("month: its days in weeks from Sunday, the months either side; why a 
     check(Lists.empty("2026-11-18", today: "2026-11-12") == "Nothing planned.", "in the week")
 }
 
+await test("repeats: every day of every case falls as dateutil expands it (tests/phone/repeats.json)") {
+    // 11 Dec, the user: "do the proper fix" for the calendar years ahead: repeats drawn here from their rules
+    let path = ProcessInfo.processInfo.environment["REPEATS"] ?? "../tests/phone/repeats.json"
+    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+    let file = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    var checked = 0
+    for c in file["cases"] as! [[String: Any]] {
+        let name = c["name"] as! String
+        guard let rule = c["repeat"] as? [String: Any] else { continue }
+        let sent: [String: Any] = ["title": name, "start": c["start"]!, "minutes": c["minutes"]!, "all_day": c["all_day"]!,
+                                   "gone": c["except"]!, "after": c["after"]!, "rule": rule]
+        let r = try decoder.decode(Repeat.self, from: JSONSerialization.data(withJSONObject: sent))
+        var wrong: [String] = []
+        for (day, starts) in c["starts"] as! [String: [String]] {
+            let got = r.starts(on: day).map { [$0] } ?? []
+            if got != starts { wrong.append("\(day): \(got) not \(starts)") }
+            checked += 1
+        }
+        check(wrong.isEmpty, "\(name): \(wrong.sorted().prefix(4))")
+    }
+    check(checked >= 4800, "every day of every case: \(checked)")
+}
+
+await test("repeats: drawn on their days among the calendar's events, from where what was read ends (11 Dec)") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let rule = Repeat.Rule(freq: "WEEKLY", interval: 1, byDay: ["TU", "TH"], byMonthDay: [], byMonth: [], until: nil, wkst: "MO")
+    s.repeats = [Repeat(title: "Climbing Club", calendar: "Personal", calendarColor: "orange", start: "2026-09-01T19:00",
+                        minutes: 120, after: "2027-12-01T00:00", rule: rule),
+                 Repeat(title: "Mom's birthday", start: "2000-03-14T00:00", minutes: 1440, allDay: true, after: "2027-12-01T00:00",
+                        rule: Repeat.Rule(freq: "YEARLY", interval: 1, byDay: [], byMonthDay: [], byMonth: [], until: nil, wkst: "MO"))]
+    let club = s.day("2036-03-04").first { $0.title == "Climbing Club" }  // a Tuesday, ten years on
+    check(club?.start == "2036-03-04T19:00" && club?.end == "2036-03-04T21:00", "ten years on: \(String(describing: club))")
+    check(s.day("2036-03-05").allSatisfy { $0.title != "Climbing Club" }, "not on a Wednesday")
+    check(s.day("2027-11-30").allSatisfy { $0.title != "Climbing Club" }, "before where it's drawn from: what was read shows")
+    check(s.allDay("2031-03-14").map(\.title) == ["Mom's birthday"], "a birthday, any year")
+    let drawn = s.repeating(around: "2036-03-04").first { $0.title == "Climbing Club" }
+    check(drawn?.ahead == true && drawn?.calendarColor == "orange" && drawn!.id >= Repeat.ids, "as an event of your calendar's")
+    let ids = (0..<40).compactMap { Words.adding($0, to: "2036-03-01") }.flatMap { s.repeating(around: $0) }.map(\.id)
+    check(Set(ids).count == Set(ids.map { $0 }).count, "an id each")
+}
+
 await test("paint: a hue's and the gray's color as the Mac's pages mix them (tests/phone/paints.json, the web's areaHex)") {
     let path = ProcessInfo.processInfo.environment["PAINTS"] ?? "../tests/phone/paints.json"
     let shared = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as! [String: Any]
