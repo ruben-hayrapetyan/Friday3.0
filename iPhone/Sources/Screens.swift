@@ -181,6 +181,7 @@ struct DecisionCard: View {
 // MARK: - what's around the screens
 
 struct NoMacView: View {
+    @EnvironmentObject var samples: SampleSwitch
     var iCloud: String?  // what keeps this iPhone from iCloud, said first
 
     var body: some View {
@@ -195,6 +196,18 @@ struct NoMacView: View {
             Text("Friday lives on your Mac").font(Look.head(.title2))
             Text("Friday on your iPhone shows what Friday on your Mac plans, through your iCloud. Open Friday on a Mac signed into this iCloud, and your day shows here.")
                 .foregroundStyle(.secondary)
+            Text("Friday for Mac is free at friday-scheduler.com.").foregroundStyle(.secondary)
+            // without a Mac: try it (12 Dec, so App Review, and anyone curious, can use every screen)
+            Button { samples.open() } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("See a sample week").font(.headline)
+                    Text("Alex's made-up week, on this phone only").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.bordered)
+            .padding(.top, 8)
+            .accessibilityIdentifier("sample.open")
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -208,9 +221,25 @@ struct Banners: View {
     let s: Snapshot
     let now: String
 
+    @EnvironmentObject var samples: SampleSwitch
+
     var body: some View {
         let old = Words.minutes(from: s.made, to: now).map { $0 >= 15 } ?? false
-        if !phone.reachable || phone.newerMac || old {
+        if phone.sample {  // said plainly, with the way back (the rest is about a Mac: none here)
+            if !samples.quiet {
+                HStack(spacing: 10) {
+                    Text("A sample week: Alex's, made up. What you change stays on this phone.")
+                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Leave") { samples.close() }.font(.footnote.weight(.semibold))
+                        .accessibilityIdentifier("sample.leave")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Color(.secondarySystemBackground))
+                .accessibilityElement(children: .contain)  // its Leave keeps its own name
+                .accessibilityIdentifier("sample.banner")
+            }
+        } else if !phone.reachable || phone.newerMac || old {
             VStack(alignment: .leading, spacing: 4) {
                 if !phone.reachable { Text("Can't reach iCloud. What you change waits here and goes when it's back.") }
                 if phone.newerMac { Text("Friday on your Mac is newer than this app. Update it to see your latest plan.") }

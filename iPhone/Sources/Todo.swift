@@ -171,7 +171,7 @@ struct TodoRow: View {
     private var overdue: Bool { todo.due.map { $0 < now } ?? false }
 
     private var caption: String {
-        if Phone.isSending(todo) { return "Sending to your Mac" }
+        if Phone.isSending(todo) { return phone.sendingWords.long }
         let kind = todo.preset ?? ""
         guard let due = todo.due else { return kind }
         let when = "due \(s.words.when(due, today: today))"

@@ -4,7 +4,8 @@ import Foundation
 /// The phone's clock: now, unless it's told to live ahead, as `fridayd demo --shift-minutes` serves a Friday ahead for
 /// screen tests (FRIDAY_SHIFT_MINUTES; tests/phone/demo.py --at). Never set outside tests.
 enum Clock {
-    static let shift = Double(ProcessInfo.processInfo.environment["FRIDAY_SHIFT_MINUTES"] ?? "") ?? 0
+    static let given = Double(ProcessInfo.processInfo.environment["FRIDAY_SHIFT_MINUTES"] ?? "") ?? 0
+    static var shift = given  // the sample week's while it's open: its Thursday at 2pm (Sample.swift)
     static func now(_ date: Date = Date()) -> Date { date.addingTimeInterval(shift * 60) }
 }
 
@@ -94,8 +95,16 @@ final class Phone: ObservableObject {
     private var token: String?
     private var counter = 0
 
-    init(store: RecordStore) {
+    let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
+
+    init(store: RecordStore, sample: Bool = false) {
         self.store = store
+        self.sample = sample
+    }
+
+    /// What a to-do or event added here says until the Mac has it: in the sample, it stays here.
+    var sendingWords: (long: String, short: String) {
+        sample ? ("Kept on this phone (a sample)", "Kept here") : ("Sending to your Mac", "Sending")
     }
 
     /// The snapshot with the changes made here on top: what every screen shows.

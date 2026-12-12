@@ -352,5 +352,25 @@ final class FridayPhoneUITests: XCTestCase {
         app.launch()
         XCTAssert(app.staticTexts["Friday lives on your Mac"].waitForExistence(timeout: 10))
         shot("7-no-mac")
+        // 12 Dec: without a Mac, a sample week to try every screen with (App Review's way in)
+        app.buttons["sample.open"].tap()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov")
+        XCTAssert(app.descendants(matching: .any)["sample.banner"].exists, "said to be a sample")
+        XCTAssertEqual(app.staticTexts["now.title"].label, "MATH 1910 WebWork 9")
+        shot("7b-sample")
+        app.staticTexts["now.title"].tap()  // the Now bar opens
+        XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
+        app.swipeDown(velocity: .fast)
+        // a block dragged an hour later: pinned there, answered at once, kept here
+        let planned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", gym")).firstMatch  // 5:15pm
+        XCTAssert(planned.waitForExistence(timeout: 5) && scrolled(to: planned))
+        let from = planned.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+        from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))
+        let answered = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Pinned", "Locked")).firstMatch
+        XCTAssert(answered.waitForExistence(timeout: 5), "answered at once, in the Mac's words")
+        XCTAssert(!app.buttons["Undo"].exists, "no Mac to undo against")
+        app.buttons["sample.leave"].tap()
+        XCTAssert(app.staticTexts["Friday lives on your Mac"].waitForExistence(timeout: 5), "left: as before")
     }
 }

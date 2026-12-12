@@ -11,7 +11,7 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: J9SGR27W4A  # Ruben Hayrapetyan's team (its Developer ID signs the Mac app)
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0"  # the App Store's version (12 Dec: App Store Connect); the build number counts up per upload
     CURRENT_PROJECT_VERSION: "1"
 targets:
   FridayPhone:
@@ -22,7 +22,7 @@ targets:
       - path: ../Mac/Sources/LinkZone.swift  # the zone the Mac app shares: one file, both apps
       - path: ../Mac/Sources/CloudZone.swift  # that zone in your iCloud
       - path: ../Mac/Shared/FridayCountdown.swift  # how far the week has come to Friday: the ring's, as the Mac's icon
-      - Resources  # the icon: the Mac's, drawn by iPhone/make-icon.sh
+      - Resources  # the icon (the Mac's, drawn by iPhone/make-icon.sh) and the privacy manifest
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.phone
@@ -41,6 +41,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true  # the stand-in for iCloud on this Mac, in the simulator
         UIBackgroundModes: [remote-notification]  # iCloud's silent push: the Mac saved something new
+        ITSAppUsesNonExemptEncryption: false  # only Apple's own (iCloud, HTTPS): exempt, so no question per upload
   FridayPhoneUITests:
     type: bundle.ui-testing
     platform: iOS

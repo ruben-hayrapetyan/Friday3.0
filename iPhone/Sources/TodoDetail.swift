@@ -41,7 +41,7 @@ struct TodoDetail: View {
                 Text(todo.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("todo.title")
                 if Phone.isSending(todo) {
-                    Text("Sending to your Mac").font(.subheadline).foregroundStyle(.secondary)
+                    Text(phone.sendingWords.long).font(.subheadline).foregroundStyle(.secondary)
                 } else {
                     if finished {
                         HStack {  // finished: nothing to start; it says so, and can be opened again
