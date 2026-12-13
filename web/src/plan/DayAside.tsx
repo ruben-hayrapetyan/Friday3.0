@@ -1,14 +1,12 @@
 // The day view's side panel (v22): the day in numbers, its blocks in order, and what's due in the next three days.
 
 import type { Schemas } from "@/api/client"
-import { clock, dur, weekday, when } from "@/lib/format"
+import { clock, dayLabel, dur, when } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { dockRoom } from "@/now/dockRoom"
 
-const FULL = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" } as Record<string, string>
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 export function DayAside({ date, calendar, plan }: { date: string; calendar: Schemas["CalendarOut"]; plan: Schemas["PlanOut"] }) {
   const { today, select } = useShell()
@@ -51,7 +49,7 @@ export function DayAside({ date, calendar, plan }: { date: string; calendar: Sch
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <span className="fr-h" style={{ fontSize: 22 }}>
-          {FULL[weekday(date)]} {Number(date.slice(8, 10))} {MONTHS[Number(date.slice(5, 7)) - 1]}
+          {dayLabel(date, { long: true })}
         </span>
         <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
           {day ? `${hours.toFixed(1)} of ${day.cap_hours} h planned` : ""}

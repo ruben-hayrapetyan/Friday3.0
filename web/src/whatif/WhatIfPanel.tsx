@@ -257,7 +257,7 @@ function Line({ icon, ink, children }: { icon: string; ink: string; children: Re
 function describe(c: Change): string {
   const input = c.input as Record<string, unknown>
   const named = (input.text ?? input.title) as string | undefined
-  const when = typeof input.start === "string" ? ` · ${dayLabel(input.start.slice(0, 10))} ${clockTime(input.start.slice(11, 16))}` : ""
+  const when = typeof input.start === "string" ? ` · ${dayLabel(input.start.slice(0, 10))}, ${clockTime(input.start.slice(11, 16))}` : ""
   const verb: Record<string, string> = { add: "Add", series_add: "Add", edit: "Change", pin: "Move a block", unpin: "Let Friday place a block", skip: "Skip an event", drop: "Delete an item", shove: "Keep a stretch free", rule_add: "Rule:", day_override: "Change a day" }
   return `${verb[c.command] ?? c.command}${named ? ` ${named}` : ""}${when}`
 }

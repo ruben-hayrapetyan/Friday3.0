@@ -7,7 +7,7 @@
 
 import type { Item, Schemas } from "@/api/client"
 import type { Ask } from "./asks"
-import { clockTime, clock, dayLabel, dur, lateBy, weekday, when } from "@/lib/format"
+import { clockTime, clock, dayLabel, dur, lateBy, when } from "@/lib/format"
 import { addDays } from "@/lib/time"
 
 type Decision = Schemas["Decision"]
@@ -63,10 +63,8 @@ export function messagesOf(src: Sources): Message[] {
 /** Messages still to deal with: answered suggestions aside. */
 export const waitingCount = (messages: Message[]) => messages.filter((m) => !(m.kind === "suggestion" && m.answered)).length
 
-const FULL: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" }
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-/** "Thursday 29 October". */
-export const dayName = (date: string) => `${FULL[weekday(date)]} ${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`
+/** "Thursday, October 29". */
+export const dayName = (date: string) => dayLabel(date, { long: true })
 
 /** "Today", "Yesterday", or the day. */
 export function dayWord(date: string, today: string): string {

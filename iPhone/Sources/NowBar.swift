@@ -33,7 +33,8 @@ struct NowBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("What's on now")
+                .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
+                .accessibilityValue(detail(state, now: now, today: today))
                 .accessibilityHint("Opens it: the timer, and what's timed alongside")
                 controls(state)
             }

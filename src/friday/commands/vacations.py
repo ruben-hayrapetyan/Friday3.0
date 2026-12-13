@@ -30,6 +30,7 @@ from friday.api.views import (
 )
 from friday.commands.registry import Ctx, command, query
 from friday.core import vacations as breaks
+from friday.core.dates import day_words
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.rows import item_from_row
@@ -41,7 +42,7 @@ DEFAULT_NAME = "Break"
 
 
 def said(day: date) -> str:
-    return f"{day:%a}, {day:%b} {day.day}"
+    return day_words(day)
 
 
 def vacation_out(v: breaks.Vacation) -> VacationOut:

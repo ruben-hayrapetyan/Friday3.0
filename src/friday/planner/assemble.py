@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
+from friday.core.dates import day_words
 from friday.core.pace import DayScales, dials_on, pace_label
 from friday.core.textnorm import course_tag
 from friday.core.time import (
@@ -354,7 +355,7 @@ def clashes(problem: Problem, tz: str) -> list[str]:
                 break
             if b.title != a.title and not in_class_exam(a, b):
                 when = to_local(max(a.start_utc, b.start_utc), tz)
-                out.append(f"{a.title} and {b.title} overlap on {when:%a %b} {when.day} at {clock_time(when)}")
+                out.append(f"{a.title} and {b.title} overlap on {day_words(when)} at {clock_time(when)}")
     return out
 
 
@@ -510,9 +511,7 @@ def closer_notices(snapshot: Snapshot, blocks: list[PlannedBlock], found: list[C
         first = min(times, key=lambda c: starts[c.item_id])
         when = to_local(starts[first.item_id], tz)
         more = f"; {len(times) - 1} more of them are closer too" if len(times) > 1 else ""
-        out.append(
-            f"{titles[first.item_id]} on {when:%a %b} {when.day} at {clock_time(when)}: {closer_words(first)}{more}"
-        )
+        out.append(f"{titles[first.item_id]} on {day_words(when)} at {clock_time(when)}: {closer_words(first)}{more}")
     return out
 
 

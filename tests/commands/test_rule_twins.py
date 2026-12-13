@@ -76,6 +76,6 @@ def test_a_rule_for_other_work_is_added(app: App) -> None:
 def test_many_days_are_said_in_few_words() -> None:
     today = date(2026, 11, 29)
     days = [date(2026, 12, d) for d in (2, 3, 6, 7, 8, 9, 10)]
-    assert few_days(days, today) == "7 days from Wed to Thu Dec 10"
-    assert few_days(days[:3], today) == "Wed, Thu and Sun Dec 6"  # a week on: its date too
+    assert few_days(days, today) == "7 days from Wed to Thu, Dec 10"
+    assert few_days(days[:3], today) == "Wed, Thu and Sun, Dec 6"  # a week on: its date too
     assert few_days(days[:1], today) == "Wed"

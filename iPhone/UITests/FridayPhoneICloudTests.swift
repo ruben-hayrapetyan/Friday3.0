@@ -31,7 +31,7 @@ final class FridayPhoneICloudTests: XCTestCase {
     func test1_theMacsDayArrivesThroughYourICloud() {
         XCTAssert(!app.staticTexts["icloud.unavailable"].waitForExistence(timeout: 5), "signed into iCloud")
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 180), "the Mac's snapshot, through iCloud")
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday, Nov 12")
         XCTAssert(containing("CHEM 2090 Lab").exists, "Alex's lab, as the Mac planned it")
         shot("icloud-1-calendar")
     }

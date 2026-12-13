@@ -4,7 +4,7 @@
 // work that's pointless once late) is left off: it's on the To-do page.
 
 import type { Item } from "@/api/client"
-import { lateBy } from "./format"
+import { lateBy, weekday } from "./format"
 import { addDays, fromMin, toMin } from "./time"
 
 export type Late = { item_id: number; hours: number; planned?: boolean }
@@ -56,8 +56,7 @@ export function dueGroups(items: Item[], now: number, late: Late[] = []): DueGro
 export function dayLabel(day: string, today: string): string {
   if (day === today) return "Today"
   if (day === addDays(today, 1)) return "Tomorrow"
-  const name = new Date(toMin(day) * 60000).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })
-  return `${name} ${Number(day.slice(8, 10))}`
+  return `${weekday(day)} ${Number(day.slice(8, 10))}`
 }
 
 /** How long past its due: "3h overdue", "2 days overdue". */

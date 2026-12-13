@@ -6,22 +6,38 @@ import { ampm, clockTime, fromMin, toMin } from "./time"
 export { ampm, clockTime }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const WEEKDAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 /** A local time on your clock: "2:30pm" or "14:30". */
 export function clock(local: string): string {
   return clockTime(local.slice(11, 16))
 }
 
+/** "Thu". */
 export function weekday(date: string): string {
   return WEEKDAY[new Date(toMin(date) * 60000).getUTCDay()]
 }
 
-export function dayLabel(date: string): string {
-  return `${weekday(date)} ${Number(date.slice(8, 10))} ${MONTH[Number(date.slice(5, 7)) - 1]}`
+/** "Thursday". */
+function weekdayLong(date: string): string {
+  return WEEKDAY_LONG[new Date(toMin(date) * 60000).getUTCDay()]
 }
 
-/** "2pm" today, "Tue 2pm" within the week, "Fri 6 Nov 5pm" further off; a bare date has no time. */
+/** A date's month and day in US order: "Nov 12", "November 12" (`long`), "Nov 12, 2027" (`year`). */
+export function monthDay(date: string, { long = false, year = false }: { long?: boolean; year?: boolean } = {}): string {
+  const text = `${(long ? MONTH_LONG : MONTH)[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`
+  return year ? `${text}, ${date.slice(0, 4)}` : text
+}
+
+/** A day as Friday writes it, in US order (13 Dec, the user chose "Thursday, Nov 12"): "Thu, Nov 12", or
+ * "Thursday, November 12" (`long`). */
+export function dayLabel(date: string, { long = false }: { long?: boolean } = {}): string {
+  return `${long ? weekdayLong(date) : weekday(date)}, ${monthDay(date, { long })}`
+}
+
+/** "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off; a bare date has no time ("Tue", "Fri, Nov 6"). */
 export function when(local: string, today: string): string {
   const date = local.slice(0, 10)
   const time = local.length > 10 ? clock(local) : ""
@@ -30,8 +46,8 @@ export function when(local: string, today: string): string {
   if (local.startsWith(today) && time) return time
   // a weekday alone only for the days ahead: a Monday gone and the Monday coming read alike (24 Nov, the late list)
   const days = (toMin(date) - toMin(today)) / 1440
-  const day = days >= 0 && days < 7 ? weekday(date) : `${weekday(date)} ${Number(date.slice(8, 10))} ${MONTH[Number(date.slice(5, 7)) - 1]}`
-  return time ? `${day} ${time}` : day
+  if (days >= 0 && days < 7) return time ? `${weekday(date)} ${time}` : weekday(date)
+  return time ? `${dayLabel(date)}, ${time}` : dayLabel(date)
 }
 
 export function length(minutes: number, estimated = false): string {

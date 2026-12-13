@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { type Output, query } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
+import { monthDay } from "@/lib/format"
 import { inMacApp } from "@/settings/MacAccounts"
 import { blocks, inline } from "./markdown"
 
@@ -13,11 +14,11 @@ export type Terms = Output<"terms">
 
 export const useTerms = () => useQuery({ queryKey: ["terms"], queryFn: () => query("terms") })
 
-/** "2026-11-09" (or "2026-11-09.2") as "9 November 2026". */
+/** "2026-11-09" (or "2026-11-09.2") as "November 9, 2026". */
 export function longDate(version: string): string {
   const day = version.slice(0, 10) // "2026-11-09.2", a second version that day, is that day too
   const d = new Date(`${day}T12:00:00Z`)
-  return Number.isNaN(d.getTime()) ? version : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+  return Number.isNaN(d.getTime()) ? version : monthDay(day, { long: true, year: true })
 }
 
 type Bridge = { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }

@@ -2,11 +2,12 @@
 // three rows down the drawer): the choices a calendar app offers, the days for "Certain days…", and how many times.
 // Rules go to the server as "rrule:…", as `add` and `repeat` take them.
 
+import { monthDay } from "@/lib/format"
+
 export const RRULE_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const
 const NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 export const LETTERS = ["M", "T", "W", "T", "F", "S", "S"]
 const WEEKDAYS = "MO,TU,WE,TH,FR"
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 export const CUSTOM = "custom"
 
 /** The day of the week of a local "YYYY-MM-DD…", Monday 0. */
@@ -65,7 +66,7 @@ export function repeatChoices(start: string): { value: string; label: string }[]
 export function sayRepeat(every: string | null, start: string): string {
   if (!every) return "Doesn't repeat"
   const { base, count, until } = splitCount(every)
-  const end = count ? `, ${count} times` : until ? `, until ${MONTHS[Number(until.slice(5, 7)) - 1]} ${Number(until.slice(8, 10))}` : ""
+  const end = count ? `, ${count} times` : until ? `, until ${monthDay(until)}` : ""
   const known = repeatChoices(start).find((c) => c.value === base)
   if (known) return known.label + end
   const days = daysIn(base)

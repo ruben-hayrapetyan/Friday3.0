@@ -72,10 +72,10 @@ def test_the_plans_notices_are_written_again_on_the_clock_you_change_to(app: App
     app.do("add", title="Lab", when="fixed", start="2026-10-20T14:30", end="2026-10-20T16:00")
     app.do("add", title="Prelim", when="fixed", start="2026-10-20T15:00", end="2026-10-20T16:30")
     app.do("replan")
-    assert "Lab and Prelim overlap on Tue Oct 20 at 3pm" in app.do("status")["notices"]
+    assert "Lab and Prelim overlap on Tue, Oct 20 at 3pm" in app.do("status")["notices"]
     clock(app, "24h")
     app.do("replan")  # the server's planner does this after any change of settings
-    assert "Lab and Prelim overlap on Tue Oct 20 at 15:00" in app.do("status")["notices"]
+    assert "Lab and Prelim overlap on Tue, Oct 20 at 15:00" in app.do("status")["notices"]
 
 
 def test_a_command_on_the_24_hour_clock_leaves_the_12_hour_one_for_what_runs_after_it(app: App) -> None:

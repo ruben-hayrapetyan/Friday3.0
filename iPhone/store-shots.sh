@@ -23,8 +23,8 @@ DERIVED="$(./build.sh "${TMPDIR:-/tmp}/friday-store-shots")"
 RUN="$(find "$DERIVED/Build/Products" -name "*.xctestrun" | head -1)"
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
-# the sample's moment, 2:05pm in New York (the override takes a full UTC time with its milliseconds)
-xcrun simctl status_bar "$UDID" override --time "2026-11-12T19:05:00.000Z" --batteryState charged --batteryLevel 100 \
+# the sample's moment, 2pm in New York, as its Now line has it (the override takes a full UTC time with its milliseconds)
+xcrun simctl status_bar "$UDID" override --time "2026-11-12T19:00:00.000Z" --batteryState charged --batteryLevel 100 \
   --cellularMode active --cellularBars 4 --wifiBars 3
 SHOTS_RAW="$(mktemp -d)"
 finish() {  # the simulator put back and shut down, whatever came of the run

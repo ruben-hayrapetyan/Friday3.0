@@ -30,6 +30,7 @@ from friday.commands.fields import require_item
 from friday.commands.items import add, drop, edit, find_item, guessed_minutes
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import attach_to_series, imported_fields, load_series, series_stop
+from friday.core.dates import day_words, moment_words
 from friday.core.db import one, rows
 from friday.core.html_text import html_text, looks_like_html
 from friday.core.items import FieldError
@@ -487,19 +488,14 @@ def event_words(content: str, tz: str | None) -> str | None:
         )
         if tz:
             a, b = a.astimezone(ZoneInfo(tz)), b.astimezone(ZoneInfo(tz))
-        day = f"{a:%a} {a.day} {a:%b}"
-        lines.append(f"{day}, {clock_time(a)}–{clock_time(b)}" if a.date() == b.date() else
-                     f"{day}, {clock_time(a)} – {b:%a} {b.day} {b:%b}, {clock_time(b)}")  # fmt: skip
+        lines.append(f"{moment_words(a)}–{clock_time(b)}" if a.date() == b.date() else
+                     f"{moment_words(a)} – {moment_words(b)}")  # fmt: skip
     elif start.get("date"):
         a = datetime.fromisoformat(start["date"])
         last = (
             datetime.fromisoformat(end["date"]) - timedelta(days=1) if end.get("date") else a
         )  # Google's end: the day after
-        lines.append(
-            f"{a:%a} {a.day} {a:%b}, all day"
-            if last <= a
-            else f"{a:%a} {a.day} {a:%b} – {last:%a} {last.day} {last:%b}"
-        )
+        lines.append(f"{day_words(a)}, all day" if last <= a else f"{day_words(a)} – {day_words(last)}")
     if event.get("location"):
         lines.append(str(event["location"]))
     if event.get("description"):

@@ -28,19 +28,26 @@ struct RootView: View {
     var body: some View {
         if let shown = phone.shown {
             tabs(shown)
-                .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown) }
+                .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown).toasted() }
                 .overlay(alignment: .bottom) { Toast().padding(.bottom, 132) }
                 .sheet(item: $place.adding) { adding in
                     switch adding {
                     case .todo:
-                        AddSheet().presentationDetents([.height(230)]).presentationDragIndicator(.visible)
+                        // as tall as it needs: large type clipped a fixed one (13 Dec, the review)
+                        AddSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
                     case .event(let day, let at):
                         EventSheet(s: shown, draft: at.map(EventDraft.at)
                                    ?? EventDraft.on(day, now: Words.localNow(shown.timezone, at: Clock.now())))
                     }
                 }
-        } else if phone.looked || !linked || phone.iCloud != nil {
-            NoMacView(iCloud: phone.iCloud)
+        } else if phone.newerMac || phone.unreadable {  // never "Friday lives on your Mac" when it's this app that's old
+            NoMacView(heading: "Update Friday on your iPhone",
+                      words: phone.newerMac ? "Friday on your Mac is newer than this app, so the app can't show its plan."
+                                            : "This app can't read the plan your Mac sent.",
+                      next: "Update it from the App Store, then open it again. Until then, the sample week shows how it works.")
+        } else if phone.looked || !linked || phone.iCloud != nil || phone.failed != nil {
+            // nothing read: why, when something's wrong (13 Dec, the review: a first read that failed looked forever)
+            NoMacView(said: phone.iCloud ?? phone.failed.map { "Can't reach iCloud right now: \($0) Friday keeps trying." })
         } else {
             LookingView()
         }
@@ -65,17 +72,7 @@ struct RootView: View {
                 .badge(shown.badge)
                 .tag(Place.Tab.inbox)
         }
-        if #available(iOS 26.0, *) {
-            tabs.tabViewBottomAccessory { NowBar(s: shown) }
-        } else {
-            tabs.overlay(alignment: .bottom) {
-                NowBar(s: shown)
-                    .frame(height: 52)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 58)
-            }
-        }
+        tabs.tabViewBottomAccessory { NowBar(s: shown) }
     }
 }
 
@@ -92,8 +89,12 @@ struct InboxView: View {
                 ForEach(s.decisions) { decision in
                     Section { DecisionCard(decision: decision, s: s) }
                 }
+                Section {} footer: { PrivacyLink() }  // what the app keeps and sends, a tap away when linked too
             }
             .onPaper()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Banners(s: s, now: Words.localNow(s.timezone, at: Clock.now()))
+            }
             .navigationTitle("Inbox")
         }
     }
@@ -126,7 +127,7 @@ struct DecisionCard: View {
                 Text("To make room instead, choose a way in Friday's Inbox on your Mac.").font(.caption).foregroundStyle(.secondary)
             case "lock":
                 HStack {
-                    Button("Let it move") { Task { await phone.letMove(decision) } }.buttonStyle(.borderedProminent)
+                    Button("Let it move") { Task { await phone.letMove(decision) } }.prominent()
                     Button("Keep it") { Task { await phone.keepLock(decision) } }.buttonStyle(.bordered)
                 }
             case "learned":  // what Friday learned against a rule of yours, as the Mac's Inbox asks it
@@ -141,13 +142,13 @@ struct DecisionCard: View {
                      : "Friday would keep your rule and change what it learned.")
                     .font(.footnote).foregroundStyle(.secondary)
                 ForEach(decision.options ?? []) { option in
-                    (Text("\(option.label): ").fontWeight(.medium) + Text(option.detail ?? "").foregroundColor(.secondary))
+                    Text("\(Text("\(option.label): ").fontWeight(.medium))\(Text(option.detail ?? "").foregroundColor(.secondary))")
                         .font(.footnote)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(decision.options ?? []) { option in
                         if option.recommended == true {
-                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.borderedProminent)
+                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.prominent()
                         } else {
                             Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.bordered)
                         }
@@ -156,7 +157,7 @@ struct DecisionCard: View {
                 Text("Nothing waits on your answer: the plan goes on meanwhile.").font(.caption).foregroundStyle(.secondary)
             case "break":  // a break Friday saw coming, as the Mac's Inbox asks it
                 HStack {
-                    Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.buttonStyle(.borderedProminent)
+                    Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.prominent()
                     Button("Not a break") { Task { await phone.takeBreak(decision, take: false) } }.buttonStyle(.bordered)
                 }
                 Text("To change it first, open it in Friday on your Mac.").font(.caption).foregroundStyle(.secondary)
@@ -174,6 +175,18 @@ struct DecisionCard: View {
 }
 
 // MARK: - what's around the screens
+
+/// Friday's privacy policy, from inside the app: what the phone keeps and sends, on the site.
+struct PrivacyLink: View {
+    var body: some View {
+        Link(destination: URL(string: "https://friday-scheduler.com/privacy.html")!) {
+            Text("Privacy").font(.footnote).underline()
+        }
+        .foregroundStyle(.secondary)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("privacy")
+    }
+}
 
 /// Before the zone's first answer (12 Dec, the user: "when it says looking for friday on your mac, there should be
 /// some sort of loading animation"): Friday's ring, looking, its arc going round; with Reduce Motion, breathing
@@ -232,7 +245,10 @@ struct LookingRing: View {
 
 struct NoMacView: View {
     @EnvironmentObject var samples: SampleSwitch
-    var iCloud: String?  // what keeps this iPhone from iCloud, said first
+    var said: String?  // what keeps this iPhone from iCloud or your Mac, said first
+    var heading = "Friday lives on your Mac"
+    var words = "Friday on your iPhone shows what Friday on your Mac plans, through your iCloud. Open Friday on a Mac signed into this iCloud, and your day shows here."
+    var next = "Friday for Mac is free at"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -240,13 +256,16 @@ struct NoMacView: View {
                 FridayRing(size: 26)
                 Text("Friday").font(Look.head(.largeTitle, .bold))
             }
-            if let iCloud {
-                Text(iCloud).font(Look.head(.title3)).accessibilityIdentifier("icloud.unavailable")
+            if let said {
+                Text(said).font(Look.head(.title3)).accessibilityIdentifier("icloud.unavailable")
             }
-            Text("Friday lives on your Mac").font(Look.head(.title2))
-            Text("Friday on your iPhone shows what Friday on your Mac plans, through your iCloud. Open Friday on a Mac signed into this iCloud, and your day shows here.")
-                .foregroundStyle(.secondary)
-            Text("Friday for Mac is free at friday-scheduler.com.").foregroundStyle(.secondary)
+            Text(heading).font(Look.head(.title2))
+            Text(words).foregroundStyle(.secondary)
+            if next.hasSuffix(" at") {  // Friday for Mac: its site, to tap
+                Text("\(next) [friday-scheduler.com](https://friday-scheduler.com).").foregroundStyle(.secondary)
+            } else {
+                Text(next).foregroundStyle(.secondary)
+            }
             // without a Mac: try it (12 Dec, so App Review, and anyone curious, can use every screen)
             Button { samples.open() } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -258,6 +277,8 @@ struct NoMacView: View {
             .buttonStyle(.bordered)
             .padding(.top, 8)
             .accessibilityIdentifier("sample.open")
+            Spacer(minLength: 0)
+            PrivacyLink()  // in the app as well as on its page (App Review 5.1.1)
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -289,9 +310,12 @@ struct Banners: View {
                 .accessibilityElement(children: .contain)  // its Leave keeps its own name
                 .accessibilityIdentifier("sample.banner")
             }
-        } else if !phone.reachable || phone.newerMac || old {
+        } else if !phone.reachable || phone.newerMac || old || phone.unsent != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if !phone.reachable { Text("Can't reach iCloud. What you change waits here and goes when it's back.") }
+                if phone.reachable, let unsent = phone.unsent {  // the zone reads, but a change won't save (full, say)
+                    Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
+                }
                 if phone.newerMac { Text("Friday on your Mac is newer than this app. Update it to see your latest plan.") }
                 if old { Text("As your Mac planned it at \(s.words.when(s.made, today: s.words.planningDay(now))).") }
             }
@@ -301,6 +325,11 @@ struct Banners: View {
             .background(Color(.secondarySystemBackground))
         }
     }
+}
+
+extension View {
+    /// The toast over a sheet, where what's changed was tapped (13 Dec, the review: said under the card, unseen).
+    func toasted() -> some View { overlay(alignment: .bottom) { Toast().padding(.bottom, 16) } }
 }
 
 /// What came of a change, in Friday's words, with Undo when it can be undone.
@@ -321,6 +350,8 @@ struct Toast: View {
             .padding(.horizontal, 12)
             .accessibilityIdentifier("toast")
             .task(id: said.message) {
+                // said aloud too (13 Dec, the review: VoiceOver heard nothing of what came of a change)
+                AccessibilityNotification.Announcement(said.message).post()
                 try? await Task.sleep(nanoseconds: 6_000_000_000)
                 phone.dismiss()
             }

@@ -42,7 +42,7 @@ def test_the_card_knows_its_a_calendars_repeat(app: App) -> None:
 def test_from_a_time_on_your_calendar_too(app: App) -> None:
     series, times = setup(app, GMAIL)
     said = app.do("series_delete", id=series, from_id=times["2026-10-27"]["id"], from_calendar=True)
-    assert said["message"] == "Chem lecture deleted from Tue Oct 27 on, on your calendar too; the times before it stay"
+    assert said["message"] == "Chem lecture deleted from Tue, Oct 27 on, on your calendar too; the times before it stay"
     (job,) = app.do("mac_writes")
     assert (job["op"], job["calendar"], job["event"]) == ("delete_from", "gmail-cal", "lec@27")
     left = {i["start_utc"][:10]: i["status"] for i in app.table("items") if i["series_id"] == series}
@@ -52,7 +52,7 @@ def test_from_a_time_on_your_calendar_too(app: App) -> None:
 def test_from_a_time_on_only_here_when_you_say_so(app: App) -> None:
     series, times = setup(app, GMAIL)
     said = app.do("series_delete", id=series, from_id=times["2026-10-27"]["id"])
-    assert said["message"] == "Chem lecture switched off from Tue Oct 27; the times before it stay"
+    assert said["message"] == "Chem lecture switched off from Tue, Oct 27; the times before it stay"
     assert app.do("mac_writes") == []
 
 
@@ -67,7 +67,7 @@ def test_the_whole_repeat_from_today_on_your_calendar_too(app: App) -> None:
 def test_a_calendar_friday_cant_change_keeps_it_and_says_so(app: App) -> None:
     series, times = setup(app, HOME)  # read only
     said = app.do("series_delete", id=series, from_id=times["2026-10-27"]["id"], from_calendar=True)
-    assert said["message"] == "Chem lecture switched off from Tue Oct 27; the times before it stay"
+    assert said["message"] == "Chem lecture switched off from Tue, Oct 27; the times before it stay"
     assert app.do("mac_writes") == []
 
 

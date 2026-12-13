@@ -27,6 +27,7 @@ from friday.commands.registry import Ctx, command, query
 from friday.commands.sleeping import missing, planned_min, recorded
 from friday.commands.vacations import all_of, planned_minutes, vacation_day_of, vacation_things
 from friday.core import vacations as breaks
+from friday.core.dates import day_words
 from friday.core.db import one, rows
 from friday.core.guess import subject_of, subjects
 from friday.core.rows import item_from_row
@@ -256,7 +257,7 @@ def back_on(last: date, today: date) -> str:
     back = last + timedelta(days=1)
     if back == today + timedelta(days=1):
         return "tomorrow"
-    return f"{back:%A}" if (back - today).days < 7 else f"{back:%a %b} {back.day}"
+    return f"{back:%A}" if (back - today).days < 7 else day_words(back)
 
 
 @query("week_review")

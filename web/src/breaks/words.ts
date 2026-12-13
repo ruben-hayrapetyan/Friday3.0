@@ -1,10 +1,8 @@
 // How a break says itself (core/vacations.py): its days, how much work, and what it pauses, in words.
 
 import type { Schemas } from "@/api/client"
-import { dur, weekday } from "@/lib/format"
+import { dayLabel, dur, weekday } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
-
-const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 /** What a break pauses, every list there (the server leaves out what's empty). */
 export type Pause = Required<Schemas["PauseIn"]>
@@ -18,7 +16,7 @@ export type Choices = Schemas["BreakChoicesOut"]
 
 /** "Mon, Dec 21" */
 export function dayWords(date: string): string {
-  return `${weekday(date)}, ${MONTH[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`
+  return dayLabel(date)
 }
 
 /** "Mon, Dec 21 – Sun, Dec 27", or the one day. */

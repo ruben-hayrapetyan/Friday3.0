@@ -82,7 +82,7 @@ final class FridayPhoneScrollTests: XCTestCase {
 
     func testABlockMovedWithAFingerDriftingSidewaysStaysOnItsDay() {
         let before = dayShown()
-        drag(from: blockStart("gym"), dx: 70, dy: 20, hold: 0.8)  // held, moved a little down, the finger drifting
+        drag(from: blockStart("Gym"), dx: 70, dy: 20, hold: 0.8)  // held, moved a little down, the finger drifting
         print("DAY after a drifting block drag: \(dayShown())")
         XCTAssertEqual(dayShown(), before, "moving a block never changes the day")
     }
@@ -111,7 +111,7 @@ final class FridayPhoneScrollTests: XCTestCase {
 
     func testDraggingABlocksEdgeWithAFingerDriftingSidewaysStaysOnItsDay() {
         let before = dayShown()
-        let start = blockStart("gym")
+        let start = blockStart("Gym")
         app.coordinate(withNormalizedOffset: start).press(forDuration: 0.8)  // held and let go: its edges to drag
         let top = app.descendants(matching: .any)["handle.top"]
         XCTAssert(top.waitForExistence(timeout: 5))

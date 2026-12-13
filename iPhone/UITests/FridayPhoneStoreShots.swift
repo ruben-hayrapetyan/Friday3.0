@@ -52,8 +52,8 @@ final class FridayPhoneStoreShots: XCTestCase {
         let closed = NSPredicate(format: "exists == false")
         wait(for: [XCTNSPredicateExpectation(predicate: closed, object: app.staticTexts["now.sheet.title"])], timeout: 5)
         // an assignment's card, Friday evening: what's left, its due, pin, lock, might not happen
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 13 Nov")).firstMatch.tap()
-        let friday = NSPredicate(format: "label == %@", "Friday 13 Nov")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday, Nov 13")).firstMatch.tap()
+        let friday = NSPredicate(format: "label == %@", "Friday, Nov 13")
         wait(for: [XCTNSPredicateExpectation(predicate: friday, object: app.staticTexts["calendar.day"])], timeout: 5)
         let physics = block("Physics problem set 9")
         XCTAssert(physics.waitForExistence(timeout: 5),

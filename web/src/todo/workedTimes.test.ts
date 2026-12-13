@@ -7,7 +7,7 @@ describe("glass box", () => {
   it("offers today, yesterday and the five days before", () => {
     const days = recentDays("2026-11-03")
     expect(days.map((d) => d.value)).toEqual(["2026-11-03", "2026-11-02", "2026-11-01", "2026-10-31", "2026-10-30", "2026-10-29", "2026-10-28"])
-    expect(days.slice(0, 3).map((d) => d.label)).toEqual(["Today", "Yesterday", "Sun 1 Nov"])
+    expect(days.slice(0, 3).map((d) => d.label)).toEqual(["Today", "Yesterday", "Sun, Nov 1"])
   })
   it("guesses the hour just gone, on the quarter hour", () => {
     expect(lastHour("14:37")).toEqual({ from: "13:30", to: "14:30" })

@@ -44,9 +44,9 @@ def test_skipping_breakfast_weekdays_and_weekends_is_one_question_with_its_evide
     [question] = asked(app)  # was two: weekdays, then weekends
     assert question["title"] == "You skip breakfast on most days, but your rule says it's never skipped"
     lines = {e["label"]: e["text"] for e in question["evidence"]}
-    assert lines["Your rule"] == "“Meals are never skipped for work”, which you added on Mon 19 Oct"
+    assert lines["Your rule"] == "“Meals are never skipped for work”, which you added on Mon, Oct 19"
     assert lines["What Friday saw"] == (
-        "Breakfast skipped on 12 of 15 weekdays and 5 of 6 weekend days, Mon 28 Sep to Sun 18 Oct"
+        "Breakfast skipped on 12 of 15 weekdays and 5 of 6 weekend days, Mon, Sep 28 to Sun, Oct 18"
     )
 
 
@@ -64,7 +64,7 @@ def test_skipped_on_weekdays_only_says_weekdays(app: App) -> None:
     [question] = asked(app)
     assert question["title"] == "You skip breakfast on most weekdays, but your rule says it's never skipped"
     lines = {e["label"]: e["text"] for e in question["evidence"]}
-    assert lines["What Friday saw"] == "Breakfast skipped on 12 of 15 weekdays, Mon 28 Sep to Fri 16 Oct"
+    assert lines["What Friday saw"] == "Breakfast skipped on 12 of 15 weekdays, Mon, Sep 28 to Fri, Oct 16"
 
 
 def test_two_meals_are_two_questions(app: App) -> None:

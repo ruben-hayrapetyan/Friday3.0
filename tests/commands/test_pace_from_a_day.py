@@ -24,7 +24,7 @@ def test_next_weeks_pace_starts_next_week_and_this_week_keeps_its_own(app: App) 
     out = app.do("pace", name="Easy", start="2026-10-26", for_days=7)  # the review's next week
     assert out["start_date"] == "2026-10-26" and out["end_date"] == "2026-11-01"
     assert periods(app) == [("Push", "2026-10-19", "2026-10-25"), ("Easy", "2026-10-26", "2026-11-01")]
-    assert out["message"] == "Easy pace, Mon Oct 26 through Sun Nov 1. Then back to Normal."
+    assert out["message"] == "Easy pace, Mon, Oct 26 through Sun, Nov 1. Then back to Normal."
 
 
 def test_next_week_at_the_usual_pace_ends_this_weeks_on_sunday(app: App) -> None:

@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 from dateutil.rrule import rrulestr
 
-from friday.core.dates import WEEKDAY_NAMES, read_date
+from friday.core.dates import WEEKDAY_NAMES, month_day, read_date
 
 RRULE_DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 WEEKDAYS_SET = {"MO", "TU", "WE", "TH", "FR"}
@@ -118,7 +118,7 @@ def describe(rule: str) -> str:
     text = describe_frequency(parts)
     if "UNTIL" in parts:
         until = datetime.strptime(parts["UNTIL"][:8], "%Y%m%d")
-        text += f" until {until:%b} {until.day}"
+        text += f" until {month_day(until)}"
     if "COUNT" in parts:
         text += f", {parts['COUNT']} times"
     return text

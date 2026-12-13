@@ -26,9 +26,9 @@ def test_why_says_how_much_room_work_has_before_its_due(app: App) -> None:
     soon = app.do("add", text="lab due tue 17:00 ~30m")["item"]["id"]
     later = app.do("add", text="essay due thu 17:00 ~30m")["item"]["id"]
     app.do("replan")
-    assert why_of(app, tight).startswith("Due Mon 19 Oct 11am; no room to spare: it has to happen as planned")
-    assert why_of(app, soon).startswith("Due Tue 20 Oct 5pm; it could all start 31 h later and still be on time")
-    assert why_of(app, later).startswith("Due Thu 22 Oct 5pm; it could all start 3 days later and still be on time")
+    assert why_of(app, tight).startswith("Due Mon, Oct 19, 11am; no room to spare: it has to happen as planned")
+    assert why_of(app, soon).startswith("Due Tue, Oct 20, 5pm; it could all start 31 h later and still be on time")
+    assert why_of(app, later).startswith("Due Thu, Oct 22, 5pm; it could all start 3 days later and still be on time")
 
 
 def test_why_names_your_pin_the_event_it_follows_and_the_days_pace(app: App) -> None:
@@ -181,7 +181,7 @@ def test_a_late_items_block_says_its_late_not_that_it_has_no_room_to_spare(app: 
     [late] = [i for i in app.do("status")["late_items"] if i["item_id"] == report]
     said = why_of(app, report)
     assert "no room to spare" not in said and "on time" not in said
-    assert said.startswith("Due Mon 19 Oct 12pm; the plan finishes it about ") and said.split("about ")[1].startswith(
+    assert said.startswith("Due Mon, Oct 19, 12pm; the plan finishes it about ") and said.split("about ")[1].startswith(
         late_words(late["hours"])
     )
 

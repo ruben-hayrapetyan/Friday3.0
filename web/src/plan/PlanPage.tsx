@@ -13,7 +13,7 @@ import { followServer, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { pigment } from "@/lib/pigments"
 import { useLook } from "@/theme/LookProvider"
-import { lateBy, weekday, when } from "@/lib/format"
+import { dayLabel, lateBy, monthDay, weekday, when } from "@/lib/format"
 import { addDays, dayRange, fromMin, pageStart, toMin } from "@/lib/time"
 import { useQueryClient } from "@tanstack/react-query"
 import { useToast } from "@/components/Toasts"
@@ -477,11 +477,11 @@ export function rangeTitle(first: string, view: View, short = false, phone = fal
     const last = addDays(first, (view as number) - 1)
     return month(first) === month(last) ? month(first) : `${month(first)}–${month(last)}`
   }
-  const day = (d: string) => Number(d.slice(8, 10))
   if (view === "month") return `${month(first)} ${first.slice(0, 4)}`
-  if (view === 1) return `${short ? weekday(first) : FULL_DAY[weekday(first)]} ${day(first)} ${month(first)}`
+  if (view === 1) return dayLabel(first, { long: !short })
+  // US order, the month said once when the days share it: "November 9 – 15", "Nov 30 – December 6"
   const last = addDays(first, view - 1)
-  return month(first) === month(last) ? `${day(first)} – ${day(last)} ${month(last)}` : `${day(first)} ${month(first).slice(0, 3)} – ${day(last)} ${month(last)}`
+  return month(first) === month(last) ? `${monthDay(first, { long: !short })} – ${Number(last.slice(8, 10))}` : `${monthDay(first)} – ${monthDay(last, { long: !short })}`
 }
 
 function subTitle(first: string, days: number, today: string, view: View): string {

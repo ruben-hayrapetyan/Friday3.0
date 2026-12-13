@@ -9,13 +9,12 @@ import { query, type Schemas } from "@/api/client"
 import { H, Icon, Seg } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { usePaces } from "@/hooks/queries"
-import { weekday, when } from "@/lib/format"
+import { monthDay, weekday, when } from "@/lib/format"
 import { addDays } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { dockRoom } from "@/now/dockRoom"
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const FEELS = ["Rough", "Heavy", "Fine", "Good", "Great"]
 type Carry = "Keep" | "Next week" | "Drop"
 
@@ -119,9 +118,8 @@ function Week({ week }: { week: Full }) {
     if (paces) failed = !(await setPaceCmd({ name: chosen, for_days: 7, start: from })) || failed
     if (!failed) setFinished(true) // a refusal is said in its toast; the review stays open to try again
   }
-  // "26 October – 1 November" across two months, "19–25 October" within one
-  const month = (d: string) => MONTHS[Number(d.slice(5, 7)) - 1]
-  const range = month(week.start) === month(week.end) ? `${Number(week.start.slice(8, 10))}–${Number(week.end.slice(8, 10))} ${month(week.end)}` : `${Number(week.start.slice(8, 10))} ${month(week.start)} – ${Number(week.end.slice(8, 10))} ${month(week.end)}`
+  // "October 26 – November 1" across two months, "October 19–25" within one
+  const range = week.start.slice(0, 7) === week.end.slice(0, 7) ? `${monthDay(week.start, { long: true })}–${Number(week.end.slice(8, 10))}` : `${monthDay(week.start, { long: true })} – ${monthDay(week.end, { long: true })}`
   return (
     <div className="fr-panel" style={{ overflowY: "auto" }}>
       <div className="fr-gutter" style={{ maxWidth: 1040, padding: `32px 40px ${dockRoom(150)}`, display: "flex", flexDirection: "column", gap: 34 }}>

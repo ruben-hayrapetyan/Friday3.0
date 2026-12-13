@@ -111,5 +111,5 @@ def test_submitting_the_review_doesnt_count_time_spent_on_something_else(app: Ap
     app.at("2026-10-19T10:00").do("start", id=essay)
     app.at("2026-10-19T12:00")
     assert asked(app) == [essay]  # its half hour before the timer; the email's hour went to the essay
-    assert app.do("review_submit", date="2026-10-19", entries=[])["message"] == "Reviewed Mon Oct 19"
+    assert app.do("review_submit", date="2026-10-19", entries=[])["message"] == "Reviewed Mon, Oct 19"
     assert app.do("item", id=email)["item"]["done_min"] == 0  # submitting doesn't count the hour you didn't spend on it

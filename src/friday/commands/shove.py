@@ -9,7 +9,7 @@ from friday.api.commands import Changed, MustDo, ShoveInput, ShoveOutput, Unshov
 from friday.commands.fields import insert_item, new_item
 from friday.commands.registry import Ctx, command
 from friday.commands.series import delete_item
-from friday.core.dates import WEEKDAY_NAMES, next_weekday, parse_duration, parse_time, read_date
+from friday.core.dates import WEEKDAY_NAMES, day_words, next_weekday, parse_duration, parse_time, read_date
 from friday.core.db import one
 from friday.core.items import FieldError, Item
 from friday.core.time import clock_time, format_utc, local_midnight, to_local, to_utc
@@ -153,15 +153,16 @@ def planning_day(ctx: Ctx, at: int) -> str:
 
 
 def spoken(ctx: Ctx, start: int, end: int) -> str:
-    """A cleared stretch as you'd say it: "today 4–5pm", "Mon Oct 26 4–5pm"."""
+    """A cleared stretch as you'd say it: "today 4–5pm", "Mon, Oct 26, 4–5pm"."""
     a, b = to_local(start, ctx.tz), to_local(end, ctx.tz)
-    day = "today" if a.date() == ctx.today else a.strftime("%a %b ") + str(a.day)
+    day = "today" if a.date() == ctx.today else day_words(a)
     if end - start >= 20 * 60:  # a whole planning day, 4am to 4am: not "4–4am" (audit, 8 Nov)
         return f"all of {day}"
     first = clock_time(a)
     if (a.hour < 12) == (b.hour < 12):
         first = first.removesuffix("am").removesuffix("pm")  # "4–5pm", not "4pm–5pm"
-    return f"{day} {first}–{clock_time(b)}"
+    times = f"{first}–{clock_time(b)}"
+    return f"today {times}" if day == "today" else f"{day}, {times}"
 
 
 def must_dos_if_any(ctx: Ctx, snapshot: Snapshot, planning: BuildInput, spans: list[Range]) -> list[MustDo]:

@@ -8,7 +8,7 @@ import { query } from "@/api/client"
 import { Chip, H, Icon } from "@/components/fr/controls"
 import { useAreas } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
-import { dur, weekday } from "@/lib/format"
+import { dayLabel, dur, weekday } from "@/lib/format"
 import { addDays } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { LengthInput } from "@/todo/Pickers"
@@ -19,9 +19,8 @@ import { Renamable } from "./Rename"
 export const ONGOING_KEY = ["ongoing_projects"] as const
 export const useOngoing = () => useQuery({ queryKey: ONGOING_KEY, queryFn: () => query("ongoing_projects") })
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-/** "Mon 9", with its month when it isn't this one: "Fri 4 Dec". */
-export const dayText = (date: string, today: string) => `${weekday(date)} ${Number(date.slice(8, 10))}${date.slice(0, 7) !== today.slice(0, 7) ? ` ${MONTHS[Number(date.slice(5, 7)) - 1]}` : ""}`
+/** "Mon 9", with its month when it isn't this one: "Fri, Dec 4". */
+export const dayText = (date: string, today: string) => (date.slice(0, 7) !== today.slice(0, 7) ? dayLabel(date) : `${weekday(date)} ${Number(date.slice(8, 10))}`)
 
 /** An ongoing project changed on screen at once, before the server answers (rolled back if it refuses). */
 export function changedOngoing(client: QueryClient, id: number, change: Partial<Ongoing>): void {

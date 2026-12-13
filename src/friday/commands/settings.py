@@ -15,7 +15,7 @@ from friday.api.commands import (
 )
 from friday.commands.calendars import reread_calendars
 from friday.commands.registry import Ctx, command
-from friday.core.dates import read_date
+from friday.core.dates import day_words, read_date
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace
@@ -139,7 +139,7 @@ def end_date(ctx: Ctx, inp: PaceInput, start: date | None = None) -> date | None
         if found is None:
             raise FieldError("until", f"{inp.until!r} isn't a date")
         if found[0] < ctx.today:  # a pace starts today (audit, 12 Nov: a day gone by was a database error)
-            raise FieldError("until", f"{found[0]:%a %b} {found[0].day} is before today")
+            raise FieldError("until", f"{day_words(found[0])} is before today")
         return found[0]
     return None
 
@@ -190,18 +190,18 @@ def start_date(ctx: Ctx, inp: PaceInput) -> date:
     except ValueError as error:
         raise FieldError("start", f"{inp.start!r} isn't a date") from error
     if start < ctx.today:
-        raise FieldError("start", f"{start:%a %b} {start.day} is before today")
+        raise FieldError("start", f"{day_words(start)} is before today")
     return start
 
 
 def pace_message(label: str, until: date | None, default: str, start: date | None = None) -> str:
-    when = f"from {start:%a %b} {start.day}" if start else "from today"
+    when = f"from {day_words(start)}" if start else "from today"
     if label == default:
         return f"{label} pace {when}."
     if until is None:
         return f"{label} pace {when} until you change it."
-    first = f"{start:%a %b} {start.day}" if start else "today"
-    return f"{label} pace, {first} through {until:%a %b} {until.day}. Then back to {default}."
+    first = day_words(start) if start else "today"
+    return f"{label} pace, {first} through {day_words(until)}. Then back to {default}."
 
 
 def write_periods(ctx: Ctx, after: list[PacePeriod]) -> None:
@@ -296,4 +296,4 @@ def day_override(ctx: Ctx, inp: DayOverrideInput) -> Changed:
     values = {name: getattr(inp, name) for name in fields if name in inp.model_fields_set}
     if values:
         ctx.db.upsert("day_overrides", {"user_id": ctx.user_id, "date": day.isoformat()}, values)
-    return Changed(message=f"Set {day:%a %b} {day.day}")
+    return Changed(message=f"Set {day_words(day)}")

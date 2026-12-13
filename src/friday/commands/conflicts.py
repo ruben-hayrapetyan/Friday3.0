@@ -28,6 +28,7 @@ from typing import Any, Literal
 from friday.api.commands import Changed, ConflictInput
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
+from friday.core.dates import day_words
 from friday.core.db import one
 from friday.core.items import FieldError
 from friday.core.rule_text import MEAL_NAMES, days_spoken, meals_in, meals_said
@@ -401,7 +402,7 @@ def rule_said(ctx: Ctx, rule: Any) -> str:
     if added is None:
         return words
     by = "you" if added["actor"] in ("you", "cli") else "Claude" if added["actor"].startswith("agent:") else "Friday"
-    return f"{words}, which {by} added on {to_local(parse_utc(added['at_utc']), ctx.tz):%a %-d %b}"
+    return f"{words}, which {by} added on {day_words(to_local(parse_utc(added['at_utc']), ctx.tz))}"
 
 
 def skips_said(ctx: Ctx, kind: str, groups: list[str]) -> str:
@@ -419,7 +420,7 @@ def skips_said(ctx: Ctx, kind: str, groups: list[str]) -> str:
     seen = sorted(day for d in days.values() for day in d)
     if not seen:
         return f"{kind.capitalize()} mostly skipped"
-    return f"{kind.capitalize()} skipped on {' and '.join(parts)}, {seen[0]:%a %-d %b} to {seen[-1]:%a %-d %b}"
+    return f"{kind.capitalize()} skipped on {' and '.join(parts)}, {day_words(seen[0])} to {day_words(seen[-1])}"
 
 
 def kept_meals(rule: Any) -> tuple[str, ...]:

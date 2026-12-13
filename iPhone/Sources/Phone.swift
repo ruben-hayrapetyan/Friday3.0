@@ -11,7 +11,7 @@ enum Clock {
 
 /// A change made on this phone, as it shows here until the Mac's next snapshot has it (UI principles §2: every tap
 /// shows its result at once, the Mac after).
-enum Change: Equatable {
+enum Change: Equatable, Codable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
     case addedEvent(title: String, start: String, end: String)
     case started(itemId: Int, title: String, at: String)
@@ -40,7 +40,7 @@ enum Change: Equatable {
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
-struct Sent: Equatable {
+struct Sent: Equatable, Codable {
     let id: String
     let name: String
     let input: String  // JSON
@@ -51,6 +51,7 @@ struct Sent: Equatable {
     var answered = false  // the Mac made it: shown as it was until a snapshot made after has it
     var generation: Int? = nil  // which of the plan's changes it was, as the Mac answered (none: it didn't touch the plan)
     var seen = false  // a snapshot saved after the Mac made it came: all of it is in that but, maybe, the plan's blocks
+    var commandId: Int? = nil  // the Mac's id for it once made: what its Undo names
 
     /// Whether a snapshot has it: one the Mac made, in a snapshot saved after; a change to the plan's blocks only once
     /// the snapshot's plan has seen it (12 Dec: else a block moved here jumped back while the Mac planned again).
@@ -72,6 +73,40 @@ extension Change {
     }
 }
 
+/// What the phone keeps between launches (13 Dec, the review: offline, a launch showed nothing, and what was changed
+/// offline was lost when iOS closed the app): the Mac's last snapshot as it came, where the zone was read to, the
+/// changes not yet in a snapshot, and the count that names them.
+struct Kept: Codable, Equatable {
+    var snapshot: [String: String]?  // the snapshot record's fields: its body, made, version
+    var token: String?
+    var sent: [Sent]
+    var counter: Int
+}
+
+/// Where it's kept: a file on this phone (FileKeep), or memory in the tests.
+protocol PhoneKeep: AnyObject {
+    func load() -> Kept?
+    func save(_ kept: Kept)
+}
+
+/// A file in the app's own Application Support folder.
+final class FileKeep: PhoneKeep {
+    let url: URL
+    init(url: URL) { self.url = url }
+
+    /// The file for one zone (iCloud's, or a test's stand-in): a phone's tests never read its real one.
+    static func named(_ key: String) -> FileKeep? {
+        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return nil }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let safe = key.map { $0.isLetter || $0.isNumber ? $0 : "-" }
+        return FileKeep(url: folder.appendingPathComponent("friday-phone-\(String(safe)).json"))
+    }
+
+    func load() -> Kept? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } }
+    func save(_ kept: Kept) { try? JSONEncoder().encode(kept).write(to: url, options: .atomic) }
+}
+
 /// What came of a change, in Friday's words, with Undo when it can be undone (UI principles §1: anything that can be
 /// undone just happens, with Undo in its toast).
 struct Said: Equatable {
@@ -90,16 +125,34 @@ final class Phone: ObservableObject {
     @Published private(set) var reachable = true
     @Published var iCloud: String?  // what keeps this iPhone from your iCloud, when something does
     @Published private(set) var newerMac = false  // the Mac's Friday is newer than this phone's: update the phone
+    @Published private(set) var unreadable = false  // a snapshot this phone can't read: update the phone
+    @Published private(set) var unsent: String?  // why a change couldn't be saved to iCloud, in its words; nil: all sent
+    @Published private(set) var failed: String?  // why the zone couldn't be read, when it couldn't
 
     private let store: RecordStore
+    private let keep: PhoneKeep?
     private var token: String?
     private var counter = 0
+    private var snapshotFields: [String: String]?  // the snapshot shown, as it came: what's kept
+    private var refreshing = false
+    private var again = false
 
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
-    init(store: RecordStore, sample: Bool = false) {
+    init(store: RecordStore, sample: Bool = false, keep: PhoneKeep? = nil) {
         self.store = store
         self.sample = sample
+        self.keep = keep
+        guard let kept = keep?.load() else { return }  // the last launch's: shown at once, offline too
+        token = kept.token
+        counter = kept.counter
+        sent = kept.sent
+        if let fields = kept.snapshot { seen(LinkRecord(type: "Snapshot", name: "snapshot/kept", fields: fields)) }
+    }
+
+    /// What's kept between launches, written after each change to it.
+    private func remember() {
+        keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter))
     }
 
     /// What a to-do or event added here says until the Mac has it: in the sample, it stays here.
@@ -123,27 +176,68 @@ final class Phone: ObservableObject {
     /// Whether a to-do shown is one added here that the Mac hasn't shown yet.
     static func isSending(_ todo: Snapshot.Todo) -> Bool { todo.id < 0 }
 
-    /// One round: changes not yet saved are saved, then what changed in the zone is read: results, then snapshots.
+    /// One round at a time (13 Dec, the review: a push's round beside the timed one changed `sent` under the other's
+    /// feet, and the app crashed): asked again while one runs, it runs once more after.
     func refresh() async {
-        for index in sent.indices where !sent[index].saved {
-            if (try? await store.save(record(of: sent[index]))) != nil { sent[index].saved = true }
-        }
-        guard let found = try? await store.changes(since: token) else {
-            if reachable { reachable = false }
+        if refreshing {
+            again = true
             return
         }
-        // said only when it changes: each round set them again, and every screen drew itself again, mid-scroll too
-        // (12 Dec: "its not smooth"; the sample's round is a third of a second)
+        refreshing = true
+        repeat {
+            again = false
+            await round()
+        } while again
+        refreshing = false
+    }
+
+    /// Changes not yet saved are saved, then what changed in the zone is read: results, then snapshots; the results
+    /// read are taken out of the zone (each launch read every one ever made).
+    private func round() async {
+        for id in sent.filter({ !$0.saved }).map(\.id) {
+            guard let change = sent.first(where: { $0.id == id }) else { continue }
+            await save(change)
+        }
+        let found: (records: [LinkRecord], deleted: [String], token: String?)
+        do {
+            found = try await store.changes(since: token)
+        } catch {
+            // said only when it changes: each round set them again, and every screen drew itself again (12 Dec)
+            if reachable { reachable = false }
+            let words = store.words(for: error)
+            if failed != words { failed = words }
+            return
+        }
         if !reachable { reachable = true }
+        if failed != nil { failed = nil }
+        var read: [String] = []
         for record in found.records {
             switch record.type {
-            case "Result": heard(record)
+            case "Result":
+                heard(record)
+                read.append(record.name)
             case "Snapshot": seen(record)
             default: break
             }
         }
+        let moved = found.token != token || !read.isEmpty
         token = found.token
         if !looked { looked = true }
+        if moved { remember() }
+        for name in read where !sample { try? await store.delete(name) }
+    }
+
+    /// A change into the zone, said when it can't be (iCloud full, signed out) and cleared when one goes.
+    private func save(_ change: Sent) async {
+        do {
+            try await store.save(record(of: change))
+            if let index = sent.firstIndex(where: { $0.id == change.id }) { sent[index].saved = true }
+            if unsent != nil { unsent = nil }
+            remember()
+        } catch {
+            let words = store.words(for: error)
+            if unsent != words { unsent = words }
+        }
     }
 
     /// Keeps reading the zone while the app is open (iCloud tells the phone when it changes in step 3).
@@ -160,11 +254,11 @@ final class Phone: ObservableObject {
         let id = "\(UUID().uuidString.lowercased())-\(counter)"
         let json = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        sent.append(Sent(id: id, name: name, input: json, change: change, says: says, local: -counter))
+        let made = Sent(id: id, name: name, input: json, change: change, says: says, local: -counter)
+        sent.append(made)
         said = nil
-        if (try? await store.save(record(of: sent[sent.count - 1]))) != nil, let index = sent.firstIndex(where: { $0.id == id }) {
-            sent[index].saved = true
-        }
+        remember()  // kept before it's sent: closed offline, it goes on the next launch
+        await save(made)
     }
 
     func dismiss() { said = nil }
@@ -352,7 +446,8 @@ final class Phone: ObservableObject {
     }
 
     func skip(_ block: Snapshot.Block) async {
-        await send("skip", ["key": block.key], shows: .skipped(key: block.key))
+        // the Mac's skip names the time's own item (13 Dec, the review: sent by its key, the Mac refused every one)
+        await send("skip", ["id": block.itemId], shows: .skipped(key: block.key))
     }
 
     /// An answer to what Friday learned against a rule of yours (its key without "learned:"), as the Mac's Inbox sends it.
@@ -380,8 +475,11 @@ final class Phone: ObservableObject {
         await send("resolve", ["unlock_pin_ids": [pin]], shows: .answered(decision: decision.key))
     }
 
+    /// Undone at once (13 Dec, the review: nothing changed until the Mac's next snapshot): the change it undoes no
+    /// longer shown, when it's still the phone's to show.
     func undo(_ said: Said) async {
         guard let command = said.undo else { return }
+        sent.removeAll { $0.commandId == command }
         await send("undo", ["command_id": command], shows: .undone)
     }
 
@@ -407,6 +505,7 @@ final class Phone: ObservableObject {
         if ok {
             sent[index].answered = true
             sent[index].generation = result.fields["generation"].flatMap { Int($0) }
+            sent[index].commandId = result.fields["command_id"].flatMap { Int($0) }
         } else {
             sent.remove(at: index)  // refused: as it was, and the Mac's words say why
         }
@@ -415,12 +514,20 @@ final class Phone: ObservableObject {
     private func seen(_ record: LinkRecord) {
         guard let body = record.fields["body"] else { return }
         if let version = record.fields["version"].flatMap({ Int($0) }), version > Snapshot.version {
-            newerMac = true
+            if !newerMac { newerMac = true }
             return
         }
-        guard let read = Snapshot.read(body) else { return }
-        if let current = snapshot, read.made < current.made { return }  // another Mac's older one
+        guard let read = Snapshot.read(body) else {  // a shape this phone doesn't know: said, never a blank screen
+            if !unreadable { unreadable = true }
+            return
+        }
+        if unreadable { unreadable = false }
+        // another Mac's older one, by the moment it was made (13 Dec, the review: compared as the Mac's local times,
+        // a snapshot made after the Mac's clock went back (flying west, autumn's change) was taken for an older one)
+        if let current = snapshot, let then = Words.date(read.made, in: read.timezone),
+           let now = Words.date(current.made, in: current.timezone), then < now { return }
         snapshot = read
+        snapshotFields = record.fields
         sent.removeAll { $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now
         for index in sent.indices where sent[index].answered { sent[index].seen = true }  // its plan still to come
     }
@@ -527,7 +634,8 @@ final class Phone: ObservableObject {
         case .undone:
             break
         case .mealStarted(let kind, let at):
-            s.meals?.eating = Snapshot.Meals.Meal(id: -1, kind: kind, date: String(at.prefix(10)), start: at, end: nil)
+            // each its own id, never another's (13 Dec, the review: two at -1, and the second meal drew nothing)
+            s.meals?.eating = Snapshot.Meals.Meal(id: local, kind: kind, date: String(at.prefix(10)), start: at, end: nil)
             s.meals?.next = nil
         case .mealEnded(let at):
             if var meal = s.meals?.eating {  // eaten: on today's list at once
@@ -536,7 +644,7 @@ final class Phone: ObservableObject {
                 s.meals = s.meals.map { Self.listing(meal, in: $0) }
             }
         case .mealSkipped(let kind, let day):
-            let skipped = Snapshot.Meals.Meal(id: -1, kind: kind, date: day, start: nil, end: nil, skipped: true)
+            let skipped = Snapshot.Meals.Meal(id: local, kind: kind, date: day, start: nil, end: nil, skipped: true)
             s.meals = s.meals.map { Self.listing(skipped, in: $0) }
             s.meals?.next = nil
         case .sleepMarked(let kind, let at):

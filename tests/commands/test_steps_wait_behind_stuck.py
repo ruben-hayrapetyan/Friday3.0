@@ -113,7 +113,7 @@ FAR = (("Thesis", "2026-10-19T21:00", 300), ("Draft", "2026-11-25T17:00", 240), 
 
 
 def test_steps_due_past_the_plans_two_weeks_behind_a_stuck_one_have_no_later_day(app: App) -> None:
-    """ "Later, by Wed 16 Dec" is the forecast past the plan's days: a step held back has none."""
+    """ "Later, by Wed, Dec 16" is the forecast past the plan's days: a step held back has none."""
     ids = chain(app, FAR, stuck="Thesis")
     steps = shown(app, ids)
     for name in ("Draft", "Rubric", "Final"):

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from friday.commands.registry import run
+from friday.core.dates import day_words
 from friday.core.time import parse_local, to_local, to_utc
 from friday.planner.service import replan
 from friday.sim.cornell import ZONE, Student, monday_of
@@ -58,7 +59,7 @@ def days(plan: dict[str, Any], first: datetime, count: int) -> list[str]:
     lines = []
     for n in range(count):
         day = (first + timedelta(days=n)).date()
-        lines.append(f"\n{day:%a %b %d}   work {hm(work[day.isoformat()])}")
+        lines.append(f"\n{day_words(day)}   work {hm(work[day.isoformat()])}")
         for start, end, text in sorted(by_day[day.isoformat()]):
             span = "  all day   " if text.startswith("☐") else f"  {start:%H:%M}–{end:%H:%M}"
             lines.append(f"{span}  {text}")

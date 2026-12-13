@@ -199,7 +199,7 @@ final class FridayPhoneDidTests: XCTestCase {
         let locked = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Locked", "Seminar paper")).firstMatch
         XCTAssert(locked.waitForExistence(timeout: 5), "its lock on the calendar")
         // an empty time held: a new event there
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 13 Nov")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday, Nov 13")).firstMatch.tap()
         for _ in 0..<4 { app.swipeDown() }
         let fourAM = app.staticTexts["4am"]
         XCTAssert(fourAM.waitForExistence(timeout: 5))
