@@ -136,6 +136,28 @@ def test_undo_takes_the_rule_back(app: App) -> None:
     assert not [r for r in app.do("rules") if r["name"].startswith("you:")]
 
 
+def test_a_final_days_away_keeps_all_its_prep_though_an_exam_this_morning_cant(tmp_path: Path) -> None:
+    """13 Dec, the user: "why its not planning CS Final prep before the CS Final and rather other thigns": a final two
+    hours away with 10 hours of prep left cut every exam to its share, a final three days on to a tenth of its own."""
+    app = new_app(tmp_path, horizon_days=7)  # Monday 19 October, 09:00
+    app.do("add", title="Math Final", preset="Exam", start="2026-10-19T11:00", end="2026-10-19T13:00")
+    math_ = app.do("add", title="Prep: Math Final", preset="Exam prep", due="2026-10-19T11:00", duration_min=600)
+    app.do("add", title="CS Final", preset="Exam", start="2026-10-22T19:00", end="2026-10-22T21:00")
+    cs = app.do("add", title="Prep: CS Final", preset="Exam prep", due="2026-10-22T19:00", duration_min=1200)
+    app.do("rule_add", text=RULE)
+    replan(app.conn, app.now_utc)
+    assert planned(app, cs["item"]["id"]) == 20  # all of it, before Thursday's final
+    assert planned(app, math_["item"]["id"]) <= 2  # what two hours hold
+    assert app.do("item", id=cs["item"]["id"])["cut"] is None
+    said = app.do("item", id=math_["item"]["id"])["cut"]
+    assert said and said.endswith("your rule cuts exam prep to what fits before each exam, the same share where exams "
+                                  "share their days")  # fmt: skip
+    assert mine(app)["effect"].startswith("One exam's prep cut to ") and mine(app)["effect"].endswith(": the rest fits")
+    app.at("2026-10-19T11:05")  # the Math final begun: its prep takes nothing, Thursday's keeps all of its
+    replan(app.conn, app.now_utc)
+    assert planned(app, cs["item"]["id"]) == 20
+
+
 @pytest.mark.parametrize("seed", range(3))
 def test_random_preps_are_cut_to_the_same_share(tmp_path: Path, seed: int) -> None:
     """Random lengths of prep for the three finals: every exam inside the plan gets the same share of its own."""

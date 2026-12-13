@@ -11,7 +11,17 @@ import pytest
 
 from friday.engine.allocator import AllocatorInput, AllocDay, day_capacities
 from friday.engine.problem import EngineItem
-from friday.planner.even_cut import cut_evenly, hours_said, prep_said, room_before, rule_said, share_that_fits
+from friday.planner.even_cut import (
+    cut_evenly,
+    hours_said,
+    other_work_by,
+    prep_said,
+    preps,
+    room_before,
+    rule_said,
+    share_that_fits,
+    shares_that_fit,
+)
 
 DAY = 1440
 UNITS = 15  # minutes a unit
@@ -87,18 +97,73 @@ def test_an_exam_past_the_plan_counts_the_days_before_it() -> None:
     assert with_far == pytest.approx(min(alone, sum(caps(free)[:9]) / 300))
 
 
-def test_cut_sets_each_preps_time_to_the_same_share_and_reports_it() -> None:
+def test_cut_sets_each_preps_time_to_its_share_and_reports_it() -> None:
+    """Room 19 a day: 1's 100 by day 2 has 38 (0.38); 2's 40 by day 3 has the 19 after them (0.475): each its own."""
     items = [prep("1", 100, 2, min_chunk=8), prep("2", 40, 3)]
     settings = {"rules": [SimpleNamespace(type="even_cut", enabled=True)]}
+    room = caps([20, 20, 20])
     cut = cut_evenly(settings, problem(*items), alloc([20, 20, 20], items))
-    assert cut is not None and 0 < cut.share < 1 and cut.preps == 2
-    assert {k: v for k, v in cut.units.items()} == {
-        "item:1": (100, int(100 * cut.share)),
-        "item:2": (40, int(40 * cut.share)),
-    }
-    assert items[0].need == int(100 * cut.share) and items[0].min_chunk <= items[0].need
+    first, second = sum(room[:2]) / 100, (sum(room) - sum(room[:2])) / 40
+    assert cut is not None and cut.share == pytest.approx(first) and cut.preps == 2
+    assert cut.units == {"item:1": (100, int(100 * first)), "item:2": (40, int(40 * second))}
+    assert items[0].need == int(100 * first) and items[0].min_chunk <= items[0].need
     said = cut.report()
-    assert said["hours"]["1"] == [25.0, int(100 * cut.share) * UNITS / 60] and said["preps"] == 2
+    assert said["hours"]["1"] == [25.0, int(100 * first) * UNITS / 60] and said["preps"] == 2
+
+
+def test_an_exam_hours_away_doesnt_cut_a_later_one_that_has_room() -> None:
+    """13 Dec, the user: "why its not planning CS Final prep before the CS Final": the Math final that morning (0.6 h
+    before it for 10.75 h of prep) cut every exam to 5.9%, the CS final three days on with 39 h free to 1.75 h."""
+    items = [prep("math", 43, 0.05), prep("chem", 22, 0.5), prep("cs", 100, 3.5)]
+    free = [40, 40, 40, 40]
+    shares = shares_that_fit(problem(*items), alloc(free, items))
+    room = caps(free)
+    assert shares["item:math"] == pytest.approx(room[0] * 0.05 / 43)  # what fits before it
+    assert shares["item:chem"] == pytest.approx(min(1.0, (room[0] * 0.5 - room[0] * 0.05) / 22))
+    assert shares["item:cs"] == 1.0  # all of it: its days hold it
+    assert share_that_fits(problem(*items), alloc(free, items)) == shares["item:math"]  # the smallest, as before
+
+
+def test_an_exam_begun_takes_nothing_and_costs_the_others_nothing() -> None:
+    items = [prep("1", 100, 0), prep("2", 50, 2)]  # 1's exam has begun
+    shares = shares_that_fit(problem(*items), alloc([40, 40, 40], items))
+    assert shares == {"item:1": 0.0, "item:2": 1.0}
+    settings = {"rules": [SimpleNamespace(type="even_cut", enabled=True)]}
+    cut = cut_evenly(settings, problem(*items), alloc([40, 40, 40], items))
+    assert cut is not None and set(cut.units) == {"item:1"} and items[1].need == 50
+    assert rule_said(cut.report()) == "One exam's prep cut to 1%: the rest fits"
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_on_random_exams_the_shares_are_as_even_as_the_days_allow(seed: int) -> None:
+    """Max-min fair: later exams never get less; every exam's cut prep, with all due before it, fits before it; and
+    where an exam is cut, some exam at or after it with its share is full to its free time (no share could grow
+    without one no bigger shrinking)."""
+    rng = random.Random(seed)
+    free = [rng.choice((0, 10, 20, 40)) for _ in range(10)]
+    items = [prep(str(n), rng.randint(1, 160), rng.uniform(0, 9)) for n in range(rng.randint(1, 5))]
+    items += [work(f"w{n}", rng.randint(1, 40), rng.uniform(0, 9)) for n in range(rng.randint(0, 3))]
+    made = problem(*items)
+    alloc_ = alloc(free, items)
+    shares = shares_that_fit(made, alloc_)
+    found = preps(made)
+    keys = {i.key for i in found}
+    room = [room_before(i.due_utc, alloc_.days, caps(free)) - other_work_by(made, i.due_utc, keys) for i in found]
+    ordered = [shares[i.key] for i in found]
+    assert all(0 <= a <= b <= 1 for a, b in zip(ordered, ordered[1:], strict=False)) or len(ordered) <= 1
+    taken = 0.0
+    for k, item in enumerate(found):
+        taken += item.need * shares[item.key]
+        assert taken <= max(0.0, room[k]) + 1e-6 or shares[item.key] == 0, (seed, k)
+    for k, item in enumerate(found):
+        if shares[item.key] < 1:
+            tight = [
+                j
+                for j in range(k, len(found))
+                if shares[found[j].key] == shares[item.key]
+                and sum(found[i].need * shares[found[i].key] for i in range(j + 1)) >= max(0.0, room[j]) - 1e-6
+            ]
+            assert tight, (seed, k, ordered)  # fmt: skip
 
 
 def test_switched_off_it_cuts_nothing() -> None:
@@ -124,9 +189,18 @@ def test_its_words() -> None:
     assert rule_said(None) == "Covers nothing in this plan"
     assert rule_said({"share": 1.0, "preps": 3, "hours": {}}) == "All exam prep fits: nothing cut"
     assert rule_said({"share": 0.493, "preps": 3, "hours": {}}) == "Every exam's prep cut to 49%"
-    cut = {"share": 0.45, "preps": 2, "hours": {"7": [60.0, 27.0]}}
+    cut = {"share": 0.45, "preps": 2, "hours": {"7": [60.0, 27.0], "9": [20.0, 9.0]}}  # both cut alike: shared days
     assert prep_said(cut, 7) == "Cut to 27 h of 60 h: your rule cuts every exam's prep to 45%"
+    assert rule_said(cut) == "Every exam's prep cut to 45%"
     assert prep_said(cut, 8) is None and prep_said(None, 7) is None
+    uneven = {"share": 0.06, "preps": 3, "hours": {"7": [10.75, 0.63], "9": [5.5, 5.06]}}  # the third all fits
+    assert prep_said(uneven, 9) == ("Cut to 5 h 4 min of 5 h 30 min (92%): your rule cuts exam prep to what fits "
+                                    "before each exam, the same share where exams share their days")  # fmt: skip
+    assert rule_said(uneven) == "Exam prep cut to what fits before each exam: 6% to 92%"
+    assert (
+        rule_said({"share": 0.0, "preps": 2, "hours": {"7": [10.0, 0.25]}})
+        == "One exam's prep cut to 2%: the rest fits"
+    )
 
 
 @pytest.mark.parametrize("seed", range(300))

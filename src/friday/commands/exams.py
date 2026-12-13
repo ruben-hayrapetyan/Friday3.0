@@ -216,7 +216,7 @@ def exam_out(
         rule_days=rule_days(ctx, exam.title),
         unfit_min=unfit_minutes(open_prep, late, ends or {}, no_room) if status == "late" else 0,
         unplanned_min=sum(left.get(p.id or 0, 0) for p in nothing),
-        cut_share=(cut or {}).get("share") if cuts else None,
+        cut_share=round(sum(now for _, now in cuts) / sum(was for was, _ in cuts), 3) if cuts else None,  # this exam's
         cut_from_min=round(sum(was for was, _ in cuts) * 60),
         cut_to_min=round(sum(now for _, now in cuts) * 60),
     )

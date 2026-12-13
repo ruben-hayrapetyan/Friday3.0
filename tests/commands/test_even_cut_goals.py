@@ -6,6 +6,8 @@ before them, three finals and Piano, 10 hours a week, were cut to 49% each and t
 import json
 from pathlib import Path
 
+import pytest
+
 from friday.planner.service import replan
 from friday.planner.store import current_plan
 from tests.commands.helpers import App, new_app
@@ -30,7 +32,8 @@ def test_with_a_weekly_goal_every_cut_prep_fits_before_its_exam(tmp_path: Path) 
     assert report["no_room_hours"] == {} and report["no_room"] == []  # the CS final had 5.5 hours with no room
     for e in app.do("exams"):
         assert e["status"] == "on_track" and e["unfit_min"] == 0, e
-        assert e["cut_share"] == report["even_cut"]["share"]  # the popup's share is the rule's
+        # the popup's share is this exam's own, the rule's where exams share their days (to a unit's rounding)
+        assert e["cut_share"] == pytest.approx(report["even_cut"]["share"], abs=0.01)
 
 
 def test_the_goals_time_comes_off_the_share_not_off_one_exam(tmp_path: Path) -> None:

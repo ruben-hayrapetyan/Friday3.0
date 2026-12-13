@@ -67,12 +67,13 @@ export function prepState(prep: Exam["prep"][number], blocks: Block[], examStart
   return { item, state: "planned", sessions, note, left }
 }
 
-/** Your rule's cut of an exam's prep, when not all exams' prep fits (planner/even_cut.py), in the words its prep's own
- * details use ("Cut to 31 h 45 min of 60 h: your rule cuts every exam's prep to 53%"); null when nothing was cut. */
+/** Your rule's cut of this exam's prep, when not all exams' prep fits (planner/even_cut.py): its own share, as each
+ * exam's is what fits before it, the same where exams share their days (13 Dec: an exam that morning had cut a final
+ * three days on to 6%); null when nothing was cut. */
 export function cutSaid(exam: Exam): string | null {
   const share = exam.cut_share
   if (share == null || share >= 1 || !exam.cut_from_min) return null
-  return `Your rule cuts every exam's prep to ${Math.round(share * 100)}%: ${dur(exam.cut_to_min ?? 0)} of this one's ${dur(exam.cut_from_min)}`
+  return `Your rule cut this exam's prep to ${Math.round(share * 100)}%: ${dur(exam.cut_to_min ?? 0)} of its ${dur(exam.cut_from_min)}`
 }
 
 /** The one line under an exam that says where its prep stands, and how it should read. As the plan says it, all of
