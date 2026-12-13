@@ -55,8 +55,9 @@ struct MonthView: View {
             .padding(.bottom, 8)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the month after or before
-                guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                (drag.translation.width < 0 ? month.after : month.before).map(choose)
+                guard let way = Day.swiped(across: drag.translation.width, down: drag.translation.height,
+                                           heading: drag.predictedEndTranslation.width) else { return }
+                (way > 0 ? month.after : month.before).map(choose)
             })
             Text(Words.longDay(chosen)).font(Look.head(.footnote)).foregroundStyle(.secondary)
                 .padding(.bottom, 6)

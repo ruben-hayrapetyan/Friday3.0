@@ -32,6 +32,16 @@ enum Day {
         return reach.contains(gap) ? day : step < 0 && reach.contains(0) ? today : nil
     }
 
+    /// Which way a swipe turns the day (or week, or month): 1 the next, -1 the one before, nil when it isn't a swipe
+    /// across (13 Dec, the user: "the app just sometimes switches the day that i'm looking at", "while touching it": any
+    /// drag of 30 points a little more across than up turned the day). A swipe is meant: 60 points across, or a flick
+    /// headed that far, and at least twice as far across as up or down.
+    static func swiped(across dx: Double, down dy: Double, heading predicted: Double? = nil) -> Int? {
+        let far = abs(dx) >= 60 || (predicted.map { abs($0) >= 140 && $0.sign == dx.sign && abs(dx) >= 24 } ?? false)
+        guard far, abs(dx) >= 2 * abs(dy) else { return nil }
+        return dx < 0 ? 1 : -1
+    }
+
     /// The minutes a drag of `points` comes to on a timeline of `perHour` points an hour, in quarter hours, as the Mac's
     /// drag snaps.
     static func quarterHours(_ points: Double, perHour: Double) -> Int {

@@ -12,8 +12,22 @@ struct CalendarView: View {
     @AppStorage("friday.calendarView") private var mode = "Day"  // Day, 2 days, Month or List, as Calendar keeps its view
     @State private var opened: Snapshot.Block?
     @State private var choosing = false
+    @State private var forward = true  // the way the last day change went: the next day slides in from the right
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let modes = ["Day", "2 days", "Month", "List"]
+
+    /// Another day, as a page turns: the next from the right, the one before from the left.
+    private func go(to day: String, from chosen: String) {
+        forward = day >= chosen
+        withAnimation(.easeInOut(duration: 0.28)) { place.day = day }
+    }
+
+    /// A drag on the day or the week as a swipe across, if it is one (Day.swiped).
+    private func swipe(_ drag: DragGesture.Value) -> Int? {
+        Day.swiped(across: drag.translation.width, down: drag.translation.height,
+                   heading: drag.predictedEndTranslation.width)
+    }
 
     var body: some View {
         NavigationStack {
@@ -30,14 +44,14 @@ struct CalendarView: View {
                                   open: { day in place.day = day; mode = "Day" }) { place.day = $0 }
                     } else {
                     WeekStrip(days: listed ? Day.weekOf(today, today: today) : Day.weekOf(chosen, today: today), today: today,
-                              chosen: listed ? nil : chosen) {
-                        place.day = $0
+                              chosen: listed ? nil : chosen) { day in
+                        go(to: day, from: chosen)
                         if listed { mode = "Day" }  // a day tapped in the list: that day's hours
                     }
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe the strip: a week on or back
-                        guard !listed, abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                        Day.stepped(chosen, by: drag.translation.width < 0 ? 7 : -7, today: today).map { place.day = $0 }
+                        guard !listed, let way = swipe(drag) else { return }
+                        Day.stepped(chosen, by: 7 * way, today: today).map { go(to: $0, from: chosen) }
                     })
                     Text(listed ? "This week" : days.map(Words.longDay).joined(separator: " and "))
                         .font(Look.head(.footnote)).foregroundStyle(.secondary)
@@ -49,10 +63,12 @@ struct CalendarView: View {
                     } else {
                         DayTimeline(s: s, days: days, now: now, showing: store.showing, opened: $opened)
                             .id(chosen)
+                            // the day turns as a page does, from the side it came from: never a switch unseen
+                            .transition(reduceMotion ? .opacity : .push(from: forward ? .trailing : .leading))
                             .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the next or day before
-                                guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
                                 // a day on or back, to a year ahead (11 Dec: the week was as far as a swipe went)
-                                Day.stepped(chosen, by: drag.translation.width < 0 ? 1 : -1, today: today).map { place.day = $0 }
+                                guard let way = swipe(drag) else { return }
+                                Day.stepped(chosen, by: way, today: today).map { go(to: $0, from: chosen) }
                             })
                     }
                     }
@@ -76,7 +92,7 @@ struct CalendarView: View {
                             .accessibilityLabel("Show")
                         if chosen != today || listed {
                             Button("Today") {
-                                place.day = today
+                                go(to: today, from: chosen)
                                 if listed { mode = "Day" }
                             }
                         }
