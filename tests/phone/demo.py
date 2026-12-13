@@ -14,6 +14,7 @@ environment (web/scripts/sample-env.mjs: its planning effort, test keys, a stand
 
 import argparse
 import contextlib
+import math
 import os
 import subprocess
 import sys
@@ -51,7 +52,9 @@ def sample_env() -> dict[str, str]:
 
 
 def shift_to_screen() -> int:
-    return int((SCREEN[1] - datetime.now(UTC)).total_seconds() // 60)
+    """Minutes ahead to the screen's moment, rounded up: the clocks start at it or just after, never in the minute
+    before (13 Dec: rounded down, a quick run's first screen test saw "Now, 1:59pm" where 2pm was meant)."""
+    return math.ceil((SCREEN[1] - datetime.now(UTC)).total_seconds() / 60)
 
 
 # The link command's source, as Mac/tools/PhoneLinkRound/PhoneLinkApp.sh builds it: the Mac app's own files.
