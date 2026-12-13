@@ -291,18 +291,14 @@ struct DayTimeline: View {
                 lifted = nil
                 opened = b
             }
-            .gesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0))
-                .onChanged { value in
-                    guard canMove, case .second(true, let drag) = value else { return }
-                    lifted = b.key
-                    change = Change(key: b.key, grab: .move, dy: drag?.translation.height ?? 0)
-                }
-                .onEnded { value in
-                    defer { change = nil }
-                    guard canMove, case .second(true, let drag?) = value else { return }
-                    let moved = Self.snapped(drag.translation.height)
-                    if moved != 0 { lifted = nil; commit(b, start: moved, end: moved) }  // let go elsewhere: moved
-                })
+            .blockHold(canMove) { dy in  // held: lifted, then where the finger takes it
+                lifted = b.key
+                change = Change(key: b.key, grab: .move, dy: dy)
+            } ended: { dy in
+                change = nil
+                let moved = Self.snapped(dy)
+                if moved != 0 { lifted = nil; commit(b, start: moved, end: moved) }  // let go elsewhere: moved
+            }
             .accessibilityHint(canMove ? "Hold and drag to move it" : "")
             .accessibilityAction(named: "Later by 15 minutes") { if canMove { commit(b, start: 15, end: 15) } }
             .accessibilityAction(named: "Earlier by 15 minutes") { if canMove { commit(b, start: -15, end: -15) } }
@@ -330,6 +326,66 @@ struct DayTimeline: View {
         let from = Repeat.later(b.start, by: start), to = Repeat.later(b.end, by: end)
         guard (Words.minutes(from: from, to: to) ?? 0) >= 15 else { return }
         Task { b.isFixed ? await phone.retime(b.itemId, title: b.title, to: from, to) : await phone.move(b, to: from, to) }
+    }
+}
+
+/// A block held, then dragged: UIKit's long press, as Calendar's, so a swipe that starts on a block scrolls the day
+/// (12 Dec, the user: "the scrolling is a little buggy either it doesn't work or its not smooth"; SwiftUI's long press
+/// then drag kept the touch: a swipe begun on any block didn't scroll). Moved before it's held, it's a scroll; held a
+/// moment, the block is the finger's until it's let go.
+@available(iOS 18.0, *)
+struct BlockHoldGesture: UIGestureRecognizerRepresentable {
+    let moved: (CGFloat) -> Void  // how far down from where it was held (up: below zero)
+    let ended: (CGFloat) -> Void
+
+    final class Coordinator {
+        var from: CGFloat = 0
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.minimumPressDuration = 0.35
+        return press
+    }
+
+    func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
+        let y = context.converter.location(in: .global).y  // the block moves under the finger: the screen's
+        switch press.state {
+        case .began:
+            context.coordinator.from = y
+            moved(0)
+        case .changed:
+            moved(y - context.coordinator.from)
+        case .ended:
+            ended(y - context.coordinator.from)
+        case .cancelled, .failed:
+            ended(0)
+        default:
+            break
+        }
+    }
+}
+
+extension View {
+    /// Held and dragged, the block moves (BlockHoldGesture); on iOS 17, SwiftUI's long press then drag, beside the
+    /// scroll rather than over it.
+    @ViewBuilder func blockHold(_ enabled: Bool, moved: @escaping (CGFloat) -> Void,
+                                ended: @escaping (CGFloat) -> Void) -> some View {
+        if !enabled {
+            self
+        } else if #available(iOS 18.0, *) {
+            gesture(BlockHoldGesture(moved: moved, ended: ended))
+        } else {
+            simultaneousGesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    if case .second(true, let drag) = value { moved(drag?.translation.height ?? 0) }
+                }
+                .onEnded { value in
+                    if case .second(true, let drag) = value { ended(drag?.translation.height ?? 0) } else { ended(0) }
+                })
+        }
     }
 }
 
