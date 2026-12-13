@@ -4,9 +4,13 @@ evenly (but this is custom so it should be a rule)"; three finals' 60 hours of p
 to 20 hours while another kept 52).
 
 One idea explains every case: fill the free time before each exam, earliest exam first, after the other work due by
-then, as a calendar fills up; every exam gets the same share of its prep, the largest that fits. Before exam k the
-prep due by then needs share × (their hours), and the free time before it must hold that, so the share is the
-smallest of (free time before exam k) ÷ (prep due by exam k), and never more than all of it. Free time is what the
+then, as a calendar fills up, and share it as evenly as the days allow (max-min fair, as water fills): every exam still
+to share takes the same share, the largest that fits before each of them; where that's tightest, those exams keep it,
+and the ones after share what's left after them the same way. So exams that share their days get the same share, and
+one whose own days leave it more isn't cut to an earlier one's (13 Dec, the user: "why its not planning CS Final prep
+before the CS Final and rather other things": the Math final at 9am that morning, 0.6 h before it for 10.75 h of prep,
+cut every exam to 5.9%, the CS final three days on to 1.75 h of its 30 with 39 h free before it). An exam already begun
+has no time before it, so its prep takes nothing and costs the others nothing. Free time is what the
 allocator gives work like this each day (utilization × the day less events and sleep, within its daily cap, less what
 meals and weekly goals take first: allocator.room_for_fixed), so an exam past the plan's two weeks counts the days your
 usual week would have free before it, and the share fits where the planner puts it (8 Dec: counted before your weekly
@@ -74,34 +78,53 @@ def other_work_by(problem: Problem, due: int, mine: set[str]) -> int:
     )  # fmt: skip
 
 
-def share_that_fits(problem: Problem, alloc: AllocatorInput) -> float:
-    """The largest share of every exam's prep that fits, earliest exam first; 1.0 when all of it does."""
+def shares_that_fit(problem: Problem, alloc: AllocatorInput) -> dict[str, float]:
+    """Each exam prep's share of its time, as evenly as the free time before each exam allows; 1.0 where all of it fits.
+
+    Earliest exam first: the exams still to share take the largest common share that fits before every one of them
+    (before exam k: its free time, less what the exams already given theirs take, over the prep due by then); the
+    exam where that's tightest, and those before it, keep it; the rest go on with what's left."""
     found = preps(problem)
     keys = {i.key for i in found}
     caps = room_for_fixed(alloc)
-    share, due_by = 1.0, 0
-    for item in found:
-        due_by += item.need
-        free = room_before(item.due_utc, alloc.days, caps) - other_work_by(problem, item.due_utc, keys)
-        share = min(share, max(0.0, free) / due_by)
-    return share
+    free = [room_before(i.due_utc, alloc.days, caps) - other_work_by(problem, i.due_utc, keys) for i in found]
+    shares: dict[str, float] = {}
+    given, start = 0.0, 0  # the units the exams before `start` keep
+    while start < len(found):
+        tightest, at, due_by = math.inf, start, 0
+        for k in range(start, len(found)):
+            due_by += found[k].need
+            fits = max(0.0, free[k] - given) / due_by
+            if fits < tightest:
+                tightest, at = fits, k
+        share = min(1.0, tightest)
+        for item in found[start : at + 1]:
+            shares[item.key] = share
+            given += item.need * share
+        start = at + 1
+    return shares
+
+
+def share_that_fits(problem: Problem, alloc: AllocatorInput) -> float:
+    """The smallest of the exams' shares (1.0 when all of every exam's prep fits)."""
+    return min(shares_that_fit(problem, alloc).values(), default=1.0)
 
 
 def cut_evenly(settings: Mapping[str, Any], problem: Problem, alloc: AllocatorInput) -> Cut | None:
-    """With the rule on and not all exam prep fitting, each one's time to plan cut to the same share of it."""
+    """With the rule on and not all exam prep fitting, each one's time to plan cut to its share (shares_that_fit)."""
     if not even_cut_on(settings):
         return None
     found = preps(problem)
-    share = share_that_fits(problem, alloc)
-    if share >= 1.0:
-        return Cut(1.0, {}, len(found))
+    shares = shares_that_fit(problem, alloc)
     units = {}
     for item in found:
-        kept = max(1, math.floor(item.need * share))
+        if shares[item.key] >= 1.0:
+            continue
+        kept = max(1, math.floor(item.need * shares[item.key]))
         units[item.key] = (item.need, kept)
         item.need = kept
         item.min_chunk = min(item.min_chunk, kept)
-    return Cut(share, units, len(found))
+    return Cut(min(shares.values(), default=1.0), units, len(found))
 
 
 def hours_said(hours: float) -> str:
@@ -111,13 +134,29 @@ def hours_said(hours: float) -> str:
     return f"{whole} h" + (f" {rest} min" if rest else "") if whole else f"{rest} min"
 
 
+def percents(cut: Mapping[str, Any]) -> list[int]:
+    """Each cut prep's share of its time, in whole percent."""
+    return [round(now / was * 100) if was else 100 for was, now in cut.get("hours", {}).values()]
+
+
+def even(cut: Mapping[str, Any]) -> bool:
+    """Every exam's prep cut, and to the same share (to a percent): the exams all shared their days."""
+    said = percents(cut)
+    return len(said) == cut.get("preps") and max(said) - min(said) <= 1
+
+
 def rule_said(cut: Mapping[str, Any] | None) -> str:
     """The rule's line on the Rules page, from what this plan's cut was."""
     if not cut or not cut.get("preps"):
         return "Covers nothing in this plan"
     if cut["share"] >= 1:
         return "All exam prep fits: nothing cut"
-    return f"Every exam's prep cut to {round(cut['share'] * 100)}%"
+    if not cut.get("hours") or even(cut):  # a plan's report from before 13 Dec: one share for all
+        return f"Every exam's prep cut to {round(cut['share'] * 100)}%"
+    said = percents(cut)
+    if len(said) == 1:
+        return f"One exam's prep cut to {said[0]}%: the rest fits"
+    return f"Exam prep cut to what fits before each exam: {min(said)}% to {max(said)}%"
 
 
 def prep_said(cut: Mapping[str, Any] | None, item_id: int) -> str | None:
@@ -125,5 +164,9 @@ def prep_said(cut: Mapping[str, Any] | None, item_id: int) -> str | None:
     if not cut or str(item_id) not in cut.get("hours", {}):
         return None
     was, now = cut["hours"][str(item_id)]
-    share = round(cut["share"] * 100)
-    return f"Cut to {hours_said(now)} of {hours_said(was)}: your rule cuts every exam's prep to {share}%"
+    if even(cut):
+        every = round(cut["share"] * 100)
+        return f"Cut to {hours_said(now)} of {hours_said(was)}: your rule cuts every exam's prep to {every}%"
+    share = round(now / was * 100) if was else 100
+    return (f"Cut to {hours_said(now)} of {hours_said(was)} ({share}%): your rule cuts exam prep to what fits before "
+            "each exam, the same share where exams share their days")  # fmt: skip

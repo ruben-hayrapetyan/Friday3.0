@@ -175,8 +175,11 @@ describe("a task's detail", () => {
       },
       { timeout: 30_000, interval: 500 },
     )
+    // the server's words for it: one share for every exam where they share their days, else this exam's own (13 Dec)
+    const said = (await friday.q<{ cut: string | null }>("item", { id: made[0] })).cut ?? ""
+    expect(said).toMatch(/^Cut to .+ of 80 h(: your rule cuts every exam's prep to \d+%| \(\d+%\): your rule cuts exam prep to what fits before each exam, the same share where exams share their days)$/)
     const { aside } = await detailOf("Prep: huge final 1")
-    expect(await within(aside).findByText(/^Cut to .+ of 80 h: your rule cuts every exam's prep to \d+%\.$/)).toBeTruthy()
+    expect(await within(aside).findByText(`${said}.`)).toBeTruthy()
     const mine = (await friday.q<{ name: string; type: string }[]>("rules")).find((r) => r.type === "even_cut") as { name: string }
     await friday.c("rule_remove", { name: mine.name })
     for (const id of made) await friday.c("drop", { id })

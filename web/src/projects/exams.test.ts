@@ -109,11 +109,11 @@ describe("the line under an exam", () => {
     const cut = { cut_share: 0.533, cut_from_min: 3600, cut_to_min: 1905 }
     const at = "2026-10-27T19:30"
     const onTrack = summary(exam({ ...cut, status: "on_track", remaining_min: 3600, planned_finish: "2026-10-27T10:00" }, at), [], TODAY)
-    expect(onTrack.text).toMatch(/^Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h, planned to finish Tue 10am, .+ before\.$/)
+    expect(onTrack.text).toMatch(/^Your rule cut this exam's prep to 53%: 31h 45m of its 60h, planned to finish Tue 10am, .+ before\.$/)
     expect(onTrack.tone).toBe("warn") // not all of its prep: the rule's choice, said, not "good"
     const short = exam({ ...cut, status: "late", remaining_min: 3600, planned_finish: "2026-10-27T10:00", unfit_min: 60 }, at)
-    expect(summary(short, [], TODAY)).toEqual({ text: "Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h, planned to finish Tue 10am; 1h of that doesn't fit before the exam.", tone: "due" })
-    expect(summary(exam({ ...cut, status: "unplanned", unplanned_min: 90 }, at), [], TODAY).text).toBe("1h 30m of prep isn't planned yet. Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h.")
+    expect(summary(short, [], TODAY)).toEqual({ text: "Your rule cut this exam's prep to 53%: 31h 45m of its 60h, planned to finish Tue 10am; 1h of that doesn't fit before the exam.", tone: "due" })
+    expect(summary(exam({ ...cut, status: "unplanned", unplanned_min: 90 }, at), [], TODAY).text).toBe("1h 30m of prep isn't planned yet. Your rule cut this exam's prep to 53%: 31h 45m of its 60h.")
     // no cut: as before, never "your rule"
     expect(summary(exam({ status: "on_track", remaining_min: 120, planned_finish: "2026-10-26T16:00", cut_share: null }, at), [], TODAY).text).not.toContain("rule")
     expect(summary(exam({ status: "on_track", remaining_min: 120, planned_finish: "2026-10-26T16:00", cut_share: 1, cut_from_min: 7200, cut_to_min: 7200 }, at), [], TODAY).text).not.toContain("rule")
@@ -122,7 +122,7 @@ describe("the line under an exam", () => {
   it("says when none of its prep has room before the exam", () => {
     expect(summary(exam({ status: "late", remaining_min: 120, planned_finish: null, unfit_min: 120 }), [], TODAY)).toEqual({ text: "None of it has room before the exam.", tone: "due" })
     const cut = exam({ status: "late", remaining_min: 3600, planned_finish: null, unfit_min: 1905, cut_share: 0.533, cut_from_min: 3600, cut_to_min: 1905 })
-    expect(summary(cut, [], TODAY).text).toBe("Your rule cuts every exam's prep to 53%: 31h 45m of this one's 60h; none of it has room before the exam.")
+    expect(summary(cut, [], TODAY).text).toBe("Your rule cut this exam's prep to 53%: 31h 45m of its 60h; none of it has room before the exam.")
   })
 })
 
