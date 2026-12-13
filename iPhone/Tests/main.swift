@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 // The iPhone app's logic (iPhone/test.sh). Glass box: the words against the Mac's (web/src/lib/format.ts), the
@@ -657,6 +658,25 @@ await test("phone: a change kept for the plan's sake never undoes a later one: d
     zone.macSaves(changed { $0["made"] = "2026-10-19T09:03"; $0["generation"] = before + 1 })
     await phone.refresh()
     check(phone.sent.isEmpty && phone.shown!.todos.contains { $0.id == id }, "a plan that has both: the Mac's")
+}
+
+await test("phone: a round with nothing new redraws nothing (12 Dec: scrolling \"not smooth\")") {
+    // each round set reachable and looked again, so every screen drew itself again every 20 s (a third of a second
+    // in the sample), mid-scroll too
+    let (phone, zone) = await linked()
+    var redrawn = 0
+    let watching = phone.objectWillChange.sink { _ in redrawn += 1 }
+    for _ in 0..<3 { await phone.refresh() }
+    check(redrawn == 0, "nothing new, nothing redrawn: \(redrawn)")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:05" })
+    await phone.refresh()
+    check(redrawn > 0, "a new snapshot: drawn")
+    zone.offline = true
+    redrawn = 0
+    await phone.refresh()
+    await phone.refresh()
+    check(redrawn == 1 && !phone.reachable, "out of reach: said once, \(redrawn)")
+    watching.cancel()
 }
 
 await test("sample week: Alex's Thursday at 2pm, every change answered at once and kept on this phone (12 Dec)") {

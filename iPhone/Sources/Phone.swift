@@ -129,10 +129,12 @@ final class Phone: ObservableObject {
             if (try? await store.save(record(of: sent[index]))) != nil { sent[index].saved = true }
         }
         guard let found = try? await store.changes(since: token) else {
-            reachable = false
+            if reachable { reachable = false }
             return
         }
-        reachable = true
+        // said only when it changes: each round set them again, and every screen drew itself again, mid-scroll too
+        // (12 Dec: "its not smooth"; the sample's round is a third of a second)
+        if !reachable { reachable = true }
         for record in found.records {
             switch record.type {
             case "Result": heard(record)
@@ -141,7 +143,7 @@ final class Phone: ObservableObject {
             }
         }
         token = found.token
-        looked = true
+        if !looked { looked = true }
     }
 
     /// Keeps reading the zone while the app is open (iCloud tells the phone when it changes in step 3).

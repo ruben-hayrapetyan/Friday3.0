@@ -169,6 +169,8 @@ def test_the_iphone_app_shows_your_macs_plan_and_its_changes_are_made_once(world
 
     until(lambda: ready(phone_shows(zone)))
     screen_tests(app, world, "FridayPhoneUITests", shots)
+    # the day scrolls wherever a swipe starts, a block too (12 Dec: "the scrolling is a little buggy"); on the sample
+    screen_tests(app, world, "FridayPhoneScrollTests", shots)
     # what the phone changed, made on the Mac once
     titles = [i["title"] for i in ask(friday_port, "items")]  # type: ignore[union-attr]
     assert titles.count("Buy oat milk") == 1
