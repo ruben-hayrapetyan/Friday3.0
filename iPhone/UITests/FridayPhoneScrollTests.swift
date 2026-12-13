@@ -49,7 +49,7 @@ final class FridayPhoneScrollTests: XCTestCase {
     }
 
     func testASwipeStartedOnABlockMovesTheDay() {
-        let block = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", CHEM 2090 Lab")).firstMatch
+        let block = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", Chemistry Lab")).firstMatch
         XCTAssert(block.waitForExistence(timeout: 5))
         let screen = app.windows.firstMatch.frame
         scrolls(from: CGVector(dx: block.frame.midX / screen.width, dy: (block.frame.minY + 60) / screen.height),

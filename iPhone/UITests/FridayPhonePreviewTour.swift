@@ -47,9 +47,9 @@ final class FridayPhonePreviewTour: XCTestCase {
         sleep(2)  // what's being timed, opened
         app.swipeDown(velocity: .fast)
         sleep(1)
-        let math = block("MATH 1910 WebWork 9")
+        let math = block("Math homework 9")
         XCTAssert(math.waitForExistence(timeout: 5))
-        let planned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "7:45", "MATH 1910 WebWork 9")).firstMatch
+        let planned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "7:45", "Math homework 9")).firstMatch
         (planned.exists ? planned : math).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
         let lock = app.buttons["Lock here"]
         if lock.waitForExistence(timeout: 5) {

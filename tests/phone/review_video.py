@@ -1,7 +1,7 @@
 """The video App Review gets with Friday on your iPhone (12 Dec, App Store Connect: "treat the recording as required"):
-the app linked to a Mac's Friday (the screen tests' demo, Alex's made-up Thursday at 2pm, set up as the sample week is,
-through the stand-in for iCloud and the Mac app's own link), touring its screens at a watchable pace
-(iPhone/UITests/FridayPhoneReviewTour.swift), recorded from a 6.9" simulator:
+the app on the sample week it carries (in general words, as the App Store's pictures are: "extremly vague and
+general"), touring its screens at a watchable pace (iPhone/UITests/FridayPhoneReviewTour.swift), each change answered
+at once as a Mac answers it, recorded from a 6.9" simulator:
 
     PYTHONPATH=src:. uv run python -m tests.phone.review_video [OUT]
 
@@ -16,9 +16,6 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-
-from tests.phone.demo import SCREEN, running, shift_to_screen
-from tests.phone.sample_week import free_port, lived_in
 
 ROOT = Path(__file__).parents[2]
 XCODE = {**os.environ, "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer"}
@@ -43,10 +40,7 @@ def device() -> str:
 
 
 def record(out: Path) -> None:
-    shift = shift_to_screen()
-    port, standin = free_port(), free_port()
-    with tempfile.TemporaryDirectory() as folder, running(SCREEN[0], port, standin, Path(folder), shift, ready=True):
-        lived_in(port)
+    with tempfile.TemporaryDirectory() as folder:
         derived = subprocess.run([str(ROOT / "iPhone" / "build.sh"), str(Path(folder) / "build")], env=XCODE,
                                  capture_output=True, text=True, check=True).stdout.strip()  # fmt: skip
         run = next(Path(derived, "Build", "Products").glob("*.xctestrun"))
@@ -68,8 +62,7 @@ def record(out: Path) -> None:
             tour = subprocess.run(
                 ["xcodebuild", "test-without-building", "-xctestrun", str(run), "-destination", f"id={udid}",
                  "-only-testing:FridayPhoneUITests/FridayPhoneReviewTour"],
-                env={**XCODE, "TEST_RUNNER_FRIDAY_STANDIN": f"http://127.0.0.1:{standin}/",
-                     "TEST_RUNNER_FRIDAY_SHIFT_MINUTES": str(shift)},
+                env={**XCODE, "TEST_RUNNER_FRIDAY_STANDIN": "", "TEST_RUNNER_FRIDAY_SAMPLE": "quiet"},
                 capture_output=True, text=True,
             )  # fmt: skip
         finally:

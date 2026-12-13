@@ -690,7 +690,7 @@ await test("sample week: Alex's Thursday at 2pm, every change answered at once a
     let phone = Phone(store: store, sample: true)
     await phone.refresh()
     let s = phone.shown!
-    check(s.today == "2026-11-12" && s.timer?.title == "MATH 1910 WebWork 9" && s.plan.blocks.count > 20,
+    check(s.today == "2026-11-12" && s.timer?.title == "Math homework 9" && s.plan.blocks.count > 20,
           "Alex's week, timing since 1:30pm: \(s.plan.blocks.count) blocks")
     check(s.mealsSleepTab != nil && !s.day("2026-11-12").isEmpty, "every tab has something")
     let week = (12...18).map { "2026-11-\($0)" }

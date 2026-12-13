@@ -375,7 +375,7 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov")
         XCTAssert(app.descendants(matching: .any)["sample.banner"].exists, "said to be a sample")
-        XCTAssertEqual(app.staticTexts["now.title"].label, "MATH 1910 WebWork 9")
+        XCTAssertEqual(app.staticTexts["now.title"].label, "Math homework 9")
         shot("7b-sample")
         app.staticTexts["now.title"].tap()  // the Now bar opens
         XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))

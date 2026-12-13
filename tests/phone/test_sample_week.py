@@ -36,10 +36,13 @@ def test_alexs_thursday_at_two_with_something_to_show_on_each_tab() -> None:
 
 
 def test_nothing_real_in_it() -> None:
+    """In general words, as the site's examples are (12 Dec, the user: "extremly vague and general"): no school's
+    course codes, products, or words of its own."""
     text = FILE.read_text()
     assert not EMAIL.search(text)
     for real in PLAIN:
         assert real not in text
+    assert not re.search(r"\b[A-Z]{2,5} \d{4}\b", text)  # "CHEM 2090"
     assert not re.search(r"sk-|AIza|xox[bp]-|BEGIN (RSA |EC )?PRIVATE", text)  # no key of any kind
 
 
@@ -50,5 +53,12 @@ def test_its_making_neutral_covers_what_it_says() -> None:
         "key": "F12@2026-11-12T13:25"})  # fmt: skip
     assert made["calendars"][0]["name"] == "School"
     assert [f.get("location") for f in made["fixed"]] == ["Auditorium", "Lab 200", None]
-    assert [f["title"] for f in made["fixed"]] == ["Rocketry club meeting", "Office hours", "Classes"]
+    assert [f["title"] for f in made["fixed"]] == ["Club meeting", "Office hours", "Classes"]
     assert made["key"] == "F12@2026-11-12T13:25"  # a block's key isn't an address
+    general = {"PHYS 1112 Mastering Physics 9": "Physics problem set 9", "MATH 1910 WebWork 9": "Math homework 9",
+               "Prep: MATH 1910 Prelim 2": "Prep: Math exam 2", "CHEM 2090 Lab": "Chemistry Lab",
+               "ENGL 1170 Seminar": "Writing Seminar", "FWS essay draft": "Essay draft", "Canvas": "Assignments",
+               "written homework 2": "worksheet 2", "HIST 2000 Reading": "History Reading",
+               "ZZZ 1234": "Class"}  # fmt: skip
+    assert {real: neutral(real) for real in general} == general
+    assert neutral({"MATH 1910 WebWork 9": 1.5}) == {"Math homework 9": 1.5}  # a title as a key too
