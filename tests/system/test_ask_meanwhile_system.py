@@ -62,9 +62,21 @@ def test_while_the_ai_thinks_everything_else_answers_at_once(system: tuple[Frida
     assert answer.status_code == 200 and answer.json()["result"]["reply"] == "Moved it."
 
 
+def rules(friday: Friday) -> list[dict]:
+    """The rules as they are, without what this plan made of them (its effect, what kept them): the test before plans
+    again, and its plan may land in the middle of this one (13 Dec: "Kept throughout this plan" read after, not
+    before)."""
+    for _ in range(120):  # planned with every change first
+        status = friday.q("status")
+        if status["plan_generation"] is not None and status["plan_generation"] >= status["generation"]:
+            break
+        time.sleep(0.5)
+    return [{k: v for k, v in r.items() if k not in ("effect", "kept")} for r in friday.q("rules")]
+
+
 def test_stopping_the_wait_leaves_friday_well_and_changes_nothing(system: tuple[Friday, Ollama]) -> None:
     friday, ollama = system
-    rules_before = friday.q("rules")
+    rules_before = rules(friday)
     ollama.tell("think")
     out: dict = {}
     thread = asking(friday, out, timeout=1)  # the page gives up, as Stop does
@@ -72,7 +84,7 @@ def test_stopping_the_wait_leaves_friday_well_and_changes_nothing(system: tuple[
     assert out.get("stopped")
     ollama.tell("answered")
     time.sleep(0.5)
-    assert friday.q("rules") == rules_before  # an answer nobody waited for applies nothing
+    assert rules(friday) == rules_before  # an answer nobody waited for applies nothing
     out2: dict = {}
     asking(friday, out2).join(30)
     assert out2["answer"].status_code == 200  # and the next question is answered as usual
