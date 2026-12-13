@@ -14,7 +14,7 @@
    "account": "School",
    "color": null,
    "id": "canvas@g",
-   "name": "Canvas",
+   "name": "Assignments",
    "via": "google"
   },
   {
@@ -62,7 +62,7 @@
   {
    "color": null,
    "hidden": false,
-   "name": "Canvas"
+   "name": "Assignments"
   },
   {
    "color": null,
@@ -325,7 +325,7 @@
     "title": "Lunch"
    },
    {
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "cost": {},
     "end": "2026-11-21T16:30",
@@ -338,7 +338,7 @@
     "start": "2026-11-21T14:30",
     "state": null,
     "tentative": false,
-    "title": "PHYS 1112 Mastering Physics 10"
+    "title": "Physics problem set 10"
    },
    {
     "area": null,
@@ -389,7 +389,7 @@
     "title": "Lunch"
    },
    {
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "cost": {
      "chunk_cost": 275,
@@ -405,7 +405,7 @@
     "start": "2026-11-22T15:00",
     "state": null,
     "tentative": false,
-    "title": "Prep: MATH 1910 Prelim 2"
+    "title": "Prep: Math exam 2"
    },
    {
     "area": null,
@@ -493,7 +493,7 @@
     "title": "Dinner"
    },
    {
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "cost": {},
     "end": "2026-11-23T21:45",
@@ -506,7 +506,7 @@
     "start": "2026-11-23T19:30",
     "state": null,
     "tentative": false,
-    "title": "MATH 1910 WebWork 10"
+    "title": "Math homework 10"
    },
    {
     "area": null,
@@ -541,7 +541,7 @@
     "title": "Lunch"
    },
    {
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "cost": {
      "chunk_cost": 274,
@@ -557,7 +557,7 @@
     "start": "2026-11-24T14:00",
     "state": null,
     "tentative": false,
-    "title": "Prep: MATH 1910 Prelim 2"
+    "title": "Prep: Math exam 2"
    },
    {
     "area": null,
@@ -649,7 +649,7 @@
   "fixed": [
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -700,13 +700,13 @@
     "start": "2026-11-19T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -757,13 +757,13 @@
     "start": "2026-11-19T13:25",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lab",
+    "title": "Chemistry Lab",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -814,13 +814,13 @@
     "start": "2026-11-20T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -871,13 +871,13 @@
     "start": "2026-11-20T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -928,13 +928,13 @@
     "start": "2026-11-20T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -985,13 +985,13 @@
     "start": "2026-11-20T13:25",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Discussion",
+    "title": "Physics Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1042,13 +1042,13 @@
     "start": "2026-11-23T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1099,13 +1099,13 @@
     "start": "2026-11-23T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1156,13 +1156,13 @@
     "start": "2026-11-23T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1213,13 +1213,13 @@
     "start": "2026-11-24T08:40",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Discussion",
+    "title": "Math Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1270,13 +1270,13 @@
     "start": "2026-11-24T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1327,13 +1327,13 @@
     "start": "2026-11-24T19:30",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Prelim 2",
+    "title": "Math exam 2",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1384,13 +1384,13 @@
     "start": "2026-11-25T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1441,13 +1441,13 @@
     "start": "2026-11-25T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1498,13 +1498,13 @@
     "start": "2026-11-25T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "Rocketry",
+    "area": "Club",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1555,13 +1555,13 @@
     "start": "2026-11-25T19:00",
     "status": "todo",
     "tags": [],
-    "title": "Rocketry club meeting",
+    "title": "Club meeting",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1612,13 +1612,13 @@
     "start": "2026-11-26T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1669,13 +1669,13 @@
     "start": "2026-11-26T13:25",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lab",
+    "title": "Chemistry Lab",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1726,13 +1726,13 @@
     "start": "2026-11-27T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1783,13 +1783,13 @@
     "start": "2026-11-27T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1840,13 +1840,13 @@
     "start": "2026-11-27T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1897,13 +1897,13 @@
     "start": "2026-11-27T13:25",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Discussion",
+    "title": "Physics Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -1954,13 +1954,13 @@
     "start": "2026-11-30T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2011,13 +2011,13 @@
     "start": "2026-11-30T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2068,13 +2068,13 @@
     "start": "2026-11-30T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2125,13 +2125,13 @@
     "start": "2026-12-01T08:40",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Discussion",
+    "title": "Math Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2182,13 +2182,13 @@
     "start": "2026-12-01T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2239,13 +2239,13 @@
     "start": "2026-12-02T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2296,13 +2296,13 @@
     "start": "2026-12-02T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2353,13 +2353,13 @@
     "start": "2026-12-02T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "Rocketry",
+    "area": "Club",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2410,13 +2410,13 @@
     "start": "2026-12-02T19:00",
     "status": "todo",
     "tags": [],
-    "title": "Rocketry club meeting",
+    "title": "Club meeting",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2467,13 +2467,13 @@
     "start": "2026-12-03T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2524,13 +2524,13 @@
     "start": "2026-12-03T13:25",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lab",
+    "title": "Chemistry Lab",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2581,13 +2581,13 @@
     "start": "2026-12-04T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2638,13 +2638,13 @@
     "start": "2026-12-04T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2695,13 +2695,13 @@
     "start": "2026-12-04T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2752,7 +2752,7 @@
     "start": "2026-12-04T13:25",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Discussion",
+    "title": "Physics Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
@@ -2809,13 +2809,13 @@
     "start": "2026-12-05T00:00",
     "status": "todo",
     "tags": [],
-    "title": "Fall Family Weekend",
+    "title": "Family weekend",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2866,13 +2866,13 @@
     "start": "2026-12-07T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2923,13 +2923,13 @@
     "start": "2026-12-07T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -2980,13 +2980,13 @@
     "start": "2026-12-07T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3037,13 +3037,13 @@
     "start": "2026-12-08T08:40",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Discussion",
+    "title": "Math Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3094,13 +3094,13 @@
     "start": "2026-12-08T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3151,13 +3151,13 @@
     "start": "2026-12-09T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3208,13 +3208,13 @@
     "start": "2026-12-09T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3265,13 +3265,13 @@
     "start": "2026-12-09T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "Rocketry",
+    "area": "Club",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3322,13 +3322,13 @@
     "start": "2026-12-09T19:00",
     "status": "todo",
     "tags": [],
-    "title": "Rocketry club meeting",
+    "title": "Club meeting",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3379,13 +3379,13 @@
     "start": "2026-12-10T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3436,13 +3436,13 @@
     "start": "2026-12-10T13:25",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lab",
+    "title": "Chemistry Lab",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3493,13 +3493,13 @@
     "start": "2026-12-11T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3550,13 +3550,13 @@
     "start": "2026-12-11T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3607,13 +3607,13 @@
     "start": "2026-12-11T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -3664,7 +3664,7 @@
     "start": "2026-12-11T13:25",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Discussion",
+    "title": "Physics Discussion",
     "waiting_on": [],
     "when": "fixed"
    }
@@ -3675,7 +3675,7 @@
   "provisional": false,
   "sessions": []
  },
- "made": "2026-11-12T14:00",
+ "made": "2026-11-12T13:59",
  "meals": {
   "again": "lunch",
   "changes": [],
@@ -3771,10 +3771,10 @@
  "now": {
   "alerts": [],
   "current": {
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "cost": {},
-   "end": "2026-11-12T15:15",
+   "end": "2026-11-12T15:14",
    "estimated": true,
    "fixed": false,
    "item_id": 568,
@@ -3784,7 +3784,7 @@
    "start": "2026-11-12T13:30",
    "state": null,
    "tentative": false,
-   "title": "MATH 1910 WebWork 9"
+   "title": "Math homework 9"
   },
   "current_source": "timer",
   "fits": [],
@@ -3808,7 +3808,7 @@
   },
   "swaps": [],
   "then_same": false,
-  "timer_minutes": 30
+  "timer_minutes": 29
  },
  "paints": {
   "kinds": [
@@ -3859,23 +3859,23 @@
   ],
   "tags": [
    {
-    "name": "CHEM 2090",
+    "name": "Chemistry",
     "paint": "blue"
    },
    {
-    "name": "ENGL 1170",
+    "name": "Writing",
     "paint": "orange"
    },
    {
-    "name": "MATH 1910",
+    "name": "Math",
     "paint": "green"
    },
    {
-    "name": "PHYS 1112",
+    "name": "Physics",
     "paint": "violet"
    },
    {
-    "name": "Rocketry",
+    "name": "Club",
     "paint": "yellow"
    }
   ]
@@ -3951,12 +3951,12 @@
     "title": "Dinner"
    },
    {
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "cost": {
-     "minimize_changes": 50
+     "minimize_changes": 25
     },
-    "end": "2026-11-12T21:15",
+    "end": "2026-11-12T21:30",
     "estimated": true,
     "fixed": false,
     "item_id": 568,
@@ -3966,7 +3966,7 @@
     "start": "2026-11-12T19:45",
     "state": null,
     "tentative": false,
-    "title": "MATH 1910 WebWork 9"
+    "title": "Math homework 9"
    },
    {
     "area": null,
@@ -4036,7 +4036,7 @@
     "title": "Dinner"
    },
    {
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "cost": {},
     "end": "2026-11-13T21:00",
@@ -4049,7 +4049,7 @@
     "start": "2026-11-13T19:00",
     "state": null,
     "tentative": false,
-    "title": "PHYS 1112 Mastering Physics 9"
+    "title": "Physics problem set 9"
    },
    {
     "area": null,
@@ -4086,7 +4086,7 @@
     "title": "Laundry"
    },
    {
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "cost": {
      "chunk_cost": 200
@@ -4101,7 +4101,7 @@
     "start": "2026-11-14T10:30",
     "state": null,
     "tentative": false,
-    "title": "CHEM 2090 lab report 6"
+    "title": "Chemistry lab report 6"
    },
    {
     "area": null,
@@ -4120,7 +4120,7 @@
     "title": "Lunch"
    },
    {
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "cost": {
      "chunk_cost": 125,
@@ -4136,10 +4136,10 @@
     "start": "2026-11-14T14:15",
     "state": null,
     "tentative": false,
-    "title": "Prep: PHYS 1112 Prelim 2"
+    "title": "Prep: Physics exam 2"
    },
    {
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "cost": {},
     "end": "2026-11-14T17:30",
@@ -4152,7 +4152,7 @@
     "start": "2026-11-14T16:00",
     "state": null,
     "tentative": false,
-    "title": "FWS essay draft"
+    "title": "Essay draft"
    },
    {
     "area": null,
@@ -4203,7 +4203,7 @@
     "title": "Lunch"
    },
    {
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "cost": {
      "chunk_cost": 125,
@@ -4219,7 +4219,7 @@
     "start": "2026-11-15T15:15",
     "state": null,
     "tentative": false,
-    "title": "Prep: PHYS 1112 Prelim 2"
+    "title": "Prep: Physics exam 2"
    },
    {
     "area": null,
@@ -4305,7 +4305,7 @@
     "title": "Dinner"
    },
    {
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "cost": {
      "chunk_cost": 200
@@ -4320,7 +4320,7 @@
     "start": "2026-11-16T19:15",
     "state": null,
     "tentative": false,
-    "title": "CHEM 2090 lab report 6"
+    "title": "Chemistry lab report 6"
    },
    {
     "area": null,
@@ -4355,7 +4355,7 @@
     "title": "Lunch"
    },
    {
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "cost": {
      "chunk_cost": 275,
@@ -4371,7 +4371,7 @@
     "start": "2026-11-17T14:15",
     "state": null,
     "tentative": false,
-    "title": "Prep: MATH 1910 Prelim 2"
+    "title": "Prep: Math exam 2"
    },
    {
     "area": null,
@@ -4422,7 +4422,7 @@
     "title": "Lunch"
    },
    {
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "cost": {},
     "end": "2026-11-18T17:15",
@@ -4435,7 +4435,7 @@
     "start": "2026-11-18T14:30",
     "state": null,
     "tentative": false,
-    "title": "MATH 1910 Written HW 9"
+    "title": "Math worksheet 9"
    },
    {
     "area": null,
@@ -4474,7 +4474,7 @@
    }
   ],
   "day_hours": {
-   "2026-11-12": 4.25,
+   "2026-11-12": 4.5,
    "2026-11-13": 4.75,
    "2026-11-14": 6.0,
    "2026-11-15": 5.0,
@@ -4485,7 +4485,7 @@
   "fixed": [
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4536,13 +4536,13 @@
     "start": "2026-11-12T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4593,7 +4593,7 @@
     "start": "2026-11-12T13:25",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lab",
+    "title": "Chemistry Lab",
     "waiting_on": [],
     "when": "fixed"
    },
@@ -4656,7 +4656,7 @@
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4707,13 +4707,13 @@
     "start": "2026-11-13T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4764,13 +4764,13 @@
     "start": "2026-11-13T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4821,13 +4821,13 @@
     "start": "2026-11-13T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4878,13 +4878,13 @@
     "start": "2026-11-13T13:25",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Discussion",
+    "title": "Physics Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4935,13 +4935,13 @@
     "start": "2026-11-16T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -4992,13 +4992,13 @@
     "start": "2026-11-16T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5049,13 +5049,13 @@
     "start": "2026-11-16T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5106,13 +5106,13 @@
     "start": "2026-11-17T08:40",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Discussion",
+    "title": "Math Discussion",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5163,13 +5163,13 @@
     "start": "2026-11-17T10:10",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Lecture",
+    "title": "Physics Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "PHYS 1112",
+    "area": "Physics",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5220,13 +5220,13 @@
     "start": "2026-11-17T19:30",
     "status": "todo",
     "tags": [],
-    "title": "PHYS 1112 Prelim 2",
+    "title": "Physics exam 2",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "ENGL 1170",
+    "area": "Writing",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5277,13 +5277,13 @@
     "start": "2026-11-18T09:05",
     "status": "todo",
     "tags": [],
-    "title": "ENGL 1170 Seminar",
+    "title": "Writing Seminar",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "MATH 1910",
+    "area": "Math",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5334,13 +5334,13 @@
     "start": "2026-11-18T10:10",
     "status": "todo",
     "tags": [],
-    "title": "MATH 1910 Lecture",
+    "title": "Math Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "CHEM 2090",
+    "area": "Chemistry",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5391,13 +5391,13 @@
     "start": "2026-11-18T12:20",
     "status": "todo",
     "tags": [],
-    "title": "CHEM 2090 Lecture",
+    "title": "Chemistry Lecture",
     "waiting_on": [],
     "when": "fixed"
    },
    {
     "amount": "fixed",
-    "area": "Rocketry",
+    "area": "Club",
     "background": false,
     "buffer_after_min": null,
     "buffer_before_min": null,
@@ -5448,7 +5448,7 @@
     "start": "2026-11-18T19:00",
     "status": "todo",
     "tags": [],
-    "title": "Rocketry club meeting",
+    "title": "Club meeting",
     "waiting_on": [],
     "when": "fixed"
    }
@@ -5495,12 +5495,12 @@
  },
  "suggestions": 2,
  "timer": {
-  "elapsed_s": 1800,
+  "elapsed_s": 1740,
   "item_id": 568,
   "message": "",
-  "minutes": 30,
+  "minutes": 29,
   "started": "2026-11-12T13:30",
-  "title": "MATH 1910 WebWork 9"
+  "title": "Math homework 9"
  },
  "timezone": "America/New_York",
  "today": "2026-11-12",
@@ -6481,7 +6481,7 @@
   },
   {
    "amount": "fixed",
-   "area": "PHYS 1112",
+   "area": "Physics",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -6532,7 +6532,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "PHYS 1112 Mastering Physics 9",
+   "title": "Physics problem set 9",
    "waiting_on": [],
    "when": "window"
   },
@@ -6709,7 +6709,7 @@
   },
   {
    "amount": "fixed",
-   "area": "PHYS 1112",
+   "area": "Physics",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -6747,7 +6747,7 @@
    "location": null,
    "long_term": false,
    "notes": "",
-   "of": "PHYS 1112 Prelim 2",
+   "of": "Physics exam 2",
    "optional": false,
    "parent_id": null,
    "pointless_late": true,
@@ -6760,7 +6760,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "Prep: PHYS 1112 Prelim 2",
+   "title": "Prep: Physics exam 2",
    "waiting_on": [],
    "when": "window"
   },
@@ -6994,7 +6994,7 @@
   },
   {
    "amount": "fixed",
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -7026,27 +7026,27 @@
      {
       "minutes": 120,
       "score": 1.2,
-      "title": "webwork 7"
+      "title": "homework 7"
      },
      {
       "minutes": 135,
       "score": 1.2,
-      "title": "webwork 5"
+      "title": "homework 5"
      },
      {
       "minutes": 150,
       "score": 0.63,
-      "title": "written homework 7"
+      "title": "worksheet 7"
      },
      {
       "minutes": 180,
       "score": 0.63,
-      "title": "written homework 6"
+      "title": "worksheet 6"
      },
      {
       "minutes": 165,
       "score": 0.63,
-      "title": "written homework 5"
+      "title": "worksheet 5"
      }
     ]
    },
@@ -7079,13 +7079,13 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "MATH 1910 WebWork 9",
+   "title": "Math homework 9",
    "waiting_on": [],
    "when": "window"
   },
   {
    "amount": "fixed",
-   "area": "ENGL 1170",
+   "area": "Writing",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -7136,7 +7136,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "FWS essay draft",
+   "title": "Essay draft",
    "waiting_on": [],
    "when": "window"
   },
@@ -7370,7 +7370,7 @@
   },
   {
    "amount": "fixed",
-   "area": "CHEM 2090",
+   "area": "Chemistry",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -7421,7 +7421,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "CHEM 2090 lab report 6",
+   "title": "Chemistry lab report 6",
    "waiting_on": [],
    "when": "window"
   },
@@ -7598,7 +7598,7 @@
   },
   {
    "amount": "fixed",
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -7630,27 +7630,27 @@
      {
       "minutes": 150,
       "score": 1.2,
-      "title": "written homework 7"
+      "title": "worksheet 7"
      },
      {
       "minutes": 180,
       "score": 1.2,
-      "title": "written homework 6"
+      "title": "worksheet 6"
      },
      {
       "minutes": 165,
       "score": 1.2,
-      "title": "written homework 5"
+      "title": "worksheet 5"
      },
      {
       "minutes": 120,
       "score": 0.63,
-      "title": "webwork 7"
+      "title": "homework 7"
      },
      {
       "minutes": 135,
       "score": 0.63,
-      "title": "webwork 5"
+      "title": "homework 5"
      }
     ]
    },
@@ -7683,7 +7683,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "MATH 1910 Written HW 9",
+   "title": "Math worksheet 9",
    "waiting_on": [],
    "when": "window"
   },
@@ -8145,7 +8145,7 @@
   },
   {
    "amount": "fixed",
-   "area": "PHYS 1112",
+   "area": "Physics",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -8196,7 +8196,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "PHYS 1112 Mastering Physics 10",
+   "title": "Physics problem set 10",
    "waiting_on": [],
    "when": "window"
   },
@@ -8544,7 +8544,7 @@
   },
   {
    "amount": "fixed",
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -8590,7 +8590,7 @@
    "location": null,
    "long_term": false,
    "notes": "",
-   "of": "MATH 1910 Prelim 2",
+   "of": "Math exam 2",
    "optional": false,
    "parent_id": null,
    "pointless_late": true,
@@ -8603,7 +8603,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "Prep: MATH 1910 Prelim 2",
+   "title": "Prep: Math exam 2",
    "waiting_on": [],
    "when": "window"
   },
@@ -8837,7 +8837,7 @@
   },
   {
    "amount": "fixed",
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -8869,27 +8869,27 @@
      {
       "minutes": 120,
       "score": 1.2,
-      "title": "webwork 7"
+      "title": "homework 7"
      },
      {
       "minutes": 135,
       "score": 1.2,
-      "title": "webwork 5"
+      "title": "homework 5"
      },
      {
       "minutes": 150,
       "score": 0.63,
-      "title": "written homework 7"
+      "title": "worksheet 7"
      },
      {
       "minutes": 180,
       "score": 0.63,
-      "title": "written homework 6"
+      "title": "worksheet 6"
      },
      {
       "minutes": 165,
       "score": 0.63,
-      "title": "written homework 5"
+      "title": "worksheet 5"
      }
     ]
    },
@@ -8922,7 +8922,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "MATH 1910 WebWork 10",
+   "title": "Math homework 10",
    "waiting_on": [],
    "when": "window"
   },
@@ -9327,7 +9327,7 @@
   },
   {
    "amount": "fixed",
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -9359,27 +9359,27 @@
      {
       "minutes": 150,
       "score": 1.2,
-      "title": "written homework 7"
+      "title": "worksheet 7"
      },
      {
       "minutes": 180,
       "score": 1.2,
-      "title": "written homework 6"
+      "title": "worksheet 6"
      },
      {
       "minutes": 165,
       "score": 1.2,
-      "title": "written homework 5"
+      "title": "worksheet 5"
      },
      {
       "minutes": 120,
       "score": 0.63,
-      "title": "webwork 7"
+      "title": "homework 7"
      },
      {
       "minutes": 135,
       "score": 0.63,
-      "title": "webwork 5"
+      "title": "homework 5"
      }
     ]
    },
@@ -9412,7 +9412,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "MATH 1910 Written HW 10",
+   "title": "Math worksheet 10",
    "waiting_on": [],
    "when": "window"
   },
@@ -9874,7 +9874,7 @@
   },
   {
    "amount": "fixed",
-   "area": "PHYS 1112",
+   "area": "Physics",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -9925,7 +9925,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "PHYS 1112 Mastering Physics 11",
+   "title": "Physics problem set 11",
    "waiting_on": [],
    "when": "window"
   },
@@ -10501,7 +10501,7 @@
   },
   {
    "amount": "fixed",
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -10533,27 +10533,27 @@
      {
       "minutes": 120,
       "score": 1.2,
-      "title": "webwork 7"
+      "title": "homework 7"
      },
      {
       "minutes": 135,
       "score": 1.2,
-      "title": "webwork 5"
+      "title": "homework 5"
      },
      {
       "minutes": 150,
       "score": 0.63,
-      "title": "written homework 7"
+      "title": "worksheet 7"
      },
      {
       "minutes": 180,
       "score": 0.63,
-      "title": "written homework 6"
+      "title": "worksheet 6"
      },
      {
       "minutes": 165,
       "score": 0.63,
-      "title": "written homework 5"
+      "title": "worksheet 5"
      }
     ]
    },
@@ -10586,7 +10586,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "MATH 1910 WebWork 11",
+   "title": "Math homework 11",
    "waiting_on": [],
    "when": "window"
   },
@@ -10991,7 +10991,7 @@
   },
   {
    "amount": "fixed",
-   "area": "MATH 1910",
+   "area": "Math",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -11023,27 +11023,27 @@
      {
       "minutes": 150,
       "score": 1.2,
-      "title": "written homework 7"
+      "title": "worksheet 7"
      },
      {
       "minutes": 180,
       "score": 1.2,
-      "title": "written homework 6"
+      "title": "worksheet 6"
      },
      {
       "minutes": 165,
       "score": 1.2,
-      "title": "written homework 5"
+      "title": "worksheet 5"
      },
      {
       "minutes": 120,
       "score": 0.63,
-      "title": "webwork 7"
+      "title": "homework 7"
      },
      {
       "minutes": 135,
       "score": 0.63,
-      "title": "webwork 5"
+      "title": "homework 5"
      }
     ]
    },
@@ -11076,7 +11076,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "MATH 1910 Written HW 11",
+   "title": "Math worksheet 11",
    "waiting_on": [],
    "when": "window"
   },
@@ -11538,7 +11538,7 @@
   },
   {
    "amount": "fixed",
-   "area": "PHYS 1112",
+   "area": "Physics",
    "background": false,
    "buffer_after_min": null,
    "buffer_before_min": null,
@@ -11589,7 +11589,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "PHYS 1112 Mastering Physics 12",
+   "title": "Physics problem set 12",
    "waiting_on": [],
    "when": "window"
   },

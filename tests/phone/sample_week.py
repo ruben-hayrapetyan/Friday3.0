@@ -25,8 +25,19 @@ from tests.phone.demo import SCREEN, running, shift_to_screen
 ROOT = Path(__file__).parents[2]
 FILE = ROOT / "iPhone" / "Resources" / "SampleWeek.json"
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
-PLAIN = {"Cornell Classes": "Classes", "Cornell Rocketry general meeting": "Rocketry club meeting",
-         "Statler Auditorium": "Auditorium", "Baker Lab 200": "Lab 200", "Cornell": "Campus"}  # fmt: skip
+# What the screen tests' student is made of that's one school's, one product's or one place's, in the general words
+# the site's own examples use ("CS Lecture", "Essay", "Shift", "Laundry"; 12 Dec, the user: "why do all of the images
+# and the preview have cornell specific events ... extremly vague and general"). Longest first, as written.
+PLAIN = {
+    "Cornell Classes": "Classes", "Cornell Rocketry general meeting": "Club meeting", "Rocketry club meeting":
+    "Club meeting", "Rocketry": "Club", "Statler Auditorium": "Auditorium", "Baker Lab 200": "Lab 200",
+    "Fall Family Weekend": "Family weekend", "FWS essay draft": "Essay draft", "FWS": "Writing",
+    "Mastering Physics": "problem set", "WebWork": "homework", "webwork": "homework", "Written HW": "worksheet",
+    "written homework": "worksheet", "Prelim": "exam", "Canvas": "Assignments", "Cornell": "Campus",
+}  # fmt: skip
+COURSE = re.compile(r"\b([A-Z]{2,5}) \d{4}\b")  # "CHEM 2090": a school's numbering
+SUBJECTS = {"CHEM": "Chemistry", "MATH": "Math", "PHYS": "Physics", "ENGL": "Writing", "ECON": "Econ", "CS": "CS",
+            "SPAN": "Spanish", "BIO": "Biology", "PSYCH": "Psychology", "HIST": "History"}  # fmt: skip
 
 
 def free_port() -> int:
@@ -36,16 +47,19 @@ def free_port() -> int:
 
 
 def neutral(value: Any) -> Any:
-    """The snapshot with every email address replaced by "School" (a calendar named for an account reads as one)."""
+    """The snapshot in general words: every email address "School" (a calendar named for an account reads as one),
+    a course's code its subject ("CHEM 2090 Lab" → "Chemistry Lab"), and one school's or product's words plain
+    ("MATH 1910 WebWork 9" → "Math homework 9", "PHYS 1112 Prelim 2" → "Physics exam 2"). Keys too: some name a
+    title."""
     if isinstance(value, dict):
-        return {k: neutral(v) for k, v in value.items()}
+        return {neutral(k): neutral(v) for k, v in value.items()}
     if isinstance(value, list):
         return [neutral(v) for v in value]
     if isinstance(value, str):
         value = EMAIL.sub("School", value)
-        for real, plain in PLAIN.items():  # the longest first, as written
+        for real, plain in PLAIN.items():
             value = value.replace(real, plain)
-        return value
+        return COURSE.sub(lambda m: SUBJECTS.get(m[1], "Class"), value)
     return value
 
 

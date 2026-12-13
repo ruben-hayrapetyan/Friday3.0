@@ -55,7 +55,7 @@ final class FridayPhoneStoreShots: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 13 Nov")).firstMatch.tap()
         let friday = NSPredicate(format: "label == %@", "Friday 13 Nov")
         wait(for: [XCTNSPredicateExpectation(predicate: friday, object: app.staticTexts["calendar.day"])], timeout: 5)
-        let physics = block("PHYS 1112 Mastering Physics 9")
+        let physics = block("Physics problem set 9")
         XCTAssert(physics.waitForExistence(timeout: 5),
                   "Friday's blocks: \(app.descendants(matching: .any).matching(identifier: "block").allElementsBoundByIndex.map(\.label))")
         for _ in 0..<6 where !physics.isHittable { app.swipeUp(velocity: .slow) }
