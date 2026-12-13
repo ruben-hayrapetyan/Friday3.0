@@ -1077,6 +1077,21 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
 }
 
+test("phone link: unchanged, the snapshot is saved again every ten minutes, so the phone knows the Mac is there") {
+    // 13 Dec, the review: a quiet hour's unchanged plan read "As your Mac planned it at 2pm" on the phone, Mac on
+    let (link, store, friday) = linked()
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    link.clock = { now }
+    check(waited { await link.publish() } && store.saved.count == 1, "the first")
+    now += PhoneLink.heartbeat - 1
+    friday.snapshot?["made"] = "2026-12-09T15:09"
+    check(!waited { await link.publish() } && store.saved.count == 1, "within ten minutes, unchanged: not again")
+    now += 2
+    friday.snapshot?["made"] = "2026-12-09T15:10"
+    check(waited { await link.publish() } && store.saved.count == 2, "ten minutes on: again, with its new time")
+    check(store.saved.last?.fields["made"] == "2026-12-09T15:10", "the time it was made")
+}
+
 test("phone link: a build with its iCloud profile links, each Friday in its own zone, under an id of its own") {
     check(PhoneLinkService.build(isTest: false, hasProfile: true) == .may, "yours as deploy.sh installs it: links")
     check(PhoneLinkService.build(isTest: false, hasProfile: false) == .silent, "a download, no profile: says nothing")

@@ -64,6 +64,11 @@ final class PhoneLink {
     let mac: String
     private(set) var token: String?
     private var published: Data?  // the last snapshot saved, without its time: saved again only when this changes
+    private var publishedAt: Date?  // when it was: saved again, unchanged, after `heartbeat`
+    var clock: () -> Date = Date.init
+    /// Saved again this often though nothing changed, so the phone knows this Mac is there (13 Dec, the review: a
+    /// quiet hour's unchanged plan read "As your Mac planned it at 2pm" with the Mac on); the phone says so after 15.
+    static let heartbeat: TimeInterval = 10 * 60
     private(set) var failure: String?  // what kept the last round from going through, in the zone's words
 
     /// How the last round went, as Settings → Phone says it.
@@ -92,6 +97,7 @@ final class PhoneLink {
            let body = mine.fields["body"].flatMap(LinkZone.unpacked),
            let saved = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             published = PhoneLink.steady(saved)  // what this Mac saved before it was restarted: not saved again as new
+            publishedAt = clock()  // its heartbeat from here
         }
         var answered = 0
         for record in found.records where record.type == "Command" {
@@ -129,7 +135,8 @@ final class PhoneLink {
         guard let snapshot = await api.query("phone_snapshot") as? [String: Any],
               let whole = try? JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys]) else { return false }
         let key = PhoneLink.steady(snapshot)
-        guard key != published, let body = LinkZone.packed(whole) else { return false }
+        let due = publishedAt.map { clock().timeIntervalSince($0) >= PhoneLink.heartbeat } ?? true
+        guard key != published || due, let body = LinkZone.packed(whole) else { return false }
         let fields = [
             "version": "\(snapshot["version"] ?? "")", "generation": "\(snapshot["generation"] ?? "")",
             "made": snapshot["made"] as? String ?? "", "mac": mac, "body": body,
@@ -137,6 +144,7 @@ final class PhoneLink {
         let saving = LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: fields)
         guard await attempt({ try await self.store.save(saving) }) != nil else { return false }
         published = key
+        publishedAt = clock()
         return true
     }
 
