@@ -11,6 +11,11 @@ enum Look {
     static let accent = paper(0x1b395e, 0x91b4e1)  // Friday's navy ink (oklch 0.34/0.76, 0.075, 255)
     static let now = paper(0xc7332a, 0xee6a5e)  // now and overdue, nothing else
     static let mark = paper(0xb08423, 0xd8a94a)  // what needs you
+    /// Words on the navy ink: paper white on the light page's navy, the night's ink on the dark page's pale navy
+    /// (13 Dec, the review: white on the pale navy read at 2 to 1).
+    static let onAccent = paper(0xffffff, 0x0f1113)
+    /// The navy behind white words the system draws (a row's swipe buttons): deep enough for them in the dark too.
+    static let deepAccent = paper(0x1b395e, 0x2c5282)
 
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
         .system(style, design: .serif).weight(weight)
@@ -63,13 +68,12 @@ struct FridayRing: View {
 
 /// Paper behind a list: the desk, rows on leaves.
 extension View {
-    /// A list on Friday's desk; on iOS 26 its top edge solid, so what scrolls under the search field or the bar is
-    /// hidden there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
-    @ViewBuilder func onPaper() -> some View {
-        if #available(iOS 26.0, *) {
-            scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
-        } else {
-            scrollContentBackground(.hidden).background(Look.desk)
-        }
+    /// The one button you came for: filled in the navy ink, its words readable on it in light and dark.
+    func prominent() -> some View { buttonStyle(.borderedProminent).foregroundStyle(Look.onAccent) }
+
+    /// A list on Friday's desk, its top edge solid, so what scrolls under the search field or the bar is hidden
+    /// there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
+    func onPaper() -> some View {
+        scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
     }
 }

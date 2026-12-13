@@ -55,7 +55,8 @@ struct TodoView: View {
             }
             .listStyle(.insetGrouped)
             .onPaper()
-            .sheet(item: $opened) { todo in TodoDetail(id: todo.id, s: phone.shown ?? s, now: now) }
+            .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }  // the sample's, iCloud's: on each tab
+            .sheet(item: $opened) { todo in TodoDetail(id: todo.id, s: phone.shown ?? s, now: now).toasted() }
             .overlay {
                 if sections.isEmpty {
                     if query.isEmpty {
@@ -116,31 +117,44 @@ struct TodoRow: View {
     var open: () -> Void = {}  // tapped anywhere but its box: its card
     @State private var ticked = false
 
+    /// Done today, listed under Show done: its box ticked, and a tap reopens it (13 Dec, the review: it marked it done
+    /// again).
+    var isDone: Bool { s.doneToday?.contains { $0.id == todo.id } ?? false }
+
     var body: some View {
         let sending = Phone.isSending(todo)
+        let checked = ticked || isDone
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button {
+                if isDone {
+                    Task { await phone.reopen(todo.id) }
+                    return
+                }
                 ticked = true
                 Task {
                     try? await Task.sleep(nanoseconds: 350_000_000)  // the tick seen, then gone (Things' beat)
                     await phone.done(todo.id)
                 }
             } label: {
-                Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 21, weight: .light))
-                    .foregroundStyle(ticked ? Paint.of(todo, in: s) : Color.secondary)
+                    .foregroundStyle(checked ? Paint.of(todo, in: s) : Color.secondary)
+                    .frame(minWidth: 44, minHeight: 44)  // a thumb's room
             }
             .buttonStyle(.plain)
             .disabled(sending)
-            .accessibilityLabel("Mark \(todo.title) done")
+            .accessibilityLabel(isDone ? "Reopen \(todo.title)" : "Mark \(todo.title) done")
             VStack(alignment: .leading, spacing: 3) {
                 Text(todo.title)
-                    .strikethrough(ticked)
-                    .foregroundStyle(ticked ? .secondary : .primary)
+                    .strikethrough(checked)
+                    .foregroundStyle(checked ? .secondary : .primary)
                     .lineLimit(2)
-                (sending ? Text("") : Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5)
-                    .foregroundColor(Paint.of(todo, in: s)) + Text("  "))  // the kind's dot, on the caption's first line
-                    + Text(caption).font(.caption).foregroundColor(overdue ? Look.now : .secondary)
+                // the kind's dot, on the caption's first line
+                let mark = Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5)
+                    .foregroundColor(Paint.of(todo, in: s))
+                let dot = sending ? Text("") : Text("\(mark)  ")
+                let words = Text(caption).font(.caption).foregroundColor(overdue ? Look.now : .secondary)
+                Text("\(dot)\(words)")
             }
             Spacer(minLength: 0)
             if let left = todo.remainingMin, !sending {
@@ -150,18 +164,30 @@ struct TodoRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onTapGesture { if !sending { open() } }
-        .accessibilityElement(children: .combine)
+        // to VoiceOver: what it is, then how it stands; its box and its swipes as its actions (13 Dec, the review: it
+        // was read as "Mark Essay draft done", and opened its card)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(todo.title)
+        .accessibilityValue(isDone ? "Done" : [caption, todo.remainingMin.map { "\(Words.dur($0)) left" } ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens it")
+        .accessibilityAction(named: isDone ? "Reopen" : "Mark done") {
+            Task { isDone ? await phone.reopen(todo.id) : await phone.done(todo.id) }
+        }
+        .accessibilityAction(named: "Start the timer") { Task { await phone.start(todo.id, todo.title) } }
         .accessibilityIdentifier("todo.row")
         .swipeActions(edge: .leading) {
-            if !sending {
+            if !sending && !isDone {
                 Button { Task { await phone.start(todo.id, todo.title) } } label: { Label("Start", systemImage: "play.fill") }
-                    .tint(Look.accent)
+                    .tint(Look.deepAccent)
             }
         }
         .swipeActions(edge: .trailing) {
-            if !sending {
+            if !sending && isDone {
+                Button { Task { await phone.reopen(todo.id) } } label: { Label("Reopen", systemImage: "arrow.uturn.backward") }
+                    .tint(Look.deepAccent)
+            } else if !sending {
                 Button { Task { await phone.done(todo.id) } } label: { Label("Done", systemImage: "checkmark") }
                     .tint(Paint.color("green"))
             }
@@ -195,6 +221,11 @@ struct AddSheet: View {
                     .autocorrectionDisabled()  // quick add's shorthand ("~20m", "hw 3 due fri") stays as typed
                     .submitLabel(.done)
                     .onSubmit(add)
+                    .onChange(of: typed) { _, now in  // Return adds it, as on the Mac (a line that grows has no submit)
+                        guard now.contains("\n") else { return }
+                        typed = now.replacingOccurrences(of: "\n", with: "")
+                        add()
+                    }
                     .accessibilityIdentifier("todo.add")
                 Text("Type it as on your Mac: “Essay ~2h due fri” is two hours of essay, due Friday.")
                     .font(.footnote).foregroundStyle(.secondary)

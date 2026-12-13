@@ -38,16 +38,16 @@ final class FridayPhoneReviewTour: XCTestCase {
         app.swipeDown(velocity: .fast)
         pause()
         // hold a block and drag it: pinned where it's let go, the Mac told
-        let gym = block("gym")
+        let gym = block("Gym")
         XCTAssert(gym.waitForExistence(timeout: 5))
         let from = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
         from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 75)), withVelocity: .slow,
                    thenHoldForDuration: 0.6)
-        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pinned gym")).firstMatch
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pinned Gym")).firstMatch
             .waitForExistence(timeout: 20), "the Mac's answer")
         pause(3)
         // its card: lock it there
-        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned", "gym")).firstMatch
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned", "Gym")).firstMatch
         XCTAssert(pinned.waitForExistence(timeout: 10))
         pinned.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
         XCTAssert(app.buttons["Lock here"].waitForExistence(timeout: 5))

@@ -18,6 +18,7 @@ struct FridayPhoneApp: App {
     private let linked: Bool
     private let cloud: CloudStore?
     private let every: Double
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The views you last chose: the calendar's (Day, 2 days, Month, List), its Show, To-do's.
     static let keptViews = ["friday.calendarView", ShowStore.key, ListStore.key]
@@ -29,19 +30,37 @@ struct FridayPhoneApp: App {
             for key in Self.keptViews { UserDefaults.standard.removeObject(forKey: key) }
         }
         let store: RecordStore
+        let keep: FileKeep?  // what's kept between launches, for this zone alone
         if let standIn = given["FRIDAY_STANDIN"] {
             store = URL(string: standIn).map(StandInStore.init(base:)) ?? NoZone()
             cloud = nil
             every = 2
+            keep = standIn.isEmpty ? nil : FileKeep.named("standin-\(standIn)")
         } else {
-            let zone = CloudStore(zoneName: given["FRIDAY_ZONE"] ?? CloudStore.zoneName)
-            store = zone
-            cloud = zone
+            let name = given["FRIDAY_ZONE"] ?? CloudStore.zoneName
+            store = CloudStore(zoneName: name)
+            cloud = store as? CloudStore
             every = Double(given["FRIDAY_POLL_SECONDS"] ?? "") ?? 20
+            keep = FileKeep.named("icloud-\(name)")
+        }
+        if given["FRIDAY_FRESH_VIEWS"] != nil, let keep {  // the screen tests: nothing kept from a run before
+            try? FileManager.default.removeItem(at: keep.url)
         }
         linked = !(store is NoZone)
-        _phone = StateObject(wrappedValue: Phone(store: store))
+        _phone = StateObject(wrappedValue: Phone(store: store, keep: keep))
         Look.titles()
+    }
+
+    /// iCloud asked whether it's there (signed in, not restricted); there, the phone asks to be woken when the Mac
+    /// saves something. Asked again each time the app comes to the front (13 Dec, the review: signed in later, the
+    /// phone said "Sign in to iCloud" until it was started again, and was never woken).
+    private func linkUp() async {
+        guard let cloud else { return }
+        let words = await CloudStore.unavailable()
+        if phone.iCloud != words { phone.iCloud = words }
+        guard words == nil else { return }
+        try? await cloud.subscribe()  // iCloud wakes the phone when the Mac saves something
+        UIApplication.shared.registerForRemoteNotifications()
     }
 
     var body: some Scene {
@@ -54,6 +73,12 @@ struct FridayPhoneApp: App {
                 .environmentObject(lists)
                 .tint(Look.accent)  // Friday's navy ink for what you tap: red is kept for now and overdue
                 .task { await phone.follow(every: every) }
+                .onChange(of: samples.phone.map(ObjectIdentifier.init)) {  // into or out of the sample: today, nothing open
+                    // (13 Dec, the review: left, the calendar stayed on the sample's Thursday in November)
+                    place.day = nil
+                    place.adding = nil
+                    place.nowOpen = false
+                }
                 .task(id: samples.phone.map(ObjectIdentifier.init)) {  // the sample answers at once
                     if let sample = samples.phone { await sample.follow(every: 0.3) }
                 }
@@ -62,15 +87,16 @@ struct FridayPhoneApp: App {
                     samples.quiet = asked == "quiet"
                     samples.open()
                 }
-                .task {
-                    guard let cloud else { return }
-                    phone.iCloud = await CloudStore.unavailable()
-                    guard phone.iCloud == nil else { return }
-                    try? await cloud.subscribe()  // iCloud wakes the phone when the Mac saves something
-                    UIApplication.shared.registerForRemoteNotifications()
-                }
+                .task { await linkUp() }
                 .onReceive(NotificationCenter.default.publisher(for: Pushes.changed)) { _ in
                     Task { await phone.refresh() }
+                }
+                .onChange(of: scenePhase) { _, phase in  // back in front: read at once, and iCloud asked again
+                    guard phase == .active else { return }
+                    Task {
+                        await phone.refresh()
+                        await linkUp()
+                    }
                 }
         }
     }

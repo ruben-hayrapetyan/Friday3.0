@@ -20,8 +20,8 @@ struct Words {
         return "\(twelve)\(minute == 0 ? "" : String(format: ":%02d", minute))\(hour % 24 < 12 ? "am" : "pm")"
     }
 
-    /// "2pm" today, "Tue 2pm" within the week, "Fri 6 Nov 5pm" further off; a bare date has no time. A time at your
-    /// day start is the end of the day before.
+    /// "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off (US order, the user's choice 13 Dec); a
+    /// bare date has no time. A time at your day start is the end of the day before.
     func when(_ local: String, today: String) -> String {
         let date = String(local.prefix(10))
         let time = local.count > 10 ? clockTime(local) : ""
@@ -30,8 +30,8 @@ struct Words {
         }
         if local.hasPrefix(today), !time.isEmpty { return time }
         let days = Words.days(from: today, to: date) ?? -1
-        let day = days >= 0 && days < 7 ? Words.weekday(date) : Words.dayLabel(date)
-        return time.isEmpty ? day : "\(day) \(time)"
+        if days >= 0 && days < 7 { return time.isEmpty ? Words.weekday(date) : "\(Words.weekday(date)) \(time)" }
+        return time.isEmpty ? Words.dayLabel(date) : "\(Words.dayLabel(date)), \(time)"
     }
 
     /// "2:30–3pm", "2pm–3:30pm"'s short form "2–3:30pm" when both are pm, or "14:30–15:00".
@@ -63,10 +63,10 @@ struct Words {
         return dur(max(15, Int((hours * 60 / 15).rounded()) * 15))
     }
 
-    /// "Mon 19 Oct".
+    /// "Mon, Oct 19".
     static func dayLabel(_ date: String) -> String {
         guard let parts = ymd(date) else { return date }
-        return "\(weekday(date)) \(parts.day) \(months[parts.month - 1])"
+        return "\(weekday(date)), \(months[parts.month - 1]) \(parts.day)"
     }
 
     /// "November", or "November 2027" in another year than `today`'s.
@@ -76,7 +76,7 @@ struct Words {
         return date.prefix(4) == today.prefix(4) ? name : "\(name) \(parts.year)"
     }
 
-    /// "Thursday 12 Nov": a day named in full, as the calendar's detail says it.
+    /// "Thursday, Nov 12": a day named in full, as the calendar's detail says it.
     static func longDay(_ date: String) -> String {
         let full = ["Sun": "Sunday", "Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday",
                     "Fri": "Friday", "Sat": "Saturday"]

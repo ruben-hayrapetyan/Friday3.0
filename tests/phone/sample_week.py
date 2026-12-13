@@ -35,6 +35,7 @@ PLAIN = {
     "Mastering Physics": "problem set", "WebWork": "homework", "webwork": "homework", "Written HW": "worksheet",
     "written homework": "worksheet", "Prelim": "exam", "Canvas": "Assignments", "Cornell": "Campus",
 }  # fmt: skip
+LOWER = {"gym": "Gym"}
 COURSE = re.compile(r"\b([A-Z]{2,5}) \d{4}\b")  # "CHEM 2090": a school's numbering
 SUBJECTS = {"CHEM": "Chemistry", "MATH": "Math", "PHYS": "Physics", "ENGL": "Writing", "ECON": "Econ", "CS": "CS",
             "SPAN": "Spanish", "BIO": "Biology", "PSYCH": "Psychology", "HIST": "History"}  # fmt: skip
@@ -56,6 +57,8 @@ def neutral(value: Any) -> Any:
     if isinstance(value, list):
         return [neutral(v) for v in value]
     if isinstance(value, str):
+        if value in LOWER:  # a title as one types it quickly: written as a title (13 Dec: "gym" in the store's shots)
+            return LOWER[value]
         value = EMAIL.sub("School", value)
         for real, plain in PLAIN.items():
             value = value.replace(real, plain)
@@ -88,9 +91,13 @@ def lived_in(port: int) -> None:
     work = min(blocks, key=lambda b: abs(datetime.fromisoformat(b["start"]) - datetime(2026, 11, 12, 14, 0)))
     ask(port, "start", {"id": work["item_id"]})
     ask(port, "started_at", {"id": work["item_id"], "at": "2026-11-12T13:30"})
-    for _ in range(300):  # planned with it: the plan has seen every change
+    # a short paper that was due this morning, so the Inbox asks something (13 Dec: an empty Inbox showed App Review
+    # nothing of what it's for), and the rest of the day stays as it was
+    ask(port, "add", {"title": "Research paper", "duration_min": 45, "due": "2026-11-12T09:00", "firmness": "hard"})
+    for _ in range(300):  # planned with it: the plan has seen every change, and the Inbox asks
         status = ask(port, "status")
-        if status["plan_generation"] is not None and status["plan_generation"] >= status["generation"]:
+        planned = status["plan_generation"] is not None and status["plan_generation"] >= status["generation"]
+        if planned and status.get("decisions"):
             return
         time.sleep(1)
     raise TimeoutError("Friday didn't plan with the sample's changes")

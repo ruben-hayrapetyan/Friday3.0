@@ -1,0 +1,134 @@
+import XCTest
+
+/// The screens as you use them, on the sample week the app carries (13 Dec, the review before the App Store build:
+/// "make sure that the app is very well done before releasing"): each a slip the review found, that a hand would.
+final class FridayPhoneScreenTests: XCTestCase {
+    let app = XCUIApplication()
+
+    override func setUp() {
+        continueAfterFailure = false
+        app.launchEnvironment["FRIDAY_STANDIN"] = ""  // no Mac: the sample
+        app.launchEnvironment["FRIDAY_SAMPLE"] = "quiet"
+        app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        sleep(1)
+    }
+
+    func shot(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation
+            .write(to: URL(fileURLWithPath: folder).appendingPathComponent("screen-\(name).png"))
+    }
+
+    func block(_ title: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@",
+                                                             ", \(title)")).firstMatch
+    }
+
+    func row(_ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'todo.row' AND label CONTAINS %@",
+                                                             words)).firstMatch
+    }
+
+    /// A to-do's row as VoiceOver reads it: its title, and "Done" when it is.
+    func row(_ title: String, done: Bool) -> XCUIElement {
+        let format = done ? "identifier == 'todo.row' AND label == %@ AND value == 'Done'"
+                          : "identifier == 'todo.row' AND label == %@ AND value != 'Done'"
+        return app.descendants(matching: .any).matching(NSPredicate(format: format, title)).firstMatch
+    }
+
+    func testReturnAddsTheToDo() {
+        // the field grows a line as you type: Return put in a new line, and the to-do wasn't added
+        app.tabBars.buttons["To-do"].tap()
+        app.buttons["Add a to-do"].tap()
+        let field = app.textFields["todo.add"]
+        XCTAssert(field.waitForExistence(timeout: 5))
+        field.typeText("Call the dentist\n")
+        XCTAssert(row("Call the dentist").waitForExistence(timeout: 5), "added with Return")
+        XCTAssertFalse(field.exists, "the sheet closed")
+    }
+
+    func testWhatCameOfAChangeShowsOverTheCardItWasMadeIn() {
+        // said under the card, it was never seen
+        let gym = block("Gym")
+        XCTAssert(gym.waitForExistence(timeout: 5))
+        gym.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
+        let lock = app.buttons["Lock here"]
+        XCTAssert(lock.waitForExistence(timeout: 5))
+        shot("card")  // its big buttons, in light or dark as the simulator is
+        lock.tap()
+        XCTAssert(app.buttons["Unlock"].waitForExistence(timeout: 5), "the card still open")
+        let toasts = app.descendants(matching: .any).matching(identifier: "toast")
+        XCTAssert(toasts.firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(toasts.allElementsBoundByIndex.contains { $0.isHittable }, "said where it can be read")
+    }
+
+    func testShowDoneListsWhatsDoneAndItsTapReopensIt() {
+        // under Show done, a done to-do's box marked it done again
+        app.tabBars.buttons["To-do"].tap()
+        app.buttons["View"].tap()
+        XCTAssert(app.buttons["Show done"].waitForExistence(timeout: 5))
+        app.buttons["Show done"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssert(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Essay draft")
+        let essay = row("Essay draft", done: false)
+        XCTAssert(essay.waitForExistence(timeout: 5))
+        essay.swipeLeft()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(essay.waitForNonExistence(timeout: 5), "done: off the open ones")
+        let done = row("Essay draft", done: true)
+        XCTAssert(done.waitForExistence(timeout: 5), "listed as done, its box to reopen it")
+        done.swipeLeft()
+        XCTAssert(app.buttons["Reopen"].waitForExistence(timeout: 3), "Reopen, not Done")
+        app.buttons["Reopen"].tap()
+        XCTAssert(row("Essay draft", done: false).waitForExistence(timeout: 5), "open again")
+    }
+
+    static let hours = ["5am", "6am", "7am", "8am", "9am", "10am", "11am", "12pm", "1pm", "2pm", "3pm", "4pm", "5pm",
+                        "6pm", "7pm", "8pm", "9pm", "10pm", "11pm"]
+
+    func topHour() -> String? {
+        Self.hours.first { app.staticTexts[$0].exists && app.staticTexts[$0].isHittable
+            && app.staticTexts[$0].frame.minY > 200 }
+    }
+
+    func testTheDayStaysWhereYouScrolledItAfterAnotherTab() {
+        // back from To-do, the day jumped to now
+        app.swipeUp(velocity: .slow)
+        sleep(2)
+        let before = topHour()
+        XCTAssertNotNil(before)
+        app.tabBars.buttons["To-do"].tap()
+        sleep(1)
+        app.tabBars.buttons["Calendar"].tap()
+        sleep(1)
+        XCTAssertEqual(topHour(), before, "where it was left")
+    }
+
+    func testLeavingTheSampleLeavesItsDayBehind() {
+        // left on the sample's next day, then opened again: that day, not the sample's today
+        let today = app.staticTexts["calendar.day"].label
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.6))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -260, dy: 8)), withVelocity: 1500,
+                   thenHoldForDuration: 0.1)
+        sleep(2)
+        XCTAssertNotEqual(app.staticTexts["calendar.day"].label, today, "the next day")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE"] = "1"  // with its banner: Leave
+        app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        let next = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.6))
+        next.press(forDuration: 0.05, thenDragTo: next.withOffset(CGVector(dx: -260, dy: 8)), withVelocity: 1500,
+                   thenHoldForDuration: 0.1)
+        sleep(2)
+        app.buttons["sample.leave"].tap()
+        XCTAssert(app.buttons["sample.open"].waitForExistence(timeout: 10))
+        app.buttons["sample.open"].tap()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, today, "the sample's today again")
+    }
+}

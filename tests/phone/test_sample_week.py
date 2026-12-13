@@ -33,6 +33,16 @@ def test_alexs_thursday_at_two_with_something_to_show_on_each_tab() -> None:
     assert said["meals"] and said["sleep"] is not None  # the Meals & sleep tab
     assert len(said["plan"]["blocks"]) > 20 and said["plan"]["fixed"] and said["todos"]
     assert FILE.stat().st_size < 1_000_000  # in the app
+    # the Inbox asks something, its badge says so (13 Dec: an empty Inbox showed App Review nothing)
+    assert said["decisions"] and said["badge"] == len(said["decisions"])
+    assert any("Research paper" in json.dumps(d) for d in said["decisions"])
+
+
+def test_titles_read_as_titles() -> None:
+    """ "gym" as one types it quickly reads "Gym" in the store's shots (13 Dec)."""
+    titles = [b["title"] for b in sample()["plan"]["blocks"]] + [t["title"] for t in sample()["todos"]]
+    assert "Gym" in titles and "gym" not in titles
+    assert neutral({"title": "gym", "notes": "gym bag"}) == {"title": "Gym", "notes": "gym bag"}
 
 
 def test_nothing_real_in_it() -> None:

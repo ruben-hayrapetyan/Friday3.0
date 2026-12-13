@@ -21,6 +21,7 @@ struct MealsSleepView: View {
                     }
                     .padding(16)
                 }
+                .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }
                 .background(Look.desk)
             }
             .navigationTitle(s.mealsSleepTab ?? "")
@@ -45,23 +46,19 @@ struct MealsSleepView: View {
                         Secondary(label: "Going to bed") { Task { await phone.sleepMark("bed") } }
                     }
                 } else {
-                    Text("Nothing to mark now: Friday asks again at your evening.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Nothing to mark now. Friday asks again this evening.").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Secondary(label: "Take a nap", icon: "bed.double") { Task { await phone.napStart() } }
             }
             let nights = (sleep.nights ?? []).filter { $0.bed != nil || $0.up != nil }
             if !nights.isEmpty {
                 Divider().padding(.vertical, 4)
-                Text("Last nights").font(Look.head(.subheadline)).foregroundStyle(.secondary)
+                Text("Recent nights").font(Look.head(.subheadline)).foregroundStyle(.secondary)
                 ForEach(nights.prefix(7), id: \.date) { night in
-                    HStack {
-                        Text(Lists.dueDay(night.date, today: String(now.prefix(10)))).frame(width: 82, alignment: .leading)
-                        Text([night.bed.map(s.words.clockTime), night.up.map(s.words.clockTime)].map { $0 ?? "—" }
-                            .joined(separator: "–"))
-                        Spacer(minLength: 8)
-                        Text(night.sleptMin.map(Words.dur) ?? "").foregroundStyle(.secondary)
-                    }
-                    .font(Look.printed(.footnote))
+                    Facts(name: Lists.dueDay(night.date, today: String(now.prefix(10))), width: 82,
+                          what: [night.bed.map(s.words.clockTime), night.up.map(s.words.clockTime)].map { $0 ?? "—" }
+                              .joined(separator: "–"),
+                          how: night.sleptMin.map(Words.dur) ?? "")
                 }
             }
         }
@@ -101,19 +98,11 @@ struct MealsSleepView: View {
                 Divider().padding(.vertical, 4)
                 Text("Today").font(Look.head(.subheadline)).foregroundStyle(.secondary)
                 ForEach(Array(eaten.enumerated()), id: \.offset) { _, meal in
-                    HStack {
-                        Text(Snapshot.mealLabel(meal.kind, nth: meal.nth ?? 1)).frame(width: 110, alignment: .leading)
-                        if meal.skipped == true {
-                            Text("skipped").foregroundStyle(.secondary)
-                        } else if let start = meal.start {
-                            Text(meal.end.map { s.words.span(start, $0) } ?? "since \(s.words.clockTime(start))")
-                        }
-                        Spacer(minLength: 8)
-                        if let start = meal.start, let end = meal.end {
-                            Text(Words.dur(Words.minutes(from: start, to: end) ?? 0)).foregroundStyle(.secondary)
-                        }
-                    }
-                    .font(Look.printed(.footnote))
+                    Facts(name: Snapshot.mealLabel(meal.kind, nth: meal.nth ?? 1), width: 110,
+                          what: meal.skipped == true ? "skipped"
+                              : meal.start.map { start in meal.end.map { s.words.span(start, $0) } ?? "since \(s.words.clockTime(start))" } ?? "",
+                          how: meal.start.flatMap { start in meal.end.map { Words.dur(Words.minutes(from: start, to: $0) ?? 0) } } ?? "",
+                          faint: meal.skipped == true)
                 }
             }
         }
@@ -168,7 +157,7 @@ private struct Primary: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
         }
-        .buttonStyle(.borderedProminent)
+        .prominent()
         .tint(Look.accent)
     }
 }
@@ -190,5 +179,36 @@ private struct Secondary: View {
         }
         .buttonStyle(.bordered)
         .tint(Look.accent)
+    }
+}
+
+/// A line of what was: its name, when, how long; in a row while it fits, else its name over the rest (13 Dec, the
+/// review: at large type the name's column cut "Second dinner" off).
+struct Facts: View {
+    let name: String
+    let width: CGFloat
+    let what: String
+    let how: String
+    var faint = false
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(name).frame(width: width, alignment: .leading)
+                rest
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                HStack { rest }
+            }
+        }
+        .font(Look.printed(.footnote))
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var rest: some View {
+        Text(what).foregroundStyle(faint ? .secondary : .primary)
+        Spacer(minLength: 8)
+        Text(how).foregroundStyle(.secondary)
     }
 }

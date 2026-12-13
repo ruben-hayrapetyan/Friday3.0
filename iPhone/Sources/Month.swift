@@ -21,9 +21,9 @@ struct MonthView: View {
             // the month as a page's heading, its year beside it in gray; the months before and after a thumb's press
             // away, or a swipe across the grid (11 Dec: "more clean than just two small arrows with the text cut off")
             HStack(alignment: .center, spacing: 10) {
-                (Text(verbatim: parts.map { Words.monthNames[$0.month - 1] } ?? "")
-                    + Text(verbatim: parts.map { "  " + String($0.year) } ?? "")
-                    .font(Look.head(.title2, .regular)).foregroundColor(.secondary))
+                let year = Text(verbatim: parts.map { "  " + String($0.year) } ?? "")
+                    .font(Look.head(.title2, .regular)).foregroundColor(.secondary)
+                Text("\(parts.map { Words.monthNames[$0.month - 1] } ?? "")\(year)")
                     .font(Look.head(.title2))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -81,6 +81,9 @@ struct MonthView: View {
         .accessibilityLabel(said)
     }
 
+    /// How much is on a day, to VoiceOver: "1 thing", "5 things" (it said "5 on it").
+    static func things(_ n: Int) -> String { n == 1 ? "1 thing" : "\(n) things" }
+
     private func cell(_ day: String) -> some View {
         let isToday = day == today, isChosen = day == chosen
         let paints = dots(day)
@@ -101,7 +104,7 @@ struct MonthView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Words.longDay(day) + (isToday ? ", today" : "") + (paints.isEmpty ? "" : ", \(s.day(day, showing: showing).count) on it"))
+        .accessibilityLabel(Words.longDay(day) + (isToday ? ", today" : "") + (paints.isEmpty ? "" : ", \(Self.things(s.day(day, showing: showing).count))"))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityHint(isChosen ? "Opens its hours" : "")
     }
@@ -131,7 +134,7 @@ struct DayList: View {
             ForEach(allDay) { event in
                 HStack(spacing: 10) {
                     RoundedRectangle(cornerRadius: 2).fill(Paint.color(event.paint ?? "graphite")).frame(width: 4, height: 16)
-                    Text("all day").font(Look.printed(.footnote)).foregroundStyle(.secondary)
+                    Text("all-day").font(Look.printed(.footnote)).foregroundStyle(.secondary)
                     Text(event.title)
                 }
                 .listRowBackground(Look.leaf)

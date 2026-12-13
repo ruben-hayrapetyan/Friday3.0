@@ -1,7 +1,7 @@
 {
  "ahead": [],
  "alongside": [],
- "badge": 0,
+ "badge": 1,
  "calendar_targets": [
   {
    "account": "School",
@@ -92,7 +92,34 @@
  ],
  "clock": "12h",
  "day_start": "04:00",
- "decisions": [],
+ "decisions": [
+  {
+   "detail": "Friday can make room (skip an event, a later night, something softer later), or leave it late.",
+   "end": null,
+   "evidence": [],
+   "hours": 9.25,
+   "item_id": null,
+   "items": [
+    {
+     "due": "2026-11-12T09:00",
+     "hours": 9.25,
+     "item_id": 669,
+     "planned": true,
+     "title": "Research paper",
+     "waiting": [],
+     "waits_for": null
+    }
+   ],
+   "key": "late",
+   "kind": "late",
+   "name": null,
+   "options": [],
+   "pin_id": null,
+   "start": null,
+   "title": "Research paper will be late",
+   "update": null
+  }
+ ],
  "done_today": [
   {
    "amount": "elastic",
@@ -153,92 +180,20 @@
   }
  ],
  "filter": null,
- "generation": 190,
- "late": [],
+ "generation": 191,
+ "late": [
+  {
+   "due": "2026-11-12T09:00",
+   "hours": 9.25,
+   "item_id": 669,
+   "planned": true,
+   "title": "Research paper",
+   "waiting": [],
+   "waits_for": null
+  }
+ ],
  "later": {
   "blocks": [
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-19T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 403,
-    "key": "T403@2026-11-19T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-19T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-19T12:45",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 164,
-    "key": "T164@2026-11-19T12:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-19T12:00",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-19T19:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 284,
-    "key": "T284@2026-11-19T18:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-19T18:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-20T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 404,
-    "key": "T404@2026-11-20T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-20T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {
-     "elastic_shortfall": 50
-    },
-    "end": "2026-11-20T12:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 165,
-    "key": "T165@2026-11-20T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-20T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
    {
     "area": null,
     "background": false,
@@ -256,39 +211,7 @@
     "start": "2026-11-20T14:30",
     "state": null,
     "tentative": false,
-    "title": "gym"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-20T19:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 285,
-    "key": "T285@2026-11-20T18:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-20T18:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-21T09:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 405,
-    "key": "T405@2026-11-21T08:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-21T08:30",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
+    "title": "Gym"
    },
    {
     "area": null,
@@ -309,84 +232,20 @@
     "title": "Laundry"
    },
    {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-21T12:45",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 166,
-    "key": "T166@2026-11-21T12:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-21T12:00",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
     "area": "Physics",
     "background": false,
     "cost": {},
-    "end": "2026-11-21T16:30",
+    "end": "2026-11-21T12:30",
     "estimated": false,
     "fixed": false,
     "item_id": 571,
-    "key": "T571@2026-11-21T14:30",
+    "key": "T571@2026-11-21T10:30",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-21T14:30",
+    "start": "2026-11-21T10:30",
     "state": null,
     "tentative": false,
     "title": "Physics problem set 10"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-21T19:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 286,
-    "key": "T286@2026-11-21T18:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-21T18:30",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-22T09:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 406,
-    "key": "T406@2026-11-22T08:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-22T08:30",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-22T12:15",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 167,
-    "key": "T167@2026-11-22T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-22T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
    },
    {
     "area": "Math",
@@ -410,56 +269,6 @@
    {
     "area": null,
     "background": false,
-    "cost": {},
-    "end": "2026-11-22T20:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 287,
-    "key": "T287@2026-11-22T19:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-22T19:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-23T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 407,
-    "key": "T407@2026-11-23T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-23T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {
-     "elastic_shortfall": 50
-    },
-    "end": "2026-11-23T12:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 168,
-    "key": "T168@2026-11-23T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-23T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
-    "area": null,
-    "background": false,
     "cost": {
      "finish_early": 43,
      "you:gym-between-8am-and-12pm": 200
@@ -474,23 +283,7 @@
     "start": "2026-11-23T13:30",
     "state": null,
     "tentative": false,
-    "title": "gym"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-23T18:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 288,
-    "key": "T288@2026-11-23T17:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-23T17:30",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
+    "title": "Gym"
    },
    {
     "area": "Math",
@@ -507,38 +300,6 @@
     "state": null,
     "tentative": false,
     "title": "Math homework 10"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-24T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 408,
-    "key": "T408@2026-11-24T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-24T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-24T13:15",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 169,
-    "key": "T169@2026-11-24T12:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-24T12:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
    },
    {
     "area": "Math",
@@ -562,56 +323,6 @@
    {
     "area": null,
     "background": false,
-    "cost": {},
-    "end": "2026-11-24T19:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 289,
-    "key": "T289@2026-11-24T18:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-24T18:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-25T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 409,
-    "key": "T409@2026-11-25T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-25T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {
-     "elastic_shortfall": 50
-    },
-    "end": "2026-11-25T12:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 170,
-    "key": "T170@2026-11-25T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-25T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
-    "area": null,
-    "background": false,
     "cost": {
      "finish_early": 43,
      "you:gym-between-8am-and-12pm": 200
@@ -626,23 +337,7 @@
     "start": "2026-11-25T13:30",
     "state": null,
     "tentative": false,
-    "title": "gym"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-25T18:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 290,
-    "key": "T290@2026-11-25T17:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-25T17:30",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
+    "title": "Gym"
    }
   ],
   "day_hours": {},
@@ -3669,7 +3364,7 @@
     "when": "fixed"
    }
   ],
-  "generation": 190,
+  "generation": 191,
   "paused": [],
   "plan_id": 26,
   "provisional": false,
@@ -3715,41 +3410,20 @@
   "161": "2026-11-16T11:15",
   "162": "2026-11-17T12:30",
   "163": "2026-11-18T11:15",
-  "164": "2026-11-19T12:00",
-  "165": "2026-11-20T11:30",
-  "166": "2026-11-21T12:00",
-  "167": "2026-11-22T11:30",
-  "168": "2026-11-23T11:30",
-  "169": "2026-11-24T12:30",
-  "170": "2026-11-25T11:30",
-  "277": "2026-11-12T18:00",
+  "277": "2026-11-12T18:15",
   "278": "2026-11-13T17:45",
   "279": "2026-11-14T18:00",
   "280": "2026-11-15T18:30",
   "281": "2026-11-16T18:00",
   "282": "2026-11-17T17:45",
-  "283": "2026-11-18T17:45",
-  "284": "2026-11-19T18:00",
-  "285": "2026-11-20T18:00",
-  "286": "2026-11-21T18:30",
-  "287": "2026-11-22T19:00",
-  "288": "2026-11-23T17:30",
-  "289": "2026-11-24T18:00",
-  "290": "2026-11-25T17:30",
+  "283": "2026-11-18T17:30",
   "397": "2026-11-13T08:15",
   "398": "2026-11-14T08:45",
-  "399": "2026-11-15T08:45",
-  "400": "2026-11-16T08:15",
+  "399": "2026-11-15T08:30",
+  "400": "2026-11-16T08:00",
   "401": "2026-11-17T08:00",
-  "402": "2026-11-18T08:15",
-  "403": "2026-11-19T08:00",
-  "404": "2026-11-20T08:00",
-  "405": "2026-11-21T08:30",
-  "406": "2026-11-22T08:30",
-  "407": "2026-11-23T08:00",
-  "408": "2026-11-24T08:00",
-  "409": "2026-11-25T08:00",
-  "501": "2026-11-12T17:15",
+  "402": "2026-11-18T08:00",
+  "501": "2026-11-12T19:15",
   "502": "2026-11-13T14:30",
   "503": "2026-11-16T13:30",
   "504": "2026-11-18T20:15",
@@ -3760,16 +3434,24 @@
   "547": "2026-11-21T09:30",
   "560": "2026-11-13T19:00",
   "567": "2026-11-14T14:15",
-  "568": "2026-11-12T19:45",
+  "568": "2026-11-12T20:00",
   "569": "2026-11-14T10:30",
   "570": "2026-11-18T14:30",
-  "571": "2026-11-21T14:30",
+  "571": "2026-11-21T10:30",
   "572": "2026-11-17T14:15",
   "573": "2026-11-23T19:30",
-  "579": "2026-11-14T16:00"
+  "579": "2026-11-14T16:00",
+  "669": "2026-11-12T17:15"
  },
  "now": {
-  "alerts": [],
+  "alerts": [
+   {
+    "item_id": 669,
+    "kind": "triage",
+    "latest_start": "2026-11-12T13:58",
+    "title": "Research paper"
+   }
+  ],
   "current": {
    "area": "Math",
    "background": false,
@@ -3918,37 +3600,59 @@
     "area": null,
     "background": false,
     "cost": {
-     "finish_early": 50,
-     "soft_late": 6132,
-     "you:gym-between-8am-and-12pm": 100
+     "finish_early": 100,
+     "late_tasks": 146463,
+     "late_work": 26625
     },
-    "end": "2026-11-12T17:45",
-    "estimated": false,
+    "end": "2026-11-12T18:15",
+    "estimated": true,
     "fixed": false,
-    "item_id": 501,
-    "key": "T501@2026-11-12T17:15",
+    "item_id": 669,
+    "key": "T669@2026-11-12T17:15",
     "pinned": null,
-    "preset": "Habit",
+    "preset": "Assignment",
     "start": "2026-11-12T17:15",
     "state": null,
     "tentative": false,
-    "title": "gym"
+    "title": "Research paper"
    },
    {
     "area": null,
     "background": false,
-    "cost": {},
+    "cost": {
+     "minimize_changes": 25
+    },
     "end": "2026-11-12T19:00",
     "estimated": false,
     "fixed": false,
     "item_id": 277,
-    "key": "T277@2026-11-12T18:00",
+    "key": "T277@2026-11-12T18:15",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-12T18:00",
+    "start": "2026-11-12T18:15",
     "state": null,
     "tentative": false,
     "title": "Dinner"
+   },
+   {
+    "area": null,
+    "background": false,
+    "cost": {
+     "finish_early": 50,
+     "soft_late": 7032,
+     "you:gym-between-8am-and-12pm": 100
+    },
+    "end": "2026-11-12T19:45",
+    "estimated": false,
+    "fixed": false,
+    "item_id": 501,
+    "key": "T501@2026-11-12T19:15",
+    "pinned": null,
+    "preset": "Habit",
+    "start": "2026-11-12T19:15",
+    "state": null,
+    "tentative": false,
+    "title": "Gym"
    },
    {
     "area": "Math",
@@ -3956,14 +3660,14 @@
     "cost": {
      "minimize_changes": 25
     },
-    "end": "2026-11-12T21:30",
+    "end": "2026-11-12T21:45",
     "estimated": true,
     "fixed": false,
     "item_id": 568,
-    "key": "T568@2026-11-12T19:45",
+    "key": "T568@2026-11-12T20:00",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-12T19:45",
+    "start": "2026-11-12T20:00",
     "state": null,
     "tentative": false,
     "title": "Math homework 9"
@@ -3972,7 +3676,7 @@
     "area": null,
     "background": false,
     "cost": {},
-    "end": "2026-11-13T08:30",
+    "end": "2026-11-13T08:45",
     "estimated": false,
     "fixed": false,
     "item_id": 397,
@@ -4017,13 +3721,13 @@
     "start": "2026-11-13T14:30",
     "state": null,
     "tentative": false,
-    "title": "gym"
+    "title": "Gym"
    },
    {
     "area": null,
     "background": false,
     "cost": {},
-    "end": "2026-11-13T18:30",
+    "end": "2026-11-13T18:45",
     "estimated": false,
     "fixed": false,
     "item_id": 278,
@@ -4178,10 +3882,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 399,
-    "key": "T399@2026-11-15T08:45",
+    "key": "T399@2026-11-15T08:30",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-15T08:45",
+    "start": "2026-11-15T08:30",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -4245,10 +3949,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 400,
-    "key": "T400@2026-11-16T08:15",
+    "key": "T400@2026-11-16T08:00",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-16T08:15",
+    "start": "2026-11-16T08:00",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -4286,7 +3990,7 @@
     "start": "2026-11-16T13:30",
     "state": null,
     "tentative": false,
-    "title": "gym"
+    "title": "Gym"
    },
    {
     "area": null,
@@ -4397,10 +4101,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 402,
-    "key": "T402@2026-11-18T08:15",
+    "key": "T402@2026-11-18T08:00",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-18T08:15",
+    "start": "2026-11-18T08:00",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -4445,10 +4149,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 283,
-    "key": "T283@2026-11-18T17:45",
+    "key": "T283@2026-11-18T17:30",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-18T17:45",
+    "start": "2026-11-18T17:30",
     "state": null,
     "tentative": false,
     "title": "Dinner"
@@ -4470,17 +4174,17 @@
     "start": "2026-11-18T20:15",
     "state": null,
     "tentative": false,
-    "title": "gym"
+    "title": "Gym"
    }
   ],
   "day_hours": {
-   "2026-11-12": 4.5,
-   "2026-11-13": 4.75,
+   "2026-11-12": 5.25,
+   "2026-11-13": 5.25,
    "2026-11-14": 6.0,
-   "2026-11-15": 5.0,
-   "2026-11-16": 5.75,
+   "2026-11-15": 5.25,
+   "2026-11-16": 6.0,
    "2026-11-17": 5.0,
-   "2026-11-18": 5.5
+   "2026-11-18": 6.0
   },
   "fixed": [
    {
@@ -5453,7 +5157,7 @@
     "when": "fixed"
    }
   ],
-  "generation": 190,
+  "generation": 191,
   "paused": [],
   "plan_id": 26,
   "provisional": false,
@@ -5563,7 +5267,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -5621,6 +5325,71 @@
    "status": "todo",
    "tags": [],
    "title": "Breakfast",
+   "waiting_on": [],
+   "when": "window"
+  },
+  {
+   "amount": "fixed",
+   "area": null,
+   "background": false,
+   "buffer_after_min": null,
+   "buffer_before_min": null,
+   "calendar": null,
+   "calendar_color": null,
+   "calendar_repeat": false,
+   "category": null,
+   "category_by": null,
+   "category_color": null,
+   "category_hint": null,
+   "category_like": null,
+   "certainty": "planned",
+   "chroma_color": null,
+   "color": null,
+   "cushion": 1.33,
+   "done_min": 0,
+   "due": "2026-11-12T09:00",
+   "duration_min": 45,
+   "end": null,
+   "energy": "deep",
+   "estimate": {
+    "median_min": 150,
+    "method": "group",
+    "range_min": [
+     105,
+     180
+    ],
+    "used": []
+   },
+   "event_kind": null,
+   "expires": null,
+   "fading_late": false,
+   "filtered": false,
+   "firmness": "hard",
+   "gives_way_to": null,
+   "going": false,
+   "guess_min": 150,
+   "hidden_calendar": null,
+   "holds": null,
+   "id": 669,
+   "importance": 3,
+   "left_out": null,
+   "location": null,
+   "long_term": false,
+   "notes": "",
+   "of": null,
+   "optional": false,
+   "parent_id": null,
+   "pointless_late": false,
+   "preset": "Assignment",
+   "release": null,
+   "remaining_min": 45,
+   "saves_to_calendar": false,
+   "series_id": null,
+   "shape": "split",
+   "start": null,
+   "status": "todo",
+   "tags": [],
+   "title": "Research paper",
    "waiting_on": [],
    "when": "window"
   },
@@ -5905,7 +5674,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -6589,7 +6358,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -7193,7 +6962,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -7740,7 +7509,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -8424,7 +8193,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -8979,7 +8748,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -9469,7 +9238,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -10153,7 +9922,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -10643,7 +10412,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -11133,7 +10902,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -11817,7 +11586,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -12216,7 +11985,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -12615,7 +12384,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -13242,7 +13011,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -13641,7 +13410,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -14040,7 +13809,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -14667,7 +14436,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -15066,7 +14835,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -15465,7 +15234,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -16092,7 +15861,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -16491,7 +16260,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -16890,7 +16659,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -17517,7 +17286,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -17916,7 +17685,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -18315,7 +18084,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -18942,7 +18711,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -19341,7 +19110,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -19740,7 +19509,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -20367,7 +20136,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -20766,7 +20535,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -21165,7 +20934,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -21792,7 +21561,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -22191,7 +21960,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -22590,7 +22359,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -23217,7 +22986,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -23616,7 +23385,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -24015,7 +23784,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -24642,7 +24411,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -25041,7 +24810,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -25440,7 +25209,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -26067,7 +25836,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -26466,7 +26235,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -26865,7 +26634,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -27492,7 +27261,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -27891,7 +27660,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -28290,7 +28059,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -28917,7 +28686,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -29316,7 +29085,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -29715,7 +29484,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -30342,7 +30111,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },
@@ -30741,7 +30510,7 @@
    "start": null,
    "status": "todo",
    "tags": [],
-   "title": "gym",
+   "title": "Gym",
    "waiting_on": [],
    "when": "window"
   },

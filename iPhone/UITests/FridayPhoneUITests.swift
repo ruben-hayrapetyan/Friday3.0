@@ -66,9 +66,9 @@ final class FridayPhoneUITests: XCTestCase {
 
     func test1_theCalendarShowsYourMacsDayAndWhatsOnNow() {
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 60))
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday, Nov 12")
         XCTAssertEqual(app.descendants(matching: .any)["calendar.month"].label, "November", "the month, by Friday's ring")
-        XCTAssert(app.buttons["Thursday 12 Nov, today"].isSelected, "today chosen in the week")
+        XCTAssert(app.buttons["Thursday, Nov 12, today"].isSelected, "today chosen in the week")
         XCTAssert(block("CHEM 2090 Lab").exists && block("Advising appointment").exists, "the day's blocks")
         let line = app.descendants(matching: .any)["now.line"]
         XCTAssert(line.waitForExistence(timeout: 10), "the line at now, once the day has scrolled to it")
@@ -80,20 +80,20 @@ final class FridayPhoneUITests: XCTestCase {
     }
 
     func test2_anotherDayAndTheWeekAsAList() {
-        XCTAssert(app.buttons["Friday 13 Nov"].waitForExistence(timeout: 60))
-        app.buttons["Friday 13 Nov"].tap()
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday 13 Nov")
+        XCTAssert(app.buttons["Friday, Nov 13"].waitForExistence(timeout: 60))
+        app.buttons["Friday, Nov 13"].tap()
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13")
         XCTAssert(block("ENGL 1170 Seminar").waitForExistence(timeout: 5), "Friday's class")
         XCTAssert(app.buttons["Today"].exists, "a way back to today")
         shot("2-friday")
         app.buttons["View"].tap()  // as Calendar switches its view
         app.buttons["List"].tap()
-        XCTAssert(containing("Today · Thu 12 Nov").waitForExistence(timeout: 5))
+        XCTAssert(containing("Today · Thu, Nov 12").waitForExistence(timeout: 5))
         shot("2-list")
-        XCTAssert(scrolled(to: containing("Wed 18 Nov")), "the seventh day")
-        XCTAssert(!containing("Thu 19 Nov").exists, "and no eighth")
+        XCTAssert(scrolled(to: containing("Wed, Nov 18")), "the seventh day")
+        XCTAssert(!containing("Thu, Nov 19").exists, "and no eighth")
         app.buttons["Today"].tap()
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday, Nov 12")
     }
 
     func test3_aToDoAddedWithPlusShowsAtOnceThenAsYourMacMadeIt() {
@@ -131,7 +131,7 @@ final class FridayPhoneUITests: XCTestCase {
         let title = app.textFields["event.title"]
         XCTAssert(title.waitForExistence(timeout: 5))
         title.typeText("Study group")
-        XCTAssert(app.switches["All day"].exists && containing("Starts").exists && containing("Repeat").exists,
+        XCTAssert(app.switches["All-day"].exists && containing("Starts").exists && containing("Repeat").exists,
                   "as Calendar's New Event: all day, its times, how it repeats")
         shot("3b-new-event")
         app.buttons["Add"].tap()
@@ -279,14 +279,14 @@ final class FridayPhoneUITests: XCTestCase {
         app.buttons["View"].tap()
         app.buttons["2 days"].tap()
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov and Friday 13 Nov")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday, Nov 12 and Friday, Nov 13")
         XCTAssert(block("ENGL 1170 Seminar").exists, "Friday's class, beside Thursday's day")
         shot("8-two-days")
         app.buttons["View"].tap()
         app.buttons["Month"].tap()
         XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5), "the day's list under the month")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 13 Nov")).firstMatch.tap()
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday 13 Nov")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday, Nov 13")).firstMatch.tap()
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13")
         XCTAssert(containing("ENGL 1170 Seminar").waitForExistence(timeout: 5), "Friday's, listed")
         shot("8-month")
         app.buttons["View"].tap()
@@ -303,9 +303,9 @@ final class FridayPhoneUITests: XCTestCase {
         app.buttons["Month"].tap()
         XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5))
         for _ in 0..<5 { app.buttons["The month after"].tap() }  // November to April
-        let day = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday 16 Apr")).firstMatch
+        let day = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday, Apr 16")).firstMatch
         XCTAssert(day.waitForExistence(timeout: 5), "April, five months on")
-        XCTAssert(day.label.contains("1 on it"), "a dot on its day: \(day.label)")
+        XCTAssert(day.label.contains("1 thing"), "a dot on its day: \(day.label)")
         day.tap()
         XCTAssert(containing("Flight to Denver").waitForExistence(timeout: 5), "listed on its day")
         containing("Flight to Denver").tap()
@@ -318,8 +318,8 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["month.title"].label, "April  2027", "the month, its year as written")
         day.tap()  // the chosen day again: its hours, as Calendar opens a day
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday 16 Apr", "its hours")
-        XCTAssert(app.buttons["Friday 16 Apr"].exists, "the strip shows its own week")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Apr 16", "its hours")
+        XCTAssert(app.buttons["Friday, Apr 16"].exists, "the strip shows its own week")
         XCTAssert(block("Flight to Denver").exists, "on its hours")
         app.buttons["View"].tap()
         app.buttons["Day"].tap()  // as the next test expects it
@@ -336,11 +336,11 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5))
         for _ in 0..<13 { app.buttons["The month after"].tap() }  // November 2026 to December 2027
         XCTAssertEqual(app.staticTexts["month.title"].label, "December  2027")
-        for (day, there) in [("Tuesday 7 Dec", true), ("Wednesday 8 Dec", false), ("Thursday 9 Dec", true)] {
+        for (day, there) in [("Tuesday, Dec 7", true), ("Wednesday, Dec 8", false), ("Thursday, Dec 9", true)] {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", day)).firstMatch.tap()
             let club = containing("Climbing Club")
             XCTAssertEqual(club.waitForExistence(timeout: there ? 5 : 1), there, "\(day): \(there ? "the club" : "none")")
-            if day == "Tuesday 7 Dec" { shot("8c-repeat") }
+            if day == "Tuesday, Dec 7" { shot("8c-repeat") }
         }
         app.buttons["View"].tap()
         app.buttons["Day"].tap()
@@ -351,7 +351,7 @@ final class FridayPhoneUITests: XCTestCase {
         // 12 Dec, the user: "when it says looking for friday on your mac, there should be some sort of loading
         // animation": a link that doesn't answer yet keeps the phone looking
         app.terminate()
-        app.launchEnvironment["FRIDAY_STANDIN"] = "http://127.0.0.1:9/"  // nothing there
+        app.launchEnvironment["FRIDAY_STANDIN"] = "http://10.255.255.1/"  // an address that never answers: still looking
         app.launch()
         let looking = app.descendants(matching: .any)["looking"]
         XCTAssert(looking.waitForExistence(timeout: 10))
@@ -364,6 +364,17 @@ final class FridayPhoneUITests: XCTestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: hinted, object: looking)], timeout: 15)
     }
 
+    func test7d_aReadThatFailsSaysWhyAndOffersTheSample() {
+        // 13 Dec, the review: a first read that failed (offline, iCloud) looked forever, with the wrong advice
+        app.terminate()
+        app.launchEnvironment["FRIDAY_STANDIN"] = "http://127.0.0.1:9/"  // refused at once
+        app.launch()
+        let said = app.staticTexts["icloud.unavailable"]
+        XCTAssert(said.waitForExistence(timeout: 15))
+        XCTAssert(said.label.hasPrefix("Can't reach iCloud right now"), said.label)
+        XCTAssert(app.buttons["sample.open"].exists && app.links["privacy"].exists, "the sample to try, the privacy link")
+    }
+
     func test7_withNoMacItSaysHowToGetFriday() {
         app.terminate()
         app.launchEnvironment["FRIDAY_STANDIN"] = ""
@@ -373,7 +384,7 @@ final class FridayPhoneUITests: XCTestCase {
         // 12 Dec: without a Mac, a sample week to try every screen with (App Review's way in)
         app.buttons["sample.open"].tap()
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday 12 Nov")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Thursday, Nov 12")
         XCTAssert(app.descendants(matching: .any)["sample.banner"].exists, "said to be a sample")
         XCTAssertEqual(app.staticTexts["now.title"].label, "Math homework 9")
         shot("7b-sample")
@@ -381,7 +392,7 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
         app.swipeDown(velocity: .fast)
         // a block dragged an hour later: pinned there, answered at once, kept here
-        let planned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", gym")).firstMatch  // 5:15pm
+        let planned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", Gym")).firstMatch  // 7:15pm
         XCTAssert(planned.waitForExistence(timeout: 5) && scrolled(to: planned))
         let from = planned.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
         from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))

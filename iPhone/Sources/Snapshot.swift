@@ -44,7 +44,12 @@ struct Snapshot: Decodable, Equatable {
     /// change), the one of its task over most of that time; as it was when it's no longer there. An event's card reads
     /// its event, so it's itself.
     func live(_ b: Block) -> Block {
-        if b.isFixed { return b }
+        if b.isFixed {  // an event as it is now: edited, its title and times (13 Dec, the review: the card kept the old)
+            let date = words.planningDay(b.start)
+            let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId && !$0.isAllDay }
+                .compactMap(Self.block(of:))
+            return now.first { $0.key == b.key } ?? now.first ?? b
+        }
         if let same = plan.blocks.first(where: { $0.key == b.key }) { return same }
         let overlap = { (o: Block) in
             Words.minutes(from: max(o.start, b.start), to: min(o.end, b.end)) ?? 0
@@ -385,14 +390,30 @@ struct Snapshot: Decodable, Equatable {
         let did = sittings + meals.filter(on) + timing(now: now).filter(on)
         var seen = Set<String>()
         let events = (plan.fixed + repeating(around: date)).compactMap { e -> Block? in
-            guard let start = e.start, let end = e.end, w.planningDay(start) == date, !e.isAllDay,
+            // on each day it covers (13 Dec, the review: a timed event past midnight, or over days, showed on its first)
+            guard let start = e.start, let end = e.end, !e.isAllDay, w.planningDay(start) <= date,
+                  date <= w.planningDay(Words.shifted(end, by: -1)),
                   showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
-            var b = Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
-                          fixed: true, paint: e.paint)
-            b.held = Day.held(e)
-            return b
+            return Self.block(of: e)
         }
         return (work + did + events).sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
+    }
+
+    /// The event a block on the calendar is: in Friday's plan, or a repeat of your calendar's drawn past it (13 Dec,
+    /// the review: one of those opened as if it were work, with a Delete the Mac refused).
+    func event(of block: Block) -> Event? {
+        guard block.isFixed else { return nil }
+        return plan.fixed.first { $0.id == block.itemId }
+            ?? repeating(around: words.planningDay(block.start)).first { $0.id == block.itemId }
+    }
+
+    /// An event at a time, as the calendar draws it.
+    static func block(of e: Event) -> Block? {
+        guard let start = e.start, let end = e.end else { return nil }
+        var b = Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
+                      fixed: true, paint: e.paint)
+        b.held = Day.held(e)
+        return b
     }
 
     /// Every meal eaten today and the one being eaten (to `now`), as blocks that look like the routine they ticked off
@@ -437,6 +458,13 @@ struct Snapshot: Decodable, Equatable {
     }
 
     /// A day's all-day events, as Calendar's all-day row has them: each day from its first to the one before its end.
+    /// The all-day events of days side by side, each once (13 Dec, the review: one over both of 2 days was listed
+    /// twice, under one id).
+    func allDay(_ dates: [String], showing: Showing = Showing()) -> [Event] {
+        var seen = Set<String>()
+        return dates.flatMap { allDay($0, showing: showing) }.filter { seen.insert("\($0.id)\u{0}\($0.start ?? "")").inserted }
+    }
+
     func allDay(_ date: String, showing: Showing = Showing()) -> [Event] {
         var seen = Set<String>()
         return (plan.fixed + repeating(around: date)).filter { e in

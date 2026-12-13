@@ -123,7 +123,7 @@ struct EventSheet: View {
                     TextField("Location", text: $draft.location)
                 }
                 Section {
-                    Toggle("All day", isOn: Binding(get: { draft.allDay }, set: { draft.setAllDay($0) }))
+                    Toggle("All-day", isOn: Binding(get: { draft.allDay }, set: { draft.setAllDay($0) }))
                     DatePicker("Starts", selection: moment(\.start, zone: zone, moves: true),
                                displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
                     DatePicker("Ends", selection: moment(\.end, zone: zone, moves: false),

@@ -18,9 +18,12 @@ struct CalendarView: View {
     static let modes = ["Day", "2 days", "Month", "List"]
 
     /// Another day, as a page turns: the next from the right, the one before from the left.
+    /// Today is kept as "today", so it follows the clock past midnight (13 Dec, the review: open overnight, the day
+    /// shown stayed yesterday).
     private func go(to day: String, from chosen: String) {
         forward = day >= chosen
-        withAnimation(.easeInOut(duration: 0.28)) { place.day = day }
+        let today = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
+        withAnimation(.easeInOut(duration: 0.28)) { place.day = day == today ? nil : day }
     }
 
     /// A drag on the day or the week as a swipe across, if it is one (Day.swiped).
@@ -57,7 +60,7 @@ struct CalendarView: View {
                         .font(Look.head(.footnote)).foregroundStyle(.secondary)
                         .padding(.bottom, 8)
                         .accessibilityIdentifier("calendar.day")
-                    if !listed { AllDayRow(events: days.flatMap { s.allDay($0, showing: store.showing) }) }
+                    if !listed { AllDayRow(events: s.allDay(days, showing: store.showing)) }
                     if listed {
                         Agenda(s: s, today: today, now: now, showing: store.showing, opened: $opened)
                     } else {
@@ -114,6 +117,7 @@ struct CalendarView: View {
                 .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
                 .sheet(item: $opened) { block in
                     BlockDetail(block: s.live(block), s: s, now: now).presentationDetents([.medium, .large])
+                        .toasted()  // what came of a change made here, above the card (it was under it)
                 }
             }
         }
@@ -172,6 +176,7 @@ struct DayTimeline: View {
     let showing: Showing
     @Binding var opened: Snapshot.Block?
     @State private var lifted: String?  // a block held and let go: selected, its edges to drag (its length)
+    @State private var placedOnce = false  // scrolled to now: done when the day first showed
     @State private var change: Change?  // a move or a new length under way, as Calendar drags an event
 
     /// What's being dragged: a block's key, by which part (its body moves it, an edge changes its length), how far.
@@ -234,7 +239,9 @@ struct DayTimeline: View {
                 }
             }
             .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))  // the day: a leaf
-            .onAppear {
+            .onAppear {  // to now when the day first shows; back from another tab, where you left it (13 Dec, the review)
+                guard !placedOnce else { return }
+                placedOnce = true
                 let first = nowAt ?? placed.first?.top ?? 5 * 60
                 reader.scrollTo(max(0, first / 60 - 1), anchor: .top)
             }
@@ -249,17 +256,11 @@ struct DayTimeline: View {
             lifted = nil
             place.adding = .event(day: days[index], at: Repeat.later("\(days[index])T\(s.dayStart)", by: minute))
         }
-        if #available(iOS 18.0, *) {  // as SwiftUI's own gesture, under the blocks (a UIKit view in a scroll view misses it)
-            Color.clear.contentShape(Rectangle())
-                .frame(width: width, height: Self.hour * 24)
-                .gesture(HoldGesture(onHold: make))
-                .simultaneousGesture(TapGesture().onEnded { lifted = nil })  // never in the hold's way
-                .accessibilityHidden(true)
-        } else {
-            HoldCatcher(onTap: { lifted = nil }, onHold: make)
-                .frame(width: width, height: Self.hour * 24)
-                .accessibilityHidden(true)
-        }
+        Color.clear.contentShape(Rectangle())  // as SwiftUI's own gesture, under the blocks
+            .frame(width: width, height: Self.hour * 24)
+            .gesture(HoldGesture(onHold: make))
+            .simultaneousGesture(TapGesture().onEnded { lifted = nil })  // never in the hold's way
+            .accessibilityHidden(true)
     }
 
     /// Whether a block can be moved by hand here, as on the Mac's Plan page: not what's past, timed, eaten or done,
@@ -349,7 +350,6 @@ struct DayTimeline: View {
 /// (12 Dec, the user: "the scrolling is a little buggy either it doesn't work or its not smooth"; SwiftUI's long press
 /// then drag kept the touch: a swipe begun on any block didn't scroll). Moved before it's held, it's a scroll; held a
 /// moment, the block is the finger's until it's let go.
-@available(iOS 18.0, *)
 struct BlockHoldGesture: UIGestureRecognizerRepresentable {
     let moved: (CGFloat) -> Void  // how far down from where it was held (up: below zero)
     let ended: (CGFloat) -> Void
@@ -385,28 +385,14 @@ struct BlockHoldGesture: UIGestureRecognizerRepresentable {
 }
 
 extension View {
-    /// Held and dragged, the block moves (BlockHoldGesture); on iOS 17, SwiftUI's long press then drag, beside the
-    /// scroll rather than over it.
+    /// Held and dragged, the block moves (BlockHoldGesture).
     @ViewBuilder func blockHold(_ enabled: Bool, moved: @escaping (CGFloat) -> Void,
                                 ended: @escaping (CGFloat) -> Void) -> some View {
-        if !enabled {
-            self
-        } else if #available(iOS 18.0, *) {
-            gesture(BlockHoldGesture(moved: moved, ended: ended))
-        } else {
-            simultaneousGesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0))
-                .onChanged { value in
-                    if case .second(true, let drag) = value { moved(drag?.translation.height ?? 0) }
-                }
-                .onEnded { value in
-                    if case .second(true, let drag) = value { ended(drag?.translation.height ?? 0) } else { ended(0) }
-                })
-        }
+        if enabled { gesture(BlockHoldGesture(moved: moved, ended: ended)) } else { self }
     }
 }
 
 /// A long press, where it lands (SwiftUI's own long press doesn't say where): making an event at the time held.
-@available(iOS 18.0, *)
 struct HoldGesture: UIGestureRecognizerRepresentable {
     let onHold: (CGPoint) -> Void
 
@@ -418,44 +404,6 @@ struct HoldGesture: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
         if press.state == .began { onHold(context.converter.localLocation) }
-    }
-}
-
-/// The same on iOS 17, as a UIKit view under the blocks.
-struct HoldCatcher: UIViewRepresentable {
-    var onTap: () -> Void = {}
-    let onHold: (CGPoint) -> Void
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.backgroundColor = .clear
-        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
-        press.minimumPressDuration = 0.45
-        view.addGestureRecognizer(press)
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
-        tap.require(toFail: press)  // a tap is one that wasn't held
-        view.addGestureRecognizer(tap)
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {
-        context.coordinator.onHold = onHold
-        context.coordinator.onTap = onTap
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(onHold: onHold, onTap: onTap) }
-
-    final class Coordinator: NSObject {
-        var onHold: (CGPoint) -> Void
-        var onTap: () -> Void
-        init(onHold: @escaping (CGPoint) -> Void, onTap: @escaping () -> Void) {
-            self.onHold = onHold
-            self.onTap = onTap
-        }
-        @objc func held(_ press: UILongPressGestureRecognizer) {
-            if press.state == .began { onHold(press.location(in: press.view)) }
-        }
-        @objc func tapped() { onTap() }
     }
 }
 
@@ -646,7 +594,7 @@ struct BlockDetail: View {
     var body: some View {
         let today = s.words.planningDay(now)
         let todo = s.todos.first { $0.id == block.itemId } ?? s.doneToday?.first { $0.id == block.itemId }
-        let event = block.isFixed ? s.plan.fixed.first { $0.id == block.itemId } : nil
+        let event = s.event(of: block)
         let kind = Day.cardKind(of: block)
         let past = ["timed", "missed", "counted", "meal"].contains(kind)  // what happened: nothing to move or pin
         let flexible = !block.isFixed && kind != "meal"
@@ -710,7 +658,7 @@ struct BlockDetail: View {
                             }
                         }
                     } else if kind == "counted" {
-                        Button("Didn’t do it? Plan it again") { Task { await phone.settle(block, done: false); dismiss() } }
+                        Button("Didn't do it? Plan it again") { Task { await phone.settle(block, done: false); dismiss() } }
                             .font(.footnote)
                     } else if flexible && !past {
                         // large and first: what you came to the block for. Three never share a row (11 Dec: "Along-
@@ -867,8 +815,10 @@ struct BlockDetail: View {
                             Button("Skip this one", systemImage: "forward.end") { Task { await phone.skip(block); dismiss() } }
                         }
                         Spacer()
-                        Button("Delete", systemImage: "trash") {  // no red: kept for now and overdue
-                            if series != nil { asking = true } else { Task { await phone.drop(block.itemId); dismiss() } }
+                        if block.itemId < Snapshot.aheadIDs {  // past Friday's weeks: not Friday's to delete yet
+                            Button("Delete", systemImage: "trash") {  // no red: kept for now and overdue
+                                if series != nil { asking = true } else { Task { await phone.drop(block.itemId); dismiss() } }
+                            }
                         }
                     }
                 }
@@ -895,7 +845,7 @@ struct BigButton: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
         if primary {
-            Button(action: action) { content }.buttonStyle(.borderedProminent)
+            Button(action: action) { content }.prominent()
         } else {
             Button(action: action) { content }.buttonStyle(.bordered)
         }

@@ -36,7 +36,7 @@ final class FridayPhonePreviewTour: XCTestCase {
         sleep(1)
         mark("from")
         sleep(2)  // the day at 2pm: classes, meals, work; math homework being timed
-        let gym = block("gym")
+        let gym = block("Gym")
         XCTAssert(gym.waitForExistence(timeout: 5))
         let from = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
         from.press(forDuration: 0.6, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 90)), withVelocity: 120,
