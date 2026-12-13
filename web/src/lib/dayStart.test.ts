@@ -29,7 +29,7 @@ describe("what follows it", () => {
   it("a repeat's window ending at a 6am day start is the end of the day before; 4am is then just 4am", () => {
     setDayStart("06:00")
     expect(when("2026-10-27T06:00", "2026-10-20")).toBe("Mon, end of day")
-    expect(when("2026-10-27T04:00", "2026-10-20")).toBe("Tue 27 Oct 4am") // a week off: with its date
+    expect(when("2026-10-27T04:00", "2026-10-20")).toBe("Tue, Oct 27, 4am") // a week off: with its date
   })
 
   it("the calendar opens at 12am for 5am when the day starts at 6am: the night's small hours; 6am opens at 6am", () => {

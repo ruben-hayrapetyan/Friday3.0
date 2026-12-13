@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef } from "react"
 import { command, errorWords, query, type Schemas } from "@/api/client"
 import { type Toast, useToast } from "@/components/Toasts"
 import { inMacApp } from "@/dialogs/Setup"
+import { monthDay } from "@/lib/format"
 
 export type UpdateStatus = Schemas["UpdateStatusOut"]
 export type UpdateVersion = Schemas["UpdateVersionOut"]
@@ -129,7 +130,7 @@ export function headline(status: UpdateStatus): string {
   return next ? `Friday ${next.version} is out` : "Friday is up to date"
 }
 
-/** When Friday last looked, as people say it: "just now", "5 minutes ago", "yesterday", "on 3 November". */
+/** When Friday last looked, as people say it: "just now", "5 minutes ago", "yesterday", "on November 3". */
 export function lookedAgo(at: string | null | undefined, now: Date): string {
   if (!at) return "Hasn't looked yet"
   const then = new Date(at)
@@ -143,7 +144,8 @@ export function lookedAgo(at: string | null | undefined, now: Date): string {
   const days = Math.round(hours / 24)
   if (days === 1) return "Looked yesterday"
   if (days < 7) return `Looked ${days} days ago`
-  return `Looked on ${then.getDate()} ${then.toLocaleString("en", { month: "long" })}`
+  const day = new Date(then.getTime() - then.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) // this machine's date
+  return `Looked on ${monthDay(day, { long: true })}`
 }
 
 /** A download's progress and its seconds counting up, as every wait in Friday shows them (preferences, 3 Nov). */

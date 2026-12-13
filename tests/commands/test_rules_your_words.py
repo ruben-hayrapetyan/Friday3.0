@@ -60,5 +60,5 @@ def test_the_inbox_quotes_what_you_typed(app: App) -> None:
     [question] = [d for d in app.do("status")["decisions"] if d["kind"] == "learned"]
     lines = {e["label"]: e["text"] for e in question["evidence"]}
     assert lines["Your rule"] == (
-        f"“Meals are never skipped for work”, from your words “{TYPED}”, which you added on Mon 19 Oct"
+        f"“Meals are never skipped for work”, from your words “{TYPED}”, which you added on Mon, Oct 19"
     )

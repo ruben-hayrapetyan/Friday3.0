@@ -24,7 +24,7 @@ def test_a_weekly_pace_keeps_the_default_pace(app: App) -> None:
 def test_a_pace_until_a_day_said_in_words_ends_that_day(app: App) -> None:
     out = app.do("pace", name="easy", until="friday")
     assert out["end_date"] == "2026-10-23"
-    assert out["message"] == "Easy pace, today through Fri Oct 23. Then back to Normal."
+    assert out["message"] == "Easy pace, today through Fri, Oct 23. Then back to Normal."
 
 
 def test_switching_back_to_the_default_pace_says_just_that(app: App) -> None:

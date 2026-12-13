@@ -41,7 +41,7 @@ export default [
       await has("What changed")
       const page = await text()
       for (const change of terms.changes) expect(page.includes(change.replace(/\*/g, "").slice(0, 30)), `"${change}" isn't listed`)
-      expect(page.includes("Version of 9 November 2026"), "the version isn't said as a date")
+      expect(page.includes("Version of November 9, 2026"), "the version isn't said as a date")
     },
   },
   {

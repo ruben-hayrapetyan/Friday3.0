@@ -30,6 +30,7 @@ from friday.commands.items import done
 from friday.commands.refit import refit
 from friday.commands.registry import Ctx, command
 from friday.commands.timer import MAX_AT_ONCE, all_running, running, started_text, stop_timer, timer_out, write_progress
+from friday.core.dates import day_words
 from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
 from friday.core.time import (
@@ -338,7 +339,7 @@ def review_submit(ctx: Ctx, inp: ReviewSubmitInput) -> Changed:
                 write_review(ctx, block, "done", 1.0)
     ctx.db.upsert("reviews", {"user_id": ctx.user_id, "date": day.isoformat()}, {"submitted_utc": ctx.now_text})
     refit(ctx)  # the review is where comparisons are answered (§21.2)
-    return Changed(message=f"Reviewed {day:%a %b} {day.day}")
+    return Changed(message=f"Reviewed {day_words(day)}")
 
 
 def ended_blocks(ctx: Ctx, day: date, item_id: int | None = None) -> list[dict[str, Any]]:

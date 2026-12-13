@@ -120,7 +120,7 @@ describe("a task's detail", () => {
     const task = (await openAssignments()).find((i) => i.due?.endsWith("T23:59") && i.due >= `${ymd(0)}T23:59`) as Item
     const { user, aside, item } = await detailOf(task.title)
     await user.click(within(aside).getByRole("button", { name: /11:59pm/ }))
-    expect(within(aside).getByText(/^Due \w{3} \d+ \w{3}, .* \((today|tomorrow|in \d+ days)\)$/)).toBeTruthy()
+    expect(within(aside).getByText(/^Due \w{3}, \w{3} \d+, .* \((today|tomorrow|in \d+ days)\)$/)).toBeTruthy()
     await user.click(within(aside).getByRole("button", { name: "In a week" }))
     const sent = await waitForSent("edit")
     expect(sent.body).toEqual({ id: item.id, due: expect.stringMatching(/T23:59$/) })

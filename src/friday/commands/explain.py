@@ -26,6 +26,7 @@ from friday.commands.progress import parse_block_key
 from friday.commands.registry import Ctx, query
 from friday.commands.rules import readings, words
 from friday.commands.timer import running
+from friday.core.dates import moment_words
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.settings import validate_value
@@ -79,7 +80,7 @@ def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
     if item.due_utc:
         slack = report.get("slack_minutes", {}).get(str(item.id))
         due_at = to_local(parse_utc(item.due_utc), ctx.tz)
-        due = f"Due {due_at:%a %-d %b} {clock_time(due_at)}"
+        due = f"Due {moment_words(due_at)}"
         # late work says it's late, as the Plan page's note and the To-do tag do (23 Nov, the agreement check: its
         # block said "no room to spare: it has to happen as planned")
         late = report.get("late_hours", {}).get(str(item.id))

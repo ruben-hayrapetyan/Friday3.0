@@ -89,7 +89,7 @@ describe("projects", () => {
     await user.click(await within(dialog).findByRole("button", { name: "Rocketry" }, { timeout: 10_000 })) // the tags load after the dialog opens
     await user.click(within(dialog).getByRole("button", { name: "Tomorrow" }))
     // the due chosen, said as a plain sentence: not "Now: …" (read as the time now) nor in the mono of figures (17 Nov)
-    const reading = within(dialog).getByText(/^Due \w{3} \d+ \w{3}, 11:59pm \(tomorrow\)$/)
+    const reading = within(dialog).getByText(/^Due \w{3}, \w{3} \d+, 11:59pm \(tomorrow\)$/)
     expect(reading.className).not.toMatch(/tnum|fr-mono/)
     // "About how long, in all" over its field, as Tag and Due, not squeezed beside it onto two lines
     const label = within(dialog).getByText("About how long, in all")

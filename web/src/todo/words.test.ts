@@ -48,9 +48,9 @@ describe("a repeat in words", () => {
 describe("a due date in words", () => {
   it("says the day, the time and how far off, or that there's none", () => {
     expect(dueSummary(null, "2026-11-11")).toBe("No due date. Friday fits it in where it costs least.")
-    expect(dueSummary("2026-11-11T17:00", "2026-11-11")).toBe("Due Wed 11 Nov, 5pm (today)")
-    expect(dueSummary("2026-11-12T23:59", "2026-11-11")).toBe("Due Thu 12 Nov, 11:59pm (tomorrow)")
-    expect(dueSummary("2026-12-01T09:30", "2026-11-11")).toBe("Due Tue 1 Dec, 9:30am (in 20 days)")
+    expect(dueSummary("2026-11-11T17:00", "2026-11-11")).toBe("Due Wed, Nov 11, 5pm (today)")
+    expect(dueSummary("2026-11-12T23:59", "2026-11-11")).toBe("Due Thu, Nov 12, 11:59pm (tomorrow)")
+    expect(dueSummary("2026-12-01T09:30", "2026-11-11")).toBe("Due Tue, Dec 1, 9:30am (in 20 days)")
   })
 })
 

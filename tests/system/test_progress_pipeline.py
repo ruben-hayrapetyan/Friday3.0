@@ -391,7 +391,7 @@ def test_3_reviewing_the_day_replaces_what_was_assumed(closing: tuple[Friday, di
         {"block_key": key(ids["Memo"], at(14)), "status": "partial", "share": 0.5},
         {"item_id": ids["Quiz prep"], "start": local(extra[0]), "end": local(extra[1])},
     ])["message"]  # fmt: skip
-    assert said == f"Reviewed {YESTERDAY:%a %b} {YESTERDAY.day}"
+    assert said == f"Reviewed {YESTERDAY:%a}, {YESTERDAY:%b} {YESTERDAY.day}"
     assert item(friday, ids["Poster"])["done_min"] == 0
     assert item(friday, ids["Memo"])["done_min"] == 30
     assert item(friday, ids["Quiz prep"])["done_min"] == 90  # its block, not answered, counted done, and the extra

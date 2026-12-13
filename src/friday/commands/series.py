@@ -35,6 +35,7 @@ from friday.commands.fields import (
 )
 from friday.commands.registry import Ctx, command, query
 from friday.commands.timer import stop_timer
+from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
 from friday.core.items import FieldError, with_defaults
 from friday.core.recurrence import (
@@ -557,7 +558,7 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
     else:
         last = date.fromisoformat(inp.last) if inp.last else None
     if last is not None and last < start.date():
-        raise FieldError("last", f"{template_title(found)} starts {start:%b} {start.day}: end it on that day or later")
+        raise FieldError("last", f"{template_title(found)} starts {month_day(start)}: end it on that day or later")
     if external:
         ctx.db.update("series", {"id": inp.id}, {"ends_on": last.isoformat() if last else None})
         end_in_calendar(ctx, inp.id, last)
@@ -685,7 +686,7 @@ def delete_from(ctx: Ctx, found: dict, title: str, from_day: date, from_calendar
     """A repeat's times from `from_day` on deleted and the repeat ended the day before, so they don't come back; on a
     calendar, from that time on. A calendar's own repeat stops coming in from that day, and stays on the calendar
     unless you said to delete it there too (`from_calendar`)."""
-    said_day = f"{from_day:%a} {from_day:%b} {from_day.day}"
+    said_day = day_words(from_day)
     if found["external_id"]:
         remove_future_occurrences(ctx, found["id"], from_day, from_calendar=False, keep_changed=False)
         ctx.db.update("series", {"id": found["id"]}, {"active": 0, "updated_utc": ctx.now_text})

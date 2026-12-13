@@ -10,7 +10,7 @@ describe("an event's held task, as the plan has it", () => {
     expect(heldSaid({ here: ["2026-11-30T09:05", "2026-11-30T10:00"] }, false, today)).toBe("Planned here, 9:05am–10am; other work keeps off the rest.")
   })
   it("where it is instead, when the plan put it elsewhere", () => {
-    expect(heldSaid({ elsewhere: "2026-12-01T15:00" }, true, today)).toBe("Not planned here: Friday has it Tue 1 Dec 3pm.")
+    expect(heldSaid({ elsewhere: "2026-12-01T15:00" }, true, today)).toBe("Not planned here: Friday has it Tue, Dec 1, 3pm.")
     expect(heldSaid({ elsewhere: null }, true, today)).toBe("Not planned here, and not planned anywhere yet.")
   })
   it("never 'Planned here first' when the plan says otherwise", () => {

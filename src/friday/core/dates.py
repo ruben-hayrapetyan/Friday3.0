@@ -1,10 +1,10 @@
-"""Date, time and duration shorthand (DESIGN §9.4), read from lists of lowercase words."""
+"""Date, time and duration shorthand (DESIGN §9.4), read from lists of lowercase words; and dates written for you."""
 
 import calendar
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from friday.core.time import WEEKDAYS
+from friday.core.time import WEEKDAYS, clock_time
 
 WEEKDAY_NAMES = (
     {name: i for i, name in enumerate(WEEKDAYS)}
@@ -33,6 +33,22 @@ MONTH_DAY = re.compile(r"^(\d{1,2})-(\d{1,2})$")
 SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")  # 10/30, 10/30/26
 TIME_RANGE = re.compile(r"^(\d{1,2}(?::\d{2})?(?:am|pm)?)-(\d{1,2}(?::\d{2})?(?:am|pm)?)$")  # 3-4pm, 10:10-11:25
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+# Dates written for you are in US order, every sentence through these (13 Dec, the user chose "Thursday, Nov 12").
+def month_day(day: date) -> str:
+    """ "Nov 12"."""
+    return f"{day:%b} {day.day}"
+
+
+def day_words(day: date) -> str:
+    """ "Thu, Nov 12"."""
+    return f"{day:%a}, {month_day(day)}"
+
+
+def moment_words(moment: datetime) -> str:
+    """A day and its time on your clock: "Fri, Nov 6, 5pm"."""
+    return f"{day_words(moment)}, {clock_time(moment)}"
 
 
 def parse_duration(text: str) -> int | None:

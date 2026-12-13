@@ -12,6 +12,7 @@ import numpy as np
 
 from friday.api.types import BlockOut, ChangeOut
 from friday.core.calendars import fallback_level, rating_key
+from friday.core.dates import day_words
 from friday.core.items import Item
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, clock_time, format_local, format_utc, parse_utc, planning_date, to_local
@@ -290,7 +291,7 @@ def day_of_block(snapshot: Snapshot, minutes: int) -> date:
 
 
 def day_name(day: date, today: date) -> str:
-    return f"{day:%a}" if (day - today).days < 7 else f"{day:%a} {day:%b} {day.day}"
+    return f"{day:%a}" if (day - today).days < 7 else day_words(day)
 
 
 def day_said(snapshot: Snapshot, day: date) -> str:

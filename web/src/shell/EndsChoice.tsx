@@ -20,7 +20,7 @@ export function monthEnd(today: string): string {
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
 }
 
-/** An end in words: "Never", "After 10 times", "Thu 10 Dec · 3 more times" (`left`: its times still to come). */
+/** An end in words: "Never", "After 10 times", "Thu, Dec 10 · 3 more times" (`left`: its times still to come). */
 export function endSaid(end: End, today: string, left?: number | null): string {
   if (end.times) return `After ${end.times} ${end.times === 1 ? "time" : "times"}`
   if (!end.last) return "Never"

@@ -25,7 +25,7 @@ def test_a_free_gap_says_how_long_what_fits_and_what_must_start_soon() -> None:
 
 def test_a_block_that_cant_move_says_why() -> None:
     answer = {"key": "T4@2026-10-20T14:00", "to_start": "2026-10-21T09:00", "wall": "it's locked there"}
-    assert render.why_not(answer) == ["Can't move T4@Tue14:00 to Wed Oct 21 9am: it's locked there"]
+    assert render.why_not(answer) == ["Can't move T4@Tue14:00 to Wed, Oct 21, 9am: it's locked there"]
 
 
 def test_moved_and_removed_blocks_and_the_plans_notices() -> None:
@@ -99,13 +99,13 @@ def test_a_paces_period_end_and_a_load_week_that_is_planned() -> None:
 def test_on_the_24_hour_clock_times_have_their_leading_zero_and_midnight_is_00_00() -> None:
     render.use_clock(lambda: "24h")
     assert render.span("2026-10-19T09:05", "2026-10-19T14:30") == "Mon 09:05-14:30"
-    assert render.when("2026-10-20T00:00") == "Tue Oct 20 00:00"
+    assert render.when("2026-10-20T00:00") == "Tue, Oct 20, 00:00"
     assert render.span("2026-10-19T23:00", "2026-10-20T01:00") == "Mon 23:00-Tue 01:00"
 
 
 def test_on_the_12_hour_clock_a_span_across_midnight_names_both_days() -> None:
     assert render.span("2026-10-19T23:00", "2026-10-20T01:00") == "Mon 11pm-Tue 1am"
-    assert render.when("2026-10-20T00:00") == "Tue Oct 20 12am"
+    assert render.when("2026-10-20T00:00") == "Tue, Oct 20, 12am"
     assert render.when(None) == ""
 
 
@@ -131,7 +131,7 @@ def test_times_down_a_column_are_padded_so_the_titles_line_up() -> None:
     plan = {"plan_id": 3, "provisional": False, "day_hours": {"2026-10-19": 2.5}, "blocks": blocks, "fixed": []}
     assert render.plan(plan) == [
         "Plan P3",
-        "Mon Oct 19   2.5 h",
+        "Mon, Oct 19   2.5 h",
         "  9am-10am        reading   T1@Mon09:00",
         "  12:30pm-1:45pm  essay   T2@Mon12:30",
     ]

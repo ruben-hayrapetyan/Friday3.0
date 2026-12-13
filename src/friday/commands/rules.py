@@ -23,6 +23,7 @@ from friday.api.types import Empty
 from friday.api.views import RuleClashOut, RuleConflict, RuleNumber, RuleOut, RuleReadOut, RuleWhyLine, RuleWhyOut
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
+from friday.core.dates import month_day
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.quickadd import MEAL
@@ -780,7 +781,7 @@ def due_said(ctx: Ctx, due_utc: str | None, late: bool = False) -> str:
     if not due_utc:
         return "no due date"
     due = to_local(parse_utc(due_utc), ctx.tz)
-    when = f"{due:%a}" if abs((due.date() - ctx.today).days) < 7 else f"{due:%b} {due.day}"
+    when = f"{due:%a}" if abs((due.date() - ctx.today).days) < 7 else month_day(due)
     return f"late: due {when}" if late else f"due {when}"
 
 

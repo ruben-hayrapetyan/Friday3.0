@@ -83,7 +83,7 @@ def test_pace_for_days_runs_from_today_then_back_to_the_default(friday: Friday, 
     out = friday.c("pace", name="crunch", for_days=3)
     last = today + timedelta(days=2)
     assert (out["label"], out["start_date"], out["end_date"]) == ("Crunch", today.isoformat(), last.isoformat())
-    assert out["message"] == f"Crunch pace, today through {last:%a %b} {last.day}. Then back to Normal."
+    assert out["message"] == f"Crunch pace, today through {last:%a}, {last:%b} {last.day}. Then back to Normal."
     now = friday.q("paces")
     assert now["now_label"] == "Crunch" and now["period_end"] == last.isoformat()
     assert now["now_dials"] == {"capacity": 1.3, "rest": 0.5, "spread": 1.0, "growth": 1.0}
@@ -102,7 +102,7 @@ def test_pace_refuses_what_isnt_a_pace_or_a_time_to_run_it(friday: Friday, today
     assert refused(friday, "pace", name="Easy", until="someday soon")["field"] == "until"
     yesterday = today - timedelta(days=1)
     assert refused(friday, "pace", name="Easy", start=yesterday.isoformat())["message"] == (
-        f"start: {yesterday:%a %b} {yesterday.day} is before today"
+        f"start: {yesterday:%a}, {yesterday:%b} {yesterday.day} is before today"
     )
     assert refused(friday, "pace", name="Easy", start="next tuesday")["field"] == "start"
     assert refused(friday, "pace", capacity=0.1)["field"] == "dials"
@@ -122,7 +122,7 @@ def test_dials_alone_make_a_custom_pace_and_a_later_start_leaves_the_days_before
     out = friday.c("pace", capacity=0.8, start=start.isoformat(), for_days=2)
     assert out["label"] == "Custom" and out["dials"]["capacity"] == 0.8
     assert out["start_date"] == start.isoformat() and out["end_date"] == (start + timedelta(days=1)).isoformat()
-    assert out["message"].startswith(f"Custom pace, {start:%a %b} {start.day} through")
+    assert out["message"].startswith(f"Custom pace, {start:%a}, {start:%b} {start.day} through")
     shown = days(friday, today, 6)
     assert [shown[(today + timedelta(n)).isoformat()]["pace"] for n in range(6)] == [
         None,
@@ -165,7 +165,8 @@ def test_pace_delete_removes_it_and_its_weekdays_go_back_to_the_default(friday: 
 
 def test_day_override_moves_that_nights_sleep_and_the_calendar_draws_it(friday: Friday, today: date) -> None:
     day = today + timedelta(days=3)
-    assert friday.c("day_override", date=day.isoformat(), bedtime="22:00")["message"] == f"Set {day:%a %b} {day.day}"
+    said = friday.c("day_override", date=day.isoformat(), bedtime="22:00")["message"]
+    assert said == f"Set {day:%a}, {day:%b} {day.day}"
     shown = days(friday, day, 1)[day.isoformat()]
     assert shown["bedtime"] == f"{day}T22:00" and shown["core"] == f"{day}T23:00"  # its hour of margin kept
     before = days(friday, day - timedelta(days=1), 1)[(day - timedelta(days=1)).isoformat()]

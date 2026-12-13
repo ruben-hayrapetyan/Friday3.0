@@ -49,7 +49,7 @@ def says(*args: str, code: int = 0) -> list[str]:
 
 def test_a_new_task_says_its_id_how_to_undo_it_and_where_it_probably_goes(friday: TestClient) -> None:
     assert says("add", "essay due tue 17:00 ~2h") == [
-        "Added T1  essay   2 h   due Tue Oct 20 5pm   (C4, undo: friday undo C4)",
+        "Added T1  essay   2 h   due Tue, Oct 20, 5pm   (C4, undo: friday undo C4)",
         "Probably Mon 9am-11am (planning…)",
     ]
     assert says("add", "talk mon 13:00-14:00") == ["Added T2  talk   Mon 1pm-2pm   (C5, undo: friday undo C5)"]
@@ -70,7 +70,7 @@ def test_before_the_first_plan_it_says_so_then_the_plan_reads_by_day(friday: Tes
     says("add", "talk mon 13:00-14:00")
     assert says("replan") == ["Plan P1"]
     plan = says("plan")
-    assert plan[:2] == ["Plan P1", "Mon Oct 19   5 h"]
+    assert plan[:2] == ["Plan P1", "Mon, Oct 19   5 h"]
     assert "  1pm-2pm  talk  (fixed)" in plan
     assert "  9am-1pm  essay   T1@Mon09:00" in plan
 
@@ -91,7 +91,7 @@ def test_items_lists_each_with_its_length_and_due_and_an_empty_list_says_so(frid
     assert says("items") == ["Nothing here."]
     says("add", "essay due tue 17:00 ~2h")
     says("add", "laundry ~90m")
-    assert says("items") == ["T1  essay    2 h    due Tue Oct 20 5pm", "T2  laundry  1.5 h"]
+    assert says("items") == ["T1  essay    2 h    due Tue, Oct 20, 5pm", "T2  laundry  1.5 h"]
     assert says("done", "T2")[0] == "T2  laundry  1.5 h    done   (C6, undo: friday undo C6)"
 
 
@@ -119,7 +119,7 @@ def test_late_work_is_triaged_and_a_shove_that_makes_it_later_asks_first(friday:
 def test_a_shove_with_nothing_in_the_way_says_what_it_cleared(friday: TestClient) -> None:
     says("add", "essay due fri 17:00 ~2h")
     says("replan")
-    assert says("shove", "day tue")[0].startswith("Cleared all of Tue Oct 20")
+    assert says("shove", "day tue")[0].startswith("Cleared all of Tue, Oct 20")
 
 
 def test_why_gives_the_reason_and_costs_and_why_not_the_cost_of_moving(friday: TestClient) -> None:
@@ -129,7 +129,7 @@ def test_why_gives_the_reason_and_costs_and_why_not_the_cost_of_moving(friday: T
     why = says("why", key)
     assert why[0] == key and why[-1].split() == ["total", "0.0"]
     moved = says("why-not", key, "--start", "2026-10-20T14:00")
-    assert moved[0].startswith(f"Moving {key} to Tue Oct 20 2pm costs ")
+    assert moved[0].startswith(f"Moving {key} to Tue, Oct 20, 2pm costs ")
 
 
 def test_changes_lists_what_the_plan_added_and_the_commands_behind_it(friday: TestClient) -> None:
@@ -144,7 +144,7 @@ def test_the_log_says_what_undid_what_and_diagnose_lists_commands_and_plans(frid
     says("add", "essay ~2h")
     says("undo", "C4")
     log = says("log-list")
-    assert log[0].split()[:6] == ["C5", "Mon", "Oct", "19", "9am", "cli"] and log[0].endswith("command_id=4")
+    assert log[0].split()[:6] == ["C5", "Mon,", "Oct", "19,", "9am", "cli"] and log[0].endswith("command_id=4")
     assert log[1].startswith("C4 ") and log[1].endswith("undone by C5") and 'text="essay ~2h"' in log[1]
     says("replan")
     assert any(" plan " in line and "P1 replan by cli" in line for line in says("diagnose"))
@@ -163,7 +163,7 @@ def test_paces_fits_rule_totals_load_and_projects(friday: TestClient) -> None:
     assert all(len(line.split()) == 2 for line in says("rule-totals"))
     assert says("load")[0].startswith("2026-10-19  ")
     project, child, rest = says("projects")  # the 3 h you gave it beyond its step: a step of its own (proposal (h))
-    assert project.startswith("T1  thesis  due Fri Oct 23 5pm  ")
+    assert project.startswith("T1  thesis  due Fri, Oct 23, 5pm  ")
     assert child == "  T2  outline  1 h left"
     assert rest == "  T3  More on thesis  3 h left"
 
@@ -243,14 +243,14 @@ def test_the_command_line_follows_the_clock_chosen_in_settings(friday: TestClien
     sentences are on the 24-hour clock, with their leading zero."""
     says("add", "essay due tue 17:00 ~2h")
     says("add", "talk mon 13:00-14:00")
-    assert says("items")[0] == "T1  essay  2 h  due Tue Oct 20 5pm"
+    assert says("items")[0] == "T1  essay  2 h  due Tue, Oct 20, 5pm"
     assert says("settings-set", "clock", "24h")[0].startswith("Saved clock")
-    assert says("items")[0] == "T1  essay  2 h  due Tue Oct 20 17:00"
+    assert says("items")[0] == "T1  essay  2 h  due Tue, Oct 20, 17:00"
     says("replan")
     assert "  13:00-14:00  talk  (fixed)" in says("plan")
-    assert says("shove", "16:00-17:00 wed")[0].startswith("Cleared Wed Oct 21 16:00–17:00")
+    assert says("shove", "16:00-17:00 wed")[0].startswith("Cleared Wed, Oct 21, 16:00–17:00")
     assert says("settings-set", "clock", "12h")[0].startswith("Saved clock")
-    assert says("items")[0] == "T1  essay  2 h  due Tue Oct 20 5pm"
+    assert says("items")[0] == "T1  essay  2 h  due Tue, Oct 20, 5pm"
 
 
 def test_a_clock_the_server_cant_say_is_the_12_hour_one(friday: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

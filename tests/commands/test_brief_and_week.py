@@ -104,7 +104,7 @@ def test_a_pace_set_for_days_names_the_day_it_gives_way(app: App) -> None:
     app.do("pace", name="Easy", for_days=3)  # Mon, Tue, Wed
     assert app.do("brief")["pace"] == "Easy pace until Thursday"
     app.do("pace", name="Push", for_days=10)  # through Wed 28 Oct
-    assert app.do("brief")["pace"] == "Push pace until Thu Oct 29"
+    assert app.do("brief")["pace"] == "Push pace until Thu, Oct 29"
 
 
 def test_back_on_is_the_day_after_the_last_in_words() -> None:
@@ -114,6 +114,6 @@ def test_back_on_is_the_day_after_the_last_in_words() -> None:
 
     today = date(2026, 11, 16)  # a Monday
     assert back_on(today, today) == "tomorrow"
-    assert back_on(date(2026, 11, 22), today) == "Mon Nov 23"  # until Sunday: back next Monday, not "Monday" (today)
+    assert back_on(date(2026, 11, 22), today) == "Mon, Nov 23"  # until Sunday: back next Monday, not "Monday" (today)
     assert back_on(date(2026, 11, 21), today) == "Sunday"
-    assert back_on(date(2026, 11, 30), today) == "Tue Dec 1"
+    assert back_on(date(2026, 11, 30), today) == "Tue, Dec 1"

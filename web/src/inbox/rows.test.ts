@@ -57,8 +57,8 @@ describe("an Inbox message as its row", () => {
 
 describe("the days a message names", () => {
   it("names a day in full", () => {
-    expect(dayName("2026-10-29")).toBe("Thursday 29 October")
-    expect(dayName("2026-01-04")).toBe("Sunday 4 January")
+    expect(dayName("2026-10-29")).toBe("Thursday, October 29")
+    expect(dayName("2026-01-04")).toBe("Sunday, January 4")
   })
 
   it("says today and yesterday in words, other days by their label", () => {

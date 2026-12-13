@@ -35,7 +35,7 @@ describe("what Settings → Updates and the popup say", () => {
     expect(lookedAgo("2026-11-07T11:55", now)).toBe("Looked 5 minutes ago")
     expect(lookedAgo("2026-11-07T09:00", now)).toBe("Looked 3 hours ago")
     expect(lookedAgo("2026-11-06T12:00", now)).toBe("Looked yesterday")
-    expect(lookedAgo("2026-10-03T12:00", now)).toBe("Looked on 3 October")
+    expect(lookedAgo("2026-10-03T12:00", now)).toBe("Looked on October 3")
   })
 
   it("shows a download's progress with its seconds counting up", () => {

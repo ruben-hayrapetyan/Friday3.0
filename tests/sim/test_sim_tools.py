@@ -81,11 +81,11 @@ def test_each_day_lists_its_events_all_day_ones_first_and_its_work_with_the_hour
     }
     lines = agenda.days(plan, datetime(2026, 10, 19), 2)
     assert lines == [
-        "\nMon Oct 19   work 1h30",
+        "\nMon, Oct 19   work 1h30",
         "  all day     ☐ Birthday",
         "  10:10–11:25  · Lecture",
         "  13:00–14:30  ▶ PS 3 (1h30)",
-        "\nTue Oct 20   work 0h",
+        "\nTue, Oct 20   work 0h",
     ]
 
 
@@ -147,7 +147,7 @@ def test_a_students_agenda_prints_their_week_work_meals_and_costs(
     runpy.run_module("friday.sim.agenda", run_name="__main__")
     out = capsys.readouterr().out
     assert out.startswith("===== Maya (very light): ") and "\nExpect: " in out and "Inbox left: " in out
-    assert "\nMon Oct 19   work " in out and "\nTue Oct 20   work " in out and "\nWed Oct 21" not in out
+    assert "\nMon, Oct 19   work " in out and "\nTue, Oct 20   work " in out and "\nWed, Oct 21" not in out
     assert "INFO 4390 Lecture" in out and "\nMeals (— is none planned)" in out
     assert "\nNotices: " in out and "\nRule costs: " in out
     assert (tmp_path / "maya" / "friday.db").exists()  # kept to open with fridayd

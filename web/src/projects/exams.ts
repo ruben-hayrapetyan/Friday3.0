@@ -25,7 +25,7 @@ export function away(local: string, today: string): string {
   return `In ${Math.round(days / 7)} weeks`
 }
 
-/** Its date and time, written out: "Fri 23 Oct, 7:30–9pm". */
+/** Its date and time, written out: "Fri, Oct 23, 7:30–9pm". */
 export function sitting(start: string, end: string): string {
   const day = dayLabel(start.slice(0, 10))
   const sameDay = end.slice(0, 10) === start.slice(0, 10)

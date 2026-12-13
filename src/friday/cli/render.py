@@ -91,8 +91,13 @@ def at(time: datetime) -> str:
     return f"{(time.hour - 1) % 12 + 1}{f':{time.minute:02d}' if time.minute else ''}{'am' if time.hour < 12 else 'pm'}"
 
 
+def day_words(time: datetime) -> str:
+    """ "Tue, Oct 20": the server's dates in US order (core/dates.day_words; cli/ imports only friday.api)."""
+    return f"{time:%a}, {time:%b} {time.day}"
+
+
 def when(local: str | None) -> str:
-    return f"{moment(local):%a %b %-d} {at(moment(local))}" if local else ""
+    return f"{day_words(moment(local))}, {at(moment(local))}" if local else ""
 
 
 def span(start: str, end: str) -> str:
@@ -203,7 +208,7 @@ def plan(result: dict[str, Any]) -> list[str]:
         if start[:10] != day:
             day = start[:10]
             hours = result["day_hours"].get(day)
-            lines.append(f"{moment(start):%a %b %-d}" + (f"   {hours:g} h" if hours else ""))
+            lines.append(day_words(moment(start)) + (f"   {hours:g} h" if hours else ""))
         lines.append(f"  {times}  {text}")
     header = f"Plan P{result['plan_id']}" + (" (provisional)" if result.get("provisional") else "")
     return [header, *lines]

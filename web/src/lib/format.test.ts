@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dueLabel, hours, lateBy, named, parseLength, sittings, when } from "./format"
+import { dayLabel, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, when } from "./format"
 import { toMin } from "./time"
 
 describe("rule lengths", () => {
@@ -12,20 +12,51 @@ describe("when", () => {
   it("says the time today, the weekday this week, and the date further off", () => {
     expect(when("2026-10-19T14:00", "2026-10-19")).toBe("2pm")
     expect(when("2026-10-23T17:00", "2026-10-19")).toBe("Fri 5pm")
-    expect(when("2026-11-06T17:00", "2026-10-19")).toBe("Fri 6 Nov 5pm")
+    expect(when("2026-11-06T17:00", "2026-10-19")).toBe("Fri, Nov 6, 5pm")
     expect(when("2026-10-23", "2026-10-19")).toBe("Fri")
   })
 
   // 24 Nov, the user's Inbox: Laundry "due Mon 8pm, about 2 days late" and another Laundry "due Mon 8pm, about 4h
   // late": yesterday's Monday and next Monday read the same. A weekday alone is only for the days ahead.
   it("names a day that has passed by its date, never its weekday alone", () => {
-    expect(when("2026-11-23T20:00", "2026-11-24")).toBe("Mon 23 Nov 8pm")
+    expect(when("2026-11-23T20:00", "2026-11-24")).toBe("Mon, Nov 23, 8pm")
     expect(when("2026-11-30T20:00", "2026-11-24")).toBe("Mon 8pm")
-    expect(when("2026-11-23", "2026-11-24")).toBe("Mon 23 Nov")
+    expect(when("2026-11-23", "2026-11-24")).toBe("Mon, Nov 23")
   })
 
   it("reads a repeat's window ending at the day start as the end of the day before", () => {
     expect(when("2026-10-27T04:00", "2026-10-20")).toBe("Mon, end of day")
+  })
+})
+
+// 13 Dec, the user chose US dates ("Thursday, Nov 12"): the month before the day, a comma after the weekday, the
+// time and the year each after a comma; within the week the weekday stays alone, as it was.
+describe("dates in US order", () => {
+  it("put the month before the day and a comma after the weekday", () => {
+    expect(dayLabel("2026-11-12")).toBe("Thu, Nov 12")
+    expect(dayLabel("2026-11-12", { long: true })).toBe("Thursday, November 12")
+    expect(monthDay("2026-11-06")).toBe("Nov 6")
+    expect(monthDay("2026-11-06", { long: true })).toBe("November 6")
+  })
+
+  it("say a year after the day, with a comma", () => {
+    expect(monthDay("2027-11-06", { year: true })).toBe("Nov 6, 2027")
+    expect(monthDay("2026-11-09", { long: true, year: true })).toBe("November 9, 2026")
+  })
+
+  it("put a time further off than a week after the date and a comma; within the week the weekday stays alone", () => {
+    expect(when("2026-11-06T17:00", "2026-10-19")).toBe("Fri, Nov 6, 5pm")
+    expect(when("2026-11-06", "2026-10-19")).toBe("Fri, Nov 6")
+    expect(when("2026-10-20T14:00", "2026-10-19")).toBe("Tue 2pm")
+    expect(when("2026-10-20", "2026-10-19")).toBe("Tue")
+    expect(when("2026-10-25T14:30", "2026-10-19")).toBe("Sun 2:30pm") // six days on: still this week
+    expect(when("2026-10-26T14:00", "2026-10-19")).toBe("Mon, Oct 26, 2pm") // seven: the date
+    expect(when("2026-10-19T14:00", "2026-10-19")).toBe("2pm")
+  })
+
+  it("keep the end of day after the date", () => {
+    expect(when("2026-11-07T04:00", "2026-10-19")).toBe("Fri, Nov 6, end of day")
+    expect(when("2026-10-23T04:00", "2026-10-19")).toBe("Thu, end of day")
   })
 })
 
@@ -43,7 +74,7 @@ describe("typed lengths", () => {
 describe("due labels", () => {
   const at = (local: string) => toMin(local)
   it("show the date a day out, count down within the day, and count up once past", () => {
-    expect(dueLabel("2026-10-30T17:00", at("2026-10-23T09:00"), "2026-10-23")).toEqual({ text: "Fri 30 Oct 5pm", tone: "plain" })
+    expect(dueLabel("2026-10-30T17:00", at("2026-10-23T09:00"), "2026-10-23")).toEqual({ text: "Fri, Oct 30, 5pm", tone: "plain" })
     expect(dueLabel("2026-10-23T17:00", at("2026-10-23T13:48"), "2026-10-23")).toEqual({ text: "in 3h 12m", tone: "soon" })
     expect(dueLabel("2026-10-23T09:00", at("2026-10-23T11:05"), "2026-10-23")).toEqual({ text: "2h 5m over", tone: "over" })
     expect(dueLabel("2026-10-20T09:00", at("2026-10-23T11:00"), "2026-10-23")).toEqual({ text: "3d 2h over", tone: "over" })

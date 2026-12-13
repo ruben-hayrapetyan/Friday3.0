@@ -290,7 +290,7 @@ describe("the add line", () => {
     expect(screen.getByText(/→ No due date\. Friday fits it in where it costs least\. · Enter to set/)).toBeTruthy()
     await user.clear(due)
     await user.type(due, "dec 3 4pm")
-    expect(await screen.findByText(/→ Due Thu 3 Dec, 4pm/, {}, { timeout: 5000 })).toBeTruthy()
+    expect(await screen.findByText(/→ Due Thu, Dec 3, 4pm/, {}, { timeout: 5000 })).toBeTruthy()
     await user.clear(due)
     await user.type(due, "qqqq zzzz")
     expect(await screen.findByText("Can’t read that. Try “fri 5pm” or “oct 30”.", {}, { timeout: 5000 })).toBeTruthy()

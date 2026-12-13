@@ -6,12 +6,11 @@ import { query } from "@/api/client"
 import { Chip, Icon, Seg, useMenuClose } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useSteps } from "@/hooks/useSteps"
-import { clockTime, dur, parseLength, weekday } from "@/lib/format"
+import { clockTime, dayLabel, dur, parseLength, weekday } from "@/lib/format"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { addDays, fromMin, toMin } from "@/lib/time"
 import { fitHint } from "@/lib/fitHint"
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 export interface PickOption<T> {
@@ -174,7 +173,7 @@ export function dueSummary(value: string | null, today: string): string {
   const days = Math.round((toMin(date) - toMin(today)) / 1440)
   // a past due says how long ago (17 Nov: an overdue assignment read "(in -1 days)")
   const away = days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : days < 0 ? `${-days} days ago` : `in ${days} days`
-  return `Due ${weekday(date)} ${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1].slice(0, 3)}, ${clockTime(value)} (${away})`
+  return `Due ${dayLabel(date)}, ${clockTime(value)} (${away})`
 }
 
 /** A length box at least as wide as its hint, so the hint is never cut off (17 Nov: "e.g. 12h, 2.5 ho…" in an

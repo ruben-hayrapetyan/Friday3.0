@@ -12,6 +12,7 @@ from friday.core.dates import (
     MONTH_DAY,
     OFFSET_DAYS,
     WEEKDAY_NAMES,
+    month_day,
     next_weekday,
     parse_duration,
     parse_time_range,
@@ -476,7 +477,7 @@ class Parser:
     def warn_if_ambiguous(self, word: str, day: date) -> None:
         match = MONTH_DAY.match(word)
         if match and int(match[1]) <= 12 and int(match[2]) <= 12 and match[1] != match[2]:
-            self.result.warnings.append(f"{word} read as {day:%b} {day.day}")
+            self.result.warnings.append(f"{word} read as {month_day(day)}")
 
     def move_to(self, day: date) -> None:
         """An event's times, on this day, its length kept: `party 11pm 2h sat` ends at 1am Sunday, not 1am Saturday

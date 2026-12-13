@@ -39,7 +39,7 @@ describe("how far off an exam is", () => {
   })
 
   it("writes its sitting on a 12-hour clock", () => {
-    expect(sitting("2026-10-27T19:30", "2026-10-27T21:00")).toBe("Tue 27 Oct, 7:30pm–9pm")
+    expect(sitting("2026-10-27T19:30", "2026-10-27T21:00")).toBe("Tue, Oct 27, 7:30pm–9pm")
   })
 })
 
