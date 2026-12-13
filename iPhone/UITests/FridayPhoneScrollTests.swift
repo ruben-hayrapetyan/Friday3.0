@@ -59,4 +59,67 @@ final class FridayPhoneScrollTests: XCTestCase {
     func testASwipeStartedOnEmptyTimeMovesTheDay() { scrolls(from: CGVector(dx: 0.8, dy: 0.66), "on empty time") }
 
     func testASwipeStartedOnTheHoursMovesTheDay() { scrolls(from: CGVector(dx: 0.06, dy: 0.6), "on the hours") }
+
+    // 13 Dec, the user: "the app just sometimes switches the day that i'm looking at"
+
+    func dayShown() -> String { app.staticTexts["calendar.day"].label }
+
+    /// A drag from `start` by (dx, dy) points, as a finger moves: held still first for `hold` seconds.
+    func drag(from start: CGVector, dx: CGFloat, dy: CGFloat, hold: TimeInterval = 0.05, velocity: CGFloat = 600) {
+        let from = app.coordinate(withNormalizedOffset: start)
+        from.press(forDuration: hold, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)),
+                   withVelocity: XCUIGestureVelocity(velocity),
+                   thenHoldForDuration: 0.1)
+        sleep(2)
+    }
+
+    func blockStart(_ title: String) -> CGVector {
+        let block = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", \(title)")).firstMatch
+        XCTAssert(block.waitForExistence(timeout: 5))
+        let screen = app.windows.firstMatch.frame
+        return CGVector(dx: block.frame.midX / screen.width, dy: (block.frame.minY + 12) / screen.height)
+    }
+
+    func testABlockMovedWithAFingerDriftingSidewaysStaysOnItsDay() {
+        let before = dayShown()
+        drag(from: blockStart("gym"), dx: 70, dy: 20, hold: 0.8)  // held, moved a little down, the finger drifting
+        print("DAY after a drifting block drag: \(dayShown())")
+        XCTAssertEqual(dayShown(), before, "moving a block never changes the day")
+    }
+
+    func testADiagonalScrollStaysOnItsDay() {
+        let before = dayShown()
+        drag(from: CGVector(dx: 0.3, dy: 0.7), dx: 80, dy: -60, velocity: 1500)  // a quick flick, more across than up
+        print("DAY after a diagonal flick: \(dayShown())")
+        XCTAssertEqual(dayShown(), before, "a scroll isn't a swipe to the next day")
+    }
+
+    func testAClearSwipeAcrossStillGoesToTheNextDay() {
+        let before = dayShown()
+        drag(from: CGVector(dx: 0.85, dy: 0.6), dx: -260, dy: 8, velocity: 1500)
+        print("DAY after a swipe across: \(dayShown())")
+        XCTAssertNotEqual(dayShown(), before, "a swipe across is the next day")
+    }
+
+    func testAShortSidewaysNudgeStaysOnItsDay() {
+        // a thumb's nudge while reading the day: not a swipe to another day
+        let before = dayShown()
+        drag(from: CGVector(dx: 0.6, dy: 0.62), dx: 42, dy: 14, velocity: 300)
+        print("DAY after a sideways nudge: \(dayShown())")
+        XCTAssertEqual(dayShown(), before, "a nudge isn't a swipe")
+    }
+
+    func testDraggingABlocksEdgeWithAFingerDriftingSidewaysStaysOnItsDay() {
+        let before = dayShown()
+        let start = blockStart("gym")
+        app.coordinate(withNormalizedOffset: start).press(forDuration: 0.8)  // held and let go: its edges to drag
+        let top = app.descendants(matching: .any)["handle.top"]
+        XCTAssert(top.waitForExistence(timeout: 5))
+        let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 55, dy: 25)), withVelocity: 300,
+                   thenHoldForDuration: 0.1)
+        sleep(2)
+        print("DAY after a drifting edge drag: \(dayShown())")
+        XCTAssertEqual(dayShown(), before, "lengthening a block never changes the day")
+    }
 }

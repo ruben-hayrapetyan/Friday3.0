@@ -679,6 +679,18 @@ await test("phone: a round with nothing new redraws nothing (12 Dec: scrolling \
     watching.cancel()
 }
 
+await test("day: only a meant swipe across turns the day (13 Dec: \"switches the day that i'm looking at\")") {
+    check(Day.swiped(across: -90, down: 12) == 1 && Day.swiped(across: 90, down: -12) == -1, "across: next, before")
+    check(Day.swiped(across: -42, down: 14) == nil, "a thumb's nudge: no")
+    check(Day.swiped(across: -61, down: -40) == nil && Day.swiped(across: 80, down: 41) == nil, "a diagonal: a scroll, not a swipe")
+    check(Day.swiped(across: -61, down: 30) == 1, "twice as far across as down: a swipe")
+    check(Day.swiped(across: -30, down: 4, heading: -200) == 1, "a quick flick across")
+    check(Day.swiped(across: -30, down: 4, heading: -100) == nil && Day.swiped(across: -20, down: 2, heading: -300) == nil,
+          "a flick too short, or a twitch")
+    check(Day.swiped(across: -30, down: 4, heading: 200) == nil, "a flick that turned back")
+    check(Day.swiped(across: 4, down: -300) == nil, "a scroll")
+}
+
 await test("sample week: Alex's Thursday at 2pm, every change answered at once and kept on this phone (12 Dec)") {
     // for App Review and anyone without a Mac: "See a sample week" on the no-Mac screen
     let json = try Data(contentsOf: URL(fileURLWithPath: "Resources/SampleWeek.json"))
