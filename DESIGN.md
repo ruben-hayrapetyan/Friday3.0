@@ -1,8 +1,8 @@
 # Friday — Design Document
 
-Version 3 · Oct 18, 2026
+Version 3 · first written Oct 18, 2026 · kept current as of December 2026
 
-This is the specification for Friday, built from scratch in an empty repository. Its scheduler is an energy sampler with walls (sections 10–11), chosen by a research program that compared it with a staged CP-SAT engine on one shared evaluator; its learning layer (section 21) comes from the same research. Sections 1–21 are specified in full, except 21.7. Sections 22–23 are outlines, to be specified properly after a few weeks of daily use. Where this document gives a number (a weight, a threshold, a time limit), it is a starting value to verify, not a fact.
+This is the specification for Friday. It began as the plan for a build from scratch and is kept up to date as Friday changes: where it and the code disagree, the code is right and this document is the one to fix. Its scheduler is an energy sampler with walls (sections 10–11), chosen by a research program that compared it with a staged CP-SAT engine on one shared evaluator; its learning layer (section 21) comes from the same research. Section 23 is an outline. Where this document gives a number (a weight, a threshold, a time limit), it is a starting value to verify, not a fact.
 
 ---
 
@@ -20,7 +20,7 @@ The goal: you never think about when to do things; you trust the plan; it lets y
 4. **Exact explanations.** Every cost the engine optimizes can be recomputed from a solution, to the integer.
 5. **Convex penalties only.** Every rule is a slot price, a ban, or a linear quantity with a hinge curve whose slopes are non-negative. Every rule is compiled into the kernel and must match the evaluator exactly (11.5).
 6. **The plan is a budget, not a script.** The only thing that must hold is that deadlines stay feasible. Everything else bends around what you actually do.
-7. **No agent inside Friday.** An LLM may only (a) extract items from documents into a review inbox (mail and documents by `llm.model`; calendar entries' kinds and titles sorted by the smaller `llm.small_model`, M13) and (b) translate a quick-add line the grammar cannot parse into one command that you confirm. Agents drive Friday from outside, through the same commands as everything else.
+7. **No agent inside Friday.** An LLM never plans and never changes anything on its own: it only proposes, and you confirm. It may (a) extract items from documents into a review inbox (mail and documents by `llm.model`; calendar entries' kinds and titles sorted by the smaller `llm.small_model`, M13); (b) read a quick-add line the grammar cannot parse into fields you confirm (`ask_ai`); (c) turn a request in your own words, or a rule the Rules page's grammar can't read, into Friday's own commands that you apply one at a time or all at once (`ask_claude`); and (d) rate how much each upcoming event needs attending, so triage can offer one to skip (`commands/rating.py`). Agents drive Friday from outside, through the same commands as everything else.
 8. **One command vocabulary.** Every interface is generated from one registry. Every command supports preview and undo and records who issued it.
 9. **Mechanism in code, policy in settings.** No personal preference is hard-coded. Settings are data; the personal build may also load Python rule plugins.
 10. **Readable code** (section 4.4). You will edit this code by hand.
@@ -29,7 +29,7 @@ The goal: you never think about when to do things; you trust the plan; it lets y
 
 ### Non-goals
 
-A native mobile app; an in-app agent; editing through Google Calendar; multi-user features beyond the seams; travel time and locations in the engine; scheduling with other people.
+An in-app agent; editing through Google Calendar; multi-user features beyond the seams; locations and travel time in the engine (beyond fixed minutes kept around events you name, a `travel` rule); scheduling with other people. Friday's clients, the iPhone app among them, are in section 3.6.
 
 ---
 
@@ -48,7 +48,7 @@ A native mobile app; an in-app agent; editing through Google Calendar; multi-use
 | Flexible item | An item Friday places (work, errands, meals within a window) |
 | Unit | 15 minutes; the unit of all durations in the engine |
 | Slot | One cell of the scheduler's grid: 15 minutes in the fine zone, 30 minutes in the coarse zone |
-| Planning day | From `day_start` (04:00) to the next day's 04:00, so 01:00 work counts as the night before. The calendar draws by date: 01:00 is under the next date's column, and work over midnight is two pieces (15 Nov) |
+| Planning day | From `day_start` (4am) to the next day's 4am, so 1am work counts as the night before. The calendar draws by date: 1am is under the next date's column, and work over midnight is two pieces (15 Nov) |
 | Horizon | The scheduler's detailed window (default 14 planning days from now). The allocator looks further (default 12 weeks) |
 | Block | One run of consecutive slots of one item in a plan. Its key is `item_id@start` and is stable across plans |
 | Plan | All blocks from one scheduler run. One plan is current. A **provisional** plan is the executor's instant preview |
@@ -73,20 +73,20 @@ A native mobile app; an in-app agent; editing through Google Calendar; multi-use
 | Pace | A saved set of dial values with a name: Normal (the default), Easy, Push, or your own. Switching pace can last a set time, after which Friday returns to the default. Unrelated to pacing lines |
 | Shove | Clearing time for yourself: a fixed item of kind `shove` |
 | Tentative | An item placed in a gap without committing to a time ("store run sometime this weekend"). It never anchors the plan |
-| Progress | Recorded work on an item: from the timer, the evening review, a slider, a retroactive log, or an assumption |
-| Review | The daily 30-second check of what actually happened today |
+| Progress | Recorded work on an item: from the timer, the review, a slider, a retroactive log, or an assumption |
+| Review | The check of what actually happened, asked in the Inbox task by task, only where Friday doesn't know (section 8) |
 | Command | One action in Friday's vocabulary: `add`, `done`, `pin`, `shove`, … (section 9) |
-| Actor | Who issued a command: `you` (web), `cli`, `job`, or `agent:<name>` |
+| Actor | Who issued a command: `you` (the web and Mac apps), `cli`, `job`, `config` (`friday.toml`), `phone` (the iPhone app), `sync:<source>` (a trusted calendar or a connected app), or `mcp:<name>` (an assistant's token) |
 
 ---
 
 ## 2. A day with Friday
 
-- **Morning.** A notification shows today's three big rocks: *PS5 (2 h, due Wed), Project draft (1.5 h, on track), Laundry.* Opening the app shows Now: *PS5, 10:00–12:00*, with two safe swaps underneath.
-- **10:20.** You type `reading ch 4 #psych due fri ~1h` into quick-add. Chips appear as you type. Enter: the item appears in To-do under This week. A ghost shows where it will probably land, and two seconds later the solver confirms it.
-- **11:00.** You'd rather do the reading now. You tap it in Now's safe swaps; the timer starts; PS5 reflows to the afternoon.
-- **15:00.** Friends invite you out. You select 15:00–19:00 and press Shove. Friday says that nothing becomes late, and that PS5 moves to 20:00–22:00.
-- **Evening.** A notification: *Review today (30 s).* You swipe: reading done, PS5 about half done, laundry not done. Friday asks nothing else.
+- **Morning.** Friday's first look of the day opens with the brief, today's three big rocks: *PS5 (2 h, due Wed), Project draft (1.5 h, on track), Laundry.* Now shows *PS5, 10am–12pm*, with two safe swaps underneath.
+- **10:20am.** You type `reading ch 4 #psych due fri ~1h` into quick-add. Chips appear as you type. Enter: the item appears in To-do under This week. A ghost shows where it will probably land, and two seconds later the solver confirms it.
+- **11am.** You'd rather do the reading now. You tap it in Now's safe swaps; the timer starts; at the next replan PS5 moves to the afternoon.
+- **3pm.** Friends invite you out. You select 3pm–7pm and press Shove. Friday says that nothing becomes late, and the new plan moves PS5 to 8pm–10pm.
+- **Evening.** The Inbox's count shows the day's review, only what Friday can't account for (the reading was timed): PS5 about half done, laundry not done. Friday asks nothing else.
 - **Night.** The allocator notices the project is behind its pacing line and raises its quota for this week. Tomorrow's plan reflects it.
 - **Next Monday.** You wake up sick. `friday pace easy --for 5d`. Friday previews the change (book writing paused, hard work spread evenly, heaviest day 4.5 h, every deadline still met) and you apply it. On Saturday it goes back to Normal by itself.
 
@@ -100,10 +100,10 @@ One Python package, `friday`, in layers. A module imports only from its own laye
 
 ```text
  5  cli/                                   Typer client. Imports only friday.api.
- 4  server/                                FastAPI app, SSE, solver worker, job loop, (later) MCP.
- 3  commands/ estimate/ notify/ ingest/ sync/ learn/ sim/
-                                           Command implementations, estimates, notifications,
-                                           outside world, learning, simulator.
+ 4  server/                                FastAPI app, SSE, solver worker, placer, job loop, MCP, phone listener.
+ 3  commands/ estimate/ notify/ ingest/ sync/ integrations/ sim/
+                                           Command implementations, estimates, webhooks,
+                                           outside world (feeds, mail, Google, connected apps), simulator.
  2  planner/                               The only code that turns database state into engine inputs and back.
  1  engine/  learn/                        Pure: scheduler, allocator, executor, rules, evaluator, explain;
                                            learn/: preference fitting and the supervisor's maths. No db, clock or network.
@@ -113,8 +113,8 @@ One Python package, `friday`, in layers. A module imports only from its own laye
 
 Extra rules:
 
-1. `engine/` imports only `core/` modules that have no I/O (`time`, `items`, `textnorm`), the standard library, pydantic, numpy, numba and OR-Tools.
-2. Within layer 3, `commands/` may import the other layer-3 packages. No other layer-3 package imports another, except that `ingest/` may use `estimate/` and `sync/google_auth`, and `sim/` may use `commands/`.
+1. `engine/` imports only `core/` modules that have no I/O (`time`, `items`, `textnorm`, `pace`), the standard library, pydantic, numpy, numba and OR-Tools; `learn/` the same core modules, pydantic, numpy and scipy.
+2. Within layer 3, `commands/` may import the other layer-3 packages. No other layer-3 package imports another, except that `ingest/` may use `estimate/` and `sync/google_auth`, `sim/` may use `commands/`, and `integrations/` may use `commands/`, `ingest/ics`, `sync/google_auth`, `sync/gmail` and `sync/imap_any`.
 3. `cli/` imports only `friday.api`. It talks to the server over HTTP and runs on any machine.
 4. Only `planner/`, `commands/` and `server/` write to the database.
 5. The web app (`web/`) is a separate TypeScript project. Its only contract with Python is the OpenAPI schema the server generates.
@@ -125,15 +125,16 @@ Extra rules:
 | --- | --- |
 | `fridayd` (API process) | FastAPI on uvicorn (one worker); command execution; the executor; SSE; a job thread waking every 30 s |
 | Solver worker | One child process (`multiprocessing`, spawn) that receives snapshots and returns solutions. Started and supervised by `server/worker.py` |
+| Placer | One child process (spawn) that makes the quick placement after a change has answered, keeps it for the plan view and publishes `plan.provisional` (`server/placer.py`) |
 | Web app | In development, the Vite dev server proxying `/api` and `/events` to `fridayd`. In production, built files served by `fridayd` |
 
 ### 3.3 Flows
 
-1. **A command arrives** (web, CLI, job or agent). In one transaction, Friday validates it, applies it, writes a `command_log` row (actor, input, result, undo data) and raises the plan generation. On commit it publishes an SSE `items.changed` event.
-2. **Instant feedback.** If the command affects the schedule, the executor computes a provisional placement in milliseconds. This is returned in the response and published as `plan.provisional`, and the web app draws it as ghosts.
+1. **A command arrives** (web, Mac or iPhone app, CLI, job or agent). In one transaction, Friday validates it, applies it, writes a `command_log` row (actor, input, result, undo data) and raises the plan generation. On commit it publishes an SSE `items.changed` event.
+2. **Instant feedback.** The command answers as soon as it is saved. If it affects the schedule, the placer process then makes a provisional placement in milliseconds (14.6), keeps it for the plan view and publishes `plan.provisional`, and the app redraws the plan with it. A preview, and a command from the CLI, get the placement in the response.
 3. **Debounce.** Three seconds after the last schedule-affecting command, the planner takes a snapshot and sends it to the worker. If a newer generation arrives while a solve is running, the worker is stopped (section 15.5) and the newer snapshot is solved instead.
 4. **Plan.** The worker runs the allocator, then the scheduler (construct → repair → fallback if needed → anneal), checks the result with the evaluator, and returns it. The planner assembles blocks, costs and the change list, saves the plan as current, and publishes `plan.changed`.
-5. **Jobs** (every 30 s, catching up after downtime): nightly replan, series materialization, end-of-day assumptions, notifications, backups, and (later) connectors and Google sync.
+5. **Jobs** (every 30 s, catching up after downtime; `server/jobs.py`): the nightly replan with series materialization, end-of-day assumptions, learning refits and a backup; a warm replan when a block boundary has passed; reading calendars, mail and connected apps; publishing to Google Calendar; applying `friday.toml`; and looking for updates.
 
 ### 3.4 When something fails
 
@@ -160,6 +161,18 @@ Extra rules:
 | Energy sampler with walls | Staged CP-SAT, or penalties in a Boltzmann machine | ~15× faster plans, deterministic by step budget, every avoidable deadline met; penalties and pure Boltzmann encodings lost the deadline guarantee in research (section 10) |
 | An LP for the allocator, CP-SAT for the deadline fallback | Sampling everywhere | Small exact problems where a solver is fast and provably right |
 
+### 3.6 Clients
+
+Every client talks to the same `fridayd` through the same commands; planning happens only there.
+
+| Client | What it is |
+| --- | --- |
+| Web app (`web/`) | The React app (section 18), served by `fridayd`. The Mac app shows it |
+| Mac app (`Mac/`) | How Friday is installed: a macOS app that bundles `fridayd`, its own Python, the web app and the compiled planner (`Mac/build.sh`, `Mac/bundle.sh`), starts the server and shows the web app in a window. It also sends the Mac's calendars and Reminders to the server (`mac_sync`, `reminders_sync`) |
+| iPhone app (`iPhone/`) | Friday on your iPhone, linked to the Mac's Friday through a record zone in your own iCloud (`Mac/Sources/LinkZone.swift`). The Mac app saves the `phone_snapshot` query's answer there (one `PhoneSnapshot`: the Mac's own Dock, week, To-do and Inbox, marked `provisional` while a quick placement waits for the solve) and runs what you change on the phone as commands with actor `phone`, which may run only what `registry.PHONE_COMMANDS` lists. It says how the link is going with `phone_link_report`. Planning, rules and settings stay on the Mac |
+| Linux (test users only) | `fridayd` and the web app, used in a browser; installed by a one-line script whose pass comes from the invite page (`site/join.js`) |
+| CLI and assistants | `friday` (section 19) and MCP (22.8), over the same HTTP API |
+
 ---
 
 ## 4. Repository, dependencies and code style
@@ -183,10 +196,12 @@ friday/
       settings.py                 # settings models, defaults, validation
       pace.py                     # dials, paces, and how dials scale settings per day (pure)
       db.py                       # connection, migrations, small query helpers
-      migrations/001_initial.sql
+      presets.py  guess.py        # the built-in presets; a title's kind from its words
+      migrations/                 # 001_initial.sql … one numbered file per change
     api/
-      commands.py                 # pydantic Input/Output per command, the verb list
-      types.py                    # shared response types (Item, Block, Plan, Now, ...)
+      commands.py                 # pydantic Input/Output per command
+      types.py  views.py          # shared response types (Item, Block, Plan, Now, PhoneSnapshot, ...)
+      verbs.py                    # every command and query with its route (written by scripts/make_verbs.py)
     engine/
       problem.py                  # Problem, EngineItem, Solution
       pwl.py                      # Lin, Curve, Measure
@@ -196,7 +211,9 @@ friday/
       evaluate.py                 # independent exact evaluator: stage values, per-rule totals
       checker.py                  # every wall violation of a plan
       compile.py                  # Problem + rules -> flat arrays for the kernel
-      kernel.py                   # numba: state, incremental energy, walls, the 11 moves
+      kernel.py                   # numba: state, incremental energy, walls
+      moves.py  chain.py          # the 11 moves; the Metropolis chain over the kernel
+      prune.py  waits.py          # pruning (11.2); what waits for what, in topological order
       construct.py                # earliest-deadline construction honoring every wall
       repair.py                   # deadline-stage repair with penalties
       cpsat_deadlines.py          # CP-SAT deadline fallback (11.10)
@@ -210,28 +227,39 @@ friday/
       state.py                    # dial-seeded hidden state: inference and the gate (opt-in)
       proposals.py                # missing-rule templates and cross-validated gain
       queries.py                  # which comparisons to ask
+      durations.py  energy.py     # learned lengths and the learned energy map (21.7)
     planner/
       snapshot.py                 # db state -> Snapshot (frozen, picklable)
-      build.py                    # Snapshot -> Problem (grid, pruning, pins, locks)
+      build.py                    # Snapshot -> Problem (grid, pruning, pins, locks, the rules it adds, 12.6)
       inputs.py                   # allocator and executor inputs, over their longer spans
       assemble.py                 # Solution -> blocks, costs, change list, report
-      service.py                  # replan, what_if, preview, why, why_not, triage, now
+      service.py                  # replan, what_if, preview, lock conflicts, provisional
+      views.py                    # why, why_not, triage, change lists
+      even_cut.py  late_cutoff.py  holds.py  ...   # planner-level rules and the rest of the planner
     commands/
       registry.py                 # @command decorator, context, transaction, log, undo
-      items.py  pins.py  progress.py  series.py  shove.py  settings.py  review.py  queries.py
-    estimate/durations.py         # length estimates and bias (section 6.6); Bayesian version in M9
-    notify/                       # rules for when to notify; channels: webpush, ntfy
+      items.py  pins.py  progress.py  series.py  shove.py  settings.py  reviews.py  queries.py
+      inbox.py  decisions.py  phone_link.py  ...   # one module per area; the full list is api/verbs.py
+    estimate/durations.py         # length estimates and bias (section 6.6); the learned version is learn/durations.py
+    notify/webhooks.py            # webhooks (22.8); notifications were removed (section 20)
+    ingest/                       # ICS feeds, LLM extraction, the calendar sorter, the AI providers (22)
+    sync/                         # Google Calendar and Gmail, IMAP mail, Google sign-in
+    integrations/                 # connected apps: Todoist, Notion, Asana, Trello, Microsoft, … (22)
     sim/                          # semester generator, simulated user families, metrics
     server/
       app.py                      # FastAPI app; routes generated from the registry
       events.py                   # SSE hub
       worker.py                   # solver worker process and supervision
+      placer.py                   # the quick placement after a change, in its own process (3.3)
       jobs.py                     # job loop
-      main.py                     # `fridayd` (serve, init)
+      config.py                   # applying friday.toml (22.9)
+      mcp.py  phone.py            # MCP server; the phone's listener over Tailscale
+      main.py                     # `fridayd` (serve, init, mcp, google-login, …)
     cli/
-      main.py                     # Typer app generated from friday.api.commands
+      main.py                     # Typer app generated from friday.api.verbs
       render.py                   # terminal output
   web/                            # React + TypeScript (section 18)
+  Mac/  iPhone/                   # the Mac app and the iPhone app (3.6)
   tests/                          # one folder per layer, plus test_layers.py, scenarios/, bench/
 ```
 
@@ -243,25 +271,26 @@ friday/
 | --- | --- | --- |
 | numpy, numba | engine | the compiled scheduling kernel |
 | scipy | learn | fitting the preference model |
-| ortools | engine | GLOP for the allocator, CP-SAT for the deadline fallback |
+| ortools | engine | the allocator's LP (HiGHS through OR-Tools' linear solver, GLOP when HiGHS isn't there), CP-SAT for the deadline fallback |
 | pydantic (v2) | core, api, server | settings, command schemas, validation |
 | python-dateutil | core | RRULE |
 | rapidfuzz | core | title similarity |
 | fastapi, uvicorn | server | HTTP, OpenAPI |
 | typer, httpx, rich | cli | commands, HTTP client, output |
-| tomli-w | core | writing the TOML settings export (reading uses stdlib `tomllib`) |
-| pywebpush | notify | Web Push (M8) |
-| pytest, hypothesis, ruff | dev | tests, property tests, lint |
+| tomli-w | core | writing settings as TOML (reading uses stdlib `tomllib`) |
+| icalendar, anthropic, google-auth-oauthlib, google-api-python-client, mcp | ingest, sync, integrations, server | the outside world (M10, section 22) |
+| segno | commands | the QR code a phone scans to pair (Settings → Phone; approved 8 Nov, C61) |
+| pytest, pytest-xdist, hypothesis, ruff, selenium, playwright | dev | tests, property tests, lint, browser tests (`tests/walk/`) |
 
-Later milestones add `icalendar`, `anthropic` and the Google client libraries (M10), and `mcp` (M10). Anything else needs approval. Approved since: `segno` (8 Nov, C61), the QR code a phone scans to pair (Settings → Phone).
+Anything else needs approval.
 
-**Web, managed with `pnpm`:** React 18+, TypeScript, Vite, TanStack Query, React Router, Tailwind CSS, shadcn/ui (Radix primitives) and `cmdk` for the palette, `openapi-typescript` for the generated client types, `vite-plugin-pwa` (M8), Vitest and Playwright. There is no calendar library: the grid is our own component (section 18.4). There is no global state library unless one is clearly needed; React state and TanStack Query come first.
+**Web, managed with `pnpm`:** React, TypeScript, Vite, TanStack Query, React Router, Tailwind CSS with Radix primitives (shadcn/ui), `openapi-typescript` for the generated client types, `vite-plugin-pwa`, Vitest with Testing Library and happy-dom, and three.js for the walk-through's 3D town (`web/src/dialogs/walk/`). There is no calendar library: the grid is our own component (section 18.4). There is no global state library unless one is clearly needed; React state and TanStack Query come first.
 
 ### 4.3 Where to change what
 
 | To change… | Edit |
 | --- | --- |
-| A preference, weight, sleep time, preset, threshold | Settings in the app, or `friday settings set` |
+| A preference, weight, sleep time, preset, threshold | Settings in the app, `friday settings-set KEY VALUE`, or `friday.toml` (22.9) |
 | How hard Friday pushes you right now | The dials, or switch pace: `friday pace …` (section 17.6) |
 | A rule only you need | A Python plugin in `~/.config/friday/rules/` (section 17.4) |
 | How a built-in rule computes | `engine/rules/prices.py` or `measures.py` |
@@ -325,15 +354,15 @@ Every item has all eight facets. Most have defaults, so a typical item sets two 
 | Facet | Field(s) | Options | Notes |
 | --- | --- | --- | --- |
 | When | `when` | `fixed` · `window` · `anytime` | `fixed`: `start_utc`, `end_utc` exact. `window`: `release_utc` (null = now) and `due_utc` (null = no deadline). `anytime`: neither |
-| Amount | `amount` | `fixed` · `elastic` · `target` · `open` | `fixed`: `duration_units`. `elastic`: `min_units`, `ideal_units`, `max_units`. `target`: `target_units` and `cap_units` (default ⌈1.5 × target⌉) inside the window. `open`: no amount; `daily_ceiling_units` (default 12 = 3 h) caps it per day. Open items fill free time, never overflow and are never late (section 12.2, `open_value`) |
+| Amount | `amount` | `fixed` · `elastic` · `target` · `open` | `fixed`: `duration_units`. `elastic`: `min_units`, `ideal_units`, `max_units`. `target`: `target_units` and `cap_units` (default ⌈1.5 × target⌉) inside the window. `open`: no amount; `daily_ceiling_units` (default 4 = 1 h; at 3 h a book took every free afternoon, M15) caps it per day. Open items fill free time, never overflow and are never late (section 12.2, `open_value`) |
 | Shape | `shape`, `min_chunk_units`, `max_chunk_units`, `chunk_cost` | `one_sitting` · `split` | `split` items may have a minimum chunk (default 2 units = 30 min) and a maximum. `chunk_cost` (0 … 1, default from the preset) is the size-proportional cost of each extra chunk: with 0.1, each extra chunk of a 4-hour item costs 0.4 × the `chunk_cost` rule's weight in points. Spreading work across days, or keeping it to few, is a rule that names the work (`spread`, `cluster`, 12.2), not a facet (14 Nov) |
 | Firmness | `firmness`, `importance` | `hard` · `soft` · `none`; importance 1–5 | `hard` deadlines are settled in the deadlines stage, guarded by walls (11.4) and watched by the executor. `soft` lateness is a preference. `none` means the due date is only a pacing target |
 | Value | `neglect_carry` | 0 … 1 | Targets only: the share of last window's shortfall added to this window's target (default 0.5) |
 | Relations | `parent_id`; `dependencies` table | — | Projects are trees. A dependency says B may only start once a fraction of A is done, after a lag (section 6.4) |
 | Context | `energy`, `location` | energy `deep` · `light` · `physical` · `social` · null; location text | Energy drives deep-run limits and energy prices. Location is stored but not used by the engine yet |
-| Certainty | `certainty` | `planned` · `tentative` | `tentative`: placed in a real gap inside its window, never anchors the plan, never counted as moved; made real by `start` or a matching shove (section 15.4) |
+| Certainty | `certainty` | `planned` · `tentative` | `tentative`: placed in a real gap inside its window, never anchors the plan, never counted as moved; made real by `start` |
 
-Fixed items also have `event_kind` (class, meeting, shove, other → buffers from settings) and `blocks_time` (0 = shown but schedulable over).
+Fixed items also have `event_kind` (class, meeting, exam, shove, other → buffers from settings) and `blocks_time` (0 = shown but schedulable over).
 
 ### 6.2 Presets
 
@@ -341,10 +370,12 @@ Presets live in settings as data: name → facet defaults. You can edit them and
 
 | Preset | When | Amount | Shape | Firmness | Energy | Other |
 | --- | --- | --- | --- | --- | --- | --- |
+| Task | window | fixed | one sitting | hard | null | a to-do whose title says nothing more ("Book dentist"); 30 min (C97) |
+| Work task | window | fixed | split, min 30 min | hard | deep | from a work tracker (Asana, Jira, Linear, GitHub, Trello, Notion); 1 h |
 | Assignment | window | fixed | split, min 30 min | hard | deep | importance 3 |
 | Project | window | fixed | split, min 60 min | hard | deep | pacing linear; may have children |
 | Reading | window | fixed | split, min 30 min | soft | light | |
-| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam |
+| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam; pointless once late, so never planned after it (12.6) |
 | Class | fixed | — | — | — | — | event_kind class; usually a series |
 | Exam | fixed | — | — | — | — | event_kind exam (15 min kept free before); prep comes `before:` it |
 | Meeting | fixed | — | — | — | — | event_kind meeting |
@@ -352,11 +383,13 @@ Presets live in settings as data: name → facet defaults. You can edit them and
 | Event | fixed | — | — | — | — | event_kind other; any other fixed time |
 | Errand | window | fixed | one sitting | none | physical | |
 | Chore | window | fixed | one sitting | none | physical | |
-| Routine | window | elastic | one sitting | none | — | e.g. meals: lunch 11:30–14:30, 20–45 min; not work, so load rules leave it out (M16) |
+| Routine | window | elastic | one sitting | none | — | e.g. meals: lunch 11:30am–2:30pm, 20–45 min; not work, so load rules leave it out (M16) |
 | Habit | window | fixed | one sitting | none | null | usually a series with a count per window |
 | Goal | window | target | split, min 30 min | none | deep | weekly series; neglect carry 0.5 |
-| Side project | anytime | open | split, min 45 min | none | deep | a book, a personal project; fills free time; daily ceiling 3 h |
+| Side project | anytime | open | split, min 45 min | none | deep | a book, a personal project; fills free time; daily ceiling 1 h |
 | Maybe | window | fixed | one sitting | none | null | certainty tentative |
+
+Out of school (setup asks), the school kinds (Assignment, Reading, Exam prep, Class, Exam) are hidden and never guessed (`core/presets.py`, C97).
 
 ### 6.3 Series and occurrences
 
@@ -398,7 +431,7 @@ A **series** creates items. It stores:
 | `… until 12-11` | `…;UNTIL=<that date, 23:59:59 local>` | … until Dec 11 |
 | `rrule:…` | as written | as `describe` renders it |
 
-Rules are evaluated in local time with `dateutil.rrule`, so "every Monday 08:00" stays at 08:00 across daylight-saving changes.
+Rules are evaluated in local time with `dateutil.rrule`, so "every Monday 8am" stays at 8am across daylight-saving changes.
 
 **Editing.**
 
@@ -471,29 +504,34 @@ One SQLite file, WAL, foreign keys on, `STRICT` tables, `CHECK` on every enum. N
 | --- | --- | --- |
 | `users` | id, name, timezone | One row in the personal build |
 | `areas` | id, name, color, archived | |
-| `series` | id, template (JSON facets), rrule, dtstart_local, per_window, release_offset_min, due_offset_min, active, timestamps | |
-| `items` | id, title, notes, preset, area_id, tags (JSON), parent_id, every facet column from 6.1, event_kind, blocks_time, buffer_before_min, buffer_after_min, status (`todo` `done` `dropped` `skipped`), series_id, occurrence_date, occurrence_n, detached, duration_source (`you` `estimate` `preset`), your_estimate_units, friday_estimate_units, estimate_detail (JSON), timestamps, completed_utc | Fixed items, flexible items and shoves all live here |
+| `series` | id, template (JSON facets), rrule, dtstart_local, per_window, release_offset_min, due_offset_min, active, timestamps; later external_id, min_gap_days, zone, ends_on, stopped_items, ended_items | |
+| `items` | id, title, notes, preset, area_id, tags (JSON), parent_id, every facet column from 6.1, event_kind, blocks_time, buffer_before_min, buffer_after_min, status (`todo` `done` `dropped` `skipped`), series_id, occurrence_date, occurrence_n, detached, duration_source (`you` `estimate` `preset`), your_estimate_units, friday_estimate_units, estimate_detail (JSON), timestamps, completed_utc; later color, free, long_term, expires (pointless once late, 12.6), background | Fixed items, flexible items and shoves all live here |
 | `dependencies` | id, item_id, depends_on_id, fraction, lag_min | |
 | `pins` | id, item_id, start_utc, end_utc, kind (`preferred` `locked`), created_utc | Your placements. They survive replans; ids are stable |
-| `plans` | id, created_utc, generation, reason, status (`current` `replaced` `preview` `waiting`), stage_values (JSON), solve_seconds, report (JSON) | Only one current plan (partial unique index) |
+| `plans` | id, created_utc, generation, reason, status (`current` `replaced` `preview` `waiting`), stage_values (JSON), solve_seconds, report (JSON) | Only one current plan (partial unique index). No plan has waited since 27 Oct (15.3) |
 | `blocks` | plan_id, item_id, start_utc, end_utc, cost (JSON), tentative | Key `item_id@start_utc`. No state column: what happened lives in `progress` |
 | `progress` | id, item_id, start_utc (null for slider), end_utc, minutes, source (`timer` `review` `slider` `retro` `assumed`), block_key, created_utc | Section 8 |
-| `timer` | item_id, start_utc | At most one row |
+| `timer` | item_id, start_utc | One row per running timer: up to 3 at once with `start … alongside` (section 8) |
 | `reviews` | date, submitted_utc | Which days were reviewed |
 | `completions` | item_id, area, preset, norm_title, your_estimate_units, friday_estimate_units, actual_minutes, actual_source, completed_utc | Copied at completion so history survives later edits |
 | `day_overrides` | date, bedtime, wake, margin_min, cap_hours | |
 | `pace_periods` | id, pace_name (null = custom), dials (JSON), start_date, end_date (planning dates, inclusive; null = until changed), created_utc | Section 17.6. At most one period covers any day; days with none use the default pace |
 | `settings` | key, value (JSON), version, updated_utc | Section 17 |
 | `command_log` | id, at_utc, actor, command, input (JSON), result (JSON), undo (JSON), idempotency_key (UNIQUE), undone_by | Section 9 |
-| `notifications` | id, kind, item_id, dedup_key (UNIQUE), channel, sent_utc, acted | Section 20 |
+| `notifications` | id, kind, item_id, dedup_key (UNIQUE), channel, sent_utc, acted | Unused since notifications were removed (section 20) |
 | `comparisons` | id, asked_utc, plan_a (JSON blocks), plan_b, features_a (JSON), features_b, answer (`a` `b` `skip`), answered_utc, source (`question` `drag`), dials (JSON) | Section 21.2; drags are stored here too, with the plan before and after |
 | `learned_profile` | version, created_utc, theta (JSON), answer_noise, state (JSON), proposals (JSON), wall_decisions (JSON), evidence (JSON), status (`suggested` `active` `rejected`) | Section 21.8 |
 | `checkins` | date, state (`tired` `normal` `motivated`) | Only when state inference is on |
-| `push_subscriptions` | id, endpoint, keys (JSON), created_utc | M8 |
+| `push_subscriptions` | id, endpoint, keys (JSON), created_utc | Unused, as above |
 | `job_runs` | name, last_run_utc, last_status, last_error | |
-| `kv` | key, value | Plan generation, last solve, last push, etc. |
+| `kv` | key, value | Plan generation, last solve, answered decisions, etc. |
+| `sources`, `raw_inputs`, `suggestions` | section 22.1 | The Inbox: where things come from, what was read, what it proposes |
+| `event_writes` | id, item_id, op (`save` `delete` `repeat` `delete_from` `end_repeat` `move`), calendar_id, rule, queued_utc, tries, error, done_utc | Changes to events waiting to be written to their calendar |
+| `source_writes` | id, source_id, external_id, item_id, op (`done` `reopen`), created_utc, tries, error, done_utc | A connected app's to-do marked done or reopened there |
+| `meals`, `naps`, `sleep_marks` | the meal, nap or mark (`bed` `up` `ready` `done`) with its times | Meal and sleep tracking (`meal_tracking`, `sleep_tracking`) |
+| `vacations`, `vacation_ticks` | a break's name, dates and how it plans; each day's ticked-off items | Breaks: days with no times planned |
 
-Ingestion and Google tables (`raw_items`, `suggestions`, `connector_state`, `google_events`) arrive in M10 with their own migration.
+The migrations (`core/migrations/`, 50 so far) are the full schema.
 
 ---
 
@@ -504,17 +542,17 @@ Progress is recorded, never inferred silently. `remaining(item)` = amount − pr
 | Source | When written |
 | --- | --- |
 | `timer` | `stop` (or `done` while running) writes the session |
-| `review` | The evening review: done (the block's minutes), partial (slider share), or not done (nothing) |
+| `review` | The review: done (the block's minutes), some (`minutes`), or not done (nothing) |
 | `slider` | `progress` command: "about half done" sets total progress to that share of the amount |
-| `retro` | `log` command: "I did X from 19:00 to 20:30" |
+| `retro` | `log` command: "I did X from 7pm to 8:30pm" |
 | `assumed` | End of planning day: for unreviewed past blocks of that day, written per `planner.assume_unreviewed` (`done` default, or `not_done`) |
 
 Rules:
 
 1. **During the day**, before the review, unreviewed past blocks of today count as progress when `assume_unreviewed = done`. They are not written yet, so the review can still correct them. A timer session that overlaps a block replaces that block.
-2. **A running timer** is an overlay on the plan, never a change to it (M16, rebuilt). `start` records the moment to the second and replans nothing; the bar ticks from it, and the calendar draws the session from its start to now. A replan that happens meanwhile (another command, a block boundary) holds the timed item at now for `timer_hold_min`: those slots are `held`, which `minimize_changes` weighs like a preferred pin (×`preferred_multiplier`) without their being one, so no block edge splits the block around them; and a hold's worth of the item stays remaining however long the timer has run, so timing past its length extends it in the plan and reflows what came after (scenario 21). Nothing is locked: the earlier lock split the block around it into pieces, was dropped whenever it couldn't fit, and every Start replanned. `stop` writes the session to the nearest minute (under half a minute, nothing, and it says so) and replans, since what's left changed. `done` while timing stops it first.
+2. **A running timer** is an overlay on the plan, never a change to it (M16, rebuilt). `start` records the moment to the second and replans nothing; the bar ticks from it, and the calendar draws the session from its start to now. A replan that happens meanwhile (another command, a block boundary) holds the timed item at now for `timer_hold_min`: those slots are `held`, which `minimize_changes` weighs like a preferred pin (×`preferred_multiplier`) without their being one, so no block edge splits the block around them; and a hold's worth of the item stays remaining however long the timer has run, so timing past its length extends it in the plan and reflows what came after (scenario 21). Nothing is locked: the earlier lock split the block around it into pieces, was dropped whenever it couldn't fit, and every Start replanned. `stop` writes the session to the nearest minute (under `planner.shortest_sitting_min`, 5 minutes, nothing, and it says so) and replans, since what's left changed. `done` while timing stops it first. `start` with `alongside` times something beside what's running (laundry while you read), up to 3 at once; without it, starting one stops the others.
 3. **Not started?** The block was never recorded. Remaining is unchanged, and the next replan places it later. Nothing needs confirming.
-4. **The review** lists today's past blocks, timer sessions and anything logged. You set each to done, partial or not done, and can add things that happened. Submitting writes `review` rows, replaces any `assumed` rows for that day, and marks the day reviewed.
+4. **The review** asks only the gaps, by task, in the Inbox: ended blocks with no timer, no answer and the task still open (`commands/progress.py` `day_gaps`). You answer each task with `review_task` (all done, some minutes, none, or the whole task finished), which writes `review` rows for its blocks, replacing an earlier answer; once every gap is answered the day is marked reviewed. With `assume_unreviewed = not_done`, untimed blocks are planned again and nothing is asked. `review_submit` still answers a whole day at once, for the CLI and the API.
 5. **Completion.** An item whose remaining reaches 0 is shown as "finished?" in the review and in its To-do row. You confirm with one tap (`done`). Unconfirmed, it stops being scheduled, and the next review asks again.
 6. `done` writes the `completions` row. Actual time is the timer total if there is any, else the review and retro total, else the planned total marked `assumed`. Only `timer`, `review` and `retro` sources are learned from.
 7. **Open items** have no remaining amount. Their progress is still recorded (it feeds stats and today's daily ceiling), and they stay in the plan until you mark them done or drop them.
@@ -534,13 +572,14 @@ def pin(ctx: Ctx, inp: PinInput) -> PinOutput: ...
 
 - `PinInput` and `PinOutput` live in `api/commands.py`, so the CLI can import them.
 - `ctx` carries the db connection (inside the command's transaction), the clock, the actor, settings, and an undo recorder.
-- Queries are registered the same way with `mutates=False`.
+- Queries are registered the same way with `mutates=False` (`@query`).
 
 From the registry:
 
-- **HTTP:** `POST /api/c/<name>` for commands and `GET /api/q/<name>` for queries. Both are typed in OpenAPI.
-- **CLI:** one Typer command per entry (section 19).
-- **MCP (M10):** one tool per entry, with read-only and read-write scopes.
+- **HTTP:** `POST /api/c/<name>` for commands and `/api/q/<name>` for queries: `GET` when the input fits a query string, else `POST`. Both are typed in OpenAPI.
+- **CLI:** one Typer command per entry (section 19), from `api/verbs.py`, which `scripts/make_verbs.py` writes from the registry.
+- **MCP (M10):** one tool per entry, with read-only and read-write scopes. What only you may do (`registry.YOURS_ONLY`: tokens, keys, connections, updates, …) is left out of MCP and refused to an assistant's token.
+- **iPhone:** the phone may run only `registry.PHONE_COMMANDS` (quick add, the timer, done, moving or skipping a block, the Inbox's answers, …), and undo only what it did.
 
 ### 9.2 Every mutating command
 
@@ -549,10 +588,12 @@ From the registry:
 - `undo {command_id}` applies it if none of those rows changed since. Otherwise it is refused, naming the later command. Undo is itself a command and can be undone.
 - **`preview: true`** runs the command, computes its effect (provisional placement and changed items), and rolls back. `preview: "full"` also runs a full solve in the worker and returns the change list. Agents and the palette use this to show "this would move PS4 to Thu".
 - **`idempotency_key`** (optional): a repeat with the same key returns the stored result without running again.
-- **Actor** comes from the request: web → `you`, CLI → `cli`, an MCP token → `agent:<name>`, jobs → `job`.
-- If `affects_plan`, it raises the plan generation and returns the executor's provisional plan diff.
+- **Actor** comes from the request: the web and Mac apps → `you`, CLI → `cli` (`X-Friday-Client: cli`), the iPhone app → `phone` (`X-Friday-Client: phone`), a token → `mcp:<name>`; jobs run as `job`, `friday.toml` as `config`, a trusted calendar or a connected app as `sync:<source>`.
+- If `affects_plan`, it raises the plan generation; the quick placement follows from the placer (3.3), and a preview returns it in the response.
 
 ### 9.3 The vocabulary
+
+The core commands and queries are below. The full list, about 250 of them (the Inbox, decisions, connected apps, the phone link, breaks, meals and sleep, …), is `api/verbs.py`, each with its one-line summary.
 
 | Command | Does |
 | --- | --- |
@@ -561,7 +602,7 @@ From the registry:
 | `drop` · `reopen` | Drop an item; undo a drop or a done |
 | `done` | Complete an item (optional actual minutes) |
 | `progress` | Set progress as a share of the amount |
-| `start` · `stop` | Timer. `start` also pins the item now (section 8 rule 2) |
+| `start` · `stop` | Timer. `start` changes nothing in the plan; `alongside` times it beside what's running (section 8 rule 2) |
 | `log` | Record past work, or something that happened (creates a fixed item if needed) |
 | `pin` · `unpin` | Place an item at a time (preferred or locked), or remove its pins ("let Friday decide") |
 | `shove` · `unshove` | Clear time (section 15.4) |
@@ -569,12 +610,13 @@ From the registry:
 | `series_add` · `series_edit` · `series_stop` · `skip` | Repeats |
 | `area_add` · `area_edit` | Areas |
 | `template_apply` · `template_save` | Make a project from a template; save a project's steps as one |
-| `review_submit` | Submit a day's review |
+| `review_task` · `review_submit` | Answer the review for one task's time that day; or a whole day at once (section 8) |
 | `settings_set` | Change one settings key (validated, versioned) |
 | `pace` | Switch to a saved pace, or set dials directly, from now for a duration (`for 5d`, `until sun`) or until changed. Switching to the default pace ends the current period (section 17.6) |
 | `pace_save` · `pace_delete` | Create or edit a saved pace (from given dial values, or from the dials in effect now); delete one |
 | `replan` | Solve now |
-| `resolve` | Settle a plan waiting on a lock conflict: unlock the listed pins (they become preferred) and replan, or with none listed accept it as is (section 15.3) |
+| `resolve` · `lock_keep` | A lock that makes work late (section 15.3): let the listed locks move (they become preferred pins; an event's hold lets work in) and replan; or keep them, asked again only if the work gets an hour later |
+| `late_accept` | Leave work late rather than take one of triage's options; the answer stands a day, then until the work gets an hour later |
 | `compare_answer` | Answer a comparison: `a`, `b` or `skip` (21.4) |
 | `proposal_answer` | Accept or refuse a proposed rule (21.5) or a wall question (21.6) |
 | `checkin` | Record today's state (only when state inference is on) |
@@ -595,7 +637,7 @@ From the registry:
 | `paces` | Saved paces, the default, the dials in effect now, and the current period's end |
 | `projects` | Open projects with their descendants, rolled-up progress, planned finish and on-track status |
 | `load` | Planned hours against room, week by week: the plan inside the horizon, the allocator's forecast past it |
-| `questions` | Pending comparisons, rule proposals and wall questions for the review |
+| `questions` | Pending comparisons, rule proposals and wall questions, asked in the Inbox |
 | `learning` | The learned profile: multipliers with evidence, answer noise, state and gate status, proposals, digest |
 | `stats` · `status` · `settings` · `log_list` | Insight and system |
 
@@ -607,7 +649,7 @@ One line becomes an `add` input. Tokens may appear in any order, and what remain
 | --- | --- | --- |
 | `#name` | area (a new name is shown as "new area") | `#cs1110` |
 | `+tag` | tag | `+reading` |
-| `due D` / `by D` | due date (no time = 23:59) | `due tue 5pm` |
+| `due D` / `by D` | due date (no time = 11:59pm) | `due tue 5pm` |
 | a bare `D` with no time | due that day, as an errand | `groceries sat` |
 | `from D` | release | `from mon` |
 | `at D` [`for DUR`] | fixed time; a date with a time needs no `at`, and a bare length after it needs no `for` | `at fri 3pm for 1h`, `sat 3pm 30m` |
@@ -627,13 +669,13 @@ Forms (`core/dates.py`, parsed on the server against its own clock and timezone;
 | Kind | Forms | Meaning |
 | --- | --- | --- |
 | Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d` / `in 3 days` / `in a week` / `in 2w`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day. `in` counts days or weeks in digits or words up to twelve (`in two weeks`); after `due`/`by` also hours and minutes from now (`due in 2 hours`, `by in 30 min`), as the due picker reads them |
-| Time | `15:00`, `3pm`, `9:30am`, `noon`, `midnight` (23:59) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
+| Time | `15:00`, `3pm`, `9:30am`, `noon`, `midnight` (11:59pm) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
 | Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1) |
-| Due with no time | — | 23:59 local |
+| Due with no time | — | 11:59pm local |
 | Length | `30m`, `90m`, `1h`, `1.5h`, `1h30m` | Flexible items round up to 15 min; fixed items are exact |
 | Repeat | the shorthand in 6.3 | |
 
-The result is a `ParseResult`: input fields, a span per recognized token (for chips), and warnings (ambiguous date, unknown dependency). With no preset given, one is inferred from the tokens (`at` → Event, `every` with a fixed time → Class, else Assignment if `due`, else Errand — a bare day too). A due you give makes even an errand's deadline hard, unless you set the firmness. No length → the estimator, else the preset default.
+The result is a `ParseResult`: input fields, a span per recognized token (for chips), and warnings (ambiguous date, unknown dependency). With no preset given, one is inferred, first match wins: a time range with its own length is a window, so an Errand (unless it's a meal); `open` → Side project; a meal's title → Routine; a fixed time → Event (Class when it repeats and the title reads like a class); `maybe` → Maybe; what the title says it is, when you have that kind (`core/guess.py`: "quiz prep" is Exam prep, "problem set" an Assignment); a repeating to-do with a due that isn't schoolwork → Errand; then, with a due, an Assignment when the title has a course code, else a Task; with no due (a bare day too), an Errand (C97). A due you give makes even an errand's deadline hard, unless you set the firmness. No length → the estimator, else the preset default.
 
 ---
 
@@ -672,7 +714,7 @@ The scheduler holds a plan as "which item owns each slot". Every rule from secti
 | `need` | Fixed: remaining units |
 | `min`, `ideal`, `max` | Elastic: in units, minus progress (not below 0) |
 | `target`, `cap`, `progress` | Targets: units in the window, including neglect carry |
-| `release_utc`, `due_utc`, `window_is_hard` | `window_is_hard` is true for tentative, elastic and target items: they may not pass their window end |
+| `release_utc`, `due_utc`, `window_is_hard` | `window_is_hard` is true for tentative, elastic and target items, and for work that's pointless once late (12.6): they may not pass their window end |
 | `shape`, `min_chunk`, `max_chunk`, `chunk_cost` | As in 6.1 (chunks in units) |
 | `size_hours` | Full amount in hours (for size-proportional costs) |
 | `tentative` | Excluded from `minimize_changes` and from change lists |
@@ -684,7 +726,7 @@ The scheduler holds a plan as "which item owns each slot". Every rule from secti
 
 **Problem** = the grid, the items, the fixed occurrences in the horizon (title, kind, tags, start, end, buffers), one `Night` per planning day (bedtime, wake, margin, debt multiplier), the day caps in units, the rules, the energy map, the learned weight multipliers (section 21), and one `DayScales` per planning day: the factors the day's dials produce (section 17.6). Rules read dial effects only through `problem.scales[day]`, never the dials themselves, so the mapping from dials to behavior lives in one place (`core/pace.py`).
 
-### 11.2 Pruning (by the planner)
+### 11.2 Pruning (`engine/prune.py`, run by the planner)
 
 Slot s is removed from item i's allowed slots if:
 
@@ -757,7 +799,7 @@ W9 is what makes the deadline guarantee monotone: once the start plan has an ite
 
 The earliest-deadline-first test in section 14 ignores day caps, chunk lengths, one-sitting items and dependencies. It is a necessary condition, used for quick checks, never as proof that a zero-late plan exists.
 
-### 11.7 Moves (`engine/kernel.py`)
+### 11.7 Moves (`engine/moves.py`)
 
 Each step proposes one move, chosen at random with these relative weights; the kernel computes its Δ and its wall checks, and the sampler accepts or rejects it.
 
@@ -825,7 +867,7 @@ The objective is the deadlines stage value from the compiled model (late-work pr
 
 ### 11.11 Warm replans
 
-Start from the previous plan (construction with `base`), repair if it is late, protect what is on time, and anneal with the stage policy from `T0 = 0.01 × m` with the warm step budget, with `minimize_changes` active. Research numbers: 0.9 s median for a usable replan, with churn (hours of surviving items' work moved) equal to CP-SAT's given 30 s. The first replan after a pace switch multiplies `minimize_changes` by `pace.switch_stability` (section 17.6), and the first after a change to `rules`, `sleep`, `daily_cap`, `energy_map`, `kind_order` or `event_kinds` by 0: you asked for a different plan, and holding the old one (wellbeing outranks every preference) made a changed rule look like it did nothing (M16). The factor never applies to preferred pins, which keep their full hold.
+Start from the previous plan (construction with `base`), repair if it is late, protect what is on time, and anneal with the stage policy from `T0 = 0.01 × m` with the warm step budget, with `minimize_changes` active. Research numbers: 0.9 s median for a usable replan, with churn (hours of surviving items' work moved) equal to CP-SAT's given 30 s. The first replan after a pace switch multiplies `minimize_changes` by `pace.switch_stability` (section 17.6), and the first after a change to `rules`, `sleep`, `daily_cap`, `energy_map`, `kind_order` or `event_kinds` by 0: you asked for a different plan, and holding the old one (wellbeing outranks every preference) made a changed rule look like it did nothing (M16). The factor never applies to preferred pins, which keep their full hold; `pin_hold` (12.6) also holds them in the deadlines stage.
 
 When the plan you have, as it stands (kept where it still may be, nothing added), scores better in the stages' order than the start made from it, one more chain (on a thread of its own) searches from it, the others still from the start, so the result is never worse than theirs alone. The start puts back what the plan had left out and repairs the result, and on a packed week that could come out worse than the plan itself; the plan you have then stood whole, so no replan could better it a block at a time (14 Nov: a half hour at 1:45am kept by every replan, with an evening beside the laundry free).
 
@@ -914,9 +956,13 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `cluster` | preferences | measure | scope (none: nothing) | Per in-scope item, days used (`any_of` per day), above 1; slope `per_day` per extra day. From a rule you write ("keep problem sets on few days") |
 | `batch_by_day` | preferences | measure | scope, grouped `by` area or preset | Per group and day, a helper `y[g,d] ≥ x[i,s]` for every in-scope item of the group and slot of the day. Measure = Σ_d y[g,d]: each extra day a group spreads across costs the weight |
 | `target_shortfall` | preferences | measure | target | h = progress + placed in the window. `curve` lists below-hinges at fractions of T′ (target + carry; scaled by the share of the window inside the horizon when the window runs past it), slopes per hour. Decreasing slopes make the first hours count most. Hours above T′ are free |
-| `elastic_shortfall` | wellbeing (M16) | measure | elastic | Placed + progress: below `min` slope `steep`, below `ideal` slope `gentle` |
+| `elastic_shortfall` | preferences (the reference rules add a second one, `elastic_minimum`, in wellbeing with `gentle` 0, M16) | measure | elastic | Placed + progress: below `min` slope `steep`, below `ideal` slope `gentle`. A meal below its minimum is a skipped meal (wellbeing); its ideal length stays a preference |
 | `open_value` | preferences | measure | open | Per item and day: placed + that day's progress, below-hinges at fractions of the daily ceiling (default curve `[[0.5, 1], [1.0, 0.5]]`). So the first hours of a day are worth the most and later ones less. Slopes × the growth dial |
-| `minimize_changes` | preferences (the reference rule sets wellbeing, decision 120) | measure | non-tentative, non-open | Units of the current plan given up: Σ over current ∩ allowed of (1 − x). Slope 1 point per hour; preferred-pin units use `preferred_multiplier`. Past or removed slots are ignored. A trade, not a guarantee |
+| `minimize_changes` | preferences (the reference rule sets wellbeing: among preferences, any wellbeing gain outweighed keeping the plan, and replans reshuffled hours of work for nothing) | measure | non-tentative, non-open | Units of the current plan given up: Σ over current ∩ allowed of (1 − x). Slope 1 point per hour; preferred-pin units use `preferred_multiplier`. Past or removed slots are ignored. A trade, not a guarantee. The planner splits it (29 Oct): work with a due, and pinned or timed time, stays in the rule's stage (`which = dated`); the rest of undated work's place is weighed among preferences (`which = undated`), so dated work takes that time first |
+| `late_tasks` | deadlines | price | hard, fixed amount | On top of `late_work`: a fixed cost for each hard task late at all (`hours`, in hours late of one unit), and h² / `square_hours` per unit for h hours late, so one task very late costs more than several a little. Work left unplaced counts as late |
+| `same_course` | preferences | measure | scope | Each time work goes straight on from one course to another costs one count (8 Nov: one course for a stretch). A free slot or an event between them isn't going straight on |
+
+**More rule types**, each documented in its class (`engine/rules/prices.py`, `measures.py`): `before_event` (no work after a time the night before an event), `close_to_due` (prep as close to its exam as possible), `fit_gaps` (short tasks in short gaps), `runs_while_working` (things that run by themselves, started only where you'll be there), `skippable` (optional events: work there costs, so their time is used only when work would otherwise be late), `sleep_min` (12.3), and the ones the planner adds itself (12.6): `pin_hold`, `meal_window`, `travel_kept`, `pacing`, `break_days`.
 
 **Dials.** Where a dial affects a rule (section 17.6), the rule multiplies its weight or threshold by the day's factor from `problem.scales[day]`. Measures that span several days use each day's own factor for that day's part. A factor of 0 switches the rule off for that day.
 
@@ -939,6 +985,7 @@ Sleep is a setting, not an item: per-weekday bedtime, wake and margin, plus day 
 ```toml
 rules = [
   { type = "late_work",         name = "late_work",         weight = 10,  params = { overflow_extra_hours = 48 } },
+  { type = "late_tasks",        name = "late_tasks",        weight = 10,  params = { hours = 48, square_hours = 96 } },
   { type = "quota",             name = "quota",             weight = 3 },
   { type = "late_night",        name = "late_night",                      scope = { except_preset = ["Routine"] }, params = { gradient_start = "22:00", a = 2, b = 20, debt_factor = 0.5 } },
   { type = "deep_run",          name = "deep_run",          weight = 4,   scope = { energy = ["deep", "light"] }, params = { threshold = "3h" } },
@@ -952,15 +999,17 @@ rules = [
   { type = "chunk_cost",        name = "chunk_cost",        weight = 10 },
   { type = "buffer",            name = "buffer",            weight = 3,   params = { minutes = "0m", by_area = {}, by_preset = {} } },
   { type = "spread",            name = "exam_prep_spread",  weight = 3,   scope = { preset = ["Exam prep"] } },
+  { type = "same_course",       name = "same_course",       weight = 2 },
   { type = "target_shortfall",  name = "target_shortfall",                params = { curve = [[0.4, 8], [1.0, 3]] } },
-  { type = "elastic_shortfall", name = "elastic_shortfall",               stage = "wellbeing", params = { steep = 20, gentle = 2 } },
+  { type = "elastic_shortfall", name = "elastic_shortfall",               params = { steep = 20, gentle = 2 } },
+  { type = "elastic_shortfall", name = "elastic_minimum",                 stage = "wellbeing", params = { steep = 20, gentle = 0 } },
   { type = "open_value",        name = "open_value",                      params = { curve = [[0.5, 1], [1.0, 0.5]] } },
   { type = "finish_early",      name = "finish_early",      weight = 1,   scope = { except_preset = ["Exam prep"] }, params = { days = 1 } },
   { type = "minimize_changes",  name = "minimize_changes",  weight = 1,   stage = "wellbeing", params = { preferred_multiplier = 10 } },
 ]
 ```
 
-Personal examples (rest day, area days, after-class habits) are added through the preferences screen (17.5), not shipped as defaults.
+This is `REFERENCE_RULES` in `core/settings.py`. Personal examples (rest day, area days, after-class habits) are added through the Rules page (17.5), not shipped as defaults.
 
 ### 12.5 Adding a rule type
 
@@ -973,6 +1022,24 @@ The procedure:
 5. Benchmark it.
 
 Every new type also gets the kernel-vs-evaluator differential test (24.1). Anything non-convex needs a design discussion first.
+
+### 12.6 Rules the planner adds, and planner-level rules
+
+`planner/build.py` adds rules of its own beside yours on every build:
+
+- **`pin_hold`** (deadlines stage, 100 points an hour): each hour of a preferred pin's time given up costs, so a later evening or a heavy day never moves a pin, and only work that would be late does (27 Oct: pinned time kept moving). `minimize_changes` still holds pins too (×`preferred_multiplier`).
+- **`meal_window`** (wellbeing): a meal may reach up to 2 hours outside its window only on a day events leave no room in it, priced the further out it goes.
+- **`travel_kept`**: beside a rule that keeps time from work ("Never skip lunch or dinner"), the time to get there and back, in that rule's stage.
+- **`pacing`**: a project's pace you set, held day by day (preferences, weight 2).
+- **`break_days`**: a break pauses the tasks of its tags on its days.
+
+Some rule types are read by the planner rather than compiled into the kernel (`PLANNER_RULES`: `travel`, `meal_learned`, `late_cutoff`, `exam_focus`, `even_cut`). With two settings, they decide what may be late, and how late:
+
+- **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam.
+- **Fading once late** (`fading_late`, for the kinds and titles you name): an overdue item's importance halves every `half_life_days` (3) it is late, so a reading a week late gives way to work still on time. Pointless once late wins over it.
+- **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all.
+- **`exam_focus`** (off until you add it): in the days before an exam, other courses' work due after it waits until the exam is over, when there's time enough after it.
+- **`even_cut`** (a rule you add): when exam prep doesn't all fit, it is cut as evenly as the exams' days allow, max-min fair: earliest exam first, the exams still to share take the largest common share that fits before each of them; where that's tightest those exams keep it, and the ones after share what's left. Exams that share their days get the same share, an exam with room of its own isn't cut to an earlier one's, and an exam already begun takes nothing (`planner/even_cut.py`).
 
 ---
 
@@ -993,7 +1060,7 @@ The allocator decides, at day resolution, how much of each item happens on which
 
 ### 13.2 Model
 
-A linear program, solved with GLOP (OR-Tools' simplex: single-threaded and deterministic). Units per day are continuous; quotas are rounded at the end. A day-level forecast doesn't need integer units, and an earlier CP-SAT model with one worker missed the 1 s target on a quarter of the benchmark instances and sometimes found no solution at all (M4, PROGRESS decision 40).
+A linear program, solved with HiGHS through OR-Tools' linear solver (`engine/allocator.py` `lp_solver`), or GLOP when HiGHS isn't there: on a user's 103 tasks HiGHS took half GLOP's time to the same scores (20 Nov). Units per day are continuous; quotas are rounded at the end. A day-level forecast doesn't need integer units, and an earlier CP-SAT model with one worker missed the 1 s target on a quarter of the benchmark instances and sometimes found no solution at all (M4).
 
 - `y[i,d]` ≥ 0 units, for days from the item's first allowed day onward, on days with capacity and not forbidden for it by a whole-day `time_preference`. Hard-due items may run past due (late days are priced).
 - `over_i` ≥ 0.
@@ -1067,21 +1134,21 @@ The top `swap_count` (3) are returned, excluding the currently planned item.
 
 `now()` returns:
 
-- **current:** the running timer's item (until its own block ends, or what's left of it, stopped by the next class), else the planned block covering now, else the class or event you're in (`fixed`), else "free time". Blocks are matched by their real times, not the grid's: the grid starts at the next quarter hour, so a block begun at 08:00 had "not started" at 08:03 (M16);
-- **next:** the next block or class, whichever is first (a class used to be skipped: "free until 15:45" past a 13:25 discussion);
+- **current:** the running timer's item (until its own block ends, or what's left of it, stopped by the next class), else the planned block covering now, else the class or event you're in (`fixed`), else "free time". Blocks are matched by their real times, not the grid's: the grid starts at the next quarter hour, so a block begun at 8:00am had "not started" at 8:03am (M16);
+- **next:** the next block or class, whichever is first (a class used to be skipped: "free until 3:45pm" past a 1:25pm discussion);
 - **safe swaps;**
 - **alerts:** items whose slack is under `executor.soon_hours` (24 h, "start by …"), under `executor.notify_minutes` (120), or negative ("triage");
 - **fits:** for the gap until the next block or blocking fixed item, the safe items whose minimum chunk fits (for a one-sitting item, all of what's left), ranked as above.
 
 ### 14.6 Provisional placement
 
-After a schedule-affecting command:
+After a schedule-affecting command has answered, the placer process (`server/placer.py`, 3.3) runs this; changes since the saved plan are placed together:
 
 1. Take the current plan, removed items' blocks gone; changed items keep their blocks where still allowed.
 2. Apply pins.
 3. Place what the changed and new items are missing in EDF order into the earliest free, allowed slots, splitting at its minimum chunk. Nothing else is placed: placing every item's unplanned remainder painted next week's homework into today as ghosts on every command (M16). Open items wait for the solve.
 
-This is construction (11.6) with the previous plan as its base, on the problem with its rules left out, since construction only checks walls. Elastic and target items are kept from the previous plan but not added. The result is flagged `provisional`, never saved, and drawn as ghosts. The scheduler's plan replaces it within seconds.
+This is construction (11.6) with the previous plan as its base, on the problem with its rules left out, since construction only checks walls. Elastic and target items are kept from the previous plan but not added. The result is flagged `provisional`, never saved as a plan, kept for the plan view and drawn there until the scheduler's plan replaces it, within seconds.
 
 ---
 
@@ -1089,7 +1156,7 @@ This is construction (11.6) with the previous plan as its base, on the problem w
 
 ### 15.1 Snapshot (`planner/snapshot.py`)
 
-`take_snapshot(conn, now) -> Snapshot` reads, in one read transaction:
+`take_snapshot(conn, now_utc, user_id) -> Snapshot` reads, in one read transaction:
 
 - todo items relevant to the allocator horizon, their dependencies and pins;
 - progress and timer;
@@ -1099,7 +1166,7 @@ This is construction (11.6) with the previous plan as its base, on the problem w
 - the current plan's blocks;
 - the generation number.
 
-The snapshot is frozen and picklable. Everything the engine needs comes from it, so replans are reproducible from a saved snapshot. In debug mode, snapshots are written to `data/snapshots/` for replay.
+The snapshot is frozen and picklable. Everything the engine needs comes from it, so replans are reproducible from a saved snapshot. When a solve fails, its snapshot is saved to `data_dir/snapshots/generation-<n>.pickle` for replay (`server/worker.py`).
 
 ### 15.2 Build (`planner/build.py`)
 
@@ -1113,11 +1180,11 @@ Steps:
     - locks exceeding remaining work → remaining raised;
     - locks exceeding a day cap → cap raised;
     - a one-sitting lock that can't grow to the full length → preferred.
-4. Add the timer pin (section 8 rule 2).
+4. Hold the running timer's item at now for `timer_hold_min`, without a pin (section 8 rule 2).
 5. Convert dependencies on fixed items into release or due times.
 6. Prune (11.2).
 7. Build the allocator input, then (after the allocator solves) attach quotas.
-8. Instantiate rules from settings, including plugin types.
+8. Instantiate rules from settings, including plugin types, and add the planner's own (12.6). A rule whose type isn't known (a plugin that didn't load) is off, and the plan report says so.
 
 Every repair becomes a notice in the plan report.
 
@@ -1128,9 +1195,9 @@ Every repair becomes a notice in the plan report.
 3. Back in the API process, assemble:
     - Blocks are runs of slots, cut at pin boundaries so pinned blocks stay whole.
     - Each block gets its per-rule cost (`explain.block_costs`): prices summed over its slots, and each measure's cost split evenly among the blocks whose slots appear in its expression. Measures that touch no block are reported as `other`.
-    - The report holds stage values, rule totals (whole plan and per day), each block's cost by rule, overflow per item, notices (a lock that had to give, events that overlap: "CHEM Prelim 2 and CHEM 2091 Lab overlap on Thu Oct 22 at 19:30") and conflicts, the change list, solve status and times, plus `allocation_summary`, `quotas`, `slack` and `pace` (the dials per day, and **pace notices**: days where hard deadlines force more work than the day's dial-adjusted `daily_load` threshold, e.g. "Easy pace can't keep Fri under 4.8 h: PS5 and Lab report are due"; each links to triage).
-    - The **change list** compares against the previous current plan's future blocks. Moves of open items aren't listed: they fill whatever is left, so they move often and it isn't news. Inputs come from the `command_log` rows since the previous plan, with their actors ("agent:assistant moved Gym").
-4. **Lock conflicts:** only if locked pins exist and the deadlines value is > 0 (if nothing is late, no lock can be causing it). Run `what_if` with every lock turned into a preferred pin. If lateness drops by more than `lock_conflict_tolerance` (1 point), find the responsible pins with one `what_if` per locked pin (at most 10), freeing only that pin. Save the plan as `waiting`, keep the current plan, and report e.g. *"Locked Gym Thu 18:00 makes PS4 1.5 h late."* The `resolve` command settles it: the pins you list become preferred and Friday replans, or with none listed the waiting plan is accepted, lateness included.
+    - The report holds stage values, rule totals (whole plan and per day), each block's cost by rule, overflow per item, notices (a lock that had to give, events that overlap: "CHEM Prelim 2 and CHEM 2091 Lab overlap on Thu, Oct 22 at 7:30pm") and conflicts, the change list, solve status and times, plus `allocation_summary`, `quotas`, `slack` and `pace` (the dials per day, and **pace notices**: days where hard deadlines force more work than the day's dial-adjusted `daily_load` threshold, e.g. "Easy pace can't keep Fri under 4.8 h: PS5 and Lab report are due"; each links to triage).
+    - The **change list** compares against the previous current plan's future blocks. Moves of open items aren't listed: they fill whatever is left, so they move often and it isn't news. Inputs come from the `command_log` rows since the previous plan, with their actors ("mcp:assistant moved Gym").
+4. **Lock conflicts** (`planner/service.py` `lock_conflicts`): only if locked pins exist and work other than the locked item is late. Run a quick `what_if` with every lock turned into a preferred pin. If lateness drops by more than `lock_conflict_tolerance` (1 point), find the responsible pins with one quick `what_if` per locked pin (at most 10), freeing only that pin. A lock that makes other work a quarter hour later or more goes in the plan's report as a conflict. The plan is saved as current all the same, keeping your locks: nothing waits on you (since 27 Oct; before then the plan was saved as `waiting`). The conflict is a question in the Inbox, e.g. *"Locked Gym Thu 6pm makes PS4 1.5 h late"*: `resolve` lets the locks you list move (they become preferred pins) and replans; `lock_keep` keeps them, asked again only if the work gets an hour later.
 
 **`what_if(snapshot, change)`** returns `{item: extra late hours}`: it runs construction, repair and (only if lateness remains) the deadline fallback before and after applying `change` to the problem in memory, and writes nothing. Without the fallback it takes milliseconds. Lock checks, shoves and triage use it.
 5. Save it as current unless a plan from a newer generation is already saved. Publish `plan.changed`.
@@ -1146,15 +1213,15 @@ A **shove** clears a range of time for you: half an hour to eat, an afternoon, o
 Steps:
 
 1. **The executor answers first.** If EDF stays feasible with the range removed and the current plan has no late work, the shove is created at once and a replan follows.
-2. Otherwise `what_if` runs in the worker (milliseconds, or up to `engine.fallback_s` if the fallback is needed). If nothing gets later, the shove is created and Friday reports what moved: *"Cleared 12:10–13:10. Moved PS4 12:00 → 14:00."*
-3. If something would get later, nothing changes yet. Friday returns the **must-do list** (each item, its extra late hours, and the hours it had planned in the range), and you choose:
+2. Otherwise `what_if` runs, with the fallback (milliseconds, or up to `engine.fallback_s` if the fallback is needed). If nothing gets later, the shove is created: *"Cleared today 12:10–1:10pm"*, and the replan's change list says what moved.
+3. If something would get later, nothing changes yet. Friday returns the **must-do list** (each item, its extra late hours, and the hours it had planned in the range), and you choose by sending `shove` again with `decision`:
     - **`shove_anyway`:** create the shove and accept the lateness;
     - **`keep_must_dos`:** lock the must-do items' planned blocks inside the range, shove the remaining gaps, and replan;
     - **`cancel`:** nothing changes.
 
-The pending decision is stored in `kv` with a 10-minute expiry, so it survives a restart. `unshove` removes the most recent shove (or a given one); `undo` works too.
+Nothing is stored between the two calls: `decision` is part of the command's input (`ask` by default), so the second call checks again. `unshove` removes the most recent shove (or a given one); `undo` works too.
 
-**Shoves can complete tentative items.** When a shove lies inside an open tentative item's window and its length is within `planner.tentative_match_min` (30) of the item's remaining time, Friday asks *"Is this Store run?"* Yes completes the item and records the shove as its `retro` progress. No leaves it open.
+A shove that matches an open tentative item ("Is this Store run?") was designed but isn't built: `planner.tentative_match_min` is read by nothing yet.
 
 ### 15.5 Worker and debounce (`server/worker.py`)
 
@@ -1165,8 +1232,8 @@ The pending decision is stored in `kv` with a 10-minute expiry, so it survives a
 
 ### 15.6 Replans as time passes
 
-- `tick_replan` (every 15 min): a warm replan if a block boundary has passed since the last plan, or a timer is running.
-- `nightly_replan` (03:30): a cold full replan, plus series materialization and end-of-day assumptions for the previous planning day.
+- `tick` (every `jobs.tick_replan_min`, 15 min): a warm replan if a block boundary has passed since the last plan.
+- `nightly` (`jobs.nightly_replan_at`, 3:30am): end-of-day assumptions for the previous planning day, series materialization, refits of learned lengths and the energy map, a backup, then a cold full replan.
 
 ---
 
@@ -1182,7 +1249,7 @@ The pending decision is stored in `kv` with a 10-minute expiry, so it survives a
 | `triage()` | Options when hard work is late or overflowing | Several `what_if` runs |
 
 **The plain sentence** is built from four parts, in this order:
-1. deadline context: "Due Tue 23:59; 2 days of slack";
+1. deadline context: "Due Tue 11:59pm; 2 days of slack";
 2. pins: "You pinned it here";
 3. the two largest non-zero rule costs, using each rule's `reason`: "Avoids late night (−); costs 1.0 for chunking";
 4. the first shaping constraint: "Starts right after CS 1110 + 10 min."
@@ -1191,15 +1258,17 @@ When the day's pace isn't the default, it adds one more part: "Easy pace: today'
 
 It never claims a single cause.
 
-**Triage.** When hard-deadline work is late or overflowing, candidate actions are tested with `what_if` (at most 8, sequentially):
+**Triage** (`planner/views.py`). When hard-deadline work is late or overflowing, candidate actions for the latest item are tested with a quick `what_if`, one after another (up to 12, plus events you could skip):
 
-- drop each of the top 5 competing items with lower importance in the affected window;
-- extend the late item's due by 1 day, then by 3 days;
-- allow the sleep margin for the nights in the window;
-- unpin locked pins in the window;
-- shorten elastic items to their minimum.
+- extend its due by 1 day, then by 3 days (not for work that's pointless once late);
+- an hour more awake: to bed an hour later tonight, or up an hour earlier tomorrow;
+- allow the sleep margin for the nights before it;
+- make locked pins preferred;
+- shorten meals and routines to their minimum;
+- drop one of up to 3 competing items with lower importance, or give one due before it a day more;
+- skip an upcoming event, as the AI rated how much each needs attending (`commands/rating.py`); events you said you go to are offered only when the late work is pointless once late.
 
-The result is a ranked list of (action, late hours saved, side effects). Applying one uses ordinary commands: `drop`, `edit`, `unpin`, `day_override`.
+The result is a ranked list of (action, late hours saved, side effects), shown as a decision in the Inbox. Applying one uses ordinary commands: `edit`, `pin`, `day_override`, `drop`; or leave the work late with `late_accept`.
 
 ---
 
@@ -1217,34 +1286,36 @@ The result is a ranked list of (action, late hours saved, side effects). Applyin
 | Key | Contents (defaults) |
 | --- | --- |
 | `time` | timezone, day_start "04:00", week_start "mon", horizon_days 14, fine_days 7, allocator_weeks 12, materialize_days 120 |
-| `engine` | stage_policy "lexpolish" (or "weighted", "strict"), weighted_ratio 1000, stage_weights (10⁶, 1000, 1), seed 0, chains (performance cores − 1), step budgets by size (11.9), warm_t0 0.01, t0 0.1, t1 0.003, tabu_after_steps 2.5 M, repair_steps 400k, fallback_threshold 60, fallback_s 5, fallback_overload_s 15, fallback_warm_s 1, fallback_workers 8, move weights (11.7), scale 100 |
-| `planner` | debounce_s 3, cancel_after_s 1, assume_unreviewed "done", timer_hold_min 30, lock_conflict_tolerance 1, tentative_match_min 30, utilization 0.8, pacing_weight 2 |
+| `engine` | stage_policy "lexpolish" (or "weighted", "strict"), weighted_ratio 1000, stage_weights (10⁶, 1000, 1), seed 0, chains (performance cores − 1), step budgets by size (11.9), warm_t0 0.01, t0 0.1, t1 0.003, tabu_after_steps 2.5 M, repair_steps 400k, fallback_threshold 60, fallback_s 5, fallback_overload_s 15, fallback_overload_warm_s 5, fallback_warm_s 1, fallback_workers 8, move weights (11.7), scale 100 |
+| `planner` | debounce_s 3, cancel_after_s 1, assume_unreviewed "done", timer_hold_min 30, shortest_sitting_min 5, lock_conflict_tolerance 1, tentative_match_min 30 (read by nothing yet, 15.4), utilization 0.8, pacing_weight 2 |
 | `executor` | swap_run_min 30, swap_count 3, soon_hours 24, notify_minutes 120 |
 | `sleep` | per weekday bedtime, wake, margin (set at first run) |
 | `daily_cap` | hours per weekday (default 10) |
-| `event_kinds` | name → buffers before and after (class 10/10, meeting 5/5, shove 0/0, other 0/0) |
+| `event_kinds` | name → buffers before and after (class 10/10, meeting 5/5, exam 15/0, shove 0/0, other 0/0) |
 | `presets` | name → facet defaults (section 6.2) |
 | `rules` | list of {type, name, weight, stage?, scope?, reason?, params} |
 | `templates` | name → ordered steps {title, share, preset?} for projects (Essay: Outline 0.15, Draft 0.5, Revise 0.35; Presentation: Research 0.4, Slides 0.4, Rehearse 0.2). `template_apply` makes a project with one child per step, each after the one before, and every step but the last aims (a soft due, end of day) to be done when its share of the time to the project's due has passed, so an essay is outlined this week rather than in its last three days (M15); `template_save` saves a project's children as one |
 | `paces` | name → dials (Normal, Easy, Push; section 17.6) |
-| `pace` | default "Normal", switch_stability 0.2 |
+| `pace` | default "Normal", weekly {} (weekday → pace, every week), switch_stability 0.2 |
 | `energy_map` | 7 × 48 half-hour cells, points per hour (default all 0) |
-| `learn` | weights "suggest" (off / suggest / auto), drag_weight 3, prior_sd 1, theta_min 0.02, answer_scale 0.05, state_inference "off", state_gate_nats 2, proposals "ask" (off / ask), proposal_from_week 6, proposal_every_weeks 2, proposal_min_gain 0.114, proposal_min_comparisons 40, questions_per_day 3, questions_per_week 15, query_stop_disagreement 0.2 (section 21) |
+| `learn` | weights "suggest" (off / suggest / auto), durations "suggest", energy "suggest" (21.7), drag_weight 3, prior_sd 1, theta_min 0.02, answer_scale 0.05, state_inference "off", state_gate_nats 2, proposals "ask" (off / ask), proposal_from_week 6, proposal_every_weeks 2, proposal_min_gain 0.114, proposal_min_comparisons 40, questions_per_day 3, questions_per_week 15, query_stop_disagreement 0.2 (section 21) |
 | `text` | abbreviations, numbered words, stopwords (section 6.6) |
 | `estimate` | window_days 365, area_bonus 0.2, min_similarity 0.6, k 5, min_samples 3, bias_window 20, bias_min_samples 5, bias_threshold 1.15, bias_consistency 0.7 (section 6.6) |
-| `notify` | channels, ntfy URL, app URL (where the phone reaches Friday, for ntfy's buttons), VAPID contact, brief and review times, daily cap, per-type switches (section 20) |
-| `jobs` | schedules |
-| `server` | port 8765, data_dir, log_level, allow_plugins true |
+| `notify` | app_url (where your phone reaches Friday, for the links in the Friday calendar's events), morning_brief true. What else it held went with notifications (section 20) |
+| `jobs` | nightly_replan_at "03:30", tick_replan_min 15, backup_keep 14 |
+| `server` | port 8765, data_dir "~/.local/share/friday", log_level "info", allow_plugins true |
+
+The full list is `SETTINGS_TYPES` in `core/settings.py`, with the outside world's keys from `core/integrations.py`. Beyond the table: `clock` (12-hour by default), `kind_order`, `short_term_first`, `school`, `mac_plan`, `sleep_tracking`, `meal_tracking`, `phone`, `updates`, `notes` (22.5), `categories`, `busy`, `pointless_late` and `fading_late` (12.6), `sittings`, `calendar_look`, `breaks`, `todo_view`, `exam_focus_each`, and `llm`, `claude`, `google`, `gcal`, `gmail`, `ingest`, `sources`, `webhooks` (22.9).
 
 **First run.** `fridayd init` and the app's first-run screen ask for timezone, sleep times and daily cap. Nothing personal is shipped as a default.
 
 ### 17.3 Export and import
 
-`friday settings export > friday.toml` and `friday settings import friday.toml` write and read every key as TOML. Import validates everything before writing anything.
+Settings are set from a file with `friday.toml` (22.9): it is validated whole before anything is written, then each key it sets goes through `settings_set`. There is no export or import command; `export_toml` and `import_toml` in `core/settings.py` write and read every key as TOML (the tests' round trip).
 
 ### 17.4 Python rule plugins (personal build)
 
-If `server.allow_plugins` is true, every `*.py` file in `~/.config/friday/rules/` is loaded at start and on `settings_reload_plugins`. A plugin defines `Rule` subclasses with `@rule_type("name")`, and the rules list then uses them by type.
+If `server.allow_plugins` is true, every `*.py` file in `~/.config/friday/rules/` (beside `friday.toml`) is loaded when Friday starts, in the server and in its worker and placer processes; a changed plugin needs a restart. A plugin defines `Rule` subclasses with `@rule_type("name")`, and the rules list then uses them by type.
 
 - A failing plugin is skipped. Its `file:line` error shows in status and the settings screen.
 - Rules that reference a missing type are disabled, with a notice.
@@ -1314,29 +1385,37 @@ Your settings say how Friday plans a normal day. The **dials** say how hard to p
 ## 18. Web app (`web/`)
 
 > **Since M11 the app's look and screens follow the v22 design** (its tokens and patterns are in
-> `web/src/theme/nocturne.css` and `friday.css`). Where this section and the app differ, the app wins. It is desktop only for now (about
-> 1100 px); the phone layout below waits for a phone design. The behavior described here (commands, previews,
-> undo, drag, live updates, offline reading) still holds.
+> `web/src/theme/nocturne.css` and `friday.css`). Where this section and the app differ, the app wins. It is built for
+> the desktop (the Mac app's window), with a narrower layout for small windows; on a phone, Friday is the iPhone app
+> (3.6). Its pages are Plan, To-do, Projects, Inbox, Insights, Rules and Settings. The behavior described here
+> (commands, previews, undo, drag, live updates, offline reading) still holds.
 
 ### 18.1 Stack and structure
 
 - React + TypeScript (`strict`), built with Vite.
-- TanStack Query for server state, React Router for the handful of screens, and Tailwind with shadcn/ui (Radix) for primitives. `cmdk` provides the palette.
+- TanStack Query for server state, React Router for the handful of pages, and Tailwind with shadcn/ui (Radix) for primitives.
 - API types are generated from the server's OpenAPI schema (`pnpm gen:api`) into `src/api/schema.ts`, with a small typed `command(name, input)` / `query(name, params)` wrapper.
 
 ```text
 web/src/
-  api/            schema.ts (generated), client.ts, events.ts (SSE)
-  hooks/          useNow, usePlan, useItems, useCommand (optimistic + undo toast)
-  components/
-    now/          NowBar, SafeSwaps, Fits
-    todo/         TodoPane, QuickAdd, TodoRow
-    calendar/     Calendar, DayColumn, Block, Ghost, FixedItem, Bands, NowLine, useDrag
-    drawer/       ItemDrawer, WhySection, TryElsewhere, ProgressSlider
-    palette/      Palette
-    dialogs/      ShoveDialog, TriageDialog, ConflictDialog
-  screens/        Main, Review, WeeklyReview, Settings/*
-  lib/            time.ts (grid math), format.ts
+  api/            schema.ts (generated), client.ts, events.ts (SSE), offline.ts
+  shell/          the frame: sidebar, routes, drawer, event pane, help (Shell.tsx)
+  plan/           the Plan page: the calendar grid, blocks and their popovers
+  now/            the Dock: what's on now, the timer, naps
+  todo/           the To-do page and drawer: quick add, lists, logging work
+  projects/ projects-v2/   projects, exams and their prep
+  inbox/          the Inbox: suggestions, decisions, questions, the review
+  insights/       how weeks went, learned lengths, comparisons
+  rules/          the Rules page
+  settings/       Settings
+  body/           meals and sleep
+  breaks/         breaks (days with no times planned)
+  pops/ dialogs/ whatif/ search/   pace and shove pops, setup and Ask Claude, trying a change, search (⌘K)
+  terms/ updates/                  the terms gate; updates
+  components/     shared parts (calendar/useDrag, QuickAdd, ChangeList, …)
+  hooks/          useCommand (optimistic + undo toast), useKeys, queries
+  lib/            time.ts (grid math), format.ts, and other pure helpers
+  theme/          tokens and looks
 ```
 
 Logic that decides anything about the schedule stays in Python. The client owns layout, interaction and optimistic display only.
@@ -1352,7 +1431,7 @@ Logic that decides anything about the schedule stays in Python. The client owns 
 - **Mutations** go through `useCommand(name)`:
     1. Optimistically update the cache (e.g. move the dragged block).
     2. POST the command.
-    3. Draw the response's provisional placement as ghosts.
+    3. Draw the quick placement when `plan.provisional` arrives (3.3); a preview's comes in the response.
     4. Show an Undo toast (5 s) that calls `undo` with the returned command id.
     5. On error, roll back and show the message.
 - The Now bar's clock ticks on the client. `now` is refetched every 60 s and on `plan.changed`.
@@ -1430,7 +1509,7 @@ Drag is built on pointer events in `useDrag`, with no library. Block geometry (`
 **Each row** shows:
 - a checkbox (done);
 - the title and area dot;
-- a scheduled chip ("Tue 2:00", or "not planned");
+- a scheduled chip ("Tue 2pm", or "not planned");
 - a slack badge when slack < `soon_hours` ("start by 4 pm");
 - the length (`~2h` when estimated);
 - a "finished?" prompt when remaining is 0.
@@ -1446,7 +1525,7 @@ Filter chips by area, search, and a drag handle complete the pane.
 - An alerts badge.
 - **Pace chip** at the right end: "Pace: Easy · to Fri" (just "Normal" by default). It opens the pace sheet (18.9).
 
-**Free time:** the bar says "Free until 14:00 · 3 things fit ▾".
+**Free time:** the bar says "Free until 2pm · 3 things fit ▾".
 
 **A running timer** shows Stop instead of Start.
 
@@ -1470,26 +1549,29 @@ Typing free text offers "Add: …" first, with chips. Otherwise it fuzzy-searche
 
 | Screen | Contents |
 | --- | --- |
-| **Review** | Today's past blocks, timer sessions and logs as swipeable cards: Done / Partial (slider) / Not done; "anything else happened?" adds retro logs. Then any pending questions (21.4–21.6), at most 3 a day: a comparison shows two versions of an upcoming day side by side ("Which looks better?" A / B / Skip); a rule proposal or wall question is one sentence with Yes / No. A one-tap check-in when state inference is on. Submit |
-| **Weekly review** | Planned vs actual by area; hard deadlines hit; where time went; manual moves; notifications acted on vs dismissed; what Friday learned this week, with evidence and Approve / Reject for suggested weight changes (21.2) |
-| **Settings** | Preferences (17.5), Rules (expert, with Preview and Copy as TOML), Presets, Paces (edit dials, rename, set default), Learning (modes per module, the multipliers with their evidence, state inference on/off, reset), Areas, Sleep and caps, Notifications, Plugins status, Export / import |
+| **Review** (in the Inbox) | The day's gaps, by task (section 8): each answered all done, some minutes, none, or finished (`review_task`). Pending questions (21.4–21.6) wait in the Inbox too, at most 3 a day: a comparison shows two versions of an upcoming day side by side ("Which looks better?" A / B / Skip); a rule proposal or wall question is one sentence with Yes / No |
+| **Weekly review** | Planned vs actual by area; hard deadlines hit; where time went; manual moves; what Friday learned this week, with evidence and Approve / Reject for suggested weight changes (21.2) |
+| **Settings** | Preferences (17.5), Rules (expert, with Preview and Copy as TOML), Presets, Paces (edit dials, rename, set default), Learning (modes per module, the multipliers with their evidence, state inference on/off, reset), Areas, Sleep and caps, Plugins status |
 | **Pace sheet** | Saved paces as a list; the four dials as sliders (moving one makes it Custom); how long: Today, 3 days, Rest of week, 1 week, Until I change it; a preview of the change ("6 h of side projects paused · 4 items moved · heaviest day 4.5 h (Fri) · all deadlines met"); Apply, and Save as… |
-| **Shove dialog** | 30 min, 1 h, 2 h, Rest of today, Whole day…, Custom; the result ("Cleared … moved …"), or the must-do list with Shove anyway / Keep must-dos / Cancel; the tentative match question |
-| **Triage dialog** | Ranked options with late hours saved; Apply runs the command(s) |
-| **Lock conflict dialog** | Each conflicting lock, what it makes late, unlock checkboxes, Apply / Accept lateness |
+| **Shove pop** | 30 min, 1 h, 2 h, Rest of today, Whole day…, Custom; the result ("Cleared …"), or the must-do list with Shove anyway / Keep must-dos / Cancel |
+| **Triage** (a decision in the Inbox) | Ranked options with late hours saved; Apply runs the command(s); or leave it late (`late_accept`) |
+| **Lock conflict** (a decision in the Inbox) | Each lock that makes work late and what it makes late; let it move (`resolve`) or keep it (`lock_keep`) |
 
 ### 18.10 Keyboard shortcuts
 
+Single keys work only when nothing that takes text, and no dialog, has focus (`web/src/hooks/useKeys.ts`).
+
 | Key | Action |
 | --- | --- |
-| `n` | Focus quick-add |
-| `⌘K` | Palette |
-| `d`, `3`, `w` | Day, 3-day, week view |
+| `n` | Quick add (the to-do drawer on the Plan page, else the To-do page) |
+| `⌘K`, `⌘F` | Search |
+| `d`, `3`, `w`, `m` | Day, 3-day, week, month view |
 | `[` and `]` | Previous and next |
-| `t` | Today |
+| `t` | Show or hide the to-do drawer |
 | `s` | Shove |
-| `p` | Pace sheet |
+| `p` | Pace |
 | `space` | Start or stop the timer on the current item |
+| `↑` and `↓`, `Enter` | Move the selected block 15 minutes earlier or later; open it |
 | `⌘Z` | Undo the last command |
 
 ### 18.11 Themes, offline, errors
@@ -1501,36 +1583,36 @@ Typing free text offers "Add: …" first, with chips. Otherwise it fuzzy-searche
 ---
 
 
-### 18.11 Logging and reading a stretch back (M16)
+### 18.12 Logging and reading a stretch back (M16)
 
 `fridayd` writes `data_dir/logs/fridayd.log` (rotated at 5 MB, five kept; `server.log_level`): every command with its actor, input, time and outcome (queries at debug), every plan with its reason, generation, seconds, block count, late hours and notices, syncs that brought something in, and every error with its traceback. The app reports what breaks on screen (`window.onerror`, unhandled promise rejections) through the `report` command, which lands in the log and keeps the last 50 in `kv` for `diagnose`. The `diagnose` query lists the last `hours` in order: commands (and what undid them), each plan with how today's work was cut into pieces ("Prep: CHEM Prelim 2 in 6 pieces today, 3 touching"), jobs that failed, and reports; the CLI prints it as a table. The `plan` query shows touching blocks of one item as one block: replans cut the plan at the moment they run and the pieces stay in the record.
 
 ## 19. CLI
 
-The CLI is generated from the registry: `friday <verb> …`, with arguments from the pydantic input. `add` takes a quick-add line as its argument. Its only setting is `server` in `~/.config/friday/cli.toml` (default `http://localhost:8765`), overridden by `FRIDAY_SERVER`. Every command takes `--json` (print the raw response). Exit codes: 0 success, 1 bad input, 2 server unreachable, 3 server failure. Ids are accepted with or without their letter. Output is plain aligned text built by `render.py` with `rich`; color only for area dots and warnings, so it reads in any terminal.
+The CLI is generated from the registry (through `api/verbs.py`): `friday <verb> …`, a verb's underscores as hyphens (`settings-set`, `pace-save`), with arguments from the pydantic input. `add` takes a quick-add line as its argument. Its only setting is `server` in `~/.config/friday/cli.toml` (default `http://localhost:8765`), overridden by `FRIDAY_SERVER`. Every command takes `--json` (print the raw response). Exit codes: 0 success, 1 bad input, 2 server unreachable, 3 server failure. Ids are accepted with or without their letter. Output is plain aligned text built by `render.py` with `rich`; color only for area dots and warnings, so it reads in any terminal. Times are on your clock (`clock`, 12-hour by default) and dates in US order.
 
 **Ids:**
 - items print as `T42`;
 - plans as `P7`;
 - commands as `C881` (for `friday undo C881`);
-- blocks as `T42@Tue14:00`.
+- blocks as `T42@Tue14:00` (an id typed back as it is, so on the 24-hour clock always).
 
 ```text
 $ friday add "PS5 #cs1110 due tue 5pm ~3h"
-Added T58  PS5 · CS 1110   3 h   due Tue Oct 20 17:00   (C881, undo: friday undo C881)
-Probably Mon 19:00-22:00 (planning…)
+Added T58  PS5 · CS 1110   3 h   due Tue, Oct 20, 5pm   (C881, undo: friday undo C881)
+Probably Mon 7pm-10pm (planning…)
 
 $ friday now
-Now   PS5 · CS 1110          14:00-16:00   0:42 left
-Next  Lunch                  16:00-16:30
+Now   PS5 · CS 1110   2pm-4pm       0:42 left
+Next  Lunch           4pm-4:30pm
 Safe to switch to:  Reading ch 4 (psych) · Laundry · Blog draft
-Start by 18:00:     Lab report (due Wed 09:00, 4 h of slack)
+! Start by Tue 6pm:  Lab report (soon)
 
 $ friday shove 2h
-Cleared 14:10-16:10. Moved PS5 14:00 -> 19:00.
+Cleared today 2:10–4:10pm   (C890, undo: friday undo C890)
 
 $ friday pace easy --for 5d
-Easy pace, today through Fri Oct 23. Then back to Normal.   (C902, undo: friday undo C902)
+Easy pace, today through Fri, Oct 23. Then back to Normal.   (C902, undo: friday undo C902)
 Side projects paused (6 h). 4 items moved. Heaviest day Fri 4.5 h. All deadlines met.
 
 $ friday pace --growth 0.5 --for 2d
@@ -1546,8 +1628,8 @@ Default  Normal   1.0  1.0  1.0  1.0
 Now: Custom (growth 0.5) through Sat
 
 $ friday why T58@Mon19:00
-PS5 · CS 1110   Mon 19:00-22:00
-Due Tue 17:00; 21 h of slack. Avoids your poor-energy morning. Costs 1.0 for late night.
+T58@Mon19:00
+Due Tue 5pm; 21 h of slack. Avoids your poor-energy morning. Costs 1.0 for late night.
   late_night     1.0
   energy         0.0
   total          1.0
@@ -1555,49 +1637,30 @@ Due Tue 17:00; 21 h of slack. Avoids your poor-energy morning. Costs 1.0 for lat
 
 ---
 
-## 20. Notifications and reviews
+## 20. No notifications: the Inbox, the brief and webhooks
 
-### 20.1 Channels
+Friday sends no notifications. They were removed on 27 Oct: Web Push, ntfy, the `notify` job, the notification types and their action buttons are gone, and the `notifications` and `push_subscriptions` tables are unused (`NotifySettings` in `core/settings.py` keeps only `app_url` and `morning_brief`). What only you can decide waits in the Inbox, with a count beside it in the sidebar and on the Mac app's Dock icon (`Mac/Sources/DecisionsBadge.swift`):
 
-| Channel | How | Notes |
-| --- | --- | --- |
-| Web Push | The installed PWA; VAPID keys generated at `fridayd init`; `pywebpush` | Needs HTTPS: `localhost` in development, `tailscale serve` (HTTPS on the tailnet) for the phone |
-| ntfy | HTTP POST to a configured topic URL with `httpx` | A fallback that works without HTTPS on the phone, through the ntfy app |
-| None | — | Everything also appears in the app |
+- **Decisions** (`commands/decisions.py`): a lock that makes work late (keep it, `lock_keep`, or let it move, `resolve`; 15.3), and work that will be late (triage's options, or leave it late, `late_accept`; section 16). Until you answer, the plan goes on; nothing waits on you.
+- **The review** (section 8): only the gaps, by task.
+- **Questions** (21.4–21.6) and suggestions from the outside world (22.1).
 
-### 20.2 Types
+What remains:
 
-| Type | Condition | Actions |
-| --- | --- | --- |
-| `morning_brief` | At `notify.brief_at` (08:00, or 30 min after wake) | Open today |
-| `block_start` | A block starts; off by default, can be switched on per area | Start · Snooze 15 · Swap |
-| `slack_low` | A hard item's slack falls under `notify_minutes` | Start · Triage |
-| `overload` | A new plan has hard overflow or late work it didn't have before | Triage |
-| `conflict` | A plan is waiting on a lock conflict | Review |
-| `evening_review` | At `notify.review_at` (21:30, or 1 h before bedtime) if today isn't reviewed | Review |
-| `weekly_review` | Sunday at `review_at` | Open |
-| `check` | A hard item's last block before its due ended in the past hour with no timer and no answer (until the review it counts as done) | Yes, done · Not yet (`settle` the block as not done) |
-
-### 20.3 Rules
-
-- A `notify` job runs every minute.
-- **Dedup:** `dedup_key` = type + item + planning day.
-- **Quiet hours:** default from bedtime to wake, except `slack_low` when slack < 30 min.
-- **Daily cap:** `notify.max_per_day` (default 8). Batched types — anything except `slack_low` and `overload` — are merged into one notification when several fire within 5 minutes.
-- **Actions** carry a signed, single-use, 1-hour token, so the push action can run its command (`start`, `snooze`, …) with actor `you`. The token goes to the `act` command, which checks it and runs the button's command inside its own transaction, so a button is logged and undoable like anything else.
-- **`settle`** answers one of today's past blocks before the review (done, partly, not done); the review starts from that answer.
-- Acted / dismissed is recorded in `notifications.acted` for the weekly review.
+- **`settle`** answers one of the plan's past blocks before the review (done, partly, not done), as a block's card offers; the review keeps that answer.
+- **The brief** (20.4): with `notify.morning_brief` on, Friday's first look each morning opens with it.
+- **Webhooks** (22.8), for other tools.
 
 ### 20.4 The brief
 
 `q/brief` returns:
-- today's big rocks: 3–5 items ranked by (hard deadline within 48 h, slack, planned minutes today);
+- today's big rocks: up to 5 items ranked by (hard deadline within 48 h, slack, planned minutes today);
 - today's fixed items;
 - alerts;
 - the pace, when it isn't the default or has just ended ("Easy pace until Fri", "Back to Normal today");
 - a one-line summary.
 
-It returns both JSON and plain text, so the morning brief, a voice assistant or another tool can include it.
+It returns both JSON and plain text, so the app's morning look, a voice assistant or another tool can include it. On a break day the rocks are the day's list and there's no pace.
 
 ---
 
@@ -1631,7 +1694,7 @@ P(A \succ B) = \sigma\!\left(-\,\frac{\theta \cdot (\varphi_A - \varphi_B)}{\lVe
 ```
 
   Normalizing by the size of the difference keeps big and small comparisons on one scale.
-- **Prior and fit.** θ_r ~ N(1, 1), θ_r ≥ 0.02. MAP fit with scipy's L-BFGS-B over every comparison and drag so far (drags weighted × `drag_weight`, 3). Refit after each evening review that added evidence. It takes milliseconds.
+- **Prior and fit.** θ_r ~ N(1, 1), θ_r ≥ 0.02. MAP fit with scipy's L-BFGS-B over every comparison and drag so far (drags weighted × `drag_weight`, 3). Refit once a day's review is complete and added evidence. It takes milliseconds.
 - **Applying it** (`learn.weights`):
     - `off`;
     - `suggest` (default): the weekly digest proposes changes with their evidence, e.g. *"Raise late_night × 1.4: you preferred the earlier plan in 5 of 6 comparisons"*, and applies them when you approve;
@@ -1653,7 +1716,7 @@ When `learn.state_inference` is on:
 
 - **Candidates** are pairs of plans for the coming days, drawn from fixed-temperature samples (11.13), so both options are realistic.
 - **Choice:** query-by-committee. Fit 6 bootstrap copies of the preference model and ask the pair they disagree on most.
-- **Budget:** at most `questions_per_day` (3) and `questions_per_week` (15), one tap each. (The first draft had 2 a week; at that rate proposals, which need about 40 answers, took months: PROGRESS decisions 119, 121.) Questions are asked in the evening review, never as notifications.
+- **Budget:** at most `questions_per_day` (3) and `questions_per_week` (15), one tap each. (The first draft had 2 a week; at that rate proposals, which need about 40 answers, took months.) Questions wait in the Inbox (and Insights shows the comparisons), never as notifications.
 - **Stop asking** when the committee's disagreement on its own top pair drops below 20%, or when your fitted answer noise is high (above 0.15).
 - **Research result.** For consistent users, query-by-committee reached 90% held-out accuracy in 10–12 questions vs 25 for random pairs. For noisy users every strategy first made accuracy worse than the hand-set weights, which is why asking stops.
 
@@ -1668,7 +1731,7 @@ When `learn.state_inference` is on:
 
 ### 21.6 Walls never soften silently
 
-When timer, review or retro progress lands inside a `FORBID` window, Friday asks once, at the first such event: *"You worked during 'no errands after 21:00'. Keep it as a hard rule, or make it a strong preference?"* With questions off, it proposes the softening after 3 such events in 3 different weeks within 6 weeks. It is still a proposal. In research, asking once had by far the lowest regret: softening after one event dropped every one-off user's wall, and never softening was worst.
+When timer, review or retro progress lands inside a `FORBID` window, Friday asks once, at the first such event: *"You worked during 'no errands after 9pm'. Keep it as a hard rule, or make it a strong preference?"* With questions off, it proposes the softening after 3 such events in 3 different weeks within 6 weeks. It is still a proposal. In research, asking once had by far the lowest regret: softening after one event dropped every one-off user's wall, and never softening was worst.
 
 ### 21.7 Durations and the energy map (M9b)
 
@@ -1725,10 +1788,18 @@ correction stay as they are).
 ## 22. Outside world (M10)
 
 Friday reads the outside world into a review inbox, publishes its plan one way to Google Calendar, and opens
-itself to assistants through MCP. Principle 7 holds: an LLM only (a) extracts items from documents and mail into
-the inbox and (b) turns a quick-add line the grammar can't read into one command you confirm. Principle 12 holds:
-nothing outside changes the schedule until you accept it, except calendars and feeds you mark **trusted** (22.2),
-which you have reviewed once by choosing them.
+itself to assistants through MCP. Principle 7 holds: an LLM only proposes (section 0). Principle 12 holds:
+nothing outside changes the schedule until you accept it, except calendars and feeds you mark **trusted** (22.2)
+and connected apps you let bring to-dos straight in, which you have reviewed once by choosing them.
+
+Beyond the milestones below, Friday also reads the Mac's calendars and Reminders (sent by the Mac app, 3.6), mail
+beyond Gmail by app password over IMAP (`commands/mail_app.py`), and connected apps (`integrations/`: Todoist, Notion,
+Asana, Trello, Jira, Linear, GitHub, Google Tasks, Microsoft, TickTick, Canvas, Slack, …). A connected app's to-dos
+come in through the Inbox's own pieces (its first read as one batch, by default); the app owns their title, due,
+notes and whether they're done, Friday their length, kind and place in the plan; done and reopen go back through
+`source_writes`. Changes you make in Friday to an event from a calendar you may edit are written back to it
+(`commands/eventwrites.py`, `event_writes`). A calendar gone from its account (deleted, or signed out) is stopped
+automatically after the next read, and said so (`commands/fetching.py` `gone_calendars`).
 
 **Milestones:** M10a the inbox, ICS feeds, uploads and LLM extraction, and the quick-add fallback; M10b Google
 Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with its own gate.
@@ -1737,7 +1808,7 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 
 | Table | Columns | Notes |
 | --- | --- | --- |
-| `sources` | id, kind (`ics`, `gcal`, `gmail`, `upload`), name, config (JSON), trusted, enabled, last_sync_utc, last_error | One row per feed, calendar, mailbox or upload |
+| `sources` | id, kind (`ics`, `gcal`, `gmail`, `upload`, `mac`, a connected app's, …: any name of 2–40 characters, checked against `integrations/`), name, config (JSON), trusted, enabled, last_sync_utc, last_error, failures | One row per feed, calendar, mailbox, upload or connected app |
 | `raw_inputs` | id, source_id, external_id, received_utc, content_hash, content (text; files under `data_dir/inputs/`), status (`new`, `extracted`, `ignored`, `failed`) | Everything is stored before anything is read from it; UNIQUE (source_id, external_id) |
 | `suggestions` | id, raw_input_id, batch_id, command, input (JSON), quotes (JSON: field → verbatim text), confidence, duplicate_of, status (`pending`, `accepted`, `rejected`, `superseded`), decided_utc | One proposed registry command each |
 
@@ -1778,7 +1849,7 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 - **Trusted sources** (a per-source switch, off by default): their fixed events go straight in as fixed items
   (as `actor = "sync:<source>"`, logged and undoable); anything that isn't a fixed event still goes to the inbox.
 
-### 22.3 Publishing to Google Calendar (`sync/gcal_publish.py`)
+### 22.3 Publishing to Google Calendar (`commands/google.py`)
 
 - One calendar named "Friday" (created on first publish), written only by Friday. Each block of the current plan
   inside the horizon is one event (title, area color, a link back to the app, the block key in
@@ -1804,7 +1875,7 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
   what is new, so a reply and its answer don't make the same task twice in other words.
 - Gmail "done" signals (a submission receipt marking an item done) stay deferred.
 
-### 22.5 LLM extraction (`ingest/extract.py`, `anthropic`)
+### 22.5 LLM extraction (`ingest/extract.py`, `ingest/llm.py`)
 
 - **One call per raw input** (an email, a document, a syllabus), with one forced tool, `propose_items`, whose
   schema is a list of `add` inputs (title, preset, area, due, start/end, length, repeat) each with `quotes`
@@ -1819,12 +1890,16 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 - **Model and cost:** `llm.model` (default `claude-sonnet-5-5`; `claude-haiku-5-5` is cheaper for mail),
   `llm.daily_calls` (default 50) and `llm.daily_tokens` (default 500k); past the budget, inputs wait for
   tomorrow and a banner says so. Results are cached by content hash, so a message is never sent twice.
-- **The key:** `ANTHROPIC_API_KEY` from the environment, or set in Settings, stored in `data_dir/secrets.json`
-  (mode 0600), never in settings, exports or logs.
+- **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): Claude by default, through the
+  `claude` command signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
+  Grok, Meta's Muse, any service that speaks OpenAI's chat API at an address of its own, or a model on this Mac.
+- **The key**, when one is needed: from its section of `secrets.toml` beside `friday.toml` (mode 0600), else its
+  environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `FRIDAY_AI_KEY`); never in settings, exports or logs.
 
 ### 22.6 Uploads and syllabi
 
-- Upload a PDF, image or text in the app (Inbox → Add document) or by `friday add-doc FILE`. It becomes a raw input
+- Upload a PDF, image or text in the app (Inbox → Add document), or send it to the `document_add` command (a name, a
+  media type and the content: text, or base64 for a PDF or image). It becomes a raw input
   of an `upload` source. PDFs and images go to the model as documents (no PDF parsing in Friday).
 - A syllabus is recognized by the model (one tool field) and produces **one batch**: an area, the class series,
   dated assignments, and exam-prep items `before:` each exam, reviewed together.
@@ -1832,8 +1907,13 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 ### 22.7 Natural-language quick-add fallback
 
 When the grammar leaves a line with no recognized time or length and you press **Ask** (or Enter twice), one
-call with a forced tool returns a single registry command input (usually `add`). It is shown as chips exactly
-like a parsed line, and nothing runs until you press Enter. It counts against the daily budget.
+call (`ask_ai`) returns the fields it would add. They are shown as chips exactly like a parsed line, and nothing
+runs until you press Enter. It counts against the daily budget.
+
+**Ask Claude** (`ask_claude`, `commands/claude.py`) goes further: you say what you want in your own words ("move my
+5pm to Thursday", "prioritize assignments over readings"), or the Rules page sends a rule its grammar can't read, and
+Claude proposes Friday's own commands, each with a sentence. Each proposal is checked against its command's input
+before you see it, and nothing runs until you apply it, one or all, so each can be undone.
 
 ### 22.8 MCP server and webhooks (`server/mcp.py`, `mcp`)
 
@@ -1843,14 +1923,16 @@ like a parsed line, and nothing runs until you press Enter. It counts against th
 - **Tokens:** `token_add(name, scope)` (scope `read` or `read-write`) returns a token once; requests carry it as a
   bearer token; the actor recorded for its commands is `mcp:<name>`. `token_remove` revokes it. Settings lists
   them with last use.
-- **Webhooks:** `webhooks` settings, a list of {url, events}: Friday POSTs `block.started`, `slack.low`,
-  `plan.changed` and `item.done` as JSON, signed with an HMAC header, retried 3 times.
+- **Webhooks** (`notify/webhooks.py`): `webhooks` settings, a list of {url, events}: Friday POSTs `plan.changed`
+  and `item.done` as JSON, signed with HMAC-SHA256 (`X-Friday-Signature`) when `[webhooks] secret` is set in
+  `secrets.toml`, tried 3 times. `block.started` and `slack.low` may be listed, but nothing sends them since
+  notifications were removed (section 20).
 
 ### 22.9 The config file
 
 Everything in this section, and any other settings key, can be set in **`friday.toml`** (`~/.config/friday/`, or
-the path in `FRIDAY_CONFIG`). It is the same TOML that `friday settings export` writes (§17.3), plus the M10
-tables below.
+the path in `FRIDAY_CONFIG`). Each table is a settings key (`SETTINGS_TYPES`, §17.2), as `export_toml` writes them,
+plus the M10 tables below.
 
 ```toml
 [llm]
@@ -1895,9 +1977,12 @@ due_pattern = "^(due|deadline)[: ]"
 
 ### 22.10 Secrets, privacy and failure
 
-- Google OAuth uses your own Google Cloud OAuth client (Desktop type, its JSON named in `friday.toml`), the
-  loopback redirect flow (`friday google-login` opens the browser once), and the narrowest scopes:
-  `calendar.readonly` and `calendar.app.created` (only the Friday calendar) for M10b, `gmail.readonly` for M10c.
+- Google OAuth uses your own Google Cloud OAuth client if you keep one (Desktop type, its JSON named in
+  `friday.toml`, else `google_client.json` beside it), else a client bundled with the app when the build carries one (never in git, and
+  not in downloaded releases, C77; `sync/google_auth.py` `client_to_use`); the loopback redirect flow (Connect in Settings → Integrations, or
+  `fridayd google-login`, opens the browser once); and the narrowest scopes: `calendar.readonly` and
+  `calendar.app.created` (only the Friday calendar) for M10b, `calendar.events` to write your changes to events
+  back, `gmail.readonly` for M10c, and `tasks` once you connect Google Tasks.
   Tokens live in `data_dir/secrets.json`, one per Google account under its address (found from its primary
   calendar, so no extra scope); the single token older versions kept still counts until the sync names it.
 - `source_remove(forget: true)` deletes a source's raw inputs and files; extraction results are kept only as the
@@ -1967,22 +2052,22 @@ A hosted Friday that others sign up for is a possible later goal. **Kept now, at
 | 1 | A rest-day `time_preference`; the only free time before a hard deadline is on the rest day | Work goes on the rest day; no late work |
 | 2 | More work than fits in the horizon | A plan is returned with overflow reported; never infeasible |
 | 3 | A locked pin that makes another item late | The lock check names that pin and the extra late hours |
-| 4 | A whole-day shove of today; an item due tomorrow 09:00 with no other time | The shove returns it on the must-do list and changes nothing |
+| 4 | A whole-day shove of today; an item due tomorrow 9am with no other time | The shove returns it on the must-do list and changes nothing |
 | 5 | Replan with nothing changed | Identical plan; nothing moved |
 | 6 | A preferred pin and a slightly cheaper slot elsewhere | The block stays |
 | 7 | A one-sitting 2 h item where splitting would be cheaper | One contiguous block; with no 2 h gap, all of it overflows |
 | 8 | A target item whose only free slots are expensive | Placed only where the shortfall slope beats the slot price |
 | 9 | `batch_by_day` plus a Saturday `time_preference`; three chores | All on Saturday |
-| 10 | `late_night`; work that fits before or after 23:00 | Before, unless a deadline needs otherwise |
+| 10 | `late_night`; work that fits before or after 11pm | Before, unless a deadline needs otherwise |
 | 11 | A horizon containing a daylight-saving change | That day has 4 more or fewer fine slots; blocks map to the right UTC times |
 | 12 | Any plan the scheduler returns | Every rule total from `explain` equals the evaluator's, and the evaluator's stage values equal the kernel's |
 | 13 | B depends on A; both fit only in one order | A before B |
 | 14 | B after 50% of A with a 1-day lag | B starts ≥ 1 day after half of A is placed |
 | 15 | Split item with a 30-min minimum and scattered 15-min gaps | No isolated 15-min pieces |
 | 16 | 3 h item; free day; `chunk_cost` on | One chunk, unless a pin forces two |
-| 17 | 5 h of deep work; class at 11:00; `deep_run` 3 h | Runs on either side of the class; nothing deep > 3 h straight |
+| 17 | 5 h of deep work; class at 11am; `deep_run` 3 h | Runs on either side of the class; nothing deep > 3 h straight |
 | 18 | Reserve 2 h weekday evenings; light load | Evenings keep ≥ 2 h free |
-| 19 | Lunch routine 11:30–14:30, 20–45 min, with a busy day | Lunch placed inside the window at ≥ 20 min |
+| 19 | Lunch routine 11:30am–2:30pm, 20–45 min, with a busy day | Lunch placed inside the window at ≥ 20 min |
 | 20 | 30 h project due in 6 weeks; light near-term load | Quota places about a linear share in this week and next |
 | 21 | Running timer past its block's end | The block extends and later blocks reflow |
 | 22 | Unreviewed past block, `assume_unreviewed = done` | Counted; review "not done" restores the remaining work |
@@ -2037,13 +2122,14 @@ Always-on targets on a Pi 5 or VM: about 3× those.
 
 ## 25. Deployment
 
-- **Development and first use, on the laptop:** `uv run fridayd` plus `pnpm --dir web dev` (Vite proxies `/api` and `/events`).
-- **Everyday use:** `pnpm --dir web build`; `fridayd` then serves `web/dist`.
-- **Data** lives in `~/.local/share/friday/`: `friday.db`, `backups/`, `snapshots/` (debug), `secrets/` (VAPID keys, later API keys).
-- **Start at login (M11):** a launchd agent (macOS) or a systemd user unit (Linux); templates live in `deploy/`.
-- **Phone access** goes over Tailscale: plain HTTP works for the app, and HTTPS through `tailscale serve` is needed for Web Push (M8).
-- **Always-on later:** the same steps on a Pi 5 or a small Linux VM on the tailnet. Nothing in the code is machine-specific.
-- **Backups:** a nightly SQLite online backup, keeping 14. Off-device copies arrive in M11.
+- **Development:** `uv run fridayd` plus `pnpm --dir web dev` (Vite proxies `/api` and `/events`). `pnpm --dir web build` makes `web/dist`, which `fridayd` serves.
+- **The Mac app** is how Friday is installed (3.6). `Mac/build.sh` and `Mac/bundle.sh` build it with its own Python, the server, the website and the compiled planner. `scripts/deploy.sh` builds it and installs it on this Mac, with `friday` and `fridayd` copied to `~/.local/bin`. `scripts/prepare-release.sh` builds a release, signs and notarizes it, and uploads it to the release hub, where it is released to test users or to everyone; Friday's own updater swaps it in (`commands/updates.py`, `Mac/Sources/Updater.swift`). The app starts `fridayd` and keeps it running while it runs.
+- **iPhone:** the iPhone app (`iPhone/`) links to the Mac's Friday through iCloud (3.6).
+- **Linux (test users only):** `fridayd` and the website, used in a browser, installed by a one-line script whose pass comes from the invite page (`site/join.js`).
+- **A phone's browser:** Settings → Phone opens a second listener on the Mac's Tailscale address, and a phone pairs by scanning a QR code (`server/phone.py`).
+- **Data** lives in `server.data_dir` (`~/.local/share/friday/`): `friday.db`, `backups/`, `logs/`, `snapshots/` (failed solves) and `secrets.json` (Google tokens). Keys and passwords live in `secrets.toml` beside `friday.toml` (`~/.config/friday/`).
+- **Backups:** a nightly SQLite online backup, keeping `jobs.backup_keep` (14).
+- **Always-on later:** a Pi 5 or a small Linux VM on the tailnet.
 - **Dev note:** keep the repo out of iCloud-synced `~/Documents`, or set `UV_PROJECT_ENVIRONMENT`.
 
 ---
@@ -2057,12 +2143,12 @@ Each milestone ends with a gate. Real-use gates are passed by using Friday, not 
 | M0 | Environment | Repo skeleton (Python and `web/`), `pyproject.toml`, layer test, ruff, Vite + React + TS + Tailwind + shadcn scaffold, `scripts/check.sh` | `scripts/check.sh` green; OR-Tools and numba import; `pnpm build` works |
 | M1 | Core | `time` (both zones), `items` (facets, presets, validation), series materialization (pure), `pace` (dials, scales, periods), `recurrence`, `textnorm`, `dates`, `quickadd`, settings models with TOML export/import, `db` and migration 001 | Unit tests green, including DST, recurrence, text normalization and ≥ 40 quick-add cases; the schema creates |
 | M2 | Rules, evaluator, kernel | `pwl`; every rule type (12.2) with dial factors and learned multipliers; the evaluator and checker; `compile`; the numba kernel with incremental energy, walls W1–W9 and all 11 moves; static benchmark and adversarial generators | Kernel-vs-evaluator exactness tests green for every rule type and move; every rule type's four tests; kernel speed target |
-| M3 | Scheduler | Construction, repair, the CP-SAT deadline fallback, the sampler (schedule, stage policies, chains, tabu finish, step budgets, cancellation), warm replans, `explain` and `why_not`; scenarios 1–19, 23, 25–28, 30–33 | All engine tests; zero avoidable lateness and zero invalid plans on the benchmark and adversarial sets; determinism across thread counts; benchmark targets **on an idle laptop**, recorded in PROGRESS |
+| M3 | Scheduler | Construction, repair, the CP-SAT deadline fallback, the sampler (schedule, stage policies, chains, tabu finish, step budgets, cancellation), warm replans, `explain` and `why_not`; scenarios 1–19, 23, 25–28, 30–33 | All engine tests; zero avoidable lateness and zero invalid plans on the benchmark and adversarial sets; determinism across thread counts; benchmark targets **on an idle laptop**, recorded with the benchmark's results |
 | M4 | Allocator and executor | Allocator, pacing, quotas; executor EDF, slack, swaps, now, provisional | Scenario 20; executor property tests; timing targets |
 | M5 | Planner, commands, server, CLI | Snapshot, build, assemble, service; registry with log, undo, preview, idempotency; every command and query in 9.3, including the pace commands; progress model (section 8); shove; triage; explanations; FastAPI from the registry; OpenAPI; SSE; worker supervision; jobs; generated CLI; estimator and bias (6.6) | Scenarios 21, 22, 24, 29; a scripted day through the CLI against a running daemon; cancel and undo work |
-| M6 | Web app (usable core) | Everything in section 18 except PWA and push | **Two weeks of real daily use**, with a friction log in PROGRESS and its top items fixed |
+| M6 | Web app (usable core) | Everything in section 18 except PWA and push | **Two weeks of real daily use**, with a friction log kept and its top items fixed |
 | M7 | Projects and horizon UI; full simulator | Project tree, templates, dependency UI, triage dialog, weekly load view; simulator loop and metrics | This semester's projects and exams planned to their end dates; simulator runs a full term |
-| M8 | Notifications and reviews | PWA, Web Push, ntfy, the notify job, actionable notifications, brief, weekly review | One week with no per-block confirming, and the review done on ≥ 5 of 7 days |
+| M8 | Notifications and reviews | PWA, Web Push, ntfy, the notify job, actionable notifications, brief, weekly review (notifications were removed on 27 Oct: section 20) | One week with no per-block confirming, and the review done on ≥ 5 of 7 days |
 | M9 | Learning | Learned weights, comparisons and query choice, missing-rule proposals, wall questions, the learned profile and digest (21.1–21.6, 21.8); state inference behind its setting (21.3); simulated learning users | On simulated users: held-out accuracy and weight recovery at least as good as section 21 reports; no rule added without a yes; the state gate closed for users without moods. In real use: manual moves trending down |
 | M9b | Durations and energy map | **Spec first** (21.7) | Per the spec |
 | M10 | Outside world | **Spec first.** Feeds and syllabus, Google, MCP, NL fallback | Per feature, as specified then |
@@ -2075,7 +2161,7 @@ Each milestone ends with a gate. Real-use gates are passed by using Friday, not 
 
 | Decision | Choice |
 | --- | --- |
-| Engine shape | Allocator (days, months, CP-SAT) + scheduler (energy sampler with walls, two weeks) + executor (EDF, now) |
+| Engine shape | Allocator (days, months, an LP) + scheduler (energy sampler with walls, two weeks) + executor (EDF, now) |
 | Scheduler | Slot-ownership state, exact compiled energy, walls for every hard rule, earliest-deadline construction, repair, CP-SAT deadline fallback, simulated annealing with 11 chunk moves on parallel chains. Chosen over staged CP-SAT (2–9× too slow, nondeterministic with workers) and over Boltzmann-machine/penalty encodings (never kept the deadline guarantee) |
 | Determinism | Seeded chains and step budgets, not time budgets |
 | Resolution | 15 min for days 0–6, 30 min after; exact minutes for fixed items |
@@ -2087,16 +2173,16 @@ Each milestone ends with a gate. Real-use gates are passed by using Friday, not 
 | Meals | Elastic routines with windows (no max-gap constraint) |
 | Spontaneity | Reserve rules and retroactive logging |
 | Far deadlines | Allocator quotas and pacing lines |
-| Execution | Plan as budget; safe swaps by EDF; slack escalation; evening review instead of per-block confirmation |
+| Execution | Plan as budget; safe swaps by EDF; slack escalation; a review of only the gaps, in the Inbox, instead of per-block confirmation |
 | Pins | Belong to items, not plans; preferred or locked |
 | Commands | One registry generating HTTP, CLI and MCP; preview, undo, actor, idempotency |
-| No agent inside | LLM only for extraction and a confirmed one-command quick-add fallback |
+| No agent inside | An LLM only proposes, and you confirm: extraction into the Inbox, the calendar sorter, the quick-add fallback, Ask Claude's commands, and event ratings for triage (principle 7) |
 | Higher-level control | Four dials (capacity, rest, spread, growth) scaling settings per day; saved paces (Normal default, Easy, Push, your own) are just named dial settings; the current dials needn't match a saved pace; switch for a set time or until changed, then back to the default; no LLM and no suggestions from Friday |
 | Fluid side work | `open` amount: fills leftover time with diminishing value per day, scaled by the growth dial; never late, never overflows |
-| Settings | Database rows with versions; TOML export; Python plugins for the personal build |
+| Settings | Database rows with versions; `friday.toml` for what you set in a file; Python plugins for the personal build |
 | Frontend | React + TypeScript + Vite + TanStack Query + Tailwind/shadcn; custom calendar grid |
-| Live updates | SSE; scheduler in a worker process with chains as threads; 3 s debounce; cooperative cancellation |
-| Hosting | Laptop first; Pi 5 or VM later; nothing machine-specific |
+| Live updates | SSE; scheduler in a worker process with chains as threads; the quick placement in a process of its own after the answer; 3 s debounce; cooperative cancellation |
+| Hosting | The Mac app first, with the iPhone app over iCloud and a Linux build for test users; Pi 5 or VM later |
 | Published form | Personal build first; hosted service is the eventual target; seams kept now (§23) |
 | Learning | Bradley–Terry multipliers from comparisons and drags (drags ×3), prior at the hand-set weights, suggest by default; query-by-committee questions in the review; missing rules proposed, never auto-added; walls never soften silently; inferred state off by default and gated per user. Versioned profile; plans record its version |
 | Code style | Readable without many comments; plain, sparse comments about why |
