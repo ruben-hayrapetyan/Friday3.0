@@ -1,6 +1,6 @@
 # Friday v2 engine reference
 
-An extract of the frozen Friday v2 design: only what defines the scheduling problem and v2's CP-SAT engine. App, UI, storage, commands and deployment are left out on purpose. Treat this as the definition of the problem any engine must solve and the baseline it must be compared against. Numbers marked as defaults are starting values, not facts.
+An extract of the frozen Friday v2 design: only what defines the scheduling problem and v2's CP-SAT engine. App, UI, storage, commands and deployment are left out on purpose. Treat this as the definition of the problem any engine must solve and the baseline it must be compared against. Numbers marked as defaults are starting values, not facts. Superseded by DESIGN.md where they differ: Friday 3.0's problem has moved on since (its presets, spread and cluster as rules, the running timer, and more).
 
 ## 1. Principles that bind any engine
 

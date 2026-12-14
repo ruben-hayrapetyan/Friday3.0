@@ -7,6 +7,11 @@ Sections 14-15 report program 2 (`RESEARCH_PROMPT_2.md`): task lengths learned f
 schedules to pick from, learning from the pick, and constraints parsed from plain language, with the app contract
 (`PROTOCOL.md`).
 
+*Note: the research code (`src/fr/`), its experiment folders (`experiments/`), the figures (`report/figures/`),
+`PROTOCOL.md` and the research prompts (`RESEARCH_PROMPT.md`, `RESEARCH_PROMPT_2.md`) are not in the public repo. Paths to
+them below are kept as written; each figure is replaced by a one-line caption. Friday's own engine is `src/friday/`,
+specified in DESIGN.md.*
+
 ## 1. Summary and recommendation
 
 **Recommendation.** Rebuild Friday's engine as an **energy sampler over the slot grid with walls**, not as a Boltzmann machine
@@ -60,7 +65,7 @@ and asking noisy users many questions.
 | RQ9 guarantees | Determinism with a fixed step budget (all warm reruns identical; independent of thread count); exact per-rule explanations and "why not elsewhere" (tested to equal the evaluator); churn about equal to CP-SAT-30 s with the recommended stage scheme | 5 |
 | RQ10 diversity and calibration | T > 0 samples are different plans (66-71% of work slots differ); item-day probabilities calibrated (ECE 0.003-0.009) when T matches the user's noise; but under walls the chain covers only the region reachable from its start (~20% of all valid plans on tiny instances), so it is not a full posterior | 5 |
 
-**Program 2** (section 14; spec in 15): the engine behind the Friday app's Planner page. As shipped, it learns task lengths
+**Program 2** (section 14; spec in 15): the engine behind the earlier Todo List app's Planner page, not Friday 3.0 (see DESIGN.md §21 for Friday 3.0's choices). As shipped, it learns task lengths
 from the user's estimates and recorded times, plans hard deadlines at the 95th percentile, asks at most two "how long did
 it take?" questions a week, offers three schedules ranked so that the recommended one is the likeliest pick, learns from
 the pick, and takes constraints in plain language through Claude Sonnet 5.5 (99% of held-out texts read right). In a
@@ -125,7 +130,7 @@ The preferences stage was never proven optimal (bound gap 63-94% at its time lim
 10% of runs; repeated solves of one instance with 8 workers differed by up to 2x in the preferences value, so the reference's
 "same input, same plan" holds only with one worker; one n=40 run froze a stage-1 plan with 606 hours of lateness.
 
-![Baseline time](report/figures/baseline_time.png)
+*Figure (not in the public repo): the v2 baseline's solve times against the reference targets, as in the table above.*
 
 **E002: tuning it at 10 s.** Six fair variants (fewer fine days, a shorter horizon, one worker, a zero-late constructive plan
 as the hint, different stage shares): every variant either timed out (the stage limits double once, so "10 s" took 20-25 s) or
@@ -158,7 +163,7 @@ penalty itself. Plans were 25-200x the optimum. Everything else in the rule set 
 items, dependencies, the daily cap) needs helper registers per measure (hundreds per instance) with the same problem.
 A Hopfield-style descent (T = 0) is no better. Figure: `report/figures/qubo_feasibility_vs_penalty.png`.
 
-![QUBO](report/figures/qubo_feasibility_vs_penalty.png)
+*Figure (not in the public repo): the QUBO encoding's feasibility against its penalty weight, as described above.*
 
 **Walls win on the guarantee; quality is close (E004, E005).** With the same moves and the same energy:
 
@@ -179,7 +184,7 @@ but left preferences 15-30% worse; deadlines as an ordinary weight (1x wellbeing
 From an empty plan every penalty variant missed 4.5-7 hard items (median) against 1 for walls: penalties neither keep nor find
 feasibility reliably, which is the QUBO finding again on the full model. Figure: `report/figures/representations.png`.
 
-![Deadline guarantee](report/figures/deadline_guarantee.png)
+*Figure (not in the public repo): how often each representation, walls or penalties, kept every avoidable deadline, as described above.*
 
 **The deadline guarantee (E005, 100 instances incl. adversarial families and stress).** Zero late work was known possible on
 72 of them. EDF-order construction honoring every hard rule reached zero on 69/72 in under 32 ms; a short sampler repair on
@@ -223,7 +228,7 @@ Multi-core methods beat a single chain on 25-29 of 30 instances; replica exchang
 at these budgets; parallel tempering on one core is the worst (its replicas share the core). Heat-bath and Metropolis are
 equivalent. A fixed temperature is no better than descent and worse than annealing given time (prompt section 8).
 
-![Samplers](report/figures/samplers.png)
+*Figure (not in the public repo): the samplers compared, as in the table above.*
 
 **Moves (E008).** Split (cut a legal-size piece and move it) is essential: without it wellbeing is 3x worse on every instance,
 because walls forbid breaking long runs one slot at a time. Insert, drop and shrink are essential for elastic, target and open
@@ -233,7 +238,7 @@ items (they start empty). Far shift and swap matter; transfer, merge, ejection, 
 wellbeing for 80% of instances and gave 3x better preferences; lower ratios trade wellbeing away (ratio 1: 4x worse
 wellbeing). The recommended scheme searches the 1000:1 energy and then polishes preferences with wellbeing capped (E006b).
 
-![Stages](report/figures/stages.png)
+*Figure (not in the public repo): stage handling, one weighted energy against strictly tiered annealing, as described above.*
 
 **Against CP-SAT on equal time.** At 2 s every sampler above already matches or beats the staged CP-SAT given 30 s on every
 comparable stage (E004), and is valid and deadline-safe on every instance where CP-SAT often is not.
@@ -282,7 +287,7 @@ Each learner has its own trajectory; 3 users per type, 12 weeks; three replicate
 | BT + CD | - | 0.828 | - |
 | BT with fitted answer temperature | - | - | 0.858 |
 
-![Learning curves](report/figures/learning_curves_E011b.png)
+*Figure (not in the public repo): learning curves of the methods in the table above (E011b).*
 
 **Findings.**
 - **Rankings teach fastest; how they are used decides robustness.** The QP (constraints with slack) learned fastest on easy
@@ -348,7 +353,7 @@ outside pace weeks the gated units cost mood-free users nothing (easy 0.069 vs 0
 only a quarter of always-on units' gain for moody users (0.119 vs 0.079 always-on vs 0.133 none): with 6 rankings a week the units
 need many weeks to prove themselves. Always-on units replicated their E013 effect (moody 0.106 -> 0.065, easy 0.050 -> 0.095).
 
-![Hidden units](report/figures/hidden_units.png)
+*Figure (not in the public repo): hidden units' regret by user type, gated and always on, as described above.*
 
 **Recommendation.** Dial-seeded units, multiplicative. Use them without proof only on an explicit signal (a picked pace clamps
 them); check-ins and skips feed the units' inference, which stays behind the calibrated gate (2 nats over taste at its best
@@ -384,7 +389,7 @@ two-week plan, ~3% of a plan's energy). Over 12 weeks: ask once at the first con
 user); soften after 3 events in 3 distinct weeks within 6, regret 50 and no questions; soften after 1 event, regret 94 (every
 one-off user loses their wall); never soften, regret 114. A wall never softens silently.
 
-![Active queries](report/figures/active_queries.png)
+*Figure (not in the public repo): held-out accuracy against questions asked for each query strategy, as described below (E016).*
 
 **Active queries (E016).** For consistent users, query-by-committee (6 bootstrap fits) or uncertainty sampling reach 90%
 held-out ranking accuracy in 10-12 questions vs 25 for random pairs. For noisy users every strategy first *loses* accuracy
@@ -419,7 +424,7 @@ in all 288 v3 plans. Hidden units never switched on by themselves in 12 weeks (t
 helped in the weeks they picked a pace, and their regret (0.070) stayed close to consistent users' (0.057). The supervisor asked
 on average 0.3-2 rule questions per user over the semester and never added a wrong rule.
 
-![Semester regret](report/figures/semester_regret.png)
+*Figure (not in the public repo): regret over the simulated semester for v2 and v3, as described above (E017).*
 
 **Weakness hunt (E018, E018b-d).** Six adversarial families x 6 seeds, built to break one assumption each. All plans from every
 engine were valid. v3 was deadline-safe on every instance; CP-SAT-30 s on 64% (it found no deadline-feasible plan on any
@@ -696,6 +701,8 @@ jobs at `nice 19`, BLAS/OpenMP threads at 1 (see section 2 on what that means fo
 
 ## 14. Program 2: durations, three schedules, picks and constraints from text
 
+*This program built the engine behind the earlier Todo List app's Planner page (`fr-serve`), not Friday 3.0. For Friday 3.0's choices on lengths, comparisons and rules from text, see DESIGN.md §21 (and §0, principle 7).*
+
 Program 2 (`RESEARCH_PROMPT_2.md`, experiments E019-E025) answers what the Friday app needs on top of the v3 engine, as the
 user asked for it: (1) start from the user's own estimates of how long assignments take, record how long they really took,
 predict future lengths from that, and occasionally ask for more lengths; (2) offer three schedules to pick from; (3) learn
@@ -908,6 +915,8 @@ has one author's texts. The app's Planner page was checked by compiling, snapsho
 engine, not by a real term of use.
 
 ## 15. Program 2 specification: the engine behind the Friday app
+
+*This program built the engine behind the earlier Todo List app's Planner page (`fr-serve`), not Friday 3.0. For Friday 3.0's choices on lengths, comparisons and rules from text, see DESIGN.md §21 (and §0, principle 7).*
 
 Additions to section 12, all implemented in `src/fr/product/` and exposed to the app by `fr-serve` (`PROTOCOL.md`).
 

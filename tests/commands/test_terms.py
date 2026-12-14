@@ -46,7 +46,7 @@ def test_a_change_to_the_terms_asks_again(app: App, monkeypatch: pytest.MonkeyPa
     shown = app.do("terms")
     assert (shown["needed"], shown["accepted"], shown["changes"]) == (
         True,
-        "2026-11-09.2",
+        "2026-12-14.1",
         ["Prices are in section 4."],
     )
     app.do("terms_accept", version="2027-01-01")
@@ -73,8 +73,8 @@ def test_every_acceptance_is_kept_with_its_time(app: App) -> None:
 
 def test_the_document_names_its_version_and_what_changed() -> None:
     now = terms.current()
-    assert now.version == "2026-11-09.2"
-    assert now.changes and now.changes[0].startswith("Section 3 says plainly")
+    assert now.version == "2026-12-14.1"
+    assert now.changes and now.changes[0].startswith("Section 5 names every kind of service")
     assert terms.changes_in("# T\n\n## What changed\n\n- one\n- two\n\n## 1. Next\n\n- not this") == ("one", "two")
 
 
