@@ -1,9 +1,12 @@
 import XCTest
 
 /// The App Store's app preview (12 Dec, App Store Connect: 15 to 30 seconds, only the app itself, and it plays muted
-/// in search, so its first seconds must make sense without sound): the sample week the app carries, without its
-/// banner, at a pace that reads: the day with something being timed, a block dragged to a new time (its time shown as
-/// it moves), what's being timed opened, a block locked from its card, the day again. It marks when the app is on
+/// in search, so it must make sense without sound): the sample week the app carries, without its banner. Every page,
+/// one after another at a pace that keeps moving (14 Dec, the user: "it only shows the first page. make it show all of
+/// the pages", "you don't have to wait like 3 seconds between actions"): the day with something being timed, a block
+/// dragged to a new time (its time shown as it moves), what's being timed opened, To-do with one ticked off, the
+/// month, Meals & sleep, and the Inbox's question (a card's lock left to the screenshots: the tour ran past 30
+/// seconds with it). It marks when the app is on
 /// screen and when it's done (PREVIEW from/to), so tests/phone/app_preview.py cuts exactly that. Not one of the screen
 /// tests' suites.
 final class FridayPhonePreviewTour: XCTestCase {
@@ -19,9 +22,16 @@ final class FridayPhonePreviewTour: XCTestCase {
 
     func mark(_ what: String) { print("PREVIEW \(what) \(Date().timeIntervalSince1970)") }
 
+    /// A beat for the eye: long enough to see what just changed, never a wait.
+    func beat(_ seconds: Double = 0.8) { Thread.sleep(forTimeInterval: seconds) }
+
     func block(_ title: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@",
                                                              ", \(title)")).firstMatch
+    }
+
+    func tab(_ words: String) -> XCUIElement {
+        app.tabBars.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
     func testThePreview() {
@@ -30,35 +40,44 @@ final class FridayPhonePreviewTour: XCTestCase {
         if view.value as? String != "Day" {  // the calendar keeps the view last chosen
             view.tap()
             app.buttons["Day"].tap()
-            sleep(1)
         }
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 10))
-        sleep(1)
+        beat(1)
         mark("from")
-        sleep(2)  // the day at 2pm: classes, meals, work; math homework being timed
+        beat(1)  // the day at 2pm: classes, meals, work; math homework being timed
+        // a block held and dragged later: its new time shows as it moves, and it's pinned there
         let gym = block("Gym")
         XCTAssert(gym.waitForExistence(timeout: 5))
         let from = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        from.press(forDuration: 0.6, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 90)), withVelocity: 120,
-                   thenHoldForDuration: 1.2)  // its new time showing as it moves
-        sleep(1)  // pinned there, said so
+        from.press(forDuration: 0.5, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 75)), withVelocity: 160,
+                   thenHoldForDuration: 0.5)
+        // what's being timed, opened from the Now bar (its clock ticking keeps the app busy: each step here takes a
+        // moment of its own, so no beats; 14 Dec, the first all-pages cut ran past 30 seconds)
         app.staticTexts["now.title"].tap()
         XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
-        sleep(2)  // what's being timed, opened
         app.swipeDown(velocity: .fast)
-        sleep(1)
-        let math = block("Math homework 9")
-        XCTAssert(math.waitForExistence(timeout: 5))
-        let planned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "7:45", "Math homework 9")).firstMatch
-        (planned.exists ? planned : math).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
-        let lock = app.buttons["Lock here"]
-        if lock.waitForExistence(timeout: 5) {
-            sleep(1)
-            lock.tap()
-            sleep(1)  // locked, the card still open
+        // To-do: the list, and its first ticked off
+        tab("To-do").tap()
+        let first = app.descendants(matching: .any).matching(identifier: "todo.row").firstMatch
+        if first.waitForExistence(timeout: 2) {
+            first.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()  // its box
+            beat(0.6)
         }
-        app.swipeDown(velocity: .fast)
-        sleep(2)  // the day again, the homework locked where it is
+        // the month, each day's dots
+        tab("Calendar").tap()
+        view.tap()
+        app.buttons["Month"].tap()
+        XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5))
+        beat(0.6)
+        // Meals & sleep
+        let meals = tab("Meals")
+        if meals.exists {
+            meals.tap()
+            beat(0.8)
+        }
+        // the Inbox: what only you can decide
+        tab("Inbox").tap()
+        beat(1.2)
         mark("to")
     }
 }

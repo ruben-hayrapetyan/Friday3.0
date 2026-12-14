@@ -1,7 +1,7 @@
 import XCTest
 
 /// The App Store's screenshots (12 Dec, App Store Connect): the app on the sample week it carries (Alex's made-up
-/// Thursday at 2pm), without the sample's banner, at 6.9" (iPhone/store-shots.sh runs it on an iPhone 17 Pro Max).
+/// Thursday at 2pm), without the sample's banner, at 6.3" or 6.9" (iPhone/store-shots.sh runs it on an iPhone 17 Pro or Pro Max).
 /// Not one of the screen tests' suites: they name theirs.
 final class FridayPhoneStoreShots: XCTestCase {
     let app = XCUIApplication()
@@ -62,6 +62,12 @@ final class FridayPhoneStoreShots: XCTestCase {
         physics.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         XCTAssert(app.buttons["Lock here"].waitForExistence(timeout: 5))
         sleep(1)
+        // on a smaller phone the card's last buttons run under the screen's edge (14 Dec, 6.3"): pulled up, whole
+        if app.buttons["Lock here"].frame.maxY > app.windows.firstMatch.frame.maxY - 30 {
+            app.staticTexts["detail.title"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+            sleep(1)
+        }
         shot("3-card")
         app.swipeDown(velocity: .fast)
         app.buttons["Today"].tap()
