@@ -40,7 +40,9 @@ final class SampleStore: RecordStore {
     /// Minutes from `now` to the sample's moment: the phone's clock while it's open, so it's that Thursday at 2pm.
     func shift(from now: Date = Date()) -> Double {
         guard let at = Words.date(made, in: timezone) else { return 0 }
-        return (at.timeIntervalSince(now) / 60).rounded()
+        // rounded up: its clock starts on the minute it was made, never the one before (13 Dec: rounded, the store's
+        // shots read "1:58pm" under a status bar at 2:00)
+        return (at.timeIntervalSince(now) / 60).rounded(.up)
     }
 
     func save(_ record: LinkRecord) async throws {
