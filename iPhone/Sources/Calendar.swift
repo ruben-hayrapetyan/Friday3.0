@@ -175,14 +175,16 @@ struct DayTimeline: View {
     let now: String
     let showing: Showing
     @Binding var opened: Snapshot.Block?
-    @State private var lifted: String?  // a block held and let go: selected, its edges to drag (its length)
+    // a block held and let go: selected, its edges to drag (its length); the block itself, not its key: a new plan
+    // gives a key ("its item at its start") to another block, and the selection went with it (13 Dec)
+    @State private var lifted: Snapshot.Block?
     @State private var placedOnce = false  // scrolled to now: done when the day first showed
     @State private var change: Change?  // a move or a new length under way, as Calendar drags an event
 
     /// What's being dragged: a block's key, by which part (its body moves it, an edge changes its length), how far.
     struct Change: Equatable {
         enum Grab { case move, top, bottom }
-        var key: String
+        var from: Snapshot.Block  // the block as it was when the drag began: what's saved, whatever plan lands meanwhile
         var grab: Grab
         var dy: CGFloat
     }
@@ -275,15 +277,27 @@ struct DayTimeline: View {
         let b = p.block
         let w = dayWidth / CGFloat(p.columns)
         let wide = max(w * CGFloat(p.span) - 2, 10)  // over the columns free beside it
-        let mine = change?.key == b.key ? change : nil
+        let mine = change.flatMap { Day.same($0.from, b) ? $0 : nil }
         let by = mine.map { Self.snapped($0.dy) } ?? 0
         let top = p.top + (mine?.grab == .bottom ? 0 : by)
         let length = max(15, p.length + (mine?.grab == .top ? -by : mine?.grab == .bottom ? by : 0))
-        let held = lifted == b.key || mine != nil
+        let held = lifted.map { Day.same($0, b) } == true || mine != nil
         let canMove = movable(b)
+        let size = CGSize(width: wide, height: max(CGFloat(length) * Self.hour / 60 - 2, 18))
         BlockTile(block: b, s: s, past: b.end <= now && b.look != "running" && b.look != "eating",
                   height: CGFloat(length) * Self.hour / 60, width: wide)
-            .frame(width: wide, height: max(CGFloat(length) * Self.hour / 60 - 2, 18))
+            .frame(width: size.width, height: size.height)
+            .contentShape(Rectangle())
+            .blockHold(canMove, size: size) { dy in  // held: lifted, then where the finger takes it
+                let from = change?.from ?? b
+                lifted = from
+                change = Change(from: from, grab: .move, dy: dy)
+            } ended: { dy in
+                let from = change?.from ?? b
+                change = nil
+                let moved = Self.snapped(dy)
+                if moved != 0 { lifted = nil; commit(from, start: moved, end: moved) }  // let go elsewhere: moved
+            }
             .overlay { if held { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Look.accent, lineWidth: 1.5) } }
             .overlay(alignment: .top) { if held && canMove { handle(b, .top).offset(y: -7) } }
             .overlay(alignment: .bottom) { if held && canMove { handle(b, .bottom).offset(y: 7) } }
@@ -308,14 +322,6 @@ struct DayTimeline: View {
                 lifted = nil
                 opened = b
             }
-            .blockHold(canMove) { dy in  // held: lifted, then where the finger takes it
-                lifted = b.key
-                change = Change(key: b.key, grab: .move, dy: dy)
-            } ended: { dy in
-                change = nil
-                let moved = Self.snapped(dy)
-                if moved != 0 { lifted = nil; commit(b, start: moved, end: moved) }  // let go elsewhere: moved
-            }
             .accessibilityHint(canMove ? "Hold and drag to move it" : "")
             .accessibilityAction(named: "Later by 15 minutes") { if canMove { commit(b, start: 15, end: 15) } }
             .accessibilityAction(named: "Earlier by 15 minutes") { if canMove { commit(b, start: -15, end: -15) } }
@@ -328,11 +334,12 @@ struct DayTimeline: View {
             .frame(width: 44, height: 30)  // a thumb's target
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { change = Change(key: b.key, grab: grab, dy: $0.translation.height) }
+                .onChanged { change = Change(from: change?.from ?? b, grab: grab, dy: $0.translation.height) }
                 .onEnded { value in
+                    let from = change?.from ?? b
                     change = nil
                     let moved = Self.snapped(value.translation.height)
-                    if moved != 0 { commit(b, start: grab == .top ? moved : 0, end: grab == .bottom ? moved : 0) }
+                    if moved != 0 { commit(from, start: grab == .top ? moved : 0, end: grab == .bottom ? moved : 0) }
                 })
             .accessibilityLabel(grab == .top ? "Its start" : "Its end")
             .accessibilityIdentifier(grab == .top ? "handle.top" : "handle.bottom")
@@ -342,6 +349,7 @@ struct DayTimeline: View {
     private func commit(_ b: Snapshot.Block, start: Int, end: Int) {
         let from = Repeat.later(b.start, by: start), to = Repeat.later(b.end, by: end)
         guard (Words.minutes(from: from, to: to) ?? 0) >= 15 else { return }
+        if let held = lifted, Day.same(held, b) { lifted = Day.retimed(b, from, to) }  // still selected, at its new time
         Task { b.isFixed ? await phone.retime(b.itemId, title: b.title, to: from, to) : await phone.move(b, to: from, to) }
     }
 }
@@ -351,11 +359,13 @@ struct DayTimeline: View {
 /// then drag kept the touch: a swipe begun on any block didn't scroll). Moved before it's held, it's a scroll; held a
 /// moment, the block is the finger's until it's let go.
 struct BlockHoldGesture: UIGestureRecognizerRepresentable {
+    let size: CGSize  // the block's, on the screen: a hold counts only inside it
     let moved: (CGFloat) -> Void  // how far down from where it was held (up: below zero)
     let ended: (CGFloat) -> Void
 
     final class Coordinator {
         var from: CGFloat = 0
+        var holding = false  // this block's hold under way: begun inside it
     }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -368,16 +378,23 @@ struct BlockHoldGesture: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
         let y = context.converter.location(in: .global).y  // the block moves under the finger: the screen's
+        let hold = context.coordinator
         switch press.state {
         case .began:
-            context.coordinator.from = y
+            // only the block under the finger (13 Dec: a block the Mac's new plan put in just then took a hold begun on
+            // another, and the phone pinned and locked the wrong one)
+            hold.holding = Day.holds(size, at: context.converter.localLocation)
+            guard hold.holding else { return }
+            hold.from = y
             moved(0)
         case .changed:
-            moved(y - context.coordinator.from)
+            if hold.holding { moved(y - hold.from) }
         case .ended:
-            ended(y - context.coordinator.from)
+            if hold.holding { ended(y - hold.from) }
+            hold.holding = false
         case .cancelled, .failed:
-            ended(0)
+            if hold.holding { ended(0) }
+            hold.holding = false
         default:
             break
         }
@@ -385,10 +402,10 @@ struct BlockHoldGesture: UIGestureRecognizerRepresentable {
 }
 
 extension View {
-    /// Held and dragged, the block moves (BlockHoldGesture).
-    @ViewBuilder func blockHold(_ enabled: Bool, moved: @escaping (CGFloat) -> Void,
+    /// Held and dragged, the block moves (BlockHoldGesture), on the block itself: `size` is its frame's.
+    @ViewBuilder func blockHold(_ enabled: Bool, size: CGSize, moved: @escaping (CGFloat) -> Void,
                                 ended: @escaping (CGFloat) -> Void) -> some View {
-        if enabled { gesture(BlockHoldGesture(moved: moved, ended: ended)) } else { self }
+        if enabled { gesture(BlockHoldGesture(size: size, moved: moved, ended: ended)) } else { self }
     }
 }
 

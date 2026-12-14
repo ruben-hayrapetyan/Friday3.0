@@ -176,13 +176,26 @@ final class FridayPhoneDidTests: XCTestCase {
         XCTAssert(!app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "T18:")).firstMatch.exists)
         let optimistic = pinned.label
         let replanned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@ AND label != %@", "Pinned", "Seminar paper", optimistic)).firstMatch
-        _ = replanned.waitForExistence(timeout: 15)  // the hold below isn't cut short by the plan landing under it
-        // held and let go: its edges to drag; its start, half an hour later (near its top: the toast is below)
+        _ = replanned.waitForExistence(timeout: 15)
+        // the Mac's plan settled: it can pass through another before its last (13 Dec: "Pinned 4:45–7:15pm", then the
+        // final one), and a hold whose block a new plan rearranges is let go, never moved to another block
+        let papers = { self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", "Seminar paper")).allElementsBoundByIndex.map { "\($0.label) \($0.frame)" } }
+        var last = papers(), still = 0
+        for _ in 0..<30 where still < 3 {
+            sleep(1)
+            let now = papers()
+            still = now == last ? still + 1 : 0
+            last = now
+        }
+        // held and let go: its edges to drag, on that block (13 Dec: on another, and the wrong one was pinned and
+        // locked); its start, half an hour later (near its top: the toast is below)
+        let heldFrame = pinned.frame
         pinned.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.08)).press(forDuration: 0.8)
         let top = app.descendants(matching: .any)["handle.top"]
         let shown = top.waitForExistence(timeout: 5)
         shot("11-handles")
         XCTAssert(shown && app.descendants(matching: .any)["handle.bottom"].exists, "its edges, as Calendar's dots")
+        XCTAssert(abs(top.frame.midY - heldFrame.minY) < 12, "on the block held: \(top.frame) for \(heldFrame); \(papers())")
         let long = pinned.label
         top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 30)))

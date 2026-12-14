@@ -87,6 +87,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         version=VERSION,
         made=format_local(to_local(ctx.now_utc, ctx.tz)),
         generation=week.generation,  # its plan's: a change of the phone's shows as made once this reaches its answer's
+        provisional=week.provisional,  # and once it's a plan made again, not the quick placement meanwhile
         plan_id=said.plan_id,
         timezone=ctx.tz,
         day_start=ctx.settings["time"].day_start,

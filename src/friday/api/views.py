@@ -1217,6 +1217,9 @@ class PhoneSnapshot(Model):
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches
     # its answer's, so a moved block doesn't jump back while the Mac plans again (12 Dec)
     generation: int
+    # the plan a quick placement made while Friday plans again: it says the newest generation but isn't the plan yet,
+    # so the phone keeps showing its own change on it until a plan that isn't (13 Dec: a lock showed, then vanished)
+    provisional: bool = False
     plan_id: int | None
     timezone: str
     day_start: str  # when your day turns ("04:00"): a block before it belongs to the day before

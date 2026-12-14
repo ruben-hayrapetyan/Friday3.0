@@ -9,6 +9,7 @@ struct Snapshot: Decodable, Equatable {
     var version: Int
     var made: String
     var generation: Int
+    var provisional: Bool? = nil  // the Mac's quick placement while it plans again: not its plan yet
     var timezone: String
     var dayStart: String
     var clock: String

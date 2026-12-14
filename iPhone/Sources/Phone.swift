@@ -54,11 +54,13 @@ struct Sent: Equatable, Codable {
     var commandId: Int? = nil  // the Mac's id for it once made: what its Undo names
 
     /// Whether a snapshot has it: one the Mac made, in a snapshot saved after; a change to the plan's blocks only once
-    /// the snapshot's plan has seen it (12 Dec: else a block moved here jumped back while the Mac planned again).
+    /// the snapshot's plan has seen it (12 Dec: else a block moved here jumped back while the Mac planned again), and is
+    /// a plan, not the quick placement meanwhile, which says the newest generation before Friday has planned with it
+    /// (13 Dec: a block locked here showed unlocked again until the plan came).
     func isIn(_ snapshot: Snapshot) -> Bool {
         guard answered else { return false }
         guard change.showsOnPlan, let generation else { return true }
-        return snapshot.generation >= generation
+        return snapshot.generation >= generation && snapshot.provisional != true
     }
 }
 
