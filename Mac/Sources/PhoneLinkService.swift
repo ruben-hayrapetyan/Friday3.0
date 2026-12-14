@@ -89,6 +89,6 @@ final class PhoneLinkService {
             subscribed = (try? await cloud.subscribe()) != nil  // (subscribing makes the zone: only once it's there)
             if subscribed { NSApplication.shared.registerForRemoteNotifications() }
         }
-        await reporter.say(link.report)
+        if let said = link.report { await reporter.say(said) }  // no phone yet: nothing in Settings → Phone
     }
 }
