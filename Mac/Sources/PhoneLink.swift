@@ -71,11 +71,13 @@ final class PhoneLink {
     static let heartbeat: TimeInterval = 10 * 60
     private(set) var failure: String?  // what kept the last round from going through, in the zone's words
     private(set) var phoneHere = false  // a phone has shown up: the zone it makes when it first opens is there
-    /// Settings → Phone's words while no phone has (after "Not linked.").
-    static let waiting = "Open Friday on your iPhone, signed into this iCloud, and it links."
 
-    /// How the last round went, as Settings → Phone says it.
-    var report: LinkReport { failure.map(LinkReport.failed) ?? (phoneHere ? .linked : .unlinked(PhoneLink.waiting)) }
+    /// How the last round went, as Settings → Phone says it; nothing while no phone has shown up (14 Dec: everyone's
+    /// Friday would have said "Not linked", sending people to an app not yet in the App Store).
+    var report: LinkReport? {
+        guard phoneHere else { return nil }
+        return failure.map(LinkReport.failed) ?? .linked
+    }
 
     init(store: RecordStore, api: FridayAPI, mac: String) {
         self.store = store

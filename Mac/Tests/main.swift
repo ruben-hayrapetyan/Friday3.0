@@ -1065,7 +1065,8 @@ test("phone link: until a phone shows up (the zone it makes), the Mac reads and 
     waited { await link.round() }
     waited { await link.round() }
     check(store.saved.isEmpty && store.reads == 0 && !link.phoneHere, "no phone: nothing read or saved")
-    check(link.report == .unlinked(PhoneLink.waiting), "Settings → Phone says what to do: \(link.report)")
+    // nothing said in Settings → Phone: the iPhone app isn't in the App Store yet for everyone it'd send there
+    check(link.report == nil, "Settings → Phone says nothing: \(String(describing: link.report))")
     store.zone = true  // the iPhone app opened
     waited { await link.round() }
     check(link.phoneHere && store.saved.count == 1 && store.saved[0].type == "Snapshot", "a phone: the plan saved")
@@ -1076,8 +1077,7 @@ test("phone link: until a phone shows up (the zone it makes), the Mac reads and 
     let (offline, offlineStore, _) = linked()
     offlineStore.failChanges = true
     waited { await offline.round() }
-    if case .failed = offline.report {} else { check(false, "iCloud out of reach: said, \(offline.report)") }
-    check(offlineStore.saved.isEmpty && !offline.phoneHere, "and nothing saved")
+    check(offline.report == nil && offlineStore.saved.isEmpty && !offline.phoneHere, "no phone, iCloud out of reach: quiet")
 }
 
 test("phone link store: saved whole, changes since a token oldest first, deletions marked (the stand-in's contract)") {
