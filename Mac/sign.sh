@@ -42,6 +42,26 @@ if [ "$IDENTITY" = - ]; then
   cp "$HERE/entitlements/python.plist" "$PYTHON_ENTITLEMENTS"
   /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$PYTHON_ENTITLEMENTS"
 fi
+# Your iPhone (C145; 14 Dec, the user: "ok lets do that"): your Friday, signed with a Developer ID, links through
+# iCloud's Production side, as the iPhone app from the App Store does: its Developer ID profile (Mac/provision.sh keeps
+# it in Mac/profiles/) embedded and iCloud's entitlements added to the app's, once Mac/profile_check.py finds the profile
+# fits (macOS stops an app at launch whose profile doesn't). Never ad hoc (no team: macOS would stop it), nor another
+# app (Friday Test links in Development, from build.sh).
+APP_ENTITLEMENTS="$HERE/entitlements/app.plist"
+BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+PROFILE=""
+CERT=""
+if [ "$IDENTITY" != - ] && [ "$BUNDLE" = com.rubenhayrapetyan.friday.web ]; then
+  PROFILE="${FRIDAY_PROFILE:-$HERE/profiles/Friday.provisionprofile}"
+  [ -f "$PROFILE" ] || die "no Developer ID profile at $PROFILE for your iPhone's link: run Mac/provision.sh"
+  CERT="$(security find-certificate -c "$IDENTITY" -Z 2>/dev/null | sed -n 's/^SHA-1 hash: //p' | head -1 || true)"
+  said="$(python3 -I "$HERE/profile_check.py" "$PROFILE" "$BUNDLE" "$HERE/entitlements/friday-icloud.plist" "$CERT")" \
+    || die "$PROFILE won't do for a download: $said"
+  cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+  APP_ENTITLEMENTS="$LIST.app.plist"
+  cp "$HERE/entitlements/app.plist" "$APP_ENTITLEMENTS"
+  /usr/libexec/PlistBuddy -c "Merge $HERE/entitlements/friday-icloud.plist" "$APP_ENTITLEMENTS" >/dev/null
+fi
 python3 -I - "$APP/Contents/Resources" "$LIST" <<'PY'
 import os, struct, sys
 programs, libraries = [], []
@@ -79,8 +99,14 @@ xargs -0 -P 8 -n 16 sh -c 'said="$(codesign --force --sign "$0" --options runtim
 while IFS= read -r -d '' program; do
   sign --entitlements "$PYTHON_ENTITLEMENTS" "$program"
 done < "$LIST.programs"
-sign --entitlements "$HERE/entitlements/app.plist" "$APP"
+sign --entitlements "$APP_ENTITLEMENTS" "$APP"
 # --deep doesn't look in Resources, where the Python is: each of its files is checked too
 xargs -0 -P 8 -n 32 codesign --verify --strict < "$LIST.libraries" || die "a library's signature doesn't check"
 codesign --verify --deep --strict "$APP" || die "the signature doesn't check"
+if [ -n "$PROFILE" ]; then  # what it was signed with, against its profile, once more
+  codesign -d --entitlements - --xml "$APP" > "$LIST.signed.plist" 2>/dev/null || die "its entitlements can't be read"
+  said="$(python3 -I "$HERE/profile_check.py" "$APP/Contents/embedded.provisionprofile" "$BUNDLE" "$LIST.signed.plist" "$CERT")" \
+    || die "signed, but its profile won't do: $said"
+  echo "    with iCloud (Production) for your iPhone"
+fi
 echo "    signed: $APP"
