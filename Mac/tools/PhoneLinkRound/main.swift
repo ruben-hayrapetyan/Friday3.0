@@ -99,9 +99,10 @@ Task.detached {
     var round = 0
     while rounds == 0 || round < rounds {
         round += 1
-        let answered = await link.apply()
-        let saved = await link.publish()
-        await reporter.say(link.report)
+        let here = await link.phoneShowedUp()  // as the app's round: nothing until a phone has shown up
+        let answered = here ? await link.apply() : 0
+        let saved = here ? await link.publish() : false
+        if let said = link.report { await reporter.say(said) }
         print("round \(round): \(answered) answered, snapshot \(saved ? "saved" : "unchanged"), token \(link.token == nil ? "-" : "kept"), \(link.failure ?? "linked")")
         if let every { try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000)) }
     }
