@@ -873,6 +873,12 @@ await test("sample week: Alex's Thursday at 2pm, every change answered at once a
     let at = Words.date("2026-11-12T13:00", in: "America/New_York")!
     check(abs(store.shift(from: at) - Double(Words.minutes(from: "2026-11-12T13:00", to: store.made)!)) < 1,
           "the clock moved to it")
+    for seconds in [0.0, 1, 29, 31, 59] {  // never in the minute before it was made (13 Dec: "1:58pm" under "2:00")
+        let real = at.addingTimeInterval(seconds)
+        let moved = real.addingTimeInterval(store.shift(from: real) * 60)
+        let made = Words.date(store.made, in: store.timezone)!
+        check(moved >= made && moved < made.addingTimeInterval(60), "\(seconds)s past the minute: \(moved) for \(made)")
+    }
     let phone = Phone(store: store, sample: true)
     await phone.refresh()
     let s = phone.shown!

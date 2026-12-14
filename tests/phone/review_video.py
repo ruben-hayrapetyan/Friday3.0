@@ -15,14 +15,27 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).parents[2]
 XCODE = {**os.environ, "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer"}
 NAME = "Friday iPhone 6.9"  # iPhone/store-shots.sh's: an iPhone 17 Pro Max
-BAR = ("--time", "2026-11-12T19:00:00.000Z",  # the sample's 2pm in New York (a full UTC time, as the override takes)
-       "--batteryState", "charged", "--batteryLevel", "100", "--cellularMode", "active", "--cellularBars", "4",
-       "--wifiBars", "3")  # fmt: skip
+SAMPLE = ROOT / "iPhone" / "Resources" / "SampleWeek.json"
+
+
+def sample_moment(sample: Path = SAMPLE) -> str:
+    """The status bar's time: the minute the sample was made, as its clock starts there (13 Dec: the bar read 2:00
+    over a Now line at 1:58pm, then 2:09pm once a busy Mac took nine minutes to plan it). A full UTC time with its
+    milliseconds, as simctl's override takes it."""
+    said = json.loads(sample.read_text())
+    local = datetime.fromisoformat(said["made"]).replace(tzinfo=ZoneInfo(said["timezone"]))
+    return local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:00.000Z")
+
+
+BAR = ("--time", sample_moment(), "--batteryState", "charged", "--batteryLevel", "100", "--cellularMode", "active",
+       "--cellularBars", "4", "--wifiBars", "3")  # fmt: skip
 
 
 def simctl(*args: str) -> str:

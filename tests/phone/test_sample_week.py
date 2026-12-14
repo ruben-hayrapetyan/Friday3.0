@@ -9,6 +9,7 @@ from pathlib import Path
 
 from friday.api.views import PhoneSnapshot
 from friday.commands.phone_link import VERSION
+from tests.phone.review_video import sample_moment
 from tests.phone.sample_week import EMAIL, FILE, PLAIN, neutral
 
 ROOT = Path(__file__).parents[2]
@@ -72,3 +73,15 @@ def test_its_making_neutral_covers_what_it_says() -> None:
                "ZZZ 1234": "Class"}  # fmt: skip
     assert {real: neutral(real) for real in general} == general
     assert neutral({"MATH 1910 WebWork 9": 1.5}) == {"Math homework 9": 1.5}  # a title as a key too
+
+
+def test_the_status_bar_reads_the_minute_it_was_made(tmp_path: Path) -> None:
+    """The store's shots, preview and review video put the sample's own minute in the status bar (13 Dec: "2:00" over a
+    Now line at 1:58pm, then at 2:09pm when a busy Mac took nine minutes to plan it)."""
+    said = sample()
+    hour, minute = int(said["made"][11:13]), int(said["made"][14:16])
+    assert sample_moment() == f"2026-11-12T{hour + 5:02d}:{minute:02d}:00.000Z"  # New York in November: UTC-5
+    summer = tmp_path / "summer.json"
+    summer.write_text(json.dumps({"made": "2026-07-02T09:05", "timezone": "America/Los_Angeles"}))
+    assert sample_moment(summer) == "2026-07-02T16:05:00.000Z"
+    assert "sample_moment" in (ROOT / "iPhone" / "store-shots.sh").read_text()
