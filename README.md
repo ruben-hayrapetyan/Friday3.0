@@ -9,26 +9,29 @@ and when it's due; Friday reads your calendars and plans the work into the time 
 something changes, learns how long things really take you and what you prefer, and tells you plainly when more is due
 than fits.
 
-Friday runs on your own Mac. Your calendars, to-dos and everything Friday learns stay on it: there is no account and
-no Friday server.
+Friday runs on your own Mac. Your calendars, to-dos and everything Friday learns stay on it unless you link your
+iPhone or connect a service: there is no account and no Friday server.
 
-**Download it at [friday-scheduler.com](https://friday-scheduler.com)** (free, for macOS 14 or later). The
-[Help page](https://friday-scheduler.com/help.html) covers using it; this README is for reading and building the code.
+**Download it at [friday-scheduler.com](https://friday-scheduler.com)** (free, for Macs with Apple silicon and macOS
+14 or later). The [Help page](https://friday-scheduler.com/help.html) covers using it; this README is for reading and
+building the code.
 
 ## What it does
 
-- **Plans your week.** Classes, events, meals and sleep are fixed; your to-dos are fitted around them, each before its
-  due, and fitted again whenever something moves.
+- **Plans your week.** Classes, events and sleep are fixed and meals keep to their usual hours; your to-dos are
+  fitted around them, each before its due, and fitted again whenever something moves.
 - **Takes to-dos the way you'd say them:** `essay 3h due fri`, `read chapter 4 1h due tomorrow`.
 - **Rules in your own words:** "no work after 10pm", "readings in the morning". Friday plans by them, and says when one
   had to bend.
 - **Learns** how long each kind of work really takes you, and which plans you prefer.
 - **Reads what you already use:** your Mac's calendars (Google Calendar through the Mac), calendar links from school or
-  work, deadlines in your mail, and to-dos from Todoist, TickTick, Notion, Trello, Apple Reminders, Things, Google Tasks,
-  Asana, Linear, Jira, GitHub, Canvas and Slack.
+  work, deadlines in your mail (Gmail, Outlook, iCloud and others) and Slack, read by your AI, and to-dos from Todoist,
+  TickTick, Notion, Trello, Microsoft To Do, Apple Reminders, Things, Google Tasks, Asana, Linear, Jira, GitHub and
+  Canvas.
 - **No notifications.** Anything that needs you waits in the Inbox, with a count.
-- **Brings no AI of its own.** Connect the one you use (the `claude` command, an API key from Claude, OpenAI or Gemini,
-  or a model on your Mac) to ask in words; without one, everything else works.
+- **Brings no AI of its own.** Connect the one you use (Claude, OpenAI or Gemini through their own command, such as
+  `claude`, or an API key; Grok, Muse, another service that speaks OpenAI's API, or a model on your Mac) to ask in words
+  and to read your mail, syllabi and Slack; without one, planning and everything else work.
 
 ## How it's built
 
@@ -36,7 +39,8 @@ no Friday server.
 | --- | --- |
 | [`src/friday`](src/friday) | `fridayd`, the server, and `friday`, its command line, in Python: the engine (an allocator, a scheduler and the rules it plans by), the planner, learning, the integrations, and the commands (each one an HTTP endpoint, a CLI verb and an MCP tool) |
 | [`web`](web) | The app itself, a website `fridayd` serves: React, Vite and TypeScript |
-| [`Mac`](Mac) | The Mac app around the website, in Swift with no Xcode project: global shortcuts, menus, the Dock icon with the Inbox's count, the timer in the menu bar, and the Mac's calendars and reminders |
+| [`Mac`](Mac) | The Mac app around the website, in Swift with no Xcode project: global shortcuts, menus, the Dock icon with the Inbox's count, the timer in the menu bar, the Mac's calendars and reminders, and the iPhone app's link through iCloud |
+| [`iPhone`](iPhone) | Friday's iPhone app (in testing, on TestFlight), in SwiftUI: your Mac's plan, and changes sent back to it, through your own iCloud. Its Xcode project is made from `iPhone/project.yml` by xcodegen; it needs Xcode and iOS 26 |
 | [`tests`](tests) | The server's tests, from single rules to whole simulated terms |
 | [`pages`](pages) → [`site`](site) | [friday-scheduler.com](https://friday-scheduler.com) (`build_pages.py` makes `site/` from `pages/`) |
 | [`scripts`](scripts) | Building, checking, deploying and releasing |
@@ -75,6 +79,9 @@ scripts/fresh_user.sh         # the website alone, as a new user, in your browse
 fridayd demo --case alex --ready --port 8799   # a student three weeks into using Friday, with stand-in calendars, mail and AI
 ```
 
+Trello, Microsoft, TickTick and Slack sign in with Friday's own app keys, which are kept out of git
+(`Mac/app_keys.json`): in a build without them, those boxes say they aren't ready.
+
 Settings and keys live beside each other: `friday.toml` (see [`friday.example.toml`](friday.example.toml)) and
 `secrets.toml`, which Friday writes readable only by you and which never belongs in git.
 
@@ -105,7 +112,8 @@ Mac/test.sh        # the Mac app's alone
 
 The website's screen tests run the whole app against a real `fridayd` serving a simulated student's term. Tests never
 call a real AI or a real service: `tests/conftest.py` switches off the AI commands and keys, and the integrations are
-tested against stand-ins.
+tested against stand-ins. The one exception is the iPhone link's test through your real iCloud, which runs only with
+`FRIDAY_ICLOUD_TESTS=1` (see [TESTING.md](TESTING.md)).
 
 ## Contributing
 

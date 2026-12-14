@@ -396,7 +396,11 @@ def test_features_and_help_say_rules_change_in_place_and_done_with_work_ends_the
     assert (
         "Change a rule where it stands, and when a plan can't keep one, Friday says on which days and why." in features
     )
-    assert "<b>Done with work:</b> one tap ends your day's work, and nothing more is planned that night." in features
+    # 14 Dec: the Now bar offers Done with work only with sleep tracking on (web/src/now/Dock.tsx, SleepTap)
+    assert (
+        "<b>Done with work:</b> with sleep tracking on, one tap ends your day's work, and nothing more is planned that"
+        " night." in features
+    )
     assert (
         'The pencil beside a rule changes it and keeps its place. A rule the plan couldn\'t keep says "Violated on"'
         in help_
@@ -435,6 +439,56 @@ def test_privacy_says_how_often_friday_looks_for_updates() -> None:
         "Once a day, and when you open Friday's window, it asks this site for the list of Friday's versions" in privacy
     )
     assert "once a month" not in privacy
+
+
+def test_privacy_says_what_the_terms_say_about_what_leaves_your_mac() -> None:
+    """14 Dec, a review: the privacy page said it said the same as the terms' privacy section, but only the page
+    named the iPhone app and test users, and neither named the to-do apps, Microsoft, Slack, Tailscale or what the AI
+    reads."""
+    privacy = " ".join((SITE / "privacy.html").read_text().split())
+    terms = " ".join((ROOT / "TERMS.md").read_text().split())
+    assert "the same as the privacy section of" in privacy
+    for said in (
+        "which version of Friday you have",
+        "system version",
+        "can't be turned back into it",
+        "Meta's Muse",
+        "each new email's text",
+        "the documents you upload",
+        "Microsoft To Do",
+        "GitHub is only read",
+        "never sends, moves or deletes anything there",
+        "Slack's sign-in comes back through a page on",
+        'the "Friday" calendar',
+        "the Inbox's questions",
+        "only your Apple Account can read",
+        "Tailscale",
+    ):
+        assert said in privacy and said in terms, said
+
+
+def test_the_pages_say_what_needs_an_ai() -> None:
+    """14 Dec, a review: the FAQ, Help, Features and the README said everything but asking in words works without an
+    AI, while mail, uploaded syllabi and Slack's mentions wait unread without one."""
+    assert "so this waits unread" in (ROOT / "src" / "friday" / "commands" / "fetching.py").read_text()
+    for page in ("index.html", "help.html", "features.html"):
+        text = " ".join((SITE / page).read_text().split())
+        for wrong in ("An AI only adds", "everything works except asking in words", "Friday works fully without one"):
+            assert wrong not in text, (page, wrong)
+        assert re.search(r"mail, syllabi and Slack", text), page
+    assert "without one, everything else works" not in " ".join((ROOT / "README.md").read_text().split())
+
+
+def test_the_walk_is_described_by_the_questions_it_asks() -> None:
+    """14 Dec, a review: the home page and Help said the first walk asks when you eat and when you're in class or at
+    work; it asks neither (web/src/dialogs/Setup.tsx)."""
+    setup = (ROOT / "web" / "src" / "dialogs" / "Setup.tsx").read_text()
+    asked = re.findall(r"title: \(\) => [`\"]([^`\"]+)", setup)
+    assert "When do you usually get up?" in asked and "How long can you work in one go?" in asked
+    assert not [q for q in asked if re.search(r"\beat|\bmeal|\blunch|\bdinner", q, re.I)]
+    for page in ("index.html", "help.html"):
+        text = " ".join((SITE / page).read_text().split())
+        assert "when you eat" not in text and "how long you can focus" in text, page
 
 
 def test_the_faq_asks_about_a_mobile_version_not_only_the_iphone() -> None:

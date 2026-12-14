@@ -14,15 +14,17 @@ description: Getting Friday onto your Mac and getting started.
 
 <h2 id="first-run">The first time it opens</h2>
 <p>Friday walks you through a town from waking up to going to bed, with a few questions on the way: when you get up
-  and go to bed, when you eat, when you're in class or at work. Your answers become your first week's plan. It takes
-  about two minutes; you can skip it and keep Friday's guesses, and change anything later in Settings.</p>
+  and go to bed, how much work fits in a day, how long you can focus, and where your classes and deadlines are. Your
+  answers become your first week's plan. It takes about two minutes; you can skip it and keep Friday's guesses, and
+  change anything later in Settings.</p>
 <p>After that, a short tour shows you each page and what it's for: your plan, your to-dos, projects and exams, the
   Inbox, Insights, rules and Settings. Later, the <b>?</b> beside Settings numbers the buttons on whatever page you're
   on and lists what each one does.</p>
 
 <h2 id="adding">Adding what you have to do</h2>
-<p>Type it the way you'd say it in the box at the top of the To-do page: <code>essay 3h due fri</code>,
-  <code>read chapter 4 1h due tomorrow</code>. Friday plans it into your week at once.</p>
+<p>Type it the way you'd say it in an add box on the To-do page (each kind of work has one), or in the to-do list
+  beside your plan: <code>essay 3h due fri</code>, <code>read chapter 4 1h due tomorrow</code>. Friday plans it into
+  your week at once.</p>
 <p>On the Rules page, say how you like to work: "no work after 10pm". The pencil beside a rule changes it
   and keeps its place. A rule the plan couldn't keep says "Violated on" and the days, and Why? says what needed those
   hours.</p>
@@ -35,33 +37,38 @@ description: Getting Friday onto your Mac and getting started.
   comes in with the rest. A calendar link from your school or work (an <code>.ics</code> link) is added in Settings →
   Integrations.</p>
 <p>To have deadlines read from your mail, connect it in Settings → Integrations with an app password from your mail
-  provider (Gmail, iCloud, Yahoo, Fastmail or another); the box there walks you through making one.</p>
+  provider (Gmail, iCloud, Yahoo, Fastmail or another), or with Microsoft's sign-in for Outlook; the box there walks
+  you through it. Your AI does the reading, so connect one too (below).</p>
 
 <h2 id="apps">Connecting your other apps</h2>
-<p>Settings → Integrations has a box for each app Friday connects to: Todoist, TickTick, Notion, Trello, Apple
-  Reminders, Things, Google Tasks, Asana, Linear, Jira, GitHub, Canvas and Slack. Open one and follow its steps: for
-  some you sign in, for others you paste a token the box shows you how to make. Google Tasks connects through a short
-  script in your own Google account; the box has it ready to copy, and says what to press when Google warns that it
-  hasn't checked the script (it's yours, so that's expected). What comes in waits in your Inbox the first time, then
-  goes straight into your plan.</p>
+<p>Settings → Integrations has a box for each app Friday connects to: Todoist, TickTick, Notion, Trello, Microsoft
+  To Do, Apple Reminders, Things, Google Tasks, Asana, Linear, Jira, GitHub, Canvas and Slack. Open one and follow its
+  steps: for some you sign in, for others you paste a token the box shows you how to make. Google Tasks connects
+  through a short script in your own Google account; the box has it ready to copy, and says what to press when Google
+  warns that it hasn't checked the script (it's yours, so that's expected). What comes in waits in your Inbox the first time, then
+  goes straight into your plan. Slack's mentions are read by your AI.</p>
 <p>In Apple Reminders' box, switch off a list (a shopping list, say) and its to-dos leave your plan; they stay in
   Reminders, and come back if you switch it on.</p>
 
 <h2 id="ai">Connecting an AI</h2>
-<p>In Settings → Integrations → AI, choose the AI you use: the <code>claude</code> command if you have it, an
-  API key from Claude, OpenAI or Gemini, or a model running on your Mac. Without one, everything works except asking in words.</p>
+<p>In Settings → Integrations → AI, choose the AI you use: Claude, OpenAI or Gemini (through their own command on
+  your Mac, such as <code>claude</code>, or an API key), Grok, Muse, another service that speaks OpenAI's API, or a
+  model running on your Mac. Without one, planning and everything else work; only asking in words and reading your
+  mail, syllabi and Slack messages need one.</p>
 
 <h2 id="data">Where your data is</h2>
 <p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac, with a backup made
-  every day in its <code>backups</code> folder. Nothing is kept anywhere else.</p>
+  every day in its <code>backups</code> folder. Nothing is kept anywhere else unless you link your iPhone or connect a
+  service (<a href="/privacy.html">Privacy</a>).</p>
 
 <h2 id="updating">Updating</h2>
 <p>Friday tells you itself when there's a new version, and what's new in it: press Update, and it updates and opens
   again. You can also look in Settings → Updates. Your data stays where it is.</p>
 
 <h2 id="removing">Removing Friday</h2>
-<p>Quit Friday, drag it from Applications to the Bin, and, if you want your data gone too, delete
-  <code>~/Library/Application Support/Friday</code>.</p>
+<p>If you turned on the "Friday" calendar, switch it off first in Settings → Integrations, which removes it. Then
+  quit Friday, drag it from Applications to the Trash, and, if you want your data gone too, delete
+  <code>~/Library/Application Support/Friday</code> (and <code>~/Library/Caches/Friday</code>, where updates wait).</p>
 
 <h2 id="contact">Still stuck?</h2>
 <p><a href="/contact.html">Contact us</a>, or email <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>: a problem, a question or an idea goes straight to

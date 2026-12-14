@@ -1,12 +1,12 @@
 # Friday's terms
 
-Version: 2026-11-09.2
+Version: 2026-12-14.1
 
 ## What changed
 
-- Section 3 says plainly that Friday's code comes with no responsibility from me.
-- Section 6 says more plainly what Friday's check for updates sends.
-- The section on which law and courts apply is gone.
+- Section 5 names every kind of service Friday can connect to, and every AI you can choose.
+- Section 6 says what each service gets: what your AI reads, what Friday tells your to-do apps and calendars, and what goes into your iCloud once you use Friday's iPhone app.
+- Section 6 says what a test user's Friday sends when it checks for new versions.
 
 ## 1. Agreeing to these terms
 
@@ -34,15 +34,24 @@ Friday is free today. I may charge for new versions of Friday, new features or n
 
 ## 5. Your AI and other services
 
-Friday doesn't come with an AI of its own. Some features (reading mail, reading syllabi, suggestions) need one you choose: Claude Code, an AI company's key, or a model on your computer (Ollama). Google Calendar, Gmail, Apple's Calendar and your AI are run by other companies under their own terms and privacy policies, which you're responsible for following. Their charges (for example, an AI company's bill for your key) are yours. I'm not responsible for what those services do, for their outages, or for mistakes an AI makes. Check what an AI suggests before relying on it.
+Friday doesn't come with an AI of its own. Some features (reading mail, syllabi and Slack messages, and asking for changes in your own words) need one you choose: Claude, OpenAI, Gemini, Grok, Meta's Muse or another service, through its own command on your computer where it has one (such as Claude Code) or a key from that company, or a model on your computer (Ollama).
+
+The services you connect are run by other companies under their own terms and privacy policies, which you're responsible for following: your AI, your mail provider, Google (Calendar, Gmail, Tasks), Apple (Calendar, Reminders, iCloud), Microsoft (To Do, Outlook mail), Slack, Tailscale, and the to-do and work apps you connect, such as Todoist, TickTick, Notion, Trello, Things, Asana, Linear, Jira, GitHub and Canvas. Their charges (for example, an AI company's bill for your key) are yours. I'm not responsible for what those services do, for their outages, or for mistakes an AI makes. Check what an AI suggests before relying on it.
 
 ## 6. Privacy
 
 Friday keeps your calendar, tasks, notes and settings on your computer. I don't collect them, don't see them, and never sell them. Friday has no analytics or tracking.
 
-Friday checks friday-scheduler.com for new versions. Like any visit to a website, that check tells the site which version of Friday you have and your computer's internet (IP) address; Cloudflare, which the site runs behind, sees the same. Nothing else about you or your data comes to me.
+Friday checks friday-scheduler.com for new versions. Like any visit to a website, that check tells the site which version of Friday you have and your computer's internet (IP) address; Cloudflare, which the site runs behind, sees the same. If you join as a test user, Friday also sends the site your computer's name and system version, once, and a key for that computer with each check after; the site keeps the name, the system, when it joined and last checked, and which version it had, and the key only in a form that can't be turned back into it. Nothing else about you or your data comes to me.
 
-When you connect a service, Friday sends it what that feature needs: your AI gets the text it's asked to read or plan with, and Google or Apple get the events you save to their calendars. What they do with it is under their privacy policies.
+When you connect a service, Friday sends it what that feature needs, and what the service does with it is under its own privacy policy:
+
+- **Your AI** gets what you ask it and the parts of your plan it needs to answer, and, when it reads them for you, each new email's text, the documents you upload and the Slack messages that mention you. A model on your computer keeps all of it on your computer.
+- **To-do and work apps** (Todoist, TickTick, Notion, Trello, Microsoft To Do, Google Tasks, Apple Reminders, Things, Asana, Linear, Jira, GitHub, Canvas): Friday reads your to-dos from them, and when you finish one in Friday, or open it again, Friday tells that app. GitHub is only read.
+- **Mail and Slack:** Friday reads new mail from your mail provider (Gmail, Outlook, iCloud or another) and the Slack messages that mention you, and never sends, moves or deletes anything there. Slack's sign-in comes back through a page on friday-scheduler.com that only passes it on to Friday on your computer.
+- **Calendars:** an event you save to one of your calendars (Google's, iCloud's or another your computer has) goes to that calendar's service. If you turn on the "Friday" calendar, your plan goes into it, in iCloud when your computer has iCloud, so your iPhone shows it.
+- **Friday's iPhone app:** once you use it, your computer puts what the phone shows (your plan, calendars, to-dos, the Inbox's questions, timers, meals and sleep) in your own iCloud, in its private part that only your Apple Account can read, and what you change on the phone comes back the same way. Apple keeps it under its own privacy policy, and I can't see it.
+- **Your phone's browser:** if you switch on Settings → Phone, a phone you pair opens Friday on your computer over Tailscale, which connects your own devices. Your data stays on your computer.
 
 ## 7. Not professional advice
 

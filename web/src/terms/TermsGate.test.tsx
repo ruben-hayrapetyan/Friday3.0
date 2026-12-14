@@ -60,7 +60,7 @@ describe("the terms page (black box: what you see)", () => {
   })
 
   it("gives its version as a date", () => {
-    expect(page(terms(null))).toContain("Version of November 9, 2026")
+    expect(page(terms(null))).toContain("Version of December 14, 2026")
     expect(longDate("not a date")).toBe("not a date")
   })
 

@@ -4,8 +4,9 @@ Thanks for wanting to help. Friday is a calendar and to-do app that decides when
 your own computer.
 
 - **Start from an issue.** Say what you'd change and why before writing much code, so we agree on the direction.
-- **Work on a fork, open a pull request.** Nobody pushes to `main`: every change arrives as a pull request, passes the
-  checks (`.github/workflows/checks.yml`) and is reviewed by the owner before it's merged.
+- **Work on a fork, open a pull request.** Contributors don't push to `main`: each change arrives as a pull request,
+  the checks (`.github/workflows/checks.yml`) run on it, and the owner reviews it before it's merged. (The owner can
+  push to `main` directly.)
 - **Run the checks yourself first:** `scripts/check.sh` (setting up Python, `uv` and `pnpm` is in the README's
   "Building it yourself").
 - **Tests come with every change**: tests written from what it should do, tests of how it works inside, and, where it

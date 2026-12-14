@@ -5,6 +5,13 @@ layers, in depth, and against a stream of generated situations. This file says w
 live, how to run them, and what every bug fix and new feature has to add. `tests/test_features.py` checks the parts
 of it a machine can check.
 
+Some runs below need machines an outside contributor won't have. "debian" is the owner's own Linux server, where he
+sends heavy runs with his `remote-run` script: where this file says "on debian", run the same command on your own
+computer (it's slower). "The Mac half" of the release check is what needs a Mac: the Mac app's tests, and the iPhone
+app's, which also need Xcode, an iOS simulator and xcodegen. The tests through real iCloud need the owner's signing
+profiles (`Mac/provision.sh`), so only he runs them. A pull request's checks (`.github/workflows/checks.yml`) run the
+Python, headless, site and website tests on GitHub's Linux machines.
+
 ## The layers
 
 | Layer | What it proves | Where | Run |
@@ -33,8 +40,10 @@ its screenshots (SHOTS=folder). Both need the Mac (the simulator: Xcode, an iOS 
 Through your real iCloud (step 3), `tests/system/test_iphone_icloud.py`: the zone's contract (the one the stand-in
 holds, `--contract` in the e2e test) against CloudKit, and the phone in the simulator "Friday iPhone tests" (signed
 into your Apple ID) linked to a demo Friday by the Mac's link signed as Friday Test (`Mac/tools/PhoneLinkRound/
-PhoneLinkApp.sh`), each in a zone of its own in CloudKit's Development environment, deleted after. It uses your
-iCloud, so it runs only with FRIDAY_ICLOUD_TESTS=1 (and Mac/provision.sh's profiles): the release check's Mac half.
+PhoneLinkApp.sh`), each in a zone of its own in CloudKit's Development environment, deleted after; and that
+CloudKit's Production side takes every record type and field the link uses, checked in a zone of its own there,
+deleted after. It uses your iCloud, so it runs only with FRIDAY_ICLOUD_TESTS=1 (and Mac/provision.sh's profiles):
+the release check's Mac half.
 It never touches your Friday or opens Friday Test.
 What the phone draws and lists is decided by the Mac's own rules, held on both sides to shared files: the paints
 (tests/phone/paints.json: src/friday/core/paints.py, the web's LookProvider and look.ts, the phone's Shade), and To-do's
