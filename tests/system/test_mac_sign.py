@@ -4,6 +4,9 @@ file comes out signed under the hardened runtime, the program with the planner's
 calendars' and reminders'; what isn't compiled is left alone; a certificate that isn't there is said and nothing
 passes."""
 
+import datetime
+import hashlib
+import os
 import plistlib
 import shutil
 import subprocess
@@ -135,3 +138,128 @@ def test_build_sh_gives_your_friday_its_profile_only_when_installing_it() -> Non
     assert script.count("embedded.provisionprofile") == 2
     release = (REPO / "scripts" / "prepare-release.sh").read_text()
     assert "Mac/build.sh --install" not in release and "Mac/build.sh --test" not in release
+
+
+# Your iPhone (C145; 14 Dec, the user: "ok lets do that"): your Friday signed with a Developer ID links through iCloud's
+# Production side, its Developer ID profile embedded, once Mac/profile_check.py finds it fits
+
+FRIDAY = "com.rubenhayrapetyan.friday.web"
+TEAM = "J9SGR27W4A"
+CERT = b"a certificate's DER"
+ICLOUD = plistlib.loads((REPO / "Mac" / "entitlements" / "friday-icloud.plist").read_bytes())
+
+
+def profile(**change: object) -> bytes:
+    """A Developer ID profile for your Friday as Apple makes it (its plist inside a signature), with `change`."""
+    said = {"ProvisionsAllDevices": True, "TeamIdentifier": [TEAM], "DeveloperCertificates": [CERT],
+            "ExpirationDate": datetime.datetime(2044, 12, 5, 20, 54, 24),
+            "Entitlements": {"com.apple.application-identifier": f"{TEAM}.{FRIDAY}",
+                             "com.apple.developer.team-identifier": TEAM,
+                             "com.apple.developer.icloud-container-identifiers": ["iCloud.com.rubenhayrapetyan.friday"],
+                             "com.apple.developer.icloud-services": "*",
+                             "com.apple.developer.icloud-container-environment": "Production",
+                             "com.apple.developer.aps-environment": "production"}}  # fmt: skip
+    for key, value in change.items():
+        if value is None:
+            said.pop(key, None)
+        elif key == "Entitlements":
+            said["Entitlements"] = {**said["Entitlements"], **value}  # type: ignore[dict-item]
+        else:
+            said[key] = value
+    return b"0\x80\x06\t*\x86H" + plistlib.dumps(said) + b"\x00\x00signature"
+
+
+def check(tmp_path: Path, made: bytes, cert: str = "") -> subprocess.CompletedProcess:
+    (tmp_path / "p.provisionprofile").write_bytes(made)
+    script, icloud = REPO / "Mac" / "profile_check.py", REPO / "Mac" / "entitlements" / "friday-icloud.plist"
+    return subprocess.run([sys.executable, "-I", str(script), str(tmp_path / "p.provisionprofile"), FRIDAY, str(icloud),
+                           cert], capture_output=True, text=True)  # fmt: skip
+
+
+def test_a_developer_id_profile_for_friday_on_production_fits(tmp_path: Path) -> None:
+    fits = check(tmp_path, profile(), hashlib.sha1(CERT).hexdigest().upper())  # noqa: S324
+    assert fits.returncode == 0 and fits.stdout == ""
+
+
+@pytest.mark.parametrize(("made", "said"), [
+    (profile(ProvisionsAllDevices=None, ProvisionedDevices=["00008150-ABC"]), "it's a development profile"),
+    (profile(Entitlements={"com.apple.application-identifier": f"{TEAM}.com.rubenhayrapetyan.friday.test"}),
+     f"not {TEAM}.{FRIDAY}"),
+    (profile(Entitlements={"com.apple.developer.icloud-container-environment": "Development"}), "isn't Production"),
+    (profile(ExpirationDate=datetime.datetime(2026, 1, 1)), "it ran out"),
+    (profile(Entitlements={"com.apple.developer.aps-environment": "development"}),
+     "doesn't allow com.apple.developer.aps"),
+    (profile(Entitlements={"com.apple.developer.icloud-container-identifiers": ["iCloud.other"]}),
+     "doesn't allow com.apple.developer.icloud-container-identifiers"),
+    (b"not a profile", "isn't a provisioning profile"),
+])  # fmt: skip
+def test_a_profile_that_wont_do_for_a_download_says_why(tmp_path: Path, made: bytes, said: str) -> None:
+    refused = check(tmp_path, made)
+    assert refused.returncode == 1 and said in refused.stdout, refused.stdout
+
+
+def test_a_profile_made_with_another_certificate_wont_do(tmp_path: Path) -> None:
+    """A renewed Developer ID certificate signs, but the profile names the old one: every download would be stopped."""
+    refused = check(tmp_path, profile(), hashlib.sha1(b"another").hexdigest())  # noqa: S324
+    assert refused.returncode == 1 and "wasn't made with the certificate that signs" in refused.stdout
+
+
+def test_your_fridays_icloud_is_productions_with_the_profiles_own_app_and_team() -> None:
+    build = (REPO / "Mac" / "build.sh").read_text()
+    assert f'BUNDLE_ID="{FRIDAY}"' in build
+    assert ICLOUD["com.apple.application-identifier"] == f"{TEAM}.{FRIDAY}"
+    assert ICLOUD["com.apple.developer.icloud-container-environment"] == "Production"
+    assert ICLOUD["com.apple.developer.aps-environment"] == "production"
+    development = plistlib.loads((REPO / "Mac" / "entitlements" / "friday-icloud-dev.plist").read_bytes())
+    differs = {k for k in ICLOUD.keys() | development.keys() if ICLOUD.get(k) != development.get(k)}
+    assert differs == {"com.apple.developer.icloud-container-environment", "com.apple.developer.aps-environment"}
+
+
+@pytest.mark.skipif(not (REPO / "Mac" / "profiles" / "Friday.provisionprofile").exists(), reason="Mac/provision.sh's")
+def test_the_profile_mac_provision_made_fits(tmp_path: Path) -> None:
+    fits = check(tmp_path, (REPO / "Mac" / "profiles" / "Friday.provisionprofile").read_bytes())
+    assert fits.returncode == 0, fits.stdout
+
+
+@pytest.fixture
+def friday(app: Path) -> Path:
+    """The small app as your Friday."""
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Friday",
+                                                                  "CFBundleIdentifier": FRIDAY}))  # fmt: skip
+    return app
+
+
+NOBODY = "Developer ID Application: Nobody (NOTEAM0000)"
+
+
+def sign_with(app: Path, identity: str, made: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([str(REPO / "Mac" / "sign.sh"), str(app), identity], capture_output=True, text=True,
+                          timeout=120, env={**os.environ, "FRIDAY_PROFILE": str(made)})  # fmt: skip
+
+
+def test_your_friday_with_a_developer_id_gets_its_profile_before_signing(friday: Path, tmp_path: Path) -> None:
+    (tmp_path / "good.provisionprofile").write_bytes(profile())
+    done = sign_with(friday, NOBODY, tmp_path / "good.provisionprofile")
+    # the profile fits and is in the app; signing then stops on the certificate that isn't in the keychain
+    assert "won't do" not in done.stderr and "Not signed:" in done.stderr and NOBODY in done.stderr
+    assert (friday / "Contents" / "embedded.provisionprofile").read_bytes() == profile()
+
+
+def test_a_profile_that_wont_do_stops_your_friday_before_anything_is_signed(friday: Path, tmp_path: Path) -> None:
+    (tmp_path / "dev.provisionprofile").write_bytes(profile(Entitlements={
+        "com.apple.developer.icloud-container-environment": "Development"}))  # fmt: skip
+    done = sign_with(friday, NOBODY, tmp_path / "dev.provisionprofile")
+    assert done.returncode == 1 and "won't do for a download: its iCloud isn't Production" in done.stderr
+    assert not (friday / "Contents" / "embedded.provisionprofile").exists()
+    gone = sign_with(friday, NOBODY, tmp_path / "missing.provisionprofile")
+    assert gone.returncode == 1 and "no Developer ID profile at" in gone.stderr and "Mac/provision.sh" in gone.stderr
+
+
+def test_ad_hoc_or_another_app_gets_no_icloud(friday: Path, app: Path, tmp_path: Path) -> None:
+    """Ad hoc has no team (macOS would stop an app asking for iCloud), and only your Friday links in Production."""
+    assert sign_with(friday, "-", tmp_path / "missing.provisionprofile").returncode == 0
+    assert entitlements(friday) == APP_ENTITLEMENTS and not (friday / "Contents" / "embedded.provisionprofile").exists()
+    other_app = {"CFBundleExecutable": "Friday", "CFBundleIdentifier": "test.friday.sign"}
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(other_app))
+    other = sign_with(app, NOBODY, tmp_path / "missing.provisionprofile")
+    assert "no Developer ID profile" not in other.stderr and "Not signed:" in other.stderr
