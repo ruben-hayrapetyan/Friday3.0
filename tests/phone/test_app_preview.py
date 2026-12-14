@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.phone.app_preview import LONGEST, SHORTEST, SIZE, encode, marks, probe, span
+from tests.phone.app_preview import AUDIO_HZ, LONGEST, SHORTEST, SIZE, encode, marks, probe, span
 
 
 def test_the_tours_marks_are_read_from_its_log() -> None:
@@ -36,5 +36,9 @@ def test_the_encoding_is_what_app_store_connect_takes(tmp_path: Path) -> None:
     audio = next(s for s in said["streams"] if s["codec_type"] == "audio")
     assert (video["width"], video["height"]) == SIZE == (886, 1920)
     assert video["codec_name"] == "h264" and video["r_frame_rate"] == "30/1" and video["pix_fmt"] == "yuv420p"
-    assert audio["codec_name"] == "aac" and audio["channels"] == 2
+    # 14 Dec, "just a black screen" in App Store Connect: High Profile at Level 4.0 at most, about 10 Mbps, BT.709
+    assert video["profile"] == "High" and video["level"] <= 40, (video["profile"], video["level"])
+    assert 8_000_000 <= int(video["bit_rate"]) <= 12_500_000, video["bit_rate"]
+    assert (video["color_primaries"], video["color_transfer"], video["color_space"]) == ("bt709",) * 3
+    assert audio["codec_name"] == "aac" and audio["channels"] == 2 and int(audio["sample_rate"]) == AUDIO_HZ
     assert SHORTEST <= float(said["format"]["duration"]) <= 30

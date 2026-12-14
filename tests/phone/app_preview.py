@@ -36,16 +36,29 @@ def span(found: dict[str, float], recording_from: float) -> tuple[float, float]:
     return start, length
 
 
+# Apple's App preview specifications (developer.apple.com): H.264 up to High Profile Level 4.0, 30 frames a second at
+# most, a target of 10–12 Mbps, stereo AAC at 256 kbps and 44.1 or 48 kHz. 14 Dec, the user: the preview showed "just a
+# black screen" in App Store Connect: it was Level 4.2, about 0.5 Mbps, and tagged as the simulator records (Display P3,
+# sRGB's curve); now Level 4.0, 10 Mbps, converted to video's BT.709.
+LEVEL, MBPS, AUDIO_HZ = "4.0", 10, 48000
+
+
 def encode(raw: Path, out: Path, start: float, length: float) -> None:
-    """The cut, as App Store Connect takes a preview: H.264 at 886 × 1920 and 30 frames a second, with a silent
-    stereo AAC track."""
+    """The cut, as App Store Connect takes a preview: H.264 High Profile Level 4.0 at 886 × 1920, 30 frames a second
+    and a constant 10 Mbps, its colors BT.709 (converted from the simulator's Display P3), with a silent stereo AAC
+    track at 256 kbps and 48 kHz."""
     width, height = SIZE
+    rate = f"{MBPS}M"
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.2f}", "-t", f"{length:.2f}", "-i", str(raw),
-         "-f", "lavfi", "-t", f"{length:.2f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
-         "-vf", f"scale={width}:-2,crop={width}:{height},fps=30,format=yuv420p",
-         "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", "18", "-maxrate", "12M", "-bufsize", "24M",
-         "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart", str(out)],
+         "-f", "lavfi", "-t", f"{length:.2f}", "-i", f"anullsrc=channel_layout=stereo:sample_rate={AUDIO_HZ}",
+         "-vf", f"scale={width}:-2,crop={width}:{height},fps=30,format=yuv420p,"
+                "colorspace=all=bt709:iall=bt709:itrc=srgb:iprimaries=smpte432:format=yuv420p",
+         "-c:v", "libx264", "-profile:v", "high", "-level:v", LEVEL, "-preset", "slow",
+         "-b:v", rate, "-minrate", rate, "-maxrate", rate, "-bufsize", f"{2 * MBPS}M", "-x264-params", "nal-hrd=cbr",
+         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
+         "-c:a", "aac", "-b:a", "256k", "-ar", str(AUDIO_HZ), "-ac", "2",
+         "-shortest", "-movflags", "+faststart", str(out)],
         check=True,
     )  # fmt: skip
 
