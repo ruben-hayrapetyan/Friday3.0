@@ -29,9 +29,9 @@ class notes_:  # noqa: N801  A version's notes as the hub shows them (the admin 
 
     @staticmethod
     def long_date(day: str) -> str:
-        """2026-11-06 as 6 November 2026."""
+        """2026-11-06 as November 6, 2026: US order, as the app writes dates (the user, 13 Dec)."""
         when = date.fromisoformat(day)
-        return f"{when.day} {when:%B %Y}"
+        return f"{when:%B} {when.day}, {when.year}"
 
     @staticmethod
     def megabytes(size: int) -> str:
