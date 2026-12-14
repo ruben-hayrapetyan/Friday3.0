@@ -22,10 +22,14 @@ protocol RecordStore: AnyObject {
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?)
     /// What went wrong with the zone, in words for Settings → Phone ("This Mac isn't online.").
     func words(for error: Error) -> String
+    /// Whether the zone is there, asked without making it: the iPhone app makes it when it first opens, so until it is
+    /// no phone has shown up, and the Mac saves nothing in iCloud (14 Dec, the user: "When a phone shows up").
+    func hasZone() async throws -> Bool
 }
 
 extension RecordStore {
     func words(for error: Error) -> String { "The link's records can't be reached right now." }
+    func hasZone() async throws -> Bool { true }  // the stand-in's and memory's: always there
 }
 
 enum LinkZone {

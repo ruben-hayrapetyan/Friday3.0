@@ -45,7 +45,7 @@ def test_the_zone_holds_its_contract_in_your_icloud(link_app: Path) -> None:
     finally:
         subprocess.run([str(link_app), "--store", "icloud", "--zone", zone, "--drop"], capture_output=True, timeout=120)
     assert out.returncode == 0 and "FAILED" not in out.stdout, out.stdout + out.stderr
-    assert out.stdout.count("ok: ") == 5
+    assert out.stdout.count("ok: ") == 6  # and the zone a phone makes: not there until something's saved (14 Dec)
 
 
 @pytest.fixture(scope="module")
