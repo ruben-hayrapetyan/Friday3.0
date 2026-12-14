@@ -210,9 +210,12 @@ def test_your_fridays_icloud_is_productions_with_the_profiles_own_app_and_team()
     assert ICLOUD["com.apple.application-identifier"] == f"{TEAM}.{FRIDAY}"
     assert ICLOUD["com.apple.developer.icloud-container-environment"] == "Production"
     assert ICLOUD["com.apple.developer.aps-environment"] == "production"
-    development = plistlib.loads((REPO / "Mac" / "entitlements" / "friday-icloud-dev.plist").read_bytes())
-    differs = {k for k in ICLOUD.keys() | development.keys() if ICLOUD.get(k) != development.get(k)}
-    assert differs == {"com.apple.developer.icloud-container-environment", "com.apple.developer.aps-environment"}
+    # your Friday as deploy.sh installs it, on the same Production side as a release and the TestFlight phone (14 Dec);
+    # only push differs: the development profile's is development
+    installed = plistlib.loads((REPO / "Mac" / "entitlements" / "friday-icloud-dev.plist").read_bytes())
+    differs = {k for k in ICLOUD.keys() | installed.keys() if ICLOUD.get(k) != installed.get(k)}
+    assert differs == {"com.apple.developer.aps-environment"}
+    assert installed["com.apple.developer.icloud-container-environment"] == "Production"
 
 
 @pytest.mark.skipif(not (REPO / "Mac" / "profiles" / "Friday.provisionprofile").exists(), reason="Mac/provision.sh's")
