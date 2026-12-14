@@ -65,6 +65,24 @@ def world(link_app: Path) -> Iterator[tuple[int, str, int]]:
             subprocess.run([str(link_app), "--store", "icloud", "--zone", zone, "--drop"], timeout=120)
 
 
+def test_productions_schema_takes_every_record_type_and_field_the_link_uses(tmp_path: Path) -> None:
+    """CloudKit's Production side takes only the schema deployed to it (14 Dec, the user deployed Snapshot, Command and
+    Result in CloudKit Console): the App Store's iPhone app and a release save there, so a type or field the link uses
+    that wasn't deployed would be refused on someone's Mac or phone. Checked as your Friday signs for Production, in a
+    zone of its own, deleted after."""
+    subprocess.run([str(ROOT / "Mac/tools/PhoneLinkRound/PhoneLinkApp.sh"), str(tmp_path), "friday-production"],
+                   check=True, capture_output=True)  # fmt: skip
+    tool = tmp_path / "PhoneLink.app" / "Contents" / "MacOS" / "phonelink"
+    zone = f"schema-{uuid.uuid4().hex[:12]}"
+    try:
+        out = subprocess.run([str(tool), "--store", "icloud", "--zone", zone, "--schema"], capture_output=True,
+                             text=True, timeout=300)  # fmt: skip
+    finally:
+        subprocess.run([str(tool), "--store", "icloud", "--zone", zone, "--drop"], capture_output=True, timeout=120)
+    assert out.returncode == 0 and "FAILED" not in out.stdout, out.stdout + out.stderr
+    assert out.stdout.count("ok: ") == 3
+
+
 def test_the_phone_and_the_mac_link_through_your_icloud(world: tuple[int, str, int], tmp_path: Path) -> None:
     friday_port, zone, shift = world
     udid = device()

@@ -7,6 +7,7 @@ import Foundation
 //     phonelink --server http://127.0.0.1:8765/ --store http://127.0.0.1:8790/ --mac mac-1 [--rounds 1] [--every 2]
 //     phonelink --store icloud --zone NAME ...   your iCloud (as an app with Friday Test's profile: PhoneLinkApp.sh)
 //     phonelink --store URL|icloud --contract    the zone's contract against that store; --drop deletes an iCloud zone
+//     phonelink --store icloud --zone NAME --schema  every record type and field the link uses, saved and read back
 //
 // Prints what each round did: the changes answered and whether the snapshot was saved. With --every, a round every that
 // many seconds until stopped, as the Mac app runs it (for the iPhone app in the simulator: tests/phone/demo.py).
@@ -72,6 +73,42 @@ func contract(_ zone: RecordStore) async {
     }
 }
 
+/// Every record type and field the link uses (the phone's Command, the Mac's Snapshot and Result), saved whole and
+/// read back, then deleted: CloudKit's Production side takes only the schema deployed to it (14 Dec, the user deployed
+/// it), so a type or field missing there is refused here rather than on someone's Mac or phone.
+func schema(_ zone: RecordStore) async {
+    let body = LinkZone.packed(Data("{}".utf8)) ?? ""
+    let records = [
+        LinkRecord(type: "Snapshot", name: "snapshot/schema", fields: ["version": "1", "generation": "1",
+                                                                       "made": "2026-12-14T13:00", "mac": "mac-schema",
+                                                                       "body": body]),
+        LinkRecord(type: "Command", name: "command/schema", fields: ["name": "add", "input": "{}"]),
+        LinkRecord(type: "Result", name: "result/schema", fields: ["ok": "true", "message": "Done", "command": "add",
+                                                                   "command_id": "1", "generation": "1"]),
+    ]
+    do {
+        let start = try await zone.changes(since: nil)
+        for record in records {
+            do {
+                try await zone.save(record)
+            } catch {
+                print("FAILED: \(record.type) refused: \(error)")
+                failed = true
+            }
+        }
+        let back = try await zone.changes(since: start.token)
+        for record in records {
+            let ok = back.records.contains(record)
+            print("\(ok ? "ok" : "FAILED"): \(record.type) with \(record.fields.keys.sorted().joined(separator: ", "))")
+            if !ok { failed = true }
+            try? await zone.delete(record.name)
+        }
+    } catch {
+        print("FAILED: the zone answered: \(error)")
+        failed = true
+    }
+}
+
 Task.detached {
     guard let zone = await store() else {
         FileHandle.standardError.write(Data("""
@@ -83,6 +120,10 @@ Task.detached {
     }
     if CommandLine.arguments.contains("--contract") {
         await contract(zone)
+        exit(failed ? 1 : 0)
+    }
+    if CommandLine.arguments.contains("--schema") {
+        await schema(zone)
         exit(failed ? 1 : 0)
     }
     if CommandLine.arguments.contains("--drop"), let cloud = zone as? CloudStore {
