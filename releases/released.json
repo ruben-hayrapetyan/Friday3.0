@@ -1,6 +1,30 @@
 {
-  "current": "0.6.17",
+  "current": "0.6.18",
   "versions": [
+    {
+      "version": "0.6.18",
+      "released": "2026-12-14",
+      "sha256": "474d8bfd3513b7d1373bcc454feb8871c22aab2bf8b33db1d3e92aeeaae873a9",
+      "bytes": 251952296,
+      "commit": "bbddff0f574c8e5f2cf1afb23972b14c937bb4e4",
+      "notes": {
+        "summary": "Dates read the American way, exam prep is shared fairly when exams are short of time, and an event can move to another calendar.",
+        "new": [
+          "Move an event to another calendar, or keep it only in Friday, from the Calendar row in its details, as Apple's Calendar does."
+        ],
+        "changed": [
+          "Dates are written the American way everywhere: “Thu, Nov 12”, “Thursday, November 12”, “Fri, Nov 6, 5pm”.",
+          "When your rule cuts exam prep because it doesn't all fit, each exam now gets what fits before it: an exam with room keeps all its prep instead of being cut to the tightest exam's share.",
+          "What you're timing is drawn beside what else you timed and ate in those hours, never on top of them.",
+          "Work done after a quiz or exam, like “Quiz corrections”, is planned as an assignment, not as prep."
+        ],
+        "fixed": [
+          "A calendar deleted on your Mac or in your Google account kept showing “can't be read”: Friday now stops reading it on its own.",
+          "Show done on the To-do page also listed deleted to-dos and skipped repeats.",
+          "The Now bar could take several seconds to answer."
+        ]
+      }
+    },
     {
       "version": "0.6.17",
       "released": "2026-12-09",
