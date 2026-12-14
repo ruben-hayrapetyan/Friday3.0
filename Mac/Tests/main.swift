@@ -992,6 +992,13 @@ final class MemoryStore: RecordStore {
     var failSaves = false
     var failChanges = false
     var saved: [LinkRecord] = []
+    var zone = true  // made by a phone: until it is, the Mac reads and saves nothing
+    var reads = 0
+
+    func hasZone() async throws -> Bool {
+        if failChanges { throw StandInStore.Refused(status: 503) }
+        return zone
+    }
 
     func save(_ record: LinkRecord) async throws {
         if failSaves { throw StandInStore.Refused(status: 503) }
@@ -1009,6 +1016,7 @@ final class MemoryStore: RecordStore {
 
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         if failChanges { throw StandInStore.Refused(status: 503) }
+        reads += 1
         let since = Int(token ?? "0") ?? 0
         let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
         let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
@@ -1047,6 +1055,29 @@ final class FakeFriday: FridayAPI {
 func linked() -> (PhoneLink, MemoryStore, FakeFriday) {
     let store = MemoryStore(), friday = FakeFriday()
     return (PhoneLink(store: store, api: friday, mac: "mac-1"), store, friday)
+}
+
+test("phone link: until a phone shows up (the zone it makes), the Mac reads and saves nothing in iCloud") {
+    // 14 Dec, the user chose "When a phone shows up": a release links through iCloud's Production side, and a Mac
+    // without the iPhone app kept its plan in iCloud every ten minutes
+    let (link, store, _) = linked()
+    store.zone = false
+    waited { await link.round() }
+    waited { await link.round() }
+    check(store.saved.isEmpty && store.reads == 0 && !link.phoneHere, "no phone: nothing read or saved")
+    check(link.report == .unlinked(PhoneLink.waiting), "Settings → Phone says what to do: \(link.report)")
+    store.zone = true  // the iPhone app opened
+    waited { await link.round() }
+    check(link.phoneHere && store.saved.count == 1 && store.saved[0].type == "Snapshot", "a phone: the plan saved")
+    check(link.report == .linked, "linked")
+    store.zone = false  // once here, not asked again
+    waited { await link.round() }
+    check(link.phoneHere && store.reads == 2, "still linked: \(store.reads) reads")
+    let (offline, offlineStore, _) = linked()
+    offlineStore.failChanges = true
+    waited { await offline.round() }
+    if case .failed = offline.report {} else { check(false, "iCloud out of reach: said, \(offline.report)") }
+    check(offlineStore.saved.isEmpty && !offline.phoneHere, "and nothing saved")
 }
 
 test("phone link store: saved whole, changes since a token oldest first, deletions marked (the stand-in's contract)") {

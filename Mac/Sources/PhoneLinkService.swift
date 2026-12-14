@@ -19,6 +19,8 @@ final class PhoneLinkService {
     private var reporter: LinkReporter?
     private var timer: Timer?
     private var going = false
+    private var cloud: CloudStore?
+    private var subscribed = false
 
     /// What this build does about your iPhone: with its iCloud profile it may link; without, Friday Test says why it
     /// can't and your Friday says nothing (a download, until the release).
@@ -78,12 +80,15 @@ final class PhoneLinkService {
                 return
             }
             let store = CloudStore(zoneName: PhoneLinkService.zone(isTest: TestUser.isTest))
-            try? await store.subscribe()  // iCloud's push when the phone changes something
-            NSApplication.shared.registerForRemoteNotifications()
+            cloud = store
             link = PhoneLink(store: store, api: LocalFriday(base: Server.base), mac: PhoneLinkService.macID())
         }
         guard let link else { return }
         await link.round()
+        if link.phoneHere, !subscribed, let cloud {  // a phone's here: iCloud's push when it changes something
+            subscribed = (try? await cloud.subscribe()) != nil  // (subscribing makes the zone: only once it's there)
+            if subscribed { NSApplication.shared.registerForRemoteNotifications() }
+        }
         await reporter.say(link.report)
     }
 }

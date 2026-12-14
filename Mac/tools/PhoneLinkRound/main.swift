@@ -39,6 +39,15 @@ func contract(_ zone: RecordStore) async {
         if !ok { failed = true }
     }
     do {
+        if let cloud = zone as? CloudStore {  // the zone's a phone's to make (14 Dec): asked first, it isn't there, and
+            // asking (again, from a store that hasn't seen it) doesn't make it; once something's saved, it is
+            let before = try await cloud.hasZone()
+            let still = try await CloudStore(zoneName: cloud.zone.zoneName).hasZone()
+            try await zone.save(LinkRecord(type: "Snapshot", name: "snapshot/zone", fields: ["made": "8:59"]))
+            let made = try await CloudStore(zoneName: cloud.zone.zoneName).hasZone()
+            try await zone.delete("snapshot/zone")
+            expect(!before && !still && made, "a zone not made yet isn't there, asking doesn't make it, saving does")
+        }
         let start = try await zone.changes(since: nil)
         try await zone.save(LinkRecord(type: "Snapshot", name: "snapshot/contract", fields: ["made": "9:00", "body": "a"]))
         try await zone.save(LinkRecord(type: "Command", name: "command/contract-1", fields: ["name": "add"]))

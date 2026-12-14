@@ -114,6 +114,18 @@ final class CloudStore: RecordStore {
         _ = try await database.modifySubscriptions(saving: [subscription], deleting: [])
     }
 
+    /// Whether the zone is there, without making it (the Mac waits for a phone to make it).
+    func hasZone() async throws -> Bool {
+        if made { return true }
+        do {
+            _ = try await database.recordZone(for: zone)
+        } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
+            return false
+        }
+        made = true
+        return true
+    }
+
     /// The zone gone, with every record in it (a test's own, at its end).
     func dropZone() async throws {
         _ = try await database.modifyRecordZones(saving: [], deleting: [zone])

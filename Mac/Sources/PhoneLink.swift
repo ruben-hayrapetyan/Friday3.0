@@ -70,9 +70,12 @@ final class PhoneLink {
     /// quiet hour's unchanged plan read "As your Mac planned it at 2pm" with the Mac on); the phone says so after 15.
     static let heartbeat: TimeInterval = 10 * 60
     private(set) var failure: String?  // what kept the last round from going through, in the zone's words
+    private(set) var phoneHere = false  // a phone has shown up: the zone it makes when it first opens is there
+    /// Settings → Phone's words while no phone has (after "Not linked.").
+    static let waiting = "Open Friday on your iPhone, signed into this iCloud, and it links."
 
     /// How the last round went, as Settings → Phone says it.
-    var report: LinkReport { failure.map(LinkReport.failed) ?? .linked }
+    var report: LinkReport { failure.map(LinkReport.failed) ?? (phoneHere ? .linked : .unlinked(PhoneLink.waiting)) }
 
     init(store: RecordStore, api: FridayAPI, mac: String) {
         self.store = store
@@ -80,10 +83,22 @@ final class PhoneLink {
         self.mac = mac
     }
 
-    /// One round: the phone's changes made, each answered, then what the phone shows saved if it changed.
+    /// One round, once a phone has shown up: the phone's changes made, each answered, then what the phone shows saved
+    /// if it changed. Until one has, nothing is read or saved: a Mac without the iPhone app keeps nothing in iCloud.
     func round() async {
+        guard await phoneShowedUp() else { return }
         await apply()
         await publish()
+    }
+
+    /// Whether a phone has shown up (14 Dec, the user: "When a phone shows up"): the zone, which the iPhone app makes
+    /// when it first opens; asked each round until it's there, never made here.
+    func phoneShowedUp() async -> Bool {
+        if phoneHere { return true }
+        failure = nil
+        guard let there = await attempt({ try await self.store.hasZone() }) else { return false }
+        phoneHere = there
+        return there
     }
 
     /// The phone's changes since the last round, run in the order they were made, each answered. One the server
