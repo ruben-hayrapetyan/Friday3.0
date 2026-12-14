@@ -36,6 +36,28 @@ enum Day {
     /// across (13 Dec, the user: "the app just sometimes switches the day that i'm looking at", "while touching it": any
     /// drag of 30 points a little more across than up turned the day). A swipe is meant: 60 points across, or a flick
     /// headed that far, and at least twice as far across as up or down.
+    /// The same block on the calendar: its key, and the time it had. A new plan can give a key (its item at its start)
+    /// to another block of the same item, and a selection or a drag mustn't move with the key (13 Dec: a hold begun
+    /// on one went to another, and the phone pinned and locked the wrong one).
+    static func same(_ a: Snapshot.Block, _ b: Snapshot.Block) -> Bool {
+        a.key == b.key && a.start == b.start && a.end == b.end
+    }
+
+    /// A block at a new time, as the phone shows it until the Mac's plan has it: its key names its start.
+    static func retimed(_ b: Snapshot.Block, _ start: String, _ end: String) -> Snapshot.Block {
+        var moved = b
+        moved.key = "\(b.key.split(separator: "@").first ?? "T")@\(start)"
+        moved.start = start
+        moved.end = end
+        return moved
+    }
+
+    /// Whether a hold begun at `point` (in the block's own space) is on the block of `size`: a hold counts only on the
+    /// block under the finger (13 Dec).
+    static func holds(_ size: CGSize, at point: CGPoint) -> Bool {
+        point.x >= 0 && point.y >= 0 && point.x <= size.width && point.y <= size.height
+    }
+
     static func swiped(across dx: Double, down dy: Double, heading predicted: Double? = nil) -> Int? {
         let far = abs(dx) >= 60 || (predicted.map { abs($0) >= 140 && $0.sign == dx.sign && abs(dx) >= 24 } ?? false)
         guard far, abs(dx) >= 2 * abs(dy) else { return nil }

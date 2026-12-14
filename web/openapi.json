@@ -29855,6 +29855,11 @@
       "type": "integer",
       "title": "Generation"
      },
+     "provisional": {
+      "type": "boolean",
+      "title": "Provisional",
+      "default": false
+     },
      "plan_id": {
       "anyOf": [
        {

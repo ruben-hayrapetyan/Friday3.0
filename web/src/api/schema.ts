@@ -9307,6 +9307,11 @@ export interface components {
             made: string;
             /** Generation */
             generation: number;
+            /**
+             * Provisional
+             * @default false
+             */
+            provisional?: boolean;
             /** Plan Id */
             plan_id: number | null;
             /** Timezone */

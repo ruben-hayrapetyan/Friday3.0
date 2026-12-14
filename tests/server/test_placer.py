@@ -68,3 +68,23 @@ def test_the_plan_says_which_changes_it_has_seen(tmp_path: Path) -> None:
     assert app.do("plan")["generation"] < made.generation
     replan(app.conn, app.now_utc)
     assert app.do("plan")["generation"] >= made.generation
+
+
+def test_the_phone_is_told_a_quick_placement_isnt_the_plan_yet(tmp_path: Path) -> None:
+    """The phone's snapshot says the newest generation while the placement shows (13 Dec: the phone took it for the
+    plan, let go of a lock it showed, and the lock vanished until Friday had planned): it says it's provisional, then,
+    once planned again, that it isn't."""
+    app = new_app(tmp_path, horizon_days=3)
+    essay = app.do("add", text="essay due wed ~2h")["item"]["id"]
+    replan(app.conn, app.now_utc)
+    (start, end), *_ = blocks_of(app, essay)
+    assert app.do("phone_snapshot")["provisional"] is False
+    placer = Placer(tmp_path / "friday.db", Heard(), lambda: app.now_utc)  # type: ignore[arg-type]
+    locked = change(app, "pin", id=essay, start=start, end=end, kind="locked", from_start=start, from_end=end)
+    placer.request(1, locked._placing)  # type: ignore[arg-type]
+    assert placer.place(app.conn, 1) is not None
+    quick = app.do("phone_snapshot")
+    assert quick["provisional"] is True and quick["generation"] == locked.generation
+    replan(app.conn, app.now_utc)
+    planned = app.do("phone_snapshot")
+    assert planned["provisional"] is False and planned["generation"] == locked.generation

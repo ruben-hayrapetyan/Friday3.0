@@ -5569,6 +5569,7 @@
   "sessions": []
  },
  "plan_id": 26,
+ "provisional": false,
  "repeats": [],
  "show_past_plan": true,
  "sleep": {

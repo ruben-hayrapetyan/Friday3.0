@@ -613,6 +613,11 @@ await test("phone: a block moved here stays moved until a snapshot whose plan ha
     zone.macSaves(changed { $0["made"] = "2026-10-19T09:01"; $0["generation"] = before })  // its plan the one before
     await phone.refresh()
     check(moved(), "a snapshot whose plan hasn't seen it: still where it was put")
+    // the Mac's quick placement while it plans again says the newest generation, but isn't its plan (13 Dec: a lock
+    // made here showed, then vanished until the plan came)
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:01"; $0["generation"] = before + 1; $0["provisional"] = true })
+    await phone.refresh()
+    check(moved() && phone.sent.count == 1, "the quick placement meanwhile: still where it was put, still the phone's")
     zone.macSaves(changed { $0["made"] = "2026-10-19T09:02"; $0["generation"] = before + 1 })
     await phone.refresh()
     check(phone.sent.isEmpty, "a plan that has it: the Mac's from here on")
@@ -831,6 +836,35 @@ await test("meals: each started or skipped on the phone has an id of its own, so
     check(meals.map(\.title) == ["Breakfast", "Snack"], "both: \(meals.map(\.title))")
     let listed = (s.meals?.days ?? []).flatMap { $0.meals ?? [] }.map(\.id)
     check(Set(listed).count == listed.count && listed.count == 2, "an id each: \(listed)")
+}
+
+await test("calendar: what's selected or dragged is the block that was held, not whatever a new plan gives its key (13 Dec)") {
+    // the Mac's plan passed through "Pinned 4:45–7:15pm"; held there, the final plan gave its key (item@4:45pm) to an
+    // unpinned 4:45–6pm block, the selection went with the key, and the phone pinned and locked the wrong one
+    let held = Snapshot.Block(key: "T7@2026-11-12T16:45", itemId: 7, title: "Seminar paper", start: "2026-11-12T16:45",
+                              end: "2026-11-12T19:15")
+    var after = held
+    after.end = "2026-11-12T18:00"
+    check(Day.same(held, held) && !Day.same(held, after), "the same key at another length: another block")
+    var other = held
+    other.key = "T7@2026-11-12T18:15"
+    check(!Day.same(held, other), "another key")
+    let moved = Day.retimed(held, "2026-11-12T17:15", "2026-11-12T19:15")
+    check(moved.key == "T7@2026-11-12T17:15" && moved.start == "2026-11-12T17:15" && moved.end == "2026-11-12T19:15",
+          "an edge dragged: the same block at its new time, its key its new start: \(moved.key)")
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.plan.blocks = [held]
+    let shown = Phone.apply(.moved(key: held.key, itemId: 7, start: "2026-11-12T17:15", end: "2026-11-12T19:15",
+                                   how: "preferred"), to: s, local: -1).plan.blocks[0]
+    check(shown.key == moved.key && shown.start == moved.start, "as the phone shows it till the Mac's plan has it")
+}
+
+await test("calendar: a hold counts only on the block under the finger (13 Dec)") {
+    // a block the Mac's new plan put in as a hold began took it, and the wrong block was pinned and locked
+    let size = CGSize(width: 120, height: 60)
+    check(Day.holds(size, at: CGPoint(x: 10, y: 5)) && Day.holds(size, at: CGPoint(x: 120, y: 60)), "on it, its edges too")
+    check(!Day.holds(size, at: CGPoint(x: 10, y: -1)) && !Day.holds(size, at: CGPoint(x: 10, y: 140)), "above or below")
+    check(!Day.holds(size, at: CGPoint(x: -3, y: 5)) && !Day.holds(size, at: CGPoint(x: 121, y: 5)), "beside it")
 }
 
 await test("phone: a round with nothing new redraws nothing (12 Dec: scrolling \"not smooth\")") {
