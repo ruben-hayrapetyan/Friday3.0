@@ -48,6 +48,17 @@ func contract(_ zone: RecordStore) async {
             let made = try await CloudStore(zoneName: cloud.zone.zoneName).hasZone()
             try await zone.delete("snapshot/zone")
             expect(!before && !still && made, "a zone not made yet isn't there, asking doesn't make it, saving does")
+            // a token from before the zone was made again is refused, and not as what passes by itself: changes(after:)
+            // reads the zone from its start (15 Dec: the iPhone said "Can't reach iCloud" for good on a refused token)
+            let old = try await zone.changes(since: nil).token
+            try await cloud.dropZone()
+            try await zone.save(LinkRecord(type: "Snapshot", name: "snapshot/remade", fields: ["made": "8:59"]))
+            var refused: Error?
+            do { _ = try await zone.changes(since: old) } catch { refused = error }
+            let whole = try await zone.changes(after: old)
+            try await zone.delete("snapshot/remade")
+            expect(refused != nil && !zone.passing(refused!) && whole.records.map(\.name) == ["snapshot/remade"],
+                   "a token from before the zone was made again: refused (\(refused.map { "\($0)" } ?? "not")), read from the start")
         }
         let start = try await zone.changes(since: nil)
         try await zone.save(LinkRecord(type: "Snapshot", name: "snapshot/contract", fields: ["made": "9:00", "body": "a"]))

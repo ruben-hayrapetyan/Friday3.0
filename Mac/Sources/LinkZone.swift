@@ -25,11 +25,28 @@ protocol RecordStore: AnyObject {
     /// Whether the zone is there, asked without making it: the iPhone app makes it when it first opens, so until it is
     /// no phone has shown up, and the Mac saves nothing in iCloud (14 Dec, the user: "When a phone shows up").
     func hasZone() async throws -> Bool
+    /// Whether what went wrong passes by itself (offline, signed out, iCloud busy or full): the next round asks the
+    /// same again. Anything else may be the token itself, refused (`changes(after:)`).
+    func passing(_ error: Error) -> Bool
 }
 
 extension RecordStore {
     func words(for error: Error) -> String { "The link's records can't be reached right now." }
     func hasZone() async throws -> Bool { true }  // the stand-in's and memory's: always there
+    func passing(_ error: Error) -> Bool { true }  // the stand-in's: a token it doesn't know reads from its start
+
+    /// What changed after `token`, as `changes(since:)`; a token the zone refuses is dropped and the zone read from its
+    /// start, as on a first launch. Kept, it was refused every round, and the iPhone said "Can't reach iCloud" for
+    /// good (15 Dec, the user: "my friday app can't connect to my macbook anymore", most likely the token kept by the
+    /// Xcode build, on iCloud's Development side, refused on the Production side once TestFlight's build replaced it).
+    /// A zone made again (its iCloud data deleted, a test's zone dropped) refuses the token it gave out before too.
+    func changes(after token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
+        do {
+            return try await changes(since: token)
+        } catch where token != nil && !passing(error) {
+            return try await changes(since: nil)
+        }
+    }
 }
 
 enum LinkZone {

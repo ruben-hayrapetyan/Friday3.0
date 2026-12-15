@@ -28,6 +28,11 @@ final class MemoryZone: RecordStore {
     var records: [String: (record: LinkRecord, change: Int)] = [:]
     var change = 0
     var offline = false
+    var refusing: Set<String> = []  // tokens refused, as iCloud refuses one from its other side or an older zone
+    var asked: [String?] = []  // the token each read asked with
+    struct Refused: Error {}
+
+    func passing(_ error: Error) -> Bool { !(error is Refused) }
 
     func save(_ record: LinkRecord) async throws {
         if offline { throw URLError(.notConnectedToInternet) }
@@ -42,6 +47,8 @@ final class MemoryZone: RecordStore {
 
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         if offline { throw URLError(.notConnectedToInternet) }
+        asked.append(token)
+        if let token, refusing.contains(token) { throw Refused() }
         let after = Int(token ?? "0") ?? 0
         let found = records.values.filter { $0.change > after }.sorted { $0.change < $1.change }.map(\.record)
         return (found, [], String(change))
@@ -710,6 +717,53 @@ await test("phone: what's kept shows on the next launch, offline too, and what w
     let third = Phone(store: zone, keep: keep)
     await third.refresh()
     check(zone.commands.count == 1, "never sent twice")
+}
+
+await test("phone: a token iCloud refuses is dropped and the zone read from its start (15 Dec)") {
+    // the user: "my friday app can't connect to my macbook anymore": "Can't reach iCloud" every round while the Mac
+    // linked fine, most likely the token kept by the Xcode build (iCloud's Development side), refused on the
+    // Production side once TestFlight's build replaced it
+    let keep = MemoryKeep()
+    keep.kept = Kept(snapshot: nil, token: "development-7", sent: [], counter: 0)
+    let zone = MemoryZone()
+    zone.refusing = ["development-7"]
+    zone.macSaves(fixture)
+    let phone = Phone(store: zone, keep: keep)
+    await phone.refresh()
+    check(phone.reachable && phone.failed == nil, "reachable: \(phone.failed ?? "")")
+    check(phone.shown != nil, "the Mac's plan shows")
+    check(zone.asked == ["development-7", nil], "the kept token, then the zone's start: \(zone.asked)")
+    check(keep.kept?.token == String(zone.change), "the new token kept: \(String(describing: keep.kept?.token))")
+    zone.asked = []
+    await phone.refresh()
+    check(zone.asked == [String(zone.change)], "then on from there: \(zone.asked)")
+}
+
+await test("phone: out of reach is no refused token: asked again from the same place, not from the start") {
+    let (phone, zone) = await linked()
+    let token = String(zone.change)
+    zone.offline = true
+    await phone.refresh()
+    zone.offline = false
+    zone.asked = []
+    await phone.refresh()
+    check(zone.asked == [token] && phone.reachable, "back online, on from the token: \(zone.asked)")
+}
+
+await test("link zone: a token refused reads from the start once; a start refused too says so") {
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    zone.refusing = ["5"]
+    let found = try await zone.changes(after: "5")
+    check(found.records.map(\.name) == ["snapshot/mac-1"] && zone.asked == ["5", nil], "from the start: \(zone.asked)")
+    zone.offline = true
+    var said: Error?
+    do { _ = try await zone.changes(after: "5") } catch { said = error }
+    check(said is URLError, "offline: said, as it is: \(String(describing: said))")
+    zone.offline = false
+    zone.asked = []
+    do { _ = try await zone.changes(after: nil) } catch { check(false, "a start isn't refused here") }
+    check(zone.asked == [nil], "no token: asked once")
 }
 
 await test("phone: two rounds at once never crash, and the zone's read never goes back (13 Dec)") {
