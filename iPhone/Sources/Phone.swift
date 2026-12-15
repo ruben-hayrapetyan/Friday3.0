@@ -202,7 +202,7 @@ final class Phone: ObservableObject {
         }
         let found: (records: [LinkRecord], deleted: [String], token: String?)
         do {
-            found = try await store.changes(since: token)
+            found = try await store.changes(after: token)  // a token refused: read from the start (15 Dec)
         } catch {
             // said only when it changes: each round set them again, and every screen drew itself again (12 Dec)
             if reachable { reachable = false }

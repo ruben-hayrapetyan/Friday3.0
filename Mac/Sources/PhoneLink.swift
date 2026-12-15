@@ -109,7 +109,8 @@ final class PhoneLink {
     @discardableResult
     func apply() async -> Int {
         failure = nil  // each round says afresh how it went (it starts here)
-        guard let found = await attempt({ try await self.store.changes(since: self.token) }) else { return 0 }
+        // a token refused (the zone made again by a phone): read from the start, every command still there (15 Dec)
+        guard let found = await attempt({ try await self.store.changes(after: self.token) }) else { return 0 }
         if published == nil, let mine = found.records.first(where: { $0.name == "snapshot/\(mac)" }),
            let body = mine.fields["body"].flatMap(LinkZone.unpacked),
            let saved = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {

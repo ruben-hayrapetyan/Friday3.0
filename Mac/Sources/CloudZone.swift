@@ -50,6 +50,21 @@ final class CloudStore: RecordStore {
 
     func words(for error: Error) -> String { CloudStore.words(for: error, on: .here) }
 
+    func passing(_ error: Error) -> Bool { CloudStore.passing(error) }
+
+    /// What passes by itself, so the same is asked again next round: offline, signed out, iCloud busy or full (as
+    /// `words` tells them apart). Anything else from iCloud (a change token refused: changeTokenExpired) isn't.
+    static func passing(_ error: Error) -> Bool {
+        guard let code = (error as? CKError)?.code else { return true }
+        switch code {
+        case .networkUnavailable, .networkFailure, .notAuthenticated, .quotaExceeded, .serviceUnavailable,
+             .requestRateLimited, .zoneBusy:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// What iCloud said went wrong, as a person would say it; anything else, that it can't be reached.
     static func words(for error: Error, on side: Side) -> String {
         switch (error as? CKError)?.code {

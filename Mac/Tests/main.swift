@@ -994,6 +994,10 @@ final class MemoryStore: RecordStore {
     var saved: [LinkRecord] = []
     var zone = true  // made by a phone: until it is, the Mac reads and saves nothing
     var reads = 0
+    var refusing: Set<String> = []  // tokens refused, as iCloud refuses one from a zone made again
+    struct Refused: Error {}
+
+    func passing(_ error: Error) -> Bool { !(error is Refused) }
 
     func hasZone() async throws -> Bool {
         if failChanges { throw StandInStore.Refused(status: 503) }
@@ -1017,6 +1021,7 @@ final class MemoryStore: RecordStore {
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         if failChanges { throw StandInStore.Refused(status: 503) }
         reads += 1
+        if let token, refusing.contains(token) { throw Refused() }
         let since = Int(token ?? "0") ?? 0
         let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
         let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
@@ -1078,6 +1083,33 @@ test("phone link: until a phone shows up (the zone it makes), the Mac reads and 
     offlineStore.failChanges = true
     waited { await offline.round() }
     check(offline.report == nil && offlineStore.saved.isEmpty && !offline.phoneHere, "no phone, iCloud out of reach: quiet")
+}
+
+test("phone link: a token the zone refuses is dropped and the zone read from its start, each change answered once") {
+    // 15 Dec, the iPhone stuck on "Can't reach iCloud": a refused token was asked with every round, for good. The
+    // Mac's token is a running app's (not kept); a phone making the zone again refuses it as well
+    let (link, store, friday) = linked()
+    waited { await link.round() }
+    store.phoneSends("a", "add", "{\"text\":\"Buy milk\"}")
+    waited { await link.round() }
+    check(friday.sent.count == 1, "answered: \(friday.sent.count)")
+    store.refusing = [link.token ?? ""]
+    store.phoneSends("b", "done", "{\"id\":3}")
+    waited { await link.round() }
+    check(friday.sent.map(\.once) == ["a", "b"] && link.report == .linked, "the next answered once: \(friday.sent.map(\.once))")
+    check(!store.records.values.contains { $0.record.type == "Command" }, "both gone from the zone")
+}
+
+test("cloud store: what passes by itself is asked again; anything else from iCloud may be the token, refused") {
+    for code in [CKError.Code.networkUnavailable, .networkFailure, .notAuthenticated, .quotaExceeded, .serviceUnavailable,
+                 .requestRateLimited, .zoneBusy] {
+        check(CloudStore.passing(CKError(code)), "\(code.rawValue) passes by itself")
+    }
+    for code in [CKError.Code.changeTokenExpired, .zoneNotFound, .userDeletedZone, .partialFailure, .internalError,
+                 .badContainer] {
+        check(!CloudStore.passing(CKError(code)), "\(code.rawValue): may be the token")
+    }
+    check(CloudStore.passing(URLError(.notConnectedToInternet)), "not iCloud's: asked again")
 }
 
 test("phone link store: saved whole, changes since a token oldest first, deletions marked (the stand-in's contract)") {
