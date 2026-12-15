@@ -41,7 +41,11 @@ export default [
       await has("What changed")
       const page = await text()
       for (const change of terms.changes) expect(page.includes(change.replace(/\*/g, "").slice(0, 30)), `"${change}" isn't listed`)
-      expect(page.includes("Version of November 9, 2026"), "the version isn't said as a date")
+      // the version's date in words, from the terms the server has (15 Dec: written out as November 9, it went stale
+      // when the terms changed on December 14)
+      const [y, m, d] = terms.version.split(".")[0].split("-").map(Number)
+      const dated = new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+      expect(page.includes(`Version of ${dated}`), `the version isn't said as a date ("Version of ${dated}")`)
     },
   },
   {
