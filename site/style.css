@@ -222,6 +222,20 @@ section.band { padding-top: 120px; }
 .town-row { display: grid; grid-template-columns: 1.2fr 1fr; gap: 56px; align-items: center; }
 .town { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--rule); }
 
+/* Friday for iPhone: what it says beside three of its screens. Apple's badge as Apple made it, 44px tall (40 at
+   least), with a quarter of its height clear around it, under the message rather than over it. */
+.iphone-row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 56px; align-items: center; }
+.phones { display: flex; gap: 16px; justify-content: center; align-items: flex-start; }
+.phones img { width: calc((100% - 32px) / 3); max-width: 220px; height: auto; display: block; border-radius: 24px;
+  border: 1px solid var(--rule); background: var(--leaf); }
+.phones img:nth-child(2) { margin-top: 40px; }
+.badge { display: inline-block; line-height: 0; margin: 11px 0; }
+.badge img { height: 44px; width: auto; }
+.iphone-specs { font: 400 13px/1.5 var(--mono); color: var(--quiet); margin-top: 0; }
+.get-it .also { margin-top: 22px; font-size: 15px; color: var(--quiet); }
+main.page .badge { margin: 11px 0 0; }
+footer.site .credit { flex-basis: 100%; margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
+
 /* Your Mac, not ours */
 .dark { margin-top: 120px; background: var(--navy); color: #f2f0ea; padding: 96px 0; }
 .dark .section-head p { color: #c9d1e2; }
@@ -274,7 +288,7 @@ footer.site img { width: 18px; height: 18px; }
   .app-body { grid-template-columns: 1fr; }
   .side { display: none; }
   .tiles { grid-template-columns: 1fr 1fr; }
-  .versus, .town-row { grid-template-columns: 1fr; gap: 28px; }
+  .versus, .town-row, .iphone-row { grid-template-columns: 1fr; gap: 28px; }
 }
 @media (max-width: 640px) {
   .wrap { padding-left: 18px; padding-right: 18px; }
@@ -289,6 +303,10 @@ footer.site img { width: 18px; height: 18px; }
   .block small { display: none; }
   .toolbar h3 { display: none; }
   section.band { padding-top: 84px; }
+  .phones { gap: 12px; }
+  .phones img { width: calc((100% - 12px) / 2); border-radius: 18px; }
+  .phones img:nth-child(3) { display: none; }
+  .phones img:nth-child(2) { margin-top: 28px; }
 }
 
 /* The Terminal install: one line to copy. Copy comes first and keeps its width, so it never moves

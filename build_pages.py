@@ -47,6 +47,16 @@ NAV = [
 ]
 
 
+# Friday for iPhone's page on the App Store, filled in for {{iphone_app}}: the Mac app's Settings → Phone links to the
+# same page (src/friday/commands/phones.py iphone_app_url; tests/test_site_iphone.py keeps the two the same).
+IPHONE_APP = "https://apps.apple.com/app/idAPPLE_ID"
+# Apple's credit line, once on the site wherever its legal notices are (the App Store badge's terms: credit Apple and
+# the Apple logo, and each Apple trademark the pages name)
+APPLE_CREDIT = (
+    "Apple, the Apple logo, iPhone, Mac, iCloud and macOS are trademarks of Apple Inc., registered in the U.S. and "
+    "other countries. App Store is a service mark of Apple Inc., registered in the U.S. and other countries."
+)
+
 FOOT = [*NAV, ("terms.html", "Terms")]  # the terms in the footer only: the header stays lean (H176)
 TERMS = (
     "TERMS.md"  # the app's own terms (tests/commands/test_terms.py keeps it the same), so the two never differ (C71)
@@ -96,6 +106,7 @@ def page(name: str, title: str, description: str, body: str, robots: str | None 
   <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18">Friday · free, its code open to read</span>
   {foot}
   <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>
+  <p class="credit">{APPLE_CREDIT}</p>
 </div></footer>
 <script src="/download.js"></script>
 <script src="/site.js"></script>
@@ -176,7 +187,9 @@ def fill(body: str, record: dict, root: Path = HERE) -> str:
     return (body.replace("{{versions}}", versions(record))
             .replace("{{version}}", live["version"])
             .replace("{{dmg}}", f"/get/Friday-{live['version']}.dmg")
-            .replace("{{size}}", notes_.megabytes(live["bytes"])))  # fmt: skip
+            .replace("{{size}}", notes_.megabytes(live["bytes"]))
+            .replace("{{iphone_app}}", IPHONE_APP)
+            .replace("{{apple_credit}}", APPLE_CREDIT))  # fmt: skip
 
 
 def build(root: Path = HERE) -> list[str]:

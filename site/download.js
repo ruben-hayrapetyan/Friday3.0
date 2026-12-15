@@ -6,6 +6,7 @@
   var platform = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
   var agent = navigator.userAgent.toLowerCase();
   var phone = /iphone|ipad|android/.test(agent) || (platform === "macintel" && navigator.maxTouchPoints > 1);
+  var iphone = /iphone/.test(agent);  // Friday for iPhone is for it: it works with Friday on a Mac
   var mac = !phone && platform.indexOf("mac") === 0;
   var first = document.querySelector("[data-download]");
   var file = first ? first.getAttribute("href") : "/#get";  // the current disk image, as the page names it
@@ -26,7 +27,8 @@
 
   if (!mac) {
     cannot(phone ? "Friday is a Mac app" : "Friday is for Mac for now",
-      phone ? "Open this page on your Mac to download it. " : "Windows and Linux versions are coming. ",
+      iphone ? 'Open this page on your Mac to download it, and get <a href="/#iphone">Friday for iPhone</a> here. '
+        : phone ? "Open this page on your Mac to download it. " : "Windows and Linux versions are coming. ",
       "Download for Mac anyway", true);
     return;
   }
