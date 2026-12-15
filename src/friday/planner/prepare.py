@@ -52,11 +52,35 @@ def away_this_morning(snapshot: Snapshot) -> tuple[int, int] | None:
     return (lo, hi) if lo < hi else None
 
 
+def away_tonight(snapshot: Snapshot) -> tuple[int, int] | None:
+    """Since tonight's first tap, "Done with work" or else "Going to bed" (tracked sleep): you stopped there, so what a
+    plan had after it didn't happen, up to where the new plan begins (14 Dec: a block running at the bed tap was kept
+    on the calendar, and counted done, to the next quarter hour)."""
+    sleep = snapshot.sleep
+    if sleep is None or sleep.done_utc is None:
+        return None
+    since, upto = sleep.done_utc, -(-snapshot.now_utc // UNIT_MIN) * UNIT_MIN
+    return (since, upto) if since < upto else None
+
+
+def away(snapshot: Snapshot) -> list[tuple[int, int]]:
+    """The times you were away, as tracked sleep says: this morning's (`away_this_morning`) and tonight's."""
+    return [a for a in (away_this_morning(snapshot), away_tonight(snapshot)) if a is not None]
+
+
 def awake_parts(start: int, end: int, away: tuple[int, int] | None) -> list[tuple[int, int]]:
     """[start, end) less the time you were away (`away_this_morning`): itself, a piece either side, or nothing."""
     if away is None or end <= away[0] or start >= away[1]:
         return [(start, end)]
     return [(lo, hi) for lo, hi in ((start, away[0]), (away[1], end)) if lo < hi]
+
+
+def awake_all(start: int, end: int, aways: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """[start, end) less every time you were away (`away`)."""
+    parts = [(start, end)]
+    for gone in aways:
+        parts = [piece for lo, hi in parts for piece in awake_parts(lo, hi, gone)]
+    return parts
 
 
 def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
@@ -77,7 +101,7 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
         upto,
     )
     background = {i.id for i in snapshot.items if i.background and i.id is not None}
-    away = away_this_morning(snapshot)
+    gone = away(snapshot)
     out = []
     for block in snapshot.plan_blocks:
         day = day_of(snapshot, block.start_utc)
@@ -100,7 +124,7 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
         if not settled and not timed and not slid:
             out.extend(
                 dataclasses.replace(block, start_utc=lo, end_utc=hi)
-                for lo, hi in awake_parts(block.start_utc, block.end_utc, away)
+                for lo, hi in awake_all(block.start_utc, block.end_utc, gone)
             )
     return out
 

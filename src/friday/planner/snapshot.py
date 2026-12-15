@@ -68,7 +68,7 @@ class SleepFacts:
     woke_utc: int | None = None  # this morning's "I'm up"
     ready: bool = False  # this morning's "Ready to work", or a timer started since waking
     wind_down_min: dict[str, int] = field(default_factory=dict)  # done with work to bed, learned, by the evening
-    done_utc: int | None = None  # tonight's "Done with work", before going to bed
+    done_utc: int | None = None  # tonight's first tap, "Done with work" or else "Going to bed": your evening's end
     napped_min: dict[date, int] = field(default_factory=dict)  # naps, by their planning day
     slept_utc: int | None = None  # this morning's night: when you went to bed
     ready_utc: int | None = None  # this morning's "Ready to work" (or the first timer since waking)
@@ -287,7 +287,10 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
     return SleepFacts(
         routine_min=learned.routine_min,
         wind_down_min=learned.wind_down_min,
-        done_utc=utc_minutes(tonight.done.at) if tonight and tonight.done and not tonight.bed else None,
+        # 14 Dec, the user: "when i hit going to bed, it then scheduled a task after i said i was going to be asleep":
+        # "Done with work" was dropped once "Going to bed" was tapped, and the bed tap itself never read, so the evening
+        # was open again until bedtime's margin. Either tap ends it; done comes first when both are there.
+        done_utc=utc_minutes(ended.at) if tonight and (ended := tonight.done or tonight.bed) else None,
         slept_min={d: n.slept_min for d, n in nights.items() if n.slept_min is not None},
         woke_utc=utc_minutes(morning.up.at) if morning and morning.up else None,
         ready=bool(morning and morning.ready_at),

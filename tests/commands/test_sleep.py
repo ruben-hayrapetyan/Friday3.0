@@ -255,6 +255,115 @@ def test_a_tap_after_midnight_still_ends_that_nights_work(app: App) -> None:
     )
 
 
+# "Going to bed" ends the evening as "Done with work" does (14 Dec, the user: "when i hit going to bed, it then
+# scheduled a task after i said i was going to be asleep"). Their night: Monday's bedtime 1:15am, 30 minutes' margin,
+# up at 9:15; "Done with work" at 11pm, "Going to bed" at 11:22pm; the plan then put "Update Linkedin" at 11:30pm.
+
+THEIR_SLEEP = {
+    d: {"bedtime": "01:15", "wake": "09:15", "margin_min": 30} for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+}
+
+
+def their_evening(app: App) -> tuple[int, int]:
+    """Monday 10:55pm with sleep tracking on and their sleep times: a to-do due first thing Tuesday, so it's planned
+    tonight, and one due Friday."""
+    on(app)
+    app.do("settings_set", key="sleep", value=THEIR_SLEEP)
+    app.at("2026-10-19T22:55")
+    urgent = app.do("add", title="Update Linkedin", duration_min=30, due="2026-10-20T09:00")["item"]["id"]
+    later = app.do("add", title="Reading", duration_min=120, due="2026-10-23T17:00")["item"]["id"]
+    app.do("replan")
+    return urgent, later
+
+
+def worked(app: App, start: str, end: str = "2026-10-20T09:15") -> list[str]:
+    """What the plan has you work on between `start` and `end` (by default, until Tuesday's wake)."""
+    return [b["title"] for b in app.do("plan", start=start, end=end)["blocks"] if not b.get("fixed")]
+
+
+def test_going_to_bed_after_done_with_work_keeps_the_night_free(app: App) -> None:
+    """Their case: the bed tap after "Done with work" put the work back in the evening."""
+    urgent, later = their_evening(app)
+    assert "Update Linkedin" in worked(app, "2026-10-19T22:55")  # before the taps: due first thing, so tonight
+    app.at("2026-10-19T23:00").do("sleep_mark", kind="done")
+    app.do("replan")
+    assert worked(app, "2026-10-19T23:00") == []
+    app.at("2026-10-19T23:22").do("sleep_mark", kind="bed")
+    app.do("replan")
+    assert worked(app, "2026-10-19T23:22") == []  # before the fix: Update Linkedin at 11:30pm
+    status = app.do("status")
+    late = {i["item_id"] for i in [*status["late_items"], *status["slipping"]]}
+    assert urgent in late and later not in late  # what can't be done on time now is late, for the Inbox
+    coming = app.do("now")["next"]  # the Now bar's next: nothing tonight
+    assert coming is None or coming["start"] >= "2026-10-20T09:15"
+
+
+def test_going_to_bed_alone_ends_the_evening_and_the_block_it_cut_short(app: App) -> None:
+    """Straight to bed, no "Done with work" (the Now bar offers "Going to bed" beside it for such a night), in the
+    middle of Update Linkedin (11pm to 11:30pm): it ends at the tap, counted done until then and not after (before,
+    it stayed on the calendar, counted done, to 11:30), and what's left of it waits for the morning."""
+    urgent, _ = their_evening(app)
+    assert current_blocks(app, urgent) == [(utc("2026-10-19T23:00"), utc("2026-10-19T23:30"))]
+    app.at("2026-10-19T23:22").do("sleep_mark", kind="bed")
+    app.do("replan")
+    assert worked(app, "2026-10-19T23:23") == []
+    tonight, *morning = current_blocks(app, urgent)
+    assert tonight == (utc("2026-10-19T23:00"), utc("2026-10-19T23:22"))
+    assert morning and all(start >= utc("2026-10-20T09:15") for start, _ in morning)
+
+
+def their_late_night(app: App) -> None:
+    """Their evening, with a lab report due first thing too: without a tap, it's worked on past midnight."""
+    their_evening(app)
+    app.do("add", title="Lab report", duration_min=150, due="2026-10-20T09:00")
+    app.do("replan")
+
+
+def test_the_night_stays_free_after_midnight_and_once_the_day_has_turned(app: App) -> None:
+    """Replanned later in the night (a calendar read, a phone's change): an hour after the tap the Now bar's day turns,
+    and the night must still hold nothing until morning."""
+    their_late_night(app)
+    assert worked(app, "2026-10-20T00:10")  # without a tap, the night has work past midnight
+    app.at("2026-10-19T23:22").do("sleep_mark", kind="bed")
+    for at in ("2026-10-20T00:10", "2026-10-20T00:40", "2026-10-20T03:30"):
+        app.at(at).do("replan")
+        assert worked(app, at) == [], at
+
+
+def test_going_to_bed_after_midnight_ends_that_nights_work(app: App) -> None:
+    """A bed tap at 12:48am is Monday's night's: the rest of it holds nothing."""
+    their_late_night(app)
+    app.at("2026-10-20T00:48").do("replan")
+    assert worked(app, "2026-10-20T00:48")  # without a tap, worked on until bedtime's margin
+    app.do("sleep_mark", kind="bed")
+    app.do("replan")
+    assert worked(app, "2026-10-20T00:48") == []
+
+
+def test_the_evening_ends_at_the_first_tap_and_a_tap_last_night_doesnt_reach_tonight(app: App) -> None:
+    """What the planner reads (`sleep_facts`): tonight's "Done with work", else its "Going to bed"; none without a
+    tap tonight, whatever last night's were."""
+
+    def ended(at: str) -> int | None:
+        sleep = take_snapshot(app.conn, app.at(at).now_utc).sleep
+        return sleep.done_utc if sleep else None
+
+    def utc_of(local: str) -> int:
+        return to_utc(parse_local(local), "America/New_York")
+
+    on(app)
+    app.at("2026-10-18T22:30").do("sleep_mark", kind="done")  # Sunday night: done, bed, up on Monday
+    app.at("2026-10-18T23:00").do("sleep_mark", kind="bed")
+    app.at("2026-10-19T08:00").do("sleep_mark", kind="up")
+    assert ended("2026-10-19T21:00") is None  # Monday evening: no tap tonight yet
+    app.at("2026-10-19T23:22").do("sleep_mark", kind="bed")
+    assert ended("2026-10-19T23:30") == utc_of("2026-10-19T23:22")
+    assert ended("2026-10-20T02:00") == utc_of("2026-10-19T23:22")  # the same night, past midnight
+    app.at("2026-10-20T02:00").do("sleep_mark", kind="done", at="2026-10-19T23:00")  # added afterwards, earlier
+    assert ended("2026-10-20T02:00") == utc_of("2026-10-19T23:00")  # the first tap ends the evening
+    assert ended("2026-10-20T21:00") is None  # Tuesday evening: Monday's taps don't reach it
+
+
 def test_the_wind_down_is_learned_from_done_to_bed(app: App) -> None:
     on(app)
     first = date(2026, 10, 19) - timedelta(days=8)
