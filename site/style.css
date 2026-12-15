@@ -236,6 +236,31 @@ section.band { padding-top: 120px; }
 main.page .badge { margin: 11px 0 0; }
 footer.site .credit { flex-basis: 100%; margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
 
+/* Features: each section beside Friday doing it (a recording of the sample week, in a window like the home page's
+   demo), the recording kept in view while its list is read; under it, in the app's own monospace, what it shows. On a
+   phone the recording comes after the heading, before the list. */
+main.page .wrap:has(> .spread) { max-width: 1160px; }
+main.page .wrap:has(> .spread) > h1, main.page .wrap:has(> .spread) > p { max-width: 780px; }
+.spread { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); column-gap: 56px; align-items: start;
+  margin-top: 64px; border-top: 1px solid var(--rule); }
+.spread > * { grid-column: 1; }
+main.page .spread > h2 { margin-top: 40px; }
+.spread > .shot { grid-column: 2; grid-row: 1 / span 20; position: sticky; top: 92px; margin: 40px 0 0; }
+.shot .frame { border: 1px solid var(--rule); border-radius: 14px; background: var(--leaf); overflow: hidden; }
+.shot .bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-bottom: 1px solid var(--rule);
+  background: var(--paper); }
+.shot .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--rule); }
+.shot video, .shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; background: var(--leaf); }
+.spread code { white-space: nowrap; }
+.shot figcaption { margin-top: 12px; font: 400 12.5px/1.55 var(--mono); color: var(--quiet); }
+.shot.phone { justify-self: center; width: min(100%, 270px); }
+.shot.phone .frame { border-radius: 38px; padding: 6px; }
+.shot.phone video { aspect-ratio: 520 / 1128; border-radius: 32px; }
+@media (max-width: 900px) {
+  .spread { grid-template-columns: minmax(0, 1fr); }
+  .spread > .shot { grid-column: 1; grid-row: auto; position: static; margin: 6px 0 22px; }
+}
+
 /* Your Mac, not ours */
 .dark { margin-top: 120px; background: var(--navy); color: #f2f0ea; padding: 96px 0; }
 .dark .section-head p { color: #c9d1e2; }

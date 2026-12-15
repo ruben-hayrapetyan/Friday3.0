@@ -77,3 +77,33 @@ def test_the_site_says_of_the_iphone_app_what_the_app_does(built: dict[str, str]
     assert '"Linked through iCloud"' in built["help.html"]
     faq = built["index.html"]
     assert "Is there an iPhone app?" in faq and "mobile version" not in faq
+
+
+def test_every_picture_and_recording_a_page_names_is_there(built: dict[str, str]) -> None:
+    """The pages' own images, recordings and their stills, and stylesheets and scripts, as the site serves them from
+    site/ (the disk image under /get/ is the hub's)."""
+    missing = sorted(
+        {
+            (name, ref)
+            for name, text in built.items()
+            for ref in re.findall(r'(?:src|poster|href)="(/[^"#?]*)', text)
+            if ref != "/" and not ref.startswith("/get/") and not (ROOT / "site" / ref.lstrip("/")).is_file()
+        }
+    )
+    assert missing == []
+
+
+def test_each_feature_is_shown_beside_its_words_in_a_light_recording(built: dict[str, str]) -> None:
+    """The Features page (15 Dec, the user: "graphics/gifs for features"): one picture or recording per section, each
+    with a caption; a recording loops silently from its still and stays small, and plays only when in view (site.js)."""
+    page = built["features.html"]
+    spreads = page.split('<section class="spread">')[1:]
+    assert len(spreads) == page.count("<h2") >= 8
+    for spread in spreads:
+        assert spread.count('<figure class="shot') == 1 and "<figcaption>" in spread, spread[:80]
+    for video in re.findall(r"<video [^>]*>", page):
+        looping = ("muted", "loop", "playsinline", 'preload="none"', "data-loop", "poster=")
+        assert all(a in video for a in looping), video
+        clip = ROOT / "site" / re.search(r'src="/([^"]+)"', video)[1]  # type: ignore[index]
+        assert clip.stat().st_size < 600_000, clip.name
+    assert "video[data-loop]" in (ROOT / "site" / "site.js").read_text()
