@@ -260,7 +260,8 @@ def test_a_tap_after_midnight_still_ends_that_nights_work(app: App) -> None:
 # up at 9:15; "Done with work" at 11pm, "Going to bed" at 11:22pm; the plan then put "Update Linkedin" at 11:30pm.
 
 THEIR_SLEEP = {
-    d: {"bedtime": "01:15", "wake": "09:15", "margin_min": 30} for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    d: {"bedtime": "01:15", "wake": "09:15", "margin_min": 30}
+    for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 }
 
 
