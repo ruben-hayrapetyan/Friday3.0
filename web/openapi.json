@@ -14044,7 +14044,7 @@
   },
   "/api/q/phone_status": {
    "get": {
-    "summary": "Whether Friday answers on your tailnet, at what address, and the phones paired with it; and how the iPhone",
+    "summary": "Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's",
     "operationId": "phone_status",
     "responses": {
      "200": {
@@ -22070,6 +22070,26 @@
     ],
     "title": "Happening",
     "description": "One thing in `diagnose`'s timeline."
+   },
+   "IPhoneApp": {
+    "properties": {
+     "url": {
+      "type": "string",
+      "title": "Url"
+     },
+     "svg": {
+      "type": "string",
+      "title": "Svg"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "url",
+     "svg"
+    ],
+    "title": "IPhoneApp",
+    "description": "Friday for iPhone's App Store page, and a QR code an iPhone's camera opens it from (SVG)."
    },
    "IPhoneLink": {
     "properties": {
@@ -30210,6 +30230,16 @@
       "anyOf": [
        {
         "$ref": "#/components/schemas/IPhoneLink"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "iphone_app": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/IPhoneApp"
        },
        {
         "type": "null"
