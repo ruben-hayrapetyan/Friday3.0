@@ -1550,5 +1550,95 @@ await test("phone: Undo undoes the Mac's command; an undo has no Undo of its own
     check(phone.said == Said(message: "Undid: Added Buy milk", ok: true, undo: nil), "no Undo of an undo")
 }
 
+// MARK: - what's timed, as the timer sheet and the Now bar show it (16 Dec: the user's choices, up to three at once)
+
+func snapshotOf(_ json: [String: Any]) -> Snapshot {
+    Snapshot.read(LinkZone.packed(try! JSONSerialization.data(withJSONObject: json))!)!
+}
+let ny = "America/New_York"
+let at93947 = Words.date("2026-10-19T09:39", in: ny)!.addingTimeInterval(47)
+let threeTimed = changed {
+    $0["alongside"] = [["item_id": 5, "title": "Call the bank", "started": "2026-10-19T09:20", "minutes": 19],
+                       ["item_id": 4, "title": "Huge report", "started": "2026-10-19T09:00", "minutes": 39]]
+}
+
+await test("timed: oldest first, in one minute what was started alongside first; whole minutes done and left") {
+    let timed = snapshotOf(threeTimed).timed(at: at93947)
+    check(timed.map(\.itemId) == [4, 1, 5], "oldest first, Huge report beside History essay in one minute: \(timed.map(\.itemId))")
+    let essay = timed[1]
+    check(Int(essay.ranSeconds) == 39 * 60 + 47 && essay.ranMin == 39, "39:47 this sitting: \(essay.ranSeconds)")
+    check(essay.doneMin == 39 && essay.lengthMin == 120 && essay.leftMin == 81 && essay.overMin == 0, "39m of 2h, 1h 21m left")
+    check(essay.ends(now: "2026-10-19T09:39") == "2026-10-19T11:00", "done at 11am if you keep going: \(essay.ends(now: "2026-10-19T09:39"))")
+    check(essay.lengthAt == "2026-10-19T11:00", "its length runs out at 11am: \(String(describing: essay.lengthAt))")
+    let bank = timed[2]
+    check(bank.doneMin == 19 && bank.lengthMin == 15 && bank.leftMin == 0 && bank.overMin == 4, "4m past its 15m: \(bank)")
+    check(bank.lengthAt == "2026-10-19T09:35", "its 15m ran out at 9:35: \(String(describing: bank.lengthAt))")
+}
+
+await test("timed: one that fills free time has no length, so nothing left and nothing over; none when nothing's timed") {
+    let open = snapshotOf(changed { json in
+        json["todos"] = (json["todos"] as! [[String: Any]]).map { t in var t = t; if t["id"] as? Int == 1 { t["amount"] = "open" }; return t }
+    }).timed(at: at93947)
+    check(open.count == 1 && open[0].lengthMin == nil && open[0].leftMin == nil && open[0].overMin == 0, "no length: \(open)")
+    check(snapshotOf(changed { $0["timer"] = NSNull() }).timed(at: at93947).isEmpty, "nothing timed")
+}
+
+await test("timed: the sheet lays one out whole, two in columns, three in rows") {
+    check(TimedLayout(count: 1) == .one && TimedLayout(count: 2) == .columns && TimedLayout(count: 3) == .rows, "1, 2, 3")
+    check(TimedLayout(count: 0) == .one, "none: the sheet's own states")
+}
+
+await test("timed: what's next is the plan's next after now, never what's being timed") {
+    let s = snapshotOf(fixture)
+    check(s.nextAfter("2026-10-19T09:39", besides: [1])?.title == "Call the bank", "the 11am block")
+    check(s.nextAfter("2026-10-19T09:39", besides: [1, 5])?.title == "Chem lab", "the bank timed too: the 1pm lab")
+    check(s.nextAfter("2026-10-19T23:59", besides: [])?.title == "Late show", "past every block: the next event")
+}
+
+await test("timed: the slice runs from the earliest start to when the last would be done, ruled by the half hour") {
+    let one = snapshotOf(fixture).timed(at: at93947)
+    let slice = DaySlice(timed: one, now: "2026-10-19T09:39")
+    check(slice.from == "2026-10-19T08:58" && slice.to == "2026-10-19T11:03", "8:58 to 11:03: \(slice)")
+    check(slice.marks == ["2026-10-19T09:00", "2026-10-19T09:30", "2026-10-19T10:00", "2026-10-19T10:30", "2026-10-19T11:00"],
+          "the half hours: \(slice.marks)")
+    check(slice.hours == ["2026-10-19T09:00", "2026-10-19T10:00", "2026-10-19T11:00"], "labeled by the hour only: \(slice.hours)")
+    check(abs(slice.share("2026-10-19T09:39") - 41.0 / 125) < 0.001 && slice.share("2026-10-19T12:00") == 1, "where now falls")
+    let long = DaySlice(from: "2026-10-19T08:00", to: "2026-10-19T12:00")
+    check(long.marks == ["2026-10-19T08:00", "2026-10-19T09:00", "2026-10-19T10:00", "2026-10-19T11:00", "2026-10-19T12:00"],
+          "a long one by the hour: \(long.marks)")
+    let begun = DaySlice(timed: snapshotOf(changed { $0["timer"] = ["item_id": 1, "title": "History essay", "started": "2026-10-19T09:39", "minutes": 0] })
+        .timed(at: at93947), now: "2026-10-19T09:39")
+    check(begun.from == "2026-10-19T09:09" && begun.to == "2026-10-19T11:42", "just begun: room above now for the time: \(begun)")
+    let open = DaySlice(timed: snapshotOf(changed { json in
+        json["todos"] = (json["todos"] as! [[String: Any]]).map { t in var t = t; if t["id"] as? Int == 1 { t["amount"] = "open" }; return t }
+    }).timed(at: at93947), now: "2026-10-19T09:39")
+    check(open.from == "2026-10-19T08:58" && open.to == "2026-10-19T09:54", "nothing left: room under now for its words: \(open)")
+    let allDay = DaySlice(from: "2026-10-19T08:00", to: "2026-10-20T08:00")
+    check(allDay.marks.count <= 7 && allDay.marks.first == "2026-10-19T08:00", "a day-long one, never crowded: \(allDay.marks)")
+    let three = snapshotOf(threeTimed).timed(at: at93947)
+    let all = DaySlice(timed: three, now: "2026-10-19T09:39")
+    check(all.from == "2026-10-19T08:58" && all.to == "2026-10-19T11:42", "the report's 59h left runs off its foot: two hours past now: \(all)")
+}
+
+await test("timed: Wrong start time? and Forgot to stop? go to the Mac for that timer, and show at once") {
+    let zone = MemoryZone()
+    zone.macSaves(threeTimed)
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    await phone.startedAt(1, at: "2026-10-19T08:50")
+    check(phone.shown?.timer?.started == "2026-10-19T08:50", "the main one from 8:50 at once: \(String(describing: phone.shown?.timer))")
+    await phone.startedAt(5, at: "2026-10-19T09:10")
+    check(phone.shown?.alongside?.first { $0.itemId == 5 }?.started == "2026-10-19T09:10", "one beside it, from 9:10")
+    await phone.stop(4, done: false, at: "2026-10-19T09:30")
+    check(phone.shown?.alongside?.contains { $0.itemId == 4 } == false, "stopped at once")
+    let sentNames = zone.commands.map { $0.fields["name"] ?? "" }.sorted()
+    check(sentNames == ["started_at", "started_at", "stop"], "\(sentNames)")
+    let byId = { (name: String, id: Int) in zone.commands.filter { $0.fields["name"] == name }.map(input).first { $0["id"] as? Int == id } }
+    check(byId("started_at", 1)?["at"] as? String == "2026-10-19T08:50", "the main one's start: \(String(describing: byId("started_at", 1)))")
+    check(byId("started_at", 5)?["at"] as? String == "2026-10-19T09:10", "the one beside it")
+    let stopped = byId("stop", 4)
+    check(stopped?["at"] as? String == "2026-10-19T09:30" && stopped?["done"] == nil, "stopped as of 9:30, not done: \(String(describing: stopped))")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

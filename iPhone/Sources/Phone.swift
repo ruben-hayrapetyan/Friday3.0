@@ -16,6 +16,7 @@ enum Change: Equatable, Codable {
     case addedEvent(title: String, start: String, end: String)
     case started(itemId: Int, title: String, at: String)
     case stopped(itemId: Int?, done: Bool)  // nil: the main timer; else one timed alongside it
+    case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
     case done(itemId: Int)
     case skipped(key: String)
     case startedAlongside(itemId: Int, title: String, at: String)
@@ -314,10 +315,18 @@ final class Phone: ObservableObject {
     }
 
     /// The main timer stopped, or one timed alongside it (`itemId`), as the Mac's Dock stops either; done marks it done.
-    func stop(_ itemId: Int? = nil, done: Bool) async {
+    /// `at`: when you really stopped, earlier than now ("Forgot to stop?", as the Mac's Now bar asks it).
+    func stop(_ itemId: Int? = nil, done: Bool, at: String? = nil) async {
         var input: [String: Any] = done ? ["done": true] : [:]
         if let itemId { input["id"] = itemId }
+        if let at { input["at"] = at }
         await send("stop", input, shows: .stopped(itemId: itemId, done: done))
+    }
+
+    /// When you really started what's being timed ("Wrong start time?", as the Mac's Now bar asks it): earlier, when you
+    /// began before pressing Start; later, when you pressed it first.
+    func startedAt(_ itemId: Int, at: String) async {
+        await send("started_at", ["id": itemId, "at": at], shows: .startedAt(itemId: itemId, at: at))
     }
 
     func done(_ itemId: Int) async {
@@ -561,6 +570,9 @@ final class Phone: ObservableObject {
             s.alongside?.removeAll { $0.itemId == itemId }
         case .skipped(let key):
             s.plan.blocks.removeAll { $0.key == key }
+        case .startedAt(let itemId, let at):  // the timer on it, the main one or one beside it, from then
+            if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.elapsedS = nil }
+            s.alongside = s.alongside?.map { t in var t = t; if t.itemId == itemId { t.started = at; t.elapsedS = nil }; return t }
         case .startedAlongside(let itemId, let title, let at):
             s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)]
         case .settled(let key, let done):

@@ -127,6 +127,28 @@ describe("Phone", () => {
     expect(screen.queryByText("iPhone app")).toBeNull()
   })
 
+  it("says where to get Friday for iPhone, with a code to scan, while the server offers it (14 Dec)", async () => {
+    // the user: "release the app to only test users first", "i just care if the app is not advertised to non-test
+    // users": whom it's offered to is the server's (phone_status.iphone_app, tests/commands/test_phones.py)
+    const app = { url: "https://apps.apple.com/app/id6745123456", svg: '<svg viewBox="0 0 198 198" class="segno"><g transform="scale(6)"></g></svg>' }
+    let state: Record<string, unknown> = { ...off, iphone_app: app }
+    undo.push(answer("phone_status", () => ({ json: state })))
+    const { client } = await openFriday("/settings/phone")
+    const get = await screen.findByRole("link", { name: "Get it on the App Store" })
+    expect(get.getAttribute("href")).toBe(app.url)
+    const code = screen.getByRole("img", { name: "Code to open Friday for iPhone on the App Store" })
+    expect(code.querySelector("svg")?.getAttribute("width")).toBe("132")
+    expect(screen.getByText(/Point your iPhone's camera at the code/)).toBeTruthy()
+    state = off // not offered (not a test user, not a Mac): nothing said about it
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Get it on the App Store" })).toBeNull())
+    expect(screen.queryByText("iPhone app")).toBeNull()
+    state = { ...off, iphone_app: app, iphone: { state: "linked", said: null, at: "2026-11-12T13:58", synced: "2026-11-12T13:58" } }
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    await screen.findByText(/^Linked through iCloud/) // a phone linked: how it's going, not where to get it
+    expect(screen.queryByRole("link", { name: "Get it on the App Store" })).toBeNull()
+  })
+
   it("says how the iPhone app's link through iCloud is going, in the Mac app's words", async () => {
     const link = { state: "linked", said: null, at: "2026-11-12T13:58", synced: "2026-11-12T13:58" }
     let iphone: Record<string, unknown> = link

@@ -41,6 +41,22 @@ async function work(): Promise<Block[]> {
 }
 
 /** The bar, once it shows. */
+/** Three of Alex's open assignments to time at once (Friday's most): two planned ones, and one more. */
+async function threeToTime(): Promise<{ id: number; title: string }[]> {
+  const [a, b] = await work()
+  const items = await friday.q<Schemas["ItemOut"][]>("items")
+  const c = items.find((i) => i.preset === "Assignment" && i.status === "todo" && i.when !== "fixed" && i.id !== a.item_id && i.id !== b.item_id)
+  const third = c ?? (await friday.c<{ result: { item: { id: number; title: string } } }>("add", { title: "Problem set to time 3", preset: "Assignment", duration_min: 60 })).result.item
+  return [{ id: a.item_id, title: a.title }, { id: b.item_id, title: b.title }, { id: third.id, title: third.title }]
+}
+
+/** The card of the timer on item `id`, once the Now bar draws it. */
+async function timerCard(id: number): Promise<HTMLElement> {
+  let card: HTMLElement | null = null
+  await waitFor(() => expect((card = document.querySelector<HTMLElement>(`[data-testid="timer"][data-timer="${id}"]`))).not.toBeNull(), { timeout: 5000 })
+  return card as unknown as HTMLElement
+}
+
 async function openDock(route = "/") {
   cleanup() // the page opened before, if any
   const opened = await openFriday(route)
@@ -88,7 +104,10 @@ describe("timing something", () => {
       current: was.current && { ...was.current, end: at(local, 9) },
       next: was.next && { ...was.next, title: "Lab report", item_id: -1 },
     }))
-    expect(await inDock().findByText(new RegExp(`· ${span(all).replace(":", "\\:")} left · then Lab report`))).toBeTruthy()
+    // the timer counts whole minutes from the minute it started: one can tick over while the Dock opens (debian's gate,
+    // 16 Dec: "1m of 2h done", so 1:59 left)
+    const lefts = [all, all - 1].map((m) => span(m).replace(":", "\\:")).join("|")
+    expect(await inDock().findByText(new RegExp(`· (${lefts}) left · then Lab report`))).toBeTruthy()
     await sayNow(client, (was, local) => ({ then_same: false, current: was.current && { ...was.current, end: at(local, 9) } }))
     expect(await inDock().findByText(/· 0:09 left · then Lab report/)).toBeTruthy() // something else next: this block's end
     await friday.c("stop", { id: a.item_id })
@@ -131,16 +150,15 @@ describe("timing something", () => {
       await user.click(plus[0])
       const started = (await waitForSent("start")).body as { id: number; alongside: boolean }
       expect(started.alongside).toBe(true)
-      // what was timed goes on beside it: a row of its own, ticking, with Done and Stop
-      await waitFor(() => expect(screen.getByTestId("alongside").textContent).toMatch(/Also timing/))
-      const row = within(screen.getByTestId("alongside"))
-      expect(await row.findByText(a.title)).toBeTruthy()
-      await user.click(row.getByRole("button", { name: new RegExp(`^Stop timing `) }))
+      // what was timed goes on beside it, as an equal: a whole card of its own, ticking, with its own Pause and Done
+      const first = await timerCard(a.item_id)
+      expect(within(first).getByText(a.title)).toBeTruthy()
+      await user.click(within(first).getByRole("button", { name: `Pause the timer on ${a.title}` }))
       expect((await waitForSent("stop")).body).toEqual({ id: a.item_id })
       await friday.c("start", { id: a.item_id, alongside: true })
       const { user: again } = await openDock()
-      const done = await within(await screen.findByTestId("alongside", {}, { timeout: 5000 })).findByRole("button", { name: /^Done: stop it and mark/ })
-      await again.click(done)
+      const other = await timerCard(started.id)
+      await again.click(within(other).getByRole("button", { name: /^Done: stop the timer on / }))
       expect((await waitForSent("stop")).body).toEqual({ id: started.id, done: true })
       await friday.c("reopen", { id: started.id })
       await again.click(await inDock().findByRole("button", { name: "Do something else" }))
@@ -151,6 +169,51 @@ describe("timing something", () => {
       expect(instead.textContent).toMatch(/Nothing else fits/)
     }
     await friday.c("stop", {})
+  })
+
+  // 16 Dec, the user: "if there are concurrent timers for both to look equally as important being timed", and how it
+  // "scales to more then two timers": up to 3 (DESIGN §8), each the whole card, in the order they were started
+  it("times two or three things at once as equals: a whole card each, in the order started, each acting on its own", async () => {
+    const all = await threeToTime()
+    try {
+      await friday.c("start", { id: all[0].id })
+      await friday.c("start", { id: all[1].id, alongside: true })
+      await openDock()
+      await waitFor(() => expect(screen.getAllByTestId("timer")).toHaveLength(2), { timeout: 10_000 })
+      expect(screen.queryByText(/Also timing/)).toBeNull()
+      await friday.c("start", { id: all[2].id, alongside: true })
+      const { user } = await openDock()
+      await waitFor(() => expect(screen.getAllByTestId("timer")).toHaveLength(3), { timeout: 10_000 })
+      const cards = screen.getAllByTestId("timer")
+      expect(cards.map((c) => Number(c.dataset.timer))).toEqual(all.map((t) => t.id)) // oldest first
+      // each the same: its name and clock at one size, its own Done, Pause, Switch and More, and its own fixes
+      const sizes = (pick: (c: HTMLElement) => HTMLElement | null) => new Set(cards.map((c) => pick(c)?.style.fontSize))
+      expect(sizes((c) => c.querySelector<HTMLElement>(".fr-h")).size).toBe(1)
+      expect(sizes((c) => c.querySelector<HTMLElement>("span.tnum[style]:not([data-pulse])")).size).toBe(1)
+      cards.forEach((card, i) => {
+        const it = within(card)
+        expect(it.getByText(all[i].title)).toBeTruthy()
+        expect(it.getByRole("button", { name: `Done: stop the timer on ${all[i].title} and mark it done` })).toBeTruthy()
+        expect(it.getByRole("button", { name: `Pause the timer on ${all[i].title}` })).toBeTruthy()
+        expect(it.getByRole("button", { name: "Do something else" })).toBeTruthy()
+        expect(it.getByRole("button", { name: `More: ${all[i].title}` })).toBeTruthy()
+        expect(it.getByText("Wrong start time?")).toBeTruthy()
+        expect(it.getByText("Forgot to stop?")).toBeTruthy()
+      })
+      expect(within(screen.getByTestId("timers")).getAllByText(/^then /)).toHaveLength(1) // what's next, once
+      // each acts on its own timer: the first one's start fixed, the middle one paused, the last stopped as of earlier
+      await user.click(within(await timerCard(all[0].id)).getByText("Wrong start time?"))
+      await user.click(await within(await timerCard(all[0].id)).findByRole("button", { name: "Save" }))
+      expect((await waitForSent("started_at")).body).toMatchObject({ id: all[0].id, at: expect.any(String) })
+      await user.click(within(await timerCard(all[1].id)).getByRole("button", { name: `Pause the timer on ${all[1].title}` }))
+      expect((await waitForSent("stop")).body).toEqual({ id: all[1].id })
+      await user.click(within(await timerCard(all[2].id)).getByText("Forgot to stop?"))
+      await user.click(await within(await timerCard(all[2].id)).findByRole("button", { name: "Stop then" }))
+      expect((await waitForSent("stop")).body).toMatchObject({ id: all[2].id, done: false, at: expect.any(String) })
+    } finally {
+      for (const t of all) await friday.c("stop", { id: t.id }).catch(() => {})
+      await waitFor(async () => expect((await friday.q<{ timer: unknown }>("status")).timer).toBeNull(), { timeout: 10_000 })
+    }
   })
 
   // 15 Nov, a client: "timing two tasks at once but only one is getting recorded in the calendar as im doing it"
@@ -456,7 +519,8 @@ describe("sleep and meals, tracked", () => {
     await friday.c("start", { id: b.item_id, alongside: true })
     const napFromMore = async () => {
       const { user } = await openDock()
-      await user.click(await inDock().findByRole("button", { name: "More" }))
+      // two timed at once: each its own card, so its own More (16 Dec); the first one's
+      await user.click(await inDock().findByRole("button", { name: `More: ${a.title}` }))
       await user.click(await inDock().findByRole("button", { name: /^Nap/ }, { timeout: 8000 }))
       const asked = await screen.findByRole("dialog", { name: "Taking a nap" })
       expect(within(asked).getByText(new RegExp(`You're timing ${a.title} and ${b.title}\\. Stop timing them while you nap\\?`))).toBeTruthy()

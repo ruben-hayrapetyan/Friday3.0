@@ -17,14 +17,16 @@ import uuid
 import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 import uvicorn
 
 from tests.phone.demo import LINK_SOURCES, build_link
 from tests.phone.standin import Zone, app
-from tests.system.test_beat_plan_system import Friday
+from tests.system.test_beat_plan_system import TZ, Friday
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("xcrun"), reason="needs the Mac's Swift")
 MAC = Path(__file__).parents[2] / "Mac"
@@ -136,11 +138,11 @@ def test_a_change_on_the_phone_is_made_once_answered_and_shown(tool: Path, frida
 
 def test_the_phone_sending_a_change_again_makes_it_once(tool: Path, friday: Friday, zone: Kept) -> None:
     """The phone sent it, heard nothing (it was offline), and sent it again with the same id."""
-    ident = phone_sends(zone, "add", text="Water the plants ~10m")
+    ident = phone_sends(zone, "add", text="Water the laundry ~10m")
     a_round(tool, friday, zone)
-    phone_sends(zone, "add", ident, text="Water the plants ~10m")
+    phone_sends(zone, "add", ident, text="Water the laundry ~10m")
     a_round(tool, friday, zone)
-    assert [t["title"] for t in friday.q("items")].count("Water the plants") == 1
+    assert [t["title"] for t in friday.q("items")].count("Water the laundry") == 1
     assert records(zone)[f"result/{ident}"]["fields"]["ok"] == "true"
 
 
@@ -162,6 +164,40 @@ def test_the_timer_started_on_the_phone_shows_in_the_next_snapshot(tool: Path, f
     phone_sends(zone, "stop")
     a_round(tool, friday, zone)
     assert snapshot(zone)["timer"] is None or snapshot(zone)["timer"]["item_id"] is None
+
+
+def test_the_phones_fixes_to_one_of_two_timers_are_made_on_the_mac_for_that_one(tool: Path, friday: Friday,
+                                                                              zone: Kept) -> None:  # fmt: skip
+    """16 Dec, the timer sheet's Wrong start time? and Forgot to stop?, from the phone, on one of two timers running as
+    equals: started_at and stop name its id and a time, and the other goes on."""
+    bank = next(t["id"] for t in friday.q("items") if t["title"] == "Call the bank")
+    phone_sends(zone, "add", text="Fold the laundry ~20m")
+    a_round(tool, friday, zone)
+    laundry = next(t["id"] for t in friday.q("items") if t["title"] == "Fold the laundry")
+    before = next(t["done_min"] for t in friday.q("items") if t["id"] == bank)
+    local = lambda minutes: (datetime.now(ZoneInfo(TZ)) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M")  # noqa: E731
+    phone_sends(zone, "start", id=bank)
+    phone_sends(zone, "start", id=laundry, alongside=True)
+    a_round(tool, friday, zone)
+    started = local(25)
+    fixed = phone_sends(zone, "started_at", id=bank, at=started)  # the older one, beside the timer
+    a_round(tool, friday, zone)
+    assert records(zone)[f"result/{fixed}"]["fields"]["ok"] == "true"
+    status = friday.q("status")
+    timers = {t["item_id"]: t for t in [status["timer"], *status["alongside"]]}
+    assert set(timers) == {bank, laundry}
+    assert timers[bank]["started"].startswith(started) and not timers[laundry]["started"].startswith(started)
+    stopped = phone_sends(zone, "stop", id=bank, at=local(10))  # forgot to stop it ten minutes ago
+    a_round(tool, friday, zone)
+    a_round(tool, friday, zone)
+    assert records(zone)[f"result/{stopped}"]["fields"]["ok"] == "true"
+    status = friday.q("status")
+    assert status["timer"]["item_id"] == laundry and status["alongside"] == []  # the other goes on
+    assert snapshot(zone)["timer"]["item_id"] == laundry
+    after = next(t["done_min"] for t in friday.q("items") if t["id"] == bank)
+    assert after - before == 15  # 25 minutes ago to 10 minutes ago
+    phone_sends(zone, "stop", id=laundry)
+    a_round(tool, friday, zone)
 
 
 def test_changes_are_made_in_the_order_made(tool: Path, friday: Friday, zone: Kept) -> None:

@@ -2,7 +2,8 @@
 // code; paired until you remove it). The switch makes Friday answer on this Mac's Tailscale address too; a phone
 // opens Friday only once paired. Everything stays on this Mac: the phone is a window onto it, so the Mac must be on
 // and awake for the phone to reach it. Below, the iPhone app's link through iCloud (C145, 10 Dec: "yes" to a line
-// saying how it's going), once the Mac app has said: linked and when it last synced, or why not.
+// saying how it's going), once the Mac app has said: linked and when it last synced, or why not. Until a phone has
+// linked, where to get the app, with a QR code (phone_status.iphone_app: a test user's Friday on a Mac, 14 Dec).
 
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
@@ -12,6 +13,20 @@ import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { SectionHead } from "./SettingsPage"
+
+/** A QR code the server drew (segno's SVG, never anything typed in), `size` pixels square: the SVG has no size of its
+ * own, only a viewBox, so all of it scales into the box (14 Dec: with segno's own 222px, a 180px box cut two of its
+ * corner squares off and no camera could read it). */
+export function QrCode({ svg, label, size }: { svg: string; label: string; size: number }) {
+  return (
+    <span
+      aria-label={label}
+      role="img"
+      style={{ width: size, height: size, flex: "none", lineHeight: 0, borderRadius: 8, overflow: "hidden" }}
+      dangerouslySetInnerHTML={{ __html: svg.replace("<svg ", `<svg width="${size}" height="${size}" `) }}
+    />
+  )
+}
 
 /** The iPhone app's link as the Mac app last said it (phone_status.iphone): one line, in the Mac app's own words. */
 export function iphoneWords(link: Schemas["IPhoneLink"], today: string): string {
@@ -55,8 +70,7 @@ export function Phone() {
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {code ? (
             <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-              {/* the server's own SVG (segno), never anything typed in */}
-              <span aria-label="Pairing code to scan" role="img" style={{ width: 180, lineHeight: 0, borderRadius: 8, overflow: "hidden" }} dangerouslySetInnerHTML={{ __html: code.svg.replace("<svg ", '<svg width="180" height="180" ') }} />
+              <QrCode svg={code.svg} label="Pairing code to scan" size={180} />
               <span style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 320 }}>
                 <span>Point your phone's camera at the code and open the link. That phone is then paired until you remove it here.</span>
                 <span className="fr-kicker">Works once, for {code.minutes} minutes. Your phone needs Tailscale on, with the same account.</span>
@@ -91,13 +105,30 @@ export function Phone() {
           </div>
         ))}
       </div>
-      {status.iphone && (
+      {status.iphone ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span className="fr-eyebrow">iPhone app</span>
           <span className="fr-kicker" style={{ color: status.iphone.state === "linked" ? undefined : "var(--fr-warn)" }}>
             {iphoneWords(status.iphone, today)}
           </span>
         </div>
+      ) : (
+        status.iphone_app && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="iphone-app-offer">
+            <span className="fr-eyebrow">iPhone app</span>
+            <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+              <QrCode svg={status.iphone_app.svg} label="Code to open Friday for iPhone on the App Store" size={132} />
+              <span style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 360 }}>
+                <span>Friday for iPhone shows this plan on your phone and sends what you change there back here, through your iCloud.</span>
+                <span className="fr-kicker">Point your iPhone's camera at the code to open it on the App Store. Sign in to the same iCloud on your iPhone as on this Mac, then open the app.</span>
+                <a className="btn btn-ghost" href={status.iphone_app.url} target="_blank" rel="noreferrer" style={{ alignSelf: "flex-start" }}>
+                  <Icon name="device-mobile" />
+                  Get it on the App Store
+                </a>
+              </span>
+            </div>
+          </div>
+        )
       )}
     </div>
   )

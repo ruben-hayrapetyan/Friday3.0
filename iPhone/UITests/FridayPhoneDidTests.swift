@@ -38,6 +38,19 @@ final class FridayPhoneDidTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
+    /// Equals: the same size within a point, side by side on one line (`across`) or one under another at one edge.
+    func alike(_ them: [XCUIElement], across: Bool, _ what: String) {
+        let frames = them.map(\.frame)
+        guard let first = frames.first else { return XCTFail("\(what): none") }
+        for f in frames {
+            XCTAssert(abs(f.width - first.width) < 1.5 && abs(f.height - first.height) < 1.5, "\(what) alike in size: \(frames)")
+            XCTAssert(across ? abs(f.minY - first.minY) < 1 : abs(f.minX - first.minX) < 1, "\(what) lined up: \(frames)")
+        }
+        for (a, b) in zip(frames, frames.dropFirst()) {
+            XCTAssert(across ? a.maxX <= b.minX + 1 : a.maxY <= b.minY + 1, "\(what) in order, apart: \(frames)")
+        }
+    }
+
     func looks(_ look: String) -> [XCUIElement] {
         app.descendants(matching: .any).matching(identifier: "block.\(look)").allElementsBoundByIndex
     }
@@ -77,25 +90,28 @@ final class FridayPhoneDidTests: XCTestCase {
                 XCTAssert(apart, "\(other.label) beside \(timer.label), not under it: \(other.frame) \(timer.frame)")
             }
         }
-        XCTAssert(app.staticTexts["now.detail"].label.contains("+1"), "the Now bar says one more is timed")
+        // two timed: the Now bar in two equal halves, in the order they were started, neither of them "also" (16 Dec,
+        // the user: "if there are concurrent timers for both to look equally as important being timed")
+        let parts = { self.app.buttons.matching(identifier: "now.part").allElementsBoundByIndex }
+        XCTAssertEqual(parts().count, 2, "a half each")
+        alike(parts(), across: true, "the Now bar's halves")
+        XCTAssert(parts()[0].label != parts()[1].label && parts().allSatisfy { $0.label.hasPrefix("Timing: ") }, "\(parts().map(\.label))")
+        let noon = String(parts()[0].label.dropFirst("Timing: ".count))  // started at noon, the 1pm one beside it
         shot("9-did")
-        // tapped, the Now bar opens as a player does (11 Dec: "i don't like the 'mark it done' popup"): the dial, and
-        // what's timed alongside as a row with Done and Stop
-        app.staticTexts["now.title"].tap()
-        XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5), "what's on now, opened")
-        let timedRow = app.descendants(matching: .any)["now.alongside"]
-        XCTAssert(timedRow.waitForExistence(timeout: 5), "the one timed alongside, a row of its own")
-        let stop = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Stop timing")).firstMatch
-        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Done: stop it")).firstMatch
-        XCTAssert(stop.exists && done.exists, "Done and Stop on its row")
-        XCTAssert(abs(stop.frame.maxX - timedRow.frame.maxX) < 20 && abs(stop.frame.midY - done.frame.midY) < 2,
-                  "at the row's end, side by side: \(stop.frame) \(done.frame) \(timedRow.frame)")
+        // tapped, the sheet: a column each, alike, each its own Pause and Done; the slice of the day under them
+        parts()[1].tap()
+        let sheetTitle = app.staticTexts["now.sheet.title"]
+        XCTAssert(sheetTitle.waitForExistence(timeout: 5), "what's on now, opened")
+        XCTAssertEqual(sheetTitle.label, "Timing two things")
+        let timers = { self.app.descendants(matching: .any).matching(identifier: "now.timer").allElementsBoundByIndex }
+        XCTAssertEqual(timers().count, 2)
+        alike(timers(), across: true, "the columns")
+        XCTAssert(timers()[0].frame.minX < timers()[1].frame.minX && timers()[0].label.contains(noon), "noon's first: \(timers().map(\.label))")
+        for verb in ["Pause the timer on", "Done: stop the timer on"] {
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", verb)).count, 2, "\(verb), on each")
+        }
+        XCTAssert(app.descendants(matching: .any)["now.slice"].exists, "the slice of the day")
         shot("9-now")
-        stop.tap()
-        let one = NSPredicate { _, _ in self.looks("running").count == 1 }
-        wait(for: [XCTNSPredicateExpectation(predicate: one, object: nil)], timeout: 10)
-        XCTAssert(!app.staticTexts["now.detail"].label.contains("+1"), "stopped at once")
-        XCTAssert(app.staticTexts["now.sheet.title"].exists && !timedRow.exists, "the sheet stays open, the row gone")
         app.buttons["Show on the calendar"].tap()
         let closed = NSPredicate { _, _ in !self.app.staticTexts["now.sheet.title"].exists }
         wait(for: [XCTNSPredicateExpectation(predicate: closed, object: nil)], timeout: 5)
@@ -119,7 +135,26 @@ final class FridayPhoneDidTests: XCTestCase {
         XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pause")).firstMatch.waitForExistence(timeout: 5),
                   "timed now: the card offers Pause, and stays open")
         app.swipeDown(velocity: .fast)
-        XCTAssert(app.staticTexts["now.detail"].label.contains("+1"), "timed alongside at once")
+        // three timed (Friday's most): thirds, alike, at once; the sheet's three rows, alike, the oldest on top
+        let three = NSPredicate { _, _ in parts().count == 3 }
+        wait(for: [XCTNSPredicateExpectation(predicate: three, object: nil)], timeout: 5)
+        alike(parts(), across: true, "the Now bar's thirds")
+        XCTAssert(parts()[2].label.hasSuffix("Seminar paper"), "the newest last: \(parts().map(\.label))")
+        shot("9-three-bar")
+        parts()[0].tap()
+        XCTAssert(sheetTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(sheetTitle.label, "Timing three things")
+        XCTAssertEqual(timers().count, 3)
+        alike(timers(), across: false, "the rows")
+        XCTAssert(timers()[0].label.contains(noon), "noon's on top: \(timers().map(\.label))")
+        shot("9-three")
+        // noon's paused from its own row: the other two go on, the sheet open, in columns again
+        app.buttons["Pause the timer on \(noon)"].tap()
+        let two = NSPredicate { _, _ in timers().count == 2 && sheetTitle.label == "Timing two things" }
+        wait(for: [XCTNSPredicateExpectation(predicate: two, object: nil)], timeout: 5)
+        XCTAssert(!timers().contains { $0.label.contains(noon) }, "noon's stopped at once")
+        app.swipeDown(velocity: .fast)
+        XCTAssertEqual(parts().count, 2)
         // an event's calendar, changed as Calendar changes it (11 Dec: "no way to easily change the clanedar of an
         // event"): Study group, made on the phone and only in Friday, onto Home
         let group = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", Study group")).firstMatch
