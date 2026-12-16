@@ -7,8 +7,10 @@
 // (with Going to bed beside it, for a night you go straight to bed), then Going to bed; with
 // meal tracking on, another offers Eating now around a mealtime (or Skip), and Done eating while you eat. Napping, a
 // row says since when, with I'm up; More and free time offer a nap and a snack (`breaks.ts`). Timing more than one
-// thing at once (2 Nov: "working on two things at once even if friday didn't originally plan to"), a slim row for
-// each of the others, ticking, with Done and Stop; "Do something else" offers starting one alongside.
+// thing at once (2 Nov: "working on two things at once even if friday didn't originally plan to"; up to 3), each is a
+// whole card of its own, side by side in the order they were started, none of them a slim "also" row (16 Dec, the
+// user: "if there are concurrent timers for both to look equally as important being timed"); "Do something else"
+// offers starting one alongside.
 //
 // Minimal (Settings → Appearance) is the one-line pill its card draws (15 Nov: it was the full bar, narrower): a dot,
 // what's on or what's free, and its main round actions. A tap opens the full bar, every row above; it folds back on
@@ -55,7 +57,9 @@ export function Dock() {
   const today = fromMin(useClock()).slice(0, 10)
   const { look, color } = useLook()
   const [menu, setMenu] = useState<Menu>(null)
+  const [menuFor, setMenuFor] = useState<number | null>(null) // which timer's card the menu opened from, timing several
   const toggle = (m: Exclude<Menu, null>) => setMenu(menu === m ? null : m)
+  const toggleFor = (m: Exclude<Menu, null>, id: number) => (menu === m && menuFor === id ? setMenu(null) : (setMenu(m), setMenuFor(id)))
   const { today: planningDay } = useShell()
   const onBreak = !!useBreakDay(planningDay).data?.vacation
   const sleep = useSleep().data
@@ -78,6 +82,8 @@ export function Dock() {
   // Two or more going at once (timers, a meal): side by side on the pill, which widens for them (21 Nov)
   const running = runningNow(status, meals)
   const several = running.length > 1
+  const timers = timersInOrder(status)
+  const sideBySide = timers.length > 1
   const waiting = [
     ...(sleep?.on && sleep.napping ? ["bed"] : sleep?.on && sleep.next ? [TAPS[sleep.next].icon] : []),
     ...(meals?.on && (meals.eating || meals.next) && !(several && meals.eating) ? [MEAL_ICON[meals.eating?.kind ?? meals.next ?? "snack"] ?? "fork-knife"] : []),
@@ -93,7 +99,7 @@ export function Dock() {
         left: `calc(var(--fr-side) + (${room}) / 2)`,
         bottom: 18,
         transform: "translateX(-50%)",
-        width: `min(${pill ? (several ? 640 : 440) : 780}px, calc(${room} - 16px))`,
+        width: `min(${pill ? (several ? 640 : 440) : sideBySide ? timers.length * 400 : 780}px, calc(${room} - 16px))`,
         zIndex: 8,
         borderRadius: pill ? 999 : "var(--radius-lg)",
         overflow: "hidden",
@@ -103,14 +109,15 @@ export function Dock() {
         <Pill now={now} cur={cur} timing={timing} elapsed={timer?.elapsed_s ?? 0} dot={cur ? color(cur.area, cur.preset) : "var(--color-neutral-500)"} today={today} marks={waiting} alongside={alongside.length} running={several ? running : null} onOpen={() => setOpened(true)} />
       ) : (
         <>
-          {work && menu === "more" && <MoreMenu itemId={cur.item_id} onSwitch={() => setMenu("swap")} onClose={() => setMenu(null)} />}
+          {sideBySide
+            ? menu === "more" && menuFor != null && <MoreMenu itemId={menuFor} onSwitch={() => setMenu("swap")} onClose={() => setMenu(null)} />
+            : work && menu === "more" && <MoreMenu itemId={cur.item_id} onSwitch={() => setMenu("swap")} onClose={() => setMenu(null)} />}
           <BreakTap />
           <SleepTap />
           <MealTap />
-          {alongside.map((t) => (
-            <Alongside key={t.item_id} timer={t} />
-          ))}
-          {!nowRow({ onBreak, timing: !!timer, inEvent: !!cur?.fixed }) ? null : cur && timing && timer ? (
+          {sideBySide ? (
+            <SideBySide timers={timers} next={next} menu={menu} menuFor={menuFor} onMenu={toggleFor} onFold={fold} />
+          ) : !nowRow({ onBreak, timing: !!timer, inEvent: !!cur?.fixed }) ? null : cur && timing && timer ? (
             <Timing cur={cur} elapsed={timer.elapsed_s ?? 0} started={timer.started ?? null} next={next} thenSame={!!now.then_same} dot={color(cur.area, cur.preset)} menu={menu} onMenu={toggle} onFold={fold} />
           ) : cur?.fixed ? (
             <InEvent cur={cur} next={next} dot={color(cur.area, cur.preset)} onFold={fold} />
@@ -119,7 +126,7 @@ export function Dock() {
           ) : (
             <Free {...freeLine(now)} gap={now.gap_minutes} fits={now.fits} today={today} onFold={fold} />
           )}
-          {work && menu === "swap" && <Swaps options={now.swaps} timing={!!timer} onClose={() => setMenu(null)} />}
+          {(work || sideBySide) && menu === "swap" && <Swaps options={now.swaps} timing={!!timer} onClose={() => setMenu(null)} />}
         </>
       )}
     </div>
@@ -429,12 +436,12 @@ function Timing({ cur, elapsed, started, next, thenSame, dot, menu, onMenu, onFo
  * only that counts as done and as how long it took. Its own row under the timer, opened at the time it is now (9 Nov:
  * an empty box's arrows counted from 9am, so a timer started at 5:34pm was "stopped" at 8:50am), every control the same
  * height, the buttons before Cancel and none moving with the time typed (5 Nov). */
-function ForgotToStop({ started, now, onClose }: { started: string; now: number; onClose: () => void }) {
+function ForgotToStop({ id, started, now, onClose }: { id?: number; started: string; now: number; onClose: () => void }) {
   const [at, setAt] = useState(() => stoppedGuess(now, toMin(started)))
   const stop = useCommand("stop", { label: (o) => o.result.message ?? "Stopped" })
   const end = (done: boolean) => {
     if (!at) return
-    stop({ at: spanOn(started.slice(0, 10), started.slice(11, 16), at).end, done })
+    stop({ ...(id != null ? { id } : {}), at: spanOn(started.slice(0, 10), started.slice(11, 16), at).end, done })
     onClose()
   }
   const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
@@ -459,20 +466,24 @@ function ForgotToStop({ started, now, onClose }: { started: string; now: number;
  * add changing the start time during the work session"): earlier, when you began before pressing Start; later, when
  * you pressed it first. Its own row under the timer, opened at the start it has; the bar times from the new start at
  * once, and Undo is in the toast. */
-function StartedAt({ started, now, onClose }: { started: string; now: number; onClose: () => void }) {
+function StartedAt({ id, started, now, onClose }: { id?: number; started: string; now: number; onClose: () => void }) {
   const [at, setAt] = useState(started.slice(11, 16))
   const change = useCommand("started_at", {
     label: (o) => o.result.message ?? "Saved",
     optimistic: (client, input) => {
       const from = input.at as string
       const elapsed = Math.max(0, (now - toMin(from)) * 60 + new Date().getSeconds())
-      client.setQueryData<Schemas["StatusOut"]>(["status"], (s) => (s?.timer ? { ...s, timer: { ...s.timer, started: from, elapsed_s: elapsed, minutes: Math.floor(elapsed / 60) } } : s))
-      client.setQueryData<Schemas["NowOut"]>(["now"], (n) => (n?.current && n.current_source === "timer" ? { ...n, current: { ...n.current, start: from } } : n))
+      const fix = (t: Schemas["TimerOut"]) => ({ ...t, started: from, elapsed_s: elapsed, minutes: Math.floor(elapsed / 60) })
+      const main = (s?: Schemas["StatusOut"]) => id == null || s?.timer?.item_id === id
+      // which timer: the one started last when not said, else the one named, the main one or one beside it
+      client.setQueryData<Schemas["StatusOut"]>(["status"], (s) => (!s ? s : main(s) ? (s.timer ? { ...s, timer: fix(s.timer) } : s) : { ...s, alongside: (s.alongside ?? []).map((t) => (t.item_id === id ? fix(t) : t)) }))
+      if (main(client.getQueryData<Schemas["StatusOut"]>(["status"])))
+        client.setQueryData<Schemas["NowOut"]>(["now"], (n) => (n?.current && n.current_source === "timer" ? { ...n, current: { ...n.current, start: from } } : n))
     },
   })
   const save = () => {
     if (!at) return
-    change({ at: startedOn(at, now) })
+    change({ ...(id != null ? { id } : {}), at: startedOn(at, now) })
     onClose()
   }
   const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
@@ -773,23 +784,94 @@ function MoreMenu({ itemId, onSwitch, onClose }: { itemId: number; onSwitch: () 
   )
 }
 
-/** Something else timed at the same time as what you're on: its own seconds, Done and Stop; the plan stays. */
-function Alongside({ timer }: { timer: Schemas["TimerOut"] }) {
-  const seconds = useElapsed(timer.elapsed_s ?? 0)
-  const stop = useCommand("stop", { label: (o) => o.result.message ?? "Stopped" })
-  const id = timer.item_id ?? undefined
+/** What's being timed, oldest first (the same minute: what was started alongside before the one started last), as
+ * the calendar lays their lanes out. */
+export function timersInOrder(status: Schemas["StatusOut"] | undefined): Schemas["TimerOut"][] {
+  const all = [...(status?.alongside ?? []), ...(status?.timer ? [status.timer] : [])].filter((t) => t.item_id != null)
+  return all.map((t, i) => [t, i] as const).sort(([a, i], [b, j]) => (a.started ?? "").localeCompare(b.started ?? "") || i - j).map(([t]) => t)
+}
+
+/** Two or three things timed at once, as equals (16 Dec): each the whole card a single timer has, side by side in the
+ * order they were started; what's next said once, under them all. */
+function SideBySide({ timers, next, menu, menuFor, onMenu, onFold }: { timers: Schemas["TimerOut"][]; next: string; menu: Menu; menuFor: number | null; onMenu: (m: Exclude<Menu, null>, id: number) => void; onFold?: () => void }) {
   return (
-    <div data-testid="alongside" style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px 6px 18px", fontSize: 12.5, borderBottom: "1px solid color-mix(in srgb, var(--color-text) 6%, transparent)" }}>
-      <Pulse color="var(--color-neutral-400)" />
-      <span style={{ color: "var(--color-neutral-400)", whiteSpace: "nowrap" }}>Also timing</span>
-      <span title={timer.title ?? ""} style={{ ...dim, color: "var(--color-text)", flex: 1, minWidth: 0, whiteSpace: "nowrap" }}>
-        {timer.title}
-      </span>
-      <span className="tnum" style={{ color: "var(--color-accent-200)" }}>
-        {hms(seconds)}
-      </span>
-      <IconButton icon="check" label={`Done: stop it and mark ${timer.title} done`} small onClick={() => stop({ id, done: true })} />
-      <IconButton icon="stop" label={`Stop timing ${timer.title}; what you're on goes on`} small onClick={() => stop({ id })} />
+    <div data-testid="timers" role="group" aria-label={`Timing ${timers.length === 3 ? "three" : "two"} things`}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${timers.length}, minmax(0, 1fr))` }}>
+        {timers.map((t, i) => (
+          <TimerCard key={t.item_id} timer={t} first={i === 0} few={timers.length} menu={menuFor === t.item_id ? menu : null} onMenu={(m) => onMenu(m, t.item_id as number)} onFold={onFold} />
+        ))}
+      </div>
+      <div style={{ padding: "7px 18px 9px", fontSize: 12, color: "var(--color-neutral-400)", borderTop: "1px solid color-mix(in srgb, var(--color-text) 6%, transparent)" }}>then {next}</div>
+    </div>
+  )
+}
+
+/** One of several things timed at once: its line, since when, its name and clock, its expected time, Done, Pause,
+ * Switch and More, and "Wrong start time?" and "Forgot to stop?" for it, as the card of a single timer has them. */
+function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas["TimerOut"]; first: boolean; few: number; menu: Menu; onMenu: (m: Exclude<Menu, null>) => void; onFold?: () => void }) {
+  const id = timer.item_id as number
+  const title = timer.title ?? ""
+  const started = timer.started ?? null
+  const seconds = useElapsed(timer.elapsed_s ?? 0)
+  const nowMin = useClock()
+  const { color } = useLook()
+  const task = useItem(id).data?.item
+  const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
+  const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
+  const left = task && task.amount === "fixed" && task.duration_min != null ? task.duration_min - task.done_min - Math.floor(seconds / 60) : null
+  const dot = task ? color(task.area, task.preset) : "var(--color-neutral-400)"
+  const [forgot, setForgot] = useState(false)
+  const [began, setBegan] = useState(false)
+  const fixStart = () => (setForgot(false), setBegan(true))
+  return (
+    <div data-testid="timer" data-timer={id} style={{ minWidth: 0, display: "flex", flexDirection: "column", borderLeft: first ? undefined : "1px solid color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
+      <Bar line={taskLine(task, Math.floor(seconds / 60))} live />
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 14px 10px 18px", minWidth: 0 }}>
+        <div {...foldable(onFold)} style={{ ...kicker, ...foldable(onFold).style }}>
+          <Pulse color={dot} />
+          <span className="tnum" style={kickerTime}>
+            Timing since{" "}
+            {started ? (
+              <button type="button" className="fr-plain fr-editable" onClick={(e) => (e.stopPropagation(), fixStart())} title="Click to change when you started" style={{ font: "inherit", color: "inherit" }}>
+                {clock(started)}
+              </button>
+            ) : null}
+          </span>
+          {left != null && <span style={dim}>· {left > 0 ? `${span(left)} left` : "past its time"}</span>}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div className="fr-h" title={title} style={{ ...titleStyle, fontSize: few > 2 ? 19 : 22, flex: 1, minWidth: 0 }}>
+            {title}
+          </div>
+          <span className="tnum" style={{ flex: "none", fontSize: few > 2 ? 22 : 26, fontWeight: 500, letterSpacing: "-0.02em", color: "var(--color-accent-200)" }}>
+            {hms(seconds)}
+          </span>
+        </div>
+        <div style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
+          <EstimateNudge itemId={id} runningMin={seconds / 60} />
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", rowGap: 8 }}>
+          <button className="btn btn-primary" onClick={() => finish({ id, done: true })} title={`Stop the timer on ${title} and mark it done`} aria-label={`Done: stop the timer on ${title} and mark it done`} style={{ whiteSpace: "nowrap" }}>
+            <Icon name="check" size={15} />
+            Done
+          </button>
+          <IconButton icon="pause" label={`Pause the timer on ${title}`} onClick={() => pause({ id })} />
+          <IconButton icon="swap" label="Do something else" on={menu === "swap"} onClick={() => onMenu("swap")} />
+          <IconButton icon="dots-three" label={`More: ${title}`} on={menu === "more"} onClick={() => onMenu("more")} />
+          {started && !forgot && !began && (
+            <span style={{ marginLeft: "auto", display: "flex", gap: 12, flex: "none" }}>
+              <button className="fr-link" onClick={fixStart} style={{ fontSize: 12 }}>
+                Wrong start time?
+              </button>
+              <button className="fr-link" onClick={() => setForgot(true)} style={{ fontSize: 12 }}>
+                Forgot to stop?
+              </button>
+            </span>
+          )}
+        </div>
+      </div>
+      {started && forgot && <ForgotToStop id={id} started={started} now={nowMin} onClose={() => setForgot(false)} />}
+      {started && began && <StartedAt id={id} started={started} now={nowMin} onClose={() => setBegan(false)} />}
     </div>
   )
 }

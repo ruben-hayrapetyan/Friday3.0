@@ -191,8 +191,9 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
                                                      shots: Path) -> None:  # fmt: skip
     """11 Dec, the user: "i'm timing laundry now and i did some chem prep, then got breakfast, then did more chem prep
     but none of that shows cuz the current timinig is overshadowwing all of that". Alex's Friday times two things since
-    lunchtime, with a sitting logged and lunch eaten in those hours; the phone shows each beside the timers, and stops
-    the one alongside from the Now bar's menu."""
+    lunchtime, with a sitting logged and lunch eaten in those hours; the phone shows each beside the timers. The timers
+    are equals (16 Dec): halves of the Now bar and columns of its sheet, then thirds and rows with a third, and the
+    oldest is paused from its own row."""
     friday_port, _, zone, _ = world
     items = ask(friday_port, "items")
     # the phone times Seminar paper (made by the first run: a paper, so an Assignment) alongside from its card: the
@@ -207,8 +208,8 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
     timed = next(x for x in ask_plan(friday_port)["sessions"] if x["item_id"] == did)
     ask(friday_port, "sitting_edit", {"id": did, "start": timed["start"], "end": timed["end"],
                                       "new_start": "2026-11-12T12:15", "new_end": "2026-11-12T12:45"})  # fmt: skip
-    # timing one since noon, and another alongside it since 1pm: the newer is what the Now bar shows, the first
-    # "Also timing" (as the Mac's status has them)
+    # timing one since noon, and another alongside it since 1pm: the Mac's status has the newer as its timer, the
+    # first alongside it; the phone shows them as equals, oldest first
     ask(friday_port, "start", {"id": main})
     ask(friday_port, "started_at", {"id": main, "at": "2026-11-12T12:00"})
     ask(friday_port, "start", {"id": along, "alongside": True})
@@ -225,9 +226,9 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
                    and any(t["name"] == "Home" for t in s.get("calendar_targets", []))
                    and (s.get("sleep") or {}).get("on"))(phone_shows(zone)))  # fmt: skip
     screen_tests(app, world, "FridayPhoneDidTests", shots)
-    # the first (noon's) stopped from the Now bar's menu; Seminar paper timed alongside from its card, so it's what the
-    # Now bar shows and 1pm's goes on beside it; each once (the phone's last taps on their way to the Mac as its
-    # screens end)
+    # Seminar paper timed alongside from its card (three at once), then the first (noon's) paused from its row in the
+    # sheet: Seminar paper is the Mac's timer and 1pm's goes on beside it; each once (the phone's last taps on their way
+    # to the Mac as its screens end)
     timing = lambda: (ask(friday_port, "status")["timer"]["item_id"],  # type: ignore[index]  # noqa: E731
                       [t["item_id"] for t in ask(friday_port, "status")["alongside"]])  # type: ignore[index]  # fmt: skip
     try:
