@@ -107,3 +107,19 @@ def test_each_feature_is_shown_beside_its_words_in_a_light_recording(built: dict
         clip = ROOT / "site" / re.search(r'src="/([^"]+)"', video)[1]  # type: ignore[index]
         assert clip.stat().st_size < 600_000, clip.name
     assert "video[data-loop]" in (ROOT / "site" / "site.js").read_text()
+
+
+def test_wherever_the_site_says_fridays_code_is_open_it_links_to_it(built: dict[str, str]) -> None:
+    """16 Dec, the user: "is there an approporiate place to add the github on the website": the words that say the code
+    is open to read are the link to it, in every page's footer, the home page's facts and questions, and Privacy."""
+    assert re.fullmatch(r"https://github\.com/ruben-hayrapetyan/Friday3\.0", build_pages.CODE)
+    said = re.compile(r"code (?:is )?open to read|open to read")
+    for name, text in built.items():
+        for found in said.finditer(text):
+            before = text[: found.start()]
+            opened, closed = before.rfind("<a "), before.rfind("</a>")
+            assert opened > closed, f"{name}: '{text[found.start() - 60 : found.end()]}' isn't a link"
+            assert f'href="{build_pages.CODE}"' in before[opened:], f"{name}: links elsewhere: {before[opened:][:90]}"
+    footer = f'<a class="code" href="{build_pages.CODE}">its code open to read on GitHub</a>'
+    assert all(footer in text for text in built.values()), [n for n, t in built.items() if footer not in t]
+    assert {name for name, text in built.items() if text.count(build_pages.CODE) > 1} >= {"index.html", "privacy.html"}

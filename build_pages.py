@@ -50,6 +50,11 @@ NAV = [
 # Friday for iPhone's page on the App Store, filled in for {{iphone_app}}: the Mac app's Settings → Phone links to the
 # same page (src/friday/commands/phones.py iphone_app_url; tests/test_site_iphone.py keeps the two the same).
 IPHONE_APP = "https://apps.apple.com/app/idAPPLE_ID"
+# Friday's code, where the site says it's open to read (16 Dec, the user: "is there an approporiate place to add the
+# github on the website"): filled in for {{code}}
+CODE = "https://github.com/ruben-hayrapetyan/Friday3.0"
+# the footer's line, its words the link (pages/index.html, a whole page of its own, has the same)
+TAGLINE = f'<span>Friday · free, <a class="code" href="{CODE}">its code open to read on GitHub</a></span>'
 # Apple's credit line, once on the site wherever its legal notices are (the App Store badge's terms: credit Apple and
 # the Apple logo, and each Apple trademark the pages name)
 APPLE_CREDIT = (
@@ -103,7 +108,7 @@ def page(name: str, title: str, description: str, body: str, robots: str | None 
 </div></main>
 
 <footer class="site"><div class="wrap">
-  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18">Friday · free, its code open to read</span>
+  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18">{TAGLINE}</span>
   {foot}
   <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>
   <p class="credit">{APPLE_CREDIT}</p>
@@ -189,6 +194,7 @@ def fill(body: str, record: dict, root: Path = HERE) -> str:
             .replace("{{dmg}}", f"/get/Friday-{live['version']}.dmg")
             .replace("{{size}}", notes_.megabytes(live["bytes"]))
             .replace("{{iphone_app}}", IPHONE_APP)
+            .replace("{{code}}", CODE)
             .replace("{{apple_credit}}", APPLE_CREDIT))  # fmt: skip
 
 

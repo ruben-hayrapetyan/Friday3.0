@@ -301,6 +301,8 @@ footer.site { border-top: 1px solid var(--rule); padding: 30px 0 44px; font-size
 footer.site .wrap { display: flex; gap: 22px; flex-wrap: wrap; align-items: center; }
 footer.site a { color: var(--quiet); text-decoration: none; }
 footer.site a:hover { color: var(--ink); }
+footer.site .spacer a.code { text-decoration: underline; text-decoration-color: var(--rule); }  /* a link in a line of words */
+footer.site .spacer a.code:hover { text-decoration-color: currentColor; }
 footer.site .spacer { margin-right: auto; display: inline-flex; align-items: center; gap: 8px; }
 footer.site img { width: 18px; height: 18px; }
 
