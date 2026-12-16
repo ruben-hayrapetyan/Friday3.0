@@ -49,7 +49,7 @@ NAV = [
 
 # Friday for iPhone's page on the App Store, filled in for {{iphone_app}}: the Mac app's Settings → Phone links to the
 # same page (src/friday/commands/phones.py iphone_app_url; tests/test_site_iphone.py keeps the two the same).
-IPHONE_APP = "https://apps.apple.com/app/idAPPLE_ID"
+IPHONE_APP = "https://apps.apple.com/app/id6846520990"
 # Friday's code, where the site says it's open to read (16 Dec, the user: "is there an approporiate place to add the
 # github on the website"): filled in for {{code}}
 CODE = "https://github.com/ruben-hayrapetyan/Friday3.0"
