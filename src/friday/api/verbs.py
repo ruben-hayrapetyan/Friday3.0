@@ -997,7 +997,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Whether Friday answers on your tailnet, at what address, and the phones paired with it; and how the iPhone",
+        "Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's",
     ),
     "pin": Verb(
         "POST",

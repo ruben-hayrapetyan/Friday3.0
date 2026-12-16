@@ -3754,7 +3754,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether Friday answers on your tailnet, at what address, and the phones paired with it; and how the iPhone */
+        /** Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's */
         get: operations["phone_status"];
         put?: never;
         post?: never;
@@ -6659,6 +6659,16 @@ export interface components {
             summary: string;
         };
         /**
+         * IPhoneApp
+         * @description Friday for iPhone's App Store page, and a QR code an iPhone's camera opens it from (SVG).
+         */
+        IPhoneApp: {
+            /** Url */
+            url: string;
+            /** Svg */
+            svg: string;
+        };
+        /**
          * IPhoneLink
          * @description The Mac app's link to the iPhone app through iCloud, as it last said (C145; Settings → Phone).
          */
@@ -9404,6 +9414,7 @@ export interface components {
             /** Phones */
             phones: components["schemas"]["PairedPhone"][];
             iphone?: components["schemas"]["IPhoneLink"] | null;
+            iphone_app?: components["schemas"]["IPhoneApp"] | null;
         };
         /**
          * PinInput

@@ -2,13 +2,17 @@
 phones of one name are told apart, a phone that isn't paired can't be removed, and a pairing that fails partway
 leaves nothing changed. Tailscale is a stand-in."""
 
+import re
 import sqlite3
 from pathlib import Path
 
 import pytest
+import segno
 
 from friday.commands import phones
+from friday.commands.registry import run
 from friday.core.items import FieldError
+from friday.planner.store import kv_set
 from friday.sync import tailnet
 from tests.commands.helpers import App, new_app
 
@@ -64,3 +68,133 @@ def test_pairing_inside_a_transaction_already_open_uses_that_one(app: App) -> No
     assert phones.pair(app.conn, 1, given, "iPad", app.now_utc)
     app.conn.execute("ROLLBACK")  # the transaction it was part of decides: taken back, it never paired
     assert app.do("phone_status")["phones"] == []
+
+
+# QR codes as the page draws them: segno's SVG with a viewBox and no size of its own, so the page's box shows all of it
+
+
+def drawn(svg: str) -> tuple[int, set[tuple[int, int]]]:
+    """A segno SVG read back: its viewBox's side in modules, and the dark modules its path draws (column, row)."""
+    view = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg)
+    assert view and view[1] == view[2], f"no square viewBox: {svg[:80]}"
+    scale = int(re.search(r"scale\((\d+)\)", svg)[1])  # type: ignore[index]
+    path = re.search(r'class="qrline"[^>]* d="([^"]+)"', svg)[1]  # type: ignore[index]
+    x = y = 0.0
+    dark: set[tuple[int, int]] = set()
+    for op, args in re.findall(r"([Mmh])([-\d.\s]+)", path):
+        n = [float(a) for a in args.split()]
+        if op == "M":
+            x, y = n
+        elif op == "m":
+            x, y = x + n[0], y + n[1]
+        else:
+            dark |= {(int(x) + i, int(y)) for i in range(int(n[0]))}
+            x += n[0]
+    return int(view[1]) // scale, dark
+
+
+def encodes(svg: str, text: str) -> bool:
+    """Whether the SVG draws the QR code of `text` whole: every module of it, its quiet border inside the viewBox."""
+    code = segno.make(text, error="m")
+    border = 2
+    side, dark = drawn(svg)
+    want = {(c + border, r + border) for r, row in enumerate(code.matrix) for c, v in enumerate(row) if v}
+    return side == len(code.matrix) + 2 * border and dark == want
+
+
+def test_a_qr_code_is_drawn_whole_at_the_size_the_page_gives_it() -> None:
+    """14 Dec: with segno's own width and height (222px for a pairing link), the page's 180px box showed its top-left
+    corner, two of its three corner squares cut: no camera could read it. A viewBox, no size: the page sizes it."""
+    for text in ("http://mac.tail0000.ts.net:8765/pair#" + "A" * 24, "https://apps.apple.com/app/id6745123456"):
+        svg = phones.qr_svg(text)
+        tag = svg[: svg.index(">")]
+        assert "width=" not in tag and "height=" not in tag, tag
+        assert encodes(svg, text)
+    assert not encodes(phones.qr_svg("https://apps.apple.com/app/id1"), "https://apps.apple.com/app/id2")
+
+
+def test_the_pairing_code_is_its_links_qr_code(app: App) -> None:
+    made = app.do("phone_pair")
+    assert encodes(made["svg"], made["url"])
+
+
+# Friday for iPhone, offered in Settings → Phone (14 Dec, the user: "release the app to only test users first", "i
+# just care if the app is not advertised to non-test users"): a test user's Friday on a Mac says where to get it, with
+# a QR code, until a phone of theirs has linked; nobody else's, until it's offered to everyone.
+
+
+def offered(app: App, user_id: int = 1) -> dict | None:
+    return run(app.conn, "phone_status", {}, now_utc=app.now_utc, user_id=user_id).result["iphone_app"]
+
+
+def joined(app: App, known: bool | None, user_id: int = 1) -> None:
+    kv_set(app.conn, "update_test_user", {"key": "k-1", "name": "Alex", "known": known}, user_id)
+
+
+@pytest.fixture
+def mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(phones, "on_a_mac", lambda: True)
+
+
+def test_the_iphone_app_is_offered_to_a_test_user_on_a_mac_until_their_phone_links(app: App, mac: None) -> None:
+    joined(app, known=True)
+    found = offered(app)
+    assert found is not None
+    assert found["url"] == phones.iphone_app_url() == f"https://apps.apple.com/app/id{phones.IPHONE_APP_ID}"
+    assert encodes(found["svg"], found["url"])  # the phone's camera opens the App Store page
+    app.do("phone_link_report", state="linked")  # a phone of theirs linked: how it's going, not where to get it
+    assert offered(app) is None and app.do("phone_status")["iphone"]["state"] == "linked"
+
+
+NOT_TEST_USERS = ["nobody joined", "a code not checked yet", "a code the site doesn't know", "a device removed"]
+
+
+@pytest.mark.parametrize("who", NOT_TEST_USERS)
+def test_the_iphone_app_isnt_offered_to_anyone_not_a_test_user(app: App, mac: None, who: str) -> None:
+    if who == "a code not checked yet":
+        kv_set(app.conn, "update_test_user", {"code": "K7QF-29XM", "name": None, "known": None}, 1)
+    elif who == "a code the site doesn't know":
+        kv_set(app.conn, "update_test_user", {"code": "K7QF-29XM", "name": None, "known": False}, 1)
+    elif who == "a device removed":  # removed in the hub, the public feed says nobody: known False, key kept
+        joined(app, known=False)
+    assert offered(app) is None
+
+
+def test_the_iphone_app_isnt_offered_where_friday_isnt_on_a_mac(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It links to Friday on a Mac: a Linux test user's Friday never sends them to it."""
+    monkeypatch.setattr(phones, "on_a_mac", lambda: False)
+    joined(app, known=True)
+    assert offered(app) is None
+    monkeypatch.setattr(phones, "IPHONE_APP_FOR_EVERYONE", True)
+    assert offered(app) is None
+
+
+def test_each_user_is_offered_it_as_their_own_friday_says(app: App, mac: None) -> None:
+    joined(app, known=True, user_id=1)
+    assert offered(app, 1) is not None and offered(app, 2) is None
+
+
+def test_offered_to_everyone_once_it_is_not_once_a_phone_links(
+    app: App, mac: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(phones, "IPHONE_APP_FOR_EVERYONE", True)
+    assert offered(app) is not None
+    app.do("phone_link_report", state="linked")
+    assert offered(app) is None
+
+
+def test_who_its_offered_to() -> None:
+    """Glass box: on a Mac, not linked, and for everyone or a test user."""
+    for mac in (True, False):
+        for test_user in (True, False):
+            for linked in (True, False):
+                for everyone in (True, False):
+                    got = phones.offers_iphone_app(mac=mac, test_user=test_user, linked=linked, for_everyone=everyone)
+                    assert got == (mac and not linked and (everyone or test_user))
+
+
+def test_the_iphone_app_as_shipped_test_users_only_with_its_apple_id() -> None:
+    """Its Apple ID (App Store Connect → App Information) is all digits: a placeholder would send people to a page that
+    isn't there. Offered to test users only until the user's word ("launch to everyone"), with the website."""
+    assert re.fullmatch(r"[0-9]+", phones.IPHONE_APP_ID), phones.IPHONE_APP_ID
+    assert phones.IPHONE_APP_FOR_EVERYONE is False

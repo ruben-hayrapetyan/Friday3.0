@@ -101,6 +101,13 @@ def test_key(conn: sqlite3.Connection, user_id: int) -> str | None:
     return found.get("key") if found else None
 
 
+def is_test_user(conn: sqlite3.Connection, user_id: int) -> bool:
+    """Whether Friday's site knows this Friday as a test user's: not before it has said (a code just typed), and not
+    once it no longer does (a code it doesn't know, a device removed in the hub)."""
+    joined = kv_get(conn, "update_test_user", None, user_id)
+    return bool(joined) and joined.get("known") is True
+
+
 def site() -> str:
     """Friday's site, where the feed is: https://friday-scheduler.com for …/updates.json."""
     return (feed_url() or "").rsplit("/", 1)[0]

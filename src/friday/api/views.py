@@ -844,12 +844,20 @@ class IPhoneLink(Model):
     synced: str | None  # when a round last went through, local; None before the first
 
 
+class IPhoneApp(Model):
+    """Friday for iPhone's App Store page, and a QR code an iPhone's camera opens it from (SVG)."""
+
+    url: str
+    svg: str
+
+
 class PhoneStatus(Model):
     on: bool
     address: str | None  # this Mac's Tailscale address, when Tailscale is up
     name: str | None  # and its name there
     phones: list[PairedPhone]
     iphone: IPhoneLink | None = None  # the iPhone app's link, once the Mac app has said how it's going
+    iphone_app: IPhoneApp | None = None  # where to get the iPhone app, while offered here (until a phone links)
 
 
 class EventModeOut(Model):

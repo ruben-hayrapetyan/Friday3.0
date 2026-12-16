@@ -39,6 +39,13 @@ export default [
       await has(`On at ${where}. Your Mac must be awake for your phone to reach it.`)
       await click("Pair a phone")
       await until(`!!document.querySelector("[aria-label='Pairing code to scan'] svg")`, 10_000, "the QR code")
+      // drawn whole (14 Dec: segno's own 222px in the 180px box showed its top-left corner, two corner squares cut off,
+      // so no camera could read it): the code's white square, its quiet border included, is the box
+      await until(`(() => {
+        const svg = document.querySelector("[aria-label='Pairing code to scan'] svg"), box = svg.getBoundingClientRect()
+        const paper = svg.querySelector("path").getBoundingClientRect()
+        return box.width === 180 && box.height === 180 && Math.abs(paper.width - 180) < 1 && Math.abs(paper.height - 180) < 1
+      })()`, 5_000, "the QR code drawn whole in its 180px box")
       await has("Works once, for 10 minutes.")
       await click("Hide the code")
       await has("Pair a phone")
