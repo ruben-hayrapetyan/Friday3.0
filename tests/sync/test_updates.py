@@ -177,3 +177,58 @@ def test_a_test_users_code_goes_in_its_own_header_and_only_when_there_is_one() -
     feed = {"current": "0.2.0", "versions": [entry()]}
     updates.fetch_feed("https://site/updates.json", answer(json.dumps(feed).encode(), asked), test_code="K7QF-29XM")
     assert asked[0].get_header("X-friday-test-user") == "K7QF-29XM"
+
+
+# Two lines of versions (16 Dec, the owner): everyone's end in .0, test users' in .1, and the two lines' first three
+# numbers don't line up ("the test users can be on 0.8.12.1 and the public can be on 0.8.2.0"); neither sees the last.
+
+
+def test_a_versions_last_number_says_whose_line_it_is() -> None:
+    assert updates.line("0.8.0.0") == updates.EVERYONE and updates.line("0.10.2.0") == updates.EVERYONE
+    assert updates.line("0.9.0.1") == updates.TEST
+    assert updates.line("0.6.18") is None  # from before the lines
+    with pytest.raises(UpdateError):
+        updates.line("0.9.0.2")  # no third line
+
+
+def test_a_version_is_shown_without_its_last_number() -> None:
+    assert [updates.shown(v) for v in ("0.8.0.0", "0.8.12.1", "0.10.0.0", "0.6.18")] == [
+        "0.8.0", "0.8.12 (test)", "0.10.0", "0.6.18"]  # fmt: skip
+
+
+def lined(*numbers: str) -> dict:
+    return {"current": numbers[0], "versions": [entry(n) for n in numbers]}
+
+
+def test_each_line_is_offered_only_its_own_newer_versions() -> None:
+    feed = lined("0.9.0.0", "0.8.12.1", "0.8.2.0", "0.8.1.0", "0.8.3.1")
+    assert [v["version"] for v in updates.newer(feed, "0.8.1.0", test_user=False)] == ["0.9.0.0", "0.8.2.0"]
+    assert [v["version"] for v in updates.newer(feed, "0.8.3.1", test_user=True)] == ["0.8.12.1"]
+    assert updates.newer(feed, "0.8.12.1", test_user=True) == []  # everyone's 0.9.0.0 isn't test users'
+
+
+def test_changing_line_offers_the_other_lines_newest_whatever_its_number() -> None:
+    feed = lined("0.8.12.1", "0.8.2.0", "0.8.1.0")
+    assert [v["version"] for v in updates.newer(feed, "0.8.12.1", test_user=False)] == ["0.8.2.0"]  # left
+    assert [v["version"] for v in updates.newer(feed, "0.8.2.0", test_user=True)] == ["0.8.12.1"]  # joined
+    assert updates.newer(lined("0.8.12.1"), "0.8.12.1", test_user=False) == []  # no version of everyone's to go to
+
+
+def test_whether_a_test_user_comes_from_the_feed_when_not_said() -> None:
+    feed = lined("0.8.12.1", "0.8.2.0") | {"test_user": "Ana"}
+    assert [v["version"] for v in updates.newer(feed, "0.8.1.1")] == ["0.8.12.1"]
+    public = lined("0.8.2.0") | {"test_user": None}
+    assert [v["version"] for v in updates.newer(public, "0.8.12.1")] == ["0.8.2.0"]
+
+
+def test_a_version_from_before_the_lines_goes_on_to_its_owners_line() -> None:
+    feed = lined("0.8.12.1", "0.8.2.0", "0.6.18")
+    assert [v["version"] for v in updates.newer(feed, "0.6.18", test_user=False)] == ["0.8.2.0"]
+    assert [v["version"] for v in updates.newer(feed, "0.7.12", test_user=True)] == ["0.8.12.1"]
+
+
+def test_a_version_updates_yours_when_it_is_newer_on_your_line_or_takes_you_to_another() -> None:
+    assert updates.updates_from("0.8.2.0", "0.8.1.0") and not updates.updates_from("0.8.1.0", "0.8.2.0")
+    assert updates.updates_from("0.8.2.0", "0.8.12.1")  # a move to everyone's line, whatever the number
+    assert not updates.updates_from("0.8.12.1", "0.8.12.1")
+    assert updates.updates_from("0.8.0.0", "0.6.18") and not updates.updates_from("0.6.17", "0.6.18")

@@ -42,7 +42,7 @@ export function UpdatesSection() {
           <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ fontWeight: 500 }}>{status ? headline(status) : "…"}</span>
             <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
-              You have {status?.have ?? "a build from here"}
+              You have {status?.have_shown ?? status?.have ?? "a build from here"}
               {status?.checks ? ` · ${lookedAgo(status.last_checked, new Date())}` : ""}
             </span>
           </span>

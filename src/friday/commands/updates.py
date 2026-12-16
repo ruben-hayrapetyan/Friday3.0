@@ -163,7 +163,7 @@ def check(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
         for entry in feed["versions"]:
             notes[entry["version"]] = entry
         kv_set(conn, "update_notes", notes, user_id)
-        kv_set(conn, "update_newer", [v["version"] for v in net.newer(feed, mine)], user_id)
+        kv_set(conn, "update_newer", [v["version"] for v in net.newer(feed, mine, test_user=name is not None)], user_id)
         kv_set(conn, "update_checked", now_utc, user_id)
     conn.commit()
     return True
@@ -208,6 +208,7 @@ def entry_out(entry: dict) -> UpdateVersionOut:
     notes = entry.get("notes", {})
     return UpdateVersionOut(
         version=entry["version"],
+        shown=net.shown(entry["version"]),
         released=entry.get("released", ""),
         summary=notes.get("summary", ""),
         new=notes.get("new", []),
@@ -219,13 +220,16 @@ def entry_out(entry: dict) -> UpdateVersionOut:
 
 def whats_new(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     """What changed since the version you last saw, newest first, until you've read it (H118): the notes kept from
-    the checks made before updating."""
+    the checks made before updating, from your own line only (16 Dec: everyone's and test users' numbers don't line
+    up); come from another line (you joined or left test users), what's new in the version you have."""
     mine, seen = have(), kv_get(conn, "update_seen", None, user_id)
-    if not mine or not seen or net.version_key(mine) <= net.version_key(seen):
+    if not mine or not seen or not net.updates_from(mine, seen):
         return []
-    low, high = net.version_key(seen), net.version_key(mine)
     notes = kv_get(conn, "update_notes", {}, user_id)
-    between = [e for v, e in notes.items() if low < net.version_key(v) <= high]
+    line, low, high = net.line(mine), net.version_key(seen), net.version_key(mine)
+    if line is not None and net.line(seen) not in (None, line):
+        return [notes[mine]] if mine in notes else []
+    between = [e for v, e in notes.items() if net.line(v) in (None, line) and low < net.version_key(v) <= high]
     return sorted(between, key=lambda e: net.version_key(e["version"]), reverse=True)
 
 
@@ -234,13 +238,14 @@ def status(ctx: Ctx) -> UpdateStatusOut:
     mine = have()
     notes = kv_get(ctx.conn, "update_notes", {}, ctx.user_id)
     newer = [notes[v] for v in kv_get(ctx.conn, "update_newer", [], ctx.user_id) if v in notes]
-    if mine:
-        newer = [e for e in newer if net.version_key(e["version"]) > net.version_key(mine)]
+    if mine:  # what you've since installed isn't offered (a move to the other line is, whatever its number)
+        newer = [e for e in newer if net.updates_from(e["version"], mine)]
     checked = kv_get(ctx.conn, "update_checked", None, ctx.user_id)
     joined = kv_get(ctx.conn, "update_test_user", None, ctx.user_id)
     return UpdateStatusOut(
         checks=bool(feed_url() and mine),
         have=mine,
+        have_shown=net.shown(mine) if mine else None,
         # with its zone (19 Nov: without it, a Mac in another zone than Friday's read it hours off: "just now" always)
         last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes") if checked is not None else None,
         state=run.state,

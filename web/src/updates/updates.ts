@@ -119,15 +119,18 @@ export const forgetLooking = () => void (lookedAt = -Infinity)
 
 /** The newest version you could update to, or nothing. */
 export const newest = (status: UpdateStatus | undefined): UpdateVersion | undefined => status?.versions?.[0]
+/** A version as people see it (16 Dec): never its last number, a test users' one saying so; the whole number from a
+ * server from before, which sends no `shown`. */
+export const shownOf = (version: UpdateVersion | undefined): string => version?.shown || version?.version || ""
 
 /** "Friday is up to date", "Friday 0.3.0 is out", or what's going on. */
 export function headline(status: UpdateStatus): string {
   if (!status.checks) return "This Friday doesn't look for updates"
   if (status.state === "checking") return "Looking for a new version…"
-  if (status.state === "downloading") return `Downloading Friday ${newest(status)?.version ?? ""}`.trim()
-  if (status.state === "ready") return `Friday ${newest(status)?.version ?? ""} is ready to go in`
+  if (status.state === "downloading") return `Downloading Friday ${shownOf(newest(status))}`.trim()
+  if (status.state === "ready") return `Friday ${shownOf(newest(status))} is ready to go in`
   const next = newest(status)
-  return next ? `Friday ${next.version} is out` : "Friday is up to date"
+  return next ? `Friday ${shownOf(next)} is out` : "Friday is up to date"
 }
 
 /** When Friday last looked, as people say it: "just now", "5 minutes ago", "yesterday", "on November 3". */

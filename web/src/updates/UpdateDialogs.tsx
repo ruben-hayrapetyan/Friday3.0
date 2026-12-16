@@ -7,7 +7,7 @@ import { useEffect, useState } from "react"
 import { H, Icon } from "@/components/fr/controls"
 import { Modal } from "@/dialogs/Dialogs"
 import { useShell } from "@/shell/ShellContext"
-import { headline, newest, popupOpen, progressLine, type UpdateStatus, type UpdateVersion, useLookWhenOpened, useSwapWhenReady, useUpdateAct, useUpdates } from "./updates"
+import { headline, newest, popupOpen, shownOf, progressLine, type UpdateStatus, type UpdateVersion, useLookWhenOpened, useSwapWhenReady, useUpdateAct, useUpdates } from "./updates"
 
 const SECTIONS = [["new", "New"], ["changed", "Changed"], ["fixed", "Fixed"]] as const
 
@@ -15,7 +15,7 @@ const SECTIONS = [["new", "New"], ["changed", "Changed"], ["fixed", "Fixed"]] as
 export function Notes({ version, titled }: { version: UpdateVersion; titled: boolean }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {titled && <H size={18}>Friday {version.version}</H>}
+      {titled && <H size={18}>Friday {version.shown || version.version}</H>}
       <span style={{ textWrap: "pretty" }}>{version.summary}</span>
       {SECTIONS.map(([key, title]) =>
         version[key]?.length ? (
@@ -101,9 +101,9 @@ export function UpdateDialogs() {
     <Modal onClose={later} width={560} label="Update Friday">
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
-          <H size={24}>{working ? headline(status) : `Friday ${newest(status)?.version} is ready`}</H>
+          <H size={24}>{working ? headline(status) : `Friday ${shownOf(newest(status))} is ready`}</H>
           <span style={{ fontSize: 13, color: "var(--color-neutral-400)" }}>
-            You have {status.have}
+            You have {status.have_shown ?? status.have}
             {newest(status)?.test ? " · for test users, before everyone" : ""}
           </span>
         </div>
@@ -137,10 +137,10 @@ export function UpdateDialogs() {
 function WhatsNew({ status, onSeen }: { status: UpdateStatus; onSeen: () => void }) {
   const versions = status.whats_new ?? []
   return (
-    <Modal onClose={onSeen} width={560} label={`What's new in Friday ${status.have}`}>
+    <Modal onClose={onSeen} width={560} label={`What's new in Friday ${status.have_shown ?? status.have}`}>
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <span className="fr-kicker">Updated</span>
-        <H size={24}>What's new in Friday {status.have}</H>
+        <H size={24}>What's new in Friday {status.have_shown ?? status.have}</H>
       </div>
       <div className="fr-scroll-column" style={{ display: "flex", flexDirection: "column", gap: 18, maxHeight: "55vh", overflowY: "auto" }}>
         {versions.map((v) => (
