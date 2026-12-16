@@ -5,6 +5,12 @@ layers, in depth, and against a stream of generated situations. This file says w
 live, how to run them, and what every bug fix and new feature has to add. `tests/test_features.py` checks the parts
 of it a machine can check.
 
+**The order is always the same: tests first, then the code, then the tests.** A new feature, a change to how something
+works, a bug fix, a fix to a script or to the release tooling: the tests that say what it should do are written before
+the code, run, and seen to fail for the reason they were written; then the code is written; then those tests, the
+layers they touch and the whole suite are run green. A test written after its code is checked the same way, by taking
+the code away and watching it fail. (The owner, 16 Dec 2026: "first tests then build code then test".)
+
 Some runs below need machines an outside contributor won't have. "debian" is the owner's own Linux server, where he
 sends heavy runs with his `remote-run` script: where this file says "on debian", run the same command on your own
 computer (it's slower). "The Mac half" of the release check is what needs a Mac: the Mac app's tests, and the iPhone
@@ -70,11 +76,24 @@ on one side and a test fails until the file and the other side agree. The screen
    module you changed: no new surviving mutants.
 7. Write the test's comment with the date and what happened ("23 Nov, a user: …"), so the next reader knows why it's there.
 
-## Adding a feature
+## Adding a feature or changing how something works
 
-- Add it to `tests/features.toml`: its commands and queries and its pages.
-- Write all three layers before it ships: regular tests of each command and query, a headless test sending each over
-  HTTP, and a web test driving its page. Nothing goes on `tests/features_todo.txt` for a new feature.
+1. Say what it should do, as the person using it would see it, and write that down as tests before any code:
+   - a regular test at each function or command it adds or changes, cases at the edges included (empty, the most
+     there can be, the oldest and newest data it will meet);
+   - a headless test sending each new or changed command and query over HTTP to a real `fridayd`;
+   - a web test (or a screen test in `web/src`) driving each page it shows on; for the phone, its logic tests
+     (`iPhone/test.sh`) and a screen test;
+   - for scripts and release tooling, a test that runs the script's own checks on a scratch copy.
+2. Run them and watch each one fail, for the reason it was written (not an import error or a typo in the test).
+3. Add it to `tests/features.toml`: its commands and queries and its pages. Nothing goes on
+   `tests/features_todo.txt` for a new feature.
+4. Write the code, with one plain idea.
+5. Run the new tests green, then the layers it touches, then the whole suite (heavy runs on debian: `remote-run`),
+   then the mutation run of the module: no new surviving mutants.
+6. A change to what's already there also says what must keep working: the tests of the old behavior that still
+   holds stay, and the ones it changes are rewritten first, in step 1, never loosened afterwards to let the code
+   pass.
 - Words Friday says about the plan are checked against the plan: a new number or sentence gets a check in
   `web/scripts/agreement-check.mjs`.
 

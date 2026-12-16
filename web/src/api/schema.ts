@@ -13110,6 +13110,8 @@ export interface components {
             checks: boolean;
             /** Have */
             have: string | null;
+            /** Have Shown */
+            have_shown?: string | null;
             /** Last Checked */
             last_checked?: string | null;
             /**
@@ -13240,6 +13242,11 @@ export interface components {
         UpdateVersionOut: {
             /** Version */
             version: string;
+            /**
+             * Shown
+             * @default
+             */
+            shown?: string;
             /** Released */
             released: string;
             /** Summary */

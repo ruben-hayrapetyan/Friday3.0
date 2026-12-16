@@ -41200,6 +41200,17 @@
       ],
       "title": "Have"
      },
+     "have_shown": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Have Shown"
+     },
      "last_checked": {
       "anyOf": [
        {
@@ -41585,6 +41596,11 @@
      "version": {
       "type": "string",
       "title": "Version"
+     },
+     "shown": {
+      "type": "string",
+      "title": "Shown",
+      "default": ""
      },
      "released": {
       "type": "string",

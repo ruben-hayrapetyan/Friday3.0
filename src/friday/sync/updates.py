@@ -139,12 +139,58 @@ def linux_download(entry: dict) -> dict | None:
     return {"version": entry["version"], "url": linux["url"], "sha256": linux["sha256"], "bytes": linux.get("bytes")}
 
 
-def newer(feed: dict, have: str, linux: bool = False) -> list[dict]:
-    """The offered versions newer than the one you have, newest first: each one's notes are shown (H139). For Friday
-    for Linux, only those with a Linux download."""
-    mine = version_key(have)
-    found = [v for v in feed["versions"] if version_key(v["version"]) > mine and (not linux or linux_download(v))]
-    return sorted(found, key=lambda v: version_key(v["version"]), reverse=True)
+# Two lines of versions (16 Dec, the owner): a version's fourth number says whose it is, everyone's (.0) or test users'
+# (.1), and the two lines' first three numbers don't line up ("the test users can be on 0.8.12.1 and the public can be
+# on 0.8.2.0"). A version from before the lines has three numbers.
+EVERYONE, TEST = 0, 1
+
+
+def line(version: str) -> int | None:
+    """Whose line a version is on: EVERYONE, TEST, or None for one from before the lines."""
+    parts = version_key(version)
+    if len(parts) == 3:
+        return None
+    if len(parts) != 4 or parts[3] not in (EVERYONE, TEST):
+        raise UpdateError(f"{version!r} isn't a version number")
+    return parts[3]
+
+
+def shown(version: str) -> str:
+    """A version as people see it: never its last number; a test users' one says so ("0.9.0 (test)")."""
+    which = line(version)
+    if which is None:
+        return version
+    first = ".".join(version.split(".")[:3])
+    return f"{first} (test)" if which == TEST else first
+
+
+def updates_from(version: str, have: str) -> bool:
+    """Whether `version` would update the one you have: newer on your line, or a move to the other line whatever its
+    number (offered only when you join or leave test users: newer())."""
+    mine, theirs = line(have), line(version)
+    if mine is None or theirs is None or mine == theirs:
+        return version_key(version) > version_key(have)
+    return True
+
+
+def newer(feed: dict, have: str, test_user: bool | None = None, linux: bool = False) -> list[dict]:
+    """The versions offered to you, newest first, each with its notes (H139): your line's newer than yours. Your line
+    is test users' while you're one (`test_user`, else what the feed says: a test users' feed names them); on another
+    line than yours (you've joined or left), that line's newest, whatever its number. A version from before the lines
+    goes on to its owner's line; a feed from before them is read by number alone. For Friday for Linux, only those
+    with a Linux download."""
+    if test_user is None:
+        test_user = isinstance(feed.get("test_user"), str)
+    want = TEST if test_user else EVERYONE
+    usable = [v for v in feed["versions"] if not linux or linux_download(v)]
+    on_line = [v for v in usable if line(v["version"]) == want]
+    newest_first = lambda found: sorted(found, key=lambda v: version_key(v["version"]), reverse=True)  # noqa: E731
+    if all(line(v["version"]) is None for v in feed["versions"]):  # a feed from before the lines
+        return newest_first([v for v in usable if version_key(v["version"]) > version_key(have)])
+    mine = line(have)
+    if mine is not None and mine != want:
+        return newest_first(on_line)[:1]
+    return newest_first([v for v in on_line if version_key(v["version"]) > version_key(have)])
 
 
 def download(

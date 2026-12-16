@@ -609,7 +609,8 @@ class GoogleConnectOut(Model):
 class UpdateVersionOut(Model):
     """A version of Friday and its notes: a sentence, then New, Changed and Fixed."""
 
-    version: str
+    version: str  # its whole number: the last says whose line it is, .0 everyone's, .1 test users' (16 Dec)
+    shown: str = ""  # as people see it: never the last number, a test users' one saying so ("0.9.0 (test)")
     released: str  # 2026-11-07
     summary: str
     new: list[str] = []
@@ -632,6 +633,7 @@ class UpdateStatusOut(Model):
 
     checks: bool  # looks for updates: every Mac build but Friday Test (H169)
     have: str | None  # the version running
+    have_shown: str | None = None  # as people see it ("0.8.0", "0.9.0 (test)")
     last_checked: str | None = None  # Friday's clock with its zone: 2026-11-19T13:40+09:00
     state: Literal["idle", "checking", "downloading", "ready", "failed"]
     progress: float = 0.0  # while downloading, 0 to 1

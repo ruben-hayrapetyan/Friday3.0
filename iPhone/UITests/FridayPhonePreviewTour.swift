@@ -45,16 +45,26 @@ final class FridayPhonePreviewTour: XCTestCase {
         beat(1)
         mark("from")
         beat(1)  // the day at 2pm: classes, meals, work; math homework being timed
-        // a block held and dragged later: its new time shows as it moves, and it's pinned there
-        let gym = block("Gym")
-        XCTAssert(gym.waitForExistence(timeout: 5))
-        let from = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        from.press(forDuration: 0.5, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 75)), withVelocity: 160,
-                   thenHoldForDuration: 0.5)
-        // what's being timed, opened from the Now bar (its clock ticking keeps the app busy: each step here takes a
-        // moment of its own, so no beats; 14 Dec, the first all-pages cut ran past 30 seconds)
+        // 1.0.1 (16 Dec): the timer is what's new, so it leads. What's being timed, opened from the Now bar: a slice of
+        // the day, the time on the now line, what's left under it (its clock ticking keeps the app busy: each step
+        // takes a moment of its own, so few beats; 14 Dec, the first all-pages cut ran past 30 seconds)
         app.staticTexts["now.title"].tap()
         XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
+        beat(1.5)
+        app.swipeDown(velocity: .fast)
+        // something else timed alongside, from its card: two timers, as equals, side by side
+        let paper = block("Research paper")
+        XCTAssert(paper.waitForExistence(timeout: 5))
+        paper.tap()
+        let along = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Alongside")).firstMatch
+        XCTAssert(along.waitForExistence(timeout: 5))
+        along.tap()
+        app.swipeDown(velocity: .fast)
+        let part = app.buttons.matching(identifier: "now.part").firstMatch
+        XCTAssert(part.waitForExistence(timeout: 5), "the Now bar in halves")
+        part.tap()
+        XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
+        beat(1.5)
         app.swipeDown(velocity: .fast)
         // To-do: the list, and its first ticked off
         tab("To-do").tap()
@@ -69,12 +79,6 @@ final class FridayPhonePreviewTour: XCTestCase {
         app.buttons["Month"].tap()
         XCTAssert(app.descendants(matching: .any)["day.list"].waitForExistence(timeout: 5))
         beat(0.6)
-        // Meals & sleep
-        let meals = tab("Meals")
-        if meals.exists {
-            meals.tap()
-            beat(0.8)
-        }
         // the Inbox: what only you can decide
         tab("Inbox").tap()
         beat(1.2)

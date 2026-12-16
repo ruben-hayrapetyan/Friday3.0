@@ -113,26 +113,31 @@ def prepare(
 
 
 def test_a_prepared_version_waits_on_the_laptop_with_its_notes_and_checksum(setup: dict[str, Path]) -> None:
-    done = prepare(setup, "0.2.0")
+    done = prepare(setup, "0.2.0.0")
     assert done.returncode == 0, done.stderr
-    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0"
-    image = (folder / "Friday-0.2.0.dmg").read_bytes()
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0"
+    image = (folder / "Friday-0.2.0.dmg").read_bytes()  # everyone's file has the number they see (16 Dec)
     waiting = json.loads((folder / "candidate.json").read_text())
     assert waiting["sha256"] == hashlib.sha256(image).hexdigest() and waiting["bytes"] == len(image)
-    assert waiting["notes"] == NOTES and waiting["approved"] is False and waiting["version"] == "0.2.0"
+    assert waiting["notes"] == NOTES and waiting["approved"] is False and waiting["version"] == "0.2.0.0"
     repo = setup["repo"]
-    assert (repo / "VERSION").read_text().strip() == "0.2.0" and waiting["commit"] == git(repo, "rev-parse", "HEAD")
-    assert git(repo, "log", "-1", "--format=%s") == "Friday 0.2.0, prepared for release"
+    assert (repo / "VERSION").read_text().strip() == "0.2.0.0" and waiting["commit"] == git(repo, "rev-parse", "HEAD")
+    assert git(repo, "log", "-1", "--format=%s") == "Friday 0.2.0.0, prepared for release"
     numbered = ["VERSION", "pyproject.toml", "web/package.json", "uv.lock"]  # the hub numbers its own (C80)
     assert sorted(git(repo, "show", "--name-only", "--format=", "HEAD").splitlines()) == sorted(numbered)
-    assert all("0.2.0" in (repo / name).read_text() for name in numbered) and not git(repo, "status", "--porcelain")
+    assert all("0.2.0.0" in (repo / name).read_text() for name in ("VERSION", "pyproject.toml", "uv.lock"))
+    assert json.loads((repo / "web" / "package.json").read_text())["version"] == "0.2.0"  # npm takes three numbers
+    assert not git(repo, "status", "--porcelain")
     assert image[-512:-508] == b"koly"  # a real disk image (UDIF), not a copy of the folder
 
 
 @pytest.mark.parametrize(("version", "notes", "said"), [
-    ("2", NOTES, "a number like 0.2.0"),
-    ("0.2.0", {"summary": "", "new": ["x"]}, "summary sentence"),
-    ("0.2.0", {"summary": "s", "new": [], "changed": [], "fixed": []}, "at least one line"),
+    ("2", NOTES, "a number like 0.8.0.0"),
+    ("0.2.0", NOTES, "a number like 0.8.0.0"),  # four numbers since 16 Dec: the last says whose line it is
+    ("0.2.0.2", NOTES, "a number like 0.8.0.0"),
+    ("0.2.0.1", NOTES, "0.2.0.1 is test users' (it ends in .1): main prepares everyone's, ending in .0"),
+    ("0.2.0.0", {"summary": "", "new": ["x"]}, "summary sentence"),
+    ("0.2.0.0", {"summary": "s", "new": [], "changed": [], "fixed": []}, "at least one line"),
 ])  # fmt: skip
 def test_it_refuses_what_cant_be_released(setup: dict[str, Path], version: str, notes: dict, said: str) -> None:
     setup["notes"].write_text(json.dumps(notes))
@@ -143,11 +148,11 @@ def test_it_refuses_what_cant_be_released(setup: dict[str, Path], version: str, 
 
 def test_it_refuses_uncommitted_changes_and_needs_no_google_client(setup: dict[str, Path]) -> None:
     (setup["repo"] / "VERSION").write_text("9.9.9\n")
-    assert "commit or set aside" in prepare(setup, "0.2.0").stderr
+    assert "commit or set aside" in prepare(setup, "0.2.0.0").stderr
     git(setup["repo"], "checkout", "--", "VERSION")
     git(setup["repo"], "rm", "-q", "Mac/google_client.json")
     git(setup["repo"], "commit", "-qm", "no client")
-    assert "Google client" not in prepare(setup, "0.2.0").stderr  # downloads leave it out (C77)
+    assert "Google client" not in prepare(setup, "0.2.0.0").stderr  # downloads leave it out (C77)
 
 
 def test_where_the_hub_is_comes_from_a_private_file_and_is_said_when_missing(setup: dict[str, Path]) -> None:
@@ -155,7 +160,7 @@ def test_where_the_hub_is_comes_from_a_private_file_and_is_said_when_missing(set
     env = {"PATH": f"{setup['bin']}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(setup["laptop"]),
            "FRIDAY_PREPARE_APP": str(setup["app"])}  # fmt: skip
     script = str(setup["repo"] / "scripts" / "prepare-release.sh")
-    done = subprocess.run([script, "0.2.0", str(setup["notes"])], env=env, capture_output=True, text=True, timeout=60)
+    done = subprocess.run([script, "0.2.0.0", str(setup["notes"])], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode != 0 and "say where the hub is" in done.stderr
     assert "tailnet" not in (setup["repo"] / "scripts" / "prepare-release.sh").read_text()
 
@@ -166,19 +171,19 @@ def test_where_the_hub_is_comes_from_a_private_file_and_is_said_when_missing(set
 def test_the_app_is_signed_before_the_image_and_the_image_notarized_and_stapled_before_its_checksum(
     setup: dict[str, Path],
 ) -> None:
-    done = prepare(setup, "0.2.0")
+    done = prepare(setup, "0.2.0.0")
     assert done.returncode == 0, done.stderr
     calls = apple_calls(setup)
     me = "Developer ID Application: Ruben (TEAM1)"
     app_signed = next(i for i, c in enumerate(calls) if c.startswith("codesign") and c.endswith("/stage/Friday.app"))
     assert f"--sign {me} --options runtime --timestamp --entitlements" in calls[app_signed]
     assert "Mac/entitlements/app.plist" in calls[app_signed]
-    image = [i for i, c in enumerate(calls) if "Friday-0.2.0.dmg" in c]
+    image = [i for i, c in enumerate(calls) if "Friday-0.2.0.dmg" in c]  # everyone's: the number they see
     assert [calls[i].split()[:2] for i in image] == [
         ["codesign", "--sign"], ["xcrun", "notarytool"], ["xcrun", "stapler"], ["spctl", "--assess"]
     ]  # fmt: skip
     assert app_signed < image[0] and "--keychain-profile friday-notary --wait" in calls[image[1]]
-    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0"
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0"
     assert json.loads((folder / "candidate.json").read_text())["sha256"]
 
 
@@ -190,7 +195,7 @@ def test_without_a_certificate_or_a_notary_profile_nothing_is_built_numbered_or_
     setup: dict[str, Path], missing: str, said: str
 ) -> None:
     (setup["tmp"] / missing).touch()
-    done = prepare(setup, "0.2.0")
+    done = prepare(setup, "0.2.0.0")
     assert done.returncode != 0 and said in done.stderr  # it says how to fix it, not where a note says so
     assert git(setup["repo"], "log", "-1", "--format=%s") == "start"  # the version wasn't committed
     assert not (setup["laptop"] / "friday-releases").exists()
@@ -199,7 +204,7 @@ def test_without_a_certificate_or_a_notary_profile_nothing_is_built_numbered_or_
 
 def test_a_version_apple_wont_notarize_isnt_sent_and_apple_s_reasons_are_shown(setup: dict[str, Path]) -> None:
     (setup["tmp"] / "verdict").write_text("Invalid")
-    done = prepare(setup, "0.2.0")
+    done = prepare(setup, "0.2.0.0")
     assert done.returncode != 0 and "didn't notarize it (Invalid, submission sub-1)" in done.stderr
     assert "not signed with a valid Developer ID" in done.stderr  # notarytool's log of why
     assert not any(c.startswith("xcrun stapler") for c in apple_calls(setup))
@@ -208,7 +213,7 @@ def test_a_version_apple_wont_notarize_isnt_sent_and_apple_s_reasons_are_shown(s
 
 def test_a_named_certificate_and_profile_are_used_as_given(setup: dict[str, Path]) -> None:
     env = {"FRIDAY_SIGN_IDENTITY": "Developer ID Application: Other (TEAM2)", "FRIDAY_NOTARY_PROFILE": "mine"}
-    done = prepare(setup, "0.2.0", extra=env)
+    done = prepare(setup, "0.2.0.0", extra=env)
     assert done.returncode == 0, done.stderr
     calls = apple_calls(setup)
     assert not any(c.startswith("security") for c in calls)  # named, so not looked up
@@ -220,7 +225,7 @@ def test_a_release_without_the_app_keys_stops_before_building(setup: dict[str, P
     """11 Nov: downloads carry Friday's own app keys, so Trello, Microsoft, TickTick and Slack sign in for anyone; a
     release made where the keys file is missing would quietly have none, so it stops and says so."""
     (setup["repo"] / "Mac" / "app_keys.json").unlink()
-    done = prepare(setup, "0.2.0")
+    done = prepare(setup, "0.2.0.0")
     assert done.returncode != 0 and "No Mac/app_keys.json" in done.stderr
 
 
@@ -233,10 +238,12 @@ def test_test_users_version_of_a_fix_says_which_fix_it_goes_with(setup: dict[str
     (repo / "breaks.txt").write_text("a feature only test users have\n")
     git(repo, "add", "breaks.txt")
     git(repo, "commit", "-qm", "Breaks")
-    done = prepare(setup, "0.3.1", more=("--with", "0.2.1"))
+    done = prepare(setup, "0.3.1.1", more=("--with", "0.2.1.0"))
     assert done.returncode == 0, done.stderr
-    waiting = json.loads((setup["laptop"] / "friday-releases" / "candidates" / "0.3.1" / "candidate.json").read_text())
-    assert waiting["with"] == "0.2.1" and waiting["version"] == "0.3.1"
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.3.1.1"
+    waiting = json.loads((folder / "candidate.json").read_text())
+    assert waiting["with"] == "0.2.1.0" and waiting["version"] == "0.3.1.1"
+    assert (folder / "Friday-0.3.1-test.dmg").exists()  # test users' file says it's theirs
     assert "same_as_with" not in waiting  # test users' line has more than everyone's: its notes for everyone are asked
 
 
@@ -248,19 +255,21 @@ def test_test_users_version_the_same_as_everyones_says_so(setup: dict[str, Path]
     git(repo, "branch", "-M", "main")
     git(repo, "checkout", "-qb", "next")
     if numbers:
-        (repo / "VERSION").write_text("0.3.0\n")
+        (repo / "VERSION").write_text("0.3.0.1\n")
         git(repo, "add", "VERSION")
         git(repo, "commit", "-qm", "test users' number")
-    done = prepare(setup, "0.3.1", more=("--with", "0.2.1"))
+    done = prepare(setup, "0.3.1.1", more=("--with", "0.2.1.0"))
     assert done.returncode == 0, done.stderr
-    waiting = json.loads((setup["laptop"] / "friday-releases" / "candidates" / "0.3.1" / "candidate.json").read_text())
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.3.1.1"
+    waiting = json.loads((folder / "candidate.json").read_text())
     assert waiting["same_as_with"] is True
 
 
 def test_only_with_with_is_anything_the_same(setup: dict[str, Path]) -> None:
-    done = prepare(setup, "0.2.1")
+    done = prepare(setup, "0.2.1.0")
     assert done.returncode == 0, done.stderr
-    waiting = json.loads((setup["laptop"] / "friday-releases" / "candidates" / "0.2.1" / "candidate.json").read_text())
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.1.0"
+    waiting = json.loads((folder / "candidate.json").read_text())
     assert "same_as_with" not in waiting
 
 
@@ -273,13 +282,28 @@ def test_test_users_version_of_a_fix_needs_main_taken_in_first(setup: dict[str, 
     git(repo, "add", "fix.txt")
     git(repo, "commit", "-qm", "The fix")
     git(repo, "checkout", "-q", "next")
-    done = prepare(setup, "0.3.1", more=("--with", "0.2.1"))
+    done = prepare(setup, "0.3.1.1", more=("--with", "0.2.1.0"))
     assert done.returncode != 0 and "merge main into this line first" in done.stderr
     assert apple_calls(setup) == [] and not (setup["laptop"] / "friday-releases").exists()
-    for more, said in ((("--with", "0.4.0"), "0.4.0 isn't older than 0.3.1"), (("--with",), "--with names"),
+    for more, said in ((("--with", "0.4.0.1"), "--with names everyone's version"),
+                       (("--with", "0.2.1"), "--with names"), (("--with",), "--with names"),
                        (("--and",), "unknown option --and")):  # fmt: skip
-        done = prepare(setup, "0.3.1", more=more)
+        done = prepare(setup, "0.3.1.1", more=more)
         assert done.returncode != 0 and said in done.stderr, done.stderr
+
+
+def test_the_two_lines_numbers_dont_line_up(setup: dict[str, Path]) -> None:
+    """16 Dec, the owner: "the test users can be on 0.8.12.1 and the public can be on 0.8.2.0": test users' version of
+    a fix can have a lower number than everyone's (nothing says one line's number from the other's); and a line
+    prepares only its own numbers."""
+    repo = setup["repo"]
+    git(repo, "branch", "-M", "main")
+    git(repo, "checkout", "-qb", "next")
+    done = prepare(setup, "0.8.12.1", more=("--with", "0.9.2.0"))
+    assert done.returncode == 0, done.stderr
+    done = prepare(setup, "0.8.13.0")
+    said = "0.8.13.0 is everyone's (it ends in .0): test users' versions end in .1"
+    assert done.returncode != 0 and said in done.stderr
 
 
 # The train under everyone's own number (24 Nov, #22, your answers: "Ask, then Release", the number typed each time):
@@ -289,26 +313,26 @@ EVERYONE = {"summary": "Breaks, for everyone.", "new": ["Breaks"], "changed": []
 
 
 def two_lines(setup: dict[str, Path], approved: bool = True, clash: bool = False) -> str:
-    """main at 0.2.0; test users' line at 0.3.0 with a feature, recorded in the hub as out with them."""
+    """main at 0.2.0.0; test users' line at 0.3.0.1 with a feature, recorded in the hub as out with them."""
     repo = setup["repo"]
     git(repo, "branch", "-M", "main")
     git(repo, "checkout", "-qb", "next")
     (repo / "breaks.txt").write_text("a feature only test users have\n")
     git(repo, "add", "breaks.txt")
     git(repo, "commit", "-qm", "Breaks")
-    subprocess.run(["python3", "scripts/set_version.py", "0.3.0"], cwd=repo, check=True, capture_output=True)
-    git(repo, "commit", "-qam", "Friday 0.3.0, prepared for release")
+    subprocess.run(["python3", "scripts/set_version.py", "0.3.0.1"], cwd=repo, check=True, capture_output=True)
+    git(repo, "commit", "-qam", "Friday 0.3.0.1, prepared for release")
     tested = git(repo, "rev-parse", "HEAD")
     git(repo, "checkout", "-q", "main")
-    subprocess.run(["python3", "scripts/set_version.py", "0.2.0"], cwd=repo, check=True, capture_output=True)
-    git(repo, "commit", "-qam", "Friday 0.2.0, prepared for release")  # the version files differ both ways
+    subprocess.run(["python3", "scripts/set_version.py", "0.2.0.0"], cwd=repo, check=True, capture_output=True)
+    git(repo, "commit", "-qam", "Friday 0.2.0.0, prepared for release")  # the version files differ both ways
     if clash:
         (repo / "breaks.txt").write_text("something else on main\n")
         git(repo, "add", "breaks.txt")
         git(repo, "commit", "-qm", "A clash")
     record = setup["laptop"] / "friday-releases" / "testing.json"
     record.parent.mkdir(parents=True)
-    out = {"version": "0.3.0", "state": "out", "commit": tested}
+    out = {"version": "0.3.0.1", "state": "out", "commit": tested}
     out |= {"everyone_notes": EVERYONE, "everyone_approved": approved}
     record.write_text(json.dumps({"versions": [out]}))
     return tested
@@ -323,33 +347,38 @@ def train(setup: dict[str, Path], version: str, tested: str) -> subprocess.Compl
 
 def test_the_train_prepares_test_users_version_under_everyones_number(setup: dict[str, Path]) -> None:
     tested = two_lines(setup)
-    done = train(setup, "0.2.1", "0.3.0")
+    done = train(setup, "0.2.1.0", "0.3.0.1")
     assert done.returncode == 0, done.stderr
     repo = setup["repo"]
-    waiting = json.loads((setup["laptop"] / "friday-releases" / "candidates" / "0.2.1" / "candidate.json").read_text())
-    assert waiting["version"] == "0.2.1" and waiting["train"] == "0.3.0" and waiting["notes"] == EVERYONE
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.1.0"
+    waiting = json.loads((folder / "candidate.json").read_text())
+    assert waiting["version"] == "0.2.1.0" and waiting["train"] == "0.3.0.1" and waiting["notes"] == EVERYONE
+    assert (folder / "Friday-0.2.1.dmg").exists()
     assert waiting["commit"] == git(repo, "rev-parse", "HEAD")
     assert git(repo, "rev-parse", "--abbrev-ref", "HEAD") == "main"
-    assert git(repo, "log", "-1", "--format=%s") == "Friday 0.2.1, prepared for release"
-    assert git(repo, "log", "-1", "--format=%s", "HEAD~1") == "Test users' 0.3.0 for everyone, as 0.2.1 (the train)"
+    assert git(repo, "log", "-1", "--format=%s") == "Friday 0.2.1.0, prepared for release"
+    assert git(repo, "log", "-1", "--format=%s", "HEAD~1") == "Test users' 0.3.0.1 for everyone, as 0.2.1.0 (the train)"
     assert git(repo, "merge-base", "--is-ancestor", tested, "HEAD") == ""  # their commit is in main
-    assert (repo / "breaks.txt").exists() and (repo / "VERSION").read_text().strip() == "0.2.1"
-    assert all("0.2.1" in (repo / f).read_text() for f in ("pyproject.toml", "web/package.json", "uv.lock"))
+    assert (repo / "breaks.txt").exists() and (repo / "VERSION").read_text().strip() == "0.2.1.0"
+    assert all("0.2.1.0" in (repo / f).read_text() for f in ("pyproject.toml", "uv.lock"))
+    assert json.loads((repo / "web" / "package.json").read_text())["version"] == "0.2.1"
     assert not git(repo, "status", "--porcelain")
 
 
 @pytest.mark.parametrize(("case", "said"), [
-    ("unapproved", "approve 0.3.0's notes for everyone in the hub first"),
+    ("unapproved", "approve 0.3.0.1's notes for everyone in the hub first"),
     ("not main", "the train is prepared on main"),
     ("clash", "doesn't merge into main cleanly (breaks.txt)"),
-    ("unknown", "test users never had 0.3.9"),
-    ("same number", "name that number, not 0.3.0"),
+    ("unknown", "test users never had 0.3.9.1"),
+    ("test users' number", "0.3.0.1 is test users' (it ends in .1): main prepares everyone's, ending in .0"),
+    ("everyone's number", "--train names test users' version, like 0.9.0.1"),
 ])  # fmt: skip
 def test_the_train_refuses_what_it_cant_do(setup: dict[str, Path], case: str, said: str) -> None:
     two_lines(setup, approved=case != "unapproved", clash=case == "clash")
     if case == "not main":
         git(setup["repo"], "checkout", "-q", "next")
-    version, tested = {"unknown": ("0.2.1", "0.3.9"), "same number": ("0.3.0", "0.3.0")}.get(case, ("0.2.1", "0.3.0"))
+    version, tested = {"unknown": ("0.2.1.0", "0.3.9.1"), "test users' number": ("0.3.0.1", "0.3.0.1"),
+                       "everyone's number": ("0.2.1.0", "0.2.0.0")}.get(case, ("0.2.1.0", "0.3.0.1"))  # fmt: skip
     before = git(setup["repo"], "rev-parse", "HEAD")
     done = train(setup, version, tested)
     assert done.returncode != 0 and said in done.stderr, done.stderr

@@ -149,3 +149,14 @@ def test_a_heavy_week_three_weeks_in_plans_without_writing_into_the_app(download
     time.sleep(5)  # the plans after the first
     assert snapshot(downloaded.app) == downloaded.before
     assert any(downloaded.cache.rglob("*.nbi")), "the shipped planner wasn't copied to Caches"
+
+
+def test_its_info_carries_fridays_whole_version_and_macos_three_numbers() -> None:
+    """16 Dec, the owner: versions end in .0 (everyone's) or .1 (test users'); macOS's version fields take three numbers
+    (what Finder and About show), so the whole number Friday's updater compares is its own key, FridayVersion."""
+    import plistlib  # noqa: PLC0415
+
+    info = plistlib.loads((BUILT / "Contents" / "Info.plist").read_bytes())
+    whole = info["FridayVersion"].split(".")  # three numbers for a build from before the lines (0.6.18, 0.7.12)
+    assert len(whole) == 3 or (len(whole) == 4 and whole[3] in ("0", "1")), whole
+    assert info["CFBundleShortVersionString"] == info["CFBundleVersion"] == ".".join(whole[:3])

@@ -71,11 +71,15 @@ final class SampleSwitch: ObservableObject {
     func open(_ sample: SampleStore? = SampleStore.bundled()) {
         guard let store = sample else { return }
         Clock.shift = store.shift()
+        // the App Store's pictures (FRIDAY_HOLD_CLOCK, iPhone/store-shots.sh): held at the sample's minute, the one
+        // their status bar shows (16 Dec: a tour past the minute read 2:09 over a 2:10pm now line)
+        if ProcessInfo.processInfo.environment["FRIDAY_HOLD_CLOCK"] != nil { Clock.hold(Words.date(store.made, in: store.timezone)) }
         phone = Phone(store: store, sample: true)
     }
 
     func close() {
         Clock.shift = Clock.given
+        Clock.hold(nil)
         phone = nil
     }
 }

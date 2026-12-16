@@ -38,6 +38,9 @@ EXECUTABLE="Friday"
 # Its own id, so it runs beside the Swift app until the switch without sharing its settings or login item.
 BUNDLE_ID="com.rubenhayrapetyan.friday.web"
 VERSION="$(tr -d '[:space:]' < ../VERSION)"  # set by scripts/prepare-release.sh
+# macOS's version fields (what Finder and About show) take three numbers; Friday's whole number, whose last says whose
+# line it is (16 Dec: .0 everyone's, .1 test users'), is its own key, FridayVersion, which the updater compares
+MAC_VERSION="$(echo "$VERSION" | cut -d. -f1-3)"
 TEST_PLIST="" RIBBON=() FEED_PLIST="" SCHEME="friday"
 # Every build but Friday Test looks at the site's feed (H169). Friday Test never does: the site's update is the regular
 # Friday, which would open on your data.
@@ -92,8 +95,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key>        <string>$BUNDLE_ID</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key>           <string>$VERSION</string>
+    <key>CFBundleShortVersionString</key><string>$MAC_VERSION</string>
+    <key>CFBundleVersion</key>           <string>$MAC_VERSION</string>
+    <key>FridayVersion</key>             <string>$VERSION</string>
     <key>FridayBuild</key>               <string>$(date -u +%Y%m%dT%H%M%SZ)-$$</string>
     <key>LSMinimumSystemVersion</key>    <string>14.0</string>
     <key>LSApplicationCategoryType</key> <string>public.app-category.productivity</string>

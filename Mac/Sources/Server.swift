@@ -96,9 +96,14 @@ final class Server: ObservableObject {
         let feed: String?
         var build: String? = nil  // stamped by each build (FridayBuild): its server says so in `status`
 
+        /// The version Friday runs: its whole number (FridayVersion: the last number says whose line it is, 16 Dec);
+        /// a build from before that key, macOS's own three-number field.
+        static func version(info: [String: Any]) -> String? {
+            (info["FridayVersion"] as? String) ?? (info["CFBundleShortVersionString"] as? String)
+        }
+
         static var running: ThisApp? {
-            guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            else { return nil }
+            guard let version = version(info: Bundle.main.infoDictionary ?? [:]) else { return nil }
             return ThisApp(version: version, path: Bundle.main.bundlePath,
                            feed: Bundle.main.object(forInfoDictionaryKey: "FridayUpdateFeed") as? String,
                            build: Bundle.main.object(forInfoDictionaryKey: "FridayBuild") as? String)
