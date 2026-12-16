@@ -1640,5 +1640,15 @@ await test("timed: Wrong start time? and Forgot to stop? go to the Mac for that 
     check(stopped?["at"] as? String == "2026-10-19T09:30" && stopped?["done"] == nil, "stopped as of 9:30, not done: \(String(describing: stopped))")
 }
 
+await test("the App Store's pictures hold the clock at the sample's minute, the status bar's (16 Dec: it read 2:09, the now line 2:10pm)") {
+    guard let store = SampleStore(json: try Data(contentsOf: URL(fileURLWithPath: "Resources/SampleWeek.json")))
+    else { return check(false, "the sample") }
+    let at = Words.date(store.made, in: store.timezone)!
+    Clock.hold(at)
+    check(Clock.now(Date()) == at && Clock.now(Date().addingTimeInterval(95)) == at, "held, however long the tour takes")
+    Clock.hold(nil)
+    check(Clock.now(at) == at.addingTimeInterval(Clock.shift * 60), "let go: running again")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
