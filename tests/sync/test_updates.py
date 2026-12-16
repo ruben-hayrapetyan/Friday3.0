@@ -232,3 +232,10 @@ def test_a_version_updates_yours_when_it_is_newer_on_your_line_or_takes_you_to_a
     assert updates.updates_from("0.8.2.0", "0.8.12.1")  # a move to everyone's line, whatever the number
     assert not updates.updates_from("0.8.12.1", "0.8.12.1")
     assert updates.updates_from("0.8.0.0", "0.6.18") and not updates.updates_from("0.6.17", "0.6.18")
+
+
+def test_a_test_user_with_no_test_version_out_is_offered_nothing_of_everyones() -> None:
+    """A feed on the lines with nothing on yours (test users' version taken back) offers nothing: the number rule is
+    only for feeds from before the lines, and everyone's higher number says nothing of test users' line."""
+    feed = lined("0.9.5.0", "0.9.4.0") | {"test_user": "Ana"}
+    assert updates.newer(feed, "0.9.0.1") == []

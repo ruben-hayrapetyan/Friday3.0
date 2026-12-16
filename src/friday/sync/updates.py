@@ -161,7 +161,7 @@ def newer(feed: dict, have: str, test_user: bool | None = None) -> list[dict]:
     want = TEST if test_user else EVERYONE
     on_line = [v for v in feed["versions"] if line(v["version"]) == want]
     newest_first = lambda found: sorted(found, key=lambda v: version_key(v["version"]), reverse=True)  # noqa: E731
-    if not on_line:  # a feed from before the lines
+    if all(line(v["version"]) is None for v in feed["versions"]):  # a feed from before the lines
         return newest_first([v for v in feed["versions"] if version_key(v["version"]) > version_key(have)])
     mine = line(have)
     if mine is not None and mine != want:
