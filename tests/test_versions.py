@@ -33,8 +33,12 @@ def versions(root: Path) -> dict[str, str]:
 
 
 def test_every_file_names_the_same_version() -> None:
+    """web/package.json takes npm's three numbers: the version without its last, which says whose line it is
+    (16 Dec)."""
     found = versions(REPO)
+    whole = found.pop("web/package.json")
     assert len(set(found.values())) == 1, found
+    assert whole == ".".join(found["VERSION"].split(".")[:3]), (whole, found)
 
 
 def test_setting_a_version_writes_every_file_and_nothing_else(tmp_path: Path) -> None:
@@ -42,8 +46,10 @@ def test_setting_a_version_writes_every_file_and_nothing_else(tmp_path: Path) ->
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / name, tmp_path / name)
     before = (tmp_path / "uv.lock").read_text()
-    assert set_version(tmp_path, "9.8.7") == FILES
-    assert set(versions(tmp_path).values()) == {"9.8.7"}
+    assert set_version(tmp_path, "9.8.7.1") == FILES
+    found = versions(tmp_path)
+    assert found.pop("web/package.json") == "9.8.7"  # npm takes three numbers
+    assert set(found.values()) == {"9.8.7.1"}
     after = (tmp_path / "uv.lock").read_text()
     assert len(before.splitlines()) == len(after.splitlines())  # one line changed, the rest as it was
     assert sum(a != b for a, b in zip(before.splitlines(), after.splitlines(), strict=True)) == 1
@@ -61,7 +67,7 @@ def test_only_the_projects_own_entries_change() -> None:
 
 
 def test_a_version_must_be_a_number() -> None:
-    with pytest.raises(ValueError, match="like 0.4.0"):
+    with pytest.raises(ValueError, match="like 0.8.0.0"):
         set_version(REPO, "next")
 
 
@@ -74,11 +80,24 @@ def test_a_file_whose_version_isnt_found_stops_it_before_anything_is_written(tmp
     (tmp_path / "pyproject.toml").write_text(toml.replace("[project]\n", '[project]\nkeywords = ["plan"]\n', 1))
     before = {name: (tmp_path / name).read_text() for name in FILES}
     with pytest.raises(ValueError, match="pyproject.toml"):
-        set_version(tmp_path, "9.8.7")
+        set_version(tmp_path, "9.8.7.0")
     assert {name: (tmp_path / name).read_text() for name in FILES} == before
 
 
 def test_a_missing_file_is_said_not_made(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="VERSION"):
-        set_version(tmp_path, "9.8.7")
+        set_version(tmp_path, "9.8.7.0")
     assert not (tmp_path / "VERSION").exists()
+
+
+@pytest.mark.parametrize("wrong", ["9.8.7", "9.8.7.2", "9.8", "9.8.7.0.1", "v9.8.7.0"])
+def test_a_version_has_four_numbers_the_last_saying_whose_line_it_is(tmp_path: Path, wrong: str) -> None:
+    """16 Dec, the owner: everyone's versions end in .0, test users' in .1 ("the test users can be on 0.8.12.1 and the
+    public can be on 0.8.2.0"); nothing else is a version, and nothing is written for one."""
+    for name in FILES:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / name, tmp_path / name)
+    before = {name: (tmp_path / name).read_text() for name in FILES}
+    with pytest.raises(ValueError, match="like 0.8.0.0"):
+        set_version(tmp_path, wrong)
+    assert {name: (tmp_path / name).read_text() for name in FILES} == before

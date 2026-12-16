@@ -6,7 +6,7 @@
 # the admin hub for you to edit and approve the notes and press
 # Release to test users or Release to everyone (H224–H227). Nothing is released here.
 #
-#   scripts/prepare-release.sh VERSION NOTES.json [--with EVERYONES_VERSION]
+#   scripts/prepare-release.sh VERSION NOTES.json [--with EVERYONES_VERSION]    (0.8.0.0 on main, 0.9.0.1 on theirs)
 #   scripts/prepare-release.sh VERSION --train TEST_USERS_VERSION
 #
 # The train (H236, #22): what test users have goes to everyone under everyone's own number (24 Nov, your answers:
@@ -37,14 +37,30 @@ HOST="${FRIDAY_RELEASE_HOST:-}"
 die() { echo "Not prepared: $1" >&2; exit 1; }
 [ -n "$HOST" ] || die "say where the hub is: FRIDAY_RELEASE_HOST in $RELEASE_ENV"
 
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the version should be a number like 0.2.0, not '$VERSION'"
+# Four numbers (16 Dec, the owner): the last says whose line it is, .0 everyone's (prepared on main) and .1 test users'
+# (on their line); the two lines' first three numbers don't line up ("the test users can be on 0.8.12.1 and the public
+# can be on 0.8.2.0"), and nobody sees the last: files are named by the number people see.
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[01]$ ]] \
+  || die "the version should be a number like 0.8.0.0 (everyone's) or 0.9.0.1 (test users'), not '$VERSION'"
+EVERYONE_BRANCH="${FRIDAY_EVERYONE_BRANCH:-main}"
+ON_BRANCH="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)"
+[ "$NOTES" != "--train" ] || [ "$ON_BRANCH" = "$EVERYONE_BRANCH" ] \
+  || die "the train is prepared on $EVERYONE_BRANCH: switch to it first"
+if [ "$ON_BRANCH" = "$EVERYONE_BRANCH" ]; then
+  [ "${VERSION##*.}" = 0 ] \
+    || die "$VERSION is test users' (it ends in .1): $EVERYONE_BRANCH prepares everyone's, ending in .0"
+else
+  [ "${VERSION##*.}" = 1 ] || die "$VERSION is everyone's (it ends in .0): test users' versions end in .1"
+fi
+SHOWN="${VERSION%.*}"  # the number people see; test users' files say they're theirs
+if [ "${VERSION##*.}" = 1 ]; then FILE_NAME="Friday-$SHOWN-test" VOLUME="Friday $SHOWN (test)"
+else FILE_NAME="Friday-$SHOWN" VOLUME="Friday $SHOWN"; fi
 WORK="$(mktemp -d)"
 trap 'rm -r "$WORK"' EXIT
 TRAIN="" TRAIN_COMMIT=""
 if [ "$NOTES" = "--train" ]; then
   TRAIN="${3:-}"
-  [[ "$TRAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--train names the version test users have, like 0.7.1"
-  [ "$TRAIN" != "$VERSION" ] || die "the train gives everyone test users' $TRAIN under everyone's own number: name that number, not $TRAIN"
+  [[ "$TRAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.1$ ]] || die "--train names test users' version, like 0.9.0.1"
   ssh "$HOST" "cat friday-releases/testing.json" > "$WORK/testing.json" 2>/dev/null \
     || die "the hub's record of test users' versions couldn't be read from $HOST"
   TRAIN_COMMIT="$(python3 -I - "$WORK/testing.json" "$TRAIN" "$WORK/notes.json" <<'PY'
@@ -78,23 +94,18 @@ WITH=""
 shift 2
 while [ $# -gt 0 ]; do
   case "$1" in
-    --with) [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-              || die "--with names everyone's version this goes to test users with, like 0.6.6"
+    --with) [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.0$ ]] \
+              || die "--with names everyone's version this goes to test users with, like 0.8.0.0"
             WITH="$2"; shift 2 ;;
     *) die "unknown option $1" ;;
   esac
 done
-if [ -n "$WITH" ]; then
-  python3 -I -c 'import sys; key = lambda v: tuple(map(int, v.split("."))); sys.exit(key(sys.argv[1]) >= key(sys.argv[2]))' \
-    "$WITH" "$VERSION" || die "$WITH isn't older than $VERSION: test users' version of a fix is numbered on their line, above it"
-fi
 unset FRIDAY_GOOGLE_CLIENT  # downloads leave Google's client out (C77): Google lets in only listed test users
 export FRIDAY_RELEASE=1  # downloads carry Friday's own app keys (Mac/app_keys.json): Trello, Microsoft, TickTick,
                         # Slack sign in for anyone (11 Nov); a release without the file says so and stops
 [ -f "$REPO/Mac/app_keys.json" ] || { echo "No Mac/app_keys.json: downloads would have no Trello, Microsoft, TickTick or Slack" >&2; exit 1; }
 cd "$REPO"
 git diff --quiet HEAD -- || die "commit or set aside your changes first: a version is built from a commit"
-EVERYONE_BRANCH="${FRIDAY_EVERYONE_BRANCH:-main}"
 if [ -n "$WITH" ] && ! git merge-base --is-ancestor "$EVERYONE_BRANCH" HEAD; then
   die "merge $EVERYONE_BRANCH into this line first: test users' version of $WITH needs its fix"
 fi
@@ -163,8 +174,8 @@ Mac/sign.sh "$WORK/stage/Friday.app" "$IDENTITY" || die "the app couldn't be sig
 
 echo "==> Making the disk image"
 ln -s /Applications "$WORK/stage/Applications"
-DMG="$WORK/Friday-$VERSION.dmg"
-hdiutil create -quiet -volname "Friday $VERSION" -srcfolder "$WORK/stage" -format ULFO -ov "$DMG"
+DMG="$WORK/$FILE_NAME.dmg"
+hdiutil create -quiet -volname "$VOLUME" -srcfolder "$WORK/stage" -format ULFO -ov "$DMG"
 codesign --sign "$IDENTITY" --timestamp "$DMG" || die "the disk image couldn't be signed"
 
 echo "==> Notarizing (Apple checks it; usually a few minutes)"
@@ -196,6 +207,6 @@ PY
 echo "==> Uploading to the laptop ($HOST)"
 # candidate.json goes last: the hub shows a version only once all of it has arrived
 ssh "$HOST" "mkdir -p friday-releases/candidates/$VERSION && rm -f friday-releases/candidates/$VERSION/candidate.json"
-scp -q "$DMG" "$HOST:friday-releases/candidates/$VERSION/Friday-$VERSION.dmg"
+scp -q "$DMG" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME.dmg"
 scp -q "$WORK/candidate.json" "$HOST:friday-releases/candidates/$VERSION/candidate.json"
 echo "Friday $VERSION waits in the hub${FRIDAY_HUB_URL:+: $FRIDAY_HUB_URL}"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# A released version on GitHub, from the Mac: tags the commit it was built from as vX.Y.Z and
+# A released version on GitHub, from the Mac: tags the commit it was built from as vX.Y.Z (the number people see) and
 # makes a GitHub Release with its notes and a link to the site for the download, from releases/released.json. The hub
 # does this itself on Release once it has its token; this is for a version it couldn't, and for 0.2.0 and 0.3.0,
 # released before it could (H175). Uses `gh`, signed in as you. A version already there is left as it is.
@@ -9,7 +9,11 @@ set -euo pipefail
 VERSION="${1:-}" LATEST="${2:-}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 die() { echo "Not on GitHub: $1" >&2; exit 1; }
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the version should be a number like 0.3.0, not '$VERSION'"
+# Four numbers since 16 Dec, the last saying whose line it is: everyone's (.0) go on GitHub under the number people see
+# (0.8.0.0 as v0.8.0); test users' (.1) never do (nothing public changes until a version is released to everyone).
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[01]$ ]] || die "the version should be a number like 0.8.0.0, not '$VERSION'"
+[ "${VERSION##*.}" = 0 ] || die "$VERSION is test users': only everyone's versions go on GitHub"
+SHOWN="${VERSION%.*}"
 command -v gh >/dev/null || die "the GitHub command (gh) isn't installed: brew install gh, then gh auth login"
 WORK="$(mktemp -d)"
 trap 'rm -r "$WORK"' EXIT
@@ -27,10 +31,10 @@ open(f"{work}/notes.md", "w").write("\n".join(lines))
 open(f"{work}/commit", "w").write(found["commit"])
 PY
 cd "$REPO"
-if gh release view "v$VERSION" >/dev/null 2>&1; then
-    echo "Already on GitHub as v$VERSION."
+if gh release view "v$SHOWN" >/dev/null 2>&1; then
+    echo "Already on GitHub as v$SHOWN."
     exit 0
 fi
-gh release create "v$VERSION" --target "$(cat "$WORK/commit")" --title "Friday $VERSION" \
+gh release create "v$SHOWN" --target "$(cat "$WORK/commit")" --title "Friday $SHOWN" \
     --notes-file "$WORK/notes.md" --latest="$([ "$LATEST" = "--not-latest" ] && echo false || echo true)"
-echo "On GitHub as v$VERSION."
+echo "On GitHub as v$SHOWN."

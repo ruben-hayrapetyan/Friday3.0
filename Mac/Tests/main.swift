@@ -504,6 +504,14 @@ test("a build with a feed tells its server the feed; every bundled one its versi
     check(built["FRIDAY_UPDATE_FEED"] == nil && built["FRIDAY_APP_VERSION"] == "0.2.0", "a build without a feed (Friday Test) never looks")
 }
 
+test("the version Friday runs is its whole number; macOS's own field has three (16 Dec: .0 everyone's, .1 test users')") {
+    check(Server.ThisApp.version(info: ["FridayVersion": "0.9.0.1", "CFBundleShortVersionString": "0.9.0"]) == "0.9.0.1",
+          "the whole number, whose line it is in its last")
+    check(Server.ThisApp.version(info: ["CFBundleShortVersionString": "0.6.18"]) == "0.6.18",
+          "a build from before the lines: macOS's field")
+    check(Server.ThisApp.version(info: [:]) == nil, "none: not a bundled app")
+}
+
 test("the updater swaps in only a Friday.app the server unpacked into its updates folder") {
     let cache = URL(fileURLWithPath: "/Users/someone/Library/Caches/Friday/updates")
     check(Updater.accepted("/Users/someone/Library/Caches/Friday/updates/0.2.0/Friday.app", cache: cache) != nil, "its own")

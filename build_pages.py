@@ -110,11 +110,17 @@ def offered(record: dict) -> list[dict]:
     return sorted(found, key=lambda v: tuple(int(p) for p in v["version"].split(".")), reverse=True)
 
 
+def seen(version: str) -> str:
+    """Everyone's version as people see it (16 Dec: its last number, .0, says whose line it is, and nobody sees it)."""
+    parts = version.split(".")
+    return ".".join(parts[:3]) if len(parts) == 4 else version
+
+
 def versions(record: dict) -> str:
     """What's new: each offered version's notes; the current one with its download."""
     parts = []
     for v in offered(record):
-        name = html.escape(v["version"])
+        name = html.escape(seen(v["version"]))
         current = v["version"] == record["current"]  # its download, matched to the computer like the home page's (H189)
         download = f' · <a href="/get/Friday-{name}.dmg" download data-download>Download</a>' if current else ""
         other = '\n  <p class="other" data-download-other hidden></p>' if current else ""
@@ -174,8 +180,8 @@ def fill(body: str, record: dict, root: Path = HERE) -> str:
     if "{{terms}}" in body:
         body = body.replace("{{terms}}", terms_html((root / TERMS).read_text()))
     return (body.replace("{{versions}}", versions(record))
-            .replace("{{version}}", live["version"])
-            .replace("{{dmg}}", f"/get/Friday-{live['version']}.dmg")
+            .replace("{{version}}", seen(live["version"]))
+            .replace("{{dmg}}", f"/get/Friday-{seen(live['version'])}.dmg")
             .replace("{{size}}", notes_.megabytes(live["bytes"])))  # fmt: skip
 
 
