@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Friday's own on the phone: what's on now, docked over the tabs as a player docks what's playing (Music's mini
 /// player). A ring fills as the block's time goes by; Start, Pause and Done are a thumb away; tap it and it opens, as
-/// the player does (NowSheet: the dial, and what's timed alongside). Its words are the Mac's Now bar's
-/// (web/src/now/Dock.tsx).
+/// the player does (NowSheet). Two or three timed at once split it into equal halves or thirds, in the order they were
+/// started, each its ring, name and time (16 Dec: "for both to look equally as important"); any of them opens the
+/// sheet, where each has its Pause and Done. Its words are the Mac's Now bar's (web/src/now/Dock.tsx).
 struct NowBar: View {
     @EnvironmentObject var phone: Phone
     @EnvironmentObject var place: Place
@@ -14,33 +15,80 @@ struct NowBar: View {
             let now = Words.localNow(s.timezone, at: Clock.now(context.date))
             let today = s.words.planningDay(now)
             let state = Day.now(s, at: now)
-            HStack(spacing: 12) {
+            let timed = s.timed(at: Clock.now(context.date))
+            if timed.count > 1 {
+                split(timed)
+            } else {
+                one(state, now: now, today: today)
+            }
+        }
+    }
+
+    /// Several timed: a part each, alike, with a hairline between.
+    private func split(_ timed: [Timed]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(timed.enumerated()), id: \.element.itemId) { index, t in
+                if index > 0 { Rectangle().fill(Look.ink.opacity(0.14)).frame(width: 1, height: 28) }
                 Button {
                     place.nowOpen = true
                 } label: {
-                    HStack(spacing: 12) {
-                        ring(state, now: now)
+                    HStack(spacing: timed.count > 2 ? 7 : 9) {
+                        let share = t.lengthMin.map { min(1, Double(t.doneMin) / Double(max(1, $0))) } ?? 0
+                        ZStack {
+                            Circle().stroke(Look.accent.opacity(0.22), lineWidth: 3)
+                            Circle().trim(from: 0, to: share).stroke(Look.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            Circle().fill(Look.accent).frame(width: 5, height: 5)
+                        }
+                        .frame(width: timed.count > 2 ? 20 : 24, height: timed.count > 2 ? 20 : 24)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(title(state, today: today))
-                                .font(.subheadline.weight(.semibold)).lineLimit(1)
-                                .accessibilityIdentifier("now.title")
-                            Text(detail(state, now: now, today: today))
-                                .font(Look.printed(.caption)).foregroundStyle(.secondary).lineLimit(1)
-                                .accessibilityIdentifier("now.detail")
+                            Text(t.title).font((timed.count > 2 ? Font.caption : .footnote).weight(.semibold)).lineLimit(1)
+                            Text(Words.dur(t.ranMin)).font(Look.printed(.caption2)).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, timed.count > 2 ? 8 : 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
-                .accessibilityValue(detail(state, now: now, today: today))
-                .accessibilityHint("Opens it: the timer, and what's timed alongside")
-                controls(state)
+                .accessibilityLabel("Timing: \(t.title)")
+                .accessibilityValue(Words.dur(t.ranMin) + (t.lengthMin.map { " · \(Words.dur(t.doneMin)) of \(Words.dur($0)) done" } ?? ""))
+                .accessibilityHint("Opens what you're timing")
+                .accessibilityIdentifier("now.part")
             }
-            .padding(.horizontal, 14)
-            .frame(maxHeight: .infinity)
         }
+        .padding(.horizontal, 4)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func one(_ state: Day.Now, now: String, today: String) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                place.nowOpen = true
+            } label: {
+                HStack(spacing: 12) {
+                    ring(state, now: now)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title(state, today: today))
+                            .font(.subheadline.weight(.semibold)).lineLimit(1)
+                            .accessibilityIdentifier("now.title")
+                        Text(detail(state, now: now, today: today))
+                            .font(Look.printed(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityIdentifier("now.detail")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
+            .accessibilityValue(detail(state, now: now, today: today))
+            .accessibilityHint("Opens it: the timer, and how much is done")
+            controls(state)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
     }
 
     /// The ring's paint and how far round it is: for work, how much is done, in ink; in an event, how much of it has
@@ -101,8 +149,7 @@ struct NowBar: View {
         switch state {
         case .timing(_, _, let since, _):
             let minutes = since.flatMap { Words.minutes(from: $0, to: now) } ?? 0
-            let also = s.alongside?.count ?? 0  // as the Mac's Dock: "+1" for each timed alongside
-            return "Timing · \(Words.dur(max(0, minutes)))" + (also > 0 ? " · +\(also)" : "")
+            return "Timing · \(Words.dur(max(0, minutes)))"
         case .on(let block): return "Now · until \(s.words.when(block.end, today: today))"
         case .free(let next): return next.map { "Next: \($0.title)" } ?? "Nothing needs this time. It's yours."
         }

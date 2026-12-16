@@ -108,6 +108,39 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssertEqual(topHour(), before, "where it was left")
     }
 
+    func testOneTimerFillsTheSheetWithItsSliceOfTheDay() {
+        // 16 Dec, the user's choices (UI/iphone-timer-redesign): "i like the new page and that its more full", the time
+        // "with 32 points": the sample times Math homework 9 since 1:30pm, 54m of its 1h 30m done at 2:09pm
+        app.staticTexts["now.title"].tap()
+        let title = app.staticTexts["now.sheet.title"]
+        XCTAssert(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Math homework 9")
+        XCTAssert(app.descendants(matching: .any)["now.slice"].exists, "the slice of the day")
+        // the time timed stands above the now line, large; what's left hangs under it
+        let time = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?$")).firstMatch
+        let left = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^([0-9]+h ?)?([0-9]+m)?$")).firstMatch
+        XCTAssert(time.exists && left.exists, "the time and what's left")
+        XCTAssert(time.frame.height >= 34, "32 points, to read at a glance: \(time.frame)")
+        XCTAssert(time.frame.maxY < left.frame.minY, "the time over what's left: \(time.frame) \(left.frame)")
+        XCTAssert(app.staticTexts["now.totals"].label.hasSuffix("left"), "how much is done, and left: \(app.staticTexts["now.totals"].label)")
+        XCTAssert(app.descendants(matching: .any)["now.then"].exists, "what's next")
+        // wide Pause and Done at the thumb, alike, side by side; the fixes under them
+        let pause = app.buttons["now.sheet.pause"], done = app.buttons["now.sheet.done"]  // the Now bar's are under it
+        shot("12-one-timer")
+        let up = NSPredicate { _, _ in pause.isHittable && done.isHittable }  // once the sheet has risen
+        wait(for: [XCTNSPredicateExpectation(predicate: up, object: nil)], timeout: 5)
+        XCTAssert(abs(pause.frame.width - done.frame.width) < 1 && abs(pause.frame.midY - done.frame.midY) < 1
+                  && pause.frame.width > app.frame.width * 0.35, "wide, alike: \(pause.frame) \(done.frame)")
+        app.buttons["Wrong start time?"].tap()
+        XCTAssert(app.staticTexts["fix.title"].waitForExistence(timeout: 5) && app.staticTexts["fix.title"].label == "When did you start?")
+        app.buttons["Cancel"].tap()
+        XCTAssert(app.buttons["Forgot to stop?"].waitForExistence(timeout: 5))
+        app.buttons["Forgot to stop?"].tap()
+        XCTAssert(app.buttons["Stop then"].waitForExistence(timeout: 5) && app.buttons["Done then"].exists, "stopped or done, then")
+        app.buttons["Cancel"].tap()
+        XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
+    }
+
     func testLeavingTheSampleLeavesItsDayBehind() {
         // left on the sample's next day, then opened again: that day, not the sample's today
         let today = app.staticTexts["calendar.day"].label
