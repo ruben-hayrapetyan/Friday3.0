@@ -389,12 +389,19 @@ def test_the_train_refuses_what_it_cant_do(setup: dict[str, Path], case: str, sa
 # Friday for Linux (H251–H254): built and tried on debian beside the Mac app, uploaded beside the disk image
 
 
+def on_test_users_line(setup: dict[str, Path]) -> None:
+    """Friday for Linux is test users' (H252): its versions are prepared on their line, ending in .1 (16 Dec)."""
+    git(setup["repo"], "branch", "-M", "main")
+    git(setup["repo"], "checkout", "-qb", "next")
+
+
 def test_friday_for_linux_is_built_on_debian_and_waits_beside_the_disk_image(setup: dict[str, Path]) -> None:
-    done = prepare(setup, "0.2.0")
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
     assert done.returncode == 0, done.stderr
-    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0"
-    linux = (folder / "Friday-0.2.0-linux-x86_64.tar.gz").read_bytes()
-    assert linux == b"Friday 0.2.0 for Linux"
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1"
+    linux = (folder / "Friday-0.2.0-test-linux-x86_64.tar.gz").read_bytes()  # named as the hub names it (16 Dec)
+    assert linux == b"Friday 0.2.0.1 for Linux"
     waiting = json.loads((folder / "candidate.json").read_text())
     assert waiting["linux"] == {"sha256": hashlib.sha256(linux).hexdigest(), "bytes": len(linux)}
     ran = (setup["tmp"] / "debian.txt").read_text()
@@ -404,26 +411,29 @@ def test_friday_for_linux_is_built_on_debian_and_waits_beside_the_disk_image(set
 
 
 def test_no_linux_leaves_it_out_and_never_asks_debian(setup: dict[str, Path]) -> None:
-    done = prepare(setup, "0.2.0", more=("--no-linux",))
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1", more=("--no-linux",))
     assert done.returncode == 0, done.stderr
-    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0"
-    assert sorted(p.name for p in folder.iterdir()) == ["Friday-0.2.0.dmg", "candidate.json"]
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1"
+    assert sorted(p.name for p in folder.iterdir()) == ["Friday-0.2.0-test.dmg", "candidate.json"]
     assert "linux" not in json.loads((folder / "candidate.json").read_text())
     assert not (setup["tmp"] / "debian.txt").exists()
 
 
 def test_a_linux_build_that_fails_its_systems_stops_the_release_with_nothing_uploaded(setup: dict[str, Path]) -> None:
     (setup["tmp"] / "linux-fails").write_text("")
-    done = prepare(setup, "0.2.0")
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
     assert done.returncode == 1
     assert "Friday for Linux didn't build or didn't pass on fresh systems" in done.stderr
     assert "--no-linux leaves it out" in done.stderr and "libraries missing" in done.stderr
-    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0" / "candidate.json").exists()
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1" / "candidate.json").exists()
 
 
 def test_without_remote_run_it_says_how_to_go_on(setup: dict[str, Path]) -> None:
     (setup["bin"] / "remote-run").unlink()
-    done = prepare(setup, "0.2.0")
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
     assert done.returncode == 1 and "remote-run, which isn't here: --no-linux leaves it out" in done.stderr
 
 

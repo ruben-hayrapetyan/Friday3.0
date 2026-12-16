@@ -354,3 +354,43 @@ def test_before_setup_has_a_time_zone_the_update_status_still_answers(tmp_path: 
     launch(app)
     shown = app.do("update_status")
     assert shown["have"] == "0.7.7" and shown["last_checked"] is None and shown["versions"]
+
+
+# Two lines of versions (16 Dec, the owner): everyone's versions end in .0 and test users' in .1 (Friday for Linux is
+# test users' alone); its folders, what's put back and what goes in are named by the whole number
+
+
+def test_on_the_lines_linux_is_offered_its_lines_versions_with_a_linux_download() -> None:
+    feed = {"current": "0.9.2.1", "test_user": "Ana",
+            "versions": [entry("0.9.2.1", None), entry("0.9.1.1", b"tar"), entry("0.9.5.0", b"tar")]}  # fmt: skip
+    assert [v["version"] for v in net.newer(feed, "0.9.0.1", linux=True)] == ["0.9.1.1"]
+
+
+def test_a_four_number_version_is_kept_dropped_put_back_and_put_in_as_any(root: Path, stops: list) -> None:
+    for number in ("0.9.0.1", "0.9.1.1", "0.9.2.1"):
+        (root / "versions" / number).mkdir()
+    (root / "previous").symlink_to("versions/0.9.1.1")
+    linux_app.started()
+    assert sorted(p.name for p in (root / "versions").iterdir()) == ["0.7.7", "0.9.1.1"]  # older ones dropped
+    (root / "failed").write_text("0.9.2.1\n")
+    assert linux_app.put_back() == "0.9.2.1"
+    place = root / "updates" / "0.9.3.1" / "friday-0.9.3.1"
+    (place / "friday" / "python" / "bin").mkdir(parents=True)
+    (place / "friday" / "python" / "bin" / "python3.12").write_text("")
+    (place / "run.sh").write_text("")
+    (place / "VERSION").write_text("0.9.3.1\n")
+    assert linux_app.install(place, now=False)
+
+
+def test_linux_builds_a_four_number_version(tmp_path: Path) -> None:
+    """Linux/build.sh takes VERSION's whole number (16 Dec); it stops at once, with no web app to build, past the
+    check it used to fail."""
+    import subprocess  # noqa: PLC0415
+
+    repo = tmp_path / "repo"
+    (repo / "Linux").mkdir(parents=True)
+    (repo / "Linux" / "build.sh").write_bytes((Path(__file__).parents[2] / "Linux" / "build.sh").read_bytes())
+    (repo / "VERSION").write_text("0.9.0.1\n")
+    done = subprocess.run(["bash", str(repo / "Linux" / "build.sh")], capture_output=True, text=True, timeout=60,
+                          env={"PATH": "/usr/bin:/bin", "FRIDAY_WEB_BUILT": "1", "HOME": str(tmp_path)})  # fmt: skip
+    assert "isn't a version" not in done.stderr, done.stderr

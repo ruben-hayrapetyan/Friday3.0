@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 log = logging.getLogger("friday.linux")
-VERSION = re.compile(r"\d+\.\d+\.\d+")
+VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.[01])?")  # 16 Dec: the whole number, its last saying whose line it is
 RESTART = 75  # how this server ends to be started again: the service's RestartForceExitStatus (Linux/service.sh)
 stopping: Callable[[], None] | None = None  # this server's own way to shut down (server/main.py Quick)
 restart_asked = False

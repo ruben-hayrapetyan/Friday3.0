@@ -20,7 +20,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 VERSION="$(tr -d '[:space:]' < "$REPO/VERSION")"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION isn't a version: $VERSION" >&2; exit 1; }
+# the whole number (16 Dec: four, the last saying whose line it is; three from before the lines)
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[01])?$ ]] || { echo "VERSION isn't a version: $VERSION" >&2; exit 1; }
 BUILD="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 OUT="$REPO/Linux/build"
 NAME="friday-$VERSION"
