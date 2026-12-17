@@ -1268,6 +1268,10 @@ class PhoneSnapshot(Model):
     # Past the week (11 Dec: "events far into the future don't show up"): Friday's plan to the end of its own weeks,
     # and past them, your calendars a year ahead as they are
     later: "PlanOut | None" = None
+    # Before today (17 Dec, the owner: the phone's week strip goes back "4 weeks"): the Plan page's answer for the days
+    # from `past_from` to today's start: the events, Friday's past plan, what you timed
+    past: "PlanOut | None" = None
+    past_from: str | None = None
     ahead: list["AheadEvent"] = []
     sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
     repeats: list["RepeatOut"] = []  # your calendars' repeats past `ahead`, drawn there (11 Dec: "do the proper fix")

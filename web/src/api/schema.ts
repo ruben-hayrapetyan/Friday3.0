@@ -9408,6 +9408,9 @@ export interface components {
             /** New Events To */
             new_events_to?: string | null;
             later?: components["schemas"]["PlanOut"] | null;
+            past?: components["schemas"]["PlanOut"] | null;
+            /** Past From */
+            past_from?: string | null;
             /**
              * Ahead
              * @default []

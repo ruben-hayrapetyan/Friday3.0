@@ -556,3 +556,19 @@ def test_the_phone_may_answer_a_break_or_what_friday_learned(app: App, name: str
     with pytest.raises(FieldError) as refused:
         as_phone(app).do(name, **body)
     assert refused.value.field != "command"
+
+
+# The phone's past (17 Dec, the owner: its week strip goes back, "4 weeks back")
+
+
+def test_the_snapshot_carries_the_four_weeks_before_today_as_the_plan_page_draws_them(app: App) -> None:
+    """The Plan page's answer for the 28 days before today's start: the events, Friday's past plan, what you timed; and
+    from which day, so the phone goes back exactly that far."""
+    app.do("add", title="Ten days ago", start="2026-10-09T10:00", end="2026-10-09T11:00")
+    app.do("add", title="Five weeks ago", start="2026-09-14T10:00", end="2026-09-14T11:00")
+    said = app.do("phone_snapshot")
+    assert said["past_from"] == "2026-09-21"
+    assert said["past"] == app.do("plan", start="2026-09-21T04:00", end="2026-10-19T04:00", with_hidden=True)
+    titles = [f["title"] for f in said["past"]["fixed"]]
+    assert "Ten days ago" in titles and "Five weeks ago" not in titles
+    assert said["plan"] == week_of(app)  # the week as it was: the past is beside it

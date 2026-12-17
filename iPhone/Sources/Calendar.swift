@@ -22,7 +22,7 @@ struct CalendarView: View {
     /// shown stayed yesterday).
     private func go(to day: String, from chosen: String) {
         forward = day >= chosen
-        let today = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
+        let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         withAnimation(.easeInOut(duration: 0.28)) { place.day = day == today ? nil : day }
     }
 
@@ -36,7 +36,7 @@ struct CalendarView: View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 let now = Words.localNow(s.timezone, at: Clock.now(context.date))
-                let today = s.words.planningDay(now)
+                let today = Words.calendarDay(now)
                 let chosen = place.day ?? today
                 let listed = mode == "List"
                 let days = mode == "2 days" ? [chosen] + [Words.adding(1, to: chosen)].compactMap { $0 } : [chosen]
@@ -46,16 +46,21 @@ struct CalendarView: View {
                         MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $opened,
                                   open: { day in place.day = day; mode = "Day" }) { place.day = $0 }
                     } else {
-                    WeekStrip(days: listed ? Day.weekOf(today, today: today) : Day.weekOf(chosen, today: today), today: today,
-                              chosen: listed ? nil : chosen) { day in
-                        go(to: day, from: chosen)
-                        if listed { mode = "Day" }  // a day tapped in the list: that day's hours
+                    if listed {
+                        WeekStrip(days: Day.weekOf(today, today: today), today: today, chosen: nil) { day in
+                            go(to: day, from: chosen)
+                            mode = "Day"  // a day tapped in the list: that day's hours
+                        }
+                    } else {
+                        // the weeks slide under the finger, a week on or back (17 Dec, the owner: "swipe to see prev
+                        // dates and future dates", smoother "rathern then new dates just popping up"), back to the
+                        // first day the Mac sent of the past
+                        WeekPager(today: today, chosen: chosen, earliest: s.pastFrom) { day in
+                            go(to: day, from: chosen)
+                        } paged: { weeks in
+                            Day.stepped(chosen, by: 7 * weeks, today: today, earliest: s.pastFrom).map { go(to: $0, from: chosen) }
+                        }
                     }
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe the strip: a week on or back
-                        guard !listed, let way = swipe(drag) else { return }
-                        Day.stepped(chosen, by: 7 * way, today: today).map { go(to: $0, from: chosen) }
-                    })
                     Text(listed ? "This week" : days.map(Words.longDay).joined(separator: " and "))
                         .font(Look.head(.footnote)).foregroundStyle(.secondary)
                         .padding(.bottom, 8)
@@ -71,7 +76,7 @@ struct CalendarView: View {
                             .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the next or day before
                                 // a day on or back, to a year ahead (11 Dec: the week was as far as a swipe went)
                                 guard let way = swipe(drag) else { return }
-                                Day.stepped(chosen, by: way, today: today).map { go(to: $0, from: chosen) }
+                                Day.stepped(chosen, by: way, today: today, earliest: s.pastFrom).map { go(to: $0, from: chosen) }
                             })
                     }
                     }
@@ -131,6 +136,54 @@ extension CalendarView {
 
 /// Seven days, letters over numbers: today's number in a red circle when it's the one shown (red is kept for now),
 /// another day shown in a dark one.
+/// The week strip as pages, one a week, that slide under the finger and settle on a week, as Calendar's do: from the
+/// week of the first day you can go back to, to a year after today. A week paged to moves the chosen day a week on or
+/// back (`paged`), as a swipe did; a day chosen elsewhere slides the strip to its week.
+struct WeekPager: View {
+    let today: String
+    let chosen: String
+    let earliest: String?
+    let choose: (String) -> Void
+    let paged: (Int) -> Void
+    @State private var page: Int?
+
+    var body: some View {
+        let weeks = Day.weeks(today: today, earliest: earliest)
+        let at = Day.weekIndex(chosen, today: today, earliest: earliest)
+        // a week's height, not the page's: a sideways scroll knows no height of its own (17 Dec: it swelled to a third
+        // of the screen), so an unseen week sizes it and the weeks slide over that
+        WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: { _ in })
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(Array(weeks.enumerated()), id: \.offset) { index, first in
+                            WeekStrip(days: (0..<7).compactMap { Words.adding($0, to: first) }, today: today,
+                                      chosen: chosen, choose: choose)
+                                .containerRelativeFrame(.horizontal)
+                                .id(index)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollIndicators(.hidden)
+                .scrollPosition(id: $page)
+            }
+            .onAppear { page = at }
+            .onChange(of: at) { _, now in
+                if page != now { withAnimation(.easeInOut(duration: 0.28)) { page = now } }
+            }
+            .onChange(of: page) { _, now in
+                guard let now, now != at else { return }  // slid by the finger: the chosen day follows a week at a time
+                paged(now - at)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("calendar.strip")
+    }
+}
+
 struct WeekStrip: View {
     let days: [String]
     let today: String
@@ -156,7 +209,7 @@ struct WeekStrip: View {
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .accessibilityLabel(Words.longDay(day) + (isToday ? ", today" : ""))
                 .accessibilityAddTraits(isChosen ? .isSelected : [])
             }
@@ -196,13 +249,13 @@ struct DayTimeline: View {
     static func snapped(_ dy: CGFloat) -> Int { Day.quarterHours(Double(dy), perHour: Double(hour)) }
 
     var body: some View {
-        let start = Words.hourMinute(s.dayStart).0
+        let start = 0  // midnight to midnight, as the Mac draws a day (17 Dec)
         // as the Mac's Plan page lays a day out: events you're not going to behind, on their own; the rest side by side
         let shown = days.map { d in s.day(d, showing: showing, now: now) }
-        let columns = zip(days, shown).map { d, all in Day.layout(all.filter { !Day.tileLook($0).behind }, on: d, dayStart: s.dayStart) }
-        let behind = zip(days, shown).map { d, all in Day.layout(all.filter { Day.tileLook($0).behind }, on: d, dayStart: s.dayStart) }
+        let columns = zip(days, shown).map { d, all in Day.layout(all.filter { !Day.tileLook($0).behind }, on: d) }
+        let behind = zip(days, shown).map { d, all in Day.layout(all.filter { Day.tileLook($0).behind }, on: d) }
         let placed = columns.flatMap { $0 } + behind.flatMap { $0 }
-        let nowAt = days.lazy.compactMap { Day.minutes(now, on: $0, dayStart: self.s.dayStart) }
+        let nowAt = days.lazy.compactMap { Day.minutes(now, on: $0) }
             .first { (0..<1440).contains($0) }
         ScrollViewReader { reader in
             ScrollView {
@@ -256,7 +309,7 @@ struct DayTimeline: View {
             let index = min(days.count - 1, max(0, Int((point.x - Self.gutter) / dayWidth)))
             let minute = max(0, Int(point.y / (Self.hour / 60)) / 15 * 15)
             lifted = nil
-            place.adding = .event(day: days[index], at: Repeat.later("\(days[index])T\(s.dayStart)", by: minute))
+            place.adding = .event(day: days[index], at: Repeat.later("\(days[index])T00:00", by: minute))
         }
         Color.clear.contentShape(Rectangle())  // as SwiftUI's own gesture, under the blocks
             .frame(width: width, height: Self.hour * 24)
@@ -514,7 +567,7 @@ struct BlockTile: View {
                 Button { Task { await phone.done(block.itemId) } } label: {
                     Image(systemName: "circle").font(.system(size: 15)).foregroundStyle(paint)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .padding(4)
                 .accessibilityLabel("Mark \(block.title) done")
             }
@@ -609,7 +662,7 @@ struct BlockDetail: View {
     @State private var whereToo = false  // a calendar's own repeat: only in Friday, or on the calendar too
 
     var body: some View {
-        let today = s.words.planningDay(now)
+        let today = Words.calendarDay(now)
         let todo = s.todos.first { $0.id == block.itemId } ?? s.doneToday?.first { $0.id == block.itemId }
         let event = s.event(of: block)
         let kind = Day.cardKind(of: block)
@@ -641,7 +694,7 @@ struct BlockDetail: View {
                             }
                     }
                 }
-                Text("\(Words.longDay(s.words.planningDay(block.start))) · \(s.words.span(block.start, block.end))")
+                Text("\(Words.longDay(Words.calendarDay(block.start))) · \(s.words.span(block.start, block.end))")
                     .font(Look.printed(.subheadline)).foregroundStyle(.secondary)
                 if let event, event.ahead != true, let place = event.location?.nonEmpty {
                     Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
@@ -754,7 +807,7 @@ struct BlockDetail: View {
                 }
                 .contentShape(Rectangle())  // the whole row: a plain button is otherwise dead between its words
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .accessibilityIdentifier("calendar.row")
             .sheet(isPresented: $choosingCalendar) {
                 NavigationStack {
@@ -804,7 +857,7 @@ struct BlockDetail: View {
                     }
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).tapFeedback()
             .font(.footnote)
             if !past && kind != "running" {
                 if asking, let series {
@@ -862,9 +915,9 @@ struct BigButton: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
         if primary {
-            Button(action: action) { content }.prominent()
+            Button(action: action) { content }.prominent().tapFeedback()
         } else {
-            Button(action: action) { content }.buttonStyle(.bordered)
+            Button(action: action) { content }.buttonStyle(.bordered).tapFeedback()
         }
     }
 }
@@ -905,7 +958,7 @@ struct EventChoice: View {
             .padding(10)
             .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityAddTraits(now == id ? .isSelected : [])
     }
 }

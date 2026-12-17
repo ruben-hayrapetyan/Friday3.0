@@ -30142,6 +30142,27 @@
        }
       ]
      },
+     "past": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlanOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "past_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Past From"
+     },
      "ahead": {
       "items": {
        "$ref": "#/components/schemas/AheadEvent"

@@ -35,7 +35,7 @@ struct TodoView: View {
     var body: some View {
         NavigationStack {
             let now = Words.localNow(s.timezone, at: Clock.now())
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let view = lists.view.effective(s.todoView)
             let sections = s.todoGroups(view, today: today, now: now, query: query)
             List {
@@ -141,7 +141,7 @@ struct TodoRow: View {
                     .foregroundStyle(checked ? Paint.of(todo, in: s) : Color.secondary)
                     .frame(minWidth: 44, minHeight: 44)  // a thumb's room
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .disabled(sending)
             .accessibilityLabel(isDone ? "Reopen \(todo.title)" : "Mark \(todo.title) done")
             VStack(alignment: .leading, spacing: 3) {

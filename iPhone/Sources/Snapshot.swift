@@ -36,6 +36,10 @@ struct Snapshot: Decodable, Equatable {
     // Past the week (11 Dec: "events far into the future don't show up"): Friday's plan to the end of its weeks, then
     // your calendars a year ahead as they are; taken into `plan` as it's read (taking(later:)), so every view has them
     var later: Plan? = nil
+    // Before today (17 Dec, the owner: "swipe to see prev dates", "4 weeks back"): the Plan page's answer for the days
+    // from `pastFrom` to today's start, taken into `plan` as it's read; none from a Mac that doesn't send it
+    var past: Plan? = nil
+    var pastFrom: String? = nil
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
     static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)
@@ -46,7 +50,7 @@ struct Snapshot: Decodable, Equatable {
     /// its event, so it's itself.
     func live(_ b: Block) -> Block {
         if b.isFixed {  // an event as it is now: edited, its title and times (13 Dec, the review: the card kept the old)
-            let date = words.planningDay(b.start)
+            let date = Words.calendarDay(b.start)
             let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId && !$0.isAllDay }
                 .compactMap(Self.block(of:))
             return now.first { $0.key == b.key } ?? now.first ?? b
@@ -332,8 +336,16 @@ struct Snapshot: Decodable, Equatable {
             s.plan.blocks += later.blocks.filter { !keys.contains($0.key) }
             s.plan.fixed += later.fixed.filter { !ids.contains($0.id) }
         }
+        if let past {  // before the week: the days the Mac sent, each once
+            let keys = Set(s.plan.blocks.map(\.key)), ids = Set(s.plan.fixed.map(\.id))
+            s.plan.blocks = past.blocks.filter { !keys.contains($0.key) } + s.plan.blocks
+            s.plan.fixed = past.fixed.filter { !ids.contains($0.id) } + s.plan.fixed
+            let sat = Set((s.plan.sessions ?? []).map(\.key))
+            s.plan.sessions = (past.sessions ?? []).filter { !sat.contains($0.key) } + (s.plan.sessions ?? [])
+        }
         s.plan.fixed += ahead ?? []
         s.later = nil
+        s.past = nil
         s.ahead = nil
         return s
     }
@@ -379,9 +391,11 @@ struct Snapshot: Decodable, Equatable {
         let pastPlan = showing.pastPlan ?? showPastPlan ?? true
         let meals = eaten(now: now)
         let ate = Set(meals.map(\.itemId).filter { $0 > 0 })  // the routines a meal stands for: they give way
-        let on = { (b: Block) in w.planningDay(b.start) <= date && date <= w.planningDay(b.end) }
+        // the calendar's day, midnight to midnight, as the Mac's Plan page draws it (17 Dec): what runs over midnight
+        // shows on both days
+        let on = { (b: Block) in Words.covers(b.start, b.end, on: date) }
         let work = showing.plan
-            ? plan.blocks.filter { w.planningDay($0.start) == date && (pastPlan || $0.state == nil)
+            ? plan.blocks.filter { on($0) && (pastPlan || $0.state == nil)
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
         let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
             var b = sitting
@@ -392,8 +406,7 @@ struct Snapshot: Decodable, Equatable {
         var seen = Set<String>()
         let events = (plan.fixed + repeating(around: date)).compactMap { e -> Block? in
             // on each day it covers (13 Dec, the review: a timed event past midnight, or over days, showed on its first)
-            guard let start = e.start, let end = e.end, !e.isAllDay, w.planningDay(start) <= date,
-                  date <= w.planningDay(Words.shifted(end, by: -1)),
+            guard let start = e.start, let end = e.end, !e.isAllDay, Words.covers(start, end, on: date),
                   showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
             return Self.block(of: e)
         }
@@ -405,7 +418,7 @@ struct Snapshot: Decodable, Equatable {
     func event(of block: Block) -> Event? {
         guard block.isFixed else { return nil }
         return plan.fixed.first { $0.id == block.itemId }
-            ?? repeating(around: words.planningDay(block.start)).first { $0.id == block.itemId }
+            ?? repeating(around: Words.calendarDay(block.start)).first { $0.id == block.itemId }
     }
 
     /// An event at a time, as the calendar draws it.
@@ -425,11 +438,14 @@ struct Snapshot: Decodable, Equatable {
         var seen = Set<Int>()
         var out: [Block] = []
         for m in (meals.days ?? []).flatMap({ $0.meals ?? [] }) + (meals.eating.map { [$0] } ?? []) {
+            // one being eaten shows a minute at least, so it's there the moment it starts, as a timer is (17 Dec)
             guard !(m.skipped ?? false), let start = m.start, seen.insert(m.id).inserted,
-                  let end = m.end ?? now, end > start else { continue }
+                  let end = m.end ?? now.map({ max($0, Words.shifted(start, by: 1)) }), end > start else { continue }
             let of = m.itemId.flatMap { routine[$0] }
             let title = (m.nth ?? 1) > 1 ? Snapshot.mealLabel(m.kind, nth: m.nth ?? 1) : of?.title ?? Snapshot.mealLabel(m.kind)
-            out.append(Block(key: "M\(m.id)", itemId: m.itemId ?? -m.id, title: title, preset: of?.preset ?? "Routine",
+            // a meal of no routine stands for no to-do: its own id, never positive (one started here has the phone's
+            // negative id, and -id hid the to-do with that number until the Mac answered: 17 Dec)
+            out.append(Block(key: "M\(m.id)", itemId: m.itemId ?? -abs(m.id), title: title, preset: of?.preset ?? "Routine",
                              start: start, end: end, state: m.end == nil ? nil : "done", area: of?.area,
                              look: m.end == nil ? "eating" : "meal"))
         }

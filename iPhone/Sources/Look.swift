@@ -77,3 +77,53 @@ extension View {
         scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
     }
 }
+
+/// A press said the moment it lands (17 Dec, the owner: "you know how the shading instantaneously shifts for a little to
+/// indicate a click"): in a scrolling page iOS holds a button's pressed look back on a quick tap, so a plain button
+/// showed nothing until its answer did. This one dims while pressed, holds that a beat after a quick tap, and ticks.
+struct Pressable: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Pressed(configuration: configuration) }
+
+    private struct Pressed: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var held = false
+
+        var body: some View {
+            let down = configuration.isPressed || held
+            configuration.label
+                .opacity(down ? 0.55 : 1)
+                .scaleEffect(down ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.1), value: down)
+                .onChange(of: configuration.isPressed) { _, pressed in
+                    guard !pressed else { return }
+                    held = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { held = false }
+                }
+                .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, now in now }
+        }
+    }
+}
+
+extension View {
+    /// A bordered or filled button's press, said at once: a quick dip and a tick as the tap lands (Pressable's, for
+    /// iOS's own styles, which a style of Friday's can't wrap).
+    func tapFeedback() -> some View { modifier(TapFeedback()) }
+}
+
+private struct TapFeedback: ViewModifier {
+    @State private var taps = 0
+    @State private var dip = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(dip ? 0.55 : 1)
+            .scaleEffect(dip ? 0.97 : 1)
+            .simultaneousGesture(TapGesture().onEnded {
+                taps += 1
+                withAnimation(.easeOut(duration: 0.06)) { dip = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { withAnimation(.easeOut(duration: 0.18)) { dip = false } }
+            })
+            .sensoryFeedback(.impact(weight: .light), trigger: taps)
+    }
+}
+

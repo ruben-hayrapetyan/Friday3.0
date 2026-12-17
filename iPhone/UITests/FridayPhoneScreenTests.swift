@@ -141,6 +141,28 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
     }
 
+    func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
+        // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
+        // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its
+        // Mac's past from Oct 15
+        let strip = app.descendants(matching: .any)["calendar.strip"]
+        XCTAssert(strip.waitForExistence(timeout: 10))
+        let day = app.staticTexts["calendar.day"]
+        XCTAssertEqual(day.label, "Thursday, Nov 12")
+        XCTAssert(strip.frame.height < 120, "a strip, as it was, not a page: \(strip.frame)")  // 17 Dec: it swelled
+        strip.swipeRight()
+        let back = NSPredicate { _, _ in day.label == "Thursday, Nov 5" }
+        wait(for: [XCTNSPredicateExpectation(predicate: back, object: nil)], timeout: 5)
+        XCTAssert(app.buttons["Thursday, Nov 5"].isHittable, "the strip slid to that week")
+        for _ in 0..<5 { strip.swipeRight() }  // past the first day sent: no further
+        let first = NSPredicate { _, _ in day.label == "Thursday, Oct 15" }
+        wait(for: [XCTNSPredicateExpectation(predicate: first, object: nil)], timeout: 8)
+        shot("strip-past")
+        strip.swipeLeft()
+        let on = NSPredicate { _, _ in day.label == "Thursday, Oct 22" }
+        wait(for: [XCTNSPredicateExpectation(predicate: on, object: nil)], timeout: 5)
+    }
+
     func testLeavingTheSampleLeavesItsDayBehind() {
         // left on the sample's next day, then opened again: that day, not the sample's today
         let today = app.staticTexts["calendar.day"].label

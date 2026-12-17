@@ -20,7 +20,7 @@ struct NowSheet: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in  // by the app's clock (a test's is shifted)
             let at = Clock.now(context.date)
             let now = Words.localNow(s.timezone, at: at)
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let timed = s.timed(at: at)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -138,7 +138,7 @@ struct NowSheet: View {
                         .foregroundStyle(Look.onAccent)
                         .background(Look.accent, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .accessibilityLabel("Done: stop the timer on \(t.title) and mark it done")
                 more(t)
             }
@@ -285,7 +285,7 @@ struct NowSheet: View {
                 Image(systemName: "calendar").font(.system(size: 16, weight: .medium)).foregroundStyle(Look.accent)
                     .frame(width: 40, height: 40).background(Look.leaf, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .accessibilityLabel("Show on the calendar")
         }
     }
@@ -335,7 +335,7 @@ struct NowSheet: View {
 
     private func showDay() {
         place.tab = .calendar
-        place.day = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
+        place.day = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         dismiss()
     }
 
@@ -351,7 +351,7 @@ struct NowSheet: View {
                 .frame(width: filled ? 46 : 38, height: 40)
                 .background(filled ? Look.accent : Look.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityLabel(said)
     }
 }
@@ -374,7 +374,7 @@ struct WideAction: View {
                 .background(filled ? Look.accent : Look.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityLabel(said)
         .accessibilityIdentifier(id ?? "")
     }

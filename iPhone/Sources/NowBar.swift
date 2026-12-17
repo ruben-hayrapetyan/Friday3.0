@@ -13,7 +13,7 @@ struct NowBar: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             let now = Words.localNow(s.timezone, at: Clock.now(context.date))
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let state = Day.now(s, at: now)
             let timed = s.timed(at: Clock.now(context.date))
             if timed.count > 1 {
@@ -51,7 +51,7 @@ struct NowBar: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .accessibilityLabel("Timing: \(t.title)")
                 .accessibilityValue(Words.dur(t.ranMin) + (t.lengthMin.map { " · \(Words.dur(t.doneMin)) of \(Words.dur($0)) done" } ?? ""))
                 .accessibilityHint("Opens what you're timing")
@@ -81,7 +81,7 @@ struct NowBar: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
             .accessibilityValue(detail(state, now: now, today: today))
             .accessibilityHint("Opens it: the timer, and how much is done")

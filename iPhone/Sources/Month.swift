@@ -77,7 +77,7 @@ struct MonthView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityLabel(said)
     }
 
@@ -103,7 +103,7 @@ struct MonthView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityLabel(Words.longDay(day) + (isToday ? ", today" : "") + (paints.isEmpty ? "" : ", \(Self.things(s.day(day, showing: showing).count))"))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityHint(isChosen ? "Opens its hours" : "")
