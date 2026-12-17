@@ -1667,5 +1667,21 @@ await test("day: work running past midnight shows on both days; Now at 1am is th
           "on now at 12:10am: \(Day.now(s, at: "2026-10-20T00:10"))")
 }
 
+await test("meals: one started on the phone never hides another's blocks, and shows the moment it starts (17 Dec)") {
+    // the audit: a meal started here has the phone's own (negative) id, which its block turned into a positive item
+    // id: the to-do with that number had its blocks hidden as if the meal stood for it, until the Mac answered; and the
+    // eating block was drawn only once a minute had passed
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.timer = nil
+    s.plan.blocks.append(Snapshot.Block(key: "T1@2026-10-19T15:00", itemId: 1, title: "History essay",
+                                        start: "2026-10-19T15:00", end: "2026-10-19T16:00"))
+    s.meals = Snapshot.Meals(on: true, eating: Snapshot.Meals.Meal(id: -1, kind: "lunch", date: "2026-10-19",
+                                                                     start: "2026-10-19T12:00", end: nil))
+    let later = s.day("2026-10-19", showing: Showing(), now: "2026-10-19T12:05")
+    check(later.contains { $0.key == "T1@2026-10-19T15:00" }, "the essay's block stays: \(later.map(\.title))")
+    let first = s.day("2026-10-19", showing: Showing(), now: "2026-10-19T12:00")
+    check(first.contains { $0.look == "eating" && $0.start == "2026-10-19T12:00" }, "lunch shows the minute it starts")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

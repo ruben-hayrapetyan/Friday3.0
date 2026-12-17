@@ -426,11 +426,14 @@ struct Snapshot: Decodable, Equatable {
         var seen = Set<Int>()
         var out: [Block] = []
         for m in (meals.days ?? []).flatMap({ $0.meals ?? [] }) + (meals.eating.map { [$0] } ?? []) {
+            // one being eaten shows a minute at least, so it's there the moment it starts, as a timer is (17 Dec)
             guard !(m.skipped ?? false), let start = m.start, seen.insert(m.id).inserted,
-                  let end = m.end ?? now, end > start else { continue }
+                  let end = m.end ?? now.map({ max($0, Words.shifted(start, by: 1)) }), end > start else { continue }
             let of = m.itemId.flatMap { routine[$0] }
             let title = (m.nth ?? 1) > 1 ? Snapshot.mealLabel(m.kind, nth: m.nth ?? 1) : of?.title ?? Snapshot.mealLabel(m.kind)
-            out.append(Block(key: "M\(m.id)", itemId: m.itemId ?? -m.id, title: title, preset: of?.preset ?? "Routine",
+            // a meal of no routine stands for no to-do: its own id, never positive (one started here has the phone's
+            // negative id, and -id hid the to-do with that number until the Mac answered: 17 Dec)
+            out.append(Block(key: "M\(m.id)", itemId: m.itemId ?? -abs(m.id), title: title, preset: of?.preset ?? "Routine",
                              start: start, end: end, state: m.end == nil ? nil : "done", area: of?.area,
                              look: m.end == nil ? "eating" : "meal"))
         }
