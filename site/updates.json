@@ -1,6 +1,26 @@
 {
-  "current": "0.6.18",
+  "current": "0.8.0.0",
   "versions": [
+    {
+      "version": "0.8.0.0",
+      "released": "2026-12-17",
+      "url": "https://friday-scheduler.com/get/Friday-0.8.0.dmg?via=update",
+      "sha256": "35735f6f2300e7d38f4cd1e3a71aa6822466db25ff4420485347a3dadca8a48d",
+      "bytes": 237144399,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Two or three timers shown as equals, and nothing planned after you've gone to bed.",
+        "new": [],
+        "changed": [
+          "Timing two or three things at once: each gets a whole card on the Now bar, side by side in the order you started them, with its own Done, Pause, Wrong start time? and Forgot to stop?. Nothing is “also timing” anymore.",
+          "Friday's terms are updated (Dec 14): they name each kind of service and AI Friday can connect to, what each one gets, and what goes into your iCloud with the iPhone app. You'll be asked to accept them once more."
+        ],
+        "fixed": [
+          "After you said “Going to bed”, Friday could still plan work later that night.",
+          "The link with Friday for iPhone could stop for good (“Can't reach iCloud”); it now picks itself up again."
+        ]
+      }
+    },
     {
       "version": "0.6.18",
       "released": "2026-12-14",
