@@ -347,11 +347,34 @@ final class FridayPhoneUITests: XCTestCase {
         app.buttons["Today"].tap()
     }
 
+    /// A port here that takes a connection and never answers: a link that hasn't answered yet. (17 Dec: the address
+    /// this used, 10.255.255.1, is refused at once on some networks, so the phone said it can't reach iCloud instead.)
+    /// Listening without accepting: the system completes each connection, and nobody ever reads or replies.
+    func silentPort() -> (Int32, Int) {
+        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var here = sockaddr_in()
+        here.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        here.sin_family = sa_family_t(AF_INET)
+        here.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: &here) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, size) }
+        }
+        XCTAssertEqual(bound, 0, "a port on this machine")
+        listen(socket, 16)
+        _ = withUnsafeMutablePointer(to: &here) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(socket, $0, &size) }
+        }
+        return (socket, Int(UInt16(bigEndian: here.sin_port)))
+    }
+
     func test7c_lookingForTheMacItsRingTurns() {
         // 12 Dec, the user: "when it says looking for friday on your mac, there should be some sort of loading
         // animation": a link that doesn't answer yet keeps the phone looking
         app.terminate()
-        app.launchEnvironment["FRIDAY_STANDIN"] = "http://10.255.255.1/"  // an address that never answers: still looking
+        let (silent, port) = silentPort()
+        defer { close(silent) }
+        app.launchEnvironment["FRIDAY_STANDIN"] = "http://127.0.0.1:\(port)/"  // takes the call, never answers: looking
         app.launch()
         let looking = app.descendants(matching: .any)["looking"]
         XCTAssert(looking.waitForExistence(timeout: 10))
