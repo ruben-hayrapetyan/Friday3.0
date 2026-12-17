@@ -487,10 +487,11 @@ await test("day: the week strip shows the week from today that holds the day; a 
     check(Day.weekOf("2026-11-18", today: "2026-11-12").first == "2026-11-12", "its last day: still this week")
     check(Day.weekOf("2026-11-19", today: "2026-11-12").first == "2026-11-19", "a day on: the next week")
     check(Day.weekOf("2027-04-16", today: "2026-11-12").contains("2027-04-16"), "April: its own week")
-    check(Day.weekOf("2026-11-01", today: "2026-11-12").first == "2026-11-12", "before today: this week")
+    check(Day.weekOf("2026-11-01", today: "2026-11-12").first == "2026-10-29", "before today: its own week (17 Dec)")
     check(Day.stepped("2026-11-18", by: 1, today: "2026-11-12") == "2026-11-19", "past the week: on")
     check(Day.stepped("2027-11-12", by: 1, today: "2026-11-12") == nil, "past the year: no further")
-    check(Day.stepped("2026-11-12", by: -1, today: "2026-11-12") == "2026-11-12", "before today: today")
+    check(Day.stepped("2026-11-12", by: -1, today: "2026-11-12") == nil, "a Mac that sends no past: no further than today")
+    check(Day.stepped("2026-11-14", by: -7, today: "2026-11-12") == "2026-11-12", "a week back from near today: today")
     check(Day.stepped("2026-11-15", by: -7, today: "2026-11-12") == "2026-11-12", "a week back from early on: today")
 }
 
@@ -1681,6 +1682,37 @@ await test("meals: one started on the phone never hides another's blocks, and sh
     check(later.contains { $0.key == "T1@2026-10-19T15:00" }, "the essay's block stays: \(later.map(\.title))")
     let first = s.day("2026-10-19", showing: Showing(), now: "2026-10-19T12:00")
     check(first.contains { $0.look == "eating" && $0.start == "2026-10-19T12:00" }, "lunch shows the minute it starts")
+}
+
+await test("past: the Mac's four weeks before today are drawn, and the calendar goes back to their first day, no further (17 Dec)") {
+    // the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future dates", "4 weeks back"
+    let sent = changed { json in
+        let plan = json["plan"] as! [String: Any]
+        let event = (plan["fixed"] as! [[String: Any]])[0]
+        let block = (plan["blocks"] as! [[String: Any]])[0]
+        let gone = event.merging(["id": 9100, "title": "Ten days ago", "start": "2026-10-09T10:00",
+                                  "end": "2026-10-09T11:00"]) { $1 }
+        let did = block.merging(["key": "T1@2026-10-09T13:00", "start": "2026-10-09T13:00", "end": "2026-10-09T14:00",
+                                 "state": "done"]) { $1 }
+        json["past"] = ["blocks": [did], "fixed": [gone], "sessions": [], "day_hours": [:], "generation": 1]
+        json["past_from"] = "2026-09-21"
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    let tenDaysAgo = s.day("2026-10-09")
+    check(tenDaysAgo.contains { $0.title == "Ten days ago" } && tenDaysAgo.contains { $0.key == "T1@2026-10-09T13:00" },
+          "its event and the plan's done block: \(tenDaysAgo.map(\.title))")
+    check(s.past == nil && s.pastFrom == "2026-09-21", "taken into the plan as it's read; from when kept")
+    check(s.day("2026-10-19").map(\.title).first == "History essay", "today as it was")
+    // how far back: the first day sent, no further; a Mac that sends none, today
+    check(Day.stepped("2026-10-19", by: -7, today: "2026-10-19", earliest: "2026-09-21") == "2026-10-12", "a week back")
+    check(Day.stepped("2026-09-23", by: -7, today: "2026-10-19", earliest: "2026-09-21") == "2026-09-21", "to its first day")
+    check(Day.stepped("2026-09-21", by: -1, today: "2026-10-19", earliest: "2026-09-21") == nil, "no further")
+    // the strip's weeks, each from today a week on or back: the four before it, this one, the year after
+    let weeks = Day.weeks(today: "2026-10-19", earliest: "2026-09-21")
+    check(weeks.first == "2026-09-21" && weeks[4] == "2026-10-19" && weeks.last.map { $0 >= "2027-10-12" } == true,
+          "four back, this one, a year on: \(weeks.prefix(5)) … \(weeks.last ?? "")")
+    check(Day.weekIndex("2026-10-15", today: "2026-10-19", earliest: "2026-09-21") == 3, "Oct 15 is in the week before")
+    check(Day.weeks(today: "2026-10-19", earliest: nil).first == "2026-10-19", "no past: this week first")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

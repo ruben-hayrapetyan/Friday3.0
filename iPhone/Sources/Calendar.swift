@@ -46,16 +46,21 @@ struct CalendarView: View {
                         MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $opened,
                                   open: { day in place.day = day; mode = "Day" }) { place.day = $0 }
                     } else {
-                    WeekStrip(days: listed ? Day.weekOf(today, today: today) : Day.weekOf(chosen, today: today), today: today,
-                              chosen: listed ? nil : chosen) { day in
-                        go(to: day, from: chosen)
-                        if listed { mode = "Day" }  // a day tapped in the list: that day's hours
+                    if listed {
+                        WeekStrip(days: Day.weekOf(today, today: today), today: today, chosen: nil) { day in
+                            go(to: day, from: chosen)
+                            mode = "Day"  // a day tapped in the list: that day's hours
+                        }
+                    } else {
+                        // the weeks slide under the finger, a week on or back (17 Dec, the owner: "swipe to see prev
+                        // dates and future dates", smoother "rathern then new dates just popping up"), back to the
+                        // first day the Mac sent of the past
+                        WeekPager(today: today, chosen: chosen, earliest: s.pastFrom) { day in
+                            go(to: day, from: chosen)
+                        } paged: { weeks in
+                            Day.stepped(chosen, by: 7 * weeks, today: today, earliest: s.pastFrom).map { go(to: $0, from: chosen) }
+                        }
                     }
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe the strip: a week on or back
-                        guard !listed, let way = swipe(drag) else { return }
-                        Day.stepped(chosen, by: 7 * way, today: today).map { go(to: $0, from: chosen) }
-                    })
                     Text(listed ? "This week" : days.map(Words.longDay).joined(separator: " and "))
                         .font(Look.head(.footnote)).foregroundStyle(.secondary)
                         .padding(.bottom, 8)
@@ -71,7 +76,7 @@ struct CalendarView: View {
                             .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the next or day before
                                 // a day on or back, to a year ahead (11 Dec: the week was as far as a swipe went)
                                 guard let way = swipe(drag) else { return }
-                                Day.stepped(chosen, by: way, today: today).map { go(to: $0, from: chosen) }
+                                Day.stepped(chosen, by: way, today: today, earliest: s.pastFrom).map { go(to: $0, from: chosen) }
                             })
                     }
                     }
@@ -131,6 +136,54 @@ extension CalendarView {
 
 /// Seven days, letters over numbers: today's number in a red circle when it's the one shown (red is kept for now),
 /// another day shown in a dark one.
+/// The week strip as pages, one a week, that slide under the finger and settle on a week, as Calendar's do: from the
+/// week of the first day you can go back to, to a year after today. A week paged to moves the chosen day a week on or
+/// back (`paged`), as a swipe did; a day chosen elsewhere slides the strip to its week.
+struct WeekPager: View {
+    let today: String
+    let chosen: String
+    let earliest: String?
+    let choose: (String) -> Void
+    let paged: (Int) -> Void
+    @State private var page: Int?
+
+    var body: some View {
+        let weeks = Day.weeks(today: today, earliest: earliest)
+        let at = Day.weekIndex(chosen, today: today, earliest: earliest)
+        // a week's height, not the page's: a sideways scroll knows no height of its own (17 Dec: it swelled to a third
+        // of the screen), so an unseen week sizes it and the weeks slide over that
+        WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: { _ in })
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(Array(weeks.enumerated()), id: \.offset) { index, first in
+                            WeekStrip(days: (0..<7).compactMap { Words.adding($0, to: first) }, today: today,
+                                      chosen: chosen, choose: choose)
+                                .containerRelativeFrame(.horizontal)
+                                .id(index)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollIndicators(.hidden)
+                .scrollPosition(id: $page)
+            }
+            .onAppear { page = at }
+            .onChange(of: at) { _, now in
+                if page != now { withAnimation(.easeInOut(duration: 0.28)) { page = now } }
+            }
+            .onChange(of: page) { _, now in
+                guard let now, now != at else { return }  // slid by the finger: the chosen day follows a week at a time
+                paged(now - at)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("calendar.strip")
+    }
+}
+
 struct WeekStrip: View {
     let days: [String]
     let today: String

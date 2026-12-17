@@ -36,6 +36,10 @@ struct Snapshot: Decodable, Equatable {
     // Past the week (11 Dec: "events far into the future don't show up"): Friday's plan to the end of its weeks, then
     // your calendars a year ahead as they are; taken into `plan` as it's read (taking(later:)), so every view has them
     var later: Plan? = nil
+    // Before today (17 Dec, the owner: "swipe to see prev dates", "4 weeks back"): the Plan page's answer for the days
+    // from `pastFrom` to today's start, taken into `plan` as it's read; none from a Mac that doesn't send it
+    var past: Plan? = nil
+    var pastFrom: String? = nil
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
     static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)
@@ -332,8 +336,16 @@ struct Snapshot: Decodable, Equatable {
             s.plan.blocks += later.blocks.filter { !keys.contains($0.key) }
             s.plan.fixed += later.fixed.filter { !ids.contains($0.id) }
         }
+        if let past {  // before the week: the days the Mac sent, each once
+            let keys = Set(s.plan.blocks.map(\.key)), ids = Set(s.plan.fixed.map(\.id))
+            s.plan.blocks = past.blocks.filter { !keys.contains($0.key) } + s.plan.blocks
+            s.plan.fixed = past.fixed.filter { !ids.contains($0.id) } + s.plan.fixed
+            let sat = Set((s.plan.sessions ?? []).map(\.key))
+            s.plan.sessions = (past.sessions ?? []).filter { !sat.contains($0.key) } + (s.plan.sessions ?? [])
+        }
         s.plan.fixed += ahead ?? []
         s.later = nil
+        s.past = nil
         s.ahead = nil
         return s
     }

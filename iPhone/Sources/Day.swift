@@ -15,21 +15,45 @@ enum Day {
         var id: String { block.key }
     }
 
-    /// The days you can go to on the phone: today and the year after it (the past is your Mac's; 11 Dec, a year ahead).
-    static let reach = 0...365
+    /// The days you can go to on the phone: back to the first day the Mac sent of the past (`earliest`, 17 Dec: "4
+    /// weeks back"; none from a Mac that doesn't send it), and the year after today (11 Dec).
+    static func reach(today: String, earliest: String?) -> ClosedRange<Int> {
+        min(0, earliest.flatMap { Words.days(from: today, to: $0) } ?? 0)...365
+    }
 
-    /// The week strip's seven days: the week from today that holds `chosen`, so a day far ahead shows in its own week
-    /// (11 Dec: the strip stayed on this week, a far day chosen in the month marked nowhere).
+    /// The week strip's seven days: the week from today (a week on or back) that holds `chosen`, so a day far ahead or
+    /// before today shows in its own week (11 Dec: the strip stayed on this week, a far day chosen in the month marked
+    /// nowhere).
     static func weekOf(_ chosen: String, today: String) -> [String] {
-        let gap = max(0, Words.days(from: today, to: chosen) ?? 0)
-        let first = Words.adding(gap / 7 * 7, to: today) ?? today
+        let first = Words.adding(weekStart(of: Words.days(from: today, to: chosen) ?? 0), to: today) ?? today
         return (0..<7).compactMap { Words.adding($0, to: first) }
     }
 
+    /// Days from today to the first of the week holding a day `gap` days away: a week on or back, whole weeks.
+    private static func weekStart(of gap: Int) -> Int { Int((Double(gap) / 7).rounded(.down)) * 7 }
+
+    /// The strip's weeks, the first day of each, as it pages: from the week holding the earliest day you can go to,
+    /// to the year after today.
+    static func weeks(today: String, earliest: String?) -> [String] {
+        let range = reach(today: today, earliest: earliest)
+        return stride(from: weekStart(of: range.lowerBound), through: range.upperBound, by: 7)
+            .compactMap { Words.adding($0, to: today) }
+    }
+
+    /// Which of `weeks` holds `chosen`.
+    static func weekIndex(_ chosen: String, today: String, earliest: String?) -> Int {
+        let first = weekStart(of: reach(today: today, earliest: earliest).lowerBound)
+        return (weekStart(of: Words.days(from: today, to: chosen) ?? 0) - first) / 7
+    }
+
     /// A day `step` days from `chosen`, if it's one you can go to.
-    static func stepped(_ chosen: String, by step: Int, today: String) -> String? {
-        guard let day = Words.adding(step, to: chosen), let gap = Words.days(from: today, to: day) else { return nil }
-        return reach.contains(gap) ? day : step < 0 && reach.contains(0) ? today : nil
+    static func stepped(_ chosen: String, by step: Int, today: String, earliest: String? = nil) -> String? {
+        let reach = reach(today: today, earliest: earliest)
+        guard let day = Words.adding(step, to: chosen), let gap = Words.days(from: today, to: day),
+              let at = Words.days(from: today, to: chosen) else { return nil }
+        if reach.contains(gap) { return day }
+        // a week back from a day nearer than that: its first day, once (then no further)
+        return step < 0 && at > reach.lowerBound ? Words.adding(reach.lowerBound, to: today) : nil
     }
 
     /// Which way a swipe turns the day (or week, or month): 1 the next, -1 the one before, nil when it isn't a swipe
