@@ -123,12 +123,12 @@ struct DecisionCard: View {
             }
             switch decision.kind {
             case "late":
-                Button("Leave it late") { Task { await phone.leaveLate(decision) } }.buttonStyle(.bordered)
+                Button("Leave it late") { Task { await phone.leaveLate(decision) } }.buttonStyle(.bordered).tapFeedback()
                 Text("To make room instead, choose a way in Friday's Inbox on your Mac.").font(.caption).foregroundStyle(.secondary)
             case "lock":
                 HStack {
-                    Button("Let it move") { Task { await phone.letMove(decision) } }.prominent()
-                    Button("Keep it") { Task { await phone.keepLock(decision) } }.buttonStyle(.bordered)
+                    Button("Let it move") { Task { await phone.letMove(decision) } }.prominent().tapFeedback()
+                    Button("Keep it") { Task { await phone.keepLock(decision) } }.buttonStyle(.bordered).tapFeedback()
                 }
             case "learned":  // what Friday learned against a rule of yours, as the Mac's Inbox asks it
                 ForEach(decision.evidence ?? [], id: \.label) { line in
@@ -148,17 +148,17 @@ struct DecisionCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(decision.options ?? []) { option in
                         if option.recommended == true {
-                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.prominent()
+                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.prominent().tapFeedback()
                         } else {
-                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.bordered)
+                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.bordered).tapFeedback()
                         }
                     }
                 }
                 Text("Nothing waits on your answer: the plan goes on meanwhile.").font(.caption).foregroundStyle(.secondary)
             case "break":  // a break Friday saw coming, as the Mac's Inbox asks it
                 HStack {
-                    Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.prominent()
-                    Button("Not a break") { Task { await phone.takeBreak(decision, take: false) } }.buttonStyle(.bordered)
+                    Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.prominent().tapFeedback()
+                    Button("Not a break") { Task { await phone.takeBreak(decision, take: false) } }.buttonStyle(.bordered).tapFeedback()
                 }
                 Text("To change it first, open it in Friday on your Mac.").font(.caption).foregroundStyle(.secondary)
             default:
@@ -274,7 +274,7 @@ struct NoMacView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).tapFeedback()
             .padding(.top, 8)
             .accessibilityIdentifier("sample.open")
             Spacer(minLength: 0)

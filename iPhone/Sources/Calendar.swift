@@ -156,7 +156,7 @@ struct WeekStrip: View {
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .accessibilityLabel(Words.longDay(day) + (isToday ? ", today" : ""))
                 .accessibilityAddTraits(isChosen ? .isSelected : [])
             }
@@ -514,7 +514,7 @@ struct BlockTile: View {
                 Button { Task { await phone.done(block.itemId) } } label: {
                     Image(systemName: "circle").font(.system(size: 15)).foregroundStyle(paint)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .padding(4)
                 .accessibilityLabel("Mark \(block.title) done")
             }
@@ -754,7 +754,7 @@ struct BlockDetail: View {
                 }
                 .contentShape(Rectangle())  // the whole row: a plain button is otherwise dead between its words
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .accessibilityIdentifier("calendar.row")
             .sheet(isPresented: $choosingCalendar) {
                 NavigationStack {
@@ -804,7 +804,7 @@ struct BlockDetail: View {
                     }
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).tapFeedback()
             .font(.footnote)
             if !past && kind != "running" {
                 if asking, let series {
@@ -862,9 +862,9 @@ struct BigButton: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
         if primary {
-            Button(action: action) { content }.prominent()
+            Button(action: action) { content }.prominent().tapFeedback()
         } else {
-            Button(action: action) { content }.buttonStyle(.bordered)
+            Button(action: action) { content }.buttonStyle(.bordered).tapFeedback()
         }
     }
 }
@@ -905,7 +905,7 @@ struct EventChoice: View {
             .padding(10)
             .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityAddTraits(now == id ? .isSelected : [])
     }
 }

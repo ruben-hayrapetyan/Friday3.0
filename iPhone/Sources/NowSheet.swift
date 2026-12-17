@@ -138,7 +138,7 @@ struct NowSheet: View {
                         .foregroundStyle(Look.onAccent)
                         .background(Look.accent, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .accessibilityLabel("Done: stop the timer on \(t.title) and mark it done")
                 more(t)
             }
@@ -285,7 +285,7 @@ struct NowSheet: View {
                 Image(systemName: "calendar").font(.system(size: 16, weight: .medium)).foregroundStyle(Look.accent)
                     .frame(width: 40, height: 40).background(Look.leaf, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .accessibilityLabel("Show on the calendar")
         }
     }
@@ -351,7 +351,7 @@ struct NowSheet: View {
                 .frame(width: filled ? 46 : 38, height: 40)
                 .background(filled ? Look.accent : Look.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityLabel(said)
     }
 }
@@ -374,7 +374,7 @@ struct WideAction: View {
                 .background(filled ? Look.accent : Look.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityLabel(said)
         .accessibilityIdentifier(id ?? "")
     }

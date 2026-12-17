@@ -96,7 +96,7 @@ struct ShowSheet: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressable())
         .accessibilityLabel(name)
         .accessibilityValue(on ? "shown" : "hidden")
         .accessibilityAddTraits(on ? .isSelected : [])

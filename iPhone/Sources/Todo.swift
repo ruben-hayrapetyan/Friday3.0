@@ -141,7 +141,7 @@ struct TodoRow: View {
                     .foregroundStyle(checked ? Paint.of(todo, in: s) : Color.secondary)
                     .frame(minWidth: 44, minHeight: 44)  // a thumb's room
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .disabled(sending)
             .accessibilityLabel(isDone ? "Reopen \(todo.title)" : "Mark \(todo.title) done")
             VStack(alignment: .leading, spacing: 3) {
