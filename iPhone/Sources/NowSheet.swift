@@ -20,7 +20,7 @@ struct NowSheet: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in  // by the app's clock (a test's is shifted)
             let at = Clock.now(context.date)
             let now = Words.localNow(s.timezone, at: at)
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let timed = s.timed(at: at)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -335,7 +335,7 @@ struct NowSheet: View {
 
     private func showDay() {
         place.tab = .calendar
-        place.day = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
+        place.day = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         dismiss()
     }
 

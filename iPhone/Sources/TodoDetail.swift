@@ -14,7 +14,7 @@ struct TodoDetail: View {
     @State private var asking = false  // a repeat's Delete: just this one, or from this one on
 
     var body: some View {
-        let today = s.words.planningDay(now)
+        let today = Words.calendarDay(now)
         Group {
             if let todo = s.todos.first(where: { $0.id == id }) ?? s.doneToday?.first(where: { $0.id == id }) {
                 card(todo, today: today)
@@ -108,7 +108,7 @@ struct TodoDetail: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(planned, id: \.key) { block in
-                let day = s.words.planningDay(block.start)
+                let day = Words.calendarDay(block.start)
                 Button {
                     place.tab = .calendar
                     place.day = day

@@ -92,6 +92,17 @@ struct Words {
         return weekdays[calendar.component(.weekday, from: day) - 1]
     }
 
+    /// The calendar's date of a local time: its day runs midnight to midnight, as the Mac's Plan page draws days and
+    /// says today (17 Dec, a test user: the phone's day began at 4am). Friday's planning day (below) stays behind it.
+    static func calendarDay(_ local: String) -> String { String(local.prefix(10)) }
+
+    /// Whether something from `start` to `end` shows on `date`'s calendar day: any of it between that midnight and the
+    /// next (one ending at midnight is the day before's).
+    static func covers(_ start: String, _ end: String, on date: String) -> Bool {
+        guard let next = adding(1, to: date) else { return false }
+        return start < "\(next)T00:00" && end > "\(date)T00:00" && (end > start || start >= "\(date)T00:00")
+    }
+
     /// The planning day a local time belongs to: before your day start it's still the day before.
     func planningDay(_ local: String) -> String {
         let date = String(local.prefix(10))

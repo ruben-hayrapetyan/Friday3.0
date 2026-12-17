@@ -22,7 +22,7 @@ struct CalendarView: View {
     /// shown stayed yesterday).
     private func go(to day: String, from chosen: String) {
         forward = day >= chosen
-        let today = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
+        let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         withAnimation(.easeInOut(duration: 0.28)) { place.day = day == today ? nil : day }
     }
 
@@ -36,7 +36,7 @@ struct CalendarView: View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 let now = Words.localNow(s.timezone, at: Clock.now(context.date))
-                let today = s.words.planningDay(now)
+                let today = Words.calendarDay(now)
                 let chosen = place.day ?? today
                 let listed = mode == "List"
                 let days = mode == "2 days" ? [chosen] + [Words.adding(1, to: chosen)].compactMap { $0 } : [chosen]
@@ -196,13 +196,13 @@ struct DayTimeline: View {
     static func snapped(_ dy: CGFloat) -> Int { Day.quarterHours(Double(dy), perHour: Double(hour)) }
 
     var body: some View {
-        let start = Words.hourMinute(s.dayStart).0
+        let start = 0  // midnight to midnight, as the Mac draws a day (17 Dec)
         // as the Mac's Plan page lays a day out: events you're not going to behind, on their own; the rest side by side
         let shown = days.map { d in s.day(d, showing: showing, now: now) }
-        let columns = zip(days, shown).map { d, all in Day.layout(all.filter { !Day.tileLook($0).behind }, on: d, dayStart: s.dayStart) }
-        let behind = zip(days, shown).map { d, all in Day.layout(all.filter { Day.tileLook($0).behind }, on: d, dayStart: s.dayStart) }
+        let columns = zip(days, shown).map { d, all in Day.layout(all.filter { !Day.tileLook($0).behind }, on: d) }
+        let behind = zip(days, shown).map { d, all in Day.layout(all.filter { Day.tileLook($0).behind }, on: d) }
         let placed = columns.flatMap { $0 } + behind.flatMap { $0 }
-        let nowAt = days.lazy.compactMap { Day.minutes(now, on: $0, dayStart: self.s.dayStart) }
+        let nowAt = days.lazy.compactMap { Day.minutes(now, on: $0) }
             .first { (0..<1440).contains($0) }
         ScrollViewReader { reader in
             ScrollView {
@@ -256,7 +256,7 @@ struct DayTimeline: View {
             let index = min(days.count - 1, max(0, Int((point.x - Self.gutter) / dayWidth)))
             let minute = max(0, Int(point.y / (Self.hour / 60)) / 15 * 15)
             lifted = nil
-            place.adding = .event(day: days[index], at: Repeat.later("\(days[index])T\(s.dayStart)", by: minute))
+            place.adding = .event(day: days[index], at: Repeat.later("\(days[index])T00:00", by: minute))
         }
         Color.clear.contentShape(Rectangle())  // as SwiftUI's own gesture, under the blocks
             .frame(width: width, height: Self.hour * 24)
@@ -609,7 +609,7 @@ struct BlockDetail: View {
     @State private var whereToo = false  // a calendar's own repeat: only in Friday, or on the calendar too
 
     var body: some View {
-        let today = s.words.planningDay(now)
+        let today = Words.calendarDay(now)
         let todo = s.todos.first { $0.id == block.itemId } ?? s.doneToday?.first { $0.id == block.itemId }
         let event = s.event(of: block)
         let kind = Day.cardKind(of: block)
@@ -641,7 +641,7 @@ struct BlockDetail: View {
                             }
                     }
                 }
-                Text("\(Words.longDay(s.words.planningDay(block.start))) · \(s.words.span(block.start, block.end))")
+                Text("\(Words.longDay(Words.calendarDay(block.start))) · \(s.words.span(block.start, block.end))")
                     .font(Look.printed(.subheadline)).foregroundStyle(.secondary)
                 if let event, event.ahead != true, let place = event.location?.nonEmpty {
                     Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)

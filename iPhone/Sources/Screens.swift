@@ -108,7 +108,7 @@ struct DecisionCard: View {
     let s: Snapshot
 
     var body: some View {
-        let today = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
+        let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         VStack(alignment: .leading, spacing: 10) {
             Text(decision.title).font(Look.head(.headline))
             ForEach(decision.late, id: \.itemId) { item in
@@ -317,7 +317,7 @@ struct Banners: View {
                     Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
                 }
                 if phone.newerMac { Text("Friday on your Mac is newer than this app. Update it to see your latest plan.") }
-                if old { Text("As your Mac planned it at \(s.words.when(s.made, today: s.words.planningDay(now))).") }
+                if old { Text("As your Mac planned it at \(s.words.when(s.made, today: Words.calendarDay(now))).") }
             }
             .font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)

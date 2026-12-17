@@ -162,12 +162,13 @@ await test("snapshot: what isn't a snapshot this phone reads is none") {
     check(Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: more))!) != nil, "more is fine")
 }
 
-await test("snapshot: a day is your planning day's work and events, in order; the week is seven days") {
+await test("snapshot: a day is the calendar's day's work and events, in order; the week is seven days") {
+    // 17 Dec: days run midnight to midnight, as the Mac's Plan page draws them (they followed the 4am planning day)
     let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
     let monday = s.day("2026-10-19")
-    check(monday.map(\.title) == ["History essay", "Call the bank", "Chem lab", "Late show"], "\(monday.map(\.title))")
-    check(monday.last?.isFixed == true, "the 12:30am show is Monday's night, an event")
-    check(s.day("2026-10-20").allSatisfy { $0.title != "Late show" }, "not Tuesday's")
+    check(monday.map(\.title) == ["History essay", "Call the bank", "Chem lab"], "\(monday.map(\.title))")
+    let show = s.day("2026-10-20").first { $0.title == "Late show" }
+    check(show?.isFixed == true, "the 12:30am show is Tuesday's, an event")
     check(s.week.count == 7 && s.week.first == "2026-10-19" && s.week.last == "2026-10-25", "the week")
 }
 
@@ -233,7 +234,7 @@ await test("day: what you timed, ate and are timing, each beside the rest of its
     check(!drawn.contains { $0.key == "T7@\(day)T08:30" }, "the planned block a sitting covered gives way to it")
     let laundry = drawn.first { $0.title == "Laundry" }!
     check((laundry.start, laundry.end) == ("\(day)T08:00", now), "from when it began to now")
-    let placed = Day.layout(drawn, on: day, dayStart: s.dayStart)
+    let placed = Day.layout(drawn, on: day)
     let at = { (b: Snapshot.Block) in placed.first { $0.block.key == b.key }! }
     for other in placed where other.block.key != laundry.key && other.block.start < now && other.block.end > laundry.start {
         check(at(laundry).column != other.column && at(laundry).columns > 1, "\(other.block.title) beside Laundry, not under it")
@@ -413,27 +414,29 @@ await test("snapshot: To-do lists a repeat once, at its next, in the order work 
     check(s.todoList.map(\.id) == [-1, 2, 1, 5, 4], "\(s.todoList.map(\.id)): by the Mac's next starts, a repeat once at its next")
 }
 
-await test("day: blocks on the timeline from your day start, side by side where they overlap") {
+await test("day: blocks on the timeline from midnight, as the Mac's Plan page draws a day, side by side where they overlap") {
+    // 17 Dec, a test user: the phone's day began at 4am (Friday's planning day), the Mac's at midnight
     let b = { (key: String, start: String, end: String) in
         Snapshot.Block(key: key, itemId: 1, title: key, start: "2026-10-19T\(start)", end: "2026-10-19T\(end)")
     }
     let placed = Day.layout([b("lab", "13:00", "15:00"), b("meeting", "14:00", "14:30"), b("call", "14:15", "14:45"),
-                             b("dinner", "18:00", "19:00"), b("early", "02:00", "03:00")], on: "2026-10-19",
-                            dayStart: "04:00")
+                             b("dinner", "18:00", "19:00"), b("early", "02:00", "03:00")], on: "2026-10-19")
     let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.block.key, $0) })
-    check(by["lab"]?.top == 540 && by["lab"]?.length == 120, "1pm is 9 hours after 4am")
+    check(by["lab"]?.top == 780 && by["lab"]?.length == 120, "1pm is 13 hours after midnight")
     check(by["lab"]?.column == 0 && by["meeting"]?.column == 1 && by["call"]?.column == 2, "three across")
     check([by["lab"], by["meeting"], by["call"]].allSatisfy { $0?.columns == 3 }, "the cluster shares the width")
     check(by["dinner"]?.columns == 1 && by["dinner"]?.column == 0, "alone again after")
-    check(by["early"] == nil, "2am that morning was the day before's")
-    let night = Day.layout([Snapshot.Block(key: "show", itemId: 2, title: "", start: "2026-10-20T00:30",
-                                           end: "2026-10-20T02:00")], on: "2026-10-19", dayStart: "04:00")
-    check(night.first?.top == 1230 && night.first?.length == 90, "12:30am is still Monday's, near its end")
-    let late = Day.layout([Snapshot.Block(key: "late", itemId: 3, title: "", start: "2026-10-20T03:30",
-                                          end: "2026-10-20T05:00")], on: "2026-10-19", dayStart: "04:00")
-    check(late.first?.length == 30, "clipped at the day's end: \(late.first?.length ?? -1)")
-    let lone = Day.layout([b("a", "09:00", "10:00"), b("b", "10:00", "11:00")], on: "2026-10-19", dayStart: "04:00")
+    check(by["early"]?.top == 120 && by["early"]?.length == 60, "2am that morning is that day's, as on the Mac")
+    let show = [Snapshot.Block(key: "show", itemId: 2, title: "", start: "2026-10-20T00:30", end: "2026-10-20T02:00")]
+    check(Day.layout(show, on: "2026-10-19").isEmpty, "12:30am Tuesday is Tuesday's, not Monday's")
+    check(Day.layout(show, on: "2026-10-20").first.map { $0.top == 30 && $0.length == 90 } == true, "Tuesday's, near its start")
+    let over = [Snapshot.Block(key: "late", itemId: 3, title: "", start: "2026-10-19T23:30", end: "2026-10-20T01:00")]
+    check(Day.layout(over, on: "2026-10-19").first.map { $0.top == 1410 && $0.length == 30 } == true, "clipped at midnight")
+    check(Day.layout(over, on: "2026-10-20").first.map { $0.top == 0 && $0.length == 60 } == true, "and its rest the next day")
+    let lone = Day.layout([b("a", "09:00", "10:00"), b("b", "10:00", "11:00")], on: "2026-10-19")
     check(lone.allSatisfy { $0.columns == 1 }, "one after another isn't overlapping")
+    check(Day.minutes("2026-10-20T01:30", on: "2026-10-20") == 90, "the now line at 1:30am: 90 minutes down")
+    check(Words.calendarDay("2026-10-20T01:30") == "2026-10-20", "the calendar's today turns at midnight, as the Mac's")
 }
 
 await test("day: a block widens over the columns to its right that are free for its whole time (11 Dec: squished)") {
@@ -444,7 +447,7 @@ await test("day: a block widens over the columns to its right that are free for 
     // free and column 1 free for its whole time; the seminar at 10:15 has a call beside it in column 1
     let placed = Day.layout([b("timer", "09:00", "11:00"), b("sitting", "09:00", "09:30"), b("lunch", "09:00", "09:20"),
                              b("lab", "09:40", "10:10"), b("seminar", "10:15", "10:50"), b("call", "10:20", "10:40")],
-                            on: "2026-10-19", dayStart: "04:00")
+                            on: "2026-10-19")
     let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.block.key, $0) })
     check(placed.allSatisfy { $0.columns == 3 }, "one cluster, three across: \(placed.map(\.columns))")
     check([by["lunch"]?.column, by["sitting"]?.column, by["timer"]?.column] == [0, 1, 2], "shortest first")
@@ -837,13 +840,16 @@ await test("events: a timed event over midnight or over days shows on each day i
     s.plan.fixed.append(Snapshot.Event(id: 71, title: "Night shift", start: "2026-10-19T22:00", end: "2026-10-20T07:00"))
     s.plan.fixed.append(Snapshot.Event(id: 72, title: "Conference", start: "2026-10-20T09:00", end: "2026-10-22T17:00"))
     s.plan.fixed.append(Snapshot.Event(id: 73, title: "Late call", start: "2026-10-19T23:00", end: "2026-10-20T04:00"))
+    s.plan.fixed.append(Snapshot.Event(id: 74, title: "Evening", start: "2026-10-19T20:00", end: "2026-10-20T00:00"))
     let on = { (d: String) in s.day(d).filter { $0.isFixed && $0.itemId >= 71 }.map(\.title) }
-    check(on("2026-10-19") == ["Night shift", "Late call"], "its first night: \(on("2026-10-19"))")
-    check(on("2026-10-20") == ["Night shift", "Conference"], "the morning after (past the 4am day start), and the first day")
+    check(on("2026-10-19") == ["Evening", "Night shift", "Late call"], "its first night: \(on("2026-10-19"))")
+    // days run midnight to midnight, as on the Mac (17 Dec): the late call's small hours are Tuesday's; one ending at
+    // midnight isn't
+    check(on("2026-10-20") == ["Night shift", "Late call", "Conference"], "the morning after: \(on("2026-10-20"))")
     check(on("2026-10-21") == ["Conference"] && on("2026-10-22") == ["Conference"], "each day of it")
     check(on("2026-10-23").isEmpty, "not after")
     // laid out on each day as the hours it covers there
-    let tuesday = Day.layout(s.day("2026-10-21").filter { $0.itemId == 72 }, on: "2026-10-21", dayStart: "04:00")
+    let tuesday = Day.layout(s.day("2026-10-21").filter { $0.itemId == 72 }, on: "2026-10-21")
     check(tuesday.count == 1 && tuesday[0].top == 0 && tuesday[0].length == 1440, "a whole day of it: \(tuesday)")
 }
 
@@ -1648,6 +1654,17 @@ await test("the App Store's pictures hold the clock at the sample's minute, the 
     check(Clock.now(Date()) == at && Clock.now(Date().addingTimeInterval(95)) == at, "held, however long the tour takes")
     Clock.hold(nil)
     check(Clock.now(at) == at.addingTimeInterval(Clock.shift * 60), "let go: running again")
+}
+
+await test("day: work running past midnight shows on both days; Now at 1am is that night's, the calendar's today the new date (17 Dec)") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.timer = nil
+    s.plan.blocks.append(Snapshot.Block(key: "T1@2026-10-19T23:30", itemId: 1, title: "History essay",
+                                        start: "2026-10-19T23:30", end: "2026-10-20T00:30"))
+    let essay = { (d: String) in s.day(d).filter { $0.key == "T1@2026-10-19T23:30" }.count }
+    check(essay("2026-10-19") == 1 && essay("2026-10-20") == 1, "on Monday to midnight and on Tuesday after it")
+    check(Day.now(s, at: "2026-10-20T00:10") == .on(s.plan.blocks.first { $0.key == "T1@2026-10-19T23:30" }!),
+          "on now at 12:10am: \(Day.now(s, at: "2026-10-20T00:10"))")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

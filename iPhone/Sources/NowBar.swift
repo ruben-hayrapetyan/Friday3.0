@@ -13,7 +13,7 @@ struct NowBar: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             let now = Words.localNow(s.timezone, at: Clock.now(context.date))
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let state = Day.now(s, at: now)
             let timed = s.timed(at: Clock.now(context.date))
             if timed.count > 1 {

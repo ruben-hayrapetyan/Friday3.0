@@ -46,7 +46,7 @@ struct Snapshot: Decodable, Equatable {
     /// its event, so it's itself.
     func live(_ b: Block) -> Block {
         if b.isFixed {  // an event as it is now: edited, its title and times (13 Dec, the review: the card kept the old)
-            let date = words.planningDay(b.start)
+            let date = Words.calendarDay(b.start)
             let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId && !$0.isAllDay }
                 .compactMap(Self.block(of:))
             return now.first { $0.key == b.key } ?? now.first ?? b
@@ -379,9 +379,11 @@ struct Snapshot: Decodable, Equatable {
         let pastPlan = showing.pastPlan ?? showPastPlan ?? true
         let meals = eaten(now: now)
         let ate = Set(meals.map(\.itemId).filter { $0 > 0 })  // the routines a meal stands for: they give way
-        let on = { (b: Block) in w.planningDay(b.start) <= date && date <= w.planningDay(b.end) }
+        // the calendar's day, midnight to midnight, as the Mac's Plan page draws it (17 Dec): what runs over midnight
+        // shows on both days
+        let on = { (b: Block) in Words.covers(b.start, b.end, on: date) }
         let work = showing.plan
-            ? plan.blocks.filter { w.planningDay($0.start) == date && (pastPlan || $0.state == nil)
+            ? plan.blocks.filter { on($0) && (pastPlan || $0.state == nil)
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
         let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
             var b = sitting
@@ -392,8 +394,7 @@ struct Snapshot: Decodable, Equatable {
         var seen = Set<String>()
         let events = (plan.fixed + repeating(around: date)).compactMap { e -> Block? in
             // on each day it covers (13 Dec, the review: a timed event past midnight, or over days, showed on its first)
-            guard let start = e.start, let end = e.end, !e.isAllDay, w.planningDay(start) <= date,
-                  date <= w.planningDay(Words.shifted(end, by: -1)),
+            guard let start = e.start, let end = e.end, !e.isAllDay, Words.covers(start, end, on: date),
                   showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
             return Self.block(of: e)
         }
@@ -405,7 +406,7 @@ struct Snapshot: Decodable, Equatable {
     func event(of block: Block) -> Event? {
         guard block.isFixed else { return nil }
         return plan.fixed.first { $0.id == block.itemId }
-            ?? repeating(around: words.planningDay(block.start)).first { $0.id == block.itemId }
+            ?? repeating(around: Words.calendarDay(block.start)).first { $0.id == block.itemId }
     }
 
     /// An event at a time, as the calendar draws it.

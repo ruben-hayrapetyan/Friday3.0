@@ -113,18 +113,18 @@ enum Day {
         return t
     }
 
-    /// Minutes from the start of `date`'s planning day to `local`.
-    static func minutes(_ local: String, on date: String, dayStart: String) -> Int? {
-        Words.minutes(from: "\(date)T\(dayStart)", to: local)
+    /// Minutes from `date`'s midnight to `local`: the calendar's day, as the Mac draws it (17 Dec).
+    static func minutes(_ local: String, on date: String) -> Int? {
+        Words.minutes(from: "\(date)T00:00", to: local)
     }
 
     /// The day's blocks laid out as a calendar lays out events: side by side where they overlap, each cluster of
     /// overlapping blocks sharing the width, each block in the first column free and widened over the columns to its
     /// right that are free for its whole time (11 Dec: "some things are squished"); clipped to the day.
-    static func layout(_ blocks: [Snapshot.Block], on date: String, dayStart: String) -> [Placed] {
+    static func layout(_ blocks: [Snapshot.Block], on date: String) -> [Placed] {
         let spans = blocks.compactMap { b -> (block: Snapshot.Block, top: Int, end: Int)? in
-            guard let a = minutes(b.start, on: date, dayStart: dayStart),
-                  let z = minutes(b.end, on: date, dayStart: dayStart), z > 0, a < 1440 else { return nil }
+            guard let a = minutes(b.start, on: date),
+                  let z = minutes(b.end, on: date), z > 0, a < 1440 else { return nil }
             return (b, max(0, a), min(1440, max(z, a + 1)))
         }.sorted { ($0.top, $0.end, $0.block.key) < ($1.top, $1.end, $1.block.key) }
         var out: [Placed] = []
@@ -166,7 +166,7 @@ enum Day {
     }
 
     static func now(_ s: Snapshot, at local: String) -> Now {
-        let today = s.day(s.words.planningDay(local))
+        let today = s.day(Words.calendarDay(local))
         let at = today.filter { $0.start <= local && local < $0.end }
         if let timer = s.timer, let item = timer.itemId {
             return .timing(itemId: item, title: timer.title ?? "", since: timer.started,

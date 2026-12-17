@@ -35,7 +35,7 @@ struct TodoView: View {
     var body: some View {
         NavigationStack {
             let now = Words.localNow(s.timezone, at: Clock.now())
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let view = lists.view.effective(s.todoView)
             let sections = s.todoGroups(view, today: today, now: now, query: query)
             List {
