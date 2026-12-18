@@ -70,6 +70,12 @@ final class SampleStore: RecordStore {
     func save(_ record: LinkRecord) async throws {
         guard record.type == "Command" else { return }
         let name = record.fields["name"] ?? ""
+        if ["why_not", "other_way"].contains(name) {  // a question the Mac's planner answers: the sample has none
+            records.append(LinkRecord(type: "Result", name: "result/\(LinkZone.id(of: record.name))",
+                                      fields: ["ok": "false", "command": name,
+                                               "message": "Friday on your Mac looks for this; the sample week can't."]))
+            return
+        }
         records.append(LinkRecord(type: "Result", name: "result/\(LinkZone.id(of: record.name))",
                                   fields: ["ok": "true", "message": Self.words[name] ?? "Done", "command": name]))
     }

@@ -66,6 +66,17 @@ final class MemoryZone: RecordStore {
         records["snapshot/\(mac)"] = (LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: fields), change)
     }
 
+    /// The Mac answering a question, as PhoneLink.answer does: its answer packed in the Result's message, the
+    /// question gone.
+    func macAnswers(_ question: LinkRecord, answer: [String: Any]) {
+        let key = LinkZone.id(of: question.name)
+        let packed = LinkZone.packed(try! JSONSerialization.data(withJSONObject: answer))!
+        change += 1
+        records["result/\(key)"] = (LinkRecord(type: "Result", name: "result/\(key)",
+            fields: ["ok": "true", "message": packed, "command": question.fields["name"] ?? ""]), change)
+        records[question.name] = nil
+    }
+
     /// The Mac answering a command, as PhoneLink.run does: a Result, the command gone.
     func macAnswers(_ command: LinkRecord, ok: Bool, message: String, id: Int? = nil, generation: Int? = nil) {
         let key = LinkZone.id(of: command.name)
@@ -1924,6 +1935,37 @@ await test("a break on the phone, as the Mac shows one: its words, its day's lis
     let unticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 1, ticked: false), to: ticked, local: -1)
     check(unticked.breakDays?.first?.items.filter(\.ticked).map(\.itemId) == [2] && unticked.breakOn("2026-10-19")?.ticked == 1,
           "and back")
+}
+
+await test("a question asked of the Mac: its answer comes back, or why not, or nothing in time (17 Dec)") {
+    // the user chose the Mac's Try elsewhere and Other ways for the phone: each a question the Mac's planner answers
+    let (phone, zone) = await linked()
+    func asked(_ name: String) async -> LinkRecord {
+        while !zone.commands.contains(where: { $0.fields["name"] == name }) { try? await Task.sleep(nanoseconds: 5_000_000) }
+        return zone.commands.first { $0.fields["name"] == name }!
+    }
+    async let elsewhere = phone.ask("why_not", ["key": "T1@2026-10-19T09:00"], within: 5)
+    let question = await asked("why_not")
+    check(question.fields["input"]?.contains("T1@2026-10-19T09:00") == true, "asked with its input: \(question.fields)")
+    zone.macAnswers(question, answer: ["to_start": "2026-10-19T14:00", "to_end": "2026-10-19T16:00", "total": 12])
+    await phone.refresh()
+    if case .answer(let data) = await elsewhere,
+       let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        check(said["to_start"] as? String == "2026-10-19T14:00" && said["total"] as? Int == 12, "its answer: \(said)")
+    } else {
+        check(false, "answered")
+    }
+    check(phone.sent.isEmpty && phone.said == nil, "a question, not a change: nothing to undo, no toast")
+    async let refused = phone.ask("other_way", ["seed": 1], within: 5)
+    zone.macAnswers(await asked("other_way"), ok: false, message: "Friday on your Mac couldn't find another way")
+    await phone.refresh()
+    if case .refused(let words) = await refused {
+        check(words == "Friday on your Mac couldn't find another way", words)
+    } else {
+        check(false, "refused, in words")
+    }
+    let unheard = await phone.ask("why_not", ["key": "T1@2026-10-19T09:00"], within: 0.05)
+    check(unheard == .unanswered, "nothing in time: \(unheard)")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
