@@ -39,6 +39,41 @@ export const DEFAULT_LOOK: Look = {
 
 const KEY = "friday-look-v8"
 
+/** The part of the look kept with your settings (`look`), so the iPhone app looks the same (17 Dec, the user: "does
+ * the app copy over display settings from the real friday or not. if not it should"): each field's name there. The
+ * rest (panels, glow, the Now bar, calendar buttons) is this window's own. */
+const SHARED = {
+  theme: "theme",
+  accentHue: "accent_hue",
+  blocks: "blocks",
+  headFont: "head_font",
+  headWeight: "head_weight",
+  hours: "hours",
+  deadlines: "deadlines",
+  todoRows: "todo_rows",
+} as const satisfies Partial<Record<keyof Look, string>>
+export type SharedLook = { [K in keyof typeof SHARED as (typeof SHARED)[K]]: Look[K] }
+
+/** The look as your settings keep it. */
+export function sharedOf(look: Look): SharedLook {
+  return Object.fromEntries(Object.entries(SHARED).map(([mine, theirs]) => [theirs, look[mine as keyof typeof SHARED]])) as SharedLook
+}
+
+/** Your settings' look over this window's: its own panels and glow kept. */
+export function wearing(look: Look, shared: SharedLook): Look {
+  const worn = Object.fromEntries(Object.entries(SHARED).map(([mine, theirs]) => [mine, shared[theirs as keyof SharedLook] ?? look[mine as keyof Look]]))
+  return { ...look, ...worn }
+}
+
+/** Whether this window kept a look of its own before (one to move into your settings when they have none). */
+export function keptHere(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== null
+  } catch {
+    return false
+  }
+}
+
 // Paper and ink, light and dark (Theme.swift): desk, leaf, ink.
 /** The grays, as a share of the text color over the page (3 Nov, the lecture's "low contrast text is hard to read"):
  * 500 and lighter are text, at least 4.5:1 on the page and on cards in light and dark; 600 is at least 3:1, for icons,

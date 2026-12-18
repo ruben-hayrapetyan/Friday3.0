@@ -8,6 +8,11 @@ import type { Schemas } from "@/api/client"
 import { addDays, pageStart } from "@/lib/time"
 import { rangeTitle } from "./PlanPage"
 import { friday, openFriday, waitForSent } from "@/test/friday"
+import { DEFAULT_LOOK, sharedOf } from "@/theme/look"
+
+/** Your look as Friday keeps it, with a change (17 Dec: kept with your settings, not in one window); `null`: none. */
+const lookAs = (change: Record<string, string> | null) =>
+  friday.c("settings_set", { key: "look", value: change && { ...sharedOf(DEFAULT_LOOK), ...change } })
 
 type Plan = Schemas["PlanOut"]
 type Calendar = Schemas["CalendarOut"]
@@ -705,7 +710,7 @@ describe("the grid", () => {
   })
 
   it("shows a day's deadlines in a row under its date, ticked off or opened there, a busy day folded to three", async () => {
-    window.localStorage.setItem("friday-look-v8", JSON.stringify({ deadlines: "Lanes" }))
+    await lookAs({ deadlines: "Lanes" })
     const day = addDays(await today(), 2)
     for (let n = 1; n <= 5; n++) await friday.c("add", { title: `Due row task ${n}`, due: `${day}T${String(9 + n).padStart(2, "0")}:00`, duration_min: 30 })
     const { user } = await openFriday("/")
@@ -732,13 +737,17 @@ describe("the grid", () => {
     // it steps aside while the to-do drawer is out
     await user.click(screen.getByRole("button", { name: "To-do list" }))
     await waitFor(() => expect(screen.queryByLabelText("Due under the dates")).toBeNull())
+    await lookAs(null)
   })
 
   it("shows all 24 hours when asked, opening at the morning", async () => {
-    window.localStorage.setItem("friday-look-v8", JSON.stringify({ hours: "All day" }))
+    await lookAs({ hours: "All day" })
     await openFriday("/")
     await gridReady()
-    for (const hour of ["1am", "3am", "11pm"]) expect(screen.getAllByText(hour).length).toBeGreaterThan(0)
+    await waitFor(() => {
+      for (const hour of ["1am", "3am", "11pm"]) expect(screen.getAllByText(hour).length).toBeGreaterThan(0)
+    })
+    await lookAs(null)
   })
 
   it("draws whole-day events as bars under the days, a pile of them folded, each opening its card", async () => {
