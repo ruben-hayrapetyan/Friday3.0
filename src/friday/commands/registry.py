@@ -232,6 +232,8 @@ PHONE_COMMANDS = frozenset({
     "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep", "event_calendar",
     # the Meals & sleep tab, as the Mac's Now bar taps them (11 Dec: "start and stop meals and sleep from the app")
     "meal_start", "meal_end", "meal_skip", "sleep_mark", "nap_start", "nap_end",
+    # a break day's list, ticked off (17 Dec, the user: "Show + tick off"); making and editing breaks stays the Mac's
+    "vacation_tick",
 })  # fmt: skip
 
 

@@ -30205,6 +30205,14 @@
       "title": "Dues",
       "default": []
      },
+     "break_days": {
+      "items": {
+       "$ref": "#/components/schemas/VacationDayOut"
+      },
+      "type": "array",
+      "title": "Break Days",
+      "default": []
+     },
      "ahead": {
       "items": {
        "$ref": "#/components/schemas/AheadEvent"

@@ -7,11 +7,12 @@ differently. What you change there comes back as Friday's own commands, sent by 
 import json
 from datetime import date, timedelta
 
-from friday.api.commands import Changed, ItemsInput, PeriodInput, PhoneLinkReport, RangeInput
+from friday.api.commands import Changed, ItemsInput, PeriodInput, PhoneLinkReport, RangeInput, VacationDayInput
 from friday.api.types import BlockOut, Empty, ItemOut
 from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSleep, PhoneSnapshot, PlanOut
 from friday.commands.ahead import ahead_events, ahead_repeats, window_end
 from friday.commands.calendar import areas, calendar_days, dues
+from friday.commands.vacations import vacation_day
 from friday.commands.eating import meals_today
 from friday.commands.moving import calendar_targets
 from friday.commands.queries import items, now, plan, status
@@ -130,6 +131,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         past_from=past_from.isoformat(),
         days=days,
         dues=dues(ctx, past_from, ctx.today + timedelta(days=DUES_AHEAD), windows=False),
+        break_days=[vacation_day(ctx, VacationDayInput(date=d.date)) for d in days if d.vacation],
         ahead=ahead_events(ctx, ends[:16]),
         repeats=ahead_repeats(ctx),
         sleep=sleep_of(ctx),

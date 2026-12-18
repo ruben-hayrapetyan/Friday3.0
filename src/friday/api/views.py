@@ -1277,6 +1277,8 @@ class PhoneSnapshot(Model):
     # a year ahead, as the calendar query says them (17 Dec: the Mac's breaks, deadlines and sleep bands on the phone)
     days: list[CalendarDay] = []
     dues: list[DueMarker] = []
+    # each break day's list among those days, as the Mac's break day lists it (17 Dec, the user: "Show + tick off")
+    break_days: list[VacationDayOut] = []
     ahead: list["AheadEvent"] = []
     sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
     repeats: list["RepeatOut"] = []  # your calendars' repeats past `ahead`, drawn there (11 Dec: "do the proper fix")

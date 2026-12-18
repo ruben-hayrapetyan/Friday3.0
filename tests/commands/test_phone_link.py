@@ -201,13 +201,15 @@ def test_every_command_the_phone_may_send_is_a_change_friday_has() -> None:
 
 def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
     """Quick add, the timer, done, moving or skipping a block, every Inbox answer (a learned rule's and a break's,
-    11 Dec) and a block's card as the Mac's (11 Dec); planning, rules and settings stay the Mac's."""
+    11 Dec), a block's card as the Mac's (11 Dec) and a break day's list ticked off (17 Dec); planning, rules,
+    settings and making breaks stay the Mac's."""
     assert {
         "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
         "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
         "conflict_resolve", "break_suggestion",
         "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep", "event_calendar",
         "meal_start", "meal_end", "meal_skip", "sleep_mark", "nap_start", "nap_end",
+        "vacation_tick",
     } == PHONE_COMMANDS  # fmt: skip
 
 
@@ -547,6 +549,23 @@ def test_the_phone_gets_each_days_sleep_and_break_and_the_deadlines_as_the_plan_
     week = app.do("calendar", start="2026-10-19", days=7)["dues"]
     assert [d for d in dues if "2026-10-19" <= d["due"][:10] < "2026-10-26"] == week  # as the week's due markers
     assert any(d["title"] == "Thesis" and d["due"] == "2027-05-03T17:00" for d in dues)  # a year ahead
+
+
+def test_the_phone_gets_each_break_days_list_and_ticks_it_off_as_the_mac_does(app: App) -> None:
+    """17 Dec, the user on breaks: "Show + tick off": the phone shows the break and opens the day's list, to tick
+    things off or time them; making and editing breaks stays on the Mac."""
+    app.do("vacation_add", name="Long weekend", start="2026-10-23", end="2026-10-25", mode="light")
+    lists = {d["date"]: d for d in snap(app)["break_days"]}
+    assert sorted(lists) == ["2026-10-23", "2026-10-24", "2026-10-25"]
+    for date, day in lists.items():
+        assert day == app.do("vacation_day", date=date)  # as the Mac's break day lists it
+    essay = item_id(app, "Essay")
+    as_phone(app).do("vacation_tick", date="2026-10-23", item_id=essay)  # ticked off the day's list on the phone
+    after = {d["date"]: d for d in snap(app)["break_days"]}["2026-10-23"]
+    assert after == app.do("vacation_day", date="2026-10-23")
+    assert [(i["title"], i["ticked"]) for i in after["items"]] == [("Essay", True)] and after["vacation"]["ticked"] == 1
+    with pytest.raises(FieldError, match="not on your phone"):
+        as_phone(app).do("vacation_add", name="Another", start="2026-11-02", end="2026-11-03")
 
 
 def test_each_todos_next_start_as_the_todo_page_reads_the_horizon(app: App) -> None:

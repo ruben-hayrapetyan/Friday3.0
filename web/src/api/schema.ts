@@ -9468,6 +9468,11 @@ export interface components {
              */
             dues?: components["schemas"]["DueMarker"][];
             /**
+             * Break Days
+             * @default []
+             */
+            break_days?: components["schemas"]["VacationDayOut"][];
+            /**
              * Ahead
              * @default []
              */
