@@ -318,13 +318,17 @@ final class Phone: ObservableObject {
 
     private var localNow: String { Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
 
+    /// When you tapped, to the second: sent with each tap, so one the Mac gets late counts from it (18 Dec, the audit
+    /// for "every action instant"; the Mac's moment_said).
+    private var tapped: String { Words.localSeconds(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
+
     /// Eating now, as the Mac's Now bar's Eating now: the meal it's time for, or the one you chose.
     func mealStart(_ kind: String) async {
-        await send("meal_start", ["kind": kind], shows: .mealStarted(kind: kind, at: localNow))
+        await send("meal_start", ["kind": kind, "at": tapped], shows: .mealStarted(kind: kind, at: localNow))
     }
 
     func mealEnd() async {
-        await send("meal_end", [:], shows: .mealEnded(at: localNow))
+        await send("meal_end", ["at": tapped], shows: .mealEnded(at: localNow))
     }
 
     func mealSkip(_ kind: String) async {
@@ -333,20 +337,20 @@ final class Phone: ObservableObject {
 
     /// Done with work, going to bed, up, ready to work: the Mac's sleep taps.
     func sleepMark(_ kind: String) async {
-        await send("sleep_mark", ["kind": kind], shows: .sleepMarked(kind: kind, at: localNow))
+        await send("sleep_mark", ["kind": kind, "at": tapped], shows: .sleepMarked(kind: kind, at: localNow))
     }
 
     func napStart() async {
-        await send("nap_start", [:], shows: .napStarted(at: localNow))
+        await send("nap_start", ["at": tapped], shows: .napStarted(at: localNow))
     }
 
     func napEnd() async {
-        await send("nap_end", [:], shows: .napEnded)
+        await send("nap_end", ["at": tapped], shows: .napEnded)
     }
 
     func start(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
-        await send("start", ["id": itemId], shows: .started(itemId: itemId, title: title, at: at))
+        await send("start", ["id": itemId, "at": tapped], shows: .started(itemId: itemId, title: title, at: at))
     }
 
     /// The main timer stopped, or one timed alongside it (`itemId`), as the Mac's Dock stops either; done marks it done.
@@ -354,7 +358,7 @@ final class Phone: ObservableObject {
     func stop(_ itemId: Int? = nil, done: Bool, at: String? = nil) async {
         var input: [String: Any] = done ? ["done": true] : [:]
         if let itemId { input["id"] = itemId }
-        if let at { input["at"] = at }
+        input["at"] = at ?? tapped  // the time you chose ("Forgot to stop?"), else the tap's
         await send("stop", input, shows: .stopped(itemId: itemId, done: done))
     }
 
@@ -383,7 +387,8 @@ final class Phone: ObservableObject {
     /// Something else timed too, as the Mac's card's Alongside: what you're timing goes on.
     func startAlongside(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
-        await send("start", ["id": itemId, "alongside": true], shows: .startedAlongside(itemId: itemId, title: title, at: at))
+        await send("start", ["id": itemId, "alongside": true, "at": tapped],
+                   shows: .startedAlongside(itemId: itemId, title: title, at: at))
     }
 
     /// A past block settled: you did it after all, or you didn't and Friday plans it again.

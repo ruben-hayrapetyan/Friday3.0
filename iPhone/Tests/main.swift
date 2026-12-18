@@ -2046,5 +2046,35 @@ await test("a block dragged on the phone stays within the day's hours, as the Ma
     check(Day.clamped(-60, edge: .bottom, start: 1380, end: 1410, axis: day) == -15, "its end: a quarter hour after its start")
 }
 
+await test("every tap goes with its time: a Start, Stop, meal, nap or sleep tap the Mac gets late counts from it (18 Dec)") {
+    // the audit for "every action instant": the phone never sent when you tapped, so a late command counted from when
+    // the Mac got it. Its time, to the second, in Friday's zone (the snapshot's), as the Mac reads a tap (moment_said)
+    let (phone, zone) = await linked()
+    let tz = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!.timezone
+    let tap = Date(timeIntervalSince1970: 1_792_421_123)  // a moment, to the second
+    let local = Words.localSeconds(tz, at: tap)
+    check(local.count == 19 && local.hasSuffix(":23"), "to the second: \(local)")
+    Clock.hold(tap)
+    defer { Clock.hold(nil) }
+    @MainActor func sent(_ name: String) -> [String: Any] {  // the latest of its name, in the order sent (the zone's is by id)
+        let input = phone.sent.last { $0.name == name }?.input ?? "{}"
+        return (try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any]) ?? [:]
+    }
+    await phone.start(1, "History essay")
+    check(sent("start")["at"] as? String == local, "Start: \(sent("start"))")
+    await phone.startAlongside(2, "Reading")
+    check(zone.commands.filter { $0.fields["name"] == "start" }.allSatisfy { $0.fields["input"]?.contains(local) == true }, "Alongside")
+    await phone.stop(done: false)
+    check(sent("stop")["at"] as? String == local, "Stop: \(sent("stop"))")
+    await phone.stop(done: false, at: "2026-10-19T09:15")
+    check(sent("stop")["at"] as? String == "2026-10-19T09:15", "Forgot to stop?: the time you chose, to the minute")
+    for (name, tapIt) in [("meal_start", { await phone.mealStart("lunch") }), ("meal_end", { await phone.mealEnd() }),
+                          ("sleep_mark", { await phone.sleepMark("done") }), ("nap_start", { await phone.napStart() }),
+                          ("nap_end", { await phone.napEnd() })] as [(String, () async -> Void)] {
+        await tapIt()
+        check(sent(name)["at"] as? String == local, "\(name): \(sent(name))")
+    }
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
