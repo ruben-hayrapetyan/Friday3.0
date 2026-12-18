@@ -490,3 +490,49 @@ export function vacationDeleted(client: QueryClient, input: { id?: number } | nu
   client.setQueriesData<Calendar>({ queryKey: ["calendar"] }, (c) => c && { ...c, days: c.days.map((d) => (d.vacation?.id === id ? { ...d, vacation: null } : d)) })
   client.setQueryData<Vacations>(["vacations"], (v) => v && { ...v, vacations: v.vacations.filter((x) => x.id !== id) })
 }
+
+// Settings → Repeating (18 Dec, the audit for "every action instant": its switches waited for the list to be read).
+type SeriesRow = Schemas["SeriesRow"]
+
+function setRow(client: QueryClient, id: number | undefined, change: Partial<SeriesRow>): void {
+  client.setQueryData<SeriesRow[]>(["series_list"], (rows) => rows?.map((r) => (r.id === id ? { ...r, ...change } : r)))
+}
+
+/** Stopped: switched off, no next time, and its times from today on go (series.py series_stop: its undone ones). */
+export function seriesStopped(client: QueryClient, input: { id?: number } | null): void {
+  const id = input?.id
+  if (typeof id !== "number") return
+  setRow(client, id, { active: false, next: null, next_id: null })
+  const today = fromMin(nowMin()).slice(0, 10)
+  seriesGoes(client, id, (when) => !!when && when.slice(0, 10) >= today)
+}
+
+/** Started again: on; its times come back as Friday plans them. */
+export function seriesResumed(client: QueryClient, input: { id?: number } | null): void {
+  setRow(client, input?.id, { active: true })
+}
+
+export function seriesSpaced(client: QueryClient, input: { id?: number; days?: number | null } | null): void {
+  setRow(client, input?.id, { min_gap_days: input?.days ?? null })
+}
+
+/** Its title, tag or notes from a day on (all its times when not said): the list and those times. When and how often
+ * it repeats are Friday's to work out, and it says. */
+export function seriesEdited(client: QueryClient, input: { id?: number; from_date?: string | null; title?: string | null; area?: string | null; notes?: string | null } | null): void {
+  const { id, from_date } = input ?? {}
+  if (typeof id !== "number") return
+  const given = Object.fromEntries(Object.entries({ title: input?.title, area: input?.area, notes: input?.notes }).filter(([, v]) => v !== undefined && v !== null))
+  if (!Object.keys(given).length) return
+  const { notes: _notes, ...listed } = given
+  setRow(client, id, listed)
+  const from = (when: string | null | undefined) => !from_date || (!!when && when.slice(0, 10) >= from_date)
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map((i) => (i.series_id === id && from(i.start ?? i.due) ? { ...i, ...given } : i)) : list))
+  pending.add((plan) => ({
+    ...plan,
+    fixed: plan.fixed.map((f) => (f.series_id === id && from(f.start) ? { ...f, ...given } : f)),
+    blocks: plan.blocks.map((b) => {
+      const its = plan.fixed.some((f) => f.id === b.item_id && f.series_id === id) && from(b.start)
+      return its && given.title ? { ...b, title: given.title as string } : b
+    }),
+  }))
+}

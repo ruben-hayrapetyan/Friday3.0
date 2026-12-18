@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Item } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
 import { pending } from "@/plan/pending"
@@ -294,6 +294,56 @@ describe("a break added or deleted, at once (18 Dec)", () => {
 
   it.each([["vacation_add", { start: "2026-10-20", end: "2026-10-21", mode: "light" }], ["vacation_delete", { id: 4 }]])("%s refused: as it was", async (name, input) => {
     expect(await run(name, input, false)).toEqual({ calendar, vacations })
+  })
+})
+
+describe("a repeat stopped, started again, spaced or retagged, at once (18 Dec)", () => {
+  // the audit for "every action instant": Settings → Repeating's switches and the calendar waited to be read again
+  beforeAll(() => vi.useFakeTimers({ now: new Date(2026, 9, 19, 9, 0), toFake: ["Date"] })) // Monday 19 October, 9am, here
+  afterAll(() => vi.useRealTimers())
+  const row = { id: 9, title: "Gym", area: "Health", fixed: true, pattern: "Every Mon, Wed", next: "2026-10-19T17:00", source: "you", active: true, min_gap_days: null, next_id: 21, rule: "", ends: null, left: null }
+  const gym = (id: number, day: string) => ({ id, title: "Gym", area: "Health", notes: null, series_id: 9, start: `${day}T17:00`, end: `${day}T18:00` })
+  const plan = { generation: 4, blocks: [], sessions: [], fixed: [gym(20, "2026-10-12"), gym(21, "2026-10-19"), gym(22, "2026-10-21"), { id: 31, title: "Lab", area: null, notes: null, series_id: null, start: "2026-10-19T13:00", end: "2026-10-19T14:00" }] }
+  type P = typeof plan
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear()
+    const { client, toast } = setup()
+    client.setQueryData(["series_list"], [row])
+    answer(ok ? 200 : 422, ok ? { command_id: 15, result: { message: "ok", description: "Every Mon", rule: "", id: 9, occurrences: 2 }, generation: 5 } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return { rows: client.getQueryData<(typeof row)[]>(["series_list"]), plan: pending.apply(plan as never) as unknown as P }
+  }
+  afterEach(() => pending.clear())
+
+  it("stopped: switched off, with no next time, and its times from today off the calendar", async () => {
+    const stopped = await run("series_stop", { id: 9 })
+    expect(stopped.rows?.[0]).toMatchObject({ active: false, next: null, next_id: null })
+    expect(stopped.plan.fixed.map((f) => f.id)).toEqual([20, 31])
+  })
+
+  it("started again: switched on (its times come back as Friday plans them)", async () => {
+    const { client, toast } = setup()
+    client.setQueryData(["series_list"], [{ ...row, active: false }])
+    answer(200, { command_id: 16, result: { id: 9, rule: "", description: "Every Mon", occurrences: 2 } })
+    await runCommand(client, toast, "series_resume", { id: 9 })
+    expect(client.getQueryData<(typeof row)[]>(["series_list"])?.[0].active).toBe(true)
+  })
+
+  it("spaced: at least so many days apart, or not", async () => {
+    expect((await run("series_spacing", { id: 9, days: 2 })).rows?.[0].min_gap_days).toBe(2)
+    expect((await run("series_spacing", { id: 9, days: null })).rows?.[0].min_gap_days).toBeNull()
+  })
+
+  it("its tag or title changed from a day on: the list, and its times from then", async () => {
+    const retagged = await run("series_edit", { id: 9, area: "Fitness", from_date: "2026-10-19" })
+    expect(retagged.rows?.[0].area).toBe("Fitness")
+    expect(retagged.plan.fixed.map((f) => [f.id, f.area])).toEqual([[20, "Health"], [21, "Fitness"], [22, "Fitness"], [31, null]])
+    const renamed = await run("series_edit", { id: 9, title: "Climbing" })
+    expect([renamed.rows?.[0].title, renamed.plan.fixed.map((f) => f.title)]).toEqual(["Climbing", ["Climbing", "Climbing", "Climbing", "Lab"]])
+  })
+
+  it.each([["series_stop", { id: 9 }], ["series_spacing", { id: 9, days: 2 }], ["series_edit", { id: 9, title: "Climbing" }]])("%s refused: as it was", async (name, input) => {
+    expect(await run(name, input, false)).toEqual({ rows: [row], plan })
   })
 })
 

@@ -7,14 +7,14 @@ import { useCallback } from "react"
 import { command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
 import { refreshFor, staleSoon, streamLive } from "@/api/events"
 import { type Toast, useToast } from "@/components/Toasts"
-import { areaAdded, areaEdited, calendarSet, eventCategorized, eventChosen, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, progressSet, ruleSet, seriesDeleted, seriesEnded, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted } from "@/now/instant"
+import { areaAdded, areaEdited, calendarSet, eventCategorized, eventChosen, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, progressSet, ruleSet, seriesDeleted, seriesEdited, seriesEnded, seriesResumed, seriesSpaced, seriesStopped, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted } from "@/now/instant"
 import { pending } from "@/plan/pending"
 import { whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
 
 // settings too: a look flipped on the calendar goes back when the server refuses it (audit, 8 Nov); projects and
 // exams, a tag picked on a project's page or an exam's card (15 Nov); ongoing and finished projects (projects-v2)
-const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "areas", "paces", "google_calendars", "mac_calendars", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day"]
+const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "areas", "paces", "google_calendars", "mac_calendars", "series_list", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day"]
 
 // What these change in the Now bar and the timer, shown before the server answers wherever they're made from: the
 // bar, a block's card, a to-do, Space (now/instant.ts).
@@ -52,6 +52,10 @@ const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
   kind_remove: kindRemoved,
   vacation_add: vacationAdded,
   vacation_delete: vacationDeleted,
+  series_stop: seriesStopped,
+  series_resume: seriesResumed,
+  series_spacing: seriesSpaced,
+  series_edit: seriesEdited,
   progress: progressSet,
   meal_start: mealStarted,
   meal_end: mealEnded,
