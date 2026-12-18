@@ -463,3 +463,30 @@ export function kindRemoved(client: QueryClient, input: { name?: string; move_to
   )
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map((i) => (i.preset === name ? { ...i, preset: move_to } : i)) : list))
 }
+
+// Breaks (18 Dec, the audit for "every action instant": a new one showed on the calendar, and a deleted one left it,
+// only once the calendar was read again).
+type Calendar = Schemas["CalendarOut"]
+type Vacations = Schemas["VacationsOut"]
+const dayNumber = (date: string) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 86_400_000
+
+export function vacationAdded(client: QueryClient, input: { name?: string | null; start?: string; end?: string; mode?: "off" | "light"; work_min?: number | null } | null): void {
+  const { start, end } = input ?? {}
+  if (!start || !end || end < start) return
+  const defaults = (client.getQueryData<Settings>(["settings"])?.breaks ?? {}) as { work_min?: number; keep_sleep?: boolean }
+  const id = -Date.now()
+  const name = input?.name?.trim() || "Break" // commands/vacations.py DEFAULT_NAME
+  const mode = input?.mode ?? "light"
+  const work_min = input?.work_min ?? defaults.work_min ?? 0
+  const days = dayNumber(end) - dayNumber(start) + 1
+  const on = (date: string) => ({ id, name, mode, day_n: dayNumber(date) - dayNumber(start) + 1, days, work_min, keep_sleep: !!defaults.keep_sleep, things: 0 })
+  client.setQueriesData<Calendar>({ queryKey: ["calendar"] }, (c) => c && { ...c, days: c.days.map((d) => (d.date >= start && d.date <= end ? { ...d, vacation: on(d.date) } : d)) })
+  client.setQueryData<Vacations>(["vacations"], (v) => v && { ...v, vacations: [...v.vacations, { id, name, start, end, days, mode, work_min } as Vacations["vacations"][number]] })
+}
+
+export function vacationDeleted(client: QueryClient, input: { id?: number } | null): void {
+  const id = input?.id
+  if (typeof id !== "number") return
+  client.setQueriesData<Calendar>({ queryKey: ["calendar"] }, (c) => c && { ...c, days: c.days.map((d) => (d.vacation?.id === id ? { ...d, vacation: null } : d)) })
+  client.setQueryData<Vacations>(["vacations"], (v) => v && { ...v, vacations: v.vacations.filter((x) => x.id !== id) })
+}

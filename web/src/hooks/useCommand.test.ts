@@ -259,6 +259,44 @@ describe("Settings lists changed, at once (18 Dec)", () => {
   )
 })
 
+describe("a break added or deleted, at once (18 Dec)", () => {
+  // the audit for "every action instant": the calendar showed a new break, and lost a deleted one, only once read again
+  type Away = { id: number; name: string; mode: string; day_n: number; days: number; work_min: number; keep_sleep: boolean; things: number }
+  const day = (date: string, vacation: Away | null = null) => ({ date, cap_hours: 6, pace: null, bedtime: "23:00", core: "23:30", wake: "07:00", vacation })
+  const trip: Away = { id: 4, name: "Trip", mode: "off", day_n: 1, days: 1, work_min: 0, keep_sleep: false, things: 0 }
+  const calendar = { today: "2026-10-19", days: [day("2026-10-19"), day("2026-10-20"), day("2026-10-21"), day("2026-10-22", trip)] }
+  const vacations = { vacations: [{ id: 4, name: "Trip", start: "2026-10-22", end: "2026-10-22", days: 1, mode: "off", work_min: 0 }] }
+  const settings = { breaks: { work_min: 90, keep_sleep: true } }
+  const run = async (name: string, input: object, ok = true) => {
+    const { client, toast } = setup()
+    client.setQueryData(["calendar", "2026-10-19", 7], calendar)
+    client.setQueryData(["vacations"], vacations)
+    client.setQueryData(["settings"], settings)
+    answer(ok ? 200 : 422, ok ? { command_id: 14, result: { message: "ok" } } : { field: "start", message: "Not then" })
+    await runCommand(client, toast, name as never, input as never)
+    return { calendar: client.getQueryData<typeof calendar>(["calendar", "2026-10-19", 7]), vacations: client.getQueryData<typeof vacations>(["vacations"]) }
+  }
+
+  it("added: its days on the calendar, Light with your usual work, and in the breaks list", async () => {
+    const added = await run("vacation_add", { start: "2026-10-20", end: "2026-10-21", mode: "light" })
+    expect(added.calendar?.days.map((d) => d.vacation && [d.vacation.name, d.vacation.mode, d.vacation.day_n, d.vacation.days, d.vacation.work_min, d.vacation.keep_sleep])).toEqual([
+      null, ["Break", "light", 1, 2, 90, true], ["Break", "light", 2, 2, 90, true], trip && ["Trip", "off", 1, 1, 0, false],
+    ])
+    expect(added.vacations?.vacations.map((v) => [v.name, v.start, v.end, v.days])).toEqual([["Trip", "2026-10-22", "2026-10-22", 1], ["Break", "2026-10-20", "2026-10-21", 2]])
+    const named = await run("vacation_add", { name: "Fall break", start: "2026-10-19", end: "2026-10-19", mode: "off", work_min: 30 })
+    expect(named.calendar?.days[0].vacation).toMatchObject({ name: "Fall break", mode: "off", work_min: 30 })
+  })
+
+  it("deleted: off the calendar and the list", async () => {
+    const gone = await run("vacation_delete", { id: 4 })
+    expect([gone.calendar?.days[3].vacation, gone.vacations?.vacations]).toEqual([null, []])
+  })
+
+  it.each([["vacation_add", { start: "2026-10-20", end: "2026-10-21", mode: "light" }], ["vacation_delete", { id: 4 }]])("%s refused: as it was", async (name, input) => {
+    expect(await run(name, input, false)).toEqual({ calendar, vacations })
+  })
+})
+
 describe("a meal, nap or sleep time put right on Meals & sleep", () => {
   // 18 Dec, the audit for "every action instant": each waited for Friday to read the period again
   const lunch = { id: 3, kind: "lunch", date: "2026-10-19", start: "2026-10-19T12:00", end: "2026-10-19T12:30", minutes: 30, skipped: false, nth: 1 }

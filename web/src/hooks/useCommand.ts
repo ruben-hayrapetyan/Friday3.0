@@ -7,7 +7,7 @@ import { useCallback } from "react"
 import { command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
 import { refreshFor, staleSoon, streamLive } from "@/api/events"
 import { type Toast, useToast } from "@/components/Toasts"
-import { areaAdded, areaEdited, calendarSet, eventCategorized, eventChosen, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, progressSet, ruleSet, seriesDeleted, seriesEnded, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved } from "@/now/instant"
+import { areaAdded, areaEdited, calendarSet, eventCategorized, eventChosen, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, progressSet, ruleSet, seriesDeleted, seriesEnded, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted } from "@/now/instant"
 import { pending } from "@/plan/pending"
 import { whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
@@ -50,6 +50,8 @@ const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
   rule_set: ruleSet,
   kind_add: kindAdded,
   kind_remove: kindRemoved,
+  vacation_add: vacationAdded,
+  vacation_delete: vacationDeleted,
   progress: progressSet,
   meal_start: mealStarted,
   meal_end: mealEnded,
