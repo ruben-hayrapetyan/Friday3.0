@@ -234,6 +234,8 @@ PHONE_COMMANDS = frozenset({
     "meal_start", "meal_end", "meal_skip", "sleep_mark", "nap_start", "nap_end",
     # a break day's list, ticked off (17 Dec, the user: "Show + tick off"); making and editing breaks stays the Mac's
     "vacation_tick",
+    # another way to plan the week, picked from the ways the Mac's planner found for the phone (17 Dec)
+    "other_way_pick",
 })  # fmt: skip
 
 

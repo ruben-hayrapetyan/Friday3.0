@@ -201,15 +201,15 @@ def test_every_command_the_phone_may_send_is_a_change_friday_has() -> None:
 
 def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
     """Quick add, the timer, done, moving or skipping a block, every Inbox answer (a learned rule's and a break's,
-    11 Dec), a block's card as the Mac's (11 Dec) and a break day's list ticked off (17 Dec); planning, rules,
-    settings and making breaks stay the Mac's."""
+    11 Dec), a block's card as the Mac's (11 Dec), a break day's list ticked off and another way picked (17 Dec);
+    planning, rules, settings and making breaks stay the Mac's."""
     assert {
         "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
         "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
         "conflict_resolve", "break_suggestion",
         "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep", "event_calendar",
         "meal_start", "meal_end", "meal_skip", "sleep_mark", "nap_start", "nap_end",
-        "vacation_tick",
+        "vacation_tick", "other_way_pick",
     } == PHONE_COMMANDS  # fmt: skip
 
 
@@ -573,6 +573,19 @@ def test_the_phone_names_each_rule_as_the_rules_page_does(app: App) -> None:
     page ("Wind down before bed"), never its name, as the Mac's does."""
     rules = app.do("rules")
     assert rules and snap(app)["rules"] == {r["name"]: r["sentence"] for r in rules}
+
+
+def test_the_phone_picks_another_way_as_the_mac_does(app: App) -> None:
+    """17 Dec, the user chose the Mac's Other ways for the phone: the ways are the Mac's planner's to find (the phone
+    asks, PhoneLink.questions), and the phone picks one as the Mac's Pick this does."""
+    for title, minutes, due in (("Problem set", 180, "2026-10-23T17:00"), ("Reading notes", 90, "2026-10-22T12:00"),
+                                ("Slides", 120, "2026-10-24T17:00"), ("Review", 60, "2026-10-20T20:00")):
+        app.do("add", title=title, duration_min=minutes, due=due)  # a week with more than one way to plan it
+    replan(app.conn, app.now_utc)
+    way = next(w for seed in range(1, 7) if (w := app.do("other_way", seed=seed)["way"]))
+    before = app.do("status")["generation"]
+    as_phone(app).do("other_way_pick", weights=way["weights"], seed=way["seed"], rule_totals=way["rule_totals"])
+    assert app.do("status")["generation"] > before  # planned again, its way
 
 
 def test_each_todos_next_start_as_the_todo_page_reads_the_horizon(app: App) -> None:
