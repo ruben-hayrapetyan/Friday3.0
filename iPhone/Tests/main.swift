@@ -1761,8 +1761,9 @@ await test("the phone wears the Mac's look: its theme, its ink and solid blocks 
     let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
     check(s.look?.theme == "Dark" && s.look?.accentHue == 30 && s.look?.blocks == "Solid" && s.weekStart == "sun",
           "read: \(String(describing: s.look))")
-    let none = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
-    check(none.look == nil && none.weekStart == nil, "a Mac that sends none: the phone's own")
+    let older = changed { json in json.removeValue(forKey: "look"); json.removeValue(forKey: "week_start") }
+    let none = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: older))!)!
+    check(none.look == nil && none.weekStart == nil, "a Mac that sends none (an older one): the phone's own")
     check(Snapshot.LookOut.standard == Snapshot.LookOut(theme: "Match system", accentHue: 255, blocks: "Soft",
           headFont: "Serif", headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact"),
           "the Mac's defaults (settings.Look)")
