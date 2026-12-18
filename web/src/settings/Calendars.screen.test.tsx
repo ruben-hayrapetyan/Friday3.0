@@ -6,7 +6,7 @@
 
 import { screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
-import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 import { answer, answered } from "./screen.test.helpers"
 
 type Settings = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -149,11 +149,18 @@ describe("your calendars", () => {
     expect(within(mac).getByText("Not read: Friday reads it from Google")).toBeTruthy()
     expect(within(mac).getAllByText(/^Read /).length).toBeGreaterThan(0)
     expect(within(mac).getByText(/Calendars Friday already gets from Google, subscriptions and birthdays start off/)).toBeTruthy()
-    await user.click(within(mac).getByRole("switch", { name: "Read Birthdays" }))
+    // on at once, before Friday answers (18 Dec, the audit for "every action instant"); this test's list says it's off
+    // whenever it's read again, so it's checked while the answer is held
+    const held = holdCommand("calendar_set")
+    try {
+      await user.click(within(mac).getByRole("switch", { name: "Read Birthdays" }))
+      await waitFor(() => expect(within(mac).getByRole("switch", { name: "Read Birthdays" }).getAttribute("aria-checked")).toBe("true"), { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
     expect((await waitForSent("calendar_set")).body).toEqual({ id: "mac-birthdays", on: true, mac: true })
-    // on at once (18 Dec, the audit for "every action instant"), so its switches work, but for one Friday may not
-    // change: Birthdays can't be written to, so Save changes does nothing
-    expect(within(mac).getByRole("switch", { name: "Read Birthdays" }).getAttribute("aria-checked")).toBe("true")
+    // one Friday may not change: Birthdays can't be written to, so Save changes does nothing
     sent.length = 0
     await user.click(within(mac).getByRole("switch", { name: "Save changes to Birthdays" }))
     expect(sent.filter((s) => s.name === "calendar_set")).toHaveLength(0)
