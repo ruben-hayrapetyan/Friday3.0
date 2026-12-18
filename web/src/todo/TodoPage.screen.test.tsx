@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { dur } from "@/lib/format"
 import { addDays } from "@/lib/time"
-import { friday, openFriday, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 import { DEFAULT_VIEW, KEPT_HERE } from "./todoView"
 
 type View = { group: string; sort: string; show_done: boolean }
@@ -94,6 +94,34 @@ describe("the To-do page", () => {
     await user.click(await screen.findByRole("button", { name: "Undo" }))
     await waitForSent("undo")
     await waitFor(async () => expect((await itemNamed(title)).status).toBe("todo"), { timeout: 5000 })
+  })
+
+  it("ticks a task done at once and opens it again at once, before Friday answers", async () => {
+    // 17 Dec, the user: every action shows at once, "even if there is actually something being done in the backend";
+    // the audit: the box waited for the list to be read again. Show done on, so the ticked row stays listed.
+    const title = await nextHomework()
+    const { user } = await openFriday("/todo")
+    await row(title)
+    await viewOptions(user)
+    await user.click(screen.getByRole("button", { name: "Show done" }))
+    const done = holdCommand("done")
+    try {
+      await user.click(within(await row(title)).getByRole("checkbox", { name: "Mark done" }))
+      await waitFor(async () => expect(within(await row(title)).getByRole("checkbox", { name: "Mark not done" })).toBeTruthy(), { timeout: 1000 })
+    } finally {
+      done.release()
+      done.restore()
+    }
+    await waitFor(async () => expect((await itemNamed(title)).status).toBe("done"))
+    const reopen = holdCommand("reopen")
+    try {
+      await user.click(within(await row(title)).getByRole("checkbox", { name: "Mark not done" }))
+      await waitFor(async () => expect(within(await row(title)).getByRole("checkbox", { name: "Mark done" })).toBeTruthy(), { timeout: 1000 })
+    } finally {
+      reopen.release()
+      reopen.restore()
+    }
+    await waitFor(async () => expect((await itemNamed(title)).status).toBe("todo"))
   })
 
   it("renames a task by double-clicking its title, and Escape keeps the old one", async () => {

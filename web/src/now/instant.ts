@@ -111,6 +111,21 @@ export function stopped(s: Status, id: number | null): Status {
 
 export function markedDone(client: QueryClient, input: { id?: number } | null): void {
   client.setQueryData<Now>(["now"], (n) => n && (n.current?.item_id === input?.id ? { ...n, current: null } : n))
+  statusSet(client, input?.id, "done")
+}
+
+/** Opened again: its box unticked at once, as done ticks it (17 Dec, the user: every action shows at once). */
+export function markedOpen(client: QueryClient, input: { id?: number } | null): void {
+  statusSet(client, input?.id, "todo")
+}
+
+/** An item's status in every list and detail the page holds, as the server will have it: its box ticked or not
+ * before Friday answers (17 Dec: the To-do page's box waited for the list to be read again). */
+function statusSet(client: QueryClient, id: number | undefined, status: "done" | "todo"): void {
+  if (typeof id !== "number") return
+  const set = (item: Item): Item => (item.id === id ? { ...item, status } : item)
+  client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
 }
 
 /** How much is done, set by hand (the bar's click and keys, Start over): the bar moves at once, as the server will
