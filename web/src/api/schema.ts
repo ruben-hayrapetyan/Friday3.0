@@ -9473,6 +9473,13 @@ export interface components {
              */
             break_days?: components["schemas"]["VacationDayOut"][];
             /**
+             * Rules
+             * @default {}
+             */
+            rules?: {
+                [key: string]: string;
+            };
+            /**
              * Ahead
              * @default []
              */

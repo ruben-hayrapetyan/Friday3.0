@@ -1279,6 +1279,8 @@ class PhoneSnapshot(Model):
     dues: list[DueMarker] = []
     # each break day's list among those days, as the Mac's break day lists it (17 Dec, the user: "Show + tick off")
     break_days: list[VacationDayOut] = []
+    # each rule's sentence by its name, as the Rules page says it: Try elsewhere's costs, rule by rule (17 Dec)
+    rules: dict[str, str] = {}
     ahead: list["AheadEvent"] = []
     sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
     repeats: list["RepeatOut"] = []  # your calendars' repeats past `ahead`, drawn there (11 Dec: "do the proper fix")

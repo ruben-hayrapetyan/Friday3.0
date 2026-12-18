@@ -30213,6 +30213,14 @@
       "title": "Break Days",
       "default": []
      },
+     "rules": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Rules",
+      "default": {}
+     },
      "ahead": {
       "items": {
        "$ref": "#/components/schemas/AheadEvent"

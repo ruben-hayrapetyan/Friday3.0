@@ -17,6 +17,7 @@ from friday.commands.eating import meals_today
 from friday.commands.moving import calendar_targets
 from friday.commands.queries import items, now, plan, status
 from friday.commands.registry import Ctx, command, query
+from friday.commands.rules import rule_sentences
 from friday.commands.sleeping import sleep
 from friday.core.calendars import hidden_calendars
 from friday.core.db import rows
@@ -132,6 +133,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         days=days,
         dues=dues(ctx, past_from, ctx.today + timedelta(days=DUES_AHEAD), windows=False),
         break_days=[vacation_day(ctx, VacationDayInput(date=d.date)) for d in days if d.vacation],
+        rules=rule_sentences(ctx),
         ahead=ahead_events(ctx, ends[:16]),
         repeats=ahead_repeats(ctx),
         sleep=sleep_of(ctx),

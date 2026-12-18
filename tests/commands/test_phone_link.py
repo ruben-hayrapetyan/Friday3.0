@@ -568,6 +568,13 @@ def test_the_phone_gets_each_break_days_list_and_ticks_it_off_as_the_mac_does(ap
         as_phone(app).do("vacation_add", name="Another", start="2026-11-02", end="2026-11-03")
 
 
+def test_the_phone_names_each_rule_as_the_rules_page_does(app: App) -> None:
+    """17 Dec: Try elsewhere on the phone says what another place costs rule by rule, each by its sentence on the Rules
+    page ("Wind down before bed"), never its name, as the Mac's does."""
+    rules = app.do("rules")
+    assert rules and snap(app)["rules"] == {r["name"]: r["sentence"] for r in rules}
+
+
 def test_each_todos_next_start_as_the_todo_page_reads_the_horizon(app: App) -> None:
     said = snap(app)["next"]
     horizon = sorted(app.do("plan")["blocks"], key=lambda b: b["start"])
