@@ -318,3 +318,88 @@ export function sleepTapMoved(client: QueryClient, input: { id?: number; at?: st
 export function sleepTapRemoved(client: QueryClient, input: { id?: number } | null): void {
   setTap(client, input?.id, null)
 }
+
+// The calendar card's other changes (18 Dec, the audit for "every action instant": each waited for the plan).
+type Block = Plan["blocks"][number]
+type Fixed = Plan["fixed"][number]
+
+export function sittingEdited(_client: QueryClient, input: { id?: number; start?: string; end?: string; new_start?: string; new_end?: string } | null): void {
+  const { id, start, end, new_start, new_end } = input ?? {}
+  if (typeof id !== "number" || !new_start || !new_end) return
+  const it = (b: Block) => b.item_id === id && b.start === start && b.end === end
+  pending.add((plan) => ({ ...plan, sessions: (plan.sessions ?? []).map((b) => (it(b) ? { ...b, key: `S${id}@${new_start}`, start: new_start, end: new_end } : b)) }))
+}
+
+export function sittingRemoved(_client: QueryClient, input: { id?: number; start?: string; end?: string } | null): void {
+  const { id, start, end } = input ?? {}
+  pending.add((plan) => ({ ...plan, sessions: (plan.sessions ?? []).filter((b) => !(b.item_id === id && b.start === start && b.end === end)) }))
+}
+
+/** Time you took back given back to work: gone from the calendar; work may be planned there again. */
+export function unshoved(_client: QueryClient, input: { id?: number | null } | null): void {
+  const id = input?.id
+  pending.add((plan) => {
+    const shoves = plan.fixed.filter((f) => f.event_kind === "shove")
+    const gone = id ?? shoves.sort((a, b) => (b.start ?? "").localeCompare(a.start ?? ""))[0]?.id // the latest, when not said
+    return { ...plan, fixed: plan.fixed.filter((f) => f.id !== gone) }
+  })
+}
+
+/** An event's category, for every event with its title (commands/categories.py); "" none; null Friday decides again. */
+export function eventCategorized(_client: QueryClient, input: { id?: number; category?: string | null } | null): void {
+  const id = input?.id
+  const category = input?.category
+  if (typeof id !== "number" || category === undefined || category === null) return // Friday's to decide: it says
+  pending.add((plan) => {
+    const title = plan.fixed.find((f) => f.id === id)?.title
+    if (title === undefined) return plan
+    return { ...plan, fixed: plan.fixed.map((f) => (f.title === title ? { ...f, category: category || null, category_by: "you" } : f)) }
+  })
+}
+
+/** When one time of a repeat starts, as the plan or the lists hold it now. */
+function startOf(client: QueryClient, id: number): string | null {
+  for (const [, data] of client.getQueriesData<unknown>({ predicate: (q) => ["plan", "items"].includes(String(q.queryKey[0])) })) {
+    const list = Array.isArray(data) ? (data as Item[]) : ((data as Plan | undefined)?.fixed ?? [])
+    const it = list.find((i) => i.id === id)
+    if (it) return it.start ?? it.due ?? null
+  }
+  return null
+}
+
+/** A repeat's times that go, off the calendar and the lists: its events, its to-dos and their blocks. `goes` is told
+ * when each starts (an event's start, a to-do's due) and, for the calendar, the plan it's drawn on. */
+function seriesGoes(client: QueryClient, seriesId: number, goes: (when: string, id: number, plan?: Plan) => boolean): void {
+  const when = (i: Item) => i.start ?? i.due ?? i.release ?? ""
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.filter((i) => !(i.series_id === seriesId && goes(when(i), i.id))) : list))
+  pending.add((plan) => {
+    const gone = new Set(plan.fixed.filter((f) => f.series_id === seriesId && goes(f.start ?? "", f.id, plan)).map((f) => f.id))
+    return { ...plan, fixed: plan.fixed.filter((f) => !gone.has(f.id)), blocks: plan.blocks.filter((b) => !gone.has(b.item_id)) }
+  })
+}
+
+/** From one of its times on: that time too (Delete, "from this one on"), or only those after it ("Make this the last
+ * one"). Where that time starts is the plan's when it has it, else the lists'. */
+function seriesFrom(client: QueryClient, seriesId: number, fromId: number, itToo: boolean): void {
+  const listed = startOf(client, fromId)
+  seriesGoes(client, seriesId, (when, id, plan) => {
+    if (id === fromId) return itToo
+    const from = plan?.fixed.find((f: Fixed) => f.id === fromId)?.start ?? listed
+    return !!from && !!when && when > from
+  })
+}
+
+export function seriesDeleted(client: QueryClient, input: { id?: number; from_id?: number | null } | null): void {
+  const { id, from_id } = input ?? {}
+  if (typeof id !== "number") return
+  if (from_id == null) seriesGoes(client, id, () => true) // the whole repeat
+  else seriesFrom(client, id, from_id, true)
+}
+
+export function seriesEnded(client: QueryClient, input: { id?: number; last?: string | null; last_id?: number | null } | null): void {
+  const { id, last, last_id } = input ?? {}
+  if (typeof id !== "number") return
+  if (last) seriesGoes(client, id, (when) => !!when && when.slice(0, 10) > last) // its times that day kept
+  else if (last_id != null) seriesFrom(client, id, last_id, false)
+  // after so many times, or never: Friday counts them, and says
+}

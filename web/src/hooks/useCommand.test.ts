@@ -148,6 +148,56 @@ describe("a nap", () => {
   })
 })
 
+describe("the calendar card's other changes, at once (18 Dec)", () => {
+  // the audit for "every action instant": a sitting put right or removed, time you took given back, an event's category,
+  // a repeat deleted or ended from one of its times, each waited for the plan to be read again
+  const at = (h: string) => `2026-10-19T${h}`
+  type F = { id: number; title: string; series_id?: number; start: string; end: string; category?: string | null; category_by?: string | null; event_kind?: string }
+  const lecture = (id: number, day: string): F => ({ id, title: "Lecture", series_id: 9, start: `${day}T10:00`, end: `${day}T11:00`, category: null, category_by: null })
+  const plan = {
+    generation: 4,
+    blocks: [{ key: "T5@2026-10-21T13:00", item_id: 5, start: "2026-10-21T13:00", end: "2026-10-21T14:00" }],
+    sessions: [{ key: `S4@${at("09:00")}`, item_id: 4, start: at("09:00"), end: at("10:00") }],
+    fixed: [lecture(20, "2026-10-19"), lecture(21, "2026-10-21"), lecture(22, "2026-10-23"), { id: 30, title: "Your time", event_kind: "shove", start: at("15:00"), end: at("16:00") }, { id: 31, title: "Lab", start: at("13:00"), end: at("14:00") }] as F[],
+  }
+  type P = typeof plan
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear() // each change on the plan as it was
+    const { client, toast } = setup()
+    answer(ok ? 200 : 422, ok ? { command_id: 12, result: { message: "ok", description: "Every week" }, generation: 5 } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return pending.apply(plan as never) as unknown as P
+  }
+  afterEach(() => pending.clear())
+
+  it("a sitting's times put right, or removed", async () => {
+    const moved = await run("sitting_edit", { id: 4, start: at("09:00"), end: at("10:00"), new_start: at("09:15"), new_end: at("10:30") })
+    expect(moved.sessions).toEqual([{ key: `S4@${at("09:15")}`, item_id: 4, start: at("09:15"), end: at("10:30") }])
+    expect((await run("sitting_delete", { id: 4, start: at("09:00"), end: at("10:00") })).sessions).toEqual([])
+  })
+
+  it("time you took given back", async () => {
+    expect((await run("unshove", { id: 30 })).fixed.map((f) => f.id)).toEqual([20, 21, 22, 31])
+  })
+
+  it("an event's category, for every event with its title", async () => {
+    const chosen = await run("event_category", { id: 21, category: "Class" })
+    expect(chosen.fixed.filter((f) => f.title === "Lecture").map((f) => [f.category, f.category_by])).toEqual([["Class", "you"], ["Class", "you"], ["Class", "you"]])
+    expect(chosen.fixed.find((f) => f.id === 31)).toEqual(plan.fixed[4])
+  })
+
+  it("a repeat deleted from one of its times, or ended at one, the ones before kept", async () => {
+    expect((await run("series_delete", { id: 9, from_id: 21 })).fixed.map((f) => f.id)).toEqual([20, 30, 31])
+    expect((await run("series_delete", { id: 9 })).fixed.map((f) => f.id)).toEqual([30, 31])
+    expect((await run("series_end", { id: 9, last_id: 21 })).fixed.map((f) => f.id)).toEqual([20, 21, 30, 31])
+    expect((await run("series_end", { id: 9, last: "2026-10-19" })).fixed.map((f) => f.id)).toEqual([20, 30, 31])
+  })
+
+  it.each([["sitting_delete", { id: 4, start: at("09:00"), end: at("10:00") }], ["unshove", { id: 30 }], ["series_delete", { id: 9 }]])("%s refused: as it was", async (name, input) => {
+    expect(await run(name, input, false)).toEqual(plan)
+  })
+})
+
 describe("a meal, nap or sleep time put right on Meals & sleep", () => {
   // 18 Dec, the audit for "every action instant": each waited for Friday to read the period again
   const lunch = { id: 3, kind: "lunch", date: "2026-10-19", start: "2026-10-19T12:00", end: "2026-10-19T12:30", minutes: 30, skipped: false, nth: 1 }
