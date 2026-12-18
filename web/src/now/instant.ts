@@ -7,6 +7,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { nowMin } from "@/hooks/useClock"
 import { fromMin, toMin } from "@/lib/time"
+import { pending } from "@/plan/pending"
 
 type Status = Schemas["StatusOut"]
 type Now = Schemas["NowOut"]
@@ -188,4 +189,19 @@ export function napStarted(client: QueryClient): void {
 
 export function napEnded(client: QueryClient): void {
   setSleep(client, (s) => ({ ...s, napping: null }))
+}
+
+/** A time skipped (one of a repeat's): off the calendar at once, its block and its event's time, until the plan that
+ * has it comes (18 Dec, the audit for "every action instant": the card's Skip waited for the plan). */
+export function skippedOne(_client: QueryClient, input: { id?: number } | null): void {
+  const id = input?.id
+  if (typeof id !== "number") return
+  pending.add((plan) => ({ ...plan, blocks: plan.blocks.filter((b) => b.item_id !== id), fixed: plan.fixed.filter((f) => f.id !== id) }))
+}
+
+/** Friday decides again: its pins let go at once, as the plan will have them (18 Dec: the card's Unpin waited). */
+export function unpinned(_client: QueryClient, input: { id?: number } | null): void {
+  const id = input?.id
+  if (typeof id !== "number") return
+  pending.add((plan) => ({ ...plan, blocks: plan.blocks.map((b) => (b.item_id === id ? { ...b, pinned: null } : b)) }))
 }

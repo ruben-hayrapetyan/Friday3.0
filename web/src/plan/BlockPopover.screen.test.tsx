@@ -6,7 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { addDays } from "@/lib/time"
-import { asCalendarRepeat, friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { asCalendarRepeat, friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 
 type Plan = Schemas["PlanOut"]
 type Block = Schemas["BlockOut"]
@@ -221,6 +221,42 @@ describe("a planned block's card", () => {
     await user.keyboard("{Delete}")
     expect((await waitForSent("drop")).body).toEqual({ id: second.item_id })
     await waitFor(() => expect(card()).toBeNull())
+  })
+})
+
+describe("the card's changes, at once", () => {
+  // 17 Dec, the user: every action shows at once, "even if there is actually something being done in the backend";
+  // the audit: the card's Skip and Unpin waited for the plan to be read again
+
+  it("takes a skipped time off the calendar before Friday answers", async () => {
+    const meal = await blockOf((b) => b.title === "Lunch", 2)
+    const { user } = await openCard(meal)
+    await inCard().findByRole("button", { name: "Skip this one" })
+    const held = holdCommand("skip")
+    try {
+      await user.click(inCard().getByRole("button", { name: "Skip this one" }))
+      await waitFor(() => expect(box(meal.key)).toBeNull(), { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("skip")).body).toEqual({ id: meal.item_id })
+  })
+
+  it("lets Friday decide again before it answers", async () => {
+    const block = await blockOf(assignment, 2)
+    await friday.c("pin", { id: block.item_id, start: block.start, end: block.end, kind: "preferred", from_start: block.start, from_end: block.end })
+    const pinned = await blockOf((b) => b.item_id === block.item_id && b.pinned === "preferred")
+    const { user } = await openCard(pinned)
+    const held = holdCommand("unpin")
+    try {
+      await user.click(inCard().getByRole("button", { name: "Unpin" }))
+      await inCard().findByRole("button", { name: "Pin here" }, { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("unpin")).body).toEqual({ id: block.item_id })
   })
 })
 
