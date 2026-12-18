@@ -20,7 +20,7 @@ enum Change: Equatable, Codable {
     case stopped(itemId: Int?, done: Bool, at: String? = nil)  // nil: the main timer; else one alongside; at: when
     case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
     case done(itemId: Int)
-    case skipped(key: String)
+    case skipped(key: String, itemId: Int? = nil)
     case startedAlongside(itemId: Int, title: String, at: String)
     case settled(key: String, done: Bool)  // a past block: done, or not (planned again)
     case pinned(itemId: Int, how: String?, key: String? = nil)  // key: that block alone (Pin here, Lock here); else all  // "preferred" (pinned here), "locked", nil (Friday decides)
@@ -513,7 +513,7 @@ final class Phone: ObservableObject {
 
     func skip(_ block: Snapshot.Block) async {
         // the Mac's skip names the time's own item (13 Dec, the review: sent by its key, the Mac refused every one)
-        await send("skip", ["id": block.itemId], shows: .skipped(key: block.key))
+        await send("skip", ["id": block.itemId], shows: .skipped(key: block.key, itemId: block.itemId))
     }
 
     /// An answer to what Friday learned against a rule of yours (its key without "learned:"), as the Mac's Inbox sends it.
@@ -648,8 +648,12 @@ final class Phone: ObservableObject {
             s.plan.blocks.removeAll { $0.itemId == itemId }
             if s.timer?.itemId == itemId { s.timer = nil }
             s.alongside?.removeAll { $0.itemId == itemId }
-        case .skipped(let key):
+        case .skipped(let key, let itemId):
             s.plan.blocks.removeAll { $0.key == key }
+            if let itemId {  // that time's own item: an event's time, or a repeating to-do's, off at once (18 Dec)
+                s.plan.fixed.removeAll { $0.id == itemId }
+                s.todos.removeAll { $0.id == itemId }
+            }
         case .startedAt(let itemId, let at):  // the timer on it, the main one or one beside it, from then
             if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.elapsedS = nil }
             s.alongside = s.alongside?.map { t in var t = t; if t.itemId == itemId { t.started = at; t.elapsedS = nil }; return t }
@@ -694,6 +698,9 @@ final class Phone: ObservableObject {
             s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.tentative = tentative }; return b }
             s.todos = s.todos.map { t in var t = t; if t.id == itemId { t.certainty = tentative ? "tentative" : "planned" }; return t }
         case .dropped(let itemId):
+            // what you time, deleted: its timer stops at once, as the Mac's delete stops it (18 Dec)
+            if s.timer?.itemId == itemId { s.timer = nil }
+            s.alongside?.removeAll { $0.itemId == itemId }
             s.todos.removeAll { $0.id == itemId }
             s.plan.blocks.removeAll { $0.itemId == itemId }
             s.plan.fixed.removeAll { $0.id == itemId }

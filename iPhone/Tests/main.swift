@@ -2115,5 +2115,19 @@ await test("a meal's routine started on the phone is that meal eaten, at once, a
     check(phone.shown?.timer?.itemId == 4, "other work: timed")
 }
 
+await test("deleting what you time stops its timer, and skipping an event's time takes it off, at once (18 Dec)") {
+    // the audit for "every action instant": a delete left its timer running until the Mac answered; a skipped event
+    // time stayed on the calendar (the skip took blocks by key, an event's time isn't one)
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!  // History essay timed
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
+    let gone = Phone.apply(.dropped(itemId: 1), to: s, local: -1)
+    check(gone.timer == nil && gone.alongside?.map(\.itemId) == [5], "its timer stopped, the other goes on")
+    check(Phone.apply(.dropped(itemId: 5), to: s, local: -1).alongside?.isEmpty == true, "one alongside, stopped")
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    let skipped = Phone.apply(.skipped(key: event.key, itemId: event.itemId), to: s, local: -1)
+    check(!skipped.day("2026-10-19").contains { $0.itemId == event.itemId }, "the event's time off at once: \(event.title)")
+    check(skipped.day("2026-10-19").count == s.day("2026-10-19").count - 1, "only that")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
