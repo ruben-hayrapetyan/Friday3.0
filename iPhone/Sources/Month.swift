@@ -15,7 +15,7 @@ struct MonthView: View {
     let choose: (String) -> Void
 
     var body: some View {
-        let month = MonthGrid(of: chosen)
+        let month = MonthGrid(of: chosen, weekStart: s.weekStart ?? "mon")  // the Mac's first weekday (17 Dec)
         let parts = Words.ymd(chosen)
         VStack(spacing: 0) {
             // the month as a page's heading, its year beside it in gray; the months before and after a thumb's press
@@ -37,7 +37,7 @@ struct MonthView: View {
             .padding(.top, 6)
             .padding(.bottom, 6)
             HStack(spacing: 0) {
-                ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, letter in
+                ForEach(Array(MonthGrid.letters(s.weekStart ?? "mon").enumerated()), id: \.offset) { _, letter in
                     Text(letter).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
             }

@@ -166,12 +166,23 @@ struct MonthGrid: Equatable {
     var before: String?
     var after: String?
 
-    init(of day: String) {
+    /// The week's days as the Mac names them (settings `time.week_start`), Sunday first.
+    static let days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+
+    /// The letters over the grid, from `weekStart`.
+    static func letters(_ weekStart: String) -> [String] {
+        let all = ["S", "M", "T", "W", "T", "F", "S"], from = days.firstIndex(of: weekStart) ?? 1
+        return (0..<7).map { all[(from + $0) % 7] }
+    }
+
+    /// `day`'s month in weeks from `weekStart` (17 Dec: the Mac's, as its month draws them; Monday unless it says).
+    init(of day: String, weekStart: String = "mon") {
         guard let parts = Words.ymd(day), let first = Words.utcDate((parts.year, parts.month, 1)) else { return }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let length = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
-        let lead = calendar.component(.weekday, from: first) - 1  // Sunday first
+        let from = Self.days.firstIndex(of: weekStart) ?? 1
+        let lead = (calendar.component(.weekday, from: first) - 1 - from + 7) % 7
         let days: [String?] = Array(repeating: nil, count: lead)
             + (1...length).map { String(format: "%04d-%02d-%02d", parts.year, parts.month, $0) }
         weeks = stride(from: 0, to: days.count, by: 7).map { i in

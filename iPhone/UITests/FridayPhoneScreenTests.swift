@@ -215,6 +215,21 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(abs(day.frame.width - serif) > 4, "Archivo Black, not the serif: \(day.frame.width) against \(serif)")
     }
 
+    func testTheMonthStartsOnTheMacsFirstWeekday() {
+        // 17 Dec: the Mac's week start (Monday unless it says), as its month starts each row; Sunday the 1st of
+        // November 2026 ends the first row
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        let cell = { (day: String) in
+            self.app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", day, day + ",")).firstMatch
+        }
+        let sunday = cell("Sunday, Nov 1"), monday = cell("Monday, Nov 2")
+        XCTAssert(sunday.waitForExistence(timeout: 5) && monday.exists)
+        XCTAssert(sunday.frame.minX > monday.frame.minX, "Monday first: \(sunday.frame.minX) against \(monday.frame.minX)")
+        XCTAssert(sunday.frame.minY < monday.frame.minY, "the 1st on the row above")
+        shot("month-monday-first")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

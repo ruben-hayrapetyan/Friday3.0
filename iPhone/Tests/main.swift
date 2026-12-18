@@ -324,15 +324,23 @@ await test("to-do: grouped and sorted as the Mac lists it, every grouping and so
           "a search: within the groups")
 }
 
-await test("month: its days in weeks from Sunday, the months either side; why a day lists nothing") {
-    let november = MonthGrid(of: "2026-11-12")  // 1 November 2026 is a Sunday
+await test("month: its days in weeks from the Mac's first weekday, the months either side; why a day lists nothing") {
+    // 17 Dec: the Mac's week start (Settings → Schedule), as its month starts its rows (MonthView.tsx); Monday if unsaid
+    let november = MonthGrid(of: "2026-11-12", weekStart: "sun")  // 1 November 2026 is a Sunday
     check(november.weeks.first?.first == "2026-11-01" && november.weeks.count == 5, "\(november.weeks.first ?? [])")
     check(november.weeks.last == ["2026-11-29", "2026-11-30", nil, nil, nil, nil, nil], "the last week, filled out")
     check(november.weeks.allSatisfy { $0.count == 7 } && november.weeks.flatMap { $0 }.compactMap { $0 }.count == 30, "30 days")
     check((november.before, november.after) == ("2026-10-01", "2026-12-01"), "\(november.before ?? "") \(november.after ?? "")")
-    let february = MonthGrid(of: "2027-02-14")  // a Monday first; 28 days
+    let february = MonthGrid(of: "2027-02-14", weekStart: "sun")  // a Monday first; 28 days
     check(february.weeks.first == [nil, "2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06"], "Monday the 1st")
     check(february.after == "2027-03-01" && MonthGrid(of: "2027-01-31").before == "2026-12-01", "across a year")
+    let mondays = MonthGrid(of: "2026-11-12")  // the Mac's own default
+    check(mondays.weeks.first == [nil, nil, nil, nil, nil, nil, "2026-11-01"] && mondays.weeks.count == 6,
+          "Monday first: Sunday the 1st, last: \(mondays.weeks.first ?? [])")
+    check(MonthGrid(of: "2027-02-14", weekStart: "mon").weeks.first?.first == "2027-02-01", "Monday the 1st, first")
+    check(MonthGrid(of: "2026-11-12", weekStart: "sat").weeks.first?.prefix(2) == [nil, "2026-11-01"], "Saturday first")
+    check(MonthGrid.letters("mon") == ["M", "T", "W", "T", "F", "S", "S"] && MonthGrid.letters("sun").first == "S"
+          && MonthGrid.letters("wed") == ["W", "T", "F", "S", "S", "M", "T"], "the letters over it")
     check(Lists.empty("2026-11-11", today: "2026-11-12") == "Before today: Friday on your Mac has the past.", "before")
     check(Lists.empty("2026-11-19", today: "2026-11-12") == "Nothing on your calendar.", "past the week: the calendar's")
     check(Lists.empty("2027-11-13", today: "2026-11-12") == "Friday reads your calendars a year ahead.", "past the year")
