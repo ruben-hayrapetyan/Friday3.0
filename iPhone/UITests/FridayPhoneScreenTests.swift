@@ -263,6 +263,24 @@ final class FridayPhoneScreenTests: XCTestCase {
         shot("todo-two-lines")
     }
 
+    func testTheDayShowsTheMacsHoursAndItsNights() {
+        // 17 Dec: the Mac's Hours shown and its sleep and wind-down bands. Waking (its default): the sample's Thursday
+        // from its 7:30 wake, the evening's wind-down from 11:30pm marked "only if due"; All day: midnight to midnight
+        let scroller = app.scrollViews.firstMatch
+        XCTAssert(app.staticTexts["7am"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["6am"].exists || app.staticTexts["3am"].exists, "waking: nothing before 7am")
+        for _ in 0..<4 { scroller.swipeUp() }
+        XCTAssert(app.staticTexts["only if due"].waitForExistence(timeout: 5), "the wind-down band")
+        shot("hours-waking")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "All day", "deadlines": "Chips", "todo_rows": "Compact"}"#
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        for _ in 0..<4 { app.scrollViews.firstMatch.swipeDown() }
+        XCTAssert(app.staticTexts["3am"].waitForExistence(timeout: 5), "all day: the small hours too")
+        shot("hours-all-day")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

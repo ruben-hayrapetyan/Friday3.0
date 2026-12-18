@@ -12,6 +12,9 @@ final class FridayPhoneScrollTests: XCTestCase {
         app.launchEnvironment["FRIDAY_STANDIN"] = ""
         app.launchEnvironment["FRIDAY_SAMPLE"] = "quiet"
         app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"
+        // all 24 hours, the room these were written with (17 Dec: the Mac's Waking hours, the phone's default since,
+        // end the sample's day at midnight, too near 2pm for a flick's 120 points)
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "All day", "deadlines": "Chips", "todo_rows": "Compact"}"#
         app.launch()
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
         sleep(1)

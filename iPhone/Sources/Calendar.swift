@@ -246,13 +246,23 @@ struct DayTimeline: View {
     static let hour: CGFloat = 60  // points an hour
     static let gutter: CGFloat = 58
 
+    /// "04:00" as minutes after midnight (the day's start), 4am if unreadable.
+    static func minutes(_ hhmm: String) -> Int {
+        let parts = hhmm.split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : 240
+    }
+
     /// Minutes a drag of `dy` points comes to, in quarter hours, as the Mac's drag snaps.
     static func snapped(_ dy: CGFloat) -> Int { Day.quarterHours(Double(dy), perHour: Double(hour)) }
 
     var body: some View {
-        let start = 0  // midnight to midnight, as the Mac draws a day (17 Dec)
         // as the Mac's Plan page lays a day out: events you're not going to behind, on their own; the rest side by side
         let shown = days.map { d in s.day(d, showing: showing, now: now) }
+        // its hours as the Mac shows them (17 Dec: its Hours shown), out to everything on it and now
+        let things = shown.flatMap { $0 }.map { ($0.start, $0.end) } + [(now, Words.shifted(now, by: 1))]
+        let axis = Day.axis(waking: Look.worn.hours == "Waking", on: days, days: s.days ?? [], things: things,
+                            dayStart: Self.minutes(s.dayStart))
+        let tall = CGFloat(axis.end - axis.start) * Self.hour / 60
         let columns = zip(days, shown).map { d, all in Day.layout(all.filter { !Day.tileLook($0).behind }, on: d) }
         let behind = zip(days, shown).map { d, all in Day.layout(all.filter { Day.tileLook($0).behind }, on: d) }
         let placed = columns.flatMap { $0 } + behind.flatMap { $0 }
@@ -262,8 +272,8 @@ struct DayTimeline: View {
             ScrollView {
                 ZStack(alignment: .topLeading) {
                     VStack(spacing: 0) {  // the hours, as markers to scroll to
-                        ForEach(0..<24, id: \.self) { h in
-                            HourLine(label: s.words.clockTime(String(format: "%02d:00", (start + h) % 24)),
+                        ForEach(axis.start / 60 ..< axis.end / 60, id: \.self) { h in
+                            HourLine(label: s.words.clockTime(String(format: "%02d:00", h % 24)),
                                      hideLabel: nowAt.map { abs($0 - h * 60) < 14 } ?? false)
                                 .frame(height: Self.hour, alignment: .top)
                                 .id(h)
@@ -273,22 +283,29 @@ struct DayTimeline: View {
                         let dayWidth = (geo.size.width - Self.gutter - 6) / CGFloat(max(days.count, 1))
                         // hold an empty time: a new event there, as Calendar makes one (12 Dec: "making"); a tap on
                         // it lets a selected block go. Under the blocks: a touch on one is the block's.
-                        emptyTime(width: geo.size.width, dayWidth: dayWidth)
-                        ForEach(Array(days.enumerated()), id: \.offset) { index, _ in
+                        emptyTime(width: geo.size.width, dayWidth: dayWidth, axis: axis)
+                        ForEach(Array(days.enumerated()), id: \.offset) { index, day in
+                            // the nights, as the Mac's: the wind-down from bedtime, then the core night (17 Dec)
+                            ForEach(Day.nights(on: day, days: s.days ?? [], axis: axis), id: \.start) { night in
+                                NightBand(night: night, height: CGFloat(night.end - night.start) * Self.hour / 60)
+                                    .frame(width: dayWidth)
+                                    .offset(x: Self.gutter + CGFloat(index) * dayWidth,
+                                            y: CGFloat(night.start - axis.start) * Self.hour / 60)
+                            }
                             if index > 0 {  // the line between two days
-                                Rectangle().fill(Color(.separator)).frame(width: 0.5, height: Self.hour * 24)
+                                Rectangle().fill(Color(.separator)).frame(width: 0.5, height: tall)
                                     .offset(x: Self.gutter + CGFloat(index) * dayWidth - 1)
                             }
-                            ForEach(behind[index]) { p in tile(p, index: index, dayWidth: dayWidth) }
-                            ForEach(columns[index]) { p in tile(p, index: index, dayWidth: dayWidth) }
+                            ForEach(behind[index]) { p in tile(p, index: index, dayWidth: dayWidth, from: axis.start) }
+                            ForEach(columns[index]) { p in tile(p, index: index, dayWidth: dayWidth, from: axis.start) }
                         }
                         if let at = nowAt {
                             NowLine(label: s.words.clockTime(now))
-                                .offset(y: CGFloat(at) * Self.hour / 60 - 6)
+                                .offset(y: CGFloat(at - axis.start) * Self.hour / 60 - 6)
                         }
                     }
                 }
-                .frame(height: Self.hour * 24 + 12)
+                .frame(height: tall + 12)
                 .padding(.top, 8)
                 if placed.isEmpty {
                     Text(Lists.empty(days.last ?? s.today, today: s.today, pastFrom: s.pastFrom)).foregroundStyle(.secondary).padding()
@@ -298,22 +315,22 @@ struct DayTimeline: View {
             .onAppear {  // to now when the day first shows; back from another tab, where you left it (13 Dec, the review)
                 guard !placedOnce else { return }
                 placedOnce = true
-                let first = nowAt ?? placed.first?.top ?? 5 * 60
-                reader.scrollTo(max(0, first / 60 - 1), anchor: .top)
+                let first = nowAt ?? placed.first?.top ?? axis.start
+                reader.scrollTo(max(axis.start / 60, first / 60 - 1), anchor: .top)
             }
         }
     }
 
     /// The day's empty time: held, a new event where the finger is (to the quarter hour); tapped, nothing selected.
-    @ViewBuilder private func emptyTime(width: CGFloat, dayWidth: CGFloat) -> some View {
+    @ViewBuilder private func emptyTime(width: CGFloat, dayWidth: CGFloat, axis: Day.Axis) -> some View {
         let make = { (point: CGPoint) in
             let index = min(days.count - 1, max(0, Int((point.x - Self.gutter) / dayWidth)))
-            let minute = max(0, Int(point.y / (Self.hour / 60)) / 15 * 15)
+            let minute = max(0, axis.start + Int(point.y / (Self.hour / 60)) / 15 * 15)
             lifted = nil
             place.adding = .event(day: days[index], at: Repeat.later("\(days[index])T00:00", by: minute))
         }
         Color.clear.contentShape(Rectangle())  // as SwiftUI's own gesture, under the blocks
-            .frame(width: width, height: Self.hour * 24)
+            .frame(width: width, height: CGFloat(axis.end - axis.start) * Self.hour / 60)
             .gesture(HoldGesture(onHold: make))
             .simultaneousGesture(TapGesture().onEnded { lifted = nil })  // never in the hold's way
             .accessibilityHidden(true)
@@ -327,7 +344,7 @@ struct DayTimeline: View {
 
     /// A block on its day, where a drag under way puts it: held, it lifts; let go, it's pinned there (work) or given that
     /// time (an event), as the Mac's drag saves it.
-    @ViewBuilder private func tile(_ p: Day.Placed, index: Int, dayWidth: CGFloat) -> some View {
+    @ViewBuilder private func tile(_ p: Day.Placed, index: Int, dayWidth: CGFloat, from start: Int) -> some View {
         let b = p.block
         let w = dayWidth / CGFloat(p.columns)
         let wide = max(w * CGFloat(p.span) - 2, 10)  // over the columns free beside it
@@ -371,7 +388,7 @@ struct DayTimeline: View {
             }
             .shadow(color: .black.opacity(mine?.grab == .move ? 0.18 : 0), radius: 8, y: 4)
             .scaleEffect(mine?.grab == .move ? 1.02 : 1)
-            .offset(x: Self.gutter + CGFloat(index) * dayWidth + CGFloat(p.column) * w, y: CGFloat(top) * Self.hour / 60 + 1)
+            .offset(x: Self.gutter + CGFloat(index) * dayWidth + CGFloat(p.column) * w, y: CGFloat(top - start) * Self.hour / 60 + 1)
             .zIndex(held ? 2 : 1)
             .sensoryFeedback(.selection, trigger: by)
             .onTapGesture {  // its card, selected or not, as Calendar opens an event's details
@@ -520,6 +537,27 @@ struct NowLine: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Now, \(label)")
         .accessibilityIdentifier("now.line")
+    }
+}
+
+/// A night on the day, as the Mac's Plan page draws it (Pieces.tsx SleepBand): the wind-down from bedtime in a wash of
+/// the ink, "only if due" at its foot where there's room; the core night darker, the desk's own. Never in a touch's way.
+struct NightBand: View {
+    let night: Day.Night
+    let height: CGFloat
+
+    var body: some View {
+        Rectangle()
+            .fill(night.core ? Look.desk.opacity(0.55) : Look.accent.opacity(0.07))
+            .frame(height: height)
+            .overlay(alignment: .bottomLeading) {
+                if !night.core && height >= 20 {
+                    Text("only if due").font(.caption2).foregroundStyle(Look.accent).padding(.horizontal, 8).padding(.bottom, 3)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(night.core ? "night.core" : "night.winddown")
     }
 }
 

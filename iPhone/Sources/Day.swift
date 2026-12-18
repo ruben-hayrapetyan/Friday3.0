@@ -150,6 +150,78 @@ enum Day {
         return t
     }
 
+    /// The hours a day shows, minutes after its midnight, whole hours.
+    struct Axis: Equatable {
+        var start: Int
+        var end: Int
+    }
+
+    /// The hours shown, as the Mac's grid has them (Grid.tsx, fitAxis; 17 Dec, the user: the phone follows its Hours
+    /// shown): all day, midnight to midnight; waking, from the morning's wake to the start of the night's core sleep,
+    /// out to the hour of anything shown beyond them, and from midnight for anything in the small hours before the day
+    /// starts (`dayStart`, minutes). A day the Mac sent no sleep for: all of it.
+    static func axis(waking: Bool, on dates: [String], days: [Snapshot.CalendarDay], things: [(String, String)],
+                     dayStart: Int) -> Axis {
+        guard waking else { return Axis(start: 0, end: 1440) }
+        var start = Int.max, end = 0
+        for date in dates {
+            guard let before = Words.adding(-1, to: date), let morning = days.first(where: { $0.date == before }),
+                  let night = days.first(where: { $0.date == date }),
+                  let wake = minutes(morning.wake, on: date), let core = minutes(night.core, on: date)
+            else { return Axis(start: 0, end: 1440) }
+            start = min(start, wake / 60 * 60)
+            end = max(end, min(core, 1440))
+        }
+        for (from, to) in things {
+            for date in dates {
+                guard let a = minutes(from, on: date), let z = minutes(to, on: date), z > 0, a < 1440, z > a else { continue }
+                let lo = max(a, 0), hi = min(z, 1440)
+                start = min(start, lo < dayStart ? 0 : lo / 60 * 60)
+                end = max(end, (hi + 59) / 60 * 60)
+            }
+        }
+        return Axis(start: max(0, start), end: min(1440, (end + 59) / 60 * 60))
+    }
+
+    /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
+    struct Night: Equatable {
+        var start: Int
+        var end: Int
+        var core: Bool
+    }
+
+    /// The nights over `date`, as the Mac draws them (Nights): the night before's and this one's, the wind-down then
+    /// the core night, within the hours shown; none on a break that drops your sleep schedule.
+    static func nights(on date: String, days: [Snapshot.CalendarDay], axis: Axis) -> [Night] {
+        if let today = days.first(where: { $0.date == date }), let away = today.vacation, away.keepSleep != true { return [] }
+        let before = Words.adding(-1, to: date)
+        let around = days.filter { $0.date == before || $0.date == date }
+        func band(_ from: String, _ to: String, core: Bool) -> Night? {
+            guard let a = minutes(from, on: date), let z = minutes(to, on: date) else { return nil }
+            let lo = max(a, axis.start), hi = min(z, axis.end)
+            return hi > lo ? Night(start: lo, end: hi, core: core) : nil
+        }
+        return (around.compactMap { band($0.bedtime, $0.core, core: false) }
+                + around.compactMap { band($0.core, $0.wake, core: true) }).sorted { $0.start < $1.start }
+    }
+
+    /// A day's deadlines as the Mac's due row lists them (DueRow.tsx dayDues): late first (due before `now`), then by
+    /// when they're due, then by name; the first three shown, and how many more (17 Dec: its deadlines on the phone).
+    static func dayDues(_ dues: [Snapshot.Due], on date: String, now: String) -> (shown: [Snapshot.Due], all: [Snapshot.Due], more: Int) {
+        let all = dues.filter { $0.due.hasPrefix(date) }.sorted { a, b in
+            let (lateA, lateB) = (a.due < now, b.due < now)
+            if lateA != lateB { return lateA }
+            return a.due != b.due ? a.due < b.due : a.title < b.title
+        }
+        let shown = Array(all.prefix(3))
+        return (shown, all, all.count - shown.count)
+    }
+
+    /// When a deadline falls, as the Mac says it: "5pm", or "end of day" for its last minute.
+    static func dueAt(_ due: Snapshot.Due, _ words: Words) -> String {
+        due.due.hasSuffix("T23:59") ? "end of day" : words.clockTime(due.due)
+    }
+
     /// Minutes from `date`'s midnight to `local`: the calendar's day, as the Mac draws it (17 Dec).
     static func minutes(_ local: String, on date: String) -> Int? {
         Words.minutes(from: "\(date)T00:00", to: local)

@@ -44,6 +44,42 @@ struct Snapshot: Decodable, Equatable {
     // not it should"), and the week's first day; none from a Mac that doesn't send them: the phone's own
     var look: LookOut? = nil
     var weekStart: String? = nil
+    // Each day's sleep and break, from pastFrom to the end of the plan's weeks, and the deadlines a year ahead, as the
+    // Mac's calendar says them (17 Dec: its breaks, deadlines and sleep bands on the phone); none from an older Mac
+    var days: [CalendarDay]? = nil
+    var dues: [Due]? = nil
+
+    /// A day as the Mac's calendar heads it (CalendarDay): its limit, its night (wind-down from `bedtime` to `core`,
+    /// the core night to the next morning's `wake`) and the break it's on.
+    struct CalendarDay: Codable, Equatable {
+        var date: String
+        var capHours: Double
+        var pace: String? = nil
+        var bedtime: String
+        var core: String
+        var wake: String
+        var vacation: Break? = nil
+    }
+
+    /// The break a day is on (VacationDay): Off or Light (about workMin of work), which of its days, its list so far.
+    struct Break: Codable, Equatable {
+        var id: Int
+        var name: String
+        var mode: String
+        var dayN: Int
+        var days: Int
+        var workMin: Int
+        var keepSleep: Bool? = nil
+        var things: Int? = nil
+        var ticked: Int? = nil
+    }
+
+    /// A deadline, as the Mac's calendar marks it (DueMarker).
+    struct Due: Codable, Equatable {
+        var itemId: Int
+        var title: String
+        var due: String
+    }
 
     /// The Mac's Settings → Appearance, as its settings keep it (`look`, src/friday/core/settings.py Look).
     struct LookOut: Codable, Equatable, Hashable {

@@ -1820,5 +1820,58 @@ await test("a to-do's progress in the Mac's words, for the two-line rows (17 Dec
     check(Lists.progress(t) == (0, "Fills free time"), "ongoing")
 }
 
+await test("the day's hours and its nights, as the Mac's grid shows them (17 Dec)") {
+    // the user chose the Mac's sleep and wind-down bands and Hours shown for the phone (Grid.tsx: fitAxis, Nights)
+    func night(_ date: String, _ next: String) -> [String: Any] {
+        ["date": date, "cap_hours": 10.0, "bedtime": "\(date)T22:00", "core": "\(date)T23:00", "wake": "\(next)T07:30"]
+    }
+    var off = night("2026-10-20", "2026-10-21")
+    off["vacation"] = ["id": 1, "name": "Long weekend", "mode": "off", "day_n": 1, "days": 3, "work_min": 0,
+                       "keep_sleep": false, "things": 2, "ticked": 1] as [String: Any]
+    let nights3: [[String: Any]] = [night("2026-10-18", "2026-10-19"), night("2026-10-19", "2026-10-20"), off]
+    let sent = changed { json in json["days"] = nights3 }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    check(s.days?.count == 3 && s.days?[2].vacation?.name == "Long weekend" && s.days?[2].vacation?.keepSleep == false,
+          "read: \(String(describing: s.days?.last))")
+    let days = s.days ?? []
+    let nine = [("2026-10-19T09:00", "2026-10-19T10:00")]
+    check(Day.axis(waking: false, on: ["2026-10-19"], days: days, things: nine, dayStart: 240) == Day.Axis(start: 0, end: 1440),
+          "all day: midnight to midnight")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine, dayStart: 240) == Day.Axis(start: 420, end: 1380),
+          "waking: from the morning's wake (7:30, its hour) to the core night's start (11pm)")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T01:00", "2026-10-19T01:30")],
+                   dayStart: 240).start == 0, "something in the small hours: from midnight")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T05:15", "2026-10-19T06:00")],
+                   dayStart: 240).start == 300, "something before waking: from its hour")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T22:30", "2026-10-19T23:40")],
+                   dayStart: 240).end == 1440, "something past the night's start: to its hour")
+    check(Day.axis(waking: true, on: ["2026-11-30"], days: days, things: [], dayStart: 240) == Day.Axis(start: 0, end: 1440),
+          "a day the Mac sent no sleep for: all of it")
+    // the nights: the one before (its core to the wake) and this one's wind-down, then its core; never on a break that
+    // drops your sleep schedule
+    let allDay = Day.Axis(start: 0, end: 1440)
+    let nights = Day.nights(on: "2026-10-19", days: days, axis: allDay)
+    check(nights == [Day.Night(start: 0, end: 450, core: true), Day.Night(start: 1320, end: 1380, core: false),
+                     Day.Night(start: 1380, end: 1440, core: true)], "\(nights)")
+    check(Day.nights(on: "2026-10-19", days: days, axis: Day.Axis(start: 420, end: 1380))
+          == [Day.Night(start: 420, end: 450, core: true), Day.Night(start: 1320, end: 1380, core: false)], "within the hours shown")
+    check(Day.nights(on: "2026-10-20", days: days, axis: allDay).isEmpty, "a break off your sleep schedule: none")
+}
+
+await test("a day's deadlines as the Mac's due row lists them: late first, three, and how many more (17 Dec)") {
+    // the user chose the Mac's deadlines for the phone (DueRow.tsx dayDues, dueAt)
+    let dues = [Snapshot.Due(itemId: 1, title: "Lab report", due: "2026-10-19T23:59"),
+                Snapshot.Due(itemId: 2, title: "Reading quiz", due: "2026-10-19T09:00"),  // late at noon
+                Snapshot.Due(itemId: 3, title: "Essay", due: "2026-10-19T17:00"),
+                Snapshot.Due(itemId: 4, title: "Problem set", due: "2026-10-19T17:00"),
+                Snapshot.Due(itemId: 5, title: "Next week's", due: "2026-10-26T09:00")]
+    let day = Day.dayDues(dues, on: "2026-10-19", now: "2026-10-19T12:00")
+    check(day.all.map(\.itemId) == [2, 3, 4, 1], "late first, then by when, then by name: \(day.all.map(\.title))")
+    check(day.shown.map(\.itemId) == [2, 3, 4] && day.more == 1, "three, and one more")
+    check(Day.dayDues(dues, on: "2026-10-26", now: "2026-10-19T12:00").more == 0, "a day with one: no more")
+    let words = Words(clock: "12h")
+    check(Day.dueAt(dues[0], words) == "end of day" && Day.dueAt(dues[2], words) == "5pm", "when")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
