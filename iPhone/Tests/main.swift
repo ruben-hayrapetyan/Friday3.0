@@ -2033,5 +2033,18 @@ await test("other ways, found one at a time as the Mac finds them, said in its w
     check(OtherWays.Finding(began: t0).stopped().state == .stopped, "stopped")
 }
 
+await test("a block dragged on the phone stays within the day's hours, as the Mac's column keeps it (18 Dec)") {
+    // task 15: the paper at 11–11:30pm dragged an hour later went to 12am the next morning, off the day, pinned in sleep
+    let day = Day.Axis(start: 420, end: 1440)  // 7am to midnight
+    check(Day.clamped(60, start: 1380, end: 1410, axis: day) == 30, "an hour later from 11pm: to the day's end, 11:30")
+    check(Day.clamped(60, start: 1020, end: 1080, axis: day) == 60, "room for it: as dragged")
+    check(Day.clamped(-120, start: 480, end: 540, axis: day) == -60, "earlier than the day's first hour: to it")
+    check(Day.clamped(-30, start: 420, end: 480, axis: day) == 0, "at its start already: stays")
+    // an edge: the start no later than a quarter hour before the end, the end within the day
+    check(Day.clamped(90, edge: .top, start: 1380, end: 1410, axis: day) == 15, "its start: a quarter hour short of its end")
+    check(Day.clamped(60, edge: .bottom, start: 1380, end: 1410, axis: day) == 30, "its end: the day's end")
+    check(Day.clamped(-60, edge: .bottom, start: 1380, end: 1410, axis: day) == -15, "its end: a quarter hour after its start")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

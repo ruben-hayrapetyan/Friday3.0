@@ -264,6 +264,17 @@ struct DayTimeline: View {
         return parts.count == 2 ? parts[0] * 60 + parts[1] : 240
     }
 
+    /// A drag's minutes kept within the day's hours, as the Mac's column keeps it (18 Dec: a block dragged past midnight
+    /// went off the day, pinned in the night): the block moved, or its start or end.
+    static func kept(_ by: Int, _ grab: Change.Grab, _ b: Snapshot.Block, on day: String, axis: Day.Axis) -> Int {
+        guard let start = Day.minutes(b.start, on: day), let end = Day.minutes(b.end, on: day) else { return by }
+        switch grab {
+        case .move: return Day.clamped(by, start: start, end: end, axis: axis)
+        case .top: return Day.clamped(by, edge: .top, start: start, end: end, axis: axis)
+        case .bottom: return Day.clamped(by, edge: .bottom, start: start, end: end, axis: axis)
+        }
+    }
+
     /// Minutes a drag of `dy` points comes to, in quarter hours, as the Mac's drag snaps.
     static func snapped(_ dy: CGFloat) -> Int { Day.quarterHours(Double(dy), perHour: Double(hour)) }
 
@@ -308,8 +319,8 @@ struct DayTimeline: View {
                                 Rectangle().fill(Color(.separator)).frame(width: 0.5, height: tall)
                                     .offset(x: Self.gutter + CGFloat(index) * dayWidth - 1)
                             }
-                            ForEach(behind[index]) { p in tile(p, index: index, dayWidth: dayWidth, from: axis.start) }
-                            ForEach(columns[index]) { p in tile(p, index: index, dayWidth: dayWidth, from: axis.start) }
+                            ForEach(behind[index]) { p in tile(p, index: index, dayWidth: dayWidth, axis: axis) }
+                            ForEach(columns[index]) { p in tile(p, index: index, dayWidth: dayWidth, axis: axis) }
                         }
                         if let at = nowAt {
                             NowLine(label: s.words.clockTime(now))
@@ -356,12 +367,13 @@ struct DayTimeline: View {
 
     /// A block on its day, where a drag under way puts it: held, it lifts; let go, it's pinned there (work) or given that
     /// time (an event), as the Mac's drag saves it.
-    @ViewBuilder private func tile(_ p: Day.Placed, index: Int, dayWidth: CGFloat, from start: Int) -> some View {
+    @ViewBuilder private func tile(_ p: Day.Placed, index: Int, dayWidth: CGFloat, axis: Day.Axis) -> some View {
+        let start = axis.start, day = days[index]
         let b = p.block
         let w = dayWidth / CGFloat(p.columns)
         let wide = max(w * CGFloat(p.span) - 2, 10)  // over the columns free beside it
         let mine = change.flatMap { Day.same($0.from, b) ? $0 : nil }
-        let by = mine.map { Self.snapped($0.dy) } ?? 0
+        let by = mine.map { Self.kept(Self.snapped($0.dy), $0.grab, $0.from, on: day, axis: axis) } ?? 0  // within the day
         let top = p.top + (mine?.grab == .bottom ? 0 : by)
         let length = max(15, p.length + (mine?.grab == .top ? -by : mine?.grab == .bottom ? by : 0))
         let held = lifted.map { Day.same($0, b) } == true || mine != nil
@@ -380,12 +392,12 @@ struct DayTimeline: View {
                 let from = change?.from ?? b
                 place.hold(false)
                 change = nil
-                let moved = Self.snapped(dy)
+                let moved = Self.kept(Self.snapped(dy), .move, from, on: day, axis: axis)  // within the day (18 Dec)
                 if moved != 0 { lifted = nil; commit(from, start: moved, end: moved) }  // let go elsewhere: moved
             }
             .overlay { if held { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Look.accent, lineWidth: 1.5) } }
-            .overlay(alignment: .top) { if held && canMove { handle(b, .top).offset(y: -7) } }
-            .overlay(alignment: .bottom) { if held && canMove { handle(b, .bottom).offset(y: 7) } }
+            .overlay(alignment: .top) { if held && canMove { handle(b, .top, on: day, axis: axis).offset(y: -7) } }
+            .overlay(alignment: .bottom) { if held && canMove { handle(b, .bottom, on: day, axis: axis).offset(y: 7) } }
             .overlay(alignment: .topLeading) {
                 if mine != nil {  // where it'll be, as you drag: the time in Friday's print
                     Text(s.words.span(Repeat.later(b.start, by: mine?.grab == .bottom ? 0 : by),
@@ -413,7 +425,7 @@ struct DayTimeline: View {
     }
 
     /// An edge of a selected block, as Calendar's dots: dragged, its start or end moves, a quarter hour at a time.
-    private func handle(_ b: Snapshot.Block, _ grab: Change.Grab) -> some View {
+    private func handle(_ b: Snapshot.Block, _ grab: Change.Grab, on day: String, axis: Day.Axis) -> some View {
         Circle().fill(Look.leaf).overlay(Circle().strokeBorder(Look.accent, lineWidth: 2))
             .frame(width: 13, height: 13)
             .frame(width: 44, height: 30)  // a thumb's target
@@ -427,7 +439,7 @@ struct DayTimeline: View {
                     let from = change?.from ?? b
                     place.hold(false)
                     change = nil
-                    let moved = Self.snapped(value.translation.height)
+                    let moved = Self.kept(Self.snapped(value.translation.height), grab, from, on: day, axis: axis)
                     if moved != 0 { commit(from, start: grab == .top ? moved : 0, end: grab == .bottom ? moved : 0) }
                 })
             .accessibilityLabel(grab == .top ? "Its start" : "Its end")
