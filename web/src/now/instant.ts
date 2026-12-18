@@ -119,6 +119,21 @@ export function markedOpen(client: QueryClient, input: { id?: number } | null): 
   statusSet(client, input?.id, "todo")
 }
 
+/** What an edit says, set at once on the item in every list and detail the page holds (17 Dec: a row's new name or due
+ * waited for the list to be read again): the fields that are the item's as they are; how long it takes is the
+ * server's to work out (what's left of it), so that one waits. */
+const EDITED = ["title", "due", "notes", "certainty", "firmness", "long_term", "preset", "release"] as const
+
+export function itemEdited(client: QueryClient, input: Record<string, unknown> | null): void {
+  const id = input?.id
+  if (typeof id !== "number") return
+  const said = Object.fromEntries(EDITED.filter((k) => k in (input ?? {})).map((k) => [k, input?.[k]])) as Partial<Item>
+  if (!Object.keys(said).length) return
+  const set = (item: Item): Item => (item.id === id ? { ...item, ...said } : item)
+  client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+}
+
 /** An item's status in every list and detail the page holds, as the server will have it: its box ticked or not
  * before Friday answers (17 Dec: the To-do page's box waited for the list to be read again). */
 function statusSet(client: QueryClient, id: number | undefined, status: "done" | "todo"): void {

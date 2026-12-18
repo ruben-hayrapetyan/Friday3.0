@@ -163,6 +163,32 @@ describe("the To-do page", () => {
     await friday.c("edit", { id, due: was }) // its own due again, for the tests after
   })
 
+  it("shows a new name or due typed in its row at once, before Friday answers", async () => {
+    // 17 Dec, the user: every action shows at once; the audit: a row's edits waited for the list to be read again
+    const { id, title, due: was } = (await openWork()).find((i) => i.due && !i.due.startsWith(ymd(1))) as Item
+    const renamed = `${title}, at once`
+    const { user } = await openFriday("/todo")
+    await row(title)
+    const held = holdCommand("edit")
+    try {
+      await user.dblClick(within(await row(title)).getByText(title))
+      const field = screen.getByRole("textbox", { name: "Title" })
+      await user.clear(field)
+      await user.type(field, `${renamed}{Enter}`)
+      await screen.findByTitle(`${renamed}${TIP}`, {}, { timeout: 1000 })
+      const due = within(await row(renamed)).getByTitle("Due. Click to change")
+      const before = due.textContent
+      await user.click(due)
+      await user.type(screen.getByRole("textbox", { name: "Due" }), "tomorrow{Enter}")
+      await waitFor(async () => expect(within(await row(renamed)).getByTitle("Due. Click to change").textContent).not.toBe(before), { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    await waitFor(async () => expect(await itemNamed(renamed)).toMatchObject({ id, due: `${ymd(1)}T23:59` }))
+    await friday.c("edit", { id, title, due: was }) // as it was, for the tests after
+  })
+
   it("changes how long a task takes in its row, and Done closes the editor", async () => {
     // one with nothing done yet, whose row says how long it takes ("2h to do"), not how far along it is
     const { id, title, duration_min: was } = (await openWork()).find((i) => !i.done_min && i.duration_min !== 90) as Item
