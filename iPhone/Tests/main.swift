@@ -1409,7 +1409,8 @@ await test("phone: a block's card does what the Mac's does, each shown at once (
     await phone.settle(essay, done: true)
     check(phone.shown!.plan.blocks.first { $0.key == essay.key }?.state == "done", "did it after all")
     await phone.settle(bank, done: false)
-    check(!phone.shown!.plan.blocks.contains { $0.key == bank.key }, "not done: planned again, where the Mac says")
+    // missed, as the Mac's plan draws it (18 Dec: the phone took it off, the Mac keeps it dashed, "planned again")
+    check(phone.shown!.plan.blocks.first { $0.key == bank.key }?.state == "missed", "not done: missed, planned again")
     let lab = phone.shown!.plan.fixed.first { $0.title == "Chem lab" }!
     await phone.choose(lab, "skip")
     check(phone.shown!.plan.fixed.first { $0.id == lab.id }?.leftOut == "skipped", "skipping it")

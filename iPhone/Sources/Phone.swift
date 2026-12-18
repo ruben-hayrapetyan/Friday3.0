@@ -22,7 +22,7 @@ enum Change: Equatable, Codable {
     case done(itemId: Int, at: String? = nil)  // at: when, so what's behind you of it stays (18 Dec)
     case skipped(key: String, itemId: Int? = nil)
     case startedAlongside(itemId: Int, title: String, at: String)
-    case settled(key: String, done: Bool)  // a past block: done, or not (planned again)
+    case settled(key: String, done: Bool)  // a past block: done, or missed (planned again)
     case pinned(itemId: Int, how: String?, key: String? = nil)  // key: that block alone (Pin here, Lock here); else all  // "preferred" (pinned here), "locked", nil (Friday decides)
     case moved(key: String, itemId: Int, start: String, end: String, how: String)  // moved by hand: pinned where let go
     case eventEdited(eventId: Int, title: String?, start: String?, end: String?, location: String?, notes: String?)
@@ -674,11 +674,8 @@ final class Phone: ObservableObject {
         case .startedAlongside(let itemId, let title, let at):
             s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)]
         case .settled(let key, let done):
-            if done {
-                s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.key == key { b.state = "done" }; return b }
-            } else {
-                s.plan.blocks.removeAll { $0.key == key }  // planned again: where, the Mac says
-            }
+            // done, or missed (planned again: where, the Mac says), as the Mac's plan draws it (18 Dec: it went)
+            s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.key == key { b.state = done ? "done" : "missed" }; return b }
         case .pinned(let itemId, let how, let key):  // as the Mac pins: the block it's on; let go, all of its pins
             s.plan.blocks = s.plan.blocks.map { b in
                 var b = b
