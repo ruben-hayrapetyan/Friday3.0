@@ -209,7 +209,12 @@ final class FridayPhoneDidTests: XCTestCase {
         }
         // a work block held and dragged an hour later: pinned there, its time said as it moves (18 Dec, task 15: the
         // paper at 11–11:30pm went past midnight, off the day, and wasn't seen pinned: a drag now stops at the day's end)
-        let paper = block("Seminar paper")
+        // its earliest block, mid-evening: the day's end is a test of its own (testABlockDraggedPastTheDaysEndStaysOnTheDay),
+        // and a pin late in the wind-down is the Mac's planner's to move again (18 Dec)
+        XCTAssert(block("Seminar paper").waitForExistence(timeout: 10))
+        let earliest = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", Seminar paper"))
+            .allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }?.label ?? ""
+        let paper = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label == %@", earliest)).firstMatch
         XCTAssert(paper.waitForExistence(timeout: 10) && scrolled(to: paper))
         let was = paper.label
         let from = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
@@ -229,6 +234,7 @@ final class FridayPhoneDidTests: XCTestCase {
         settled()
         // held and let go: its edges to drag, on that block (13 Dec: on another, and the wrong one was pinned and
         // locked); its start, half an hour later (near its top: the toast is below)
+        XCTAssert(pinned.waitForExistence(timeout: 5), "still pinned once the Mac's plan settled: \(papers())")
         let heldFrame = pinned.frame
         pinned.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.08)).press(forDuration: 0.8)
         let top = app.descendants(matching: .any)["handle.top"]
