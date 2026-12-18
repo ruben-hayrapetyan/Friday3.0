@@ -30189,6 +30189,22 @@
       ],
       "title": "Past From"
      },
+     "days": {
+      "items": {
+       "$ref": "#/components/schemas/CalendarDay"
+      },
+      "type": "array",
+      "title": "Days",
+      "default": []
+     },
+     "dues": {
+      "items": {
+       "$ref": "#/components/schemas/DueMarker"
+      },
+      "type": "array",
+      "title": "Dues",
+      "default": []
+     },
      "ahead": {
       "items": {
        "$ref": "#/components/schemas/AheadEvent"

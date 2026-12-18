@@ -527,6 +527,28 @@ def test_the_macs_look_and_week_go_to_the_phone_and_changing_the_look_never_repl
             app.do("settings_set", key="look", value={**look, wrong[0]: wrong[1]})
 
 
+def test_the_phone_gets_each_days_sleep_and_break_and_the_deadlines_as_the_plan_page_draws_them(app: App) -> None:
+    """17 Dec, the user chose the Mac's breaks, deadlines and sleep and wind-down bands for the phone: each day's sleep
+    (bedtime, core, wake) and break from the four weeks back to the end of the plan's weeks, as the calendar query
+    says them, and the deadlines a year ahead, as its due markers say them."""
+    app.do("vacation_add", name="Long weekend", start="2026-10-23", end="2026-10-25", mode="off")
+    app.do("add", title="Thesis", duration_min=60, due="2027-05-03T17:00")  # far past the plan's weeks
+    s = snap(app)
+    days, dues = s["days"], s["dues"]
+    assert days[0]["date"] == s["past_from"] == "2026-09-21"
+    ends = max(b["end"] for b in s["later"]["blocks"])[:10] if s["later"]["blocks"] else s["today"]
+    assert days[-1]["date"] >= ends, (days[-1]["date"], ends)  # the plan's weeks, every day of them
+    assert [d["date"] for d in days] == sorted({d["date"] for d in days})  # each once, in order
+    for start in range(0, len(days), 42):  # each as the calendar query says it, six weeks at a time
+        said = app.do("calendar", start=days[start]["date"], days=min(42, len(days) - start))
+        assert days[start : start + 42] == said["days"]
+    off = {d["date"]: d["vacation"] for d in days if d["vacation"]}
+    assert sorted(off) == ["2026-10-23", "2026-10-24", "2026-10-25"] and off["2026-10-23"]["name"] == "Long weekend"
+    week = app.do("calendar", start="2026-10-19", days=7)["dues"]
+    assert [d for d in dues if "2026-10-19" <= d["due"][:10] < "2026-10-26"] == week  # as the week's due markers
+    assert any(d["title"] == "Thesis" and d["due"] == "2027-05-03T17:00" for d in dues)  # a year ahead
+
+
 def test_each_todos_next_start_as_the_todo_page_reads_the_horizon(app: App) -> None:
     said = snap(app)["next"]
     horizon = sorted(app.do("plan")["blocks"], key=lambda b: b["start"])

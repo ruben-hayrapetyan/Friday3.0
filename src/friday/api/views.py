@@ -1273,6 +1273,10 @@ class PhoneSnapshot(Model):
     # from `past_from` to today's start: the events, Friday's past plan, what you timed
     past: "PlanOut | None" = None
     past_from: str | None = None
+    # each day's sleep (bedtime, core, wake) and break from past_from to the end of the plan's weeks, and the deadlines
+    # a year ahead, as the calendar query says them (17 Dec: the Mac's breaks, deadlines and sleep bands on the phone)
+    days: list[CalendarDay] = []
+    dues: list[DueMarker] = []
     ahead: list["AheadEvent"] = []
     sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
     repeats: list["RepeatOut"] = []  # your calendars' repeats past `ahead`, drawn there (11 Dec: "do the proper fix")

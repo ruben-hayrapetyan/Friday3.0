@@ -5,13 +5,13 @@ differently. What you change there comes back as Friday's own commands, sent by 
 (server/auth.py) with the phone's id for each as its Idempotency-Key: only what registry.PHONE_COMMANDS lists."""
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 from friday.api.commands import Changed, ItemsInput, PeriodInput, PhoneLinkReport, RangeInput
 from friday.api.types import BlockOut, Empty, ItemOut
 from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSleep, PhoneSnapshot, PlanOut
 from friday.commands.ahead import ahead_events, ahead_repeats, window_end
-from friday.commands.calendar import areas
+from friday.commands.calendar import areas, calendar_days, dues
 from friday.commands.eating import meals_today
 from friday.commands.moving import calendar_targets
 from friday.commands.queries import items, now, plan, status
@@ -27,6 +27,7 @@ from friday.planner.store import kv_get
 VERSION = 1  # the snapshot's shape: raised when a field changes meaning or goes
 WEEK_DAYS = 7  # the Plan page's week, from today's start
 PAST_DAYS = 28  # the days before it the phone's calendar goes back to (17 Dec, the owner: "4 weeks back")
+DUES_AHEAD = 366  # the deadlines the phone marks: a year ahead, as your calendars are read
 LINK_KEY = "iphone_link"  # what the Mac app last said about its link (kv)
 STALE_MINUTES = 3  # the Mac app says how its link is going every minute: three missed, it has stopped
 
@@ -88,6 +89,11 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
     earliest = planning_day_start_utc(past_from, ctx.tz, ctx.day_start)
     since = RangeInput(start=ctx.local(format_utc(earliest)), end=ctx.local(format_utc(first)), with_hidden=True)
     past = plan(ctx, since)
+    # each day's sleep and break, those days and the plan's weeks, and the deadlines a year ahead, as the Plan page's
+    # calendar says them (17 Dec, the user chose its breaks, deadlines and sleep bands for the phone)
+    through = date.fromisoformat(ends[:10])
+    dates = [past_from + timedelta(days=n) for n in range((through - past_from).days + 1)]
+    days = calendar_days(ctx, dates)[0] if ctx.settings["sleep"] is not None else []
     todos = items(ctx, ItemsInput())
     return PhoneSnapshot(
         version=VERSION,
@@ -122,6 +128,8 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         later=later.model_copy(update={"sessions": [], "day_hours": {}}),  # the week has what was done
         past=past,
         past_from=past_from.isoformat(),
+        days=days,
+        dues=dues(ctx, past_from, ctx.today + timedelta(days=DUES_AHEAD), windows=False),
         ahead=ahead_events(ctx, ends[:16]),
         repeats=ahead_repeats(ctx),
         sleep=sleep_of(ctx),

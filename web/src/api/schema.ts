@@ -9458,6 +9458,16 @@ export interface components {
             /** Past From */
             past_from?: string | null;
             /**
+             * Days
+             * @default []
+             */
+            days?: components["schemas"]["CalendarDay"][];
+            /**
+             * Dues
+             * @default []
+             */
+            dues?: components["schemas"]["DueMarker"][];
+            /**
              * Ahead
              * @default []
              */
