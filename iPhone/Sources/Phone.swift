@@ -41,7 +41,7 @@ enum Change: Equatable, Codable {
     case napStarted(at: String)
     case napEnded
     case ticked(date: String, itemId: Int, ticked: Bool)  // a break day's list, ticked off or not (17 Dec)
-    case pickedWay(seed: Int)  // another way to plan the week, picked: the Mac plans it, its next snapshot shows it
+    case pickedWay(seed: Int, blocks: [Snapshot.Block] = [])  // another way picked: its blocks shown until the Mac's plan
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
@@ -74,7 +74,7 @@ extension Change {
     /// added, an event, a timer) is in the next snapshot as it is: kept longer, it would show twice.
     var showsOnPlan: Bool {
         switch self {
-        case .moved, .pinned, .skipped, .settled, .loosely, .done, .dropped: return true
+        case .moved, .pinned, .skipped, .settled, .loosely, .done, .dropped, .pickedWay: return true
         default: return false
         }
     }
@@ -378,7 +378,7 @@ final class Phone: ObservableObject {
     /// Another way to plan the week, picked, as the Mac's Other ways' Pick this (17 Dec).
     func pick(_ way: OtherWays.Way) async {
         await send("other_way_pick", ["weights": way.weights, "seed": way.seed, "rule_totals": way.ruleTotals],
-                   shows: .pickedWay(seed: way.seed))
+                   shows: .pickedWay(seed: way.seed, blocks: way.blocks))
     }
 
     /// A thing on a break day's list ticked off, or back on (the Mac's break day list, 17 Dec).
@@ -771,8 +771,10 @@ final class Phone: ObservableObject {
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)
         case .napEnded:
             s.sleep?.napping = nil
-        case .pickedWay:
-            break
+        case .pickedWay(_, let blocks):
+            // the way's blocks over its span, at once, as the Mac's Pick this shows them (18 Dec); what's before stays
+            guard let from = blocks.map(\.start).min(), let to = blocks.map(\.end).max() else { break }
+            s.plan.blocks = s.plan.blocks.filter { $0.start < from || $0.start >= to } + blocks
         case .ticked(let date, let itemId, let ticked):
             guard let d = s.breakDays?.firstIndex(where: { $0.date == date }),
                   let t = s.breakDays?[d].items.firstIndex(where: { $0.itemId == itemId }) else { break }

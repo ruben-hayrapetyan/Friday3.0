@@ -2184,5 +2184,22 @@ await test("timers on the phone as on the Mac: the one alongside goes on as the 
     check(phone.shown?.alongside?.count == 2, "nothing more timed")
 }
 
+await test("another way picked on the phone shows at once, before the Mac's plan comes (18 Dec)") {
+    // the audit for "every action instant": Pick this changed nothing on the phone until the Mac's next snapshot; the
+    // Mac's shows the way's blocks at once (OtherWays.tsx usePick, setGhosts)
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    var block = s.plan.blocks.first { $0.itemId == 1 }!
+    block.key = "T1@2026-10-19T14:00"; block.start = "2026-10-19T14:00"; block.end = "2026-10-19T16:00"
+    let picked = Phone.apply(.pickedWay(seed: 2, blocks: [block]), to: s, local: -1)
+    check(picked.plan.blocks.contains { $0.key == "T1@2026-10-19T14:00" }, "the way's block, at once")
+    check(!picked.plan.blocks.contains { $0.key != block.key && $0.start >= "2026-10-19T14:00" && $0.start < "2026-10-19T16:00" },
+          "in its place, not beside the plan's")
+    check(picked.plan.blocks.filter { $0.start < "2026-10-19T14:00" } == s.plan.blocks.filter { $0.start < "2026-10-19T14:00" },
+          "what's before it, as it was")
+    check(Change.pickedWay(seed: 2, blocks: [block]).showsOnPlan, "kept until the Mac's plan with it comes")
+    let kept = try JSONDecoder().decode(Change.self, from: JSONEncoder().encode(Change.pickedWay(seed: 2, blocks: [block])))
+    check(kept == .pickedWay(seed: 2, blocks: [block]), "kept with what wasn't answered yet, across a launch")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -199,7 +199,7 @@ struct Snapshot: Decodable, Equatable {
         var id: String { name }
     }
 
-    struct Block: Decodable, Equatable, Identifiable {
+    struct Block: Codable, Equatable, Identifiable {  // Codable: a picked way's, kept with what's unanswered
         var key: String  // "T42@2026-10-20T14:00"
         var itemId: Int
         var title: String
