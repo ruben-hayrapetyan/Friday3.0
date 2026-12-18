@@ -7611,6 +7611,62 @@ export interface components {
             generation?: number | null;
         };
         /**
+         * Look
+         * @description How Friday looks wherever you open it (Settings → Appearance): the theme, the accent's hue, soft or solid
+         *     blocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your
+         *     settings, not in one window, so the iPhone app looks the same (17 Dec, the user: "does the app copy over display
+         *     settings from the real friday or not. if not it should"). Each window's chrome, glow and Now bar stay its own.
+         */
+        Look: {
+            /**
+             * Theme
+             * @default Match system
+             * @enum {string}
+             */
+            theme?: "Dark" | "Light" | "Match system";
+            /**
+             * Accent Hue
+             * @default 255
+             */
+            accent_hue?: number;
+            /**
+             * Blocks
+             * @default Soft
+             * @enum {string}
+             */
+            blocks?: "Soft" | "Solid";
+            /**
+             * Head Font
+             * @default Serif
+             * @enum {string}
+             */
+            head_font?: "Serif" | "Archivo" | "Inter";
+            /**
+             * Head Weight
+             * @default Bold
+             * @enum {string}
+             */
+            head_weight?: "Bold" | "Black";
+            /**
+             * Hours
+             * @default Waking
+             * @enum {string}
+             */
+            hours?: "Waking" | "All day";
+            /**
+             * Deadlines
+             * @default Chips
+             * @enum {string}
+             */
+            deadlines?: "Chips" | "Lanes";
+            /**
+             * Todo Rows
+             * @default Compact
+             * @enum {string}
+             */
+            todo_rows?: "Compact" | "Detailed";
+        };
+        /**
          * MacCalendar
          * @description One of the Mac's calendars, as EventKit lists it.
          */
@@ -9366,6 +9422,13 @@ export interface components {
             meals?: components["schemas"]["MealsOut"] | null;
             paints?: components["schemas"]["PhonePaints"] | null;
             todo_view?: components["schemas"]["TodoView"] | null;
+            look?: components["schemas"]["Look"] | null;
+            /**
+             * Week Start
+             * @default mon
+             * @enum {string}
+             */
+            week_start?: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
             /**
              * Next
              * @default {}

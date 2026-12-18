@@ -24858,6 +24858,86 @@
     ],
     "title": "LogResult"
    },
+   "Look": {
+    "properties": {
+     "theme": {
+      "type": "string",
+      "enum": [
+       "Dark",
+       "Light",
+       "Match system"
+      ],
+      "title": "Theme",
+      "default": "Match system"
+     },
+     "accent_hue": {
+      "type": "integer",
+      "maximum": 360.0,
+      "minimum": 0.0,
+      "title": "Accent Hue",
+      "default": 255
+     },
+     "blocks": {
+      "type": "string",
+      "enum": [
+       "Soft",
+       "Solid"
+      ],
+      "title": "Blocks",
+      "default": "Soft"
+     },
+     "head_font": {
+      "type": "string",
+      "enum": [
+       "Serif",
+       "Archivo",
+       "Inter"
+      ],
+      "title": "Head Font",
+      "default": "Serif"
+     },
+     "head_weight": {
+      "type": "string",
+      "enum": [
+       "Bold",
+       "Black"
+      ],
+      "title": "Head Weight",
+      "default": "Bold"
+     },
+     "hours": {
+      "type": "string",
+      "enum": [
+       "Waking",
+       "All day"
+      ],
+      "title": "Hours",
+      "default": "Waking"
+     },
+     "deadlines": {
+      "type": "string",
+      "enum": [
+       "Chips",
+       "Lanes"
+      ],
+      "title": "Deadlines",
+      "default": "Chips"
+     },
+     "todo_rows": {
+      "type": "string",
+      "enum": [
+       "Compact",
+       "Detailed"
+      ],
+      "title": "Todo Rows",
+      "default": "Compact"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "Look",
+    "description": "How Friday looks wherever you open it (Settings \u2192 Appearance): the theme, the accent's hue, soft or solid\nblocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your\nsettings, not in one window, so the iPhone app looks the same (17 Dec, the user: \"does the app copy over display\nsettings from the real friday or not. if not it should\"). Each window's chrome, glow and Now bar stay its own."
+   },
    "MacCalendar": {
     "properties": {
      "id": {
@@ -30010,6 +30090,30 @@
         "type": "null"
        }
       ]
+     },
+     "look": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Look"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "week_start": {
+      "type": "string",
+      "enum": [
+       "mon",
+       "tue",
+       "wed",
+       "thu",
+       "fri",
+       "sat",
+       "sun"
+      ],
+      "title": "Week Start",
+      "default": "mon"
      },
      "next": {
       "additionalProperties": {

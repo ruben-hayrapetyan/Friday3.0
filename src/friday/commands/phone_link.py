@@ -113,6 +113,8 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         meals=meals_today(ctx),
         paints=paints_of(ctx),
         todo_view=ctx.settings["todo_view"],
+        look=ctx.settings["look"],
+        week_start=ctx.settings["time"].week_start,
         next=next_starts(plan(ctx, RangeInput()).blocks, todos),  # the To-do page's horizon, from now
         done_today=done_today(ctx),
         late=[*said.late_items, *said.slipping],

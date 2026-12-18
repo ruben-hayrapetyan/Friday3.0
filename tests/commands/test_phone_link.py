@@ -508,6 +508,25 @@ def test_the_todo_pages_choice_and_changing_it_never_replans(app: App) -> None:
         app.do("settings_set", key="todo_view", value={"group": "Due"})  # the Mac's page has no Due grouping
 
 
+def test_the_macs_look_and_week_go_to_the_phone_and_changing_the_look_never_replans(app: App) -> None:
+    """17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should" (the
+    Mac's theme, accent, blocks, heading face, hours shown, deadlines and to-do rows; the week's first day): kept with
+    your settings, not in one window, so the phone can follow them. None until the Mac's window sends its own."""
+    assert snap(app)["look"] is None and snap(app)["week_start"] == "mon"
+    before = app.do("status")["generation"]
+    look = {"theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo", "head_weight": "Black",
+            "hours": "All day", "deadlines": "Lanes", "todo_rows": "Detailed"}  # fmt: skip
+    app.do("settings_set", key="look", value=look)
+    assert snap(app)["look"] == look
+    assert app.do("status")["generation"] == before  # how things look: nothing planned moves
+    app.do("settings_set", key="time", value={**app.do("settings")["time"], "week_start": "sun"})
+    assert snap(app)["week_start"] == "sun"
+    for wrong, field in ((("theme", "Sepia"), "look.theme"), (("accent_hue", 400), "look.accent_hue"),
+                         (("chrome", "Flat"), "look.chrome")):  # fmt: skip
+        with pytest.raises(FieldError, match=field):  # one window's chrome stays in that window
+            app.do("settings_set", key="look", value={**look, wrong[0]: wrong[1]})
+
+
 def test_each_todos_next_start_as_the_todo_page_reads_the_horizon(app: App) -> None:
     said = snap(app)["next"]
     horizon = sorted(app.do("plan")["blocks"], key=lambda b: b["start"])

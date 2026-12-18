@@ -606,8 +606,24 @@ class TodoView(Model):
     show_done: bool = False
 
 
+class Look(Model):
+    """How Friday looks wherever you open it (Settings → Appearance): the theme, the accent's hue, soft or solid
+    blocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your
+    settings, not in one window, so the iPhone app looks the same (17 Dec, the user: "does the app copy over display
+    settings from the real friday or not. if not it should"). Each window's chrome, glow and Now bar stay its own."""
+
+    theme: Literal["Dark", "Light", "Match system"] = "Match system"
+    accent_hue: int = Field(255, ge=0, le=360)
+    blocks: Literal["Soft", "Solid"] = "Soft"
+    head_font: Literal["Serif", "Archivo", "Inter"] = "Serif"
+    head_weight: Literal["Bold", "Black"] = "Bold"
+    hours: Literal["Waking", "All day"] = "Waking"
+    deadlines: Literal["Chips", "Lanes"] = "Chips"
+    todo_rows: Literal["Compact", "Detailed"] = "Compact"
+
+
 # How things are shown, never what's planned: changing one doesn't replan.
-VIEW_ONLY = frozenset({"todo_view"})
+VIEW_ONLY = frozenset({"todo_view", "look"})
 
 SETTINGS_TYPES: dict[str, Any] = {
     "time": TimeSettings,
@@ -649,6 +665,7 @@ SETTINGS_TYPES: dict[str, Any] = {
     "calendar_look": CalendarLook,  # each calendar's pigment and toolbar button
     "breaks": BreakSettings,  # your defaults for a break (vacation days)
     "todo_view": TodoView,  # how the To-do page lists your work, followed by the iPhone app
+    "look": Look | None,  # how Friday looks, followed by the iPhone app; None until the Mac's window sends its own
     # an exam's own days of focus before it, by its id: 0 its own day, null none; one not here follows the rule (19 Nov)
     "exam_focus_each": dict[str, int | None],
     **INTEGRATION_TYPES,
@@ -700,6 +717,7 @@ DEFAULTS: dict[str, Any] = {
     "calendar_look": CalendarLook(),
     "breaks": BreakSettings(),
     "todo_view": TodoView(),
+    "look": None,
     "exam_focus_each": {},
     **INTEGRATION_DEFAULTS,
 }

@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from friday.api.commands import TimerOut
 from friday.api.types import BlockOut, ItemOut, Model
-from friday.core.settings import TodoView
+from friday.core.settings import Look, TodoView, Weekday
 
 
 class PlanOut(Model):
@@ -1256,6 +1256,10 @@ class PhoneSnapshot(Model):
     # start past the week too (the To-do page's horizon, a project's from its steps'), what you finished today, and the
     # plan's late and slipping work (the Due view says which Friday has late).
     todo_view: TodoView | None = None
+    # How the Mac looks (settings `look`: theme, accent, blocks, heading face, hours, deadlines, to-do rows; none until
+    # its window sends its own) and the week's first day (17 Dec, the user: the phone should copy the display settings)
+    look: Look | None = None
+    week_start: Weekday = "mon"
     next: dict[str, str] = {}  # item id → its next block's start, local
     done_today: list[ItemOut] = []
     late: list[LateItem] = []
