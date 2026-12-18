@@ -154,6 +154,10 @@ export async function runCommand<N extends CommandName>(
   let drawn: number[] = [] // the change's look on the calendar, kept until a plan has it (plan/pending.ts)
   const instant = INSTANT[name]
   const shows = !!(optimistic || instant) // it changes what's on screen before the server answers
+  // reads under way of what it may change are stopped (one finishing after the change was drawn would bring back the
+  // list from before it), and made again once Friday has answered (18 Dec: with the live stream on, a stopped read was
+  // never made again, so a page whose first read it was stayed empty)
+  const stopped = shows ? client.getQueryCache().findAll(matches).filter((q) => q.state.fetchStatus === "fetching").map((q) => q.queryKey) : []
   if (shows) {
     await client.cancelQueries(matches)
     // what it lays over the calendar is the command's own: it goes if refused, and stays until a plan has it (18 Dec)
@@ -194,6 +198,7 @@ export async function runCommand<N extends CommandName>(
     toast({ message: errorWords(error), tone: "error" })
     return undefined
   } finally {
+    for (const key of stopped) void client.invalidateQueries({ queryKey: key, exact: true })
     // A dropped stream's stand-in: while it's live its events refresh what changed (projects and exams too, 12 Nov: a
     // new project or prep didn't show without the stream), and this would only read it all a second time. Without it,
     // what the stream's events would have made stale (the audit, 12 Nov: a hand-kept list left settings, paces, areas,

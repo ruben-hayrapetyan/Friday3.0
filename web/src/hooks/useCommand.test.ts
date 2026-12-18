@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query"
+import { QueryClient, QueryObserver } from "@tanstack/react-query"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Item } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
@@ -58,6 +58,24 @@ describe("a command", () => {
     expect(client.getQueryData(["items"])).toEqual(fresh)
     expect(toasts).toEqual([{ message: "That time is in the past", tone: "error" }])
   })
+
+  it.each([[200, { command_id: 19, result: { message: "ok" } }], [422, { field: "id", message: "Not that one" }]] as const)(
+    "a list being read when it's sent is read again once Friday answers (%s), not left unread",
+    async (status, body) => {
+      // 18 Dec: a change shown at once stops reads under way of what it may change (they'd bring back the list from
+      // before it); one stopped was never read again, so a page whose first read it was stayed empty (the Calendars
+      // page, while a setting changed)
+      const { client, toast } = setup()
+      let reads = 0
+      const queryFn = () => (++reads === 1 ? new Promise<never>(() => {}) : Promise.resolve([{ id: 1, name: "School" }]))
+      const unsubscribe = new QueryObserver(client, { queryKey: ["areas"], queryFn }).subscribe(() => {})
+      await vi.waitFor(() => expect(reads).toBe(1))
+      answer(status, body)
+      await runCommand(client, toast, "pace_delete", { name: "sprint" })
+      await vi.waitFor(() => expect(client.getQueryData(["areas"])).toEqual([{ id: 1, name: "School" }]))
+      unsubscribe()
+    },
+  )
 
   it("undoes several commands newest first, as one action", async () => {
     const { client, toasts, toast } = setup()
