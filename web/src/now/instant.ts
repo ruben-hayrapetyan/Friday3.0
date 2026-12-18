@@ -235,3 +235,86 @@ export function eventChosen(_client: QueryClient, input: { id?: number; choice?:
     fixed: plan.fixed.map((f) => (f.id === id && (said || !f.left_out || choosable.has(f.left_out)) ? { ...f, left_out: said } : f)),
   }))
 }
+
+// Meals & sleep put right after the fact (18 Dec, the audit for "every action instant": each waited for Friday to
+// read the period again). Every period kept (["meals", 2], ["meals", 4]) changes alike; a refusal puts them back.
+type Day = NonNullable<Meals["days"]>[number]
+type Meal = NonNullable<Day["meals"]>[number]
+type Nap = NonNullable<Sleep["naps"]>[number]
+type Night = NonNullable<Sleep["nights"]>[number]
+const span = (start?: string | null, end?: string | null) => (start && end ? Math.max(0, toMin(end) - toMin(start)) : null)
+
+function setMealsDays(client: QueryClient, change: (days: Day[]) => Day[]): void {
+  setMeals(client, (m) => ({ ...m, days: change(m.days ?? []) }))
+}
+
+export function mealEdited(client: QueryClient, input: { id?: number; start?: string | null; end?: string | null } | null): void {
+  const id = input?.id
+  const set = (x: Meal): Meal => {
+    const start = input?.start ?? x.start
+    const end = input?.end ?? x.end
+    return { ...x, start, end, minutes: span(start, end) ?? x.minutes }
+  }
+  setMealsDays(client, (days) => days.map((d) => ({ ...d, meals: (d.meals ?? []).map((x) => (x.id === id ? set(x) : x)) })))
+}
+
+export function mealRemoved(client: QueryClient, input: { id?: number } | null): void {
+  setMealsDays(client, (days) => days.map((d) => ({ ...d, meals: (d.meals ?? []).filter((x) => x.id !== input?.id) })))
+}
+
+export function mealLogged(client: QueryClient, input: { kind?: string; start?: string; end?: string } | null): void {
+  const { kind, start, end } = input ?? {}
+  if (!kind || !start || !end) return
+  const date = start.slice(0, 10)
+  const meal = { id: -Date.now(), kind, date, start, end, minutes: span(start, end), skipped: false, nth: 1 } as Meal
+  setMealsDays(client, (days) => {
+    const had = days.some((d) => d.date === date)
+    const all = had ? days.map((d) => (d.date === date ? { ...d, meals: [...(d.meals ?? []), meal].sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "")) } : d)) : [...days, { date, meals: [meal] }]
+    return all.sort((a, b) => b.date.localeCompare(a.date)) // newest first, as Friday sends them
+  })
+}
+
+export function napEdited(client: QueryClient, input: { id?: number; start?: string | null; end?: string | null } | null): void {
+  const set = (x: Nap): Nap => {
+    const start = input?.start ?? x.start
+    const end = input?.end ?? x.end
+    return { ...x, start, end, minutes: span(start, end) ?? x.minutes }
+  }
+  setSleep(client, (s) => ({ ...s, naps: (s.naps ?? []).map((x) => (x.id === input?.id ? set(x) : x)) }))
+}
+
+export function napRemoved(client: QueryClient, input: { id?: number } | null): void {
+  setSleep(client, (s) => ({ ...s, naps: (s.naps ?? []).filter((x) => x.id !== input?.id) }))
+}
+
+export function napLogged(client: QueryClient, input: { start?: string; end?: string } | null): void {
+  const { start, end } = input ?? {}
+  if (!start || !end) return
+  const nap: Nap = { id: -Date.now(), date: start.slice(0, 10), start, end, minutes: span(start, end) }
+  setSleep(client, (s) => ({ ...s, naps: [nap, ...(s.naps ?? [])].sort((a, b) => b.start.localeCompare(a.start)) }))
+}
+
+/** A night's sleep as Friday counts it: bed to up, when both are there and it's under 16 hours (learn/sleep.py). */
+function slept(n: Night): number | null {
+  const minutes = span(n.bed, n.up)
+  return minutes !== null && minutes > 0 && minutes < 16 * 60 ? minutes : null
+}
+
+function setTap(client: QueryClient, id: number | undefined, at: string | null): void {
+  const fields = [["bed", "bed_id"], ["up", "up_id"], ["ready", "ready_id"]] as const
+  const set = (n: Night): Night => {
+    const field = fields.find(([, key]) => n[key] === id)
+    if (!field) return n
+    const next = { ...n, [field[0]]: at, ...(at === null ? { [field[1]]: null } : {}) }
+    return { ...next, slept_min: slept(next) }
+  }
+  setSleep(client, (s) => ({ ...s, nights: (s.nights ?? []).map(set) }))
+}
+
+export function sleepTapMoved(client: QueryClient, input: { id?: number; at?: string } | null): void {
+  if (input?.at) setTap(client, input.id, input.at)
+}
+
+export function sleepTapRemoved(client: QueryClient, input: { id?: number } | null): void {
+  setTap(client, input?.id, null)
+}

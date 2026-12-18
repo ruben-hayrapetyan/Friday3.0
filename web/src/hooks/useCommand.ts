@@ -7,7 +7,7 @@ import { useCallback } from "react"
 import { command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
 import { refreshFor, staleSoon, streamLive } from "@/api/events"
 import { type Toast, useToast } from "@/components/Toasts"
-import { eventChosen, itemEdited, markedDone, markedOpen, mealEnded, mealSkipped, mealStarted, napEnded, napStarted, progressSet, settled, skippedOne, sleepMarked, timerStarted, timerStopped, unpinned } from "@/now/instant"
+import { eventChosen, itemEdited, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, progressSet, settled, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned } from "@/now/instant"
 import { pending } from "@/plan/pending"
 import { whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
@@ -28,6 +28,14 @@ const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
   unpin: unpinned,
   settle: settled,
   event_choice: eventChosen,
+  meal_edit: mealEdited,
+  meal_remove: mealRemoved,
+  meal_log: mealLogged,
+  nap_edit: napEdited,
+  nap_remove: napRemoved,
+  nap_log: napLogged,
+  sleep_mark_edit: sleepTapMoved,
+  sleep_mark_remove: sleepTapRemoved,
   progress: progressSet,
   meal_start: mealStarted,
   meal_end: mealEnded,

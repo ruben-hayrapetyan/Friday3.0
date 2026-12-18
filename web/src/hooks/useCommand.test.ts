@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Item } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
 import { pending } from "@/plan/pending"
-import { sleepKey } from "./queries"
+import { mealsKey, sleepKey } from "./queries"
 import { clearLanes, inTurn, laneOf, runCommand, runTogether, undoAll, undoLast } from "./useCommand"
 
 const items = [{ id: 1, title: "PS5" }, { id: 2, title: "laundry" }] as Item[]
@@ -146,6 +146,57 @@ describe("a nap", () => {
     await runCommand(client, toast, "nap_end", {})
     expect(client.getQueryData<{ napping: unknown }>(sleepKey())?.napping).toBeNull()
   })
+})
+
+describe("a meal, nap or sleep time put right on Meals & sleep", () => {
+  // 18 Dec, the audit for "every action instant": each waited for Friday to read the period again
+  const lunch = { id: 3, kind: "lunch", date: "2026-10-19", start: "2026-10-19T12:00", end: "2026-10-19T12:30", minutes: 30, skipped: false, nth: 1 }
+  const meals = { on: true, days: [{ date: "2026-10-19", meals: [lunch] }] }
+  const night = { date: "2026-10-18", bed: "2026-10-18T23:00", up: "2026-10-19T07:00", bed_id: 7, up_id: 8, slept_min: 480, planned_min: 480 }
+  const nap = { id: 5, date: "2026-10-19", start: "2026-10-19T14:00", end: "2026-10-19T14:20", minutes: 20 }
+  const sleep = { on: true, nights: [night], naps: [nap] }
+  type M = typeof meals
+  type S = typeof sleep
+  const run = async (name: string, input: object, ok = true) => {
+    const { client, toast } = setup()
+    client.setQueryData(mealsKey(), meals)
+    client.setQueryData(mealsKey(4), meals)
+    client.setQueryData(sleepKey(), sleep)
+    answer(ok ? 200 : 422, ok ? { command_id: 11, result: { message: "Saved" } } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return { m: client.getQueryData<M>(mealsKey()), m4: client.getQueryData<M>(mealsKey(4)), s: client.getQueryData<S>(sleepKey()) }
+  }
+
+  it("a meal's times changed, removed or logged after the fact, in every period", async () => {
+    const edited = await run("meal_edit", { id: 3, end: "2026-10-19T12:45" })
+    expect(edited.m?.days[0].meals[0]).toMatchObject({ end: "2026-10-19T12:45", minutes: 45 })
+    expect(edited.m4?.days[0].meals[0]).toMatchObject({ end: "2026-10-19T12:45", minutes: 45 })
+    expect((await run("meal_remove", { id: 3 })).m?.days[0].meals).toEqual([])
+    const logged = (await run("meal_log", { kind: "snack", start: "2026-10-19T16:00", end: "2026-10-19T16:10" })).m
+    expect(logged?.days[0].meals.map((x) => [x.kind, x.minutes])).toEqual([["lunch", 30], ["snack", 10]])
+    const yesterday = (await run("meal_log", { kind: "dinner", start: "2026-10-18T19:00", end: "2026-10-18T19:40" })).m
+    expect(yesterday?.days.map((d) => [d.date, d.meals.map((x) => x.kind)])).toEqual([["2026-10-19", ["lunch"]], ["2026-10-18", ["dinner"]]])
+  })
+
+  it("a nap's times changed, removed or logged after the fact", async () => {
+    expect((await run("nap_edit", { id: 5, start: "2026-10-19T13:50" })).s?.naps[0]).toMatchObject({ start: "2026-10-19T13:50", minutes: 30 })
+    expect((await run("nap_remove", { id: 5 })).s?.naps).toEqual([])
+    const logged = (await run("nap_log", { start: "2026-10-19T16:00", end: "2026-10-19T16:15" })).s?.naps
+    expect(logged?.map((x) => [x.start, x.minutes])).toEqual([["2026-10-19T16:00", 15], ["2026-10-19T14:00", 20]])
+  })
+
+  it("a sleep tap moved or removed, and the night's sleep with it", async () => {
+    expect((await run("sleep_mark_edit", { id: 8, at: "2026-10-19T07:30" })).s?.nights[0]).toMatchObject({ up: "2026-10-19T07:30", slept_min: 510 })
+    expect((await run("sleep_mark_remove", { id: 7 })).s?.nights[0]).toMatchObject({ bed: null, bed_id: null, slept_min: null })
+  })
+
+  it.each([["meal_edit", { id: 3, end: "2026-10-19T12:45" }], ["nap_remove", { id: 5 }], ["sleep_mark_edit", { id: 8, at: "2026-10-19T07:30" }]])(
+    "%s refused: as it was",
+    async (name, input) => {
+      const after = await run(name, input, false)
+      expect([after.m, after.s]).toEqual([meals, sleep])
+    },
+  )
 })
 
 describe("a setting changed", () => {
