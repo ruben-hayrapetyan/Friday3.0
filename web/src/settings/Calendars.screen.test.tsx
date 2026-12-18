@@ -151,10 +151,14 @@ describe("your calendars", () => {
     expect(within(mac).getByText(/Calendars Friday already gets from Google, subscriptions and birthdays start off/)).toBeTruthy()
     await user.click(within(mac).getByRole("switch", { name: "Read Birthdays" }))
     expect((await waitForSent("calendar_set")).body).toEqual({ id: "mac-birthdays", on: true, mac: true })
-    // off, and not one Friday may change: its switches do nothing
+    // on at once (18 Dec, the audit for "every action instant"), so its switches work, but for one Friday may not
+    // change: Birthdays can't be written to, so Save changes does nothing
+    expect(within(mac).getByRole("switch", { name: "Read Birthdays" }).getAttribute("aria-checked")).toBe("true")
     sent.length = 0
-    await user.click(within(mac).getByRole("switch", { name: "Birthdays straight to the plan" }))
     await user.click(within(mac).getByRole("switch", { name: "Save changes to Birthdays" }))
+    expect(sent.filter((s) => s.name === "calendar_set")).toHaveLength(0)
+    // off: its switches do nothing
+    await user.click(within(mac).getByRole("switch", { name: "aj452@cornell.edu straight to the plan" }))
     expect(sent.filter((s) => s.name === "calendar_set")).toHaveLength(0)
     await user.click(within(mac).getByRole("switch", { name: "Save changes to Home" }))
     expect((await waitForSent("calendar_set")).body).toEqual({ id: "mac-home", editable: true, mac: true })
