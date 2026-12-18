@@ -12,13 +12,13 @@ from friday.api.types import BlockOut, Empty, ItemOut
 from friday.api.views import IPhoneLink, PhoneCalendar, PhonePaint, PhonePaints, PhoneSleep, PhoneSnapshot, PlanOut
 from friday.commands.ahead import ahead_events, ahead_repeats, window_end
 from friday.commands.calendar import areas, calendar_days, dues
-from friday.commands.vacations import vacation_day
 from friday.commands.eating import meals_today
 from friday.commands.moving import calendar_targets
 from friday.commands.queries import items, now, plan, status
 from friday.commands.registry import Ctx, command, query
 from friday.commands.rules import rule_sentences
 from friday.commands.sleeping import sleep
+from friday.commands.vacations import vacation_day
 from friday.core.calendars import hidden_calendars
 from friday.core.db import rows
 from friday.core.paints import kind_paints, tag_paints, taken_paints
