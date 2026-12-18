@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 
 /// Friday's look, as the Mac's pages have it (web/src/theme/look.ts): paper and ink, a cool desk with pages on it,
@@ -22,8 +23,39 @@ enum Look {
     /// Wear `look` (none: the Mac's defaults); true, so a view can say `let _ = Look.wear(...)` as it draws.
     @discardableResult static func wear(_ look: Snapshot.LookOut?) -> Bool {
         let look = look ?? .standard
-        if worn != look { worn = look }
+        if worn != look {
+            worn = look
+            titles()  // the navigation bars made from here on head in its face
+        }
         return true
+    }
+
+    /// The Mac's heading faces, from the app's Resources/Fonts (Archivo and Inter, SIL OFL): once, at launch.
+    static func registerFaces() {
+        let urls = (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [])
+            + (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [])
+        CTFontManagerRegisterFontURLs(urls as CFArray, .process, true, nil)
+    }
+
+    private static let weights: [(Font.Weight, Int)] = [(.ultraLight, 100), (.thin, 200), (.light, 300),
+        (.regular, 400), (.medium, 500), (.semibold, 600), (.bold, 700), (.heavy, 800), (.black, 900)]
+    private static func number(_ weight: Font.Weight) -> Int { weights.first { $0.0 == weight }?.1 ?? 600 }
+    private static func weight(_ number: Int) -> Font.Weight { weights.first { $0.1 == number }?.0 ?? .semibold }
+
+    private static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
     }
     static let now = paper(0xc7332a, 0xee6a5e)  // now and overdue, nothing else
     static let mark = paper(0xb08423, 0xd8a94a)  // what needs you
@@ -33,8 +65,12 @@ enum Look {
     /// The navy behind white words the system draws (a row's swipe buttons): deep enough for them in the dark too.
     static var deepAccent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.deepHex(worn.accentHue)) }
 
+    /// What you're looking at: in the Mac's Heading face and weight (17 Dec), sized with the text style.
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
-        .system(style, design: .serif).weight(weight)
+        if let face = Ink.face(worn.headFont, worn.headWeight, number(weight)) {
+            return .custom(face, size: UIFont.preferredFont(forTextStyle: uiStyle(style)).pointSize, relativeTo: style)
+        }
+        return .system(style, design: .serif).weight(Self.weight(Ink.serifWeight(worn.headWeight, number(weight))))
     }
 
     static func printed(_ style: Font.TextStyle, _ weight: Font.Weight = .regular) -> Font {
@@ -52,12 +88,16 @@ enum Look {
 
     /// Navigation titles in Friday's serif, as its pages head each place.
     static func titles() {
-        func serif(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
-            let base = UIFont.systemFont(ofSize: size, weight: weight)
+        func serif(_ size: CGFloat, _ weight: Int) -> UIFont {
+            if let face = Ink.face(worn.headFont, worn.headWeight, weight), let font = UIFont(name: face, size: size) {
+                return font  // the Mac's Heading face (17 Dec)
+            }
+            let w = Ink.serifWeight(worn.headWeight, weight)
+            let base = UIFont.systemFont(ofSize: size, weight: w >= 800 ? .heavy : w >= 700 ? .bold : .semibold)
             return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
         }
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, .bold)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, .semibold)]
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, 700)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, 600)]
     }
 }
 

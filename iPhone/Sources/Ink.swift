@@ -31,6 +31,32 @@ enum Ink {
     /// The theme as the phone's: dark, light, or the phone's own (nil).
     static func dark(_ theme: String) -> Bool? { theme == "Dark" ? true : theme == "Light" ? false : nil }
 
+    /// The face a heading drawn at `weight` (100–900) wears, by its name in Resources/Fonts: the Mac's Heading face and
+    /// weight as look.ts weighs them (Archivo 700, Black 900; Inter 700, Black 800); nil for the serif, the system's
+    /// own (New York). A heading drawn semibold is the heading weight; lighter words stay lighter, bolder go heavier.
+    static func face(_ font: String, _ headWeight: String, _ weight: Int) -> String? {
+        let faces: [Int: String]
+        let heading: Int
+        switch font {
+        case "Archivo":
+            faces = [400: "ArchivoSemiBold-Regular", 600: "ArchivoSemiBold-SemiBold", 700: "ArchivoSemiBold-Bold",
+                     800: "ArchivoSemiBold-ExtraBold", 900: "ArchivoSemiBold-Black"]
+            heading = headWeight == "Black" ? 900 : 700
+        case "Inter":
+            faces = [400: "Inter-Regular", 600: "Inter-SemiBold", 700: "Inter-Bold", 800: "Inter-ExtraBold"]
+            heading = headWeight == "Black" ? 800 : 700
+        default:
+            return nil
+        }
+        let wanted = weight <= 400 ? 400 : weight < 600 ? 600 : weight == 600 ? heading : max(heading, 800)
+        return faces[faces.keys.filter { $0 <= wanted }.max() ?? 400]
+    }
+
+    /// The serif's weight for a heading drawn at `weight`: as drawn in Bold, a step heavier in Black (600 to 700).
+    static func serifWeight(_ headWeight: String, _ weight: Int) -> Int {
+        headWeight == "Black" ? min(900, weight + 100) : weight
+    }
+
     /// WCAG's contrast between two colors, 1 to 21.
     static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         func luminance(_ hex: UInt32) -> Double {

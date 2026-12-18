@@ -201,6 +201,20 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(ink.r > ink.b + 0.1, "the Mac's red-brown ink, not Friday's navy: \(ink)")
     }
 
+    func testHeadingsWearTheMacsFace() {
+        // 17 Dec: the Mac's Heading face and weight; the day's heading, as wide as its face makes it
+        let day = app.staticTexts["calendar.day"]
+        let serif = day.frame.width
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Archivo", "head_weight": "Black", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"}"#
+        app.launch()
+        XCTAssert(day.waitForExistence(timeout: 30))
+        sleep(1)
+        shot("look-archivo")
+        XCTAssertEqual(day.label, "Thursday, Nov 12")
+        XCTAssert(abs(day.frame.width - serif) > 4, "Archivo Black, not the serif: \(day.frame.width) against \(serif)")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

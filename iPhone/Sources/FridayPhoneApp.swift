@@ -48,6 +48,7 @@ struct FridayPhoneApp: App {
         }
         linked = !(store is NoZone)
         _phone = StateObject(wrappedValue: Phone(store: store, keep: keep))
+        Look.registerFaces()  // the Mac's heading faces, before any heading draws
         Look.titles()
     }
 

@@ -1,3 +1,4 @@
+import CoreText
 import Combine
 import Foundation
 
@@ -1763,6 +1764,33 @@ await test("the phone wears the Mac's look: its theme, its ink and solid blocks 
     var maybe = work
     maybe.tentative = true
     check(!Day.tileLook(maybe, solid: true).solid, "could fit here: as it was")
+}
+
+await test("the phone heads things in the Mac's face and weight, each face it may ask for bundled (17 Dec)") {
+    // the Mac's Heading face (Serif, Archivo, Inter) and weight (Bold, Black), as look.ts weighs them: Archivo 700/900,
+    // Inter 700/800, the serif 600/700; a heading drawn semibold is the heading weight, regular stays regular
+    check(Ink.face("Serif", "Bold", 600) == nil && Ink.face("Serif", "Black", 600) == nil, "the serif: the system's")
+    check(Ink.serifWeight("Bold", 600) == 600 && Ink.serifWeight("Black", 600) == 700 && Ink.serifWeight("Black", 900) == 900,
+          "the serif, a step heavier in Black")
+    check(Ink.face("Archivo", "Bold", 600) == "ArchivoSemiBold-Bold", "Archivo, Bold: \(Ink.face("Archivo", "Bold", 600) ?? "-")")
+    check(Ink.face("Archivo", "Black", 600) == "ArchivoSemiBold-Black", "Archivo, Black")
+    check(Ink.face("Inter", "Bold", 600) == "Inter-Bold" && Ink.face("Inter", "Black", 600) == "Inter-ExtraBold", "Inter")
+    check(Ink.face("Inter", "Black", 400) == "Inter-Regular" && Ink.face("Archivo", "Bold", 500) == "ArchivoSemiBold-SemiBold",
+          "lighter words stay lighter")
+    check(Ink.face("Archivo", "Bold", 700) == "ArchivoSemiBold-ExtraBold", "a bold heading, heavier than the heading weight")
+    // every face it may ask for is in the app (Resources/Fonts), by the name it asks
+    var bundled = Set<String>()
+    for file in (try? FileManager.default.contentsOfDirectory(atPath: "Resources/Fonts")) ?? [] where file.hasSuffix(".ttf") {
+        let url = URL(fileURLWithPath: "Resources/Fonts/\(file)") as CFURL
+        for d in (CTFontManagerCreateFontDescriptorsFromURL(url) as? [CTFontDescriptor]) ?? [] {
+            if let name = CTFontDescriptorCopyAttribute(d, kCTFontNameAttribute) as? String { bundled.insert(name) }
+        }
+    }
+    var asked = Set<String>()
+    for face in ["Archivo", "Inter"] { for weight in ["Bold", "Black"] { for w in stride(from: 100, through: 900, by: 100) {
+        if let name = Ink.face(face, weight, w) { asked.insert(name) }
+    } } }
+    check(!asked.isEmpty && asked.isSubset(of: bundled), "missing: \(asked.subtracting(bundled).sorted())")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
