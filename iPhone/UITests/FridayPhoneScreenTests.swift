@@ -246,6 +246,23 @@ final class FridayPhoneScreenTests: XCTestCase {
                   "before the days it has")
     }
 
+    func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
+        // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
+        let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")
+        app.tabBars.buttons["To-do"].tap()
+        let paper = row("Research paper")
+        XCTAssert(paper.waitForExistence(timeout: 10))
+        XCTAssertFalse(progress.evaluate(with: paper), "one line: \(paper.value ?? "")")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Detailed"}"#
+        app.launch()
+        XCTAssert(app.tabBars.buttons["To-do"].waitForExistence(timeout: 30))
+        app.tabBars.buttons["To-do"].tap()
+        XCTAssert(paper.waitForExistence(timeout: 10))
+        XCTAssert(progress.evaluate(with: paper), "two lines: \(paper.value ?? "")")
+        shot("todo-two-lines")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

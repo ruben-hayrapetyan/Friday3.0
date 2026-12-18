@@ -1807,5 +1807,18 @@ await test("the phone heads things in the Mac's face and weight, each face it ma
     check(!asked.isEmpty && asked.isSubset(of: bundled), "missing: \(asked.subtracting(bundled).sorted())")
 }
 
+await test("a to-do's progress in the Mac's words, for the two-line rows (17 Dec)") {
+    // the Mac's View options → Rows → Two lines (look todo_rows "Detailed"): a bar and its words (todo/groups.ts progress)
+    var t = Snapshot.Todo(id: 1, title: "Essay", preset: "Assignment", when: nil, due: nil)
+    t.doneMin = 45; t.remainingMin = 75
+    check(Lists.progress(t) == (0.375, "45m of 2h"), "\(Lists.progress(t))")
+    t.doneMin = 0; t.remainingMin = 90
+    check(Lists.progress(t) == (0, "1h 30m to do"), "nothing done")
+    t.doneMin = nil; t.remainingMin = nil
+    check(Lists.progress(t) == (0, "No length yet"), "no length")
+    t.amount = "open"
+    check(Lists.progress(t) == (0, "Fills free time"), "ongoing")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

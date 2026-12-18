@@ -58,6 +58,16 @@ enum Lists {
         return gap >= 7 ? "Nothing on your calendar." : "Nothing planned."
     }
 
+    /// How far a to-do has come, in the Mac's words (todo/groups.ts progress): the share done and "45m of 2h", for the
+    /// two-line rows (17 Dec: the Mac's Rows, Two lines).
+    static func progress(_ t: Snapshot.Todo) -> (Double, String) {
+        if t.amount == "open" { return (0, "Fills free time") }
+        let done = t.doneMin ?? 0, total = done + (t.remainingMin ?? 0)
+        if total == 0 { return (0, "No length yet") }
+        if done == 0 { return (0, "\(Words.dur(total)) to do") }
+        return (Double(done) / Double(total), "\(Words.dur(done)) of \(Words.dur(total))")
+    }
+
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
     static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
 
