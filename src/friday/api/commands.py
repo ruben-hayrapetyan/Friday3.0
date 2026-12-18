@@ -163,7 +163,9 @@ class StuckInput(Model):
 class StopInput(Model):
     id: int | None = None  # which of the things being timed; the one started last when not said
     done: bool = False
-    at: str | None = None  # when you stopped, if it was earlier than now (you forgot the timer): local time
+    # when you stopped, if earlier than now (you forgot the timer): local time; to the second, a phone's tap, from then
+    # when it came a minute or more later (18 Dec)
+    at: str | None = None
 
 
 class StartedAtInput(Model):

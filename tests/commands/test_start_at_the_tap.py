@@ -55,3 +55,28 @@ def test_a_start_alongside_counts_from_its_own_tap(app: App) -> None:
 def test_a_tap_later_than_now_or_days_ago_is_refused(app: App, at: str, said: str) -> None:
     with pytest.raises(FieldError, match=said):
         app.do("start", id=essay(app), at=at)
+
+
+def test_a_stop_that_came_late_ends_at_the_tap(app: App) -> None:
+    item = essay(app)
+    app.do("start", id=item)
+    app.at("2026-10-19T09:40")
+    app.do("stop", at="2026-10-19T09:30:10")  # tapped ten minutes before it came
+    assert app.do("item", id=item)["item"]["done_min"] == 30
+
+
+def test_a_stop_that_came_at_once_ends_now(app: App) -> None:
+    item = essay(app)
+    app.do("start", id=item)
+    app.at("2026-10-19T09:40")
+    app.do("stop", at="2026-10-19T09:39:45")  # a quarter minute: as it came
+    assert app.do("item", id=item)["item"]["done_min"] == 40
+
+
+def test_a_stop_said_by_the_minute_still_counts_to_it(app: App) -> None:
+    """The Mac's "Forgot to stop?": a time you choose, to the minute, as before."""
+    item = essay(app)
+    app.do("start", id=item)
+    app.at("2026-10-19T09:40")
+    app.do("stop", at="2026-10-19T09:15")
+    assert app.do("item", id=item)["item"]["done_min"] == 15

@@ -84,6 +84,23 @@ def started_text(ctx: Ctx, at: str | None = None) -> str:
     return format_utc(ctx.now_utc)
 
 
+def tapped_minute(ctx: Ctx, at: str | None) -> int | None:
+    """When a stop said it was (`at`, local), as UTC minutes, or None for now: a phone's tap, to the second, a minute or
+    more before its command came, counts from the tap, and within the minute from now (18 Dec); a time to the minute
+    (the Mac's "Forgot to stop?") as said. Never later than now, nor more than a day back, for a tap."""
+    if not at:
+        return None
+    if len(at) <= 16:
+        return parse_utc(ctx.utc(at, "at"))
+    now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
+    tapped = tapped_seconds(ctx, at)
+    if tapped > now + 5:
+        raise FieldError("at", "that's later than now")
+    if now - tapped > 86_400:
+        raise FieldError("at", "that's more than a day ago")
+    return None if now - tapped < TAP_LATE_S else int(tapped // 60)
+
+
 def tapped_seconds(ctx: Ctx, at: str) -> float:
     """A local time, `2026-10-19T08:50` or to the second, in your zone, as seconds since 1970."""
     for shape in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):

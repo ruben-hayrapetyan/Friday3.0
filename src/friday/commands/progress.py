@@ -29,7 +29,16 @@ from friday.commands.fields import insert_item, item_out, new_item, require_item
 from friday.commands.items import done
 from friday.commands.refit import refit
 from friday.commands.registry import Ctx, command
-from friday.commands.timer import MAX_AT_ONCE, all_running, running, started_text, stop_timer, timer_out, write_progress
+from friday.commands.timer import (
+    MAX_AT_ONCE,
+    all_running,
+    running,
+    started_text,
+    stop_timer,
+    tapped_minute,
+    timer_out,
+    write_progress,
+)
 from friday.core.dates import day_words
 from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
@@ -157,7 +166,7 @@ def stop(ctx: Ctx, inp: StopInput) -> TimerOut:
     """Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with
     `at`, as of when you really stopped."""
     timer = running(ctx, inp.id)
-    out = stop_timer(ctx, parse_utc(ctx.utc(inp.at, "at")) if inp.at else None, inp.id)
+    out = stop_timer(ctx, tapped_minute(ctx, inp.at), inp.id)  # a phone's tap, or a time you said (18 Dec)
     if inp.done and timer is not None:
         done(ctx, DoneInput(id=timer["item_id"]))
         out.message += " and marked it done"
