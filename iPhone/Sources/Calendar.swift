@@ -11,6 +11,7 @@ struct CalendarView: View {
     let s: Snapshot
     @AppStorage("friday.calendarView") private var mode = "Day"  // Day, 2 days, Month or List, as Calendar keeps its view
     @State private var opened: Snapshot.Block?
+    @State private var dueOpen: DueMarks.Opened?  // a deadline's to-do, opened from under the date
     @State private var choosing = false
     @State private var forward = true  // the way the last day change went: the next day slides in from the right
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,7 +66,11 @@ struct CalendarView: View {
                         .font(Look.head(.footnote)).foregroundStyle(.secondary)
                         .padding(.bottom, 8)
                         .accessibilityIdentifier("calendar.day")
-                    if !listed { AllDayRow(events: s.allDay(days, showing: store.showing)) }
+                    if !listed {
+                        // the day's deadlines as the Mac marks them: a count to open, or a row (17 Dec)
+                        DueMarks(s: s, days: days, now: now, lanes: Look.worn.deadlines == "Lanes") { dueOpen = .init(id: $0) }
+                        AllDayRow(events: s.allDay(days, showing: store.showing))
+                    }
                     if listed {
                         Agenda(s: s, today: today, now: now, showing: store.showing, opened: $opened)
                     } else {
@@ -121,6 +126,7 @@ struct CalendarView: View {
                     }
                 }
                 .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
+                .sheet(item: $dueOpen) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
                 .sheet(item: $opened) { block in
                     BlockDetail(block: s.live(block), s: s, now: now).presentationDetents([.medium, .large])
                         .toasted()  // what came of a change made here, above the card (it was under it)
@@ -1055,6 +1061,114 @@ struct Agenda: View {
 }
 
 /// A day's all-day events, as Calendar's all-day row: each a soft bar of its paint, over the day's hours.
+/// A day's deadlines as the Mac marks them (17 Dec, the user chose them for the phone), as its Appearance says:
+/// Count on top (DueCount.tsx), a red flag with how many that lists them, each opening its to-do; or a Due row
+/// (DueRow.tsx), the three most pressing under the date, late ones first in red, each ticked off or opened there, and
+/// how many more.
+struct DueMarks: View {
+    @EnvironmentObject var phone: Phone
+    let s: Snapshot
+    let days: [String]
+    let now: String
+    let lanes: Bool
+    let open: (Int) -> Void
+    @State private var ticked: Set<Int> = []
+
+    struct Opened: Identifiable { let id: Int }
+
+    var body: some View {
+        let marked = days.map { Day.dayDues(s.dues ?? [], on: $0, now: now) }
+        if marked.contains(where: { !$0.all.isEmpty }) {
+            if lanes { row(marked) } else { counts(marked) }
+        }
+    }
+
+    private func counts(_ marked: [(shown: [Snapshot.Due], all: [Snapshot.Due], more: Int)]) -> some View {
+        HStack(spacing: 10) {
+            ForEach(Array(zip(days, marked).enumerated()), id: \.offset) { _, pair in
+                let (day, due) = pair
+                if !due.all.isEmpty {
+                    Menu {
+                        ForEach(due.all, id: \.itemId) { d in
+                            Button { open(d.itemId) } label: {
+                                Text(d.title)
+                                Text(Day.dueAt(d, s.words))
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "flag.fill").font(.system(size: 11))
+                            Text("\(days.count > 1 ? Words.weekday(day) + " · " : "")\(due.all.count) due")
+                                .font(.footnote.weight(.semibold)).monospacedDigit()
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(Look.now)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Look.now.opacity(0.1), in: Capsule())
+                    }
+                    .accessibilityLabel("\(due.all.count) due: \(due.all.map(\.title).joined(separator: ", "))")
+                    .accessibilityIdentifier("due.count")
+                }
+            }
+        }
+        .padding(.bottom, 6)
+    }
+
+    private func row(_ marked: [(shown: [Snapshot.Due], all: [Snapshot.Due], more: Int)]) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text("Due").font(Look.printed(.caption2)).foregroundStyle(.secondary)
+                .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                .padding(.top, 4)
+            ForEach(Array(marked.enumerated()), id: \.offset) { _, due in
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(due.shown, id: \.itemId) { d in line(d) }
+                    if due.more > 0 {
+                        Menu {
+                            ForEach(due.all, id: \.itemId) { d in
+                                Button { open(d.itemId) } label: { Text(d.title); Text(Day.dueAt(d, s.words)) }
+                            }
+                        } label: {
+                            Text("+\(due.more) more").font(.caption.weight(.semibold)).foregroundStyle(Look.accent)
+                        }
+                        .accessibilityIdentifier("due.more")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 8).padding(.bottom, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("due.row")
+    }
+
+    private func line(_ d: Snapshot.Due) -> some View {
+        let late = d.due < now, done = ticked.contains(d.itemId)
+        return HStack(spacing: 6) {
+            Button {
+                ticked.insert(d.itemId)  // ticked at once; the Mac's answer takes it away
+                Task { await phone.done(d.itemId) }
+            } label: {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 15))
+                    .foregroundStyle(late ? Look.now : Color.secondary)
+                    .frame(minWidth: 28, minHeight: 28)
+            }
+            .buttonStyle(Pressable())
+            .disabled(done)
+            .accessibilityLabel("Mark \(d.title) done")
+            Button { open(d.itemId) } label: {
+                HStack(spacing: 6) {
+                    Text(d.title).font(.footnote.weight(.medium)).strikethrough(done).lineLimit(1)
+                        .foregroundStyle(late ? Look.now : Look.ink)
+                    Text(Day.dueAt(d, s.words)).font(Look.printed(.caption2)).foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(Pressable())
+            .accessibilityLabel("\(d.title), due \(Day.dueAt(d, s.words))")
+            .accessibilityIdentifier("due.open")
+        }
+    }
+}
+
 struct AllDayRow: View {
     let events: [Snapshot.Event]
 

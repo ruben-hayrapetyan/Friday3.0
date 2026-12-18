@@ -281,6 +281,31 @@ final class FridayPhoneScreenTests: XCTestCase {
         shot("hours-all-day")
     }
 
+    func testTheDaysDeadlinesAsTheMacMarksThem() {
+        // 17 Dec, the user chose the Mac's deadlines for the phone. Count on top (its default): a red "1 due" under the
+        // sample's Thursday that lists them and opens one; Due row: the day's under its date, ticked off or opened there
+        let count = app.buttons["due.count"]
+        XCTAssert(count.waitForExistence(timeout: 5))
+        XCTAssertEqual(count.label, "1 due: Research paper")
+        count.tap()
+        let paper = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Research paper")).firstMatch
+        XCTAssert(paper.waitForExistence(timeout: 5), "listed")
+        shot("due-count")
+        paper.tap()
+        let title = app.descendants(matching: .any)["todo.title"]
+        XCTAssert(title.waitForExistence(timeout: 5), "its card")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking", "deadlines": "Lanes", "todo_rows": "Compact"}"#
+        app.launch()
+        let row = app.descendants(matching: .any)["due.row"]
+        XCTAssert(row.waitForExistence(timeout: 30), "the due row")
+        XCTAssertFalse(app.buttons["due.count"].exists, "not both")
+        XCTAssert(app.buttons["Mark Research paper done"].exists, "ticked off there")
+        shot("due-row")
+        app.buttons.matching(NSPredicate(format: "identifier == 'due.open' AND label BEGINSWITH %@", "Research paper")).firstMatch.tap()
+        XCTAssert(title.waitForExistence(timeout: 5), "opened there")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its
