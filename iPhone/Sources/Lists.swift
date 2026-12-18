@@ -44,11 +44,16 @@ enum Lists {
         return "\(Words.weekday(day)) \(Int(day.suffix(2)) ?? 0)"
     }
 
-    /// Why a day has nothing listed: before today; past the year your calendars are read; nothing on your calendar
-    /// (past the week, where Friday's own work thins out); or nothing planned.
-    static func empty(_ day: String, today: String) -> String {
+    /// Why a day has nothing listed: before the days the Mac sent (today, from a Mac that sends no past; 17 Dec, the
+    /// four weeks before it); past the year your calendars are read; nothing on your calendar (past the week, where
+    /// Friday's own work thins out); or nothing planned.
+    static func empty(_ day: String, today: String, pastFrom: String? = nil) -> String {
         guard let gap = Words.days(from: today, to: day) else { return "Nothing planned." }
-        if gap < 0 { return "Before today: Friday on your Mac has the past." }
+        if gap < 0 {
+            guard let pastFrom else { return "Before today: Friday on your Mac has the past." }
+            if day < pastFrom { return "Before \(Words.dayLabel(pastFrom)): Friday on your Mac has the past." }
+            return "Nothing planned."
+        }
         if gap > 365 { return "Friday reads your calendars a year ahead." }
         return gap >= 7 ? "Nothing on your calendar." : "Nothing planned."
     }

@@ -291,7 +291,7 @@ struct DayTimeline: View {
                 .frame(height: Self.hour * 24 + 12)
                 .padding(.top, 8)
                 if placed.isEmpty {
-                    Text(Lists.empty(days.last ?? s.today, today: s.today)).foregroundStyle(.secondary).padding()
+                    Text(Lists.empty(days.last ?? s.today, today: s.today, pastFrom: s.pastFrom)).foregroundStyle(.secondary).padding()
                 }
             }
             .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))  // the day: a leaf

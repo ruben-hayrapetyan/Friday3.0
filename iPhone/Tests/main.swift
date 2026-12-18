@@ -342,6 +342,12 @@ await test("month: its days in weeks from the Mac's first weekday, the months ei
     check(MonthGrid.letters("mon") == ["M", "T", "W", "T", "F", "S", "S"] && MonthGrid.letters("sun").first == "S"
           && MonthGrid.letters("wed") == ["W", "T", "F", "S", "S", "M", "T"], "the letters over it")
     check(Lists.empty("2026-11-11", today: "2026-11-12") == "Before today: Friday on your Mac has the past.", "before")
+    // 17 Dec: the phone has the four weeks before today (past_from): a day there with nothing in it had nothing, and
+    // only what's before them is the Mac's alone
+    check(Lists.empty("2026-11-11", today: "2026-11-12", pastFrom: "2026-10-15") == "Nothing planned.", "a day it has")
+    check(Lists.empty("2026-10-15", today: "2026-11-12", pastFrom: "2026-10-15") == "Nothing planned.", "its first day")
+    check(Lists.empty("2026-10-14", today: "2026-11-12", pastFrom: "2026-10-15")
+          == "Before Thu, Oct 15: Friday on your Mac has the past.", "further back")
     check(Lists.empty("2026-11-19", today: "2026-11-12") == "Nothing on your calendar.", "past the week: the calendar's")
     check(Lists.empty("2027-11-13", today: "2026-11-12") == "Friday reads your calendars a year ahead.", "past the year")
     check(Lists.empty("2027-11-12", today: "2026-11-12") == "Nothing on your calendar.", "a year on: still read")

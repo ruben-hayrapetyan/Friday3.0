@@ -230,6 +230,22 @@ final class FridayPhoneScreenTests: XCTestCase {
         shot("month-monday-first")
     }
 
+    func testAnEmptyDayBeforeTodaySaysWhyAsItIs() {
+        // 17 Dec: the phone has the four weeks before today (the sample's from Thu, Oct 15): a day there with nothing
+        // in it had nothing; before them, the Mac has it ("Before today: ..." was said of every day gone)
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        app.buttons["The month before"].tap()
+        let cell = { (day: String) in
+            self.app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", day, day + ",")).firstMatch
+        }
+        cell("Friday, Oct 16").tap()
+        XCTAssert(app.staticTexts["Nothing planned."].waitForExistence(timeout: 5), "a day it has, with nothing in it")
+        cell("Wednesday, Oct 14").tap()
+        XCTAssert(app.staticTexts["Before Thu, Oct 15: Friday on your Mac has the past."].waitForExistence(timeout: 5),
+                  "before the days it has")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

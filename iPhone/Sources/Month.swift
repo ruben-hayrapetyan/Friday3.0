@@ -158,7 +158,7 @@ struct DayList: View {
         .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))
         .overlay {
             if allDay.isEmpty && rows.isEmpty {
-                Text(Lists.empty(day, today: today)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                Text(Lists.empty(day, today: today, pastFrom: s.pastFrom)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
             }
         }
         .accessibilityIdentifier("day.list")
