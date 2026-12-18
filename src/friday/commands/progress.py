@@ -95,7 +95,7 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
             stop_timer(ctx, item_id=other["item_id"])
     if item.certainty == "tentative":
         ctx.db.update("items", {"id": inp.id}, {"certainty": "planned", "updated_utc": ctx.now_text})
-    ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx)})
+    ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx, inp.at)})
     if not inp.alongside:  # beside what you're on, it isn't a choice of one over another
         chose_over(ctx, item)
     also = (

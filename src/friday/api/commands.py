@@ -150,6 +150,9 @@ class ProgressInput(Model):
 class StartInput(Model):
     id: int
     alongside: bool = False  # keep what's being timed going too: two things at once (2 Nov)
+    # when you tapped Start (the phone's, local, to the second when said): a minute or more before the command came (a
+    # Mac asleep, iCloud slow), it counts from then; else from now (18 Dec)
+    at: str | None = None
 
 
 class StuckInput(Model):
