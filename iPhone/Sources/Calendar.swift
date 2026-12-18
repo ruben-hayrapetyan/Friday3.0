@@ -118,6 +118,10 @@ struct CalendarView: View {
                             Picker("View", selection: $mode) {
                                 ForEach(Self.modes, id: \.self) { m in Label(m, systemImage: Self.icons[m] ?? "calendar").tag(m) }
                             }
+                            Divider()
+                            Button { place.otherWays = true } label: {  // as the Mac's Plan menu (17 Dec)
+                                Label("Other ways…", systemImage: "arrow.triangle.branch")
+                            }
                         } label: {
                             Image(systemName: Self.icons[mode] ?? "calendar")
                         }

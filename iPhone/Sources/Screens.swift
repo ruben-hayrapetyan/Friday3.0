@@ -10,6 +10,7 @@ final class Place: ObservableObject {
     @Published var adding: Adding?
     @Published var nowOpen = false  // the Now bar opened: NowSheet
     @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
+    @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
 
     /// A break day, by its date: its list's sheet.
     struct BreakOpen: Identifiable { let id: String }
@@ -51,6 +52,7 @@ struct RootView: View {
         if let shown = phone.shown {
             tabs(shown)
                 .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown).toasted() }
+                .sheet(isPresented: $place.otherWays) { OtherWaysSheet(s: shown).toasted() }
                 .sheet(item: $place.breakOpen) { open in
                     BreakDaySheet(date: open.id).presentationDetents([.medium, .large]).toasted()
                 }

@@ -394,6 +394,25 @@ final class FridayPhoneUITests: XCTestCase {
         app.swipeDown(velocity: .fast)
     }
 
+    func test8e_otherWaysAreFoundByTheMacAndOneIsPicked() {
+        // 17 Dec, the user chose the Mac's Other ways for the phone: found by the Mac's planner one at a time, through
+        // the link, each a card as it comes; Pick this plans the week its way, as the Mac's does
+        XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Calendar"].tap()
+        app.buttons["View"].tap()
+        app.buttons["Other ways…"].tap()
+        XCTAssert(app.staticTexts["Other ways"].waitForExistence(timeout: 5), "the sheet")
+        let pick = app.buttons.matching(identifier: "way.pick").firstMatch
+        let none = app.staticTexts["No other way would change much."]
+        let ended = NSPredicate { _, _ in pick.exists || none.exists }
+        wait(for: [XCTNSPredicateExpectation(predicate: ended, object: nil)], timeout: 400)
+        shot("8e-other-ways")
+        if pick.exists {
+            pick.tap()
+            XCTAssertFalse(app.staticTexts["Other ways"].waitForExistence(timeout: 3), "picked: the sheet closes, as the Mac's")
+        }
+    }
+
     func test7c_lookingForTheMacItsRingTurns() {
         // 12 Dec, the user: "when it says looking for friday on your mac, there should be some sort of loading
         // animation": a link that doesn't answer yet keeps the phone looking

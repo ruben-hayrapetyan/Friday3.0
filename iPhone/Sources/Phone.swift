@@ -41,6 +41,7 @@ enum Change: Equatable, Codable {
     case napStarted(at: String)
     case napEnded
     case ticked(date: String, itemId: Int, ticked: Bool)  // a break day's list, ticked off or not (17 Dec)
+    case pickedWay(seed: Int)  // another way to plan the week, picked: the Mac plans it, its next snapshot shows it
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
@@ -365,6 +366,12 @@ final class Phone: ObservableObject {
 
     func done(_ itemId: Int) async {
         await send("done", ["id": itemId], shows: .done(itemId: itemId))
+    }
+
+    /// Another way to plan the week, picked, as the Mac's Other ways' Pick this (17 Dec).
+    func pick(_ way: OtherWays.Way) async {
+        await send("other_way_pick", ["weights": way.weights, "seed": way.seed, "rule_totals": way.ruleTotals],
+                   shows: .pickedWay(seed: way.seed))
     }
 
     /// A thing on a break day's list ticked off, or back on (the Mac's break day list, 17 Dec).
@@ -717,6 +724,8 @@ final class Phone: ObservableObject {
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)
         case .napEnded:
             s.sleep?.napping = nil
+        case .pickedWay:
+            break
         case .ticked(let date, let itemId, let ticked):
             guard let d = s.breakDays?.firstIndex(where: { $0.date == date }),
                   let t = s.breakDays?[d].items.firstIndex(where: { $0.itemId == itemId }) else { break }

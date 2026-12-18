@@ -350,6 +350,14 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssertFalse(app.buttons["elsewhere"].exists, "not on an event")
     }
 
+    func testOtherWaysOnTheSampleSaysItCant() {
+        // 17 Dec: other ways are the Mac's planner's to find; the sample week, with no Mac, says so
+        app.buttons["View"].tap()
+        app.buttons["Other ways…"].tap()
+        XCTAssert(app.staticTexts["Other ways"].waitForExistence(timeout: 5), "the sheet")
+        XCTAssert(app.staticTexts["Friday on your Mac looks for this; the sample week can't."].waitForExistence(timeout: 10))
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

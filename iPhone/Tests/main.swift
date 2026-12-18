@@ -2000,5 +2000,37 @@ await test("Try elsewhere, as the Mac's: which blocks offer it, its answer in th
     check(Elsewhere.lines(found, rules: [:]).first?.0 == "wind down", "a rule it has no sentence for: its name in words")
 }
 
+await test("other ways, found one at a time as the Mac finds them, said in its words (17 Dec)") {
+    // the user chose the Mac's Other ways for the phone (web/src/plan/finding.ts, OtherWays.tsx)
+    let json = #"{"way": {"weights": {"spread": 1.5}, "seed": 1, "summary": "Mornings kept for schoolwork", "blocks": [], "hours": 12.5, "sessions": 9, "late": {"Essay": 1.5}, "rule_totals": {"spread": 40}, "signature": "a"}, "tries": 6, "wanted": 2}"#
+    let one = try JSONDecoder.snake.decode(OtherWays.OneWay.self, from: Data(json.utf8))
+    check(one.way?.summary == "Mornings kept for schoolwork" && one.way?.ruleTotals["spread"] == 40 && one.tries == 6, "read")
+    let way = one.way!
+    check(OtherWays.tags(way) == ["12.5 h", "9 sittings", "1 late"], "\(OtherWays.tags(way))")
+    var calm = way; calm.late = [:]
+    check(OtherWays.tags(calm).last == "nothing late", "nothing late")
+    let t0 = Date(timeIntervalSince1970: 0)
+    var f = OtherWays.Finding(began: t0)
+    check(OtherWays.heading(f, now: t0) == ("Planning your week two more ways. Each shows here as it's ready.", nil), "at first")
+    check(OtherWays.slots(f, now: t0.addingTimeInterval(12)).map(\.line) == ["Planning way 1… 12s", "Next"], "the first planning")
+    f = f.found(way, tries: 6, wanted: 2, now: t0.addingTimeInterval(30))
+    check(f.ways.count == 1 && f.tried == 1 && f.state == .planning && f.lastSeconds == 30, "one found: \(f)")
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(31)).0 == "Planning your week two more ways, about 30s each. 1 of 2 ready.",
+          OtherWays.heading(f, now: t0.addingTimeInterval(31)).0)
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(31)).1 == "You can close this: the ways keep coming while it's closed.", "the note")
+    f = f.found(way, tries: 6, wanted: 2, now: t0.addingTimeInterval(60))  // the same way again: not kept
+    check(f.ways.count == 1 && f.tried == 2, "the same way again: not kept")
+    check(OtherWays.slots(f, now: t0.addingTimeInterval(65)).last?.line == "Planning way 2… 5s, another try: the last came out like yours",
+          "\(OtherWays.slots(f, now: t0.addingTimeInterval(65)).map(\.line))")
+    var other = way; other.signature = "b"
+    f = f.found(other, tries: 6, wanted: 2, now: t0.addingTimeInterval(90))
+    check(f.ways.count == 2 && f.state == .done, "two: done")
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(91)).0 == "Two other ways to plan your week.", "done")
+    var none = OtherWays.Finding(began: t0)
+    for n in 1...6 { none = none.found(nil, tries: 6, wanted: 2, now: t0.addingTimeInterval(Double(n) * 30)) }
+    check(none.state == .done && OtherWays.heading(none, now: t0).0 == "No other way would change much.", "none")
+    check(OtherWays.Finding(began: t0).stopped().state == .stopped, "stopped")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
