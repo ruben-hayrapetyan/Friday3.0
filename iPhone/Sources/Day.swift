@@ -183,6 +183,23 @@ enum Day {
         return Axis(start: max(0, start), end: min(1440, (end + 59) / 60 * 60))
     }
 
+    /// A block's edge, dragged.
+    enum Edge { case top, bottom }
+
+    /// A move of `by` minutes kept within the day's hours, as the Mac's column keeps a drag (18 Dec: the paper at
+    /// 11–11:30pm dragged an hour later went past midnight, off the day, pinned in the night).
+    static func clamped(_ by: Int, start: Int, end: Int, axis: Axis) -> Int {
+        min(max(by, axis.start - start), max(0, axis.end - end))
+    }
+
+    /// An edge dragged `by` minutes, kept within the day's hours and a quarter hour from the other edge.
+    static func clamped(_ by: Int, edge: Edge, start: Int, end: Int, axis: Axis) -> Int {
+        switch edge {
+        case .top: return min(max(by, axis.start - start), end - 15 - start)
+        case .bottom: return max(min(by, axis.end - end), start + 15 - end)
+        }
+    }
+
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
         var start: Int

@@ -358,6 +358,20 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(app.staticTexts["Friday on your Mac looks for this; the sample week can't."].waitForExistence(timeout: 10))
     }
 
+    func testABlockDraggedPastTheDaysEndStaysOnTheDay() {
+        // 18 Dec, task 15: a block dragged past midnight went to the next morning, off the day, pinned in the night. As
+        // the Mac's column keeps a drag, the phone stops it at the day's end: the sample's last work, dragged far down
+        let math = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "8", "Math homework 9")).firstMatch
+        XCTAssert(math.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !math.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        let from = math.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 260)))
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned", "Math homework 9")).firstMatch
+        XCTAssert(pinned.waitForExistence(timeout: 5), "still on the day, pinned")
+        XCTAssert(pinned.label.contains("–12am"), "to the day's end, no further: \(pinned.label)")
+        shot("drag-day-end")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

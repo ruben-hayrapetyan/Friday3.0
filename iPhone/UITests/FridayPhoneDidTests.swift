@@ -196,14 +196,26 @@ final class FridayPhoneDidTests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssert(containing("Day Hall 360").waitForExistence(timeout: 5), "its place, at once")
         app.swipeDown(velocity: .fast)
-        // a work block held and dragged an hour later: pinned there, its time said as it moves
+        let papers = { self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", "Seminar paper")).allElementsBoundByIndex.map { "\($0.label) \($0.frame)" } }
+        // the Mac's plan settled: the paper's blocks the same three seconds running
+        let settled = {
+            var last = papers(), still = 0
+            for _ in 0..<30 where still < 3 {
+                sleep(1)
+                let now = papers()
+                still = now == last ? still + 1 : 0
+                last = now
+            }
+        }
+        // a work block held and dragged an hour later: pinned there, its time said as it moves (18 Dec, task 15: the
+        // paper at 11–11:30pm went past midnight, off the day, and wasn't seen pinned: a drag now stops at the day's end)
         let paper = block("Seminar paper")
         XCTAssert(paper.waitForExistence(timeout: 10) && scrolled(to: paper))
         let was = paper.label
         let from = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
         from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))
         let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned", "Seminar paper")).firstMatch
-        XCTAssert(pinned.waitForExistence(timeout: 5), "moved, pinned there: \(was)")
+        XCTAssert(pinned.waitForExistence(timeout: 5), "moved, pinned there: \(was); now \(papers())")
         shot("11-moved")
         // the Mac's answer, in Friday's words (never its log's "2026-11-12T18:15"), then its plan made again with it
         let answered = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Pinned Seminar paper: [0-9:]+(am|pm)?–[0-9:]+(am|pm)")).firstMatch  // where it was let go (a drag's length varies a little)
@@ -214,14 +226,7 @@ final class FridayPhoneDidTests: XCTestCase {
         _ = replanned.waitForExistence(timeout: 15)
         // the Mac's plan settled: it can pass through another before its last (13 Dec: "Pinned 4:45–7:15pm", then the
         // final one), and a hold whose block a new plan rearranges is let go, never moved to another block
-        let papers = { self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", "Seminar paper")).allElementsBoundByIndex.map { "\($0.label) \($0.frame)" } }
-        var last = papers(), still = 0
-        for _ in 0..<30 where still < 3 {
-            sleep(1)
-            let now = papers()
-            still = now == last ? still + 1 : 0
-            last = now
-        }
+        settled()
         // held and let go: its edges to drag, on that block (13 Dec: on another, and the wrong one was pinned and
         // locked); its start, half an hour later (near its top: the toast is below)
         let heldFrame = pinned.frame
