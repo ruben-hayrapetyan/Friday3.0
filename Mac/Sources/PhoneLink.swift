@@ -155,17 +155,15 @@ final class PhoneLink {
         return LinkRecord(type: "Result", name: "result/\(id)", fields: fields)
     }
 
-    /// A question's answer, as its Result: the server's answer packed, or why it couldn't, in words.
+    /// A question's answer, as its Result: the server's answer packed in its message, or why it couldn't, in words. In
+    /// the message, a field iCloud's Production schema has: a new field it refuses until the schema is deployed again.
     private func answer(_ name: String, _ input: [String: Any], id: String) async -> LinkRecord? {
         guard let reply = await api.ask(name, input) else { return nil }
-        let ok = reply.status == 200
-        var fields = ["ok": ok ? "true" : "false", "command": name,
-                      "message": ok ? "" : PhoneLink.words(of: reply.answer, ok: false, command: name)]
-        if ok, let answer = reply.answer, let whole = try? JSONSerialization.data(withJSONObject: answer),
-           let packed = LinkZone.packed(whole) {
-            fields["answer"] = packed
-        }
-        return LinkRecord(type: "Result", name: "result/\(id)", fields: fields)
+        let packed = reply.status == 200 ? reply.answer.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+            .flatMap(LinkZone.packed) : nil
+        let message = packed ?? PhoneLink.words(of: reply.answer, ok: false, command: name)
+        return LinkRecord(type: "Result", name: "result/\(id)",
+                          fields: ["ok": packed != nil ? "true" : "false", "command": name, "message": message])
     }
 
     /// What the phone shows, saved when it changed since the last one saved (its time aside: made every round).

@@ -1127,14 +1127,17 @@ test("phone link: a question the phone asks is the server's to answer, its answe
           "asked as a question: \(friday.asked.map(\.name))")
     check(friday.sent.isEmpty, "never sent as a change")
     let fields = store.records["result/w"]?.record.fields ?? [:]
-    let answer = fields["answer"].flatMap(LinkZone.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    // packed in the Result's message, a field iCloud's Production schema has (a new one it would refuse until deployed)
+    let answer = fields["message"].flatMap(LinkZone.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
     check(fields["ok"] == "true" && answer?["to_start"] as? String == "2026-12-09T16:00" && answer?["total"] as? Int == 12,
           "its answer, packed in the Result: \(fields)")
+    check(Set(fields.keys) == ["ok", "message", "command"], "only the fields a Result has: \(fields.keys.sorted())")
     friday.replies["other_way"] = (422, ["detail": [["msg": "seed: too big"]]])
     store.phoneSends("o", "other_way", "{\"seed\":99}")
     waited { await link.round() }
     let refused = store.records["result/o"]?.record.fields ?? [:]
-    check(refused["ok"] == "false" && refused["answer"] == nil && !(refused["message"] ?? "").isEmpty, "refused, in words: \(refused)")
+    check(refused["ok"] == "false" && refused["message"].flatMap(LinkZone.unpacked) == nil && !(refused["message"] ?? "").isEmpty,
+          "refused, in words: \(refused)")
     store.phoneSends("p", "plan", "{}")  // not a question the phone may ask: a change, which the server refuses
     waited { await link.round() }
     check(friday.sent.map(\.command) == ["plan"] && friday.asked.count == 2, "a change, not a question")
