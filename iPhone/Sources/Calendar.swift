@@ -75,7 +75,8 @@ struct CalendarView: View {
                             .transition(reduceMotion ? .opacity : .push(from: forward ? .trailing : .leading))
                             .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in  // swipe to the next or day before
                                 // a day on or back, to a year ahead (11 Dec: the week was as far as a swipe went)
-                                guard let way = swipe(drag) else { return }
+                                guard let way = swipe(drag), Day.turns(held: place.held, heldEnded: place.heldEnded, at: Date())
+                                else { return }  // a block's hold took this drag (17 Dec)
                                 Day.stepped(chosen, by: way, today: today, earliest: s.pastFrom).map { go(to: $0, from: chosen) }
                             })
                     }
@@ -343,10 +344,12 @@ struct DayTimeline: View {
             .contentShape(Rectangle())
             .blockHold(canMove, size: size) { dy in  // held: lifted, then where the finger takes it
                 let from = change?.from ?? b
+                place.hold(true)
                 lifted = from
                 change = Change(from: from, grab: .move, dy: dy)
             } ended: { dy in
                 let from = change?.from ?? b
+                place.hold(false)
                 change = nil
                 let moved = Self.snapped(dy)
                 if moved != 0 { lifted = nil; commit(from, start: moved, end: moved) }  // let go elsewhere: moved
@@ -387,9 +390,13 @@ struct DayTimeline: View {
             .frame(width: 44, height: 30)  // a thumb's target
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { change = Change(from: change?.from ?? b, grab: grab, dy: $0.translation.height) }
+                .onChanged {
+                    place.hold(true)
+                    change = Change(from: change?.from ?? b, grab: grab, dy: $0.translation.height)
+                }
                 .onEnded { value in
                     let from = change?.from ?? b
+                    place.hold(false)
                     change = nil
                     let moved = Self.snapped(value.translation.height)
                     if moved != 0 { commit(from, start: grab == .top ? moved : 0, end: grab == .bottom ? moved : 0) }

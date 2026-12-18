@@ -82,6 +82,12 @@ enum Day {
         point.x >= 0 && point.y >= 0 && point.x <= size.width && point.y <= size.height
     }
 
+    /// Whether a swipe across may turn the day: not while a block or its edge is held, nor just after one is let go
+    /// (the two gestures end in either order). 17 Dec: a block moved with the finger drifting sideways turned the day.
+    static func turns(held: Bool, heldEnded: Date?, at now: Date) -> Bool {
+        !held && (heldEnded.map { now.timeIntervalSince($0) >= 0.5 } ?? true)
+    }
+
     static func swiped(across dx: Double, down dy: Double, heading predicted: Double? = nil) -> Int? {
         let far = abs(dx) >= 60 || (predicted.map { abs($0) >= 140 && $0.sign == dx.sign && abs(dx) >= 24 } ?? false)
         guard far, abs(dx) >= 2 * abs(dy) else { return nil }

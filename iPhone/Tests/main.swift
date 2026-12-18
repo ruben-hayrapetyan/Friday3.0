@@ -1715,5 +1715,15 @@ await test("past: the Mac's four weeks before today are drawn, and the calendar 
     check(Day.weeks(today: "2026-10-19", earliest: nil).first == "2026-10-19", "no past: this week first")
 }
 
+await test("a drag a block's hold took isn't a swipe to another day, either way it drifts (17 Dec)") {
+    // 17 Dec, the gate: a block held and moved with the finger drifting 70 points right turned the day back, once the
+    // phone could go back past today (it couldn't before, which hid it); a drift left turned it on
+    let start = Date(timeIntervalSince1970: 1_000_000)
+    check(!Day.turns(held: true, heldEnded: nil, at: start), "held now: not a swipe")
+    check(!Day.turns(held: false, heldEnded: start, at: start.addingTimeInterval(0.2)), "let go just now: not a swipe")
+    check(Day.turns(held: false, heldEnded: start, at: start.addingTimeInterval(1)), "a swipe a moment later turns it")
+    check(Day.turns(held: false, heldEnded: nil, at: start), "no hold: a swipe turns it")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

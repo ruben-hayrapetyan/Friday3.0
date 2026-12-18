@@ -9,6 +9,15 @@ final class Place: ObservableObject {
     @Published var day: String?  // nil: today
     @Published var adding: Adding?
     @Published var nowOpen = false  // the Now bar opened: NowSheet
+    // A block or its edge held on the day, and when the last was let go: that drag isn't a swipe to another day
+    // (Day.turns). Not published: nothing is drawn from it.
+    var held = false
+    var heldEnded: Date?
+
+    func hold(_ on: Bool) {
+        held = on
+        if !on { heldEnded = Date() }
+    }
 
     /// What + adds where you are: on the calendar an event, on its day; in To-do a to-do.
     enum Adding: Identifiable {
