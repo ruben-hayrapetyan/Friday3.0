@@ -7,14 +7,14 @@ import { useCallback } from "react"
 import { command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
 import { refreshFor, staleSoon, streamLive } from "@/api/events"
 import { type Toast, useToast } from "@/components/Toasts"
-import { eventCategorized, eventChosen, itemEdited, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, progressSet, seriesDeleted, seriesEnded, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved } from "@/now/instant"
+import { areaAdded, areaEdited, calendarSet, eventCategorized, eventChosen, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, progressSet, ruleSet, seriesDeleted, seriesEnded, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved } from "@/now/instant"
 import { pending } from "@/plan/pending"
 import { whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
 
 // settings too: a look flipped on the calendar goes back when the server refuses it (audit, 8 Nov); projects and
 // exams, a tag picked on a project's page or an exam's card (15 Nov); ongoing and finished projects (projects-v2)
-const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day"]
+const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "areas", "paces", "google_calendars", "mac_calendars", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day"]
 
 // What these change in the Now bar and the timer, shown before the server answers wherever they're made from: the
 // bar, a block's card, a to-do, Space (now/instant.ts).
@@ -42,6 +42,14 @@ const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
   event_category: eventCategorized,
   series_delete: seriesDeleted,
   series_end: seriesEnded,
+  area_add: areaAdded,
+  area_edit: areaEdited,
+  calendar_set: calendarSet,
+  pace_save: paceSaved,
+  pace_delete: paceDeleted,
+  rule_set: ruleSet,
+  kind_add: kindAdded,
+  kind_remove: kindRemoved,
   progress: progressSet,
   meal_start: mealStarted,
   meal_end: mealEnded,

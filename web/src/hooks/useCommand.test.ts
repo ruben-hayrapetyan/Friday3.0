@@ -198,6 +198,67 @@ describe("the calendar card's other changes, at once (18 Dec)", () => {
   })
 })
 
+describe("Settings lists changed, at once (18 Dec)", () => {
+  // the audit for "every action instant": a tag added or renamed, a calendar switched, a pace saved or deleted, a rule
+  // switched off, a kind added or deleted, each waited for the list to be read again
+  const areas = [{ id: 1, name: "School", color: "#3b82f6", archived: false }]
+  const google = [{ id: "g1", name: "Classes", primary: false, on: true, kind: "auto", trusted: false, last_sync: null, error: null }]
+  const mac = [{ id: "m1", name: "Home", primary: false, on: false, kind: "auto", trusted: false, last_sync: null, error: null }]
+  const paces = { default: "steady", paces: { steady: { capacity: 0.7, rest: 0.2 }, sprint: { capacity: 0.9, rest: 0.1 } }, now_label: "steady", now_dials: {}, period_end: null }
+  const rules = [{ name: "R1", sentence: "No work after 9pm", strength: "Prefer", enabled: true }]
+  const settings = { presets: { Assignment: { a: 1 }, Reading: { b: 2 } }, kind_order: ["Reading", "Assignment"] }
+  const run = async (name: string, input: object, ok = true) => {
+    const { client, toast } = setup()
+    client.setQueryData(["areas"], areas)
+    client.setQueryData(["google_calendars"], google)
+    client.setQueryData(["mac_calendars"], mac)
+    client.setQueryData(["paces"], paces)
+    client.setQueryData(["rules"], rules)
+    client.setQueryData(["settings"], settings)
+    answer(ok ? 200 : 422, ok ? { command_id: 13, result: { message: "ok" } } : { field: "name", message: "Not that" })
+    await runCommand(client, toast, name as never, input as never)
+    const read = <T,>(key: string) => client.getQueryData<T>([key]) as T
+    return { areas: read<typeof areas>("areas"), google: read<typeof google>("google_calendars"), mac: read<typeof mac>("mac_calendars"), paces: read<typeof paces>("paces"), rules: read<typeof rules>("rules"), settings: read<typeof settings>("settings") }
+  }
+
+  it("a tag added, renamed or put away", async () => {
+    expect((await run("area_add", { name: "Work", color: "#ef4444" })).areas.map((a) => [a.name, a.color, a.archived])).toEqual([["School", "#3b82f6", false], ["Work", "#ef4444", false]])
+    expect((await run("area_edit", { id: 1, name: "Uni" })).areas[0]).toEqual({ ...areas[0], name: "Uni" })
+    expect((await run("area_edit", { id: 1, archived: true })).areas[0].archived).toBe(true)
+  })
+
+  it("a calendar switched on, given a kind, trusted: Google's or the Mac's", async () => {
+    expect((await run("calendar_set", { id: "g1", on: false, kind: "Class" })).google[0]).toMatchObject({ on: false, kind: "Class", trusted: false })
+    const macs = await run("calendar_set", { id: "m1", mac: true, on: true, trusted: true })
+    expect([macs.mac[0].on, macs.mac[0].trusted, macs.google]).toEqual([true, true, google])
+  })
+
+  it("a pace saved or deleted", async () => {
+    expect((await run("pace_save", { name: "sprint", capacity: 0.95 })).paces.paces.sprint).toEqual({ capacity: 0.95, rest: 0.1 })
+    expect((await run("pace_save", { name: "exam week", capacity: 0.8, rest: 0.1 })).paces.paces["exam week" as "steady"]).toEqual({ capacity: 0.8, rest: 0.1 })
+    expect(Object.keys((await run("pace_delete", { name: "sprint" })).paces.paces)).toEqual(["steady"])
+  })
+
+  it("a rule switched off or made stronger", async () => {
+    expect((await run("rule_set", { name: "R1", enabled: false })).rules[0]).toEqual({ ...rules[0], enabled: false })
+    expect((await run("rule_set", { name: "R1", strength: "Always" })).rules[0].strength).toBe("Always")
+  })
+
+  it("a kind added as a copy of one, or deleted", async () => {
+    expect((await run("kind_add", { name: "Lab", like: "Assignment" })).settings.presets).toEqual({ ...settings.presets, Lab: { a: 1 } })
+    const gone = (await run("kind_remove", { name: "Reading", move_to: "Assignment" })).settings
+    expect([Object.keys(gone.presets), gone.kind_order]).toEqual([["Assignment"], ["Assignment"]])
+  })
+
+  it.each([["area_add", { name: "Work" }], ["calendar_set", { id: "g1", on: false }], ["pace_delete", { name: "sprint" }], ["rule_set", { name: "R1", enabled: false }], ["kind_remove", { name: "Reading", move_to: "Assignment" }]])(
+    "%s refused: as it was",
+    async (name, input) => {
+      const after = await run(name, input, false)
+      expect(after).toEqual({ areas, google, mac, paces, rules, settings })
+    },
+  )
+})
+
 describe("a meal, nap or sleep time put right on Meals & sleep", () => {
   // 18 Dec, the audit for "every action instant": each waited for Friday to read the period again
   const lunch = { id: 3, kind: "lunch", date: "2026-10-19", start: "2026-10-19T12:00", end: "2026-10-19T12:30", minutes: 30, skipped: false, nth: 1 }

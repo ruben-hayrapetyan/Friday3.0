@@ -403,3 +403,63 @@ export function seriesEnded(client: QueryClient, input: { id?: number; last?: st
   else if (last_id != null) seriesFrom(client, id, last_id, false)
   // after so many times, or never: Friday counts them, and says
 }
+
+// Settings lists (18 Dec, the audit for "every action instant": each waited for its list to be read again).
+type Area = Schemas["AreaOut"]
+type Listed = Schemas["GoogleCalendarOut"]
+type Paces = Schemas["PacesOut"]
+type Rule = Schemas["RuleOut"]
+type Settings = Record<string, unknown> & { presets?: Record<string, unknown>; kind_order?: string[] }
+
+export function areaAdded(client: QueryClient, input: { name?: string; color?: string | null } | null): void {
+  const name = input?.name?.trim()
+  if (!name) return
+  client.setQueryData<Area[]>(["areas"], (all) => all && [...all, { id: -Date.now(), name, color: input?.color ?? null, archived: false }])
+}
+
+export function areaEdited(client: QueryClient, input: { id?: number; name?: string | null; color?: string | null; archived?: boolean | null } | null): void {
+  const { id, ...said } = input ?? {}
+  const given = Object.fromEntries(Object.entries(said).filter(([, v]) => v !== undefined && v !== null))
+  client.setQueryData<Area[]>(["areas"], (all) => all?.map((a) => (a.id === id ? { ...a, ...given } : a)))
+}
+
+export function calendarSet(client: QueryClient, input: { id?: string; mac?: boolean; on?: boolean | null; kind?: string | null; trusted?: boolean | null } | null): void {
+  const { id, mac, on, kind, trusted } = input ?? {}
+  const given = Object.fromEntries(Object.entries({ on, kind, trusted }).filter(([, v]) => v !== undefined && v !== null))
+  client.setQueryData<Listed[]>([mac ? "mac_calendars" : "google_calendars"], (all) => all?.map((c) => (c.id === id ? { ...c, ...given } : c)))
+}
+
+export function paceSaved(client: QueryClient, input: { name?: string; capacity?: number | null; rest?: number | null; spread?: number | null; growth?: number | null } | null): void {
+  const { name, ...dials } = input ?? {}
+  if (!name) return
+  const given = Object.fromEntries(Object.entries(dials).filter(([, v]) => typeof v === "number")) as Record<string, number>
+  client.setQueryData<Paces>(["paces"], (p) => p && { ...p, paces: { ...p.paces, [name]: { ...(p.paces[name] ?? {}), ...given } } })
+}
+
+export function paceDeleted(client: QueryClient, input: { name?: string } | null): void {
+  client.setQueryData<Paces>(["paces"], (p) => p && { ...p, paces: Object.fromEntries(Object.entries(p.paces).filter(([n]) => n !== input?.name)) })
+}
+
+export function ruleSet(client: QueryClient, input: { name?: string; strength?: string | null; enabled?: boolean | null } | null): void {
+  const { name, strength, enabled } = input ?? {}
+  const given = Object.fromEntries(Object.entries({ strength, enabled }).filter(([, v]) => v !== undefined && v !== null))
+  client.setQueryData<Rule[]>(["rules"], (all) => all?.map((r) => (r.name === name ? { ...r, ...given } : r)))
+}
+
+/** A new kind, a copy of one you have (commands/kinds.py): in the lists at once. */
+export function kindAdded(client: QueryClient, input: { name?: string; like?: string } | null): void {
+  const name = input?.name?.trim()
+  const like = input?.like
+  if (!name || !like) return
+  client.setQueryData<Settings>(["settings"], (s) => (s?.presets && like in s.presets ? { ...s, presets: { ...s.presets, [name]: s.presets[like] } } : s))
+}
+
+/** A kind deleted: gone from the lists, and what used it shows under the kind it moves to. */
+export function kindRemoved(client: QueryClient, input: { name?: string; move_to?: string } | null): void {
+  const { name, move_to } = input ?? {}
+  if (!name || !move_to) return
+  client.setQueryData<Settings>(["settings"], (s) =>
+    s?.presets ? { ...s, presets: Object.fromEntries(Object.entries(s.presets).filter(([k]) => k !== name)), ...(s.kind_order ? { kind_order: s.kind_order.filter((k) => k !== name) } : {}) } : s,
+  )
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map((i) => (i.preset === name ? { ...i, preset: move_to } : i)) : list))
+}
