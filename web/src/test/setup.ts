@@ -73,8 +73,11 @@ beforeAll(async () => {
   globalThis.fetch = window.fetch
 }, 90_000)
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  // the look is kept with Friday's settings since 17 Dec, not in the window's storage alone: put back, as that is, so
+  // the next test starts from none (a test's Two lines rows outlived it, and the next one read the rows wrong)
+  if (base) await friday.c("settings_set", { key: "look", value: null })
   sent.length = 0
   window.localStorage.clear()
   window.location.hash = ""

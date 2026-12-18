@@ -578,8 +578,12 @@ def test_the_phone_names_each_rule_as_the_rules_page_does(app: App) -> None:
 def test_the_phone_picks_another_way_as_the_mac_does(app: App) -> None:
     """17 Dec, the user chose the Mac's Other ways for the phone: the ways are the Mac's planner's to find (the phone
     asks, PhoneLink.questions), and the phone picks one as the Mac's Pick this does."""
-    for title, minutes, due in (("Problem set", 180, "2026-10-23T17:00"), ("Reading notes", 90, "2026-10-22T12:00"),
-                                ("Slides", 120, "2026-10-24T17:00"), ("Review", 60, "2026-10-20T20:00")):
+    for title, minutes, due in (
+        ("Problem set", 180, "2026-10-23T17:00"),
+        ("Reading notes", 90, "2026-10-22T12:00"),
+        ("Slides", 120, "2026-10-24T17:00"),
+        ("Review", 60, "2026-10-20T20:00"),
+    ):
         app.do("add", title=title, duration_min=minutes, due=due)  # a week with more than one way to plan it
     replan(app.conn, app.now_utc)
     way = next(w for seed in range(1, 7) if (w := app.do("other_way", seed=seed)["way"]))
