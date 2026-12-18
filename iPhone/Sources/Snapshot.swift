@@ -342,6 +342,7 @@ struct Snapshot: Decodable, Equatable {
         var days: [MealDay]? = nil
         var next: String? = nil  // the meal it's time for, as the Mac's Now bar offers it ("Lunch?")
         var again: String? = nil  // the last one today, offered again ("Another dinner")
+        var routines: [String: Int]? = nil  // today's routine for each meal, by item id: started, that meal eaten (18 Dec)
 
         struct Meal: Decodable, Equatable {
             var id: Int

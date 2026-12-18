@@ -350,7 +350,10 @@ final class Phone: ObservableObject {
 
     func start(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
-        await send("start", ["id": itemId, "at": tapped], shows: .started(itemId: itemId, title: title, at: at))
+        // a meal's routine started is that meal eaten, as the Mac takes it (progress.py meal_of): shown so at once (18 Dec)
+        let meal = snapshot?.meals.flatMap { $0.on ? $0.routines?.first { $0.value == itemId }?.key : nil }
+        await send("start", ["id": itemId, "at": tapped],
+                   shows: meal.map { .mealStarted(kind: $0, at: at) } ?? .started(itemId: itemId, title: title, at: at))
     }
 
     /// The main timer stopped, or one timed alongside it (`itemId`), as the Mac's Dock stops either; done marks it done.

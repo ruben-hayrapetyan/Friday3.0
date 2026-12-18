@@ -2098,5 +2098,22 @@ await test("Pause and Switch on the phone leave no hole: what was timed shows as
     check(again.timer == nil && sitting(again, 1) == nil, "no time said (an older send): as before, no sitting guessed")
 }
 
+await test("a meal's routine started on the phone is that meal eaten, at once, as the Mac takes it (18 Dec)") {
+    // the audit: Start on Lunch timed "Lunch" until the Mac answered that it's lunch eaten (progress.py meal_of)
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        json["meals"] = ["on": true, "days": [], "routines": ["lunch": 5]] as [String: Any]
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    let timer = phone.shown?.timer?.itemId
+    await phone.start(5, "Call the bank")  // today's lunch routine, as the Mac says (its item 5 here)
+    check(phone.shown?.meals?.eating?.kind == "lunch", "eating lunch at once: \(String(describing: phone.shown?.meals?.eating))")
+    check(phone.shown?.timer?.itemId == timer, "no timer on it: \(String(describing: phone.shown?.timer))")
+    check(zone.commands.contains { $0.fields["name"] == "start" }, "sent as a Start, which the Mac makes a meal")
+    await phone.start(4, "Huge report")  // not a meal's: a timer, as before
+    check(phone.shown?.timer?.itemId == 4, "other work: timed")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
