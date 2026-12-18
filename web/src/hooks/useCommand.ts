@@ -120,8 +120,11 @@ export async function runCommand<N extends CommandName>(
   const shows = !!(optimistic || instant) // it changes what's on screen before the server answers
   if (shows) {
     await client.cancelQueries(matches)
-    instant?.(client, input as never)
-    if (optimistic) drawn = pending.collect(() => optimistic(client, input))
+    // what it lays over the calendar is the command's own: it goes if refused, and stays until a plan has it (18 Dec)
+    drawn = pending.collect(() => {
+      instant?.(client, input as never)
+      optimistic?.(client, input)
+    })
   }
   let unannounced = false
   try {

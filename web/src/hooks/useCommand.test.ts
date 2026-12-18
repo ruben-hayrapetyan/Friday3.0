@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Item } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
+import { pending } from "@/plan/pending"
 import { sleepKey } from "./queries"
 import { clearLanes, inTurn, laneOf, runCommand, runTogether, undoAll, undoLast } from "./useCommand"
 
@@ -65,6 +66,30 @@ describe("a command", () => {
     const undone = fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)).command_id)
     expect(undone).toEqual([5, 4, 3])
     expect(toasts.map((t) => t.message)).toEqual(["Undone"])
+  })
+})
+
+describe("a change shown at once on the calendar (Skip, Unpin)", () => {
+  // 18 Dec: an instant change laid over the plan (plan/pending.ts) is the command's own: it goes when the command is
+  // refused, and stays only until the plan that has it comes; made outside the command's, a refused skip kept its
+  // time off the calendar for two minutes
+  const plan = { generation: 4, blocks: [{ key: "T2@2026-10-19T10:00", item_id: 2, pinned: "preferred" }], fixed: [] }
+  const shown = () => pending.apply(plan as never) as unknown as typeof plan
+  afterEach(() => pending.clear())
+
+  it.each([["skip"], ["unpin"]] as const)("%s refused: the calendar as it was, at once", async (name) => {
+    const { client, toast } = setup()
+    answer(422, { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name, { id: 2 })
+    expect(shown()).toEqual(plan)
+  })
+
+  it.each([["skip"], ["unpin"]] as const)("%s answered: kept until a plan has it, then let go", async (name) => {
+    const { client, toast } = setup()
+    answer(200, { command_id: 9, result: { message: "ok" }, generation: 5 })
+    await runCommand(client, toast, name, { id: 2 })
+    expect(shown()).not.toEqual(plan)
+    expect(pending.apply({ ...plan, generation: 5 } as never)).toEqual({ ...plan, generation: 5 })
   })
 })
 
