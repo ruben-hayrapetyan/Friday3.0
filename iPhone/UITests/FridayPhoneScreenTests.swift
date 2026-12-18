@@ -141,6 +141,66 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
     }
 
+    /// The screen's pixels as drawn, read at points: red, green and blue, 0 to 1.
+    struct Pixels {
+        let data: [UInt8], width: Int, height: Int, scale: CGFloat
+
+        init() {
+            let image = XCUIScreen.main.screenshot().image
+            let cg = image.cgImage!
+            (width, height, scale) = (cg.width, cg.height, image.scale)
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+            data = bytes
+        }
+
+        func at(_ x: CGFloat, _ y: CGFloat) -> (r: Double, g: Double, b: Double) {
+            let i = (Int(y * scale) * width + Int(x * scale)) * 4
+            return (Double(data[i]) / 255, Double(data[i + 1]) / 255, Double(data[i + 2]) / 255)
+        }
+
+        static func luminance(_ c: (r: Double, g: Double, b: Double)) -> Double { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+        /// The ink drawn in `frame`: the average of its pixels that stand out from its corner (a glyph on its ground).
+        func ink(in frame: CGRect) -> (r: Double, g: Double, b: Double) {
+            let ground = at(frame.minX + 1, frame.minY + 1)
+            var sum = (r: 0.0, g: 0.0, b: 0.0), n = 0.0
+            for y in stride(from: frame.minY, to: frame.maxY, by: 1) {
+                for x in stride(from: frame.minX, to: frame.maxX, by: 1) {
+                    let c = at(x, y)
+                    if abs(c.r - ground.r) + abs(c.g - ground.g) + abs(c.b - ground.b) > 0.4 {
+                        sum = (sum.r + c.r, sum.g + c.g, sum.b + c.b)
+                        n += 1
+                    }
+                }
+            }
+            return n > 0 ? (sum.r / n, sum.g / n, sum.b / n) : ground
+        }
+    }
+
+    func testThePhoneWearsTheMacsLook() {
+        // 17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should": the
+        // Mac's look in dark, a red-brown ink (hue 30) and solid blocks, on the sample
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"}"#
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        let paper = block("Research paper")
+        XCTAssert(paper.waitForExistence(timeout: 10))
+        sleep(1)
+        shot("look-dark-solid")
+        let screen = Pixels()
+        let desk = screen.at(6, app.staticTexts["calendar.day"].frame.midY)
+        XCTAssert(Pixels.luminance(desk) < 0.1, "dark (the night desk, #0f1113): \(desk)")
+        let fill = screen.at(paper.frame.maxX - 40, paper.frame.maxY - 5)  // its fill, past its words and ring
+        XCTAssert(Pixels.luminance(fill) > 0.15, "solid: filled with its paint, \(fill)")
+        let ink = screen.ink(in: app.buttons["Show"].frame)
+        XCTAssert(ink.r > ink.b + 0.1, "the Mac's red-brown ink, not Friday's navy: \(ink)")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

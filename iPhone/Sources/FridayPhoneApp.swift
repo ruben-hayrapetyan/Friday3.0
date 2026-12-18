@@ -71,7 +71,6 @@ struct FridayPhoneApp: App {
                 .environmentObject(place)
                 .environmentObject(showing)
                 .environmentObject(lists)
-                .tint(Look.accent)  // Friday's navy ink for what you tap: red is kept for now and overdue
                 .task { await phone.follow(every: every) }
                 .onChange(of: samples.phone.map(ObjectIdentifier.init)) {  // into or out of the sample: today, nothing open
                     // (13 Dec, the review: left, the calendar stayed on the sample's Thursday in November)

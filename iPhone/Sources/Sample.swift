@@ -33,8 +33,16 @@ final class SampleStore: RecordStore {
 
     /// The sample the app carries.
     static func bundled() -> SampleStore? {
-        Bundle.main.url(forResource: "SampleWeek", withExtension: "json")
-            .flatMap { try? Data(contentsOf: $0) }.flatMap(SampleStore.init(json:))
+        guard var json = Bundle.main.url(forResource: "SampleWeek", withExtension: "json")
+            .flatMap({ try? Data(contentsOf: $0) }) else { return nil }
+        // the screen tests' look (FRIDAY_SAMPLE_LOOK: the Mac's, as its settings keep it): the sample dressed in it
+        if let look = ProcessInfo.processInfo.environment["FRIDAY_SAMPLE_LOOK"],
+           let worn = try? JSONSerialization.jsonObject(with: Data(look.utf8)),
+           var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] {
+            object["look"] = worn
+            json = (try? JSONSerialization.data(withJSONObject: object)) ?? json
+        }
+        return SampleStore(json: json)
     }
 
     /// Minutes from `now` to the sample's moment: the phone's clock while it's open, so it's that Thursday at 2pm.

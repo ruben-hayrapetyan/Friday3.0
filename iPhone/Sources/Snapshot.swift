@@ -40,6 +40,25 @@ struct Snapshot: Decodable, Equatable {
     // from `pastFrom` to today's start, taken into `plan` as it's read; none from a Mac that doesn't send it
     var past: Plan? = nil
     var pastFrom: String? = nil
+    // How the Mac looks (17 Dec, the user: "does the app copy over display settings from the real friday or not. if
+    // not it should"), and the week's first day; none from a Mac that doesn't send them: the phone's own
+    var look: LookOut? = nil
+    var weekStart: String? = nil
+
+    /// The Mac's Settings → Appearance, as its settings keep it (`look`, src/friday/core/settings.py Look).
+    struct LookOut: Codable, Equatable, Hashable {
+        var theme: String
+        var accentHue: Int
+        var blocks: String
+        var headFont: String
+        var headWeight: String
+        var hours: String
+        var deadlines: String
+        var todoRows: String
+
+        static let standard = LookOut(theme: "Match system", accentHue: 255, blocks: "Soft", headFont: "Serif",
+                                      headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact")
+    }
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
     static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)

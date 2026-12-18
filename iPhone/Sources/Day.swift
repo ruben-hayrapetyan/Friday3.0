@@ -122,10 +122,17 @@ enum Day {
         var struck = false
         var badge: String? = nil  // "pin", "lock", "Skip?"
         var behind = false
+        var solid = false  // filled with its paint, words in the page's ink (the Mac's Solid blocks)
     }
 
-    static func tileLook(_ b: Snapshot.Block) -> TileLook {
+    static func tileLook(_ b: Snapshot.Block, solid: Bool = false) -> TileLook {
         var t = TileLook()
+        // Solid (the Mac's Appearance): work filled with its paint, as skin.ts fills all but events, meals, maybes and
+        // what's done (17 Dec: the phone wears the Mac's look)
+        if solid && !b.isFixed && b.preset != "Routine" && b.tentative != true && b.state != "missed" && b.state != "done" {
+            t.solid = true
+            t.stripe = false
+        }
         if b.isFixed {
             switch b.held {
             case "proposed": t.edge = .dotted; t.badge = "Skip?"  // still in its color: yours to decide

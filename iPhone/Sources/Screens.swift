@@ -35,6 +35,15 @@ struct RootView: View {
     let linked: Bool
 
     var body: some View {
+        // the Mac's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
+        let _ = Look.wear(phone.shown?.look)
+        content
+            .id(Look.worn)
+            .tint(Look.accent)  // Friday's ink for what you tap: red is kept for now and overdue
+            .preferredColorScheme(Look.scheme)
+    }
+
+    @ViewBuilder private var content: some View {
         if let shown = phone.shown {
             tabs(shown)
                 .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown).toasted() }

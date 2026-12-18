@@ -1725,5 +1725,45 @@ await test("a drag a block's hold took isn't a swipe to another day, either way 
     check(Day.turns(held: false, heldEnded: nil, at: start), "no hold: a swipe turns it")
 }
 
+await test("the phone wears the Mac's look: its theme, its ink and solid blocks (17 Dec)") {
+    // the user: "does the app copy over display settings from the real friday or not. if not it should"
+    let sent = changed { json in
+        json["look"] = ["theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo",
+                        "head_weight": "Black", "hours": "All day", "deadlines": "Lanes", "todo_rows": "Detailed"]
+        json["week_start"] = "sun"
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    check(s.look?.theme == "Dark" && s.look?.accentHue == 30 && s.look?.blocks == "Solid" && s.weekStart == "sun",
+          "read: \(String(describing: s.look))")
+    let none = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(none.look == nil && none.weekStart == nil, "a Mac that sends none: the phone's own")
+    check(Snapshot.LookOut.standard == Snapshot.LookOut(theme: "Match system", accentHue: 255, blocks: "Soft",
+          headFont: "Serif", headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact"),
+          "the Mac's defaults (settings.Look)")
+    // the Mac's own inks, hue by hue (web/src/theme/look.ts accentHex)
+    for (hue, light, dark) in [(255, 0x1b395e, 0x91b4e1), (30, 0x582720, 0xdda095), (140, 0x21411a, 0x98bd90)] as [(Int, UInt32, UInt32)] {
+        check(Ink.accentHex(hue, light: true) == light && Ink.accentHex(hue, light: false) == dark,
+              "hue \(hue): \(String(Ink.accentHex(hue, light: true), radix: 16)) \(String(Ink.accentHex(hue, light: false), radix: 16))")
+    }
+    for hue in stride(from: 0, to: 360, by: 15) {  // words on the ink stay readable whatever the hue (13 Dec's 2 to 1)
+        check(Ink.contrast(0xffffff, Ink.accentHex(hue, light: true)) >= 4.5, "white on the ink, hue \(hue)")
+        check(Ink.contrast(0x0f1113, Ink.accentHex(hue, light: false)) >= 4.5, "the night on the pale ink, hue \(hue)")
+        check(Ink.contrast(0xffffff, Ink.deepHex(hue)) >= 4.5, "white on the deep ink, hue \(hue)")
+    }
+    check(Ink.dark("Dark") == true && Ink.dark("Light") == false && Ink.dark("Match system") == nil, "theme")
+    // solid: work filled with its paint, as the Mac's skin; events, meals, maybes and what's done keep the wash
+    let work = s.plan.blocks.first { $0.isWork && !$0.isFixed && $0.preset != "Routine" && $0.tentative != true }!
+    check(Day.tileLook(work, solid: true).solid && !Day.tileLook(work, solid: true).stripe, "work, solid")
+    check(!Day.tileLook(work, solid: false).solid, "work, soft")
+    let event = s.day("2026-10-19").first { $0.isFixed }!  // an event, as the day draws it
+    check(!Day.tileLook(event, solid: true).solid, "an event keeps its wash")
+    var meal = work
+    meal.preset = "Routine"
+    check(!Day.tileLook(meal, solid: true).solid, "a meal keeps its wash")
+    var maybe = work
+    maybe.tentative = true
+    check(!Day.tileLook(maybe, solid: true).solid, "could fit here: as it was")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

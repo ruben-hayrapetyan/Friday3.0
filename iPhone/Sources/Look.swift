@@ -8,14 +8,30 @@ enum Look {
     static let desk = paper(0xeceee9, 0x0f1113)  // the page behind
     static let leaf = paper(0xfbfbf8, 0x1a1d20)  // a page on it: the day, a list's rows
     static let ink = paper(0x1a1d1c, 0xe8ebe7)
-    static let accent = paper(0x1b395e, 0x91b4e1)  // Friday's navy ink (oklch 0.34/0.76, 0.075, 255)
+    /// The Mac's look as the phone wears it (17 Dec, the user: "does the app copy over display settings from the real
+    /// friday or not. if not it should"): from the snapshot shown, set as the app draws (RootView); the Mac's defaults
+    /// until one says otherwise.
+    static private(set) var worn = Snapshot.LookOut.standard
+    /// Friday's ink, in the Mac's hue: its navy by default (oklch 0.34/0.76, 0.075, 255)
+    static var accent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.accentHex(worn.accentHue, light: false)) }
+    /// The theme: dark, light, or the phone's own.
+    static var scheme: ColorScheme? { Ink.dark(worn.theme).map { $0 ? .dark : .light } }
+    /// Words on a solid block: the page's ink (the Mac's --fr-ink).
+    static let onSolid = paper(0xfbfbf8, 0x0f1113)
+
+    /// Wear `look` (none: the Mac's defaults); true, so a view can say `let _ = Look.wear(...)` as it draws.
+    @discardableResult static func wear(_ look: Snapshot.LookOut?) -> Bool {
+        let look = look ?? .standard
+        if worn != look { worn = look }
+        return true
+    }
     static let now = paper(0xc7332a, 0xee6a5e)  // now and overdue, nothing else
     static let mark = paper(0xb08423, 0xd8a94a)  // what needs you
     /// Words on the navy ink: paper white on the light page's navy, the night's ink on the dark page's pale navy
     /// (13 Dec, the review: white on the pale navy read at 2 to 1).
     static let onAccent = paper(0xffffff, 0x0f1113)
     /// The navy behind white words the system draws (a row's swipe buttons): deep enough for them in the dark too.
-    static let deepAccent = paper(0x1b395e, 0x2c5282)
+    static var deepAccent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.deepHex(worn.accentHue)) }
 
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
         .system(style, design: .serif).weight(weight)
