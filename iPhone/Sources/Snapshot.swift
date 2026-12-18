@@ -49,6 +49,7 @@ struct Snapshot: Decodable, Equatable {
     var days: [CalendarDay]? = nil
     var dues: [Due]? = nil
     var breakDays: [BreakDay]? = nil  // each break day's list (vacation_day), to tick off (17 Dec: "Show + tick off")
+    var rules: [String: String]? = nil  // each rule's sentence by its name (the Rules page's): Try elsewhere's costs
 
     /// A break day's list (VacationDayOut): what to get done that day, ticked off or not.
     struct BreakDay: Codable, Equatable {

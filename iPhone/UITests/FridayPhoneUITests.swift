@@ -368,6 +368,32 @@ final class FridayPhoneUITests: XCTestCase {
         return (socket, Int(UInt16(bigEndian: here.sin_port)))
     }
 
+    func test8d_tryElsewhereAsksTheMacForTheCheapestOtherPlace() {
+        // 17 Dec, the user chose the Mac's Try elsewhere for the phone: the Mac's planner answers, through the link, with
+        // the cheapest other place and what it costs rule by rule (Move there pins it, as the Mac's does), or why not
+        XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Calendar"].tap()
+        app.buttons["Today"].tap()
+        let paper = block("Seminar paper")
+        XCTAssert(paper.waitForExistence(timeout: 30) && scrolled(to: paper))
+        paper.tap()
+        let ask = app.buttons["elsewhere"]
+        XCTAssert(ask.waitForExistence(timeout: 5), "Try elsewhere, on planned work")
+        ask.tap()
+        let said = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR label BEGINSWITH %@ OR label CONTAINS %@",
+                                                        " costs ", "Nowhere else", "under way")).firstMatch
+        XCTAssert(said.waitForExistence(timeout: 90), "the Mac's answer")
+        shot("8d-elsewhere")
+        let move = app.buttons["elsewhere.move"]
+        if move.exists {
+            move.tap()
+            let pinned = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pinned Seminar paper")).firstMatch
+            XCTAssert(pinned.waitForExistence(timeout: 10), "moved there, as the Mac's Move there pins it")
+            XCTAssert(app.descendants(matching: .any)["detail.title"].exists, "the card stays open")
+        }
+        app.swipeDown(velocity: .fast)
+    }
+
     func test7c_lookingForTheMacItsRingTurns() {
         // 12 Dec, the user: "when it says looking for friday on your mac, there should be some sort of loading
         // animation": a link that doesn't answer yet keeps the phone looking

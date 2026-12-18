@@ -819,6 +819,8 @@ struct BlockDetail: View {
                     // what it is ("Planned · Friday decides"): said in gray, as a fact, not in the ink of what you tap
                     Text(Day.cardKinds[kind] ?? "").font(.footnote).foregroundStyle(.secondary)
                     if let todo, !block.isFixed, kind != "meal" { TodoFacts(todo: todo, s: s, today: today) }
+                    // the cheapest other place, as the Mac's card finds it (17 Dec)
+                    if Elsewhere.offered(block) && block.end > now && !finished { TryElsewhere(block: block, s: s, now: now) }
                     actions(kind: kind, flexible: flexible, past: past, todo: todo, event: event)
                     if let series = event?.seriesId {
                         Button("Make this the last one") {

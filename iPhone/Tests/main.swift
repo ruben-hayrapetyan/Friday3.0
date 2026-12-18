@@ -1968,5 +1968,37 @@ await test("a question asked of the Mac: its answer comes back, or why not, or n
     check(unheard == .unanswered, "nothing in time: \(unheard)")
 }
 
+await test("Try elsewhere, as the Mac's: which blocks offer it, its answer in the Mac's words (17 Dec)") {
+    // the user chose the Mac's Try elsewhere for the phone (web/src/plan/Elsewhere.tsx, BlockPopover.tsx)
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: changed { json in
+        json["rules"] = ["wind_down": "Wind down before bed", "spread": "Spread work over the week"]
+    }))!)!
+    var work = s.plan.blocks.first { $0.isWork && !$0.isFixed && $0.state == nil }!
+    check(Elsewhere.offered(work), "planned work")
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    check(!Elsewhere.offered(event), "not an event")
+    work.look = "sitting"
+    check(!Elsewhere.offered(work), "not what you timed")
+    work.look = nil; work.state = "missed"
+    check(!Elsewhere.offered(work), "not a block missed")
+    let json = #"{"key": "T1@2026-10-19T09:00", "to_start": "2026-10-20T14:00", "to_end": null, "wall": null, "difference": {"wind_down": 120, "spread": -30, "focus": 0}, "total": 90, "note": null}"#
+    let found = try JSONDecoder.snake.decode(Elsewhere.Found.self, from: Data(json.utf8))
+    check(Elsewhere.cost(found, s.words, today: "2026-10-19") == "Tue 2pm costs 0.9 points more:", Elsewhere.cost(found, s.words, today: "2026-10-19"))
+    check(Elsewhere.lines(found, rules: s.rules ?? [:]).map { "\($0.0) \($0.1)" } == ["Wind down before bed +1.2", "Spread work over the week -0.3"],
+          "by each rule's sentence, the biggest first: \(Elsewhere.lines(found, rules: s.rules ?? [:]))")
+    check(Elsewhere.movedEnd(found, length: 120) == "2026-10-20T16:00", "where it would end: its length on")
+    var free = found
+    free.total = 0
+    check(Elsewhere.cost(free, s.words, today: "2026-10-19") == "Tue 2pm costs no more.", "no more")
+    var none = found
+    none.toStart = nil; none.wall = "its deadline"
+    check(Elsewhere.nowhere(none) == "Nowhere else it can go (its deadline).", "a wall")
+    none.wall = nil
+    check(Elsewhere.nowhere(none) == "Nowhere else is better.", "nowhere better")
+    none.note = "It's under way: nothing left to move."
+    check(Elsewhere.nowhere(none) == "It's under way: nothing left to move.", "the server's note")
+    check(Elsewhere.lines(found, rules: [:]).first?.0 == "wind down", "a rule it has no sentence for: its name in words")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
