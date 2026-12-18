@@ -45,11 +45,12 @@ describe("a command", () => {
 
   it("that fails with nothing shown for it leaves what was read meanwhile, not the list from before it", async () => {
     // the audit, 12 Nov: a failed pin put back the to-dos as they were when it was sent, over a refresh that came
-    // while it waited, and with the stream live nothing read them again
+    // while it waited, and with the stream live nothing read them again. (Pin shows at once since 18 Dec; a rule said
+    // in words is one that still shows nothing until Friday has read it.)
     const { client, toasts, toast } = setup()
     let refuse = (_: Response) => {}
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((answer) => (refuse = answer))))
-    const running = runCommand(client, toast, "pin", { id: 1, start: "2026-10-19T10:00", kind: "preferred" })
+    const running = runCommand(client, toast, "rule_add", { text: "no work after 9pm" })
     const fresh = [...items, { id: 3, title: "added on the phone" }] as Item[]
     client.setQueryData(["items"], fresh) // a refresh lands while the pin waits
     refuse(new Response(JSON.stringify({ message: "That time is in the past" }), { status: 422 }))
@@ -406,6 +407,53 @@ describe("an event made optional, a pace from today, work logged, categories mer
       expect([after.mode?.mode, after.items, after.paces, after.settings, after.plan]).toEqual(["kept", [essay], paces, settings, plan])
     },
   )
+})
+
+describe("Delete and Pin, from wherever they're sent, at once (18 Dec)", () => {
+  // found classifying every command: Delete waited from a block's card, a to-do's detail, a project's step and the
+  // Inbox; Pin here and the selection's pin waited too. Both are instant wherever they come from.
+  const block = (item: number, start: string, end: string) => ({ key: `T${item}@${start}`, item_id: item, title: `T${item}`, start, end, pinned: null as string | null })
+  const plan = { generation: 4, sessions: [], blocks: [block(2, "2026-10-20T09:00", "2026-10-20T10:00"), block(5, "2026-10-20T13:00", "2026-10-20T14:00"), block(5, "2026-10-21T13:00", "2026-10-21T14:00")], fixed: [{ id: 7, title: "Dentist", start: "2026-10-20T15:00", end: "2026-10-20T16:00" }] }
+  const project = { item: { id: 10, title: "Thesis" }, children: [{ id: 2, title: "Outline", parent_id: 10 }, { id: 3, title: "Draft", parent_id: 10 }] }
+  const status = { timer: { item_id: 2, title: "T2", started: "2026-10-20T09:00" }, alongside: [{ item_id: 5, title: "T5", started: "2026-10-20T09:10" }] }
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear()
+    const { client, toast } = setup()
+    client.setQueryData(["projects"], [project])
+    client.setQueryData(["status"], status)
+    client.setQueryData(["now"], { current: { item_id: 2, title: "T2" } })
+    answer(ok ? 200 : 422, ok ? { command_id: 18, result: { message: "ok", item: {} }, generation: 5 } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return {
+      items: client.getQueryData<Item[]>(["items"]),
+      projects: client.getQueryData<(typeof project)[]>(["projects"]),
+      status: client.getQueryData<typeof status>(["status"]),
+      now: client.getQueryData<{ current: unknown }>(["now"]),
+      plan: pending.apply(plan as never) as unknown as typeof plan,
+    }
+  }
+  afterEach(() => pending.clear())
+
+  it("deleted: off the lists, its project's steps, the calendar and the Now bar; its timer stops", async () => {
+    const gone = await run("drop", { id: 2 })
+    expect(gone.items?.map((i) => i.id)).toEqual([1])
+    expect(gone.projects?.[0].children.map((c) => c.id)).toEqual([3])
+    expect(gone.plan.blocks.map((b) => b.item_id)).toEqual([5, 5])
+    expect([gone.status?.timer?.item_id, gone.status?.alongside, gone.now?.current]).toEqual([5, [], null])
+    expect((await run("drop", { id: 7 })).plan.fixed).toEqual([])
+  })
+
+  it("pinned: the block it names moves there and holds; one at that time already, held there", async () => {
+    const moved = await run("pin", { id: 5, start: "2026-10-21T16:00", end: "2026-10-21T17:00", kind: "preferred", from_start: "2026-10-21T13:00", from_end: "2026-10-21T14:00" })
+    expect(moved.plan.blocks.map((b) => [b.key, b.pinned])).toEqual([["T2@2026-10-20T09:00", null], ["T5@2026-10-20T13:00", null], ["T5@2026-10-21T16:00", "preferred"]])
+    const here = await run("pin", { id: 5, start: "2026-10-20T13:00", end: "2026-10-20T14:00", kind: "locked" })
+    expect(here.plan.blocks.map((b) => b.pinned)).toEqual([null, "locked", null])
+  })
+
+  it.each([["drop", { id: 2 }], ["pin", { id: 5, start: "2026-10-21T16:00", end: "2026-10-21T17:00", kind: "preferred", from_start: "2026-10-21T13:00" }]])("%s refused: as it was", async (name, input) => {
+    const after = await run(name, input, false)
+    expect([after.items, after.projects, after.status, after.plan]).toEqual([items, [project], status, plan])
+  })
 })
 
 describe("a meal, nap or sleep time put right on Meals & sleep", () => {

@@ -587,3 +587,32 @@ export function categoryMerged(client: QueryClient, input: { name?: string; into
   })
   pending.add((plan) => ({ ...plan, fixed: plan.fixed.map((f) => (f.category === name ? { ...f, category: into } : f)) }))
 }
+
+// Delete and Pin, from wherever they're sent (18 Dec, found classifying every command: from a block's card, a to-do's
+// detail, a project's step and the Inbox, Delete waited; Pin here and the selection's pin waited too).
+type Project = Schemas["ProjectOut"]
+
+/** Deleted: off the lists, its project's steps, the calendar and the Now bar; timed, its timer stops (the one beside
+ * it goes on as the main one, as `stopped`). */
+export function deleted(client: QueryClient, input: { id?: number } | null): void {
+  const id = input?.id
+  if (typeof id !== "number") return
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.filter((i) => i.id !== id) : list))
+  client.setQueryData<Project[]>(["projects"], (list) => list?.map((p) => ({ ...p, children: p.children.filter((c) => c.id !== id) })))
+  client.setQueryData<Status>(["status"], (s) => (s && (s.timer?.item_id === id || s.alongside?.some((t) => t.item_id === id)) ? stopped(s, id) : s))
+  client.setQueryData<Now>(["now"], (n) => (n?.current?.item_id === id ? { ...n, current: null } : n))
+  pending.add((plan) => ({ ...plan, blocks: plan.blocks.filter((b) => b.item_id !== id), fixed: plan.fixed.filter((f) => f.id !== id) }))
+}
+
+/** Pinned: the block it names (by where it was) moves there and holds; without one named, the item's block at that
+ * time is held there. Anywhere else, Friday places it, and the plan shows it. */
+export function pinned(_client: QueryClient, input: { id?: number; start?: string; end?: string; kind?: string; from_start?: string | null } | null): void {
+  const { id, start, end, kind, from_start } = input ?? {}
+  if (typeof id !== "number" || !start || !end || !kind) return
+  pending.add((plan) => {
+    const at = from_start ?? start
+    const it = plan.blocks.find((b) => b.item_id === id && b.start === at)
+    if (!it) return plan
+    return { ...plan, blocks: plan.blocks.map((b) => (b === it ? { ...b, key: `T${id}@${start}`, start, end, pinned: kind as Block["pinned"] } : b)) }
+  })
+}
