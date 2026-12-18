@@ -249,10 +249,13 @@ final class FridayPhoneDidTests: XCTestCase {
         // an empty time held: a new event there
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday, Nov 13")).firstMatch.tap()
         for _ in 0..<4 { app.swipeDown() }
-        let fourAM = app.staticTexts["4am"]
-        XCTAssert(fourAM.waitForExistence(timeout: 5))
-        fourAM.tap()  // the swipes' scroll stopped first, as a finger does: a touch on a moving list only stops it
-        fourAM.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 200, dy: 20)).press(forDuration: 0.9)
+        // the day's first hour, empty: 4am once; since 17 Dec the Mac's Waking hours start the day at its wake
+        let first = ["12am", "1am", "2am", "3am", "4am", "5am", "6am", "7am", "8am", "9am"].lazy
+            .map { self.app.staticTexts[$0] }.first { $0.waitForExistence(timeout: 1) }
+        XCTAssert(first != nil, "the day's first hour")
+        guard let early = first else { return }
+        early.tap()  // the swipes' scroll stopped first, as a finger does: a touch on a moving list only stops it
+        early.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 200, dy: 20)).press(forDuration: 0.9)
         let made = app.navigationBars["New event"].waitForExistence(timeout: 5)
         shot("11-new-at")
         XCTAssert(made, "New event, where it was held")
