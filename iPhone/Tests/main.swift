@@ -100,6 +100,13 @@ func changed(_ edit: (inout [String: Any]) -> Void) -> [String: Any] {
     return copy
 }
 
+/// The phone's clock at the fixture's moment (it was made at 9am on Monday 19 October): what's after it is ahead, as
+/// it was for the Mac (18 Dec: done keeps what's behind you of it, so a test of done needs its now). Put back after.
+func atFixture() {
+    let made = fixture["made"] as! String, zone = fixture["timezone"] as! String
+    Clock.hold(Words.date(made, in: zone))
+}
+
 @MainActor
 func linked() async -> (Phone, MemoryZone) {
     let zone = MemoryZone()
@@ -677,6 +684,8 @@ await test("phone: a block moved here stays moved until a snapshot whose plan ha
 await test("phone: a change kept for the plan's sake never undoes a later one: done, then open again (12 Dec)") {
     // the to-do card's Open again went back to done: Done, kept until the plan had it, was made again over a snapshot
     // that had the to-do open
+    atFixture()
+    defer { Clock.hold(nil) }
     let (phone, zone) = await linked()
     let before = fixture["generation"] as! Int
     let block = phone.shown!.plan.blocks.first { !$0.isFixed && $0.itemId > 0 }!
@@ -735,6 +744,8 @@ await test("phone: what's kept shows on the next launch, offline too, and what w
     await first.refresh()
     let block = first.shown!.plan.blocks.first { !$0.isFixed }!
     zone.offline = true
+    atFixture()
+    defer { Clock.hold(nil) }
     await first.done(block.itemId)
     check(first.unsent != nil && first.sent.count == 1 && !first.sent[0].saved, "offline: kept, not sent")
     let again = Phone(store: zone, keep: keep)  // iOS closed the app; it opens offline
@@ -833,6 +844,8 @@ await test("phone: a snapshot made after the Mac's clock went back is the newer 
 
 await test("phone: answers read are taken out of the zone; a change undone shows so at once (13 Dec)") {
     // the review: every launch read every answer ever made; Undo changed nothing until the Mac's next snapshot
+    atFixture()
+    defer { Clock.hold(nil) }
     let (phone, zone) = await linked()
     let block = phone.shown!.plan.blocks.first { !$0.isFixed }!
     await phone.done(block.itemId)
@@ -2127,6 +2140,20 @@ await test("deleting what you time stops its timer, and skipping an event's time
     let skipped = Phone.apply(.skipped(key: event.key, itemId: event.itemId), to: s, local: -1)
     check(!skipped.day("2026-10-19").contains { $0.itemId == event.itemId }, "the event's time off at once: \(event.title)")
     check(skipped.day("2026-10-19").count == s.day("2026-10-19").count - 1, "only that")
+}
+
+await test("done on the phone keeps what's behind you of it, as the Mac's plan does (18 Dec)") {
+    // the audit for "every action instant": Done took every block of it off at once, this morning's too, until the
+    // Mac's plan put the past back
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let essay = s.plan.blocks.filter { $0.itemId == 1 }.sorted { $0.start < $1.start }
+    guard let first = essay.first else { return check(false, "the fixture's essay blocks") }
+    let at = Words.shifted(first.start, by: 30)  // half an hour into its first block
+    let done = Phone.apply(.done(itemId: 1, at: at), to: s, local: -1)
+    let kept = done.plan.blocks.filter { $0.itemId == 1 }
+    check(kept.map(\.key) == [first.key], "the block begun before it was done stays; later ones go: \(kept.map(\.key))")
+    check(!done.todos.contains { $0.id == 1 }, "off the list")
+    check(Phone.apply(.done(itemId: 1), to: s, local: -1).plan.blocks.allSatisfy { $0.itemId != 1 }, "no time said: as before")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

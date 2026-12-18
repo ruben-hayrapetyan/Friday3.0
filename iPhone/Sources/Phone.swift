@@ -19,7 +19,7 @@ enum Change: Equatable, Codable {
     case started(itemId: Int, title: String, at: String)
     case stopped(itemId: Int?, done: Bool, at: String? = nil)  // nil: the main timer; else one alongside; at: when
     case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
-    case done(itemId: Int)
+    case done(itemId: Int, at: String? = nil)  // at: when, so what's behind you of it stays (18 Dec)
     case skipped(key: String, itemId: Int? = nil)
     case startedAlongside(itemId: Int, title: String, at: String)
     case settled(key: String, done: Bool)  // a past block: done, or not (planned again)
@@ -372,7 +372,7 @@ final class Phone: ObservableObject {
     }
 
     func done(_ itemId: Int) async {
-        await send("done", ["id": itemId], shows: .done(itemId: itemId))
+        await send("done", ["id": itemId], shows: .done(itemId: itemId, at: localNow))
     }
 
     /// Another way to plan the week, picked, as the Mac's Other ways' Pick this (17 Dec).
@@ -636,16 +636,17 @@ final class Phone: ObservableObject {
             if let at, let t = itemId == nil || s.timer?.itemId == itemId ? s.timer : s.alongside?.first(where: { $0.itemId == itemId }) {
                 sat(&s, t, until: at)
             }
-            if done, let item { s = apply(.done(itemId: item), to: s, local: local) }
+            if done, let item { s = apply(.done(itemId: item, at: at), to: s, local: local) }
             if itemId == nil || s.timer?.itemId == itemId { s.timer = nil }
             s.alongside?.removeAll { $0.itemId == item }
-        case .done(let itemId):
+        case .done(let itemId, let at):
             if var finished = s.todos.first(where: { $0.id == itemId }) {  // done today: shown so at once (Show done, its card)
                 finished.status = "done"
                 s.doneToday = [finished] + (s.doneToday ?? []).filter { $0.id != itemId }
             }
             s.todos.removeAll { $0.id == itemId }
-            s.plan.blocks.removeAll { $0.itemId == itemId }
+            // its blocks from then on go, as the Mac's next plan drops them; what was begun before stays (18 Dec)
+            s.plan.blocks.removeAll { b in b.itemId == itemId && (at.map { b.start >= $0 } ?? true) }
             if s.timer?.itemId == itemId { s.timer = nil }
             s.alongside?.removeAll { $0.itemId == itemId }
         case .skipped(let key, let itemId):
