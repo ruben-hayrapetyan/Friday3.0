@@ -2076,5 +2076,27 @@ await test("every tap goes with its time: a Start, Stop, meal, nap or sleep tap 
     }
 }
 
+await test("Pause and Switch on the phone leave no hole: what was timed shows as timed, at once (18 Dec)") {
+    // the audit for "every action instant": a pause left a hole until the Mac's sitting came; Switch left the timers
+    // alongside running until the Mac's answer. As the Mac's Start stops the rest (progress.py start)
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!  // History essay since 9
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
+    func sitting(_ t: Snapshot, _ item: Int) -> Snapshot.Block? {
+        t.day("2026-10-19").first { $0.look == "sitting" && $0.itemId == item }
+    }
+    let paused = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(paused.timer == nil && paused.alongside?.map(\.itemId) == [5], "the main timer stopped, the other goes on")
+    check(sitting(paused, 1).map { "\($0.start)–\($0.end)" } == "2026-10-19T09:00–2026-10-19T09:40",
+          "its sitting at once: \(String(describing: sitting(paused, 1)))")
+    let one = Phone.apply(.stopped(itemId: 5, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(one.timer?.itemId == 1 && sitting(one, 5)?.start == "2026-10-19T09:10", "one alongside: its own sitting")
+    let switched = Phone.apply(.started(itemId: 4, title: "Huge report", at: "2026-10-19T09:50"), to: s, local: -1)
+    check(switched.timer?.itemId == 4 && (switched.alongside ?? []).isEmpty, "Switch: the rest stop at once")
+    check(sitting(switched, 1)?.end == "2026-10-19T09:50" && sitting(switched, 5)?.end == "2026-10-19T09:50",
+          "each a sitting, to the switch")
+    let again = Phone.apply(.stopped(itemId: nil, done: false, at: nil), to: s, local: -1)
+    check(again.timer == nil && sitting(again, 1) == nil, "no time said (an older send): as before, no sitting guessed")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

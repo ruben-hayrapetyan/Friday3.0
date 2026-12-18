@@ -372,6 +372,16 @@ final class FridayPhoneScreenTests: XCTestCase {
         shot("drag-day-end")
     }
 
+    func testPausingShowsWhatWasTimedAtOnce() {
+        // 18 Dec, the audit for "every action instant": a pause left a hole on the day until the Mac's sitting came; the
+        // sample's timer on Math homework 9, paused: its sitting on the day at once (the sample has no Mac to answer)
+        let timed = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block.sitting' AND label BEGINSWITH %@", "Timed Math homework 9")).firstMatch
+        XCTAssertFalse(timed.exists, "timing it: no sitting yet")
+        app.buttons["Pause the timer"].firstMatch.tap()
+        XCTAssert(timed.waitForExistence(timeout: 2), "what was timed, at once")
+        shot("paused-sitting")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its

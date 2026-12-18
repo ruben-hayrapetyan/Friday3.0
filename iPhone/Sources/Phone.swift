@@ -17,7 +17,7 @@ enum Change: Equatable, Codable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
     case addedEvent(title: String, start: String, end: String)
     case started(itemId: Int, title: String, at: String)
-    case stopped(itemId: Int?, done: Bool)  // nil: the main timer; else one timed alongside it
+    case stopped(itemId: Int?, done: Bool, at: String? = nil)  // nil: the main timer; else one alongside; at: when
     case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
     case done(itemId: Int)
     case skipped(key: String)
@@ -359,7 +359,7 @@ final class Phone: ObservableObject {
         var input: [String: Any] = done ? ["done": true] : [:]
         if let itemId { input["id"] = itemId }
         input["at"] = at ?? tapped  // the time you chose ("Forgot to stop?"), else the tap's
-        await send("stop", input, shows: .stopped(itemId: itemId, done: done))
+        await send("stop", input, shows: .stopped(itemId: itemId, done: done, at: at ?? localNow))
     }
 
     /// When you really started what's being timed ("Wrong start time?", as the Mac's Now bar asks it): earlier, when you
@@ -604,6 +604,16 @@ final class Phone: ObservableObject {
 
     // MARK: - a change on top of a snapshot
 
+    /// What a timer timed, until `until`, as a sitting on the calendar (as the Mac's sessions are drawn): shown until the
+    /// Mac's own comes with its next snapshot.
+    private static func sat(_ s: inout Snapshot, _ t: Snapshot.Timer, until: String) {
+        guard let id = t.itemId, let start = t.started, until > start else { return }
+        let preset = s.todos.first { $0.id == id }?.preset
+        let sitting = Snapshot.Block(key: "S\(id)@\(start)", itemId: id, title: t.title ?? "", preset: preset, start: start,
+                                     end: until, fixed: false, paint: nil)
+        s.plan.sessions = (s.plan.sessions ?? []).filter { $0.key != sitting.key } + [sitting]
+    }
+
     static func apply(_ change: Change, to snapshot: Snapshot, local: Int) -> Snapshot {
         var s = snapshot
         switch change {
@@ -612,9 +622,17 @@ final class Phone: ObservableObject {
         case .addedEvent(let title, let start, let end):
             s.plan.fixed.append(Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event"))
         case .started(let itemId, let title, let at):
+            // as the Mac's Start: what was timed stops, the main timer and those alongside, each a sitting at once
+            // (18 Dec: Switch left the others running until the Mac's answer)
+            for t in [s.timer].compactMap({ $0 }) + (s.alongside ?? []) { sat(&s, t, until: at) }
+            s.alongside = []
             s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)
-        case .stopped(let itemId, let done):
+        case .stopped(let itemId, let done, let at):
             let item = itemId ?? s.timer?.itemId
+            // what it timed, a sitting at once (18 Dec: a pause left a hole until the Mac's sitting came)
+            if let at, let t = itemId == nil || s.timer?.itemId == itemId ? s.timer : s.alongside?.first(where: { $0.itemId == itemId }) {
+                sat(&s, t, until: at)
+            }
             if done, let item { s = apply(.done(itemId: item), to: s, local: local) }
             if itemId == nil || s.timer?.itemId == itemId { s.timer = nil }
             s.alongside?.removeAll { $0.itemId == item }
