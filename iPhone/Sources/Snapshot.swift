@@ -40,6 +40,84 @@ struct Snapshot: Decodable, Equatable {
     // from `pastFrom` to today's start, taken into `plan` as it's read; none from a Mac that doesn't send it
     var past: Plan? = nil
     var pastFrom: String? = nil
+    // How the Mac looks (17 Dec, the user: "does the app copy over display settings from the real friday or not. if
+    // not it should"), and the week's first day; none from a Mac that doesn't send them: the phone's own
+    var look: LookOut? = nil
+    var weekStart: String? = nil
+    // Each day's sleep and break, from pastFrom to the end of the plan's weeks, and the deadlines a year ahead, as the
+    // Mac's calendar says them (17 Dec: its breaks, deadlines and sleep bands on the phone); none from an older Mac
+    var days: [CalendarDay]? = nil
+    var dues: [Due]? = nil
+    var breakDays: [BreakDay]? = nil  // each break day's list (vacation_day), to tick off (17 Dec: "Show + tick off")
+    var rules: [String: String]? = nil  // each rule's sentence by its name (the Rules page's): Try elsewhere's costs
+
+    /// A break day's list (VacationDayOut): what to get done that day, ticked off or not.
+    struct BreakDay: Codable, Equatable {
+        var date: String
+        var vacation: Break? = nil
+        var items: [BreakThing]
+    }
+
+    /// One thing on a break day's list (VacationThing): a task by name, no times.
+    struct BreakThing: Codable, Equatable {
+        var itemId: Int
+        var title: String
+        var area: String? = nil
+        var preset: String? = nil
+        var ticked: Bool
+        var done: Bool
+        var timedMin: Int
+    }
+
+    /// The break `date` is on, if any.
+    func breakOn(_ date: String) -> Break? { days?.first { $0.date == date }?.vacation }
+
+    /// A day as the Mac's calendar heads it (CalendarDay): its limit, its night (wind-down from `bedtime` to `core`,
+    /// the core night to the next morning's `wake`) and the break it's on.
+    struct CalendarDay: Codable, Equatable {
+        var date: String
+        var capHours: Double
+        var pace: String? = nil
+        var bedtime: String
+        var core: String
+        var wake: String
+        var vacation: Break? = nil
+    }
+
+    /// The break a day is on (VacationDay): Off or Light (about workMin of work), which of its days, its list so far.
+    struct Break: Codable, Equatable {
+        var id: Int
+        var name: String
+        var mode: String
+        var dayN: Int
+        var days: Int
+        var workMin: Int
+        var keepSleep: Bool? = nil
+        var things: Int? = nil
+        var ticked: Int? = nil
+    }
+
+    /// A deadline, as the Mac's calendar marks it (DueMarker).
+    struct Due: Codable, Equatable {
+        var itemId: Int
+        var title: String
+        var due: String
+    }
+
+    /// The Mac's Settings → Appearance, as its settings keep it (`look`, src/friday/core/settings.py Look).
+    struct LookOut: Codable, Equatable, Hashable {
+        var theme: String
+        var accentHue: Int
+        var blocks: String
+        var headFont: String
+        var headWeight: String
+        var hours: String
+        var deadlines: String
+        var todoRows: String
+
+        static let standard = LookOut(theme: "Match system", accentHue: 255, blocks: "Soft", headFont: "Serif",
+                                      headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact")
+    }
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
     static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)
@@ -394,8 +472,10 @@ struct Snapshot: Decodable, Equatable {
         // the calendar's day, midnight to midnight, as the Mac's Plan page draws it (17 Dec): what runs over midnight
         // shows on both days
         let on = { (b: Block) in Words.covers(b.start, b.end, on: date) }
+        // a break day has a list, not times (17 Dec, as the Mac's Grid.tsx): its planned blocks aren't drawn
+        let away = Set((days ?? []).filter { $0.vacation != nil }.map(\.date))
         let work = showing.plan
-            ? plan.blocks.filter { on($0) && (pastPlan || $0.state == nil)
+            ? plan.blocks.filter { on($0) && (pastPlan || $0.state == nil) && !away.contains(Words.calendarDay($0.start))
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
         let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
             var b = sitting

@@ -347,11 +347,79 @@ final class FridayPhoneUITests: XCTestCase {
         app.buttons["Today"].tap()
     }
 
+    /// A port here that takes a connection and never answers: a link that hasn't answered yet. (17 Dec: the address
+    /// this used, 10.255.255.1, is refused at once on some networks, so the phone said it can't reach iCloud instead.)
+    /// Listening without accepting: the system completes each connection, and nobody ever reads or replies.
+    func silentPort() -> (Int32, Int) {
+        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var here = sockaddr_in()
+        here.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        here.sin_family = sa_family_t(AF_INET)
+        here.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: &here) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, size) }
+        }
+        XCTAssertEqual(bound, 0, "a port on this machine")
+        listen(socket, 16)
+        _ = withUnsafeMutablePointer(to: &here) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(socket, $0, &size) }
+        }
+        return (socket, Int(UInt16(bigEndian: here.sin_port)))
+    }
+
+    func test8d_tryElsewhereAsksTheMacForTheCheapestOtherPlace() {
+        // 17 Dec, the user chose the Mac's Try elsewhere for the phone: the Mac's planner answers, through the link, with
+        // the cheapest other place and what it costs rule by rule (Move there pins it, as the Mac's does), or why not
+        XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Calendar"].tap()
+        app.buttons["Today"].tap()
+        let paper = block("Seminar paper")
+        XCTAssert(paper.waitForExistence(timeout: 30) && scrolled(to: paper))
+        paper.tap()
+        let ask = app.buttons["elsewhere"]
+        XCTAssert(ask.waitForExistence(timeout: 5), "Try elsewhere, on planned work")
+        ask.tap()
+        let said = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR label BEGINSWITH %@ OR label CONTAINS %@",
+                                                        " costs ", "Nowhere else", "under way")).firstMatch
+        XCTAssert(said.waitForExistence(timeout: 90), "the Mac's answer")
+        shot("8d-elsewhere")
+        let move = app.buttons["elsewhere.move"]
+        if move.exists {
+            move.tap()
+            let pinned = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pinned Seminar paper")).firstMatch
+            XCTAssert(pinned.waitForExistence(timeout: 10), "moved there, as the Mac's Move there pins it")
+            XCTAssert(app.descendants(matching: .any)["detail.title"].exists, "the card stays open")
+        }
+        app.swipeDown(velocity: .fast)
+    }
+
+    func test8e_otherWaysAreFoundByTheMacAndOneIsPicked() {
+        // 17 Dec, the user chose the Mac's Other ways for the phone: found by the Mac's planner one at a time, through
+        // the link, each a card as it comes; Pick this plans the week its way, as the Mac's does
+        XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Calendar"].tap()
+        app.buttons["View"].tap()
+        app.buttons["Other ways…"].tap()
+        XCTAssert(app.staticTexts["Other ways"].waitForExistence(timeout: 5), "the sheet")
+        let pick = app.buttons.matching(identifier: "way.pick").firstMatch
+        let none = app.staticTexts["No other way would change much."]
+        let ended = NSPredicate { _, _ in pick.exists || none.exists }
+        wait(for: [XCTNSPredicateExpectation(predicate: ended, object: nil)], timeout: 400)
+        shot("8e-other-ways")
+        if pick.exists {
+            pick.tap()
+            XCTAssertFalse(app.staticTexts["Other ways"].waitForExistence(timeout: 3), "picked: the sheet closes, as the Mac's")
+        }
+    }
+
     func test7c_lookingForTheMacItsRingTurns() {
         // 12 Dec, the user: "when it says looking for friday on your mac, there should be some sort of loading
         // animation": a link that doesn't answer yet keeps the phone looking
         app.terminate()
-        app.launchEnvironment["FRIDAY_STANDIN"] = "http://10.255.255.1/"  // an address that never answers: still looking
+        let (silent, port) = silentPort()
+        defer { close(silent) }
+        app.launchEnvironment["FRIDAY_STANDIN"] = "http://127.0.0.1:\(port)/"  // takes the call, never answers: looking
         app.launch()
         let looking = app.descendants(matching: .any)["looking"]
         XCTAssert(looking.waitForExistence(timeout: 10))

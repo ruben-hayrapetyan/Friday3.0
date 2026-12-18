@@ -1,3 +1,4 @@
+import CoreText
 import Combine
 import Foundation
 
@@ -63,6 +64,17 @@ final class MemoryZone: RecordStore {
                       "body": LinkZone.packed(data)!]
         change += 1
         records["snapshot/\(mac)"] = (LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: fields), change)
+    }
+
+    /// The Mac answering a question, as PhoneLink.answer does: its answer packed in the Result's message, the
+    /// question gone.
+    func macAnswers(_ question: LinkRecord, answer: [String: Any]) {
+        let key = LinkZone.id(of: question.name)
+        let packed = LinkZone.packed(try! JSONSerialization.data(withJSONObject: answer))!
+        change += 1
+        records["result/\(key)"] = (LinkRecord(type: "Result", name: "result/\(key)",
+            fields: ["ok": "true", "message": packed, "command": question.fields["name"] ?? ""]), change)
+        records[question.name] = nil
     }
 
     /// The Mac answering a command, as PhoneLink.run does: a Result, the command gone.
@@ -323,16 +335,30 @@ await test("to-do: grouped and sorted as the Mac lists it, every grouping and so
           "a search: within the groups")
 }
 
-await test("month: its days in weeks from Sunday, the months either side; why a day lists nothing") {
-    let november = MonthGrid(of: "2026-11-12")  // 1 November 2026 is a Sunday
+await test("month: its days in weeks from the Mac's first weekday, the months either side; why a day lists nothing") {
+    // 17 Dec: the Mac's week start (Settings → Schedule), as its month starts its rows (MonthView.tsx); Monday if unsaid
+    let november = MonthGrid(of: "2026-11-12", weekStart: "sun")  // 1 November 2026 is a Sunday
     check(november.weeks.first?.first == "2026-11-01" && november.weeks.count == 5, "\(november.weeks.first ?? [])")
     check(november.weeks.last == ["2026-11-29", "2026-11-30", nil, nil, nil, nil, nil], "the last week, filled out")
     check(november.weeks.allSatisfy { $0.count == 7 } && november.weeks.flatMap { $0 }.compactMap { $0 }.count == 30, "30 days")
     check((november.before, november.after) == ("2026-10-01", "2026-12-01"), "\(november.before ?? "") \(november.after ?? "")")
-    let february = MonthGrid(of: "2027-02-14")  // a Monday first; 28 days
+    let february = MonthGrid(of: "2027-02-14", weekStart: "sun")  // a Monday first; 28 days
     check(february.weeks.first == [nil, "2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06"], "Monday the 1st")
     check(february.after == "2027-03-01" && MonthGrid(of: "2027-01-31").before == "2026-12-01", "across a year")
+    let mondays = MonthGrid(of: "2026-11-12")  // the Mac's own default
+    check(mondays.weeks.first == [nil, nil, nil, nil, nil, nil, "2026-11-01"] && mondays.weeks.count == 6,
+          "Monday first: Sunday the 1st, last: \(mondays.weeks.first ?? [])")
+    check(MonthGrid(of: "2027-02-14", weekStart: "mon").weeks.first?.first == "2027-02-01", "Monday the 1st, first")
+    check(MonthGrid(of: "2026-11-12", weekStart: "sat").weeks.first?.prefix(2) == [nil, "2026-11-01"], "Saturday first")
+    check(MonthGrid.letters("mon") == ["M", "T", "W", "T", "F", "S", "S"] && MonthGrid.letters("sun").first == "S"
+          && MonthGrid.letters("wed") == ["W", "T", "F", "S", "S", "M", "T"], "the letters over it")
     check(Lists.empty("2026-11-11", today: "2026-11-12") == "Before today: Friday on your Mac has the past.", "before")
+    // 17 Dec: the phone has the four weeks before today (past_from): a day there with nothing in it had nothing, and
+    // only what's before them is the Mac's alone
+    check(Lists.empty("2026-11-11", today: "2026-11-12", pastFrom: "2026-10-15") == "Nothing planned.", "a day it has")
+    check(Lists.empty("2026-10-15", today: "2026-11-12", pastFrom: "2026-10-15") == "Nothing planned.", "its first day")
+    check(Lists.empty("2026-10-14", today: "2026-11-12", pastFrom: "2026-10-15")
+          == "Before Thu, Oct 15: Friday on your Mac has the past.", "further back")
     check(Lists.empty("2026-11-19", today: "2026-11-12") == "Nothing on your calendar.", "past the week: the calendar's")
     check(Lists.empty("2027-11-13", today: "2026-11-12") == "Friday reads your calendars a year ahead.", "past the year")
     check(Lists.empty("2027-11-12", today: "2026-11-12") == "Nothing on your calendar.", "a year on: still read")
@@ -1713,6 +1739,297 @@ await test("past: the Mac's four weeks before today are drawn, and the calendar 
           "four back, this one, a year on: \(weeks.prefix(5)) … \(weeks.last ?? "")")
     check(Day.weekIndex("2026-10-15", today: "2026-10-19", earliest: "2026-09-21") == 3, "Oct 15 is in the week before")
     check(Day.weeks(today: "2026-10-19", earliest: nil).first == "2026-10-19", "no past: this week first")
+}
+
+await test("a drag a block's hold took isn't a swipe to another day, either way it drifts (17 Dec)") {
+    // 17 Dec, the gate: a block held and moved with the finger drifting 70 points right turned the day back, once the
+    // phone could go back past today (it couldn't before, which hid it); a drift left turned it on
+    let start = Date(timeIntervalSince1970: 1_000_000)
+    check(!Day.turns(held: true, heldEnded: nil, at: start), "held now: not a swipe")
+    check(!Day.turns(held: false, heldEnded: start, at: start.addingTimeInterval(0.2)), "let go just now: not a swipe")
+    check(Day.turns(held: false, heldEnded: start, at: start.addingTimeInterval(1)), "a swipe a moment later turns it")
+    check(Day.turns(held: false, heldEnded: nil, at: start), "no hold: a swipe turns it")
+}
+
+await test("the phone wears the Mac's look: its theme, its ink and solid blocks (17 Dec)") {
+    // the user: "does the app copy over display settings from the real friday or not. if not it should"
+    let sent = changed { json in
+        json["look"] = ["theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo",
+                        "head_weight": "Black", "hours": "All day", "deadlines": "Lanes", "todo_rows": "Detailed"]
+        json["week_start"] = "sun"
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    check(s.look?.theme == "Dark" && s.look?.accentHue == 30 && s.look?.blocks == "Solid" && s.weekStart == "sun",
+          "read: \(String(describing: s.look))")
+    let none = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(none.look == nil && none.weekStart == nil, "a Mac that sends none: the phone's own")
+    check(Snapshot.LookOut.standard == Snapshot.LookOut(theme: "Match system", accentHue: 255, blocks: "Soft",
+          headFont: "Serif", headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact"),
+          "the Mac's defaults (settings.Look)")
+    // the Mac's own inks, hue by hue (web/src/theme/look.ts accentHex)
+    for (hue, light, dark) in [(255, 0x1b395e, 0x91b4e1), (30, 0x582720, 0xdda095), (140, 0x21411a, 0x98bd90)] as [(Int, UInt32, UInt32)] {
+        check(Ink.accentHex(hue, light: true) == light && Ink.accentHex(hue, light: false) == dark,
+              "hue \(hue): \(String(Ink.accentHex(hue, light: true), radix: 16)) \(String(Ink.accentHex(hue, light: false), radix: 16))")
+    }
+    for hue in stride(from: 0, to: 360, by: 15) {  // words on the ink stay readable whatever the hue (13 Dec's 2 to 1)
+        check(Ink.contrast(0xffffff, Ink.accentHex(hue, light: true)) >= 4.5, "white on the ink, hue \(hue)")
+        check(Ink.contrast(0x0f1113, Ink.accentHex(hue, light: false)) >= 4.5, "the night on the pale ink, hue \(hue)")
+        check(Ink.contrast(0xffffff, Ink.deepHex(hue)) >= 4.5, "white on the deep ink, hue \(hue)")
+    }
+    check(Ink.dark("Dark") == true && Ink.dark("Light") == false && Ink.dark("Match system") == nil, "theme")
+    // solid: work filled with its paint, as the Mac's skin; events, meals, maybes and what's done keep the wash
+    let work = s.plan.blocks.first { $0.isWork && !$0.isFixed && $0.preset != "Routine" && $0.tentative != true }!
+    check(Day.tileLook(work, solid: true).solid && !Day.tileLook(work, solid: true).stripe, "work, solid")
+    check(!Day.tileLook(work, solid: false).solid, "work, soft")
+    let event = s.day("2026-10-19").first { $0.isFixed }!  // an event, as the day draws it
+    check(!Day.tileLook(event, solid: true).solid, "an event keeps its wash")
+    var meal = work
+    meal.preset = "Routine"
+    check(!Day.tileLook(meal, solid: true).solid, "a meal keeps its wash")
+    var maybe = work
+    maybe.tentative = true
+    check(!Day.tileLook(maybe, solid: true).solid, "could fit here: as it was")
+}
+
+await test("the phone heads things in the Mac's face and weight, each face it may ask for bundled (17 Dec)") {
+    // the Mac's Heading face (Serif, Archivo, Inter) and weight (Bold, Black), as look.ts weighs them: Archivo 700/900,
+    // Inter 700/800, the serif 600/700; a heading drawn semibold is the heading weight, regular stays regular
+    check(Ink.face("Serif", "Bold", 600) == nil && Ink.face("Serif", "Black", 600) == nil, "the serif: the system's")
+    check(Ink.serifWeight("Bold", 600) == 600 && Ink.serifWeight("Black", 600) == 700 && Ink.serifWeight("Black", 900) == 900,
+          "the serif, a step heavier in Black")
+    check(Ink.face("Archivo", "Bold", 600) == "ArchivoSemiBold-Bold", "Archivo, Bold: \(Ink.face("Archivo", "Bold", 600) ?? "-")")
+    check(Ink.face("Archivo", "Black", 600) == "ArchivoSemiBold-Black", "Archivo, Black")
+    check(Ink.face("Inter", "Bold", 600) == "Inter-Bold" && Ink.face("Inter", "Black", 600) == "Inter-ExtraBold", "Inter")
+    check(Ink.face("Inter", "Black", 400) == "Inter-Regular" && Ink.face("Archivo", "Bold", 500) == "ArchivoSemiBold-SemiBold",
+          "lighter words stay lighter")
+    check(Ink.face("Archivo", "Bold", 700) == "ArchivoSemiBold-ExtraBold", "a bold heading, heavier than the heading weight")
+    // every face it may ask for is in the app (Resources/Fonts), by the name it asks
+    var bundled = Set<String>()
+    for file in (try? FileManager.default.contentsOfDirectory(atPath: "Resources/Fonts")) ?? [] where file.hasSuffix(".ttf") {
+        let url = URL(fileURLWithPath: "Resources/Fonts/\(file)") as CFURL
+        for d in (CTFontManagerCreateFontDescriptorsFromURL(url) as? [CTFontDescriptor]) ?? [] {
+            if let name = CTFontDescriptorCopyAttribute(d, kCTFontNameAttribute) as? String { bundled.insert(name) }
+        }
+    }
+    var asked = Set<String>()
+    for face in ["Archivo", "Inter"] { for weight in ["Bold", "Black"] { for w in stride(from: 100, through: 900, by: 100) {
+        if let name = Ink.face(face, weight, w) { asked.insert(name) }
+    } } }
+    check(!asked.isEmpty && asked.isSubset(of: bundled), "missing: \(asked.subtracting(bundled).sorted())")
+}
+
+await test("a to-do's progress in the Mac's words, for the two-line rows (17 Dec)") {
+    // the Mac's View options → Rows → Two lines (look todo_rows "Detailed"): a bar and its words (todo/groups.ts progress)
+    var t = Snapshot.Todo(id: 1, title: "Essay", preset: "Assignment", when: nil, due: nil)
+    t.doneMin = 45; t.remainingMin = 75
+    check(Lists.progress(t) == (0.375, "45m of 2h"), "\(Lists.progress(t))")
+    t.doneMin = 0; t.remainingMin = 90
+    check(Lists.progress(t) == (0, "1h 30m to do"), "nothing done")
+    t.doneMin = nil; t.remainingMin = nil
+    check(Lists.progress(t) == (0, "No length yet"), "no length")
+    t.amount = "open"
+    check(Lists.progress(t) == (0, "Fills free time"), "ongoing")
+}
+
+await test("the day's hours and its nights, as the Mac's grid shows them (17 Dec)") {
+    // the user chose the Mac's sleep and wind-down bands and Hours shown for the phone (Grid.tsx: fitAxis, Nights)
+    func night(_ date: String, _ next: String) -> [String: Any] {
+        ["date": date, "cap_hours": 10.0, "bedtime": "\(date)T22:00", "core": "\(date)T23:00", "wake": "\(next)T07:30"]
+    }
+    var off = night("2026-10-20", "2026-10-21")
+    off["vacation"] = ["id": 1, "name": "Long weekend", "mode": "off", "day_n": 1, "days": 3, "work_min": 0,
+                       "keep_sleep": false, "things": 2, "ticked": 1] as [String: Any]
+    let nights3: [[String: Any]] = [night("2026-10-18", "2026-10-19"), night("2026-10-19", "2026-10-20"), off]
+    let sent = changed { json in json["days"] = nights3 }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    check(s.days?.count == 3 && s.days?[2].vacation?.name == "Long weekend" && s.days?[2].vacation?.keepSleep == false,
+          "read: \(String(describing: s.days?.last))")
+    let days = s.days ?? []
+    let nine = [("2026-10-19T09:00", "2026-10-19T10:00")]
+    check(Day.axis(waking: false, on: ["2026-10-19"], days: days, things: nine, dayStart: 240) == Day.Axis(start: 0, end: 1440),
+          "all day: midnight to midnight")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine, dayStart: 240) == Day.Axis(start: 420, end: 1380),
+          "waking: from the morning's wake (7:30, its hour) to the core night's start (11pm)")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T01:00", "2026-10-19T01:30")],
+                   dayStart: 240).start == 0, "something in the small hours: from midnight")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T05:15", "2026-10-19T06:00")],
+                   dayStart: 240).start == 300, "something before waking: from its hour")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T22:30", "2026-10-19T23:40")],
+                   dayStart: 240).end == 1440, "something past the night's start: to its hour")
+    check(Day.axis(waking: true, on: ["2026-11-30"], days: days, things: [], dayStart: 240) == Day.Axis(start: 0, end: 1440),
+          "a day the Mac sent no sleep for: all of it")
+    // the nights: the one before (its core to the wake) and this one's wind-down, then its core; never on a break that
+    // drops your sleep schedule
+    let allDay = Day.Axis(start: 0, end: 1440)
+    let nights = Day.nights(on: "2026-10-19", days: days, axis: allDay)
+    check(nights == [Day.Night(start: 0, end: 450, core: true), Day.Night(start: 1320, end: 1380, core: false),
+                     Day.Night(start: 1380, end: 1440, core: true)], "\(nights)")
+    check(Day.nights(on: "2026-10-19", days: days, axis: Day.Axis(start: 420, end: 1380))
+          == [Day.Night(start: 420, end: 450, core: true), Day.Night(start: 1320, end: 1380, core: false)], "within the hours shown")
+    check(Day.nights(on: "2026-10-20", days: days, axis: allDay).isEmpty, "a break off your sleep schedule: none")
+}
+
+await test("a day's deadlines as the Mac's due row lists them: late first, three, and how many more (17 Dec)") {
+    // the user chose the Mac's deadlines for the phone (DueRow.tsx dayDues, dueAt)
+    let dues = [Snapshot.Due(itemId: 1, title: "Lab report", due: "2026-10-19T23:59"),
+                Snapshot.Due(itemId: 2, title: "Reading quiz", due: "2026-10-19T09:00"),  // late at noon
+                Snapshot.Due(itemId: 3, title: "Essay", due: "2026-10-19T17:00"),
+                Snapshot.Due(itemId: 4, title: "Problem set", due: "2026-10-19T17:00"),
+                Snapshot.Due(itemId: 5, title: "Next week's", due: "2026-10-26T09:00")]
+    let day = Day.dayDues(dues, on: "2026-10-19", now: "2026-10-19T12:00")
+    check(day.all.map(\.itemId) == [2, 3, 4, 1], "late first, then by when, then by name: \(day.all.map(\.title))")
+    check(day.shown.map(\.itemId) == [2, 3, 4] && day.more == 1, "three, and one more")
+    check(Day.dayDues(dues, on: "2026-10-26", now: "2026-10-19T12:00").more == 0, "a day with one: no more")
+    let words = Words(clock: "12h")
+    check(Day.dueAt(dues[0], words) == "end of day" && Day.dueAt(dues[2], words) == "5pm", "when")
+}
+
+await test("a break on the phone, as the Mac shows one: its words, its day's list, no planned times (17 Dec)") {
+    // the user on breaks: "Show + tick off" (breaks/BreakRow.tsx lineWords, now/Dock.tsx BreakTap)
+    let away: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120,
+                               "keep_sleep": false, "things": 2, "ticked": 1]
+    let things: [[String: Any]] = [
+        ["item_id": 1, "title": "History essay", "area": NSNull(), "preset": "Assignment", "ticked": true, "done": false,
+         "timed_min": 30],
+        ["item_id": 2, "title": "Reading", "area": NSNull(), "preset": "Reading", "ticked": false, "done": false,
+         "timed_min": 0]]
+    let day: [String: Any] = ["date": "2026-10-19", "cap_hours": 10.0, "bedtime": "2026-10-19T22:00",
+                              "core": "2026-10-19T23:00", "wake": "2026-10-20T07:30", "vacation": away]
+    let sent = changed { json in
+        json["days"] = [day]
+        json["break_days"] = [["date": "2026-10-19", "vacation": away, "items": things] as [String: Any]]
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    let list = s.breakDays?.first
+    check(list?.items.map(\.title) == ["History essay", "Reading"] && list?.items.first?.ticked == true, "read")
+    check(s.breakOn("2026-10-19")?.name == "Long weekend" && s.breakOn("2026-10-20") == nil, "the day it's on")
+    var v = s.breakOn("2026-10-19")!
+    check(Lists.breakNote(v) == "Light · about 2h a day" && Lists.breakLine(v) == "1 thing to do", "a light day")
+    v.ticked = 2
+    check(Lists.breakLine(v) == "All done", "all done")
+    v.things = 0
+    check(Lists.breakLine(v) == "Nothing to do", "nothing on it")
+    v.mode = "off"
+    check(Lists.breakNote(v) == "Off" && Lists.breakLine(v) == "Off", "an off day")
+    check(Lists.breakToday(list!) == "1 thing to do today", "the Now bar's: \(Lists.breakToday(list!))")
+    var done = list!
+    done.items = done.items.map { var t = $0; t.ticked = true; return t }
+    check(Lists.breakToday(done) == "today's list is done", "all ticked")
+    done.vacation?.mode = "off"
+    check(Lists.breakToday(done) == "nothing to do today", "off")
+    // its planned times aren't drawn (Grid.tsx: a break day has a list, not times); its events are
+    let plain = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(plain.day("2026-10-19").contains { !$0.isFixed && $0.look == nil }, "planned work, without the break")
+    check(!s.day("2026-10-19").contains { !$0.isFixed && $0.look == nil }, "none on the break")
+    check(s.day("2026-10-19").filter(\.isFixed).count == plain.day("2026-10-19").filter(\.isFixed).count, "its events, all")
+    // the Now bar on a break day (Dock.tsx nowRow): the break's line, unless you're timing or in an event
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    check(Day.breakRow(s, .free(next: nil), today: "2026-10-19"), "free: the break's line")
+    check(!Day.breakRow(s, .timing(itemId: 1, title: "History essay", since: nil, block: nil), today: "2026-10-19"), "timing")
+    check(!Day.breakRow(s, .on(event), today: "2026-10-19"), "in an event")
+    check(!Day.breakRow(s, .free(next: nil), today: "2026-10-20"), "a day not on a break")
+    // ticked off on the phone: shown at once, the day's count with it, until the Mac's answer says so too
+    let ticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 2, ticked: true), to: s, local: -1)
+    check(ticked.breakDays?.first?.items.allSatisfy(\.ticked) == true, "ticked at once")
+    check(ticked.breakOn("2026-10-19")?.ticked == 2 && ticked.breakDays?.first?.vacation?.ticked == 2, "the count with it")
+    let unticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 1, ticked: false), to: ticked, local: -1)
+    check(unticked.breakDays?.first?.items.filter(\.ticked).map(\.itemId) == [2] && unticked.breakOn("2026-10-19")?.ticked == 1,
+          "and back")
+}
+
+await test("a question asked of the Mac: its answer comes back, or why not, or nothing in time (17 Dec)") {
+    // the user chose the Mac's Try elsewhere and Other ways for the phone: each a question the Mac's planner answers
+    let (phone, zone) = await linked()
+    func asked(_ name: String) async -> LinkRecord {
+        while !zone.commands.contains(where: { $0.fields["name"] == name }) { try? await Task.sleep(nanoseconds: 5_000_000) }
+        return zone.commands.first { $0.fields["name"] == name }!
+    }
+    async let elsewhere = phone.ask("why_not", ["key": "T1@2026-10-19T09:00"], within: 5)
+    let question = await asked("why_not")
+    check(question.fields["input"]?.contains("T1@2026-10-19T09:00") == true, "asked with its input: \(question.fields)")
+    zone.macAnswers(question, answer: ["to_start": "2026-10-19T14:00", "to_end": "2026-10-19T16:00", "total": 12])
+    await phone.refresh()
+    if case .answer(let data) = await elsewhere,
+       let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        check(said["to_start"] as? String == "2026-10-19T14:00" && said["total"] as? Int == 12, "its answer: \(said)")
+    } else {
+        check(false, "answered")
+    }
+    check(phone.sent.isEmpty && phone.said == nil, "a question, not a change: nothing to undo, no toast")
+    async let refused = phone.ask("other_way", ["seed": 1], within: 5)
+    zone.macAnswers(await asked("other_way"), ok: false, message: "Friday on your Mac couldn't find another way")
+    await phone.refresh()
+    if case .refused(let words) = await refused {
+        check(words == "Friday on your Mac couldn't find another way", words)
+    } else {
+        check(false, "refused, in words")
+    }
+    let unheard = await phone.ask("why_not", ["key": "T1@2026-10-19T09:00"], within: 0.05)
+    check(unheard == .unanswered, "nothing in time: \(unheard)")
+}
+
+await test("Try elsewhere, as the Mac's: which blocks offer it, its answer in the Mac's words (17 Dec)") {
+    // the user chose the Mac's Try elsewhere for the phone (web/src/plan/Elsewhere.tsx, BlockPopover.tsx)
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: changed { json in
+        json["rules"] = ["wind_down": "Wind down before bed", "spread": "Spread work over the week"]
+    }))!)!
+    var work = s.plan.blocks.first { $0.isWork && !$0.isFixed && $0.state == nil }!
+    check(Elsewhere.offered(work), "planned work")
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    check(!Elsewhere.offered(event), "not an event")
+    work.look = "sitting"
+    check(!Elsewhere.offered(work), "not what you timed")
+    work.look = nil; work.state = "missed"
+    check(!Elsewhere.offered(work), "not a block missed")
+    let json = #"{"key": "T1@2026-10-19T09:00", "to_start": "2026-10-20T14:00", "to_end": null, "wall": null, "difference": {"wind_down": 120, "spread": -30, "focus": 0}, "total": 90, "note": null}"#
+    let found = try JSONDecoder.snake.decode(Elsewhere.Found.self, from: Data(json.utf8))
+    check(Elsewhere.cost(found, s.words, today: "2026-10-19") == "Tue 2pm costs 0.9 points more:", Elsewhere.cost(found, s.words, today: "2026-10-19"))
+    check(Elsewhere.lines(found, rules: s.rules ?? [:]).map { "\($0.0) \($0.1)" } == ["Wind down before bed +1.2", "Spread work over the week -0.3"],
+          "by each rule's sentence, the biggest first: \(Elsewhere.lines(found, rules: s.rules ?? [:]))")
+    check(Elsewhere.movedEnd(found, length: 120) == "2026-10-20T16:00", "where it would end: its length on")
+    var free = found
+    free.total = 0
+    check(Elsewhere.cost(free, s.words, today: "2026-10-19") == "Tue 2pm costs no more.", "no more")
+    var none = found
+    none.toStart = nil; none.wall = "its deadline"
+    check(Elsewhere.nowhere(none) == "Nowhere else it can go (its deadline).", "a wall")
+    none.wall = nil
+    check(Elsewhere.nowhere(none) == "Nowhere else is better.", "nowhere better")
+    none.note = "It's under way: nothing left to move."
+    check(Elsewhere.nowhere(none) == "It's under way: nothing left to move.", "the server's note")
+    check(Elsewhere.lines(found, rules: [:]).first?.0 == "wind down", "a rule it has no sentence for: its name in words")
+}
+
+await test("other ways, found one at a time as the Mac finds them, said in its words (17 Dec)") {
+    // the user chose the Mac's Other ways for the phone (web/src/plan/finding.ts, OtherWays.tsx)
+    let json = #"{"way": {"weights": {"spread": 1.5}, "seed": 1, "summary": "Mornings kept for schoolwork", "blocks": [], "hours": 12.5, "sessions": 9, "late": {"Essay": 1.5}, "rule_totals": {"spread": 40}, "signature": "a"}, "tries": 6, "wanted": 2}"#
+    let one = try JSONDecoder.snake.decode(OtherWays.OneWay.self, from: Data(json.utf8))
+    check(one.way?.summary == "Mornings kept for schoolwork" && one.way?.ruleTotals["spread"] == 40 && one.tries == 6, "read")
+    let way = one.way!
+    check(OtherWays.tags(way) == ["12.5 h", "9 sittings", "1 late"], "\(OtherWays.tags(way))")
+    var calm = way; calm.late = [:]
+    check(OtherWays.tags(calm).last == "nothing late", "nothing late")
+    let t0 = Date(timeIntervalSince1970: 0)
+    var f = OtherWays.Finding(began: t0)
+    check(OtherWays.heading(f, now: t0) == ("Planning your week two more ways. Each shows here as it's ready.", nil), "at first")
+    check(OtherWays.slots(f, now: t0.addingTimeInterval(12)).map(\.line) == ["Planning way 1… 12s", "Next"], "the first planning")
+    f = f.found(way, tries: 6, wanted: 2, now: t0.addingTimeInterval(30))
+    check(f.ways.count == 1 && f.tried == 1 && f.state == .planning && f.lastSeconds == 30, "one found: \(f)")
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(31)).0 == "Planning your week two more ways, about 30s each. 1 of 2 ready.",
+          OtherWays.heading(f, now: t0.addingTimeInterval(31)).0)
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(31)).1 == "You can close this: the ways keep coming while it's closed.", "the note")
+    f = f.found(way, tries: 6, wanted: 2, now: t0.addingTimeInterval(60))  // the same way again: not kept
+    check(f.ways.count == 1 && f.tried == 2, "the same way again: not kept")
+    check(OtherWays.slots(f, now: t0.addingTimeInterval(65)).last?.line == "Planning way 2… 5s, another try: the last came out like yours",
+          "\(OtherWays.slots(f, now: t0.addingTimeInterval(65)).map(\.line))")
+    var other = way; other.signature = "b"
+    f = f.found(other, tries: 6, wanted: 2, now: t0.addingTimeInterval(90))
+    check(f.ways.count == 2 && f.state == .done, "two: done")
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(91)).0 == "Two other ways to plan your week.", "done")
+    var none = OtherWays.Finding(began: t0)
+    for n in 1...6 { none = none.found(nil, tries: 6, wanted: 2, now: t0.addingTimeInterval(Double(n) * 30)) }
+    check(none.state == .done && OtherWays.heading(none, now: t0).0 == "No other way would change much.", "none")
+    check(OtherWays.Finding(began: t0).stopped().state == .stopped, "stopped")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

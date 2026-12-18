@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from friday.api.commands import TimerOut
 from friday.api.types import BlockOut, ItemOut, Model
-from friday.core.settings import TodoView
+from friday.core.settings import Look, TodoView, Weekday
 
 
 class PlanOut(Model):
@@ -1259,6 +1259,10 @@ class PhoneSnapshot(Model):
     # start past the week too (the To-do page's horizon, a project's from its steps'), what you finished today, and the
     # plan's late and slipping work (the Due view says which Friday has late).
     todo_view: TodoView | None = None
+    # How the Mac looks (settings `look`: theme, accent, blocks, heading face, hours, deadlines, to-do rows; none until
+    # its window sends its own) and the week's first day (17 Dec, the user: the phone should copy the display settings)
+    look: Look | None = None
+    week_start: Weekday = "mon"
     next: dict[str, str] = {}  # item id → its next block's start, local
     done_today: list[ItemOut] = []
     late: list[LateItem] = []
@@ -1272,6 +1276,14 @@ class PhoneSnapshot(Model):
     # from `past_from` to today's start: the events, Friday's past plan, what you timed
     past: "PlanOut | None" = None
     past_from: str | None = None
+    # each day's sleep (bedtime, core, wake) and break from past_from to the end of the plan's weeks, and the deadlines
+    # a year ahead, as the calendar query says them (17 Dec: the Mac's breaks, deadlines and sleep bands on the phone)
+    days: list[CalendarDay] = []
+    dues: list[DueMarker] = []
+    # each break day's list among those days, as the Mac's break day lists it (17 Dec, the user: "Show + tick off")
+    break_days: list[VacationDayOut] = []
+    # each rule's sentence by its name, as the Rules page says it: Try elsewhere's costs, rule by rule (17 Dec)
+    rules: dict[str, str] = {}
     ahead: list["AheadEvent"] = []
     sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
     repeats: list["RepeatOut"] = []  # your calendars' repeats past `ahead`, drawn there (11 Dec: "do the proper fix")

@@ -599,13 +599,19 @@ def rule_remove(ctx: Ctx, inp: RuleRef) -> Changed:
     return Changed(message="Deleted")
 
 
+def rule_sentences(ctx: Ctx) -> dict[str, str]:
+    """Each rule's sentence, as the Rules page says it ("Wind down before bed"), by its name."""
+    mine = readings(ctx)
+    return {r.name: words(r, mine, ctx) for r in ctx.settings["rules"]}
+
+
 @query("rules")
 def rules(ctx: Ctx, inp: Empty) -> list[RuleOut]:
     """Every rule in your words: where it came from, its strength, whether it's on and how often the plan keeps it."""
     mine = readings(ctx)
     report = current_report(ctx)
     by_day = report.get("rule_totals_by_day", {})
-    said = {r.name: words(r, mine, ctx) for r in ctx.settings["rules"]}
+    said = rule_sentences(ctx)
     # Only answers about two rules you still have (15 Nov: "Wins over 'spread'" outlived the rule it named).
     wins = [w for w in kv_get(ctx.conn, "rule_wins", [], ctx.user_id) if w["winner"] in said and w["loser"] in said]
     against_each = contradictions([r.model_dump() for r in ctx.settings["rules"]], wins)

@@ -12,6 +12,9 @@ final class FridayPhoneScrollTests: XCTestCase {
         app.launchEnvironment["FRIDAY_STANDIN"] = ""
         app.launchEnvironment["FRIDAY_SAMPLE"] = "quiet"
         app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"
+        // all 24 hours, the room these were written with (17 Dec: the Mac's Waking hours, the phone's default since,
+        // end the sample's day at midnight, too near 2pm for a flick's 120 points)
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "All day", "deadlines": "Chips", "todo_rows": "Compact"}"#
         app.launch()
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
         sleep(1)
@@ -87,6 +90,13 @@ final class FridayPhoneScrollTests: XCTestCase {
         XCTAssertEqual(dayShown(), before, "moving a block never changes the day")
     }
 
+    func testABlockMovedWithAFingerDriftingLeftStaysOnItsDay() {
+        // 17 Dec, the gate: drifting right turned the day back once the phone could go back; the other way, on
+        let before = dayShown()
+        drag(from: blockStart("Gym"), dx: -70, dy: 20, hold: 0.8)
+        XCTAssertEqual(dayShown(), before, "moving a block never changes the day")
+    }
+
     func testADiagonalScrollStaysOnItsDay() {
         let before = dayShown()
         drag(from: CGVector(dx: 0.3, dy: 0.7), dx: 80, dy: -60, velocity: 1500)  // a quick flick, more across than up
@@ -120,6 +130,20 @@ final class FridayPhoneScrollTests: XCTestCase {
                    thenHoldForDuration: 0.1)
         sleep(2)
         print("DAY after a drifting edge drag: \(dayShown())")
+        XCTAssertEqual(dayShown(), before, "lengthening a block never changes the day")
+    }
+
+    func testDraggingABlocksEdgeWithAFingerDriftingLeftStaysOnItsDay() {
+        // 17 Dec: either way the finger drifts, as a moved block's
+        let before = dayShown()
+        let start = blockStart("Gym")
+        app.coordinate(withNormalizedOffset: start).press(forDuration: 0.8)
+        let bottom = app.descendants(matching: .any)["handle.bottom"]
+        XCTAssert(bottom.waitForExistence(timeout: 5))
+        let from = bottom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -55, dy: 25)), withVelocity: 300,
+                   thenHoldForDuration: 0.1)
+        sleep(2)
         XCTAssertEqual(dayShown(), before, "lengthening a block never changes the day")
     }
 }

@@ -2,6 +2,7 @@
  "ahead": [],
  "alongside": [],
  "badge": 1,
+ "break_days": [],
  "calendar_targets": [
   {
    "account": "School",
@@ -92,6 +93,1025 @@
  ],
  "clock": "12h",
  "day_start": "04:00",
+ "days": [
+  {
+   "bedtime": "2026-10-15T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-16T00:30",
+   "date": "2026-10-15",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-16T07:30"
+  },
+  {
+   "bedtime": "2026-10-16T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-17T00:30",
+   "date": "2026-10-16",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-17T08:30"
+  },
+  {
+   "bedtime": "2026-10-18T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-18T01:30",
+   "date": "2026-10-17",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-18T08:30"
+  },
+  {
+   "bedtime": "2026-10-19T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-19T01:30",
+   "date": "2026-10-18",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-19T07:30"
+  },
+  {
+   "bedtime": "2026-10-19T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-20T00:30",
+   "date": "2026-10-19",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-20T07:30"
+  },
+  {
+   "bedtime": "2026-10-20T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-21T00:30",
+   "date": "2026-10-20",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-21T07:30"
+  },
+  {
+   "bedtime": "2026-10-21T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-22T00:30",
+   "date": "2026-10-21",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-22T07:30"
+  },
+  {
+   "bedtime": "2026-10-22T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-23T00:30",
+   "date": "2026-10-22",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-23T07:30"
+  },
+  {
+   "bedtime": "2026-10-23T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-24T00:30",
+   "date": "2026-10-23",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-24T08:30"
+  },
+  {
+   "bedtime": "2026-10-25T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-25T01:30",
+   "date": "2026-10-24",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-25T08:30"
+  },
+  {
+   "bedtime": "2026-10-26T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-26T01:30",
+   "date": "2026-10-25",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-26T07:30"
+  },
+  {
+   "bedtime": "2026-10-26T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-27T00:30",
+   "date": "2026-10-26",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-27T07:30"
+  },
+  {
+   "bedtime": "2026-10-27T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-28T00:30",
+   "date": "2026-10-27",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-28T07:30"
+  },
+  {
+   "bedtime": "2026-10-28T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-29T00:30",
+   "date": "2026-10-28",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-29T07:30"
+  },
+  {
+   "bedtime": "2026-10-29T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-30T00:30",
+   "date": "2026-10-29",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-30T07:30"
+  },
+  {
+   "bedtime": "2026-10-30T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-10-31T00:30",
+   "date": "2026-10-30",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-10-31T08:30"
+  },
+  {
+   "bedtime": "2026-11-01T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-01T01:30",
+   "date": "2026-10-31",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-01T08:30"
+  },
+  {
+   "bedtime": "2026-11-02T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-02T01:30",
+   "date": "2026-11-01",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-02T07:30"
+  },
+  {
+   "bedtime": "2026-11-02T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-03T00:30",
+   "date": "2026-11-02",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-03T07:30"
+  },
+  {
+   "bedtime": "2026-11-03T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-04T00:30",
+   "date": "2026-11-03",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-04T07:30"
+  },
+  {
+   "bedtime": "2026-11-04T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-05T00:30",
+   "date": "2026-11-04",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-05T07:30"
+  },
+  {
+   "bedtime": "2026-11-05T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-06T00:30",
+   "date": "2026-11-05",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-06T07:30"
+  },
+  {
+   "bedtime": "2026-11-06T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-07T00:30",
+   "date": "2026-11-06",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-07T08:30"
+  },
+  {
+   "bedtime": "2026-11-08T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-08T01:30",
+   "date": "2026-11-07",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-08T08:30"
+  },
+  {
+   "bedtime": "2026-11-09T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-09T01:30",
+   "date": "2026-11-08",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-09T07:30"
+  },
+  {
+   "bedtime": "2026-11-09T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-10T00:30",
+   "date": "2026-11-09",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-10T07:30"
+  },
+  {
+   "bedtime": "2026-11-10T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-11T00:30",
+   "date": "2026-11-10",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-11T07:30"
+  },
+  {
+   "bedtime": "2026-11-11T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-12T00:30",
+   "date": "2026-11-11",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-12T07:30"
+  },
+  {
+   "bedtime": "2026-11-12T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-13T00:30",
+   "date": "2026-11-12",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-13T07:30"
+  },
+  {
+   "bedtime": "2026-11-13T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-14T00:30",
+   "date": "2026-11-13",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-14T08:30"
+  },
+  {
+   "bedtime": "2026-11-15T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-15T01:30",
+   "date": "2026-11-14",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-15T08:30"
+  },
+  {
+   "bedtime": "2026-11-16T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-16T01:30",
+   "date": "2026-11-15",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-16T07:30"
+  },
+  {
+   "bedtime": "2026-11-16T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-17T00:30",
+   "date": "2026-11-16",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-17T07:30"
+  },
+  {
+   "bedtime": "2026-11-17T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-18T00:30",
+   "date": "2026-11-17",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-18T07:30"
+  },
+  {
+   "bedtime": "2026-11-18T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-19T00:30",
+   "date": "2026-11-18",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-19T07:30"
+  },
+  {
+   "bedtime": "2026-11-19T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-20T00:30",
+   "date": "2026-11-19",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-20T07:30"
+  },
+  {
+   "bedtime": "2026-11-20T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-21T00:30",
+   "date": "2026-11-20",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-21T08:30"
+  },
+  {
+   "bedtime": "2026-11-22T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-22T01:30",
+   "date": "2026-11-21",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-22T08:30"
+  },
+  {
+   "bedtime": "2026-11-23T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-23T01:30",
+   "date": "2026-11-22",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-23T07:30"
+  },
+  {
+   "bedtime": "2026-11-23T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-24T00:30",
+   "date": "2026-11-23",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-24T07:30"
+  },
+  {
+   "bedtime": "2026-11-24T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-25T00:30",
+   "date": "2026-11-24",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-25T07:30"
+  },
+  {
+   "bedtime": "2026-11-25T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-26T00:30",
+   "date": "2026-11-25",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-26T07:30"
+  },
+  {
+   "bedtime": "2026-11-26T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-27T00:30",
+   "date": "2026-11-26",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-27T07:30"
+  },
+  {
+   "bedtime": "2026-11-27T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-28T00:30",
+   "date": "2026-11-27",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-28T08:30"
+  },
+  {
+   "bedtime": "2026-11-29T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-29T01:30",
+   "date": "2026-11-28",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-29T08:30"
+  },
+  {
+   "bedtime": "2026-11-30T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-11-30T01:30",
+   "date": "2026-11-29",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-11-30T07:30"
+  },
+  {
+   "bedtime": "2026-11-30T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-01T00:30",
+   "date": "2026-11-30",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-01T07:30"
+  },
+  {
+   "bedtime": "2026-12-01T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-02T00:30",
+   "date": "2026-12-01",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-02T07:30"
+  },
+  {
+   "bedtime": "2026-12-02T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-03T00:30",
+   "date": "2026-12-02",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-03T07:30"
+  },
+  {
+   "bedtime": "2026-12-03T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-04T00:30",
+   "date": "2026-12-03",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-04T07:30"
+  },
+  {
+   "bedtime": "2026-12-04T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-05T00:30",
+   "date": "2026-12-04",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-05T08:30"
+  },
+  {
+   "bedtime": "2026-12-06T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-06T01:30",
+   "date": "2026-12-05",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-06T08:30"
+  },
+  {
+   "bedtime": "2026-12-07T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-07T01:30",
+   "date": "2026-12-06",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-07T07:30"
+  },
+  {
+   "bedtime": "2026-12-07T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-08T00:30",
+   "date": "2026-12-07",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-08T07:30"
+  },
+  {
+   "bedtime": "2026-12-08T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-09T00:30",
+   "date": "2026-12-08",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-09T07:30"
+  },
+  {
+   "bedtime": "2026-12-09T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-10T00:30",
+   "date": "2026-12-09",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-10T07:30"
+  },
+  {
+   "bedtime": "2026-12-10T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-11T00:30",
+   "date": "2026-12-10",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-11T07:30"
+  },
+  {
+   "bedtime": "2026-12-11T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-12T00:30",
+   "date": "2026-12-11",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-12T08:30"
+  },
+  {
+   "bedtime": "2026-12-13T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-13T01:30",
+   "date": "2026-12-12",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-13T08:30"
+  },
+  {
+   "bedtime": "2026-12-14T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-14T01:30",
+   "date": "2026-12-13",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-14T07:30"
+  },
+  {
+   "bedtime": "2026-12-14T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-15T00:30",
+   "date": "2026-12-14",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-15T07:30"
+  },
+  {
+   "bedtime": "2026-12-15T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-16T00:30",
+   "date": "2026-12-15",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-16T07:30"
+  },
+  {
+   "bedtime": "2026-12-16T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-17T00:30",
+   "date": "2026-12-16",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-17T07:30"
+  },
+  {
+   "bedtime": "2026-12-17T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-18T00:30",
+   "date": "2026-12-17",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-18T07:30"
+  },
+  {
+   "bedtime": "2026-12-18T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-19T00:30",
+   "date": "2026-12-18",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-19T08:30"
+  },
+  {
+   "bedtime": "2026-12-20T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-20T01:30",
+   "date": "2026-12-19",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-20T08:30"
+  },
+  {
+   "bedtime": "2026-12-21T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-21T01:30",
+   "date": "2026-12-20",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-21T07:30"
+  },
+  {
+   "bedtime": "2026-12-21T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-22T00:30",
+   "date": "2026-12-21",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-22T07:30"
+  },
+  {
+   "bedtime": "2026-12-22T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-23T00:30",
+   "date": "2026-12-22",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-23T07:30"
+  },
+  {
+   "bedtime": "2026-12-23T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-24T00:30",
+   "date": "2026-12-23",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-24T07:30"
+  },
+  {
+   "bedtime": "2026-12-24T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-25T00:30",
+   "date": "2026-12-24",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-25T07:30"
+  },
+  {
+   "bedtime": "2026-12-25T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-26T00:30",
+   "date": "2026-12-25",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-26T08:30"
+  },
+  {
+   "bedtime": "2026-12-27T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-27T01:30",
+   "date": "2026-12-26",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-27T08:30"
+  },
+  {
+   "bedtime": "2026-12-28T00:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-28T01:30",
+   "date": "2026-12-27",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-28T07:30"
+  },
+  {
+   "bedtime": "2026-12-28T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-29T00:30",
+   "date": "2026-12-28",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-29T07:30"
+  },
+  {
+   "bedtime": "2026-12-29T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-30T00:30",
+   "date": "2026-12-29",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-30T07:30"
+  },
+  {
+   "bedtime": "2026-12-30T23:30",
+   "cap_hours": 10.0,
+   "core": "2026-12-31T00:30",
+   "date": "2026-12-30",
+   "pace": null,
+   "vacation": null,
+   "wake": "2026-12-31T07:30"
+  },
+  {
+   "bedtime": "2026-12-31T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-01T00:30",
+   "date": "2026-12-31",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-01T07:30"
+  },
+  {
+   "bedtime": "2027-01-01T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-02T00:30",
+   "date": "2027-01-01",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-02T08:30"
+  },
+  {
+   "bedtime": "2027-01-03T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-03T01:30",
+   "date": "2027-01-02",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-03T08:30"
+  },
+  {
+   "bedtime": "2027-01-04T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-04T01:30",
+   "date": "2027-01-03",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-04T07:30"
+  },
+  {
+   "bedtime": "2027-01-04T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-05T00:30",
+   "date": "2027-01-04",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-05T07:30"
+  },
+  {
+   "bedtime": "2027-01-05T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-06T00:30",
+   "date": "2027-01-05",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-06T07:30"
+  },
+  {
+   "bedtime": "2027-01-06T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-07T00:30",
+   "date": "2027-01-06",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-07T07:30"
+  },
+  {
+   "bedtime": "2027-01-07T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-08T00:30",
+   "date": "2027-01-07",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-08T07:30"
+  },
+  {
+   "bedtime": "2027-01-08T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-09T00:30",
+   "date": "2027-01-08",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-09T08:30"
+  },
+  {
+   "bedtime": "2027-01-10T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-10T01:30",
+   "date": "2027-01-09",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-10T08:30"
+  },
+  {
+   "bedtime": "2027-01-11T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-11T01:30",
+   "date": "2027-01-10",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-11T07:30"
+  },
+  {
+   "bedtime": "2027-01-11T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-12T00:30",
+   "date": "2027-01-11",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-12T07:30"
+  },
+  {
+   "bedtime": "2027-01-12T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-13T00:30",
+   "date": "2027-01-12",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-13T07:30"
+  },
+  {
+   "bedtime": "2027-01-13T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-14T00:30",
+   "date": "2027-01-13",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-14T07:30"
+  },
+  {
+   "bedtime": "2027-01-14T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-15T00:30",
+   "date": "2027-01-14",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-15T07:30"
+  },
+  {
+   "bedtime": "2027-01-15T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-16T00:30",
+   "date": "2027-01-15",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-16T08:30"
+  },
+  {
+   "bedtime": "2027-01-17T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-17T01:30",
+   "date": "2027-01-16",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-17T08:30"
+  },
+  {
+   "bedtime": "2027-01-18T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-18T01:30",
+   "date": "2027-01-17",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-18T07:30"
+  },
+  {
+   "bedtime": "2027-01-18T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-19T00:30",
+   "date": "2027-01-18",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-19T07:30"
+  },
+  {
+   "bedtime": "2027-01-19T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-20T00:30",
+   "date": "2027-01-19",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-20T07:30"
+  },
+  {
+   "bedtime": "2027-01-20T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-21T00:30",
+   "date": "2027-01-20",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-21T07:30"
+  },
+  {
+   "bedtime": "2027-01-21T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-22T00:30",
+   "date": "2027-01-21",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-22T07:30"
+  },
+  {
+   "bedtime": "2027-01-22T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-23T00:30",
+   "date": "2027-01-22",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-23T08:30"
+  },
+  {
+   "bedtime": "2027-01-24T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-24T01:30",
+   "date": "2027-01-23",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-24T08:30"
+  },
+  {
+   "bedtime": "2027-01-25T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-25T01:30",
+   "date": "2027-01-24",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-25T07:30"
+  },
+  {
+   "bedtime": "2027-01-25T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-26T00:30",
+   "date": "2027-01-25",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-26T07:30"
+  },
+  {
+   "bedtime": "2027-01-26T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-27T00:30",
+   "date": "2027-01-26",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-27T07:30"
+  },
+  {
+   "bedtime": "2027-01-27T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-28T00:30",
+   "date": "2027-01-27",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-28T07:30"
+  },
+  {
+   "bedtime": "2027-01-28T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-29T00:30",
+   "date": "2027-01-28",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-29T07:30"
+  },
+  {
+   "bedtime": "2027-01-29T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-30T00:30",
+   "date": "2027-01-29",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-30T08:30"
+  },
+  {
+   "bedtime": "2027-01-31T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-01-31T01:30",
+   "date": "2027-01-30",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-01-31T08:30"
+  },
+  {
+   "bedtime": "2027-02-01T00:30",
+   "cap_hours": 10.0,
+   "core": "2027-02-01T01:30",
+   "date": "2027-01-31",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-02-01T07:30"
+  },
+  {
+   "bedtime": "2027-02-01T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-02-02T00:30",
+   "date": "2027-02-01",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-02-02T07:30"
+  },
+  {
+   "bedtime": "2027-02-02T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-02-03T00:30",
+   "date": "2027-02-02",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-02-03T07:30"
+  },
+  {
+   "bedtime": "2027-02-03T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-02-04T00:30",
+   "date": "2027-02-03",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-02-04T07:30"
+  },
+  {
+   "bedtime": "2027-02-04T23:30",
+   "cap_hours": 10.0,
+   "core": "2027-02-05T00:30",
+   "date": "2027-02-04",
+   "pace": null,
+   "vacation": null,
+   "wake": "2027-02-05T07:30"
+  }
+ ],
  "decisions": [
   {
    "detail": "Friday can make room (skip an event, a later night, something softer later), or leave it late.",
@@ -179,6 +1199,83 @@
    "when": "window"
   }
  ],
+ "dues": [
+  {
+   "due": "2026-11-12T09:00",
+   "item_id": 669,
+   "title": "Research paper"
+  },
+  {
+   "due": "2026-11-16T23:59",
+   "item_id": 560,
+   "title": "Physics problem set 9"
+  },
+  {
+   "due": "2026-11-17T19:30",
+   "item_id": 567,
+   "title": "Prep: Physics exam 2"
+  },
+  {
+   "due": "2026-11-18T23:59",
+   "item_id": 568,
+   "title": "Math homework 9"
+  },
+  {
+   "due": "2026-11-18T23:59",
+   "item_id": 579,
+   "title": "Essay draft"
+  },
+  {
+   "due": "2026-11-19T23:59",
+   "item_id": 569,
+   "title": "Chemistry lab report 6"
+  },
+  {
+   "due": "2026-11-20T23:59",
+   "item_id": 570,
+   "title": "Math worksheet 9"
+  },
+  {
+   "due": "2026-11-23T08:00",
+   "item_id": 571,
+   "title": "Physics problem set 10"
+  },
+  {
+   "due": "2026-11-24T19:30",
+   "item_id": 572,
+   "title": "Prep: Math exam 2"
+  },
+  {
+   "due": "2026-11-25T23:59",
+   "item_id": 573,
+   "title": "Math homework 10"
+  },
+  {
+   "due": "2026-11-27T23:59",
+   "item_id": 574,
+   "title": "Math worksheet 10"
+  },
+  {
+   "due": "2026-11-30T08:00",
+   "item_id": 575,
+   "title": "Physics problem set 11"
+  },
+  {
+   "due": "2026-12-02T23:59",
+   "item_id": 576,
+   "title": "Math homework 11"
+  },
+  {
+   "due": "2026-12-04T23:59",
+   "item_id": 577,
+   "title": "Math worksheet 11"
+  },
+  {
+   "due": "2026-12-07T08:00",
+   "item_id": 578,
+   "title": "Physics problem set 12"
+  }
+ ],
  "filter": null,
  "generation": 191,
  "late": [
@@ -195,123 +1292,22 @@
  "later": {
   "blocks": [
    {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-19T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 403,
-    "key": "T403@2026-11-19T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-19T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": "Chemistry",
-    "background": false,
-    "cost": {
-     "chunk_cost": 266,
-     "finish_early": 19
-    },
-    "end": "2026-11-19T08:45",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 569,
-    "key": "T569@2026-11-19T08:30",
-    "pinned": null,
-    "preset": "Assignment",
-    "start": "2026-11-19T08:30",
-    "state": null,
-    "tentative": false,
-    "title": "Chemistry lab report 6"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-19T12:45",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 164,
-    "key": "T164@2026-11-19T12:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-19T12:00",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-19T19:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 284,
-    "key": "T284@2026-11-19T18:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-19T18:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
     "area": "Math",
     "background": false,
     "cost": {
      "chunk_cost": 137
     },
-    "end": "2026-11-19T21:45",
+    "end": "2026-11-19T21:15",
     "estimated": true,
     "fixed": false,
     "item_id": 570,
-    "key": "T570@2026-11-19T21:30",
+    "key": "T570@2026-11-19T21:00",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-19T21:30",
+    "start": "2026-11-19T21:00",
     "state": null,
     "tentative": false,
     "title": "Math worksheet 9"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-20T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 404,
-    "key": "T404@2026-11-20T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-20T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {
-     "elastic_shortfall": 50
-    },
-    "end": "2026-11-20T12:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 165,
-    "key": "T165@2026-11-20T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-20T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
    },
    {
     "area": null,
@@ -335,38 +1331,6 @@
    {
     "area": null,
     "background": false,
-    "cost": {},
-    "end": "2026-11-20T19:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 285,
-    "key": "T285@2026-11-20T18:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-20T18:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-21T09:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 405,
-    "key": "T405@2026-11-21T08:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-21T08:30",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
     "cost": {
      "finish_early": 26
     },
@@ -383,84 +1347,20 @@
     "title": "Laundry"
    },
    {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-21T12:45",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 166,
-    "key": "T166@2026-11-21T12:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-21T12:00",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
     "area": "Physics",
     "background": false,
     "cost": {},
-    "end": "2026-11-21T16:30",
+    "end": "2026-11-21T12:30",
     "estimated": false,
     "fixed": false,
     "item_id": 571,
-    "key": "T571@2026-11-21T14:30",
+    "key": "T571@2026-11-21T10:30",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-21T14:30",
+    "start": "2026-11-21T10:30",
     "state": null,
     "tentative": false,
     "title": "Physics problem set 10"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-21T19:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 286,
-    "key": "T286@2026-11-21T18:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-21T18:30",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-22T09:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 406,
-    "key": "T406@2026-11-22T08:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-22T08:30",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-22T12:15",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 167,
-    "key": "T167@2026-11-22T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-22T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
    },
    {
     "area": "Math",
@@ -484,56 +1384,6 @@
    {
     "area": null,
     "background": false,
-    "cost": {},
-    "end": "2026-11-22T20:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 287,
-    "key": "T287@2026-11-22T19:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-22T19:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-23T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 407,
-    "key": "T407@2026-11-23T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-23T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {
-     "elastic_shortfall": 50
-    },
-    "end": "2026-11-23T12:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 168,
-    "key": "T168@2026-11-23T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-23T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
-    "area": null,
-    "background": false,
     "cost": {
      "finish_early": 43,
      "you:gym-between-8am-and-12pm": 200
@@ -551,22 +1401,6 @@
     "title": "Gym"
    },
    {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-23T18:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 288,
-    "key": "T288@2026-11-23T17:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-23T17:30",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
     "area": "Math",
     "background": false,
     "cost": {},
@@ -581,38 +1415,6 @@
     "state": null,
     "tentative": false,
     "title": "Math homework 10"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-24T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 408,
-    "key": "T408@2026-11-24T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-24T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-24T13:15",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 169,
-    "key": "T169@2026-11-24T12:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-24T12:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
    },
    {
     "area": "Math",
@@ -636,56 +1438,6 @@
    {
     "area": null,
     "background": false,
-    "cost": {},
-    "end": "2026-11-24T19:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 289,
-    "key": "T289@2026-11-24T18:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-24T18:00",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-25T08:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 409,
-    "key": "T409@2026-11-25T08:00",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-25T08:00",
-    "state": null,
-    "tentative": false,
-    "title": "Breakfast"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {
-     "elastic_shortfall": 50
-    },
-    "end": "2026-11-25T12:00",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 170,
-    "key": "T170@2026-11-25T11:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-25T11:30",
-    "state": null,
-    "tentative": false,
-    "title": "Lunch"
-   },
-   {
-    "area": null,
-    "background": false,
     "cost": {
      "finish_early": 43,
      "you:gym-between-8am-and-12pm": 200
@@ -701,22 +1453,6 @@
     "state": null,
     "tentative": false,
     "title": "Gym"
-   },
-   {
-    "area": null,
-    "background": false,
-    "cost": {},
-    "end": "2026-11-25T18:30",
-    "estimated": false,
-    "fixed": false,
-    "item_id": 290,
-    "key": "T290@2026-11-25T17:30",
-    "pinned": null,
-    "preset": "Routine",
-    "start": "2026-11-25T17:30",
-    "state": null,
-    "tentative": false,
-    "title": "Dinner"
    }
   ],
   "day_hours": {},
@@ -3749,6 +4485,7 @@
   "provisional": false,
   "sessions": []
  },
+ "look": null,
  "made": "2026-11-12T14:01",
  "meals": {
   "again": "lunch",
@@ -3789,40 +4526,19 @@
   "161": "2026-11-16T11:15",
   "162": "2026-11-17T12:30",
   "163": "2026-11-18T11:15",
-  "164": "2026-11-19T12:00",
-  "165": "2026-11-20T11:30",
-  "166": "2026-11-21T12:00",
-  "167": "2026-11-22T11:30",
-  "168": "2026-11-23T11:30",
-  "169": "2026-11-24T12:30",
-  "170": "2026-11-25T11:30",
   "277": "2026-11-12T18:15",
   "278": "2026-11-13T17:45",
   "279": "2026-11-14T18:00",
   "280": "2026-11-15T18:30",
   "281": "2026-11-16T18:00",
   "282": "2026-11-17T17:45",
-  "283": "2026-11-18T17:45",
-  "284": "2026-11-19T18:00",
-  "285": "2026-11-20T18:00",
-  "286": "2026-11-21T18:30",
-  "287": "2026-11-22T19:00",
-  "288": "2026-11-23T17:30",
-  "289": "2026-11-24T18:00",
-  "290": "2026-11-25T17:30",
-  "397": "2026-11-13T08:00",
-  "398": "2026-11-14T08:30",
+  "283": "2026-11-18T17:30",
+  "397": "2026-11-13T08:15",
+  "398": "2026-11-14T08:45",
   "399": "2026-11-15T08:45",
-  "400": "2026-11-16T08:00",
+  "400": "2026-11-16T08:15",
   "401": "2026-11-17T08:00",
   "402": "2026-11-18T08:15",
-  "403": "2026-11-19T08:00",
-  "404": "2026-11-20T08:00",
-  "405": "2026-11-21T08:30",
-  "406": "2026-11-22T08:30",
-  "407": "2026-11-23T08:00",
-  "408": "2026-11-24T08:00",
-  "409": "2026-11-25T08:00",
   "501": "2026-11-12T19:15",
   "502": "2026-11-13T14:30",
   "503": "2026-11-16T13:30",
@@ -3834,10 +4550,10 @@
   "547": "2026-11-21T09:30",
   "560": "2026-11-13T19:00",
   "567": "2026-11-14T14:15",
-  "568": "2026-11-12T20:15",
+  "568": "2026-11-12T20:00",
   "569": "2026-11-14T10:30",
-  "570": "2026-11-18T14:30",
-  "571": "2026-11-21T14:30",
+  "570": "2026-11-18T14:45",
+  "571": "2026-11-21T10:30",
   "572": "2026-11-17T14:15",
   "573": "2026-11-23T19:30",
   "579": "2026-11-14T16:00",
@@ -7696,14 +8412,14 @@
     "cost": {
      "minimize_changes": 50
     },
-    "end": "2026-11-12T21:45",
+    "end": "2026-11-12T21:30",
     "estimated": true,
     "fixed": false,
     "item_id": 568,
-    "key": "T568@2026-11-12T20:15",
+    "key": "T568@2026-11-12T20:00",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-12T20:15",
+    "start": "2026-11-12T20:00",
     "state": null,
     "tentative": false,
     "title": "Math homework 9"
@@ -7716,10 +8432,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 397,
-    "key": "T397@2026-11-13T08:00",
+    "key": "T397@2026-11-13T08:15",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-13T08:00",
+    "start": "2026-11-13T08:15",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -7763,7 +8479,7 @@
     "area": null,
     "background": false,
     "cost": {},
-    "end": "2026-11-13T18:45",
+    "end": "2026-11-13T18:30",
     "estimated": false,
     "fixed": false,
     "item_id": 278,
@@ -7799,10 +8515,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 398,
-    "key": "T398@2026-11-14T08:30",
+    "key": "T398@2026-11-14T08:45",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-14T08:30",
+    "start": "2026-11-14T08:45",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -7829,8 +8545,7 @@
     "area": "Chemistry",
     "background": false,
     "cost": {
-     "chunk_cost": 267,
-     "minimize_changes": 13
+     "chunk_cost": 200
     },
     "end": "2026-11-14T11:00",
     "estimated": false,
@@ -7986,10 +8701,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 400,
-    "key": "T400@2026-11-16T08:00",
+    "key": "T400@2026-11-16T08:15",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-16T08:00",
+    "start": "2026-11-16T08:15",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -8049,17 +8764,16 @@
     "area": "Chemistry",
     "background": false,
     "cost": {
-     "chunk_cost": 267,
-     "minimize_changes": 12
+     "chunk_cost": 200
     },
     "end": "2026-11-16T22:00",
     "estimated": false,
     "fixed": false,
     "item_id": 569,
-    "key": "T569@2026-11-16T19:30",
+    "key": "T569@2026-11-16T19:15",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-16T19:30",
+    "start": "2026-11-16T19:15",
     "state": null,
     "tentative": false,
     "title": "Chemistry lab report 6"
@@ -8170,14 +8884,14 @@
      "chunk_cost": 138,
      "minimize_changes": 25
     },
-    "end": "2026-11-18T17:00",
+    "end": "2026-11-18T17:15",
     "estimated": true,
     "fixed": false,
     "item_id": 570,
-    "key": "T570@2026-11-18T14:30",
+    "key": "T570@2026-11-18T14:45",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-18T14:30",
+    "start": "2026-11-18T14:45",
     "state": null,
     "tentative": false,
     "title": "Math worksheet 9"
@@ -8186,14 +8900,14 @@
     "area": null,
     "background": false,
     "cost": {},
-    "end": "2026-11-18T18:45",
+    "end": "2026-11-18T18:30",
     "estimated": false,
     "fixed": false,
     "item_id": 283,
-    "key": "T283@2026-11-18T17:45",
+    "key": "T283@2026-11-18T17:30",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-18T17:45",
+    "start": "2026-11-18T17:30",
     "state": null,
     "tentative": false,
     "title": "Dinner"
@@ -8220,8 +8934,8 @@
   ],
   "day_hours": {
    "2026-11-12": 5.0,
-   "2026-11-13": 5.25,
-   "2026-11-14": 6.25,
+   "2026-11-13": 4.75,
+   "2026-11-14": 6.0,
    "2026-11-15": 5.0,
    "2026-11-16": 5.75,
    "2026-11-17": 5.0,
@@ -9207,6 +9921,33 @@
  "plan_id": 26,
  "provisional": false,
  "repeats": [],
+ "rules": {
+  "buffer": "Breathing room between blocks",
+  "chunk_cost": "Fewer, longer sessions",
+  "daily_load": "At most 8 h of work a day",
+  "deep_run": "No more than 3 h of focused work in a row",
+  "elastic_minimum": "Never cut meals and routines below their shortest: Breakfast 15 min, Lunch 30 min and Dinner 30 min",
+  "elastic_shortfall": "Give meals and routines their ideal length: Breakfast 15 min, Lunch 45 min and Dinner 45 min",
+  "energy": "Deep work when you’re at your best",
+  "even_load": "Spread hard work evenly before it’s due",
+  "exam_prep_spread": "Exam prep is spread over the days before the exam, not crammed into one",
+  "finish_early": "Finish work a day before it’s due",
+  "late_night": "Wind down before bed",
+  "late_tasks": "Fewer tasks late, and none very late",
+  "late_work": "Deadlines come first",
+  "minimize_changes": "Keep the plan steady",
+  "open_value": "Side projects fill free time",
+  "quota": "Keep pace with long work, week by week",
+  "same_course": "Stay on one course for a stretch",
+  "soft_late": "Soft deadlines when there’s room",
+  "target_shortfall": "Reach weekly targets",
+  "unscheduled": "Get to things with no deadline",
+  "weekday_evenings": "Keep 2 h free weekday evenings (6pm–11pm)",
+  "weekends": "Keep 4 h free weekends (10am–11pm)",
+  "you:gym-between-8am-and-12pm": "Gym between 8am and 12pm",
+  "you:no-work-after-11pm": "No work after 11pm",
+  "you:no-work-after-9pm-on-fri": "No work after 9pm on Fri"
+ },
  "show_past_plan": true,
  "sleep": {
   "done": null,
@@ -34728,5 +35469,6 @@
    "when": "window"
   }
  ],
- "version": 1
+ "version": 1,
+ "week_start": "mon"
 }

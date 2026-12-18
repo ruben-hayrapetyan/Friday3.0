@@ -40,6 +40,8 @@ enum Change: Equatable, Codable {
     case sleepMarked(kind: String, at: String)
     case napStarted(at: String)
     case napEnded
+    case ticked(date: String, itemId: Int, ticked: Bool)  // a break day's list, ticked off or not (17 Dec)
+    case pickedWay(seed: Int)  // another way to plan the week, picked: the Mac plans it, its next snapshot shows it
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
@@ -253,6 +255,37 @@ final class Phone: ObservableObject {
         }
     }
 
+    /// What came of a question asked of the Mac: its answer (JSON), why it couldn't, or nothing in the time allowed.
+    enum Asked: Equatable {
+        case answer(Data)
+        case refused(String)
+        case unanswered
+    }
+
+    private var asking: [String: CheckedContinuation<Asked, Never>] = [:]
+
+    /// A question for Friday on your Mac (its PhoneLink.questions: why_not, other_way; 17 Dec, the user chose Try
+    /// elsewhere and Other ways for the phone): asked as a command is sent, answered in its Result; nothing changes, so
+    /// nothing shows meanwhile and there's nothing to undo. Within `seconds`, else unanswered (the Mac asleep, say).
+    func ask(_ name: String, _ input: [String: Any], within seconds: Double) async -> Asked {
+        counter += 1
+        let id = "\(UUID().uuidString.lowercased())-q\(counter)"
+        let json = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        do {
+            try await store.save(LinkRecord(type: "Command", name: "command/\(id)", fields: ["name": name, "input": json]))
+        } catch {
+            return .refused(store.words(for: error))
+        }
+        return await withCheckedContinuation { waiting in
+            asking[id] = waiting
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                self?.asking.removeValue(forKey: id)?.resume(returning: .unanswered)
+            }
+        }
+    }
+
     /// A change made here: shown at once, sent as a command for the Mac to make.
     func send(_ name: String, _ input: [String: Any], shows change: Change, says: String? = nil) async {
         counter += 1
@@ -333,6 +366,18 @@ final class Phone: ObservableObject {
 
     func done(_ itemId: Int) async {
         await send("done", ["id": itemId], shows: .done(itemId: itemId))
+    }
+
+    /// Another way to plan the week, picked, as the Mac's Other ways' Pick this (17 Dec).
+    func pick(_ way: OtherWays.Way) async {
+        await send("other_way_pick", ["weights": way.weights, "seed": way.seed, "rule_totals": way.ruleTotals],
+                   shows: .pickedWay(seed: way.seed))
+    }
+
+    /// A thing on a break day's list ticked off, or back on (the Mac's break day list, 17 Dec).
+    func tick(_ date: String, _ itemId: Int, _ ticked: Bool) async {
+        await send("vacation_tick", ["date": date, "item_id": itemId, "ticked": ticked],
+                   shows: .ticked(date: date, itemId: itemId, ticked: ticked))
     }
 
     /// Something else timed too, as the Mac's card's Alongside: what you're timing goes on.
@@ -504,6 +549,13 @@ final class Phone: ObservableObject {
 
     private func heard(_ result: LinkRecord) {
         let id = LinkZone.id(of: result.name)
+        if let waiting = asking.removeValue(forKey: id) {  // a question's answer: to whoever asked, nothing changed
+            let ok = result.fields["ok"] == "true"
+            // its answer packed in the message (PhoneLink.answer), else why not, in words
+            waiting.resume(returning: ok ? result.fields["message"].flatMap(LinkZone.unpacked).map(Asked.answer) ?? .unanswered
+                                         : .refused(result.fields["message"] ?? "Friday on your Mac couldn't answer"))
+            return
+        }
         guard let index = sent.firstIndex(where: { $0.id == id }) else { return }
         let ok = result.fields["ok"] == "true"
         var message = result.fields["message"] ?? (ok ? "Done" : "Friday on your Mac couldn't do that")
@@ -672,6 +724,15 @@ final class Phone: ObservableObject {
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)
         case .napEnded:
             s.sleep?.napping = nil
+        case .pickedWay:
+            break
+        case .ticked(let date, let itemId, let ticked):
+            guard let d = s.breakDays?.firstIndex(where: { $0.date == date }),
+                  let t = s.breakDays?[d].items.firstIndex(where: { $0.itemId == itemId }) else { break }
+            s.breakDays?[d].items[t].ticked = ticked
+            let count = s.breakDays?[d].items.filter(\.ticked).count
+            s.breakDays?[d].vacation?.ticked = count
+            if let day = s.days?.firstIndex(where: { $0.date == date }) { s.days?[day].vacation?.ticked = count }
         case .reopened(let itemId):
             if var open = s.doneToday?.first(where: { $0.id == itemId }) {
                 open.status = "todo"

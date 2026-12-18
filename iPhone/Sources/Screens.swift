@@ -9,6 +9,20 @@ final class Place: ObservableObject {
     @Published var day: String?  // nil: today
     @Published var adding: Adding?
     @Published var nowOpen = false  // the Now bar opened: NowSheet
+    @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
+    @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
+
+    /// A break day, by its date: its list's sheet.
+    struct BreakOpen: Identifiable { let id: String }
+    // A block or its edge held on the day, and when the last was let go: that drag isn't a swipe to another day
+    // (Day.turns). Not published: nothing is drawn from it.
+    var held = false
+    var heldEnded: Date?
+
+    func hold(_ on: Bool) {
+        held = on
+        if !on { heldEnded = Date() }
+    }
 
     /// What + adds where you are: on the calendar an event, on its day; in To-do a to-do.
     enum Adding: Identifiable {
@@ -26,9 +40,22 @@ struct RootView: View {
     let linked: Bool
 
     var body: some View {
+        // the Mac's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
+        let _ = Look.wear(phone.shown?.look)
+        content
+            .id(Look.worn)
+            .tint(Look.accent)  // Friday's ink for what you tap: red is kept for now and overdue
+            .preferredColorScheme(Look.scheme)
+    }
+
+    @ViewBuilder private var content: some View {
         if let shown = phone.shown {
             tabs(shown)
                 .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown).toasted() }
+                .sheet(isPresented: $place.otherWays) { OtherWaysSheet(s: shown).toasted() }
+                .sheet(item: $place.breakOpen) { open in
+                    BreakDaySheet(date: open.id).presentationDetents([.medium, .large]).toasted()
+                }
                 .overlay(alignment: .bottom) { Toast().padding(.bottom, 132) }
                 .sheet(item: $place.adding) { adding in
                     switch adding {

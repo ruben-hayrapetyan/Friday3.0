@@ -76,12 +76,21 @@ describe("the settings page", () => {
 })
 
 describe("Appearance", () => {
-  it("switches the theme, kept on this device and painted at once", async () => {
+  // 17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should": the
+  // look is kept with your settings (`look`), so the phone looks the same; each window keeps its own panels and glow.
+  const kept = async () => (await settings()).look
+  const keptAs = (want: Settings) => waitFor(async () => expect(await kept()).toMatchObject(want))
+  afterEach(async () => {
+    await friday.c("settings_set", { key: "look", value: null })
+  })
+
+  it("switches the theme, kept with your settings for the phone and painted at once", async () => {
     const { user } = await openFriday("/settings/appearance")
     const theme = screen.getByRole("group", { name: "Theme" })
     expect(within(theme).getByRole("button", { name: "Match system" }).getAttribute("aria-pressed")).toBe("true")
     await user.click(within(theme).getByRole("button", { name: "Light" }))
     expect(look().theme).toBe("Light")
+    await keptAs({ theme: "Light" })
     expect(css("--color-bg")).toBe("#eceee9")
     expect(document.documentElement.style.colorScheme).toBe("light")
     expect(screen.getByText("Switch to dark to see it.")).toBeTruthy()
@@ -100,6 +109,7 @@ describe("Appearance", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Accent hue" }), { target: { value: "200" } })
     expect(look().accentHue).toBe(200)
     expect(screen.getByText(/, hue 200°$/)).toBeTruthy()
+    await keptAs({ accent_hue: 200 })
   })
 
   it("chooses the calendar's hours, deadlines, blocks, glow, panels and Now bar", async () => {
@@ -124,6 +134,8 @@ describe("Appearance", () => {
     expect(css("--fr-float-sh")).toContain("0 0 0 1px")
     await pick("Now bar", "Minimal")
     expect(look()).toMatchObject({ hours: "All day", deadlines: "Lanes", blocks: "Solid", glow: "Today", dockStyle: "Minimal" })
+    await keptAs({ theme: "Dark", hours: "All day", deadlines: "Lanes", blocks: "Solid" })
+    expect(Object.keys(await kept())).not.toContain("chrome") // this window's panels and glow stay here
   })
 
   it("chooses the heading face and its weight", async () => {
@@ -140,6 +152,7 @@ describe("Appearance", () => {
     expect(css("--fr-head-ls")).toBe("-0.03em")
     await user.click(within(face).getByRole("button", { name: "Serif" }))
     expect(css("--fr-head-w")).toBe("700")
+    await keptAs({ head_font: "Serif", head_weight: "Black" })
   })
 
   it("resets everything to the default look", async () => {
@@ -149,7 +162,39 @@ describe("Appearance", () => {
     expect(look()).toMatchObject({ accentHue: 0, blocks: "Solid" })
     await user.click(screen.getByRole("button", { name: "Reset to default" }))
     expect(look()).toMatchObject({ theme: "Match system", accentHue: 255, blocks: "Soft", chrome: "Outline" })
+    await keptAs({ theme: "Match system", accent_hue: 255, blocks: "Soft" })
     expect(within(screen.getByRole("group", { name: "Calendar blocks" })).getByRole("button", { name: "Soft" }).getAttribute("aria-pressed")).toBe("true")
+  })
+})
+
+describe("the look, kept with your settings", () => {
+  const kept = async () => (await settings()).look
+  const ownLook = { theme: "Dark", accentHue: 30, blocks: "Solid", headFont: "Archivo", chrome: "Flat" }
+  afterEach(async () => {
+    await friday.c("settings_set", { key: "look", value: null })
+  })
+
+  it("moves a look this window kept before into your settings, once, its panels staying here", async () => {
+    expect(await kept()).toBeNull() // never sent: the phone keeps its own
+    window.localStorage.setItem("friday-look-v8", JSON.stringify(ownLook))
+    await openFriday("/")
+    await waitFor(async () =>
+      expect(await kept()).toEqual({ theme: "Dark", accent_hue: 30, blocks: "Solid", head_font: "Archivo", head_weight: "Bold",
+        hours: "Waking", deadlines: "Chips", todo_rows: "Compact" }), // prettier-ignore
+    )
+    expect(look()).toMatchObject({ theme: "Dark", chrome: "Flat" })
+    expect(css("--color-bg")).toBe("#0f1113")
+  })
+
+  it("wears your settings' look over what this window kept, and leaves them as they are", async () => {
+    const yours = { theme: "Light", accent_hue: 90, blocks: "Soft", head_font: "Serif", head_weight: "Bold", hours: "All day",
+      deadlines: "Lanes", todo_rows: "Detailed" } // prettier-ignore
+    await friday.c("settings_set", { key: "look", value: yours })
+    window.localStorage.setItem("friday-look-v8", JSON.stringify(ownLook))
+    await openFriday("/")
+    await waitFor(() => expect(css("--color-bg")).toBe("#eceee9"))
+    expect(look()).toMatchObject({ theme: "Light", accentHue: 90, blocks: "Soft", hours: "All day", todoRows: "Detailed", chrome: "Flat" })
+    expect(await kept()).toEqual(yours)
   })
 })
 

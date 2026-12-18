@@ -14,6 +14,7 @@ struct FridayPhoneApp: App {
     @StateObject private var place = Place()
     @StateObject private var showing = ShowStore()
     @StateObject private var lists = ListStore()
+    @StateObject private var ways = WaysFinder()  // other ways being found, on with their sheet closed
     @StateObject private var samples = SampleSwitch()  // the sample week, when it's open
     private let linked: Bool
     private let cloud: CloudStore?
@@ -48,6 +49,7 @@ struct FridayPhoneApp: App {
         }
         linked = !(store is NoZone)
         _phone = StateObject(wrappedValue: Phone(store: store, keep: keep))
+        Look.registerFaces()  // the Mac's heading faces, before any heading draws
         Look.titles()
     }
 
@@ -71,7 +73,7 @@ struct FridayPhoneApp: App {
                 .environmentObject(place)
                 .environmentObject(showing)
                 .environmentObject(lists)
-                .tint(Look.accent)  // Friday's navy ink for what you tap: red is kept for now and overdue
+                .environmentObject(ways)
                 .task { await phone.follow(every: every) }
                 .onChange(of: samples.phone.map(ObjectIdentifier.init)) {  // into or out of the sample: today, nothing open
                     // (13 Dec, the review: left, the calendar stayed on the sample's Thursday in November)

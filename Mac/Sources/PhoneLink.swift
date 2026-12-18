@@ -10,6 +10,9 @@ import Foundation
 /// Friday's server on this Mac, as the link asks it.
 protocol FridayAPI: AnyObject {
     func query(_ name: String) async -> Any?
+    /// A question the phone asks (PhoneLink.questions), with its input: the server's status and answer, or nil when
+    /// nothing answered.
+    func ask(_ name: String, _ input: [String: Any]) async -> (status: Int, answer: Any?)?
     /// A change made on the phone, sent as the phone's (X-Friday-Client: phone) with its id: the server's status
     /// and answer, or nil when nothing answered.
     func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)?
@@ -128,11 +131,16 @@ final class PhoneLink {
         return answered
     }
 
+    /// The questions the phone may ask, each the server's query of that name (17 Dec, the user chose the Mac's Try
+    /// elsewhere and Other ways for the phone): its answer goes back in the Result, packed; nothing is changed.
+    static let questions: Set<String> = ["why_not", "other_way"]
+
     /// What came of one change, as its Result record; nil when the server didn't answer.
     func run(_ command: LinkRecord) async -> LinkRecord? {
         let id = LinkZone.id(of: command.name)
         let name = command.fields["name"] ?? ""
         let input = command.fields["input"].flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+        if PhoneLink.questions.contains(name) { return await answer(name, input as? [String: Any] ?? [:], id: id) }
         guard let reply = await api.send(name, input as? [String: Any] ?? [:], once: id) else { return nil }
         let ok = reply.status == 200
         var fields = ["ok": ok ? "true" : "false", "message": PhoneLink.words(of: reply.answer, ok: ok, command: name),
@@ -145,6 +153,17 @@ final class PhoneLink {
             fields["generation"] = String(generation)
         }
         return LinkRecord(type: "Result", name: "result/\(id)", fields: fields)
+    }
+
+    /// A question's answer, as its Result: the server's answer packed in its message, or why it couldn't, in words. In
+    /// the message, a field iCloud's Production schema has: a new field it refuses until the schema is deployed again.
+    private func answer(_ name: String, _ input: [String: Any], id: String) async -> LinkRecord? {
+        guard let reply = await api.ask(name, input) else { return nil }
+        let packed = reply.status == 200 ? reply.answer.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+            .flatMap(LinkZone.packed) : nil
+        let message = packed ?? PhoneLink.words(of: reply.answer, ok: false, command: name)
+        return LinkRecord(type: "Result", name: "result/\(id)",
+                          fields: ["ok": packed != nil ? "true" : "false", "command": name, "message": message])
     }
 
     /// What the phone shows, saved when it changed since the last one saved (its time aside: made every round).
@@ -240,6 +259,17 @@ final class LocalFriday: FridayAPI {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONSerialization.jsonObject(with: data)
+    }
+
+    func ask(_ name: String, _ input: [String: Any]) async -> (status: Int, answer: Any?)? {
+        var url = URLComponents(url: base.appendingPathComponent("api/q/\(name)"), resolvingAgainstBaseURL: false)
+        url?.queryItems = input.keys.sorted().map { URLQueryItem(name: $0, value: "\(input[$0] ?? "")") }
+        guard let asked = url?.url else { return nil }
+        var request = URLRequest(url: asked)
+        request.timeoutInterval = 180  // other ways are found by planning again: a minute or two on a big week
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
+        return (status, try? JSONSerialization.jsonObject(with: data))
     }
 
     func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)? {
