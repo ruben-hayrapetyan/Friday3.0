@@ -9,6 +9,8 @@ import { nowMin } from "@/hooks/useClock"
 import { fromMin, toMin } from "@/lib/time"
 import { pending } from "@/plan/pending"
 
+type Plan = Schemas["PlanOut"]
+
 type Status = Schemas["StatusOut"]
 type Now = Schemas["NowOut"]
 type Meals = Schemas["MealsOut"]
@@ -204,4 +206,32 @@ export function unpinned(_client: QueryClient, input: { id?: number } | null): v
   const id = input?.id
   if (typeof id !== "number") return
   pending.add((plan) => ({ ...plan, blocks: plan.blocks.map((b) => (b.item_id === id ? { ...b, pinned: null } : b)) }))
+}
+
+/** A past block settled: "I did it" counts it done, "didn't" shows it missed (Friday plans it again), as the plan
+ * will draw it, with the pieces of the same span (18 Dec: the card's answer waited for the plan). */
+export function settled(_client: QueryClient, input: { block_key?: string; status?: string; until?: string | null } | null): void {
+  const key = input?.block_key
+  if (!key) return
+  const state = input?.status === "not_done" ? "missed" : "done"
+  pending.add((plan) => {
+    const block = plan.blocks.find((b) => b.key === key)
+    if (!block) return plan
+    const until = input?.until ?? block.end
+    const part = (b: Plan["blocks"][number]) => b.key === key || (b.item_id === block.item_id && b.start > block.start && b.start < until)
+    return { ...plan, blocks: plan.blocks.map((b) => (part(b) ? { ...b, state } : b)) }
+  })
+}
+
+/** What you'll do in an event's time: skipped, it's crossed out; worked through, dashed; going, as it was (18 Dec:
+ * the card said so at once, the calendar once the plan came). */
+export function eventChosen(_client: QueryClient, input: { id?: number; choice?: string } | null): void {
+  const id = input?.id
+  if (typeof id !== "number") return
+  const said = input?.choice === "skip" ? "skipped" : input?.choice === "through" ? "through" : null
+  const choosable = new Set(["skipped", "through", "free"])
+  pending.add((plan) => ({
+    ...plan,
+    fixed: plan.fixed.map((f) => (f.id === id && (said || !f.left_out || choosable.has(f.left_out)) ? { ...f, left_out: said } : f)),
+  }))
 }
