@@ -302,7 +302,8 @@ await test("phone: Stop and Done for what's timed alongside show at once; the ma
     let done = Phone.apply(.stopped(itemId: 5, done: true), to: s, local: -1)
     check(done.alongside?.isEmpty == true && !done.todos.contains { $0.id == 5 } && done.timer?.itemId == 1, "done: gone")
     let main = Phone.apply(.stopped(itemId: nil, done: false), to: s, local: -1)
-    check(main.timer == nil && main.alongside?.count == 1, "the main stopped: the one alongside goes on")
+    check(main.timer?.itemId == 5 && main.alongside?.isEmpty == true,
+          "the main stopped: the one alongside goes on as the main one, as the Mac's (18 Dec)")
     check(Phone.apply(.done(itemId: 5), to: s, local: -1).alongside?.isEmpty == true, "marked done: its timer goes")
 }
 
@@ -2098,7 +2099,8 @@ await test("Pause and Switch on the phone leave no hole: what was timed shows as
         t.day("2026-10-19").first { $0.look == "sitting" && $0.itemId == item }
     }
     let paused = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
-    check(paused.timer == nil && paused.alongside?.map(\.itemId) == [5], "the main timer stopped, the other goes on")
+    check(paused.timer?.itemId == 5 && paused.alongside?.isEmpty == true,
+          "the main timer stopped; the one alongside goes on as the main one, as the Mac's Now bar has it")
     check(sitting(paused, 1).map { "\($0.start)–\($0.end)" } == "2026-10-19T09:00–2026-10-19T09:40",
           "its sitting at once: \(String(describing: sitting(paused, 1)))")
     let one = Phone.apply(.stopped(itemId: 5, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
@@ -2108,7 +2110,7 @@ await test("Pause and Switch on the phone leave no hole: what was timed shows as
     check(sitting(switched, 1)?.end == "2026-10-19T09:50" && sitting(switched, 5)?.end == "2026-10-19T09:50",
           "each a sitting, to the switch")
     let again = Phone.apply(.stopped(itemId: nil, done: false, at: nil), to: s, local: -1)
-    check(again.timer == nil && sitting(again, 1) == nil, "no time said (an older send): as before, no sitting guessed")
+    check(again.timer?.itemId == 5 && sitting(again, 1) == nil, "no time said (an older send): no sitting guessed")
 }
 
 await test("a meal's routine started on the phone is that meal eaten, at once, as the Mac takes it (18 Dec)") {
@@ -2154,6 +2156,32 @@ await test("done on the phone keeps what's behind you of it, as the Mac's plan d
     check(kept.map(\.key) == [first.key], "the block begun before it was done stays; later ones go: \(kept.map(\.key))")
     check(!done.todos.contains { $0.id == 1 }, "off the list")
     check(Phone.apply(.done(itemId: 1), to: s, local: -1).plan.blocks.allSatisfy { $0.itemId != 1 }, "no time said: as before")
+}
+
+await test("timers on the phone as on the Mac: the one alongside goes on as the main one, and no more than three (18 Dec)") {
+    // the audit for "every action instant": with only a timer alongside left, the phone's Now bar showed nothing of it
+    // (the Mac's makes the last alongside the main timer, now/instant.ts stopped); a fourth timer showed, then the Mac
+    // refused it ("3 things are being timed already; stop one first")
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0),
+                   Snapshot.Timer(itemId: 4, title: "Huge report", started: "2026-10-19T09:20", minutes: 0)]
+    let paused = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(paused.timer?.itemId == 4 && paused.alongside?.map(\.itemId) == [5], "the last alongside: the main one now")
+    check(Day.now(paused, at: "2026-10-19T09:41") == .timing(itemId: 4, title: "Huge report", since: "2026-10-19T09:20",
+          block: nil) || { if case .timing(4, _, _, _) = Day.now(paused, at: "2026-10-19T09:41") { return true }; return false }(),
+          "the Now bar times it")
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        json["alongside"] = [["item_id": 5, "title": "Call the bank", "started": "2026-10-19T09:10", "minutes": 0],
+                             ["item_id": 4, "title": "Huge report", "started": "2026-10-19T09:20", "minutes": 0]]
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    await phone.startAlongside(6, "Laundry")
+    check(!zone.commands.contains { $0.fields["name"] == "start" }, "a fourth: not sent")
+    check(phone.said?.message == "3 things are being timed already; stop one first" && phone.said?.ok == false,
+          "said at once, in the Mac's words: \(String(describing: phone.said))")
+    check(phone.shown?.alongside?.count == 2, "nothing more timed")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

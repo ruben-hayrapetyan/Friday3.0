@@ -389,6 +389,12 @@ final class Phone: ObservableObject {
 
     /// Something else timed too, as the Mac's card's Alongside: what you're timing goes on.
     func startAlongside(_ itemId: Int, _ title: String) async {
+        // no more than three at once, as the Mac's Start alongside refuses a fourth: said at once (18 Dec)
+        let timing = (shown?.timer != nil ? 1 : 0) + (shown?.alongside?.count ?? 0)
+        guard timing < 3 else {
+            said = Said(message: "3 things are being timed already; stop one first", ok: false, undo: nil)
+            return
+        }
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
         await send("start", ["id": itemId, "alongside": true, "at": tapped],
                    shows: .startedAlongside(itemId: itemId, title: title, at: at))
@@ -607,6 +613,13 @@ final class Phone: ObservableObject {
 
     // MARK: - a change on top of a snapshot
 
+    /// The main timer gone: the last one timed alongside goes on as the main one, as the Mac's Now bar has it
+    /// (now/instant.ts stopped; 18 Dec: with only one alongside left, the phone's Now bar showed nothing of it).
+    private static func promote(_ s: inout Snapshot) {
+        s.timer = s.alongside?.last
+        if s.timer != nil { s.alongside?.removeLast() }
+    }
+
     /// What a timer timed, until `until`, as a sitting on the calendar (as the Mac's sessions are drawn): shown until the
     /// Mac's own comes with its next snapshot.
     private static func sat(_ s: inout Snapshot, _ t: Snapshot.Timer, until: String) {
@@ -632,13 +645,13 @@ final class Phone: ObservableObject {
             s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)
         case .stopped(let itemId, let done, let at):
             let item = itemId ?? s.timer?.itemId
+            let main = itemId == nil || s.timer?.itemId == itemId
             // what it timed, a sitting at once (18 Dec: a pause left a hole until the Mac's sitting came)
-            if let at, let t = itemId == nil || s.timer?.itemId == itemId ? s.timer : s.alongside?.first(where: { $0.itemId == itemId }) {
+            if let at, let t = main ? s.timer : s.alongside?.first(where: { $0.itemId == itemId }) {
                 sat(&s, t, until: at)
             }
             if done, let item { s = apply(.done(itemId: item, at: at), to: s, local: local) }
-            if itemId == nil || s.timer?.itemId == itemId { s.timer = nil }
-            s.alongside?.removeAll { $0.itemId == item }
+            if main { promote(&s) } else { s.alongside?.removeAll { $0.itemId == item } }
         case .done(let itemId, let at):
             if var finished = s.todos.first(where: { $0.id == itemId }) {  // done today: shown so at once (Show done, its card)
                 finished.status = "done"
@@ -647,7 +660,7 @@ final class Phone: ObservableObject {
             s.todos.removeAll { $0.id == itemId }
             // its blocks from then on go, as the Mac's next plan drops them; what was begun before stays (18 Dec)
             s.plan.blocks.removeAll { b in b.itemId == itemId && (at.map { b.start >= $0 } ?? true) }
-            if s.timer?.itemId == itemId { s.timer = nil }
+            if s.timer?.itemId == itemId { promote(&s) }
             s.alongside?.removeAll { $0.itemId == itemId }
         case .skipped(let key, let itemId):
             s.plan.blocks.removeAll { $0.key == key }
