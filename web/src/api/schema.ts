@@ -8482,6 +8482,13 @@ export interface components {
              * @default []
              */
             decided?: string[];
+            /**
+             * Routines
+             * @default {}
+             */
+            routines?: {
+                [key: string]: number;
+            };
         };
         /** MergeGroup */
         MergeGroup: {

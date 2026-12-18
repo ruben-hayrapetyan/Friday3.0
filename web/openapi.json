@@ -27228,6 +27228,14 @@
       "type": "array",
       "title": "Decided",
       "default": []
+     },
+     "routines": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Routines",
+      "default": {}
      }
     },
     "additionalProperties": false,

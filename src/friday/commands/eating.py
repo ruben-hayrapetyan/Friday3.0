@@ -528,8 +528,9 @@ def meals_today(ctx: Ctx) -> MealsOut:
     shown = [linked(ctx, m) for m in lately if m.date >= ctx.today]
     days, eating, now = as_days(shown)
     offered = None if now or no_meals_today(ctx) else offer(ctx, {m.kind for m in shown})
+    routines = {kind: int(r["id"]) for kind in PLANNED if (r := routine_of(ctx, kind, ctx.today)) is not None}
     return MealsOut(on=True, eating=eating, next=offered, again=None if now else again(ctx, shown), days=days,
-                    min_days=settings.min_days)  # fmt: skip
+                    min_days=settings.min_days, routines=routines)  # fmt: skip
 
 
 def meal_out(m: Meal, nth: int = 1) -> MealOut:

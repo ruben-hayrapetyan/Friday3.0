@@ -385,3 +385,15 @@ def test_meals_on_a_break_that_plans_none_teach_nothing(app: App) -> None:
         app.do("meal_log", kind="lunch", start=f"{day}T12:00", end=f"{day}T12:45")
     out = app.do("meals")
     assert [x for x in out["learned"] if x["kind"] == "lunch"] == [] and out["changes"] == []
+
+
+def test_the_phone_is_told_which_routine_is_which_meal_today(app: App) -> None:
+    """18 Dec, the audit for "every action instant": a meal's routine started on the phone is that meal eaten on the Mac
+    (progress.py meal_of), but the phone couldn't tell which routine is which meal, so it showed a timer on "Lunch"
+    until the Mac answered. Today's routine for each meal, by its id, as the Mac decides it."""
+    lunch_routine(app)
+    replan(app.conn, app.now_utc)
+    assert app.do("phone_snapshot")["meals"]["routines"] == {}  # not tracking meals: none
+    on(app)
+    routines = app.do("phone_snapshot")["meals"]["routines"]
+    assert routines == {"lunch": todays_lunch(app)["id"]}

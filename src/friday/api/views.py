@@ -1050,6 +1050,9 @@ class MealsOut(Model):
     times: list[MealTimeOut] = []  # routines whose window is well off when you eat
     plans: list[MealPlanOut] = []  # meals to start or stop planning
     decided: list[str] = []  # meals a rule leaves to Friday: what's learned of them it applies itself, each night
+    # today's routine for each meal, by its item id: started, it's that meal eaten (progress.py meal_of); the phone
+    # shows it so at once (18 Dec)
+    routines: dict[str, int] = {}
 
 
 class WhatIfReadyOut(Model):
