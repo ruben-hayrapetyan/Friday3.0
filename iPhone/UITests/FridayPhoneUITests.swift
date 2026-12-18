@@ -373,7 +373,7 @@ final class FridayPhoneUITests: XCTestCase {
         // the cheapest other place and what it costs rule by rule (Move there pins it, as the Mac's does), or why not
         XCTAssert(app.tabBars.buttons["Calendar"].waitForExistence(timeout: 60))
         app.tabBars.buttons["Calendar"].tap()
-        app.buttons["Today"].tap()
+        if app.buttons["Today"].exists { app.buttons["Today"].tap() }  // only there on another day
         let paper = block("Seminar paper")
         XCTAssert(paper.waitForExistence(timeout: 30) && scrolled(to: paper))
         paper.tap()
