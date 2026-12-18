@@ -1051,6 +1051,14 @@ final class FakeFriday: FridayAPI {
     var told: [(command: String, input: [String: Any])] = []
 
     func query(_ name: String) async -> Any? { name == "phone_snapshot" ? snapshot : nil }
+    var asked: [(name: String, input: [String: Any])] = []
+    var replies: [String: (status: Int, answer: Any?)] = [:]
+
+    func ask(_ name: String, _ input: [String: Any]) async -> (status: Int, answer: Any?)? {
+        if silent { return nil }
+        asked.append((name, input))
+        return replies[name] ?? (200, ["asked": name])
+    }
 
     func tell(_ command: String, _ input: [String: Any]) async -> Bool {
         if silent { return false }
@@ -1106,6 +1114,30 @@ test("phone link: a token the zone refuses is dropped and the zone read from its
     waited { await link.round() }
     check(friday.sent.map(\.once) == ["a", "b"] && link.report == .linked, "the next answered once: \(friday.sent.map(\.once))")
     check(!store.records.values.contains { $0.record.type == "Command" }, "both gone from the zone")
+}
+
+test("phone link: a question the phone asks is the server's to answer, its answer in the Result (17 Dec)") {
+    // the user chose the Mac's Try elsewhere and Other ways for the phone: each a question (why_not, other_way) whose
+    // answer the phone shows, not a change; anything else is a change, the server's to take or refuse
+    let (link, store, friday) = linked()
+    friday.replies["why_not"] = (200, ["to_start": "2026-12-09T16:00", "to_end": "2026-12-09T17:00", "total": 12])
+    store.phoneSends("w", "why_not", "{\"key\":\"T7@2026-12-09T15:00\"}")
+    waited { await link.round() }
+    check(friday.asked.map(\.name) == ["why_not"] && friday.asked.first?.input["key"] as? String == "T7@2026-12-09T15:00",
+          "asked as a question: \(friday.asked.map(\.name))")
+    check(friday.sent.isEmpty, "never sent as a change")
+    let fields = store.records["result/w"]?.record.fields ?? [:]
+    let answer = fields["answer"].flatMap(LinkZone.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    check(fields["ok"] == "true" && answer?["to_start"] as? String == "2026-12-09T16:00" && answer?["total"] as? Int == 12,
+          "its answer, packed in the Result: \(fields)")
+    friday.replies["other_way"] = (422, ["detail": [["msg": "seed: too big"]]])
+    store.phoneSends("o", "other_way", "{\"seed\":99}")
+    waited { await link.round() }
+    let refused = store.records["result/o"]?.record.fields ?? [:]
+    check(refused["ok"] == "false" && refused["answer"] == nil && !(refused["message"] ?? "").isEmpty, "refused, in words: \(refused)")
+    store.phoneSends("p", "plan", "{}")  // not a question the phone may ask: a change, which the server refuses
+    waited { await link.round() }
+    check(friday.sent.map(\.command) == ["plan"] && friday.asked.count == 2, "a change, not a question")
 }
 
 test("cloud store: what passes by itself is asked again; anything else from iCloud may be the token, refused") {
