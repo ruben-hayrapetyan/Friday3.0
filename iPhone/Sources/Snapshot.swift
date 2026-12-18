@@ -48,6 +48,28 @@ struct Snapshot: Decodable, Equatable {
     // Mac's calendar says them (17 Dec: its breaks, deadlines and sleep bands on the phone); none from an older Mac
     var days: [CalendarDay]? = nil
     var dues: [Due]? = nil
+    var breakDays: [BreakDay]? = nil  // each break day's list (vacation_day), to tick off (17 Dec: "Show + tick off")
+
+    /// A break day's list (VacationDayOut): what to get done that day, ticked off or not.
+    struct BreakDay: Codable, Equatable {
+        var date: String
+        var vacation: Break? = nil
+        var items: [BreakThing]
+    }
+
+    /// One thing on a break day's list (VacationThing): a task by name, no times.
+    struct BreakThing: Codable, Equatable {
+        var itemId: Int
+        var title: String
+        var area: String? = nil
+        var preset: String? = nil
+        var ticked: Bool
+        var done: Bool
+        var timedMin: Int
+    }
+
+    /// The break `date` is on, if any.
+    func breakOn(_ date: String) -> Break? { days?.first { $0.date == date }?.vacation }
 
     /// A day as the Mac's calendar heads it (CalendarDay): its limit, its night (wind-down from `bedtime` to `core`,
     /// the core night to the next morning's `wake`) and the break it's on.
@@ -449,8 +471,10 @@ struct Snapshot: Decodable, Equatable {
         // the calendar's day, midnight to midnight, as the Mac's Plan page draws it (17 Dec): what runs over midnight
         // shows on both days
         let on = { (b: Block) in Words.covers(b.start, b.end, on: date) }
+        // a break day has a list, not times (17 Dec, as the Mac's Grid.tsx): its planned blocks aren't drawn
+        let away = Set((days ?? []).filter { $0.vacation != nil }.map(\.date))
         let work = showing.plan
-            ? plan.blocks.filter { on($0) && (pastPlan || $0.state == nil)
+            ? plan.blocks.filter { on($0) && (pastPlan || $0.state == nil) && !away.contains(Words.calendarDay($0.start))
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
         let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
             var b = sitting

@@ -1873,5 +1873,58 @@ await test("a day's deadlines as the Mac's due row lists them: late first, three
     check(Day.dueAt(dues[0], words) == "end of day" && Day.dueAt(dues[2], words) == "5pm", "when")
 }
 
+await test("a break on the phone, as the Mac shows one: its words, its day's list, no planned times (17 Dec)") {
+    // the user on breaks: "Show + tick off" (breaks/BreakRow.tsx lineWords, now/Dock.tsx BreakTap)
+    let away: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120,
+                               "keep_sleep": false, "things": 2, "ticked": 1]
+    let things: [[String: Any]] = [
+        ["item_id": 1, "title": "History essay", "area": NSNull(), "preset": "Assignment", "ticked": true, "done": false,
+         "timed_min": 30],
+        ["item_id": 2, "title": "Reading", "area": NSNull(), "preset": "Reading", "ticked": false, "done": false,
+         "timed_min": 0]]
+    let day: [String: Any] = ["date": "2026-10-19", "cap_hours": 10.0, "bedtime": "2026-10-19T22:00",
+                              "core": "2026-10-19T23:00", "wake": "2026-10-20T07:30", "vacation": away]
+    let sent = changed { json in
+        json["days"] = [day]
+        json["break_days"] = [["date": "2026-10-19", "vacation": away, "items": things] as [String: Any]]
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    let list = s.breakDays?.first
+    check(list?.items.map(\.title) == ["History essay", "Reading"] && list?.items.first?.ticked == true, "read")
+    check(s.breakOn("2026-10-19")?.name == "Long weekend" && s.breakOn("2026-10-20") == nil, "the day it's on")
+    var v = s.breakOn("2026-10-19")!
+    check(Lists.breakNote(v) == "Light · about 2h a day" && Lists.breakLine(v) == "1 thing to do", "a light day")
+    v.ticked = 2
+    check(Lists.breakLine(v) == "All done", "all done")
+    v.things = 0
+    check(Lists.breakLine(v) == "Nothing to do", "nothing on it")
+    v.mode = "off"
+    check(Lists.breakNote(v) == "Off" && Lists.breakLine(v) == "Off", "an off day")
+    check(Lists.breakToday(list!) == "1 thing to do today", "the Now bar's: \(Lists.breakToday(list!))")
+    var done = list!
+    done.items = done.items.map { var t = $0; t.ticked = true; return t }
+    check(Lists.breakToday(done) == "today's list is done", "all ticked")
+    done.vacation?.mode = "off"
+    check(Lists.breakToday(done) == "nothing to do today", "off")
+    // its planned times aren't drawn (Grid.tsx: a break day has a list, not times); its events are
+    let plain = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(plain.day("2026-10-19").contains { !$0.isFixed && $0.look == nil }, "planned work, without the break")
+    check(!s.day("2026-10-19").contains { !$0.isFixed && $0.look == nil }, "none on the break")
+    check(s.day("2026-10-19").filter(\.isFixed).count == plain.day("2026-10-19").filter(\.isFixed).count, "its events, all")
+    // the Now bar on a break day (Dock.tsx nowRow): the break's line, unless you're timing or in an event
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    check(Day.breakRow(s, .free(next: nil), today: "2026-10-19"), "free: the break's line")
+    check(!Day.breakRow(s, .timing(itemId: 1, title: "History essay", since: nil, block: nil), today: "2026-10-19"), "timing")
+    check(!Day.breakRow(s, .on(event), today: "2026-10-19"), "in an event")
+    check(!Day.breakRow(s, .free(next: nil), today: "2026-10-20"), "a day not on a break")
+    // ticked off on the phone: shown at once, the day's count with it, until the Mac's answer says so too
+    let ticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 2, ticked: true), to: s, local: -1)
+    check(ticked.breakDays?.first?.items.allSatisfy(\.ticked) == true, "ticked at once")
+    check(ticked.breakOn("2026-10-19")?.ticked == 2 && ticked.breakDays?.first?.vacation?.ticked == 2, "the count with it")
+    let unticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 1, ticked: false), to: ticked, local: -1)
+    check(unticked.breakDays?.first?.items.filter(\.ticked).map(\.itemId) == [2] && unticked.breakOn("2026-10-19")?.ticked == 1,
+          "and back")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -274,6 +274,17 @@ enum Day {
         case free(next: Snapshot.Block?)
     }
 
+    /// Whether the Now bar says the break instead (the Mac's Dock nowRow, 17 Dec): a break day has no planned times,
+    /// so only what you're timing or an event you're in has a row of its own.
+    static func breakRow(_ s: Snapshot, _ state: Now, today: String) -> Bool {
+        guard s.breakOn(today) != nil else { return false }
+        switch state {
+        case .timing: return false
+        case .on(let block): return !block.isFixed
+        case .free: return true
+        }
+    }
+
     static func now(_ s: Snapshot, at local: String) -> Now {
         let today = s.day(Words.calendarDay(local))
         let at = today.filter { $0.start <= local && local < $0.end }

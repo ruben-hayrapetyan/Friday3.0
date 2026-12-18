@@ -68,6 +68,31 @@ enum Lists {
         return (Double(done) / Double(total), "\(Words.dur(done)) of \(Words.dur(total))")
     }
 
+    /// "1 thing", "2 things" (breaks/words.ts things).
+    static func things(_ n: Int) -> String { "\(n) thing\(n == 1 ? "" : "s")" }
+
+    /// A break's note on its band (BreakRow.tsx): "Off", or "Light · about 2h a day".
+    static func breakNote(_ v: Snapshot.Break) -> String {
+        v.mode == "off" ? "Off" : "Light · about \(Words.dur(v.workMin)) a day"
+    }
+
+    /// A break day's line (BreakRow.tsx lineWords): "Off", "Nothing to do", "2 things to do" or "All done".
+    static func breakLine(_ v: Snapshot.Break) -> String {
+        if v.mode == "off" { return "Off" }
+        let all = v.things ?? 0
+        if all == 0 { return "Nothing to do" }
+        let left = all - (v.ticked ?? 0)
+        return left > 0 ? "\(things(left)) to do" : "All done"
+    }
+
+    /// Today's list in the Now bar's words (Dock.tsx BreakTap): "2 things to do today", "today's list is done", or
+    /// "nothing to do today".
+    static func breakToday(_ day: Snapshot.BreakDay) -> String {
+        if day.vacation?.mode == "off" || day.items.isEmpty { return "nothing to do today" }
+        let left = day.items.filter { !$0.ticked }.count
+        return left > 0 ? "\(things(left)) to do today" : "today's list is done"
+    }
+
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
     static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
 

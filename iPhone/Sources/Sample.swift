@@ -18,7 +18,7 @@ final class SampleStore: RecordStore {
         "reopen": "Open again", "skip": "Skipped", "drop": "Deleted", "pin": "Pinned", "unpin": "Unpinned",
         "edit": "Saved", "event_choice": "Saved", "event_calendar": "Moved", "resolve": "Answered",
         "late_accept": "Left late", "meal_start": "Eating", "meal_end": "Eaten", "meal_skip": "Skipped",
-        "sleep_mark": "Saved", "nap_start": "Napping", "nap_end": "Saved",
+        "sleep_mark": "Saved", "nap_start": "Napping", "nap_end": "Saved", "vacation_tick": "Ticked off",
     ]
 
     init?(json: Data) {
@@ -40,6 +40,20 @@ final class SampleStore: RecordStore {
            let worn = try? JSONSerialization.jsonObject(with: Data(look.utf8)),
            var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] {
             object["look"] = worn
+            json = (try? JSONSerialization.data(withJSONObject: object)) ?? json
+        }
+        // the screen tests' break (FRIDAY_SAMPLE_BREAK: a break day's list, as the Mac's vacation_day says it): its
+        // day put on it, its list beside
+        if let given = ProcessInfo.processInfo.environment["FRIDAY_SAMPLE_BREAK"],
+           let day = (try? JSONSerialization.jsonObject(with: Data(given.utf8))) as? [String: Any],
+           let date = day["date"] as? String,
+           var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] {
+            object["days"] = ((object["days"] as? [[String: Any]]) ?? []).map { d in
+                var d = d
+                if d["date"] as? String == date { d["vacation"] = day["vacation"] }
+                return d
+            }
+            object["break_days"] = [day]
             json = (try? JSONSerialization.data(withJSONObject: object)) ?? json
         }
         return SampleStore(json: json)

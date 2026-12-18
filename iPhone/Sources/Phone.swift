@@ -40,6 +40,7 @@ enum Change: Equatable, Codable {
     case sleepMarked(kind: String, at: String)
     case napStarted(at: String)
     case napEnded
+    case ticked(date: String, itemId: Int, ticked: Bool)  // a break day's list, ticked off or not (17 Dec)
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
@@ -333,6 +334,12 @@ final class Phone: ObservableObject {
 
     func done(_ itemId: Int) async {
         await send("done", ["id": itemId], shows: .done(itemId: itemId))
+    }
+
+    /// A thing on a break day's list ticked off, or back on (the Mac's break day list, 17 Dec).
+    func tick(_ date: String, _ itemId: Int, _ ticked: Bool) async {
+        await send("vacation_tick", ["date": date, "item_id": itemId, "ticked": ticked],
+                   shows: .ticked(date: date, itemId: itemId, ticked: ticked))
     }
 
     /// Something else timed too, as the Mac's card's Alongside: what you're timing goes on.
@@ -672,6 +679,13 @@ final class Phone: ObservableObject {
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)
         case .napEnded:
             s.sleep?.napping = nil
+        case .ticked(let date, let itemId, let ticked):
+            guard let d = s.breakDays?.firstIndex(where: { $0.date == date }),
+                  let t = s.breakDays?[d].items.firstIndex(where: { $0.itemId == itemId }) else { break }
+            s.breakDays?[d].items[t].ticked = ticked
+            let count = s.breakDays?[d].items.filter(\.ticked).count
+            s.breakDays?[d].vacation?.ticked = count
+            if let day = s.days?.firstIndex(where: { $0.date == date }) { s.days?[day].vacation?.ticked = count }
         case .reopened(let itemId):
             if var open = s.doneToday?.first(where: { $0.id == itemId }) {
                 open.status = "todo"

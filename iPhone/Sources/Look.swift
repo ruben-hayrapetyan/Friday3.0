@@ -59,6 +59,7 @@ enum Look {
     }
     static let now = paper(0xc7332a, 0xee6a5e)  // now and overdue, nothing else
     static let mark = paper(0xb08423, 0xd8a94a)  // what needs you
+    static let breakInk = paper(0x2c6a61, 0x86c7bd)  // a break's days (the Mac's --fr-break): a soft teal, never a status
     /// Words on the navy ink: paper white on the light page's navy, the night's ink on the dark page's pale navy
     /// (13 Dec, the review: white on the pale navy read at 2 to 1).
     static let onAccent = paper(0xffffff, 0x0f1113)

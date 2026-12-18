@@ -306,6 +306,35 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(title.waitForExistence(timeout: 5), "opened there")
     }
 
+    func testABreakShowsAsTheMacsWithItsListToTickOff() {
+        // 17 Dec, the user on breaks: "Show + tick off": the sample's Thursday a Light break day; its band, no planned
+        // times (its events stay), its list opened from the band, ticked off at once
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_BREAK"] = #"{"date": "2026-11-12", "vacation": {"id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120, "keep_sleep": false, "things": 2, "ticked": 1}, "items": [{"item_id": 669, "title": "Research paper", "area": null, "preset": "Assignment", "ticked": false, "done": false, "timed_min": 0}, {"item_id": 7, "title": "Gym", "area": null, "preset": "Habit", "ticked": true, "done": false, "timed_min": 30}]}"#
+        app.launch()
+        let band = app.buttons["break.band"]
+        XCTAssert(band.waitForExistence(timeout: 30))
+        XCTAssertEqual(band.label, "Long weekend, Light · about 2h a day: 1 thing to do")
+        XCTAssertFalse(block("Research paper").exists, "no planned times on a break day")
+        XCTAssert(block("Chemistry Lab").exists, "its events stay")
+        shot("break-day")
+        band.tap()
+        let tick = app.buttons["Tick Research paper off"]
+        XCTAssert(tick.waitForExistence(timeout: 5), "the day's list")
+        tick.tap()
+        XCTAssert(app.buttons["Put Research paper back on the list"].waitForExistence(timeout: 2), "ticked at once")
+        shot("break-list")
+        app.swipeDown(velocity: .fast)
+        XCTAssertEqual(band.label, "Long weekend, Light · about 2h a day: All done", "the band's count with it")
+        // nothing timed, but at 2:09pm you're in Chemistry Lab: the Mac's bar keeps the event's row (Dock.tsx nowRow);
+        // free of it, the bar says the break (iPhone/Tests: Day.breakRow)
+        app.buttons["Pause the timer"].firstMatch.tap()
+        let title = app.staticTexts["now.title"]
+        let inLab = NSPredicate { _, _ in title.exists && title.label == "Chemistry Lab" }
+        wait(for: [XCTNSPredicateExpectation(predicate: inLab, object: nil)], timeout: 5)
+        XCTAssertFalse(app.staticTexts["now.break"].exists, "an event you're in keeps its row")
+    }
+
     func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
         // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
         // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its
