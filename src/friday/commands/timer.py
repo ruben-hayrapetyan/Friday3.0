@@ -101,6 +101,23 @@ def tapped_minute(ctx: Ctx, at: str | None) -> int | None:
     return None if now - tapped < TAP_LATE_S else int(tapped // 60)
 
 
+def chosen(at: str | None) -> bool:
+    """A time you chose, to the minute (the Mac's "ended at", Forgot to stop?), not a phone's tap, to the second."""
+    return at is not None and len(at) <= 16
+
+
+def moment_said(ctx: Ctx, local: str | None, field: str = "at") -> int:
+    """When a meal, nap or sleep tap was, as UTC minutes: a phone's tap from then when it came a minute or more later,
+    else now (18 Dec); a time you chose as said, never later than now; none, now."""
+    if local and not chosen(local):
+        minute = tapped_minute(ctx, local)
+        return ctx.now_utc if minute is None else minute
+    moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
+    if moment > ctx.now_utc + 5:
+        raise FieldError(field, "that's later than now")
+    return moment
+
+
 def tapped_seconds(ctx: Ctx, at: str) -> float:
     """A local time, `2026-10-19T08:50` or to the second, in your zone, as seconds since 1970."""
     for shape in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):

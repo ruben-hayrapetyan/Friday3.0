@@ -15,6 +15,7 @@ from friday.commands.eating import not_counted
 from friday.commands.napping import shown as naps_shown
 from friday.commands.napping import taking, usual_min, wake
 from friday.commands.registry import Ctx, command, query
+from friday.commands.timer import moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.rule_text import days_spoken
@@ -47,10 +48,7 @@ def tracking(ctx: Ctx) -> None:
 
 
 def at_utc(ctx: Ctx, local: str | None) -> int:
-    moment = parse_utc(ctx.utc(local, "at")) if local else ctx.now_utc
-    if moment > ctx.now_utc + 5:
-        raise FieldError("at", "that's later than now")
-    return moment
+    return moment_said(ctx, local)  # a phone's tap, a time you chose, or now (18 Dec)
 
 
 @command("sleep_mark", affects_plan=True)

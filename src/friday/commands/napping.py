@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from friday.api.commands import Changed, NapEditInput, NapEndInput, NapLogInput, NapRef, NapStartInput
 from friday.api.views import NapOut
 from friday.commands.registry import Ctx, command
+from friday.commands.timer import chosen, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import clock_time, format_local, format_utc, parse_utc, planning_date, to_local, to_zoned
@@ -28,10 +29,7 @@ def tracking(ctx: Ctx) -> None:
 
 
 def moment_of(ctx: Ctx, local: str | None, field: str = "at") -> int:
-    moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
-    if moment > ctx.now_utc + 5:
-        raise FieldError(field, "that's later than now")
-    return moment
+    return moment_said(ctx, local, field)  # a phone's tap, a time you chose, or now (18 Dec)
 
 
 def said(ctx: Ctx, moment: int) -> str:
@@ -145,13 +143,13 @@ def nap_end(ctx: Ctx, inp: NapEndInput) -> Changed:
     if end < start:
         raise FieldError("at", "that's before you lay down")
     end = max(end, start + 1)  # up within the same minute: a minute's nap (24 Nov: refused as "before")
-    if inp.at is None and end - start > FORGOT_MIN:
+    if not chosen(inp.at) and end - start > FORGOT_MIN:  # tapped hours on, now or as the tap said
         length = end_at(ctx, nap, start + usual(ctx))
         return Changed(
             message=f"Nap: counted as your usual {length} min (I'm up came {(end - start) // 60} h "
             f"{(end - start) % 60} min after you lay down); change it in Sleep & meals"
         )
-    if inp.at is not None:
+    if chosen(inp.at):
         check(start, end)
     return Changed(message=f"Nap: {end_at(ctx, nap, end)} min")
 

@@ -35,6 +35,7 @@ from friday.api.views import MealChangeOut, MealDayOut, MealLearnedOut, MealOut,
 from friday.commands.items import edit_from, set_status
 from friday.commands.registry import Ctx, command, query, run
 from friday.commands.series import create_series, edit_series_from, load_series, series_stop
+from friday.commands.timer import chosen, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.settings import minutes_of
@@ -69,10 +70,7 @@ def tracking(ctx: Ctx) -> None:
 
 
 def moment_of(ctx: Ctx, local: str | None, field: str = "at") -> int:
-    moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
-    if moment > ctx.now_utc + 5:
-        raise FieldError(field, "that's later than now")
-    return moment
+    return moment_said(ctx, local, field)  # a phone's tap, a time you chose, or now (18 Dec)
 
 
 def day_of(ctx: Ctx, moment: int) -> date:
@@ -176,7 +174,7 @@ def meal_end(ctx: Ctx, inp: MealEndInput) -> Changed:
         raise FieldError("at", "you aren't eating")
     end = moment_of(ctx, inp.at)
     start = parse_utc(meal["start_utc"])
-    if inp.at is None and end - start > FORGOT_MIN:
+    if not chosen(inp.at) and end - start > FORGOT_MIN:  # tapped hours on, now or as the tap said
         # Done eating tapped hours later: you finished long ago, so it's the meal's usual length, not four hours.
         usual = usual_length(ctx, meal["kind"])
         finish(ctx, meal, start + usual)
