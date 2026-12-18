@@ -347,6 +347,67 @@ describe("a repeat stopped, started again, spaced or retagged, at once (18 Dec)"
   })
 })
 
+describe("an event made optional, a pace from today, work logged, categories merged, at once (18 Dec)", () => {
+  // the audit for "every action instant": each waited for what it changes to be read again
+  beforeAll(() => vi.useFakeTimers({ now: new Date(2026, 9, 19, 9, 0), toFake: ["Date"] })) // Monday 19 October, 9am
+  afterAll(() => vi.useRealTimers())
+  const plan = { generation: 4, blocks: [], sessions: [], fixed: [{ id: 20, title: "Seminar", category: "Class", start: "2026-10-19T13:00", end: "2026-10-19T14:00" }, { id: 21, title: "Gym", category: "Sport", start: "2026-10-19T17:00", end: "2026-10-19T18:00" }] }
+  const essay = { id: 1, title: "Essay", done_min: 30, remaining_min: 90, duration_min: 120 }
+  const paces = { default: "steady", paces: { steady: { capacity: 0.7, rest: 0.2 }, sprint: { capacity: 0.9, rest: 0.1 } }, now_label: "steady", now_dials: { capacity: 0.7, rest: 0.2 }, period_end: null }
+  const settings = { categories: { categories: [{ name: "Class" }, { name: "Lecture" }, { name: "Sport" }] } }
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear()
+    const { client, toast } = setup()
+    client.setQueryData(["event_mode", "Gym"], { mode: "kept", rule: null, covered_by: [] })
+    client.setQueryData(["items"], [essay])
+    client.setQueryData(["item", 1], { item: essay })
+    client.setQueryData(["paces"], paces)
+    client.setQueryData(["settings"], settings)
+    answer(ok ? 200 : 422, ok ? { command_id: 17, result: { message: "ok", label: "x", dials: {}, start_date: "2026-10-19", end_date: null }, generation: 5 } : { field: "name", message: "Not that" })
+    await runCommand(client, toast, name as never, input as never)
+    return {
+      mode: client.getQueryData<{ mode: string }>(["event_mode", "Gym"]),
+      items: client.getQueryData<(typeof essay)[]>(["items"]),
+      item: client.getQueryData<{ item: typeof essay }>(["item", 1]),
+      paces: client.getQueryData<typeof paces>(["paces"]),
+      settings: client.getQueryData<typeof settings>(["settings"]),
+      plan: pending.apply(plan as never) as unknown as typeof plan & { sessions: { key: string; item_id: number; start: string; end: string }[] },
+    }
+  }
+  afterEach(() => pending.clear())
+
+  it("an event made optional, or kept: its pane says so", async () => {
+    expect((await run("event_optional", { title: "Gym", mode: "optional" })).mode?.mode).toBe("optional")
+  })
+
+  it("a pace from today: the one in effect now, by name, or Custom dials (core/pace.py pace_label)", async () => {
+    expect((await run("pace", { name: "sprint" })).paces).toMatchObject({ now_label: "sprint", now_dials: { capacity: 0.9, rest: 0.1 } })
+    expect((await run("pace", { capacity: 0.8 })).paces).toMatchObject({ now_label: "Custom", now_dials: { capacity: 0.8, rest: 0.2 } })
+    expect((await run("pace", { capacity: 0.9, rest: 0.1 })).paces?.now_label).toBe("sprint")
+    expect((await run("pace", { name: "sprint", start: "2026-10-26" })).paces).toEqual(paces) // next week's: not now
+  })
+
+  it("work logged on a to-do: counted on it, and on the calendar where you did it", async () => {
+    const logged = await run("log", { id: 1, start: "2026-10-19T07:00", end: "2026-10-19T07:45" })
+    expect([logged.items?.[0].done_min, logged.items?.[0].remaining_min, logged.item?.item.done_min]).toEqual([75, 45, 75])
+    expect(logged.plan.sessions).toEqual([expect.objectContaining({ key: "S1@2026-10-19T07:00", item_id: 1, title: "Essay", start: "2026-10-19T07:00", end: "2026-10-19T07:45" })])
+  })
+
+  it("a category merged into another: gone from the list, its events in the other", async () => {
+    const merged = await run("category_merge", { name: "Class", into: "Lecture" })
+    expect(merged.settings?.categories.categories.map((c) => c.name)).toEqual(["Lecture", "Sport"])
+    expect(merged.plan.fixed.map((f) => f.category)).toEqual(["Lecture", "Sport"])
+  })
+
+  it.each([["event_optional", { title: "Gym", mode: "optional" }], ["pace", { name: "sprint" }], ["log", { id: 1, start: "2026-10-19T07:00", end: "2026-10-19T07:45" }], ["category_merge", { name: "Class", into: "Lecture" }]])(
+    "%s refused: as it was",
+    async (name, input) => {
+      const after = await run(name, input, false)
+      expect([after.mode?.mode, after.items, after.paces, after.settings, after.plan]).toEqual(["kept", [essay], paces, settings, plan])
+    },
+  )
+})
+
 describe("a meal, nap or sleep time put right on Meals & sleep", () => {
   // 18 Dec, the audit for "every action instant": each waited for Friday to read the period again
   const lunch = { id: 3, kind: "lunch", date: "2026-10-19", start: "2026-10-19T12:00", end: "2026-10-19T12:30", minutes: 30, skipped: false, nth: 1 }

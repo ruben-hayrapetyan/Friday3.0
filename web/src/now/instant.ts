@@ -536,3 +536,54 @@ export function seriesEdited(client: QueryClient, input: { id?: number; from_dat
     }),
   }))
 }
+
+// The last few (18 Dec, the audit for "every action instant").
+
+/** Can work take an event's time: its pane says so at once. */
+export function eventOptional(client: QueryClient, input: { title?: string; mode?: string } | null): void {
+  const { title, mode } = input ?? {}
+  if (!title || !mode) return
+  client.setQueryData<{ mode: string }>(["event_mode", title], (m) => m && { ...m, mode })
+}
+
+/** A pace from today: the one in effect now, its dials a saved pace's or yours, named as core/pace.py pace_label
+ * names it (the saved one they equal, else Custom). One from a later day isn't now's. */
+export function paceSet(client: QueryClient, input: { name?: string | null; start?: string | null; capacity?: number | null; rest?: number | null; spread?: number | null; growth?: number | null } | null): void {
+  const today = fromMin(nowMin()).slice(0, 10)
+  if (input?.start && input.start > today) return
+  client.setQueryData<Paces>(["paces"], (p) => {
+    if (!p) return p
+    const given = Object.fromEntries(Object.entries({ capacity: input?.capacity, rest: input?.rest, spread: input?.spread, growth: input?.growth }).filter(([, v]) => typeof v === "number")) as Record<string, number>
+    const base = input?.name ? p.paces[input.name] : p.now_dials
+    if (!base) return p
+    const dials = { ...base, ...given }
+    const same = (a: Record<string, number>) => Object.keys({ ...a, ...dials }).every((k) => a[k] === dials[k])
+    const label = Object.entries(p.paces).find(([, saved]) => same(saved))?.[0] ?? "Custom"
+    return { ...p, now_label: label, now_dials: dials }
+  })
+}
+
+/** Past work logged on a to-do: counted on it, and a sitting on the calendar where you did it. Something that
+ * happened (a title, no to-do) is Friday's to make. */
+export function workLogged(client: QueryClient, input: { id?: number | null; start?: string; end?: string } | null): void {
+  const { id, start, end } = input ?? {}
+  const minutes = span(start, end)
+  if (typeof id !== "number" || !start || !end || !minutes) return
+  const it = known(client, id)
+  const add = (i: Item): Item => ({ ...i, done_min: (i.done_min ?? 0) + minutes, ...(typeof i.remaining_min === "number" ? { remaining_min: Math.max(0, i.remaining_min - minutes) } : {}) })
+  client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: add(d.item) } : d))
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map((i) => (i.id === id ? add(i) : i)) : list))
+  const sitting = { key: `S${id}@${start}`, item_id: id, title: it?.title ?? "", area: it?.area ?? null, preset: it?.preset ?? null, start, end } as Block
+  pending.add((plan) => ({ ...plan, sessions: [...(plan.sessions ?? []), sitting] }))
+}
+
+/** A category merged into another: gone from the list, and its events are the other's. */
+export function categoryMerged(client: QueryClient, input: { name?: string; into?: string } | null): void {
+  const { name, into } = input ?? {}
+  if (!name || !into) return
+  client.setQueryData<Settings>(["settings"], (s) => {
+    const kept = s?.categories as { categories?: { name: string }[] } | undefined
+    return s && kept?.categories ? { ...s, categories: { ...kept, categories: kept.categories.filter((c) => c.name !== name) } } : s
+  })
+  pending.add((plan) => ({ ...plan, fixed: plan.fixed.map((f) => (f.category === name ? { ...f, category: into } : f)) }))
+}
