@@ -199,8 +199,9 @@ def pending_proposal(
 
 
 def forbidden_work(ctx: Ctx, walls: dict[str, Any]) -> str | None:
-    """A "never" rule (a forbid time preference) that recorded work fell inside, asked about once (§21.6)."""
-    tz = ctx.tz
+    """A "never" rule (a forbid time preference) that recorded work fell inside, asked about once (§21.6). Work is read
+    on the clock it was done by (19 Dec: read in the zone now, a move put work done in New York's evening inside "no
+    work after 11pm" in Vienna, and took work past 11pm out of it in Los Angeles)."""
     for rule in ctx.settings["rules"]:
         if rule.type != "time_preference" or rule.params.get("price") != "forbid" or rule.name in walls["decided"]:
             continue
@@ -216,8 +217,9 @@ def forbidden_work(ctx: Ctx, walls: dict[str, Any]) -> str | None:
             [ctx.user_id],
         ):
             at = parse_utc(r["start_utc"])
-            start = to_local(at, tz)
-            day = planning_date(at, tz, ctx.day_start)
+            zone = ctx.zone_at(at)
+            start = to_local(at, zone)
+            day = planning_date(at, zone, ctx.day_start)
             if day.weekday() in days and in_hour_window(start.hour * 60 + start.minute, lo, hi):
                 return rule.name
     return None

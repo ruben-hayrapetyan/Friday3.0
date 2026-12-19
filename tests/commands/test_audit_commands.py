@@ -43,6 +43,22 @@ def test_work_past_midnight_inside_a_never_rule_is_asked_about(app: App) -> None
     assert refit.forbidden_work(ctx_of(app), {"decided": {}}) == "you:no-work-after-11pm"
 
 
+def test_work_inside_a_never_rule_before_a_move_is_read_on_its_own_clock(app: App) -> None:
+    """19 Dec, the timezone audit: work was read in Friday's zone now. 9:30pm in New York is outside "no work after
+    11pm", but after a move to Vienna it read as 3:30am, inside it, and was asked about; 11:30pm in New York, inside it,
+    is still asked about after a move to Los Angeles (8:30pm there)."""
+    app.do("rule_add", text="no work after 11pm", strength="Always")
+    essay = app.do("add", text="essay due fri ~3h")["item"]["id"]
+    app.at("2026-10-20T08:00")
+    app.do("log", id=essay, start="2026-10-19T21:30", end="2026-10-19T22:15")
+    app.do("settings_set", key="time", value={"timezone": "Europe/Vienna", "horizon_days": 7})
+    assert refit.forbidden_work(ctx_of(app), {"decided": {}}) is None
+    app.do("settings_set", key="time", value={"timezone": "America/New_York", "horizon_days": 7})
+    app.do("log", id=essay, start="2026-10-19T23:30", end="2026-10-20T00:15")
+    app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
+    assert refit.forbidden_work(ctx_of(app), {"decided": {}}) == "you:no-work-after-11pm"
+
+
 def test_work_on_a_day_a_never_rule_leaves_out_isnt_asked_about(app: App) -> None:
     rules = app.do("settings")["rules"] + [{"name": "weekends-only", "type": "time_preference", "weight": 1.0,
                                            "params": {"days_except": ["sat", "sun"], "price": "forbid"}}]  # fmt: skip
