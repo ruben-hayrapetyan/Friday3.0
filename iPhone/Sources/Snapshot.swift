@@ -199,7 +199,7 @@ struct Snapshot: Decodable, Equatable {
         var id: String { name }
     }
 
-    struct Block: Decodable, Equatable, Identifiable {
+    struct Block: Codable, Equatable, Identifiable {  // Codable: a picked way's, kept with what's unanswered
         var key: String  // "T42@2026-10-20T14:00"
         var itemId: Int
         var title: String
@@ -342,6 +342,7 @@ struct Snapshot: Decodable, Equatable {
         var days: [MealDay]? = nil
         var next: String? = nil  // the meal it's time for, as the Mac's Now bar offers it ("Lunch?")
         var again: String? = nil  // the last one today, offered again ("Another dinner")
+        var routines: [String: Int]? = nil  // today's routine for each meal, by item id: started, that meal eaten (18 Dec)
 
         struct Meal: Decodable, Equatable {
             var id: Int

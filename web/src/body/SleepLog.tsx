@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { Icon, Menu, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings, useSleep } from "@/hooks/queries"
-import { clock, dayLabel, dur, weekday } from "@/lib/format"
+import { clock, dayLabel, dur, placeOf, weekday, zoneNote } from "@/lib/format"
 import { addDays, nearestAt } from "@/lib/time"
 import { Section } from "@/insights/Section"
 import { shortNight } from "@/insights/Sleep"
@@ -118,6 +118,19 @@ function Naps({ naps, usual, weeks }: { naps: Schemas["NapOut"][]; usual: number
         <div style={{ display: "flex", flexDirection: "column" }}>
           {naps.map((nap) => {
             const on = open === nap.id
+            // just logged, shown at once (now/instant.ts napLogged): not to be opened until Friday has it, since a
+            // change to it would name no nap Friday has (19 Dec, the gate's e2e: one changed at once was refused)
+            if (nap.id < 0)
+              return (
+                <div key={nap.id} className="fr-row tnum" title="Being saved" style={{ display: "grid", gridTemplateColumns: "110px minmax(0,1fr) 64px 16px", gap: 8, alignItems: "center", padding: "6px 6px", fontSize: 12, opacity: 0.6 }}>
+                  <span style={{ color: "var(--color-neutral-400)" }}>{nap.date === today ? "Today" : dayLabel(nap.date)}</span>
+                  <span style={{ color: "var(--color-neutral-200)" }}>
+                    {clock(nap.start)}–{nap.end ? clock(nap.end) : "now"}
+                  </span>
+                  <span style={{ textAlign: "right", color: "var(--color-neutral-300)" }}>{nap.minutes ? dur(nap.minutes) : "—"}</span>
+                  <span />
+                </div>
+              )
             return (
               <div key={nap.id} className="fr-row" style={{ padding: "2px 0", fontSize: 12 }}>
                 <button
@@ -130,6 +143,7 @@ function Naps({ naps, usual, weeks }: { naps: Schemas["NapOut"][]; usual: number
                   <span style={{ color: "var(--color-neutral-400)" }}>{nap.date === today ? "Today" : dayLabel(nap.date)}</span>
                   <span style={{ color: "var(--color-neutral-200)" }}>
                     {clock(nap.start)}–{nap.end ? clock(nap.end) : "now"}
+                    {zoneNote(nap.zone)}
                   </span>
                   <span style={{ textAlign: "right", color: "var(--color-neutral-300)" }}>{nap.minutes ? dur(nap.minutes) : "—"}</span>
                   <Icon name={on ? "caret-up" : "pencil-simple"} size={11} style={{ color: "var(--color-neutral-600)" }} />
@@ -235,7 +249,10 @@ function NightRows({ nights, weeks }: { nights: Schemas["SleepNightOut"][]; week
               title="Change this night"
               style={{ display: "grid", gridTemplateColumns: "110px repeat(4, minmax(0,1fr)) 64px 16px", gap: 8, alignItems: "center", width: "100%", textAlign: "left", padding: "4px 6px", borderRadius: 6, background: on ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : undefined }}
             >
-              <span style={{ color: "var(--color-neutral-400)" }}>{n === 0 ? `Last night (${weekday(date)})` : `${dayLabel(date)} night`}</span>
+              <span style={{ color: "var(--color-neutral-400)" }}>
+                {n === 0 ? `Last night (${weekday(date)})` : `${dayLabel(date)} night`}
+                {night?.zone && <span style={{ display: "block", fontSize: 11, color: "var(--color-neutral-500)" }}>{`${placeOf(night.zone)} time`}</span>}
+              </span>
               {night ? (
                 <>
                   {KINDS.map(({ kind, short }) => {

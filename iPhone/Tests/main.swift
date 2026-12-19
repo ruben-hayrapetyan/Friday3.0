@@ -100,6 +100,13 @@ func changed(_ edit: (inout [String: Any]) -> Void) -> [String: Any] {
     return copy
 }
 
+/// The phone's clock at the fixture's moment (it was made at 9am on Monday 19 October): what's after it is ahead, as
+/// it was for the Mac (18 Dec: done keeps what's behind you of it, so a test of done needs its now). Put back after.
+func atFixture() {
+    let made = fixture["made"] as! String, zone = fixture["timezone"] as! String
+    Clock.hold(Words.date(made, in: zone))
+}
+
 @MainActor
 func linked() async -> (Phone, MemoryZone) {
     let zone = MemoryZone()
@@ -295,7 +302,8 @@ await test("phone: Stop and Done for what's timed alongside show at once; the ma
     let done = Phone.apply(.stopped(itemId: 5, done: true), to: s, local: -1)
     check(done.alongside?.isEmpty == true && !done.todos.contains { $0.id == 5 } && done.timer?.itemId == 1, "done: gone")
     let main = Phone.apply(.stopped(itemId: nil, done: false), to: s, local: -1)
-    check(main.timer == nil && main.alongside?.count == 1, "the main stopped: the one alongside goes on")
+    check(main.timer?.itemId == 5 && main.alongside?.isEmpty == true,
+          "the main stopped: the one alongside goes on as the main one, as the Mac's (18 Dec)")
     check(Phone.apply(.done(itemId: 5), to: s, local: -1).alongside?.isEmpty == true, "marked done: its timer goes")
 }
 
@@ -677,6 +685,8 @@ await test("phone: a block moved here stays moved until a snapshot whose plan ha
 await test("phone: a change kept for the plan's sake never undoes a later one: done, then open again (12 Dec)") {
     // the to-do card's Open again went back to done: Done, kept until the plan had it, was made again over a snapshot
     // that had the to-do open
+    atFixture()
+    defer { Clock.hold(nil) }
     let (phone, zone) = await linked()
     let before = fixture["generation"] as! Int
     let block = phone.shown!.plan.blocks.first { !$0.isFixed && $0.itemId > 0 }!
@@ -735,6 +745,8 @@ await test("phone: what's kept shows on the next launch, offline too, and what w
     await first.refresh()
     let block = first.shown!.plan.blocks.first { !$0.isFixed }!
     zone.offline = true
+    atFixture()
+    defer { Clock.hold(nil) }
     await first.done(block.itemId)
     check(first.unsent != nil && first.sent.count == 1 && !first.sent[0].saved, "offline: kept, not sent")
     let again = Phone(store: zone, keep: keep)  // iOS closed the app; it opens offline
@@ -833,6 +845,8 @@ await test("phone: a snapshot made after the Mac's clock went back is the newer 
 
 await test("phone: answers read are taken out of the zone; a change undone shows so at once (13 Dec)") {
     // the review: every launch read every answer ever made; Undo changed nothing until the Mac's next snapshot
+    atFixture()
+    defer { Clock.hold(nil) }
     let (phone, zone) = await linked()
     let block = phone.shown!.plan.blocks.first { !$0.isFixed }!
     await phone.done(block.itemId)
@@ -1395,7 +1409,8 @@ await test("phone: a block's card does what the Mac's does, each shown at once (
     await phone.settle(essay, done: true)
     check(phone.shown!.plan.blocks.first { $0.key == essay.key }?.state == "done", "did it after all")
     await phone.settle(bank, done: false)
-    check(!phone.shown!.plan.blocks.contains { $0.key == bank.key }, "not done: planned again, where the Mac says")
+    // missed, as the Mac's plan draws it (18 Dec: the phone took it off, the Mac keeps it dashed, "planned again")
+    check(phone.shown!.plan.blocks.first { $0.key == bank.key }?.state == "missed", "not done: missed, planned again")
     let lab = phone.shown!.plan.fixed.first { $0.title == "Chem lab" }!
     await phone.choose(lab, "skip")
     check(phone.shown!.plan.fixed.first { $0.id == lab.id }?.leftOut == "skipped", "skipping it")
@@ -2044,6 +2059,147 @@ await test("a block dragged on the phone stays within the day's hours, as the Ma
     check(Day.clamped(90, edge: .top, start: 1380, end: 1410, axis: day) == 15, "its start: a quarter hour short of its end")
     check(Day.clamped(60, edge: .bottom, start: 1380, end: 1410, axis: day) == 30, "its end: the day's end")
     check(Day.clamped(-60, edge: .bottom, start: 1380, end: 1410, axis: day) == -15, "its end: a quarter hour after its start")
+}
+
+await test("every tap goes with its time: a Start, Stop, meal, nap or sleep tap the Mac gets late counts from it (18 Dec)") {
+    // the audit for "every action instant": the phone never sent when you tapped, so a late command counted from when
+    // the Mac got it. Its time, to the second, in Friday's zone (the snapshot's), as the Mac reads a tap (moment_said)
+    let (phone, zone) = await linked()
+    let tz = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!.timezone
+    let tap = Date(timeIntervalSince1970: 1_792_421_123)  // a moment, to the second
+    let local = Words.localSeconds(tz, at: tap)
+    check(local.count == 19 && local.hasSuffix(":23"), "to the second: \(local)")
+    Clock.hold(tap)
+    defer { Clock.hold(nil) }
+    @MainActor func sent(_ name: String) -> [String: Any] {  // the latest of its name, in the order sent (the zone's is by id)
+        let input = phone.sent.last { $0.name == name }?.input ?? "{}"
+        return (try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any]) ?? [:]
+    }
+    await phone.start(1, "History essay")
+    check(sent("start")["at"] as? String == local, "Start: \(sent("start"))")
+    await phone.startAlongside(2, "Reading")
+    check(zone.commands.filter { $0.fields["name"] == "start" }.allSatisfy { $0.fields["input"]?.contains(local) == true }, "Alongside")
+    await phone.stop(done: false)
+    check(sent("stop")["at"] as? String == local, "Stop: \(sent("stop"))")
+    await phone.stop(done: false, at: "2026-10-19T09:15")
+    check(sent("stop")["at"] as? String == "2026-10-19T09:15", "Forgot to stop?: the time you chose, to the minute")
+    for (name, tapIt) in [("meal_start", { await phone.mealStart("lunch") }), ("meal_end", { await phone.mealEnd() }),
+                          ("sleep_mark", { await phone.sleepMark("done") }), ("nap_start", { await phone.napStart() }),
+                          ("nap_end", { await phone.napEnd() })] as [(String, () async -> Void)] {
+        await tapIt()
+        check(sent(name)["at"] as? String == local, "\(name): \(sent(name))")
+    }
+}
+
+await test("Pause and Switch on the phone leave no hole: what was timed shows as timed, at once (18 Dec)") {
+    // the audit for "every action instant": a pause left a hole until the Mac's sitting came; Switch left the timers
+    // alongside running until the Mac's answer. As the Mac's Start stops the rest (progress.py start)
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!  // History essay since 9
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
+    func sitting(_ t: Snapshot, _ item: Int) -> Snapshot.Block? {
+        t.day("2026-10-19").first { $0.look == "sitting" && $0.itemId == item }
+    }
+    let paused = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(paused.timer?.itemId == 5 && paused.alongside?.isEmpty == true,
+          "the main timer stopped; the one alongside goes on as the main one, as the Mac's Now bar has it")
+    check(sitting(paused, 1).map { "\($0.start)–\($0.end)" } == "2026-10-19T09:00–2026-10-19T09:40",
+          "its sitting at once: \(String(describing: sitting(paused, 1)))")
+    let one = Phone.apply(.stopped(itemId: 5, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(one.timer?.itemId == 1 && sitting(one, 5)?.start == "2026-10-19T09:10", "one alongside: its own sitting")
+    let switched = Phone.apply(.started(itemId: 4, title: "Huge report", at: "2026-10-19T09:50"), to: s, local: -1)
+    check(switched.timer?.itemId == 4 && (switched.alongside ?? []).isEmpty, "Switch: the rest stop at once")
+    check(sitting(switched, 1)?.end == "2026-10-19T09:50" && sitting(switched, 5)?.end == "2026-10-19T09:50",
+          "each a sitting, to the switch")
+    let again = Phone.apply(.stopped(itemId: nil, done: false, at: nil), to: s, local: -1)
+    check(again.timer?.itemId == 5 && sitting(again, 1) == nil, "no time said (an older send): no sitting guessed")
+}
+
+await test("a meal's routine started on the phone is that meal eaten, at once, as the Mac takes it (18 Dec)") {
+    // the audit: Start on Lunch timed "Lunch" until the Mac answered that it's lunch eaten (progress.py meal_of)
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        json["meals"] = ["on": true, "days": [], "routines": ["lunch": 5]] as [String: Any]
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    let timer = phone.shown?.timer?.itemId
+    await phone.start(5, "Call the bank")  // today's lunch routine, as the Mac says (its item 5 here)
+    check(phone.shown?.meals?.eating?.kind == "lunch", "eating lunch at once: \(String(describing: phone.shown?.meals?.eating))")
+    check(phone.shown?.timer?.itemId == timer, "no timer on it: \(String(describing: phone.shown?.timer))")
+    check(zone.commands.contains { $0.fields["name"] == "start" }, "sent as a Start, which the Mac makes a meal")
+    await phone.start(4, "Huge report")  // not a meal's: a timer, as before
+    check(phone.shown?.timer?.itemId == 4, "other work: timed")
+}
+
+await test("deleting what you time stops its timer, and skipping an event's time takes it off, at once (18 Dec)") {
+    // the audit for "every action instant": a delete left its timer running until the Mac answered; a skipped event
+    // time stayed on the calendar (the skip took blocks by key, an event's time isn't one)
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!  // History essay timed
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
+    let gone = Phone.apply(.dropped(itemId: 1), to: s, local: -1)
+    check(gone.timer == nil && gone.alongside?.map(\.itemId) == [5], "its timer stopped, the other goes on")
+    check(Phone.apply(.dropped(itemId: 5), to: s, local: -1).alongside?.isEmpty == true, "one alongside, stopped")
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    let skipped = Phone.apply(.skipped(key: event.key, itemId: event.itemId), to: s, local: -1)
+    check(!skipped.day("2026-10-19").contains { $0.itemId == event.itemId }, "the event's time off at once: \(event.title)")
+    check(skipped.day("2026-10-19").count == s.day("2026-10-19").count - 1, "only that")
+}
+
+await test("done on the phone keeps what's behind you of it, as the Mac's plan does (18 Dec)") {
+    // the audit for "every action instant": Done took every block of it off at once, this morning's too, until the
+    // Mac's plan put the past back
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let essay = s.plan.blocks.filter { $0.itemId == 1 }.sorted { $0.start < $1.start }
+    guard let first = essay.first else { return check(false, "the fixture's essay blocks") }
+    let at = Words.shifted(first.start, by: 30)  // half an hour into its first block
+    let done = Phone.apply(.done(itemId: 1, at: at), to: s, local: -1)
+    let kept = done.plan.blocks.filter { $0.itemId == 1 }
+    check(kept.map(\.key) == [first.key], "the block begun before it was done stays; later ones go: \(kept.map(\.key))")
+    check(!done.todos.contains { $0.id == 1 }, "off the list")
+    check(Phone.apply(.done(itemId: 1), to: s, local: -1).plan.blocks.allSatisfy { $0.itemId != 1 }, "no time said: as before")
+}
+
+await test("timers on the phone as on the Mac: the one alongside goes on as the main one, and no more than three (18 Dec)") {
+    // the audit for "every action instant": with only a timer alongside left, the phone's Now bar showed nothing of it
+    // (the Mac's makes the last alongside the main timer, now/instant.ts stopped); a fourth timer showed, then the Mac
+    // refused it ("3 things are being timed already; stop one first")
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0),
+                   Snapshot.Timer(itemId: 4, title: "Huge report", started: "2026-10-19T09:20", minutes: 0)]
+    let paused = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(paused.timer?.itemId == 4 && paused.alongside?.map(\.itemId) == [5], "the last alongside: the main one now")
+    check(Day.now(paused, at: "2026-10-19T09:41") == .timing(itemId: 4, title: "Huge report", since: "2026-10-19T09:20",
+          block: nil) || { if case .timing(4, _, _, _) = Day.now(paused, at: "2026-10-19T09:41") { return true }; return false }(),
+          "the Now bar times it")
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        json["alongside"] = [["item_id": 5, "title": "Call the bank", "started": "2026-10-19T09:10", "minutes": 0],
+                             ["item_id": 4, "title": "Huge report", "started": "2026-10-19T09:20", "minutes": 0]]
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    await phone.startAlongside(6, "Laundry")
+    check(!zone.commands.contains { $0.fields["name"] == "start" }, "a fourth: not sent")
+    check(phone.said?.message == "3 things are being timed already; stop one first" && phone.said?.ok == false,
+          "said at once, in the Mac's words: \(String(describing: phone.said))")
+    check(phone.shown?.alongside?.count == 2, "nothing more timed")
+}
+
+await test("another way picked on the phone shows at once, before the Mac's plan comes (18 Dec)") {
+    // the audit for "every action instant": Pick this changed nothing on the phone until the Mac's next snapshot; the
+    // Mac's shows the way's blocks at once (OtherWays.tsx usePick, setGhosts)
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    var block = s.plan.blocks.first { $0.itemId == 1 }!
+    block.key = "T1@2026-10-19T14:00"; block.start = "2026-10-19T14:00"; block.end = "2026-10-19T16:00"
+    let picked = Phone.apply(.pickedWay(seed: 2, blocks: [block]), to: s, local: -1)
+    check(picked.plan.blocks.contains { $0.key == "T1@2026-10-19T14:00" }, "the way's block, at once")
+    check(!picked.plan.blocks.contains { $0.key != block.key && $0.start >= "2026-10-19T14:00" && $0.start < "2026-10-19T16:00" },
+          "in its place, not beside the plan's")
+    check(picked.plan.blocks.filter { $0.start < "2026-10-19T14:00" } == s.plan.blocks.filter { $0.start < "2026-10-19T14:00" },
+          "what's before it, as it was")
+    check(Change.pickedWay(seed: 2, blocks: [block]).showsOnPlan, "kept until the Mac's plan with it comes")
+    let kept = try JSONDecoder().decode(Change.self, from: JSONEncoder().encode(Change.pickedWay(seed: 2, blocks: [block])))
+    check(kept == .pickedWay(seed: 2, blocks: [block]), "kept with what wasn't answered yet, across a launch")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

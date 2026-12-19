@@ -17,12 +17,12 @@ enum Change: Equatable, Codable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
     case addedEvent(title: String, start: String, end: String)
     case started(itemId: Int, title: String, at: String)
-    case stopped(itemId: Int?, done: Bool)  // nil: the main timer; else one timed alongside it
+    case stopped(itemId: Int?, done: Bool, at: String? = nil)  // nil: the main timer; else one alongside; at: when
     case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
-    case done(itemId: Int)
-    case skipped(key: String)
+    case done(itemId: Int, at: String? = nil)  // at: when, so what's behind you of it stays (18 Dec)
+    case skipped(key: String, itemId: Int? = nil)
     case startedAlongside(itemId: Int, title: String, at: String)
-    case settled(key: String, done: Bool)  // a past block: done, or not (planned again)
+    case settled(key: String, done: Bool)  // a past block: done, or missed (planned again)
     case pinned(itemId: Int, how: String?, key: String? = nil)  // key: that block alone (Pin here, Lock here); else all  // "preferred" (pinned here), "locked", nil (Friday decides)
     case moved(key: String, itemId: Int, start: String, end: String, how: String)  // moved by hand: pinned where let go
     case eventEdited(eventId: Int, title: String?, start: String?, end: String?, location: String?, notes: String?)
@@ -41,7 +41,7 @@ enum Change: Equatable, Codable {
     case napStarted(at: String)
     case napEnded
     case ticked(date: String, itemId: Int, ticked: Bool)  // a break day's list, ticked off or not (17 Dec)
-    case pickedWay(seed: Int)  // another way to plan the week, picked: the Mac plans it, its next snapshot shows it
+    case pickedWay(seed: Int, blocks: [Snapshot.Block] = [])  // another way picked: its blocks shown until the Mac's plan
 }
 
 /// A change sent to the Mac: a command record (LinkZone.swift) with its id, until it's answered and then shown.
@@ -74,7 +74,7 @@ extension Change {
     /// added, an event, a timer) is in the next snapshot as it is: kept longer, it would show twice.
     var showsOnPlan: Bool {
         switch self {
-        case .moved, .pinned, .skipped, .settled, .loosely, .done, .dropped: return true
+        case .moved, .pinned, .skipped, .settled, .loosely, .done, .dropped, .pickedWay: return true
         default: return false
         }
     }
@@ -318,13 +318,17 @@ final class Phone: ObservableObject {
 
     private var localNow: String { Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
 
+    /// When you tapped, to the second: sent with each tap, so one the Mac gets late counts from it (18 Dec, the audit
+    /// for "every action instant"; the Mac's moment_said).
+    private var tapped: String { Words.localSeconds(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
+
     /// Eating now, as the Mac's Now bar's Eating now: the meal it's time for, or the one you chose.
     func mealStart(_ kind: String) async {
-        await send("meal_start", ["kind": kind], shows: .mealStarted(kind: kind, at: localNow))
+        await send("meal_start", ["kind": kind, "at": tapped], shows: .mealStarted(kind: kind, at: localNow))
     }
 
     func mealEnd() async {
-        await send("meal_end", [:], shows: .mealEnded(at: localNow))
+        await send("meal_end", ["at": tapped], shows: .mealEnded(at: localNow))
     }
 
     func mealSkip(_ kind: String) async {
@@ -333,20 +337,23 @@ final class Phone: ObservableObject {
 
     /// Done with work, going to bed, up, ready to work: the Mac's sleep taps.
     func sleepMark(_ kind: String) async {
-        await send("sleep_mark", ["kind": kind], shows: .sleepMarked(kind: kind, at: localNow))
+        await send("sleep_mark", ["kind": kind, "at": tapped], shows: .sleepMarked(kind: kind, at: localNow))
     }
 
     func napStart() async {
-        await send("nap_start", [:], shows: .napStarted(at: localNow))
+        await send("nap_start", ["at": tapped], shows: .napStarted(at: localNow))
     }
 
     func napEnd() async {
-        await send("nap_end", [:], shows: .napEnded)
+        await send("nap_end", ["at": tapped], shows: .napEnded)
     }
 
     func start(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
-        await send("start", ["id": itemId], shows: .started(itemId: itemId, title: title, at: at))
+        // a meal's routine started is that meal eaten, as the Mac takes it (progress.py meal_of): shown so at once (18 Dec)
+        let meal = snapshot?.meals.flatMap { $0.on ? $0.routines?.first { $0.value == itemId }?.key : nil }
+        await send("start", ["id": itemId, "at": tapped],
+                   shows: meal.map { .mealStarted(kind: $0, at: at) } ?? .started(itemId: itemId, title: title, at: at))
     }
 
     /// The main timer stopped, or one timed alongside it (`itemId`), as the Mac's Dock stops either; done marks it done.
@@ -354,8 +361,8 @@ final class Phone: ObservableObject {
     func stop(_ itemId: Int? = nil, done: Bool, at: String? = nil) async {
         var input: [String: Any] = done ? ["done": true] : [:]
         if let itemId { input["id"] = itemId }
-        if let at { input["at"] = at }
-        await send("stop", input, shows: .stopped(itemId: itemId, done: done))
+        input["at"] = at ?? tapped  // the time you chose ("Forgot to stop?"), else the tap's
+        await send("stop", input, shows: .stopped(itemId: itemId, done: done, at: at ?? localNow))
     }
 
     /// When you really started what's being timed ("Wrong start time?", as the Mac's Now bar asks it): earlier, when you
@@ -365,13 +372,13 @@ final class Phone: ObservableObject {
     }
 
     func done(_ itemId: Int) async {
-        await send("done", ["id": itemId], shows: .done(itemId: itemId))
+        await send("done", ["id": itemId], shows: .done(itemId: itemId, at: localNow))
     }
 
     /// Another way to plan the week, picked, as the Mac's Other ways' Pick this (17 Dec).
     func pick(_ way: OtherWays.Way) async {
         await send("other_way_pick", ["weights": way.weights, "seed": way.seed, "rule_totals": way.ruleTotals],
-                   shows: .pickedWay(seed: way.seed))
+                   shows: .pickedWay(seed: way.seed, blocks: way.blocks))
     }
 
     /// A thing on a break day's list ticked off, or back on (the Mac's break day list, 17 Dec).
@@ -382,8 +389,15 @@ final class Phone: ObservableObject {
 
     /// Something else timed too, as the Mac's card's Alongside: what you're timing goes on.
     func startAlongside(_ itemId: Int, _ title: String) async {
+        // no more than three at once, as the Mac's Start alongside refuses a fourth: said at once (18 Dec)
+        let timing = (shown?.timer != nil ? 1 : 0) + (shown?.alongside?.count ?? 0)
+        guard timing < 3 else {
+            said = Said(message: "3 things are being timed already; stop one first", ok: false, undo: nil)
+            return
+        }
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
-        await send("start", ["id": itemId, "alongside": true], shows: .startedAlongside(itemId: itemId, title: title, at: at))
+        await send("start", ["id": itemId, "alongside": true, "at": tapped],
+                   shows: .startedAlongside(itemId: itemId, title: title, at: at))
     }
 
     /// A past block settled: you did it after all, or you didn't and Friday plans it again.
@@ -505,7 +519,7 @@ final class Phone: ObservableObject {
 
     func skip(_ block: Snapshot.Block) async {
         // the Mac's skip names the time's own item (13 Dec, the review: sent by its key, the Mac refused every one)
-        await send("skip", ["id": block.itemId], shows: .skipped(key: block.key))
+        await send("skip", ["id": block.itemId], shows: .skipped(key: block.key, itemId: block.itemId))
     }
 
     /// An answer to what Friday learned against a rule of yours (its key without "learned:"), as the Mac's Inbox sends it.
@@ -599,6 +613,23 @@ final class Phone: ObservableObject {
 
     // MARK: - a change on top of a snapshot
 
+    /// The main timer gone: the last one timed alongside goes on as the main one, as the Mac's Now bar has it
+    /// (now/instant.ts stopped; 18 Dec: with only one alongside left, the phone's Now bar showed nothing of it).
+    private static func promote(_ s: inout Snapshot) {
+        s.timer = s.alongside?.last
+        if s.timer != nil { s.alongside?.removeLast() }
+    }
+
+    /// What a timer timed, until `until`, as a sitting on the calendar (as the Mac's sessions are drawn): shown until the
+    /// Mac's own comes with its next snapshot.
+    private static func sat(_ s: inout Snapshot, _ t: Snapshot.Timer, until: String) {
+        guard let id = t.itemId, let start = t.started, until > start else { return }
+        let preset = s.todos.first { $0.id == id }?.preset
+        let sitting = Snapshot.Block(key: "S\(id)@\(start)", itemId: id, title: t.title ?? "", preset: preset, start: start,
+                                     end: until, fixed: false, paint: nil)
+        s.plan.sessions = (s.plan.sessions ?? []).filter { $0.key != sitting.key } + [sitting]
+    }
+
     static func apply(_ change: Change, to snapshot: Snapshot, local: Int) -> Snapshot {
         var s = snapshot
         switch change {
@@ -607,34 +638,44 @@ final class Phone: ObservableObject {
         case .addedEvent(let title, let start, let end):
             s.plan.fixed.append(Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event"))
         case .started(let itemId, let title, let at):
+            // as the Mac's Start: what was timed stops, the main timer and those alongside, each a sitting at once
+            // (18 Dec: Switch left the others running until the Mac's answer)
+            for t in [s.timer].compactMap({ $0 }) + (s.alongside ?? []) { sat(&s, t, until: at) }
+            s.alongside = []
             s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)
-        case .stopped(let itemId, let done):
+        case .stopped(let itemId, let done, let at):
             let item = itemId ?? s.timer?.itemId
-            if done, let item { s = apply(.done(itemId: item), to: s, local: local) }
-            if itemId == nil || s.timer?.itemId == itemId { s.timer = nil }
-            s.alongside?.removeAll { $0.itemId == item }
-        case .done(let itemId):
+            let main = itemId == nil || s.timer?.itemId == itemId
+            // what it timed, a sitting at once (18 Dec: a pause left a hole until the Mac's sitting came)
+            if let at, let t = main ? s.timer : s.alongside?.first(where: { $0.itemId == itemId }) {
+                sat(&s, t, until: at)
+            }
+            if done, let item { s = apply(.done(itemId: item, at: at), to: s, local: local) }
+            if main { promote(&s) } else { s.alongside?.removeAll { $0.itemId == item } }
+        case .done(let itemId, let at):
             if var finished = s.todos.first(where: { $0.id == itemId }) {  // done today: shown so at once (Show done, its card)
                 finished.status = "done"
                 s.doneToday = [finished] + (s.doneToday ?? []).filter { $0.id != itemId }
             }
             s.todos.removeAll { $0.id == itemId }
-            s.plan.blocks.removeAll { $0.itemId == itemId }
-            if s.timer?.itemId == itemId { s.timer = nil }
+            // its blocks from then on go, as the Mac's next plan drops them; what was begun before stays (18 Dec)
+            s.plan.blocks.removeAll { b in b.itemId == itemId && (at.map { b.start >= $0 } ?? true) }
+            if s.timer?.itemId == itemId { promote(&s) }
             s.alongside?.removeAll { $0.itemId == itemId }
-        case .skipped(let key):
+        case .skipped(let key, let itemId):
             s.plan.blocks.removeAll { $0.key == key }
+            if let itemId {  // that time's own item: an event's time, or a repeating to-do's, off at once (18 Dec)
+                s.plan.fixed.removeAll { $0.id == itemId }
+                s.todos.removeAll { $0.id == itemId }
+            }
         case .startedAt(let itemId, let at):  // the timer on it, the main one or one beside it, from then
             if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.elapsedS = nil }
             s.alongside = s.alongside?.map { t in var t = t; if t.itemId == itemId { t.started = at; t.elapsedS = nil }; return t }
         case .startedAlongside(let itemId, let title, let at):
             s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)]
         case .settled(let key, let done):
-            if done {
-                s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.key == key { b.state = "done" }; return b }
-            } else {
-                s.plan.blocks.removeAll { $0.key == key }  // planned again: where, the Mac says
-            }
+            // done, or missed (planned again: where, the Mac says), as the Mac's plan draws it (18 Dec: it went)
+            s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.key == key { b.state = done ? "done" : "missed" }; return b }
         case .pinned(let itemId, let how, let key):  // as the Mac pins: the block it's on; let go, all of its pins
             s.plan.blocks = s.plan.blocks.map { b in
                 var b = b
@@ -668,6 +709,9 @@ final class Phone: ObservableObject {
             s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.tentative = tentative }; return b }
             s.todos = s.todos.map { t in var t = t; if t.id == itemId { t.certainty = tentative ? "tentative" : "planned" }; return t }
         case .dropped(let itemId):
+            // what you time, deleted: its timer stops at once, as the Mac's delete stops it (18 Dec)
+            if s.timer?.itemId == itemId { s.timer = nil }
+            s.alongside?.removeAll { $0.itemId == itemId }
             s.todos.removeAll { $0.id == itemId }
             s.plan.blocks.removeAll { $0.itemId == itemId }
             s.plan.fixed.removeAll { $0.id == itemId }
@@ -724,8 +768,10 @@ final class Phone: ObservableObject {
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)
         case .napEnded:
             s.sleep?.napping = nil
-        case .pickedWay:
-            break
+        case .pickedWay(_, let blocks):
+            // the way's blocks over its span, at once, as the Mac's Pick this shows them (18 Dec); what's before stays
+            guard let from = blocks.map(\.start).min(), let to = blocks.map(\.end).max() else { break }
+            s.plan.blocks = s.plan.blocks.filter { $0.start < from || $0.start >= to } + blocks
         case .ticked(let date, let itemId, let ticked):
             guard let d = s.breakDays?.firstIndex(where: { $0.date == date }),
                   let t = s.breakDays?[d].items.firstIndex(where: { $0.itemId == itemId }) else { break }

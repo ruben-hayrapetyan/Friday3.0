@@ -126,11 +126,13 @@ function usePick(after: () => void) {
   const client = useQueryClient()
   const run = useCommand("other_way_pick", { label: (o) => o.result.message })
   return async (w: Way) => {
-    const out = await run({ weights: w.weights, seed: w.seed, rule_totals: w.rule_totals })
-    if (!out) return
-    setGhosts(client, w.blocks) // shown until the plan it makes arrives
+    // shown the moment it's picked, until the plan it makes arrives (18 Dec, the audit for "every action instant": it
+    // showed only once Friday answered); refused, it goes, and the toast says why
+    setGhosts(client, w.blocks)
     setWay(null)
     after()
+    const out = await run({ weights: w.weights, seed: w.seed, rule_totals: w.rule_totals })
+    if (!out) setGhosts(client, [])
   }
 }
 

@@ -85,17 +85,20 @@ def nights_around(ctx: Ctx, finish: Finish) -> list[Night]:
     """The nights your settings kept free around each recorded sitting (bedtime's margin to waking)."""
     if ctx.settings["sleep"] is None or not finish.worked:
         return []
-    days: set[date] = set()
+    # each sitting's nights on the clock it was worked by (19 Dec: read in the zone now, after New York -> Los Angeles
+    # 12:30am to 3am was 9:30pm to midnight there, before bedtime, and taught nothing)
+    days: set[tuple[date, str]] = set()
     for lo, hi in finish.worked:
-        first, last = to_local(lo, ctx.tz).date() - timedelta(days=1), to_local(hi, ctx.tz).date()
-        days |= {first + timedelta(days=n) for n in range((last - first).days + 1)}
+        zone = ctx.zone_at(lo)
+        first, last = to_local(lo, zone).date() - timedelta(days=1), to_local(hi, zone).date()
+        days |= {(first + timedelta(days=n), zone) for n in range((last - first).days + 1)}
     overrides = {
         date.fromisoformat(r["date"]): {k: r[k] for k in ("bedtime", "wake", "margin_min")}
         for r in rows(ctx.conn, "SELECT * FROM day_overrides WHERE user_id = ?", [ctx.user_id])
     }
     out = []
-    for day in sorted(days):
-        bedtime, wake, margin = night_times(ctx.settings, overrides, day, ctx.tz, ctx.day_start)
+    for day, zone in sorted(days):
+        bedtime, wake, margin = night_times(ctx.settings, overrides, day, zone, ctx.day_start)
         out.append(Night(WEEKDAYS[day.weekday()], bedtime + margin, wake))
     return out
 

@@ -119,6 +119,15 @@ struct Words {
         return format.string(from: moment)
     }
 
+    /// A moment as local time to the second, "2026-10-19T14:05:23": a tap's, as the Mac reads one (18 Dec).
+    static func localSeconds(_ timezone: String, at moment: Date = Date()) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: timezone) ?? .current
+        format.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return format.string(from: moment)
+    }
+
     /// A local time moved by minutes: "2026-10-19T23:30" by 60 is "2026-10-20T00:30".
     static func shifted(_ local: String, by minutes: Int) -> String {
         guard let at = utcMinutes(local) else { return local }

@@ -478,6 +478,51 @@ describe("the To-do page", () => {
     expect(await screen.findByRole("toolbar", { name: "2 tasks picked" })).toBeTruthy()
   })
 
+  // 18 Dec, "every action instant": a line added showed in the list only once Friday had read it (with Claude reading
+  // it, seconds); the phone shows it at once. Now it's there at once, as Friday will name it, being added: it can't
+  // be opened until it's real, and then the row Friday made takes its place.
+  const standIn = () => document.querySelector<HTMLElement>('[data-todo-row^="-"]')
+  it.each([["/todo", "Add an assignment…"], ["/todo?list=Due", "Add a to-do…"]])("shows a to-do added in the box at once on %s (%s), before Friday answers", async (path, line) => {
+    const { user } = await openFriday(path)
+    await row(await nextHomework())
+    const held = holdCommand("add")
+    try {
+      await user.type(screen.getByLabelText(line), "water the plants due tomorrow{Enter}")
+      await waitFor(() => expect(standIn()?.textContent).toMatch(/^water the plants.*Adding…/), { timeout: 1500 })
+      expect(standIn()?.getAttribute("aria-disabled")).toBe("true")
+      await user.click(standIn() as HTMLElement)
+      expect(new URLSearchParams(window.location.search).get("item")).toBeNull() // nothing opened
+    } finally {
+      held.release()
+      held.restore()
+    }
+    await waitForSent("add")
+    expect(await row("water the plants")).toBeTruthy()
+    await waitFor(() => expect(standIn()).toBeNull())
+    await friday.c("drop", { id: (await itemNamed("water the plants")).id })
+  })
+
+  it("takes a to-do added in the box off again when Friday refuses it, the line back in the box", async () => {
+    const { user } = await openFriday("/todo")
+    await row(await nextHomework())
+    const real = window.fetch
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.includes("/api/c/add")) return new Response(JSON.stringify({ field: "text", message: "Friday couldn't read that" }), { status: 422, headers: { "content-type": "application/json" } })
+      return real(input, init)
+    }) as typeof fetch
+    globalThis.fetch = window.fetch
+    try {
+      await user.type(screen.getByLabelText("Add an assignment…"), "feed the cat due tomorrow{Enter}")
+      expect(await screen.findByText("Friday couldn't read that")).toBeTruthy()
+      await waitFor(() => expect(standIn()).toBeNull())
+      expect((screen.getByLabelText("Add an assignment…") as HTMLInputElement).value).toBe("feed the cat due tomorrow")
+    } finally {
+      window.fetch = real
+      globalThis.fetch = real
+    }
+  })
+
   it("adds a to-do on the Due list's own add line", async () => {
     const { user } = await openFriday("/todo?list=Due")
     await row(await nextHomework()) // the list read first: an add before it loads is read over by that first answer

@@ -44,6 +44,11 @@ def write_setting(ctx: Ctx, key: str, value: Any) -> Any:
         {"value": json.dumps(to_json(key, parsed)), "version": version, "updated_utc": ctx.now_text},
     )
     ctx.settings[key] = parsed
+    if key == "time" and parsed.timezone and parsed.timezone != next(reversed(ctx.zones), (0, None))[1]:
+        # a move kept with when, so what happened before is read where it happened (core/zones.py, 19 Dec); written
+        # as this change's own, so its Undo takes it back too
+        ctx.db.insert("zones", {"from_utc": ctx.now_text, "tz": parsed.timezone})
+        ctx.memo.pop("zones", None)
     if key in RESHAPING:
         loosen_next_replan(ctx, 0.0)
     return parsed

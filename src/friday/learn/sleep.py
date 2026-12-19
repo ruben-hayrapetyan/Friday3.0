@@ -233,6 +233,7 @@ class Nap:
     date: date  # the planning day
     start: datetime  # local, zoned as read (a plain one is a clock time)
     end: datetime | None = None  # None while you nap
+    zone: str | None = None  # the zone it was taken in, when not Friday's now: its times are that zone's clock (19 Dec)
 
     @property
     def minutes(self) -> int | None:

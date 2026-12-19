@@ -1,8 +1,9 @@
-import { QueryClient } from "@tanstack/react-query"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { QueryClient, QueryObserver } from "@tanstack/react-query"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Item } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
-import { sleepKey } from "./queries"
+import { pending } from "@/plan/pending"
+import { mealsKey, sleepKey } from "./queries"
 import { clearLanes, inTurn, laneOf, runCommand, runTogether, undoAll, undoLast } from "./useCommand"
 
 const items = [{ id: 1, title: "PS5" }, { id: 2, title: "laundry" }] as Item[]
@@ -44,11 +45,12 @@ describe("a command", () => {
 
   it("that fails with nothing shown for it leaves what was read meanwhile, not the list from before it", async () => {
     // the audit, 12 Nov: a failed pin put back the to-dos as they were when it was sent, over a refresh that came
-    // while it waited, and with the stream live nothing read them again
+    // while it waited, and with the stream live nothing read them again. (Pin shows at once since 18 Dec; a rule said
+    // in words is one that still shows nothing until Friday has read it.)
     const { client, toasts, toast } = setup()
     let refuse = (_: Response) => {}
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((answer) => (refuse = answer))))
-    const running = runCommand(client, toast, "pin", { id: 1, start: "2026-10-19T10:00", kind: "preferred" })
+    const running = runCommand(client, toast, "rule_add", { text: "no work after 9pm" })
     const fresh = [...items, { id: 3, title: "added on the phone" }] as Item[]
     client.setQueryData(["items"], fresh) // a refresh lands while the pin waits
     refuse(new Response(JSON.stringify({ message: "That time is in the past" }), { status: 422 }))
@@ -56,6 +58,24 @@ describe("a command", () => {
     expect(client.getQueryData(["items"])).toEqual(fresh)
     expect(toasts).toEqual([{ message: "That time is in the past", tone: "error" }])
   })
+
+  it.each([[200, { command_id: 19, result: { message: "ok" } }], [422, { field: "id", message: "Not that one" }]] as const)(
+    "a list being read when it's sent is read again once Friday answers (%s), not left unread",
+    async (status, body) => {
+      // 18 Dec: a change shown at once stops reads under way of what it may change (they'd bring back the list from
+      // before it); one stopped was never read again, so a page whose first read it was stayed empty (the Calendars
+      // page, while a setting changed)
+      const { client, toast } = setup()
+      let reads = 0
+      const queryFn = () => (++reads === 1 ? new Promise<never>(() => {}) : Promise.resolve([{ id: 1, name: "School" }]))
+      const unsubscribe = new QueryObserver(client, { queryKey: ["areas"], queryFn }).subscribe(() => {})
+      await vi.waitFor(() => expect(reads).toBe(1))
+      answer(status, body)
+      await runCommand(client, toast, "pace_delete", { name: "sprint" })
+      await vi.waitFor(() => expect(client.getQueryData(["areas"])).toEqual([{ id: 1, name: "School" }]))
+      unsubscribe()
+    },
+  )
 
   it("undoes several commands newest first, as one action", async () => {
     const { client, toasts, toast } = setup()
@@ -65,6 +85,30 @@ describe("a command", () => {
     const undone = fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)).command_id)
     expect(undone).toEqual([5, 4, 3])
     expect(toasts.map((t) => t.message)).toEqual(["Undone"])
+  })
+})
+
+describe("a change shown at once on the calendar (Skip, Unpin)", () => {
+  // 18 Dec: an instant change laid over the plan (plan/pending.ts) is the command's own: it goes when the command is
+  // refused, and stays only until the plan that has it comes; made outside the command's, a refused skip kept its
+  // time off the calendar for two minutes
+  const plan = { generation: 4, blocks: [{ key: "T2@2026-10-19T10:00", item_id: 2, pinned: "preferred" }], fixed: [] }
+  const shown = () => pending.apply(plan as never) as unknown as typeof plan
+  afterEach(() => pending.clear())
+
+  it.each([["skip"], ["unpin"]] as const)("%s refused: the calendar as it was, at once", async (name) => {
+    const { client, toast } = setup()
+    answer(422, { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name, { id: 2 })
+    expect(shown()).toEqual(plan)
+  })
+
+  it.each([["skip"], ["unpin"]] as const)("%s answered: kept until a plan has it, then let go", async (name) => {
+    const { client, toast } = setup()
+    answer(200, { command_id: 9, result: { message: "ok" }, generation: 5 })
+    await runCommand(client, toast, name, { id: 2 })
+    expect(shown()).not.toEqual(plan)
+    expect(pending.apply({ ...plan, generation: 5 } as never)).toEqual({ ...plan, generation: 5 })
   })
 })
 
@@ -121,6 +165,364 @@ describe("a nap", () => {
     await runCommand(client, toast, "nap_end", {})
     expect(client.getQueryData<{ napping: unknown }>(sleepKey())?.napping).toBeNull()
   })
+})
+
+describe("the calendar card's other changes, at once (18 Dec)", () => {
+  // the audit for "every action instant": a sitting put right or removed, time you took given back, an event's category,
+  // a repeat deleted or ended from one of its times, each waited for the plan to be read again
+  const at = (h: string) => `2026-10-19T${h}`
+  type F = { id: number; title: string; series_id?: number; start: string; end: string; category?: string | null; category_by?: string | null; event_kind?: string }
+  const lecture = (id: number, day: string): F => ({ id, title: "Lecture", series_id: 9, start: `${day}T10:00`, end: `${day}T11:00`, category: null, category_by: null })
+  const plan = {
+    generation: 4,
+    blocks: [{ key: "T5@2026-10-21T13:00", item_id: 5, start: "2026-10-21T13:00", end: "2026-10-21T14:00" }],
+    sessions: [{ key: `S4@${at("09:00")}`, item_id: 4, start: at("09:00"), end: at("10:00") }],
+    fixed: [lecture(20, "2026-10-19"), lecture(21, "2026-10-21"), lecture(22, "2026-10-23"), { id: 30, title: "Your time", event_kind: "shove", start: at("15:00"), end: at("16:00") }, { id: 31, title: "Lab", start: at("13:00"), end: at("14:00") }] as F[],
+  }
+  type P = typeof plan
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear() // each change on the plan as it was
+    const { client, toast } = setup()
+    answer(ok ? 200 : 422, ok ? { command_id: 12, result: { message: "ok", description: "Every week" }, generation: 5 } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return pending.apply(plan as never) as unknown as P
+  }
+  afterEach(() => pending.clear())
+
+  it("a sitting's times put right, or removed", async () => {
+    const moved = await run("sitting_edit", { id: 4, start: at("09:00"), end: at("10:00"), new_start: at("09:15"), new_end: at("10:30") })
+    expect(moved.sessions).toEqual([{ key: `S4@${at("09:15")}`, item_id: 4, start: at("09:15"), end: at("10:30") }])
+    expect((await run("sitting_delete", { id: 4, start: at("09:00"), end: at("10:00") })).sessions).toEqual([])
+  })
+
+  it("time you took given back", async () => {
+    expect((await run("unshove", { id: 30 })).fixed.map((f) => f.id)).toEqual([20, 21, 22, 31])
+  })
+
+  it("an event's category, for every event with its title", async () => {
+    const chosen = await run("event_category", { id: 21, category: "Class" })
+    expect(chosen.fixed.filter((f) => f.title === "Lecture").map((f) => [f.category, f.category_by])).toEqual([["Class", "you"], ["Class", "you"], ["Class", "you"]])
+    expect(chosen.fixed.find((f) => f.id === 31)).toEqual(plan.fixed[4])
+  })
+
+  it("a repeat deleted from one of its times, or ended at one, the ones before kept", async () => {
+    expect((await run("series_delete", { id: 9, from_id: 21 })).fixed.map((f) => f.id)).toEqual([20, 30, 31])
+    expect((await run("series_delete", { id: 9 })).fixed.map((f) => f.id)).toEqual([30, 31])
+    expect((await run("series_end", { id: 9, last_id: 21 })).fixed.map((f) => f.id)).toEqual([20, 21, 30, 31])
+    expect((await run("series_end", { id: 9, last: "2026-10-19" })).fixed.map((f) => f.id)).toEqual([20, 30, 31])
+  })
+
+  it.each([["sitting_delete", { id: 4, start: at("09:00"), end: at("10:00") }], ["unshove", { id: 30 }], ["series_delete", { id: 9 }]])("%s refused: as it was", async (name, input) => {
+    expect(await run(name, input, false)).toEqual(plan)
+  })
+})
+
+describe("Settings lists changed, at once (18 Dec)", () => {
+  // the audit for "every action instant": a tag added or renamed, a calendar switched, a pace saved or deleted, a rule
+  // switched off, a kind added or deleted, each waited for the list to be read again
+  const areas = [{ id: 1, name: "School", color: "#3b82f6", archived: false }]
+  const google = [{ id: "g1", name: "Classes", primary: false, on: true, kind: "auto", trusted: false, last_sync: null, error: null }]
+  const mac = [{ id: "m1", name: "Home", primary: false, on: false, kind: "auto", trusted: false, last_sync: null, error: null }]
+  const paces = { default: "steady", paces: { steady: { capacity: 0.7, rest: 0.2 }, sprint: { capacity: 0.9, rest: 0.1 } }, now_label: "steady", now_dials: {}, period_end: null }
+  const rules = [{ name: "R1", sentence: "No work after 9pm", strength: "Prefer", enabled: true }]
+  const settings = { presets: { Assignment: { a: 1 }, Reading: { b: 2 } }, kind_order: ["Reading", "Assignment"] }
+  const run = async (name: string, input: object, ok = true) => {
+    const { client, toast } = setup()
+    client.setQueryData(["areas"], areas)
+    client.setQueryData(["google_calendars"], google)
+    client.setQueryData(["mac_calendars"], mac)
+    client.setQueryData(["paces"], paces)
+    client.setQueryData(["rules"], rules)
+    client.setQueryData(["settings"], settings)
+    answer(ok ? 200 : 422, ok ? { command_id: 13, result: { message: "ok" } } : { field: "name", message: "Not that" })
+    await runCommand(client, toast, name as never, input as never)
+    const read = <T,>(key: string) => client.getQueryData<T>([key]) as T
+    return { areas: read<typeof areas>("areas"), google: read<typeof google>("google_calendars"), mac: read<typeof mac>("mac_calendars"), paces: read<typeof paces>("paces"), rules: read<typeof rules>("rules"), settings: read<typeof settings>("settings") }
+  }
+
+  it("a tag added, renamed or put away", async () => {
+    expect((await run("area_add", { name: "Work", color: "#ef4444" })).areas.map((a) => [a.name, a.color, a.archived])).toEqual([["School", "#3b82f6", false], ["Work", "#ef4444", false]])
+    expect((await run("area_edit", { id: 1, name: "Uni" })).areas[0]).toEqual({ ...areas[0], name: "Uni" })
+    expect((await run("area_edit", { id: 1, archived: true })).areas[0].archived).toBe(true)
+  })
+
+  it("a calendar switched on, given a kind, trusted: Google's or the Mac's", async () => {
+    expect((await run("calendar_set", { id: "g1", on: false, kind: "Class" })).google[0]).toMatchObject({ on: false, kind: "Class", trusted: false })
+    const macs = await run("calendar_set", { id: "m1", mac: true, on: true, trusted: true })
+    expect([macs.mac[0].on, macs.mac[0].trusted, macs.google]).toEqual([true, true, google])
+  })
+
+  it("a pace saved or deleted", async () => {
+    expect((await run("pace_save", { name: "sprint", capacity: 0.95 })).paces.paces.sprint).toEqual({ capacity: 0.95, rest: 0.1 })
+    expect((await run("pace_save", { name: "exam week", capacity: 0.8, rest: 0.1 })).paces.paces["exam week" as "steady"]).toEqual({ capacity: 0.8, rest: 0.1 })
+    expect(Object.keys((await run("pace_delete", { name: "sprint" })).paces.paces)).toEqual(["steady"])
+  })
+
+  it("a rule switched off or made stronger", async () => {
+    expect((await run("rule_set", { name: "R1", enabled: false })).rules[0]).toEqual({ ...rules[0], enabled: false })
+    expect((await run("rule_set", { name: "R1", strength: "Always" })).rules[0].strength).toBe("Always")
+  })
+
+  it("a kind added as a copy of one, or deleted", async () => {
+    expect((await run("kind_add", { name: "Lab", like: "Assignment" })).settings.presets).toEqual({ ...settings.presets, Lab: { a: 1 } })
+    const gone = (await run("kind_remove", { name: "Reading", move_to: "Assignment" })).settings
+    expect([Object.keys(gone.presets), gone.kind_order]).toEqual([["Assignment"], ["Assignment"]])
+  })
+
+  it.each([["area_add", { name: "Work" }], ["calendar_set", { id: "g1", on: false }], ["pace_delete", { name: "sprint" }], ["rule_set", { name: "R1", enabled: false }], ["kind_remove", { name: "Reading", move_to: "Assignment" }]])(
+    "%s refused: as it was",
+    async (name, input) => {
+      const after = await run(name, input, false)
+      expect(after).toEqual({ areas, google, mac, paces, rules, settings })
+    },
+  )
+})
+
+describe("a break added or deleted, at once (18 Dec)", () => {
+  // the audit for "every action instant": the calendar showed a new break, and lost a deleted one, only once read again
+  type Away = { id: number; name: string; mode: string; day_n: number; days: number; work_min: number; keep_sleep: boolean; things: number }
+  const day = (date: string, vacation: Away | null = null) => ({ date, cap_hours: 6, pace: null, bedtime: "23:00", core: "23:30", wake: "07:00", vacation })
+  const trip: Away = { id: 4, name: "Trip", mode: "off", day_n: 1, days: 1, work_min: 0, keep_sleep: false, things: 0 }
+  const calendar = { today: "2026-10-19", days: [day("2026-10-19"), day("2026-10-20"), day("2026-10-21"), day("2026-10-22", trip)] }
+  const vacations = { vacations: [{ id: 4, name: "Trip", start: "2026-10-22", end: "2026-10-22", days: 1, mode: "off", work_min: 0 }] }
+  const settings = { breaks: { work_min: 90, keep_sleep: true } }
+  const run = async (name: string, input: object, ok = true) => {
+    const { client, toast } = setup()
+    client.setQueryData(["calendar", "2026-10-19", 7], calendar)
+    client.setQueryData(["vacations"], vacations)
+    client.setQueryData(["settings"], settings)
+    answer(ok ? 200 : 422, ok ? { command_id: 14, result: { message: "ok" } } : { field: "start", message: "Not then" })
+    await runCommand(client, toast, name as never, input as never)
+    return { calendar: client.getQueryData<typeof calendar>(["calendar", "2026-10-19", 7]), vacations: client.getQueryData<typeof vacations>(["vacations"]) }
+  }
+
+  it("added: its days on the calendar, Light with your usual work, and in the breaks list", async () => {
+    const added = await run("vacation_add", { start: "2026-10-20", end: "2026-10-21", mode: "light" })
+    expect(added.calendar?.days.map((d) => d.vacation && [d.vacation.name, d.vacation.mode, d.vacation.day_n, d.vacation.days, d.vacation.work_min, d.vacation.keep_sleep])).toEqual([
+      null, ["Break", "light", 1, 2, 90, true], ["Break", "light", 2, 2, 90, true], trip && ["Trip", "off", 1, 1, 0, false],
+    ])
+    expect(added.vacations?.vacations.map((v) => [v.name, v.start, v.end, v.days])).toEqual([["Trip", "2026-10-22", "2026-10-22", 1], ["Break", "2026-10-20", "2026-10-21", 2]])
+    const named = await run("vacation_add", { name: "Fall break", start: "2026-10-19", end: "2026-10-19", mode: "off", work_min: 30 })
+    expect(named.calendar?.days[0].vacation).toMatchObject({ name: "Fall break", mode: "off", work_min: 30 })
+  })
+
+  it("deleted: off the calendar and the list", async () => {
+    const gone = await run("vacation_delete", { id: 4 })
+    expect([gone.calendar?.days[3].vacation, gone.vacations?.vacations]).toEqual([null, []])
+  })
+
+  it.each([["vacation_add", { start: "2026-10-20", end: "2026-10-21", mode: "light" }], ["vacation_delete", { id: 4 }]])("%s refused: as it was", async (name, input) => {
+    expect(await run(name, input, false)).toEqual({ calendar, vacations })
+  })
+})
+
+describe("a repeat stopped, started again, spaced or retagged, at once (18 Dec)", () => {
+  // the audit for "every action instant": Settings → Repeating's switches and the calendar waited to be read again
+  beforeAll(() => vi.useFakeTimers({ now: new Date(2026, 9, 19, 9, 0), toFake: ["Date"] })) // Monday 19 October, 9am, here
+  afterAll(() => vi.useRealTimers())
+  const row = { id: 9, title: "Gym", area: "Health", fixed: true, pattern: "Every Mon, Wed", next: "2026-10-19T17:00", source: "you", active: true, min_gap_days: null, next_id: 21, rule: "", ends: null, left: null }
+  const gym = (id: number, day: string) => ({ id, title: "Gym", area: "Health", notes: null, series_id: 9, start: `${day}T17:00`, end: `${day}T18:00` })
+  const plan = { generation: 4, blocks: [], sessions: [], fixed: [gym(20, "2026-10-12"), gym(21, "2026-10-19"), gym(22, "2026-10-21"), { id: 31, title: "Lab", area: null, notes: null, series_id: null, start: "2026-10-19T13:00", end: "2026-10-19T14:00" }] }
+  type P = typeof plan
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear()
+    const { client, toast } = setup()
+    client.setQueryData(["series_list"], [row])
+    answer(ok ? 200 : 422, ok ? { command_id: 15, result: { message: "ok", description: "Every Mon", rule: "", id: 9, occurrences: 2 }, generation: 5 } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return { rows: client.getQueryData<(typeof row)[]>(["series_list"]), plan: pending.apply(plan as never) as unknown as P }
+  }
+  afterEach(() => pending.clear())
+
+  it("stopped: switched off, with no next time, and its times from today off the calendar", async () => {
+    const stopped = await run("series_stop", { id: 9 })
+    expect(stopped.rows?.[0]).toMatchObject({ active: false, next: null, next_id: null })
+    expect(stopped.plan.fixed.map((f) => f.id)).toEqual([20, 31])
+  })
+
+  it("started again: switched on (its times come back as Friday plans them)", async () => {
+    const { client, toast } = setup()
+    client.setQueryData(["series_list"], [{ ...row, active: false }])
+    answer(200, { command_id: 16, result: { id: 9, rule: "", description: "Every Mon", occurrences: 2 } })
+    await runCommand(client, toast, "series_resume", { id: 9 })
+    expect(client.getQueryData<(typeof row)[]>(["series_list"])?.[0].active).toBe(true)
+  })
+
+  it("spaced: at least so many days apart, or not", async () => {
+    expect((await run("series_spacing", { id: 9, days: 2 })).rows?.[0].min_gap_days).toBe(2)
+    expect((await run("series_spacing", { id: 9, days: null })).rows?.[0].min_gap_days).toBeNull()
+  })
+
+  it("its tag or title changed from a day on: the list, and its times from then", async () => {
+    const retagged = await run("series_edit", { id: 9, area: "Fitness", from_date: "2026-10-19" })
+    expect(retagged.rows?.[0].area).toBe("Fitness")
+    expect(retagged.plan.fixed.map((f) => [f.id, f.area])).toEqual([[20, "Health"], [21, "Fitness"], [22, "Fitness"], [31, null]])
+    const renamed = await run("series_edit", { id: 9, title: "Climbing" })
+    expect([renamed.rows?.[0].title, renamed.plan.fixed.map((f) => f.title)]).toEqual(["Climbing", ["Climbing", "Climbing", "Climbing", "Lab"]])
+  })
+
+  it.each([["series_stop", { id: 9 }], ["series_spacing", { id: 9, days: 2 }], ["series_edit", { id: 9, title: "Climbing" }]])("%s refused: as it was", async (name, input) => {
+    expect(await run(name, input, false)).toEqual({ rows: [row], plan })
+  })
+})
+
+describe("an event made optional, a pace from today, work logged, categories merged, at once (18 Dec)", () => {
+  // the audit for "every action instant": each waited for what it changes to be read again
+  beforeAll(() => vi.useFakeTimers({ now: new Date(2026, 9, 19, 9, 0), toFake: ["Date"] })) // Monday 19 October, 9am
+  afterAll(() => vi.useRealTimers())
+  const plan = { generation: 4, blocks: [], sessions: [], fixed: [{ id: 20, title: "Seminar", category: "Class", start: "2026-10-19T13:00", end: "2026-10-19T14:00" }, { id: 21, title: "Gym", category: "Sport", start: "2026-10-19T17:00", end: "2026-10-19T18:00" }] }
+  const essay = { id: 1, title: "Essay", done_min: 30, remaining_min: 90, duration_min: 120 }
+  const paces = { default: "steady", paces: { steady: { capacity: 0.7, rest: 0.2 }, sprint: { capacity: 0.9, rest: 0.1 } }, now_label: "steady", now_dials: { capacity: 0.7, rest: 0.2 }, period_end: null }
+  const settings = { categories: { categories: [{ name: "Class" }, { name: "Lecture" }, { name: "Sport" }] } }
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear()
+    const { client, toast } = setup()
+    client.setQueryData(["event_mode", "Gym"], { mode: "kept", rule: null, covered_by: [] })
+    client.setQueryData(["items"], [essay])
+    client.setQueryData(["item", 1], { item: essay })
+    client.setQueryData(["paces"], paces)
+    client.setQueryData(["settings"], settings)
+    answer(ok ? 200 : 422, ok ? { command_id: 17, result: { message: "ok", label: "x", dials: {}, start_date: "2026-10-19", end_date: null }, generation: 5 } : { field: "name", message: "Not that" })
+    await runCommand(client, toast, name as never, input as never)
+    return {
+      mode: client.getQueryData<{ mode: string }>(["event_mode", "Gym"]),
+      items: client.getQueryData<(typeof essay)[]>(["items"]),
+      item: client.getQueryData<{ item: typeof essay }>(["item", 1]),
+      paces: client.getQueryData<typeof paces>(["paces"]),
+      settings: client.getQueryData<typeof settings>(["settings"]),
+      plan: pending.apply(plan as never) as unknown as typeof plan & { sessions: { key: string; item_id: number; start: string; end: string }[] },
+    }
+  }
+  afterEach(() => pending.clear())
+
+  it("an event made optional, or kept: its pane says so", async () => {
+    expect((await run("event_optional", { title: "Gym", mode: "optional" })).mode?.mode).toBe("optional")
+  })
+
+  it("a pace from today: the one in effect now, by name, or Custom dials (core/pace.py pace_label)", async () => {
+    expect((await run("pace", { name: "sprint" })).paces).toMatchObject({ now_label: "sprint", now_dials: { capacity: 0.9, rest: 0.1 } })
+    expect((await run("pace", { capacity: 0.8 })).paces).toMatchObject({ now_label: "Custom", now_dials: { capacity: 0.8, rest: 0.2 } })
+    expect((await run("pace", { capacity: 0.9, rest: 0.1 })).paces?.now_label).toBe("sprint")
+    expect((await run("pace", { name: "sprint", start: "2026-10-26" })).paces).toEqual(paces) // next week's: not now
+  })
+
+  it("work logged on a to-do: counted on it, and on the calendar where you did it", async () => {
+    const logged = await run("log", { id: 1, start: "2026-10-19T07:00", end: "2026-10-19T07:45" })
+    expect([logged.items?.[0].done_min, logged.items?.[0].remaining_min, logged.item?.item.done_min]).toEqual([75, 45, 75])
+    expect(logged.plan.sessions).toEqual([expect.objectContaining({ key: "S1@2026-10-19T07:00", item_id: 1, title: "Essay", start: "2026-10-19T07:00", end: "2026-10-19T07:45" })])
+  })
+
+  it("a category merged into another: gone from the list, its events in the other", async () => {
+    const merged = await run("category_merge", { name: "Class", into: "Lecture" })
+    expect(merged.settings?.categories.categories.map((c) => c.name)).toEqual(["Lecture", "Sport"])
+    expect(merged.plan.fixed.map((f) => f.category)).toEqual(["Lecture", "Sport"])
+  })
+
+  it.each([["event_optional", { title: "Gym", mode: "optional" }], ["pace", { name: "sprint" }], ["log", { id: 1, start: "2026-10-19T07:00", end: "2026-10-19T07:45" }], ["category_merge", { name: "Class", into: "Lecture" }]])(
+    "%s refused: as it was",
+    async (name, input) => {
+      const after = await run(name, input, false)
+      expect([after.mode?.mode, after.items, after.paces, after.settings, after.plan]).toEqual(["kept", [essay], paces, settings, plan])
+    },
+  )
+})
+
+describe("Delete and Pin, from wherever they're sent, at once (18 Dec)", () => {
+  // found classifying every command: Delete waited from a block's card, a to-do's detail, a project's step and the
+  // Inbox; Pin here and the selection's pin waited too. Both are instant wherever they come from.
+  const block = (item: number, start: string, end: string) => ({ key: `T${item}@${start}`, item_id: item, title: `T${item}`, start, end, pinned: null as string | null })
+  const plan = { generation: 4, sessions: [], blocks: [block(2, "2026-10-20T09:00", "2026-10-20T10:00"), block(5, "2026-10-20T13:00", "2026-10-20T14:00"), block(5, "2026-10-21T13:00", "2026-10-21T14:00")], fixed: [{ id: 7, title: "Dentist", start: "2026-10-20T15:00", end: "2026-10-20T16:00" }] }
+  const project = { item: { id: 10, title: "Thesis" }, children: [{ id: 2, title: "Outline", parent_id: 10 }, { id: 3, title: "Draft", parent_id: 10 }] }
+  const status = { timer: { item_id: 2, title: "T2", started: "2026-10-20T09:00" }, alongside: [{ item_id: 5, title: "T5", started: "2026-10-20T09:10" }] }
+  const run = async (name: string, input: object, ok = true) => {
+    pending.clear()
+    const { client, toast } = setup()
+    client.setQueryData(["projects"], [project])
+    client.setQueryData(["status"], status)
+    client.setQueryData(["now"], { current: { item_id: 2, title: "T2" } })
+    answer(ok ? 200 : 422, ok ? { command_id: 18, result: { message: "ok", item: {} }, generation: 5 } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return {
+      items: client.getQueryData<Item[]>(["items"]),
+      projects: client.getQueryData<(typeof project)[]>(["projects"]),
+      status: client.getQueryData<typeof status>(["status"]),
+      now: client.getQueryData<{ current: unknown }>(["now"]),
+      plan: pending.apply(plan as never) as unknown as typeof plan,
+    }
+  }
+  afterEach(() => pending.clear())
+
+  it("deleted: off the lists, its project's steps, the calendar and the Now bar; its timer stops", async () => {
+    const gone = await run("drop", { id: 2 })
+    expect(gone.items?.map((i) => i.id)).toEqual([1])
+    expect(gone.projects?.[0].children.map((c) => c.id)).toEqual([3])
+    expect(gone.plan.blocks.map((b) => b.item_id)).toEqual([5, 5])
+    expect([gone.status?.timer?.item_id, gone.status?.alongside, gone.now?.current]).toEqual([5, [], null])
+    expect((await run("drop", { id: 7 })).plan.fixed).toEqual([])
+  })
+
+  it("pinned: the block it names moves there and holds; one at that time already, held there", async () => {
+    const moved = await run("pin", { id: 5, start: "2026-10-21T16:00", end: "2026-10-21T17:00", kind: "preferred", from_start: "2026-10-21T13:00", from_end: "2026-10-21T14:00" })
+    expect(moved.plan.blocks.map((b) => [b.key, b.pinned])).toEqual([["T2@2026-10-20T09:00", null], ["T5@2026-10-20T13:00", null], ["T5@2026-10-21T16:00", "preferred"]])
+    const here = await run("pin", { id: 5, start: "2026-10-20T13:00", end: "2026-10-20T14:00", kind: "locked" })
+    expect(here.plan.blocks.map((b) => b.pinned)).toEqual([null, "locked", null])
+  })
+
+  it.each([["drop", { id: 2 }], ["pin", { id: 5, start: "2026-10-21T16:00", end: "2026-10-21T17:00", kind: "preferred", from_start: "2026-10-21T13:00" }]])("%s refused: as it was", async (name, input) => {
+    const after = await run(name, input, false)
+    expect([after.items, after.projects, after.status, after.plan]).toEqual([items, [project], status, plan])
+  })
+})
+
+describe("a meal, nap or sleep time put right on Meals & sleep", () => {
+  // 18 Dec, the audit for "every action instant": each waited for Friday to read the period again
+  const lunch = { id: 3, kind: "lunch", date: "2026-10-19", start: "2026-10-19T12:00", end: "2026-10-19T12:30", minutes: 30, skipped: false, nth: 1 }
+  const meals = { on: true, days: [{ date: "2026-10-19", meals: [lunch] }] }
+  const night = { date: "2026-10-18", bed: "2026-10-18T23:00", up: "2026-10-19T07:00", bed_id: 7, up_id: 8, slept_min: 480, planned_min: 480 }
+  const nap = { id: 5, date: "2026-10-19", start: "2026-10-19T14:00", end: "2026-10-19T14:20", minutes: 20 }
+  const sleep = { on: true, nights: [night], naps: [nap] }
+  type M = typeof meals
+  type S = typeof sleep
+  const run = async (name: string, input: object, ok = true) => {
+    const { client, toast } = setup()
+    client.setQueryData(mealsKey(), meals)
+    client.setQueryData(mealsKey(4), meals)
+    client.setQueryData(sleepKey(), sleep)
+    answer(ok ? 200 : 422, ok ? { command_id: 11, result: { message: "Saved" } } : { field: "id", message: "Not that one" })
+    await runCommand(client, toast, name as never, input as never)
+    return { m: client.getQueryData<M>(mealsKey()), m4: client.getQueryData<M>(mealsKey(4)), s: client.getQueryData<S>(sleepKey()) }
+  }
+
+  it("a meal's times changed, removed or logged after the fact, in every period", async () => {
+    const edited = await run("meal_edit", { id: 3, end: "2026-10-19T12:45" })
+    expect(edited.m?.days[0].meals[0]).toMatchObject({ end: "2026-10-19T12:45", minutes: 45 })
+    expect(edited.m4?.days[0].meals[0]).toMatchObject({ end: "2026-10-19T12:45", minutes: 45 })
+    expect((await run("meal_remove", { id: 3 })).m?.days[0].meals).toEqual([])
+    const logged = (await run("meal_log", { kind: "snack", start: "2026-10-19T16:00", end: "2026-10-19T16:10" })).m
+    expect(logged?.days[0].meals.map((x) => [x.kind, x.minutes])).toEqual([["lunch", 30], ["snack", 10]])
+    const yesterday = (await run("meal_log", { kind: "dinner", start: "2026-10-18T19:00", end: "2026-10-18T19:40" })).m
+    expect(yesterday?.days.map((d) => [d.date, d.meals.map((x) => x.kind)])).toEqual([["2026-10-19", ["lunch"]], ["2026-10-18", ["dinner"]]])
+  })
+
+  it("a nap's times changed, removed or logged after the fact", async () => {
+    expect((await run("nap_edit", { id: 5, start: "2026-10-19T13:50" })).s?.naps[0]).toMatchObject({ start: "2026-10-19T13:50", minutes: 30 })
+    expect((await run("nap_remove", { id: 5 })).s?.naps).toEqual([])
+    const logged = (await run("nap_log", { start: "2026-10-19T16:00", end: "2026-10-19T16:15" })).s?.naps
+    expect(logged?.map((x) => [x.start, x.minutes])).toEqual([["2026-10-19T16:00", 15], ["2026-10-19T14:00", 20]])
+  })
+
+  it("a sleep tap moved or removed, and the night's sleep with it", async () => {
+    expect((await run("sleep_mark_edit", { id: 8, at: "2026-10-19T07:30" })).s?.nights[0]).toMatchObject({ up: "2026-10-19T07:30", slept_min: 510 })
+    expect((await run("sleep_mark_remove", { id: 7 })).s?.nights[0]).toMatchObject({ bed: null, bed_id: null, slept_min: null })
+  })
+
+  it.each([["meal_edit", { id: 3, end: "2026-10-19T12:45" }], ["nap_remove", { id: 5 }], ["sleep_mark_edit", { id: 8, at: "2026-10-19T07:30" }]])(
+    "%s refused: as it was",
+    async (name, input) => {
+      const after = await run(name, input, false)
+      expect([after.m, after.s]).toEqual([meals, sleep])
+    },
+  )
 })
 
 describe("a setting changed", () => {

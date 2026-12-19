@@ -350,8 +350,11 @@ describe("other ways, found", () => {
       signature: `way-${seed}`,
     })
     const real = window.fetch
+    let answerPick!: () => void
+    const picked = new Promise<void>((go) => (answerPick = go)) // Friday's answer to Pick this, held until let go
     window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.includes("/api/c/other_way_pick")) await picked
       if (!url.includes("/api/q/other_way")) return real(input, init)
       const seed = Number(new URL(url, window.location.href).searchParams.get("seed"))
       return new Response(JSON.stringify({ way: way(seed), tries: 6, wanted: 2 }), { headers: { "content-type": "application/json" } })
@@ -388,7 +391,46 @@ describe("other ways, found", () => {
       await user.click(screen.getByRole("button", { name: "Back to the options" }))
       dialog = await screen.findByRole("dialog", { name: "Other ways" })
       await user.click(within(dialog).getAllByRole("button", { name: /Pick this/ })[1])
+      // 18 Dec, the audit for "every action instant": the way shows the moment it's picked, before Friday answers
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Other ways" })).toBeNull(), { timeout: 1000 })
+      await waitFor(() => expect(screen.getAllByText(tasks[0].title).length).toBeGreaterThan(1), { timeout: 1000 })
+      answerPick()
       expect((await waitForSent("other_way_pick")).body).toEqual({ weights: { spread: 2 }, seed: 2, rule_totals: { spread: 200 } })
+    } finally {
+      answerPick?.()
+      window.fetch = real
+      globalThis.fetch = real
+    }
+  })
+})
+
+describe("another way picked, refused", () => {
+  // 18 Dec: the way shows the moment it's picked; refused, it goes again, and the toast says why
+  it("takes the way off the calendar again", async () => {
+    const { tasks } = await nextWeek()
+    const moved = tasks.slice(0, 2).map((b) => {
+      const at = (t: string) => new Date(Date.parse(`${t}:00Z`) + 120 * 60_000).toISOString().slice(0, 16)
+      return { ...b, key: `T${b.item_id}@${at(b.start)}`, start: at(b.start), end: at(b.end) }
+    })
+    const way = { weights: { spread: 1 }, seed: 1, summary: "Problem sets earlier in the day", blocks: moved, hours: 12, sessions: 6, late: {}, rule_totals: { spread: 100 }, signature: "way-1" }
+    const real = window.fetch
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.includes("/api/c/other_way_pick")) return new Response(JSON.stringify({ field: "seed", message: "That way is out of date; find them again" }), { status: 422, headers: { "content-type": "application/json" } })
+      if (url.includes("/api/q/other_way")) return new Response(JSON.stringify({ way, tries: 3, wanted: 1 }), { headers: { "content-type": "application/json" } })
+      return real(input, init)
+    }) as typeof fetch
+    globalThis.fetch = window.fetch
+    try {
+      const { user } = await openOnNextWeek()
+      await user.click(screen.getByRole("button", { name: "Plan" }))
+      await user.click(screen.getByRole("button", { name: /^Other ways/ }))
+      const dialog = await screen.findByRole("dialog", { name: "Other ways" })
+      const again = within(dialog).queryByRole("button", { name: /Plan again/ })
+      if (again) await user.click(again)
+      await user.click(await within(dialog).findByRole("button", { name: /Pick this/ }))
+      expect(await screen.findByText("That way is out of date; find them again")).toBeTruthy()
+      await waitFor(() => expect(screen.getAllByText(tasks[0].title)).toHaveLength(1))
     } finally {
       window.fetch = real
       globalThis.fetch = real

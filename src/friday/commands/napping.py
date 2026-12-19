@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from friday.api.commands import Changed, NapEditInput, NapEndInput, NapLogInput, NapRef, NapStartInput
 from friday.api.views import NapOut
 from friday.commands.registry import Ctx, command
+from friday.commands.timer import chosen, moment_in, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import clock_time, format_local, format_utc, parse_utc, planning_date, to_local, to_zoned
@@ -28,10 +29,7 @@ def tracking(ctx: Ctx) -> None:
 
 
 def moment_of(ctx: Ctx, local: str | None, field: str = "at") -> int:
-    moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
-    if moment > ctx.now_utc + 5:
-        raise FieldError(field, "that's later than now")
-    return moment
+    return moment_said(ctx, local, field)  # a phone's tap, a time you chose, or now (18 Dec)
 
 
 def said(ctx: Ctx, moment: int) -> str:
@@ -62,14 +60,20 @@ def recorded(ctx: Ctx, days: int) -> list[Nap]:
     found = rows(
         ctx.conn, "SELECT * FROM naps WHERE user_id = ? AND date >= ? ORDER BY start_utc", [ctx.user_id, since]
     )
-    local = lambda t: to_zoned(parse_utc(t), ctx.tz) if t else None  # noqa: E731  (zoned: real lengths, 12 Nov)
-    return [Nap(r["id"], date.fromisoformat(r["date"]), local(r["start_utc"]), local(r["end_utc"])) for r in found]  # type: ignore[arg-type]
+    naps = []
+    for r in found:
+        # in the zone it was taken in (19 Dec, as meals); zoned, so its length is real across the clocks (12 Nov)
+        zone = ctx.zone_written(r, r["start_utc"])
+        local = lambda t, z=zone: to_zoned(parse_utc(t), z) if t else None  # noqa: E731
+        naps.append(Nap(r["id"], date.fromisoformat(r["date"]), local(r["start_utc"]), local(r["end_utc"]),  # type: ignore[arg-type]
+                        None if zone == ctx.tz else zone))  # fmt: skip
+    return naps
 
 
 def nap_out(nap: Nap) -> NapOut:
     return NapOut(
         id=nap.id, date=nap.date.isoformat(), start=format_local(nap.start),
-        end=format_local(nap.end) if nap.end else None, minutes=nap.minutes,
+        end=format_local(nap.end) if nap.end else None, minutes=nap.minutes, zone=nap.zone,
     )  # fmt: skip
 
 
@@ -145,13 +149,13 @@ def nap_end(ctx: Ctx, inp: NapEndInput) -> Changed:
     if end < start:
         raise FieldError("at", "that's before you lay down")
     end = max(end, start + 1)  # up within the same minute: a minute's nap (24 Nov: refused as "before")
-    if inp.at is None and end - start > FORGOT_MIN:
+    if not chosen(inp.at) and end - start > FORGOT_MIN:  # tapped hours on, now or as the tap said
         length = end_at(ctx, nap, start + usual(ctx))
         return Changed(
             message=f"Nap: counted as your usual {length} min (I'm up came {(end - start) // 60} h "
             f"{(end - start) % 60} min after you lay down); change it in Sleep & meals"
         )
-    if inp.at is not None:
+    if chosen(inp.at):
         check(start, end)
     return Changed(message=f"Nap: {end_at(ctx, nap, end)} min")
 
@@ -183,14 +187,17 @@ def nap_row(ctx: Ctx, nap_id: int) -> dict:
 def nap_edit(ctx: Ctx, inp: NapEditInput) -> Changed:
     """A nap's times put right; an end given to the nap you're taking ends it."""
     nap = nap_row(ctx, inp.id)
-    start = moment_of(ctx, inp.start, "start") if inp.start else parse_utc(nap["start_utc"])
-    end = moment_of(ctx, inp.end, "end") if inp.end else (parse_utc(nap["end_utc"]) if nap["end_utc"] else None)
+    zone = ctx.zone_written(nap, nap["start_utc"])  # on the clock it's shown on (19 Dec)
+    start = moment_in(ctx, inp.start, zone, "start") if inp.start else parse_utc(nap["start_utc"])
+    kept_end = parse_utc(nap["end_utc"]) if nap["end_utc"] else None
+    end = moment_in(ctx, inp.end, zone, "end") if inp.end else kept_end
     if end is not None:
         check(start, end)
     clash(ctx, start, end if end is not None else ctx.now_utc, but=inp.id)
-    changes = {"start_utc": format_utc(start), "date": planning_date(start, ctx.tz, ctx.day_start).isoformat()}
+    changes = {"start_utc": format_utc(start), "date": planning_date(start, zone, ctx.day_start).isoformat()}
     ctx.db.update("naps", {"id": inp.id}, changes | ({"end_utc": format_utc(end)} if end is not None else {}))
-    return Changed(message=f"Nap now {said(ctx, start)}{f' to {said(ctx, end)}' if end is not None else ''}")
+    on = lambda moment: clock_time(to_local(moment, zone))  # noqa: E731
+    return Changed(message=f"Nap now {on(start)}{f' to {on(end)}' if end is not None else ''}")
 
 
 @command("nap_remove", affects_plan=True)

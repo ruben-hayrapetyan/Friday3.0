@@ -26594,6 +26594,17 @@
       "type": "integer",
       "title": "Nth",
       "default": 1
+     },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
      }
     },
     "additionalProperties": false,
@@ -27306,6 +27317,14 @@
       "type": "array",
       "title": "Decided",
       "default": []
+     },
+     "routines": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Routines",
+      "default": {}
      }
     },
     "additionalProperties": false,
@@ -27731,6 +27750,17 @@
        }
       ],
       "title": "Minutes"
+     },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
      }
     },
     "additionalProperties": false,
@@ -37531,6 +37561,17 @@
       "title": "Left Out",
       "default": false
      },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
+     },
      "wind_down_min": {
       "anyOf": [
        {
@@ -38236,6 +38277,17 @@
       "type": "boolean",
       "title": "Alongside",
       "default": false
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
      }
     },
     "additionalProperties": false,

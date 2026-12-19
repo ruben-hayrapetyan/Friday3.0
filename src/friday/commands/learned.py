@@ -14,6 +14,7 @@ from friday.commands.estimates import in_use
 from friday.commands.progress import day_bounds
 from friday.commands.registry import Ctx, command
 from friday.commands.writer import Writer
+from friday.core import zones
 from friday.core.db import one, rows
 from friday.core.pace import Dials, dials_on
 from friday.core.textnorm import similarity, type_text
@@ -192,6 +193,9 @@ def fit_energy(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int,
         )
     }
     worked = sorted(s[:2] for found in sessions.values() for s in found)  # every timed session, on anything
+    # each half hour read where it was planned (19 Dec: read in the zone now, a move shifted every hour learned: New
+    # York's 3pm that never happens became noon in Los Angeles)
+    kept = zones.history(conn, user_id)
     seen = []
     for back in range(1, ENERGY_DAYS + 1):
         day = today - timedelta(days=back)
@@ -206,7 +210,7 @@ def fit_energy(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int,
             happened = bool(timed) or answered.get(f"T{b['item_id']}@{b['start_utc']}", 0) > 0
             speed = (sum(s[2] for s in timed) / max(1, end - start)) if timed else None
             for minute in range(start, end, 30):
-                local = to_local(minute, tz)
+                local = to_local(minute, zones.zone_at(kept, minute, tz))
                 busy = happened or timed_through(worked, minute, min(end, minute + 30))
                 seen.append(Seen(local.weekday(), (local.hour * 60 + local.minute) // 30, busy, speed))
     if not seen:

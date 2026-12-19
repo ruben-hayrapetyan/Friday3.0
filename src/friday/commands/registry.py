@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 from friday.api.types import ChangeOut, CommandResult
 from friday.commands.writer import Writer
 from friday.core import linux_app
+from friday.core import zones as zones_module
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, one, waited
 from friday.core.items import FieldError
@@ -64,6 +65,25 @@ class Ctx:
         if tz is None:
             raise FieldError("timezone", "not set yet; run `fridayd init`")
         return tz
+
+    @property
+    def zones(self) -> "zones_module.History":
+        """Each zone Friday had and from when (core/zones.py), read once a request."""
+        if "zones" not in self.memo:
+            self.memo["zones"] = zones_module.history(self.conn, self.user_id)
+        return self.memo["zones"]
+
+    def zone_at(self, utc_min: int) -> str:
+        """The zone Friday had at that moment: what happened is read where it happened (19 Dec, core/zones.py)."""
+        return zones_module.zone_at(self.zones, utc_min, self.tz)
+
+    def zone_written(self, row: dict[str, Any], moment: str | None = None) -> str:
+        """The zone Friday had when a record was written, the clock it's read on: a tap where it was tapped, a meal
+        logged later on the clock it was typed on (19 Dec, the eating pipeline: read in the zone of when it happened,
+        one logged just after a move for a time before it came back on the old clock, five hours off). A row without
+        its writing time: the zone at `moment`."""
+        written = row.get("created_utc") or moment
+        return self.zone_at(parse_utc(written)) if written else self.tz
 
     @property
     def hidden(self) -> Hidden:

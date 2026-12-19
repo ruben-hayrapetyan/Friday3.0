@@ -75,6 +75,17 @@ class TestLaterNights:
         assert [(o["id"], o["recommended"]) for o in found["options"]] == [("later", True), ("keep", False)]
         assert found["options"][0]["label"] == "Plan up to 2h 30m later on those nights"
 
+    def test_late_nights_before_a_move_are_still_late_nights_after_it(self, app: App) -> None:
+        """19 Dec, the timezone audit: each sitting and its night were read in Friday's zone now; after New York ->
+        Los Angeles, 12:30am to 3am in New York was 9:30pm to midnight there, before bedtime, and taught nothing."""
+        three_late_nights(app)
+        app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
+        found = asked(app)["learned:beat:nights"]
+        assert (
+            "about 2h 30m past where Friday stops planning at night (Mondays, Tuesdays and Wednesdays)"
+            in found["detail"]
+        )
+
     def test_yes_grows_those_evenings_margins_and_late_work_then_fits(self, app: App) -> None:
         three_late_nights(app)
         message = answer(app, "learned:beat:nights", "later")

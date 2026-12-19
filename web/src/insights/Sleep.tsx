@@ -9,7 +9,7 @@ import type { Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useSleep } from "@/hooks/queries"
 import { useAsks } from "@/inbox/asks"
-import { clockTime, clock, dayLabel, dur, weekday } from "@/lib/format"
+import { clockTime, clock, dayLabel, dur, weekday, zoneNote } from "@/lib/format"
 import { toMin } from "@/lib/time"
 import { daysSaid } from "@/settings/SleepTracking"
 import { InboxLink } from "./Learned"
@@ -172,7 +172,7 @@ function Timeline({ nights, usual }: { nights: Schemas["SleepNightOut"][]; usual
         )}
         <span style={{ flex: 1 }} />
         <span className="tnum" style={{ color: "var(--color-neutral-300)" }}>
-          {shown ? `${dayLabel(shown.date)}: ${shown.done ? `done ${clock(shown.done)}, ` : ""}${shown.bed ? `bed ${clock(shown.bed)}` : "no bedtime"}, ${shown.up ? `up ${clock(shown.up)}` : "no wake time"}${shown.ready ? `, ready ${clock(shown.ready)}` : ""}${shown.slept_min ? ` · ${dur(shown.slept_min)} asleep, ${dur(shown.planned_min)} planned` : ""}` : "Point at a night for its times"}
+          {shown ? `${dayLabel(shown.date)}: ${shown.done ? `done ${clock(shown.done)}, ` : ""}${shown.bed ? `bed ${clock(shown.bed)}` : "no bedtime"}, ${shown.up ? `up ${clock(shown.up)}` : "no wake time"}${shown.ready ? `, ready ${clock(shown.ready)}` : ""}${zoneNote(shown.zone)}${shown.slept_min ? ` · ${dur(shown.slept_min)} asleep, ${dur(shown.planned_min)} planned` : ""}` : "Point at a night for its times"}
         </span>
       </div>
     </div>
