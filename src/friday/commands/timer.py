@@ -68,12 +68,13 @@ TAP_LATE_S = 60  # a Start tapped this long before its command came counts from 
 
 def started_text(ctx: Ctx, at: str | None = None) -> str:
     """Now, to the second when it can be: a timer that ticked only in whole minutes looked dead for a minute. Or when
-    you tapped Start (`at`, local): a minute or more before its command came, from then (18 Dec); never later than now,
-    nor more than a day back."""
+    you tapped Start (`at`, local): a minute or more before its command came, from then (18 Dec); never more than a
+    day back. A tap that seems later than now is now: the phone's clock runs a little apart from this one (19 Dec: such
+    Starts were refused, and the phone took them back); a time you chose later than now is refused."""
     if at:
         now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
         tapped = tapped_seconds(ctx, at)
-        if tapped > now + 5:
+        if chosen(at) and tapped > now + 5:
             raise FieldError("at", "that's later than now")
         if now - tapped > 86_400:
             raise FieldError("at", "that's more than a day ago")
@@ -87,15 +88,14 @@ def started_text(ctx: Ctx, at: str | None = None) -> str:
 def tapped_minute(ctx: Ctx, at: str | None) -> int | None:
     """When a stop said it was (`at`, local), as UTC minutes, or None for now: a phone's tap, to the second, a minute or
     more before its command came, counts from the tap, and within the minute from now (18 Dec); a time to the minute
-    (the Mac's "Forgot to stop?") as said. Never later than now, nor more than a day back, for a tap."""
+    (the Mac's "Forgot to stop?") as said. A tap never more than a day back; one that seems later than now is now (19
+    Dec: the clocks differ, it wasn't tapped in the future)."""
     if not at:
         return None
-    if len(at) <= 16:
+    if chosen(at):
         return parse_utc(ctx.utc(at, "at"))
     now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
     tapped = tapped_seconds(ctx, at)
-    if tapped > now + 5:
-        raise FieldError("at", "that's later than now")
     if now - tapped > 86_400:
         raise FieldError("at", "that's more than a day ago")
     return None if now - tapped < TAP_LATE_S else int(tapped // 60)
