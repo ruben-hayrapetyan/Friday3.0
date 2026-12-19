@@ -148,3 +148,21 @@ def test_the_planners_learned_routine_and_wind_down_stay_after_a_move_far_east(t
     app.do("settings_set", key="time", value={"timezone": TOKYO, "horizon_days": 7})  # bed 11:30pm is 1:30pm there
     assert planners_sleep(app) == before
     assert {k: app.do("sleep", weeks=4)[k] for k in ("routine_min", "wind_down_min")} == page  # the Sleep page's too
+
+
+def test_a_meal_logged_since_the_move_for_a_time_before_it_keeps_the_clock_it_was_typed_on(moved: App) -> None:
+    """19 Dec, the eating pipeline: a meal logged after Friday moved, for a time before the move, was read on the old
+    zone's clock, five hours from what was typed. A record is read on the clock it was written on: one logged after
+    the move, on the new one (it was typed there); one tapped or logged before, on the old one."""
+    moved.at("2026-10-19T09:10")  # New York's 9:10am: 6:10am in Los Angeles, minutes after the move
+    moved.do("meal_log", kind="snack", start="2026-10-19T05:30", end="2026-10-19T05:40")  # before the move's moment
+    days = {d["date"]: d["meals"] for d in moved.do("meals", weeks=2)["days"]}
+    snack = next(m for m in days["2026-10-19"] if m["kind"] == "snack")
+    assert (snack["start"], snack["end"], snack["zone"]) == ("2026-10-19T05:30", "2026-10-19T05:40", None)
+
+
+def test_a_nap_and_a_sleep_tap_logged_since_the_move_keep_the_clock_they_were_typed_on(moved: App) -> None:
+    moved.at("2026-10-19T09:10")
+    moved.do("nap_log", start="2026-10-19T04:00", end="2026-10-19T04:30")  # Los Angeles' clock, before the move
+    nap = next(n for n in moved.do("sleep", weeks=2)["naps"] if n["start"].startswith("2026-10-19"))
+    assert (nap["start"], nap["zone"]) == ("2026-10-19T04:00", None)

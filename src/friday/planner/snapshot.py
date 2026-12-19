@@ -266,18 +266,20 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
     # each in the zone it was tapped in, as the Sleep page reads them (19 Dec: after a move far east the nights didn't
     # group, and the planner lost the wind-down it had learned)
     kept = zones.history(conn, user_id)
-    zoned = lambda t: to_zoned(parse_utc(t), zones.zone_at(kept, parse_utc(t), tz))  # noqa: E731
+    # on the clock each was written on (commands/registry.py zone_written)
+    zoned = lambda r, t: to_zoned(parse_utc(r[t]), zones.zone_at(kept, parse_utc(r.get("created_utc") or r[t]), tz))  # noqa: E731
     marks = [
-        Mark(r["id"], r["kind"], zoned(r["at_utc"]))
+        Mark(r["id"], r["kind"], zoned(r, "at_utc"))
         for r in rows(conn, "SELECT * FROM sleep_marks WHERE user_id = ? AND at_utc >= ?", [user_id, since])
     ]
     timed = rows(
         conn,
-        "SELECT start_utc, end_utc FROM progress WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
+        "SELECT start_utc, end_utc, created_utc FROM progress "
+        "WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
         [user_id, since],
     )
-    starts = [zoned(r["start_utc"]) for r in timed]
-    ends = [zoned(r["end_utc"]) for r in timed if r["end_utc"]]
+    starts = [zoned(r, "start_utc") for r in timed]
+    ends = [zoned(r, "end_utc") for r in timed if r["end_utc"]]
     day_start = minutes_of(settings["time"].day_start)
     nights = nights_from(marks, starts, day_start, ends)
     morning = nights.get(to_local(now_utc, tz).date() - timedelta(days=1))

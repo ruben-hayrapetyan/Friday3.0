@@ -82,7 +82,8 @@ def heatmap(ctx: Ctx, since: str) -> tuple[list[list[int]], list[int]]:
     on_break = on_a_break(ctx.conn, ctx.user_id, ctx.settings)
     for r in rows(
         ctx.conn,
-        "SELECT p.start_utc, p.end_utc, p.minutes FROM progress p JOIN items i ON i.id = p.item_id WHERE p.user_id = ? "
+        "SELECT p.start_utc, p.end_utc, p.minutes, p.created_utc FROM progress p JOIN items i ON i.id = p.item_id "
+        "WHERE p.user_id = ? "
         f"AND p.start_utc >= ? AND p.end_utc IS NOT NULL AND coalesce(i.preset, '') NOT IN {NOT_WORK}",
         [ctx.user_id, since],
     ):
@@ -91,7 +92,9 @@ def heatmap(ctx: Ctx, since: str) -> tuple[list[list[int]], list[int]]:
         at, end = parse_utc(r["start_utc"]), parse_utc(r["end_utc"])
         share = min(1.0, r["minutes"] / (end - at)) if r["minutes"] is not None and end > at else 1.0
         while at < end:
-            local = to_local(at, ctx.zone_at(at))  # the hour where you worked it, after a move too (19 Dec)
+            local = to_local(
+                at, ctx.zone_written(r)
+            )  # the hour on the clock it was recorded on, after a move too (19 Dec)
             step = min(end - at, 60 - local.minute)
             weekday = (local.weekday() - 1) % 7 if local.hour < day_start else local.weekday()  # the night before's
             hours[(local.toordinal(), weekday, local.hour)] += step * share

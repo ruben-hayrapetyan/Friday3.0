@@ -76,6 +76,14 @@ class Ctx:
         """The zone Friday had at that moment: what happened is read where it happened (19 Dec, core/zones.py)."""
         return zones_module.zone_at(self.zones, utc_min, self.tz)
 
+    def zone_written(self, row: dict[str, Any], moment: str | None = None) -> str:
+        """The zone Friday had when a record was written, the clock it's read on: a tap where it was tapped, a meal
+        logged later on the clock it was typed on (19 Dec, the eating pipeline: read in the zone of when it happened,
+        one logged just after a move for a time before it came back on the old clock, five hours off). A row without
+        its writing time: the zone at `moment`."""
+        written = row.get("created_utc") or moment
+        return self.zone_at(parse_utc(written)) if written else self.tz
+
     @property
     def hidden(self) -> Hidden:
         """What the calendars you hid keep out of sight (planner/hidden.py), read once a request, and again if the

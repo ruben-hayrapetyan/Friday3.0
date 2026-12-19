@@ -256,7 +256,7 @@ def meal_edit(ctx: Ctx, inp: MealEditInput) -> Changed:
     if meal["skipped"]:
         raise FieldError("id", "a skipped meal has no times")
     # on the clock it was eaten by, as it's shown (19 Dec): a New York lunch edited from Los Angeles
-    zone = ctx.zone_at(parse_utc(meal["start_utc"])) if meal["start_utc"] else ctx.tz
+    zone = ctx.zone_written(meal, meal["start_utc"])
     start = moment_in(ctx, inp.start, zone, "start") if inp.start else parse_utc(meal["start_utc"])
     kept_end = parse_utc(meal["end_utc"]) if meal["end_utc"] else None
     end = moment_in(ctx, inp.end, zone, "end") if inp.end else kept_end
@@ -322,8 +322,7 @@ def recorded(ctx: Ctx, days: int) -> list[Meal]:
         # in the zone it was eaten in, start and end alike: lunch at noon in New York was at noon, though Friday has
         # moved since (19 Dec: read in the zone now, usual lunch and the day's popups shifted with every move);
         # zoned, so its length is real across a change of the clocks (12 Nov)
-        moment = r["start_utc"] or r["end_utc"]
-        zone = ctx.zone_at(parse_utc(moment)) if moment else ctx.tz
+        zone = ctx.zone_written(r, r["start_utc"] or r["end_utc"])
         local = lambda t, z=zone: to_zoned(parse_utc(t), z) if t else None  # noqa: E731
         elsewhere = None if zone == ctx.tz else zone
         meals.append(Meal(r["id"], r["kind"], date.fromisoformat(r["date"]), local(r["start_utc"]),

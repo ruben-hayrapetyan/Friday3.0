@@ -212,12 +212,12 @@ def forbidden_work(ctx: Ctx, walls: dict[str, Any]) -> str | None:
         lo, hi = (parse_clock(rule.params[k]) if rule.params.get(k) else None for k in ("start", "end"))
         for r in rows(
             ctx.conn,
-            "SELECT start_utc, end_utc FROM progress WHERE user_id = ? AND source IN "
+            "SELECT start_utc, end_utc, created_utc FROM progress WHERE user_id = ? AND source IN "
             "('timer', 'review', 'retro') AND start_utc IS NOT NULL",
             [ctx.user_id],
         ):
             at = parse_utc(r["start_utc"])
-            zone = ctx.zone_at(at)
+            zone = ctx.zone_written(r, r["start_utc"])
             start = to_local(at, zone)
             day = planning_date(at, zone, ctx.day_start)
             if day.weekday() in days and in_hour_window(start.hour * 60 + start.minute, lo, hi):

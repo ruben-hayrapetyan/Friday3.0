@@ -130,5 +130,6 @@ def test_undated_work_learned_before_a_move_is_asked_about_at_its_own_hours(app:
     """19 Dec, the timezone audit: the habit read each sitting in Friday's zone now; after New York -> Los Angeles,
     afternoons 2-4pm were asked about as 11am to 1pm."""
     worked_afternoons(app)
+    app.at("2026-10-19T09:01")  # a minute on: Friday keeps its moves to the minute
     app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
     assert "between 2pm and 4pm" in asked(app)["learned:undated:window"]["title"]

@@ -51,10 +51,14 @@ def test_work_inside_a_never_rule_before_a_move_is_read_on_its_own_clock(app: Ap
     essay = app.do("add", text="essay due fri ~3h")["item"]["id"]
     app.at("2026-10-20T08:00")
     app.do("log", id=essay, start="2026-10-19T21:30", end="2026-10-19T22:15")
+    app.at("2026-10-20T08:01")  # a minute on: Friday keeps its moves to the minute
     app.do("settings_set", key="time", value={"timezone": "Europe/Vienna", "horizon_days": 7})
     assert refit.forbidden_work(ctx_of(app), {"decided": {}}) is None
+    app.at("2026-10-20T08:02")
     app.do("settings_set", key="time", value={"timezone": "America/New_York", "horizon_days": 7})
+    app.at("2026-10-20T08:03")
     app.do("log", id=essay, start="2026-10-19T23:30", end="2026-10-20T00:15")
+    app.at("2026-10-20T08:04")
     app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
     assert refit.forbidden_work(ctx_of(app), {"decided": {}}) == "you:no-work-after-11pm"
 

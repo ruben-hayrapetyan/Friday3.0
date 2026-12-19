@@ -63,7 +63,7 @@ def recorded(ctx: Ctx, days: int) -> list[Nap]:
     naps = []
     for r in found:
         # in the zone it was taken in (19 Dec, as meals); zoned, so its length is real across the clocks (12 Nov)
-        zone = ctx.zone_at(parse_utc(r["start_utc"]))
+        zone = ctx.zone_written(r, r["start_utc"])
         local = lambda t, z=zone: to_zoned(parse_utc(t), z) if t else None  # noqa: E731
         naps.append(Nap(r["id"], date.fromisoformat(r["date"]), local(r["start_utc"]), local(r["end_utc"]),  # type: ignore[arg-type]
                         None if zone == ctx.tz else zone))  # fmt: skip
@@ -187,7 +187,7 @@ def nap_row(ctx: Ctx, nap_id: int) -> dict:
 def nap_edit(ctx: Ctx, inp: NapEditInput) -> Changed:
     """A nap's times put right; an end given to the nap you're taking ends it."""
     nap = nap_row(ctx, inp.id)
-    zone = ctx.zone_at(parse_utc(nap["start_utc"]))  # on the clock it was taken by, as it's shown (19 Dec)
+    zone = ctx.zone_written(nap, nap["start_utc"])  # on the clock it's shown on (19 Dec)
     start = moment_in(ctx, inp.start, zone, "start") if inp.start else parse_utc(nap["start_utc"])
     kept_end = parse_utc(nap["end_utc"]) if nap["end_utc"] else None
     end = moment_in(ctx, inp.end, zone, "end") if inp.end else kept_end

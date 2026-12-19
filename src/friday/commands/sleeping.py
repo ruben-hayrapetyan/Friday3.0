@@ -65,7 +65,7 @@ def sleep_mark(ctx: Ctx, inp: SleepMarkInput) -> Changed:
 def sleep_mark_edit(ctx: Ctx, inp: SleepMarkEditInput) -> Changed:
     """A tap at the wrong time, moved to the right one."""
     found = mark_row(ctx, inp.id)
-    zone = ctx.zone_at(parse_utc(found["at_utc"]))  # on the clock it was tapped by, as it's shown (19 Dec)
+    zone = ctx.zone_written(found, found["at_utc"])  # on the clock it's shown on (19 Dec)
     moment = moment_in(ctx, inp.at, zone)
     ctx.db.update("sleep_marks", {"id": inp.id}, {"at_utc": format_utc(moment)})
     return Changed(message=f"{SAID[found['kind']]} moved to {clock_time(to_local(moment, zone))}")
@@ -152,9 +152,9 @@ def recorded(ctx: Ctx, days: int) -> dict:
     since = format_utc(ctx.now_utc - days * 1440)
     # each in the zone it was tapped in: a night in New York keeps its evening and its clock times after Friday moves
     # (19 Dec: read in the zone now, bedtimes, wake times and what's usual shifted with every move)
-    zoned = lambda t: to_zoned(parse_utc(t), ctx.zone_at(parse_utc(t)))  # noqa: E731
+    zoned = lambda r, t: to_zoned(parse_utc(r[t]), ctx.zone_written(r, r[t]))  # noqa: E731  (the clock it was written on)
     marks = [
-        Mark(r["id"], r["kind"], zoned(r["at_utc"]))
+        Mark(r["id"], r["kind"], zoned(r, "at_utc"))
         for r in rows(
             ctx.conn,
             "SELECT * FROM sleep_marks WHERE user_id = ? AND at_utc >= ? ORDER BY at_utc",
@@ -163,11 +163,12 @@ def recorded(ctx: Ctx, days: int) -> dict:
     ]
     timed = rows(
         ctx.conn,
-        "SELECT start_utc, end_utc FROM progress WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
+        "SELECT start_utc, end_utc, created_utc FROM progress "
+        "WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
         [ctx.user_id, since],
     )
-    starts = [zoned(r["start_utc"]) for r in timed]
-    ends = [zoned(r["end_utc"]) for r in timed if r["end_utc"]]
+    starts = [zoned(r, "start_utc") for r in timed]
+    ends = [zoned(r, "end_utc") for r in timed if r["end_utc"]]
     return nights_from(marks, starts, ctx.day_start, ends)
 
 
