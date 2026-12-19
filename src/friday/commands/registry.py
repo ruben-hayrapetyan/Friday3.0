@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from friday.api.types import ChangeOut, CommandResult
 from friday.commands.writer import Writer
+from friday.core import zones as zones_module
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, one, waited
 from friday.core.items import FieldError
@@ -63,6 +64,17 @@ class Ctx:
         if tz is None:
             raise FieldError("timezone", "not set yet; run `fridayd init`")
         return tz
+
+    @property
+    def zones(self) -> "zones_module.History":
+        """Each zone Friday had and from when (core/zones.py), read once a request."""
+        if "zones" not in self.memo:
+            self.memo["zones"] = zones_module.history(self.conn, self.user_id)
+        return self.memo["zones"]
+
+    def zone_at(self, utc_min: int) -> str:
+        """The zone Friday had at that moment: what happened is read where it happened (19 Dec, core/zones.py)."""
+        return zones_module.zone_at(self.zones, utc_min, self.tz)
 
     @property
     def hidden(self) -> Hidden:
