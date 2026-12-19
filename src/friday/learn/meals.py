@@ -35,6 +35,7 @@ class Meal:
     end: datetime | None  # local, zoned as read; None while eating or skipped
     skipped: bool = False
     item_id: int | None = None  # the routine it ticked off (Lunch that day), if one
+    zone: str | None = None  # the zone it was eaten in, when not Friday's now: its times are that zone's clock (19 Dec)
 
     @property
     def minutes(self) -> int | None:

@@ -991,6 +991,7 @@ class MealOut(Model):
     skipped: bool = False
     item_id: int | None = None  # the routine it ticked off (that day's Lunch): the calendar draws the meal in its place
     nth: int = 1  # its place among that day's meals of its kind: 2 is a second dinner (5 Nov)
+    zone: str | None = None  # eaten in a zone other than Friday's now: its times are that zone's clock (19 Dec)
 
 
 class MealDayOut(Model):

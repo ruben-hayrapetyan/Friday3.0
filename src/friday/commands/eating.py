@@ -313,12 +313,18 @@ def recorded(ctx: Ctx, days: int) -> list[Meal]:
         "SELECT * FROM meals WHERE user_id = ? AND date >= ? ORDER BY date, start_utc, id",
         [ctx.user_id, since],
     )
-    local = lambda t: to_zoned(parse_utc(t), ctx.tz) if t else None  # noqa: E731  (zoned: real lengths, 12 Nov)
-    return [
-        Meal(r["id"], r["kind"], date.fromisoformat(r["date"]), local(r["start_utc"]), local(r["end_utc"]),
-             bool(r["skipped"]), r["item_id"])
-        for r in found
-    ]  # fmt: skip
+    meals = []
+    for r in found:
+        # in the zone it was eaten in, start and end alike: lunch at noon in New York was at noon, though Friday has
+        # moved since (19 Dec: read in the zone now, usual lunch and the day's popups shifted with every move);
+        # zoned, so its length is real across a change of the clocks (12 Nov)
+        moment = r["start_utc"] or r["end_utc"]
+        zone = ctx.zone_at(parse_utc(moment)) if moment else ctx.tz
+        local = lambda t, z=zone: to_zoned(parse_utc(t), z) if t else None  # noqa: E731
+        elsewhere = None if zone == ctx.tz else zone
+        meals.append(Meal(r["id"], r["kind"], date.fromisoformat(r["date"]), local(r["start_utc"]),
+                          local(r["end_utc"]), bool(r["skipped"]), r["item_id"], elsewhere))  # fmt: skip
+    return meals
 
 
 def learned(ctx: Ctx) -> list[Learned]:
@@ -537,7 +543,7 @@ def meal_out(m: Meal, nth: int = 1) -> MealOut:
     local = lambda t: format_local(t) if t else None  # noqa: E731
     return MealOut(
         id=m.id, kind=m.kind, date=m.date.isoformat(), start=local(m.start), end=local(m.end), minutes=m.minutes,
-        skipped=m.skipped, item_id=m.item_id, nth=nth,
+        skipped=m.skipped, item_id=m.item_id, nth=nth, zone=m.zone,
     )  # fmt: skip
 
 

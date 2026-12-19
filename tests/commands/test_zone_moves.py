@@ -1,0 +1,60 @@
+"""What happened is read in the zone it happened in, after Friday moves (19 Dec, the user: "while the main calendar
+might be right the insights popups seem to be wrong. check all of them"; their Friday followed their Mac from New York
+to Vienna and read two months of meals, sleep and work in Vienna's time). Two weeks lived in New York (lunch 12:30,
+dinner 7pm, work 9 to 11, bed 11:30pm, up 7:30am), then Friday moves to Los Angeles, three hours behind: every habit is
+still its own clock time, and what's shown from New York says so. The calendar draws moments where you are now
+(test_timezone_change.py)."""
+
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from tests.commands.helpers import App, new_app
+
+NY, LA = "America/New_York", "America/Los_Angeles"
+FIRST = date(2026, 10, 5)  # a Monday
+
+
+def lived_in_new_york(app: App) -> None:
+    app.do("settings_set", key="meal_tracking", value={"on": True})
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    essay = app.do("add", text="essay due nov 30 ~30h")["item"]["id"]
+    for d in range(14):
+        day, morning = FIRST + timedelta(days=d), FIRST + timedelta(days=d + 1)
+        app.at(f"{day}T23:30")
+        app.do("meal_log", kind="lunch", start=f"{day}T12:30", end=f"{day}T13:00")
+        app.do("meal_log", kind="dinner", start=f"{day}T19:00", end=f"{day}T19:40")
+        app.do("log", id=essay, start=f"{day}T09:00", end=f"{day}T11:00")
+        app.do("sleep_mark", kind="bed")
+        app.at(f"{morning}T07:30")
+        app.do("sleep_mark", kind="up")
+
+
+@pytest.fixture
+def moved(tmp_path: Path) -> App:
+    app = new_app(tmp_path, now="2026-10-04T09:00")
+    lived_in_new_york(app)
+    app.at("2026-10-19T09:00")  # New York's 9am: 6am in Los Angeles
+    app.do("settings_set", key="time", value={"timezone": LA, "horizon_days": 7})
+    return app
+
+
+def test_meals_usual_times_stay_the_clocks_they_were_eaten_at(moved: App) -> None:
+    learned = {(x["kind"], x["group"]): x["usual_start"] for x in moved.do("meals", weeks=2)["learned"]}
+    assert learned[("lunch", "weekdays")] == "12:30" and learned[("dinner", "weekdays")] == "19:00"
+
+
+def test_a_meal_from_new_york_shows_at_its_time_there_and_says_where(moved: App) -> None:
+    days = {d["date"]: d["meals"] for d in moved.do("meals", weeks=2)["days"]}
+    lunch = next(m for m in days["2026-10-16"] if m["kind"] == "lunch")
+    said = (lunch["start"], lunch["end"], lunch["minutes"], lunch["zone"])
+    assert said == ("2026-10-16T12:30", "2026-10-16T13:00", 30, NY)
+
+
+def test_a_meal_eaten_since_the_move_is_in_the_zone_you_are_in(moved: App) -> None:
+    moved.at("2026-10-19T13:00")  # 1pm in New York, 10am in Los Angeles: a snack
+    moved.do("meal_log", kind="snack", start="2026-10-19T09:40", end="2026-10-19T09:50")  # Los Angeles' clock
+    days = {d["date"]: d["meals"] for d in moved.do("meals", weeks=2)["days"]}
+    snack = next(m for m in days["2026-10-19"] if m["kind"] == "snack")
+    assert (snack["start"], snack["zone"]) == ("2026-10-19T09:40", None)
