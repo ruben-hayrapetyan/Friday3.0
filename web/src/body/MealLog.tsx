@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { Icon, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useMeals, useSettings } from "@/hooks/queries"
-import { clock, dayLabel, dur } from "@/lib/format"
+import { clock, dayLabel, dur, zoneNote } from "@/lib/format"
 import { addDays, nearestAt } from "@/lib/time"
 import { lastWeeks } from "./period"
 import { Section } from "@/insights/Section"
@@ -181,6 +181,7 @@ function MealChip({ meal, on, onClick }: { meal: Schemas["MealOut"]; on: boolean
         <span>
           {label} {clock(meal.start ?? "")}
           {meal.end ? `–${clock(meal.end)}` : " (eating)"}
+          {zoneNote(meal.zone)}
           {meal.minutes ? <span style={{ color: "var(--color-neutral-500)" }}> · {dur(meal.minutes)}</span> : null}
         </span>
       )}
