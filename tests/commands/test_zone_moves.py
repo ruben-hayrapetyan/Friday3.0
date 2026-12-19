@@ -78,3 +78,9 @@ def test_a_nap_in_new_york_shows_at_its_time_there(tmp_path: Path) -> None:
     app.do("settings_set", key="time", value={"timezone": LA, "horizon_days": 7})
     (nap,) = app.do("sleep", weeks=2)["naps"]
     assert (nap["start"], nap["end"], nap["minutes"], nap["zone"]) == ("2026-10-16T14:00", "2026-10-16T14:20", 20, NY)
+
+
+def test_when_you_work_best_stays_the_hours_you_worked(moved: App) -> None:
+    insights = moved.do("insights", weeks=4)
+    assert insights["best_hours"] == "You get the most done on Mondays, 9am to 11am."
+    assert insights["heat_hours"][0] == 8  # nothing before 8am: the hours you worked were 9 to 11

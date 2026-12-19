@@ -91,7 +91,7 @@ def heatmap(ctx: Ctx, since: str) -> tuple[list[list[int]], list[int]]:
         at, end = parse_utc(r["start_utc"]), parse_utc(r["end_utc"])
         share = min(1.0, r["minutes"] / (end - at)) if r["minutes"] is not None and end > at else 1.0
         while at < end:
-            local = to_local(at, ctx.tz)
+            local = to_local(at, ctx.zone_at(at))  # the hour where you worked it, after a move too (19 Dec)
             step = min(end - at, 60 - local.minute)
             weekday = (local.weekday() - 1) % 7 if local.hour < day_start else local.weekday()  # the night before's
             hours[(local.toordinal(), weekday, local.hour)] += step * share
