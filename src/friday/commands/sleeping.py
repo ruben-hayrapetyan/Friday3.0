@@ -149,8 +149,11 @@ def mark_row(ctx: Ctx, mark_id: int) -> dict:
 def recorded(ctx: Ctx, days: int) -> dict:
     """The nights of the last `days`, by their evening."""
     since = format_utc(ctx.now_utc - days * 1440)
+    # each in the zone it was tapped in: a night in New York keeps its evening and its clock times after Friday moves
+    # (19 Dec: read in the zone now, bedtimes, wake times and what's usual shifted with every move)
+    zoned = lambda t: to_zoned(parse_utc(t), ctx.zone_at(parse_utc(t)))  # noqa: E731
     marks = [
-        Mark(r["id"], r["kind"], to_zoned(parse_utc(r["at_utc"]), ctx.tz))
+        Mark(r["id"], r["kind"], zoned(r["at_utc"]))
         for r in rows(
             ctx.conn,
             "SELECT * FROM sleep_marks WHERE user_id = ? AND at_utc >= ? ORDER BY at_utc",
@@ -162,8 +165,8 @@ def recorded(ctx: Ctx, days: int) -> dict:
         "SELECT start_utc, end_utc FROM progress WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
         [ctx.user_id, since],
     )
-    starts = [to_zoned(parse_utc(r["start_utc"]), ctx.tz) for r in timed]
-    ends = [to_zoned(parse_utc(r["end_utc"]), ctx.tz) for r in timed if r["end_utc"]]
+    starts = [zoned(r["start_utc"]) for r in timed]
+    ends = [zoned(r["end_utc"]) for r in timed if r["end_utc"]]
     return nights_from(marks, starts, ctx.day_start, ends)
 
 
@@ -330,12 +333,24 @@ def offer(ctx: Ctx, now: datetime, nights: dict, overrides: dict, morning_hours:
     return None
 
 
+def night_zone(night: Night) -> str | None:
+    """The zone a night was slept in: its taps' (each read in the zone it was tapped in), else its timers'."""
+    for at in (m.at for m in (night.bed, night.up, night.ready, night.done) if m):
+        return getattr(at.tzinfo, "key", None)
+    for at in (night.ready_from_timer, night.done_from_timer):
+        if at is not None:
+            return getattr(at.tzinfo, "key", None)
+    return None
+
+
 def night_out(ctx: Ctx, overrides: dict, night: Night, left_out: bool = False) -> SleepNightOut:
     local = lambda m: format_local(m.at) if m else None  # noqa: E731
-    bedtime, wake, _ = night_times(ctx.settings, overrides, night.date, ctx.tz, ctx.day_start)
+    zone = night_zone(night) or ctx.tz  # its plan on the clock it was slept by (19 Dec)
+    bedtime, wake, _ = night_times(ctx.settings, overrides, night.date, zone, ctx.day_start)
     return SleepNightOut(
-        planned_bed=format_local(to_local(bedtime, ctx.tz)),
-        planned_up=format_local(to_local(wake, ctx.tz)),
+        planned_bed=format_local(to_local(bedtime, zone)),
+        planned_up=format_local(to_local(wake, zone)),
+        zone=None if zone == ctx.tz else zone,
         date=night.date.isoformat(),
         bed=local(night.bed),
         up=local(night.up),

@@ -60,14 +60,20 @@ def recorded(ctx: Ctx, days: int) -> list[Nap]:
     found = rows(
         ctx.conn, "SELECT * FROM naps WHERE user_id = ? AND date >= ? ORDER BY start_utc", [ctx.user_id, since]
     )
-    local = lambda t: to_zoned(parse_utc(t), ctx.tz) if t else None  # noqa: E731  (zoned: real lengths, 12 Nov)
-    return [Nap(r["id"], date.fromisoformat(r["date"]), local(r["start_utc"]), local(r["end_utc"])) for r in found]  # type: ignore[arg-type]
+    naps = []
+    for r in found:
+        # in the zone it was taken in (19 Dec, as meals); zoned, so its length is real across the clocks (12 Nov)
+        zone = ctx.zone_at(parse_utc(r["start_utc"]))
+        local = lambda t, z=zone: to_zoned(parse_utc(t), z) if t else None  # noqa: E731
+        naps.append(Nap(r["id"], date.fromisoformat(r["date"]), local(r["start_utc"]), local(r["end_utc"]),  # type: ignore[arg-type]
+                        None if zone == ctx.tz else zone))  # fmt: skip
+    return naps
 
 
 def nap_out(nap: Nap) -> NapOut:
     return NapOut(
         id=nap.id, date=nap.date.isoformat(), start=format_local(nap.start),
-        end=format_local(nap.end) if nap.end else None, minutes=nap.minutes,
+        end=format_local(nap.end) if nap.end else None, minutes=nap.minutes, zone=nap.zone,
     )  # fmt: skip
 
 

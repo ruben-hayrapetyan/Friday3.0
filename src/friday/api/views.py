@@ -922,6 +922,7 @@ class SleepNightOut(Model):
     done_timed: bool = False  # done is the last timer you stopped before bed, not a tap
     done_id: int | None = None
     left_out: bool = False  # on a break that doesn't count its sleep: shown, out of what's usual (30 Nov)
+    zone: str | None = None  # slept in a zone other than Friday's now: its times and plan are its clock (19 Dec)
     wind_down_min: int | None = None  # done with work to bed
 
 
@@ -931,6 +932,7 @@ class NapOut(Model):
     start: str  # local
     end: str | None = None  # local; None while you nap
     minutes: int | None = None
+    zone: str | None = None  # taken in a zone other than Friday's now: its times are that zone's clock (19 Dec)
 
 
 class SleepChangeOut(Model):

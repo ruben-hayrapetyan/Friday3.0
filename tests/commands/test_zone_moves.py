@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import WEEKDAY_SLEEP, WEEKEND_SLEEP, App, new_app
 
 NY, LA = "America/New_York", "America/Los_Angeles"
 FIRST = date(2026, 10, 5)  # a Monday
@@ -58,3 +58,23 @@ def test_a_meal_eaten_since_the_move_is_in_the_zone_you_are_in(moved: App) -> No
     days = {d["date"]: d["meals"] for d in moved.do("meals", weeks=2)["days"]}
     snack = next(m for m in days["2026-10-19"] if m["kind"] == "snack")
     assert (snack["start"], snack["zone"]) == ("2026-10-19T09:40", None)
+
+
+def test_a_night_in_new_york_keeps_its_times_there_its_evening_and_its_plan(moved: App) -> None:
+    nights = {n["date"]: n for n in moved.do("sleep", weeks=2)["nights"]}
+    night = nights["2026-10-16"]  # a Friday: a weekday night
+    said = (night["bed"], night["up"], night["slept_min"], night["zone"])
+    assert said == ("2026-10-16T23:30", "2026-10-17T07:30", 480, NY)
+    # the sleep setting's plan, on New York's clock too: Friday's bedtime, Saturday morning's wake
+    planned = (night["planned_bed"][11:], night["planned_up"][11:])
+    assert planned == (WEEKDAY_SLEEP["bedtime"], WEEKEND_SLEEP["wake"])
+
+
+def test_a_nap_in_new_york_shows_at_its_time_there(tmp_path: Path) -> None:
+    app = new_app(tmp_path, now="2026-10-16T18:00")
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    app.do("nap_log", start="2026-10-16T14:00", end="2026-10-16T14:20")
+    app.at("2026-10-19T09:00")
+    app.do("settings_set", key="time", value={"timezone": LA, "horizon_days": 7})
+    (nap,) = app.do("sleep", weeks=2)["naps"]
+    assert (nap["start"], nap["end"], nap["minutes"], nap["zone"]) == ("2026-10-16T14:00", "2026-10-16T14:20", 20, NY)
