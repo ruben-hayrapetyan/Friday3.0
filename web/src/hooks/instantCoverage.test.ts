@@ -85,7 +85,7 @@ const WAITS: Record<string, string> = {
 
 /** Not yet shown at once (18 Dec): to be done, each its own change. */
 const NOT_YET: Record<string, string> = {
-  add: "a to-do typed in the box, Search or the drawer, and a project's step: the line leaves the box at once, the row comes when Friday has read it (the phone shows it at once); an event's, an exam's prep and a new project's are shown",
+  add: "a project's new step (ProjectDetail); New project opens what it makes, so it needs its id. A to-do from the box, Search or the drawer shows at once (a stand-in row), as an event's and an exam prep's do",
   batch_accept: "the Inbox's Accept all from a source",
   suggestion_restore: "the Inbox's restore of a dismissed suggestion",
   archived_restore: "the Inbox's restore of an archived to-do",

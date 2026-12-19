@@ -616,3 +616,24 @@ export function pinned(_client: QueryClient, input: { id?: number; start?: strin
     return { ...plan, blocks: plan.blocks.map((b) => (b === it ? { ...b, key: `T${id}@${start}`, start, end, pinned: kind as Block["pinned"] } : b)) }
   })
 }
+
+/** What the box knows of a line before Friday answers: its title and due as Friday's own reading of it gives them. */
+export type AddHint = { title?: string | null; due?: string | null }
+
+/** A to-do added: in the lists at once, until Friday has read it (18 Dec, the audit for "every action instant": it
+ * showed only once Friday answered, seconds with Claude reading it; the phone shows it at once). Its id is below 0,
+ * as the phone's (Phone.isSending): the list draws it as being added, not to be opened until it's real
+ * (todo/TodoPage SendingRow). An event, a step or a project shows on its own page. */
+export function addedStandIn(client: QueryClient, input: Record<string, unknown> | null, hint: AddHint = {}): void {
+  const said = (k: string) => (typeof input?.[k] === "string" ? (input[k] as string) : null)
+  const title = said("title") ?? hint.title ?? said("text")?.trim() ?? ""
+  if (!title || input?.when === "fixed" || input?.parent_id != null || said("preset") === "Project") return
+  const due = said("due") ?? hint.due ?? null
+  const minutes = typeof input?.duration_min === "number" ? input.duration_min : null
+  const standIn = {
+    id: -Date.now(), title, status: "todo", when: due ? "window" : "anytime", amount: said("amount") ?? "fixed", preset: said("preset"), area: said("area"), due,
+    duration_min: minutes, done_min: 0, remaining_min: minutes, long_term: input?.long_term === true, tags: [], series_id: null,
+    parent_id: null, notes: "",
+  } as unknown as Item
+  client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? [...list, standIn] : list))
+}
