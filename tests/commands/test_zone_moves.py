@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from friday.planner.snapshot import sleep_facts
+from friday.planner.store import load_settings
 from tests.commands.helpers import WEEKDAY_SLEEP, WEEKEND_SLEEP, App, new_app
 
 NY, LA = "America/New_York", "America/Los_Angeles"
@@ -114,3 +116,35 @@ def test_a_nap_and_a_bedtime_from_new_york_edited_since_are_edited_on_their_own_
     app.do("sleep_mark_edit", id=night["bed_id"], at="2026-10-16T23:45")
     night = next(n for n in app.do("sleep", weeks=2)["nights"] if n["date"] == "2026-10-16")
     assert (night["bed"], night["slept_min"], night["zone"]) == ("2026-10-16T23:45", 465, NY)
+
+
+TOKYO = "Asia/Tokyo"
+
+
+def nights_with_routines(app: App) -> None:
+    """Two weeks of nights in New York: done with work 10:30pm, bed 11:30pm, up 7:30am, ready 8:15am."""
+    app.do("settings_set", key="sleep_tracking", value={"on": True, "min_nights": 4})
+    for d in range(14):
+        day, morning = FIRST + timedelta(days=d), FIRST + timedelta(days=d + 1)
+        app.at(f"{morning}T09:00")
+        for kind, at in (("done", f"{day}T22:30"), ("bed", f"{day}T23:30"), ("up", f"{morning}T07:30"),
+                         ("ready", f"{morning}T08:15")):  # fmt: skip
+            app.do("sleep_mark", kind=kind, at=at)
+
+
+def planners_sleep(app: App) -> tuple[dict, dict]:
+    facts = sleep_facts(app.conn, app.now_utc, load_settings(app.conn, 1), 1)
+    assert facts is not None
+    return facts.routine_min, facts.wind_down_min
+
+
+def test_the_planners_learned_routine_and_wind_down_stay_after_a_move_far_east(tmp_path: Path) -> None:
+    app = new_app(tmp_path, now="2026-10-04T09:00")
+    nights_with_routines(app)
+    app.at("2026-10-19T09:00")
+    before = planners_sleep(app)
+    assert before[0] and before[1]  # learned: 45 and 60 minutes by weekday
+    page = {k: app.do("sleep", weeks=4)[k] for k in ("routine_min", "wind_down_min")}
+    app.do("settings_set", key="time", value={"timezone": TOKYO, "horizon_days": 7})  # bed 11:30pm is 1:30pm there
+    assert planners_sleep(app) == before
+    assert {k: app.do("sleep", weeks=4)[k] for k in ("routine_min", "wind_down_min")} == page  # the Sleep page's too

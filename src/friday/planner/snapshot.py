@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from friday.core import steps
+from friday.core import steps, zones
 from friday.core import vacations as breaks
 from friday.core.calendars import left_out
 from friday.core.db import one, rows
@@ -263,8 +263,12 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
     if not tracking.on or settings["sleep"] is None or tz is None:
         return None
     since = format_utc(now_utc - LEARN_DAYS * 1440)
+    # each in the zone it was tapped in, as the Sleep page reads them (19 Dec: after a move far east the nights didn't
+    # group, and the planner lost the wind-down it had learned)
+    kept = zones.history(conn, user_id)
+    zoned = lambda t: to_zoned(parse_utc(t), zones.zone_at(kept, parse_utc(t), tz))  # noqa: E731
     marks = [
-        Mark(r["id"], r["kind"], to_zoned(parse_utc(r["at_utc"]), tz))
+        Mark(r["id"], r["kind"], zoned(r["at_utc"]))
         for r in rows(conn, "SELECT * FROM sleep_marks WHERE user_id = ? AND at_utc >= ?", [user_id, since])
     ]
     timed = rows(
@@ -272,8 +276,8 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
         "SELECT start_utc, end_utc FROM progress WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
         [user_id, since],
     )
-    starts = [to_zoned(parse_utc(r["start_utc"]), tz) for r in timed]
-    ends = [to_zoned(parse_utc(r["end_utc"]), tz) for r in timed if r["end_utc"]]
+    starts = [zoned(r["start_utc"]) for r in timed]
+    ends = [zoned(r["end_utc"]) for r in timed if r["end_utc"]]
     day_start = minutes_of(settings["time"].day_start)
     nights = nights_from(marks, starts, day_start, ends)
     morning = nights.get(to_local(now_utc, tz).date() - timedelta(days=1))
