@@ -118,6 +118,19 @@ function Naps({ naps, usual, weeks }: { naps: Schemas["NapOut"][]; usual: number
         <div style={{ display: "flex", flexDirection: "column" }}>
           {naps.map((nap) => {
             const on = open === nap.id
+            // just logged, shown at once (now/instant.ts napLogged): not to be opened until Friday has it, since a
+            // change to it would name no nap Friday has (19 Dec, the gate's e2e: one changed at once was refused)
+            if (nap.id < 0)
+              return (
+                <div key={nap.id} className="fr-row tnum" title="Being saved" style={{ display: "grid", gridTemplateColumns: "110px minmax(0,1fr) 64px 16px", gap: 8, alignItems: "center", padding: "6px 6px", fontSize: 12, opacity: 0.6 }}>
+                  <span style={{ color: "var(--color-neutral-400)" }}>{nap.date === today ? "Today" : dayLabel(nap.date)}</span>
+                  <span style={{ color: "var(--color-neutral-200)" }}>
+                    {clock(nap.start)}–{nap.end ? clock(nap.end) : "now"}
+                  </span>
+                  <span style={{ textAlign: "right", color: "var(--color-neutral-300)" }}>{nap.minutes ? dur(nap.minutes) : "—"}</span>
+                  <span />
+                </div>
+              )
             return (
               <div key={nap.id} className="fr-row" style={{ padding: "2px 0", fontSize: 12 }}>
                 <button
