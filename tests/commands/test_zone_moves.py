@@ -84,3 +84,33 @@ def test_when_you_work_best_stays_the_hours_you_worked(moved: App) -> None:
     insights = moved.do("insights", weeks=4)
     assert insights["best_hours"] == "You get the most done on Mondays, 9am to 11am."
     assert insights["heat_hours"][0] == 8  # nothing before 8am: the hours you worked were 9 to 11
+
+
+def test_a_meal_from_new_york_edited_since_is_edited_on_its_own_clock(moved: App) -> None:
+    days = {d["date"]: d["meals"] for d in moved.do("meals", weeks=2)["days"]}
+    lunch = next(m for m in days["2026-10-16"] if m["kind"] == "lunch")
+    moved.do("meal_edit", id=lunch["id"], end="2026-10-16T13:15")  # as the popup shows it: New York's 1:15pm
+    days = {d["date"]: d["meals"] for d in moved.do("meals", weeks=2)["days"]}
+    edited = next(m for m in days["2026-10-16"] if m["id"] == lunch["id"])
+    said = (edited["start"], edited["end"], edited["minutes"], edited["zone"])
+    assert said == ("2026-10-16T12:30", "2026-10-16T13:15", 45, NY)
+
+
+def test_a_nap_and_a_bedtime_from_new_york_edited_since_are_edited_on_their_own_clock(tmp_path: Path) -> None:
+    app = new_app(tmp_path, now="2026-10-16T18:00")
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    app.do("nap_log", start="2026-10-16T14:00", end="2026-10-16T14:20")
+    app.at("2026-10-16T23:30")
+    app.do("sleep_mark", kind="bed")
+    app.at("2026-10-17T07:30")
+    app.do("sleep_mark", kind="up")
+    app.at("2026-10-19T09:00")
+    app.do("settings_set", key="time", value={"timezone": LA, "horizon_days": 7})
+    (nap,) = app.do("sleep", weeks=2)["naps"]
+    app.do("nap_edit", id=nap["id"], end="2026-10-16T14:30")
+    (nap,) = app.do("sleep", weeks=2)["naps"]
+    assert (nap["start"], nap["end"], nap["minutes"], nap["zone"]) == ("2026-10-16T14:00", "2026-10-16T14:30", 30, NY)
+    night = next(n for n in app.do("sleep", weeks=2)["nights"] if n["date"] == "2026-10-16")
+    app.do("sleep_mark_edit", id=night["bed_id"], at="2026-10-16T23:45")
+    night = next(n for n in app.do("sleep", weeks=2)["nights"] if n["date"] == "2026-10-16")
+    assert (night["bed"], night["slept_min"], night["zone"]) == ("2026-10-16T23:45", 465, NY)

@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from friday.api.commands import Changed, NapEditInput, NapEndInput, NapLogInput, NapRef, NapStartInput
 from friday.api.views import NapOut
 from friday.commands.registry import Ctx, command
-from friday.commands.timer import chosen, moment_said
+from friday.commands.timer import chosen, moment_in, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import clock_time, format_local, format_utc, parse_utc, planning_date, to_local, to_zoned
@@ -187,14 +187,17 @@ def nap_row(ctx: Ctx, nap_id: int) -> dict:
 def nap_edit(ctx: Ctx, inp: NapEditInput) -> Changed:
     """A nap's times put right; an end given to the nap you're taking ends it."""
     nap = nap_row(ctx, inp.id)
-    start = moment_of(ctx, inp.start, "start") if inp.start else parse_utc(nap["start_utc"])
-    end = moment_of(ctx, inp.end, "end") if inp.end else (parse_utc(nap["end_utc"]) if nap["end_utc"] else None)
+    zone = ctx.zone_at(parse_utc(nap["start_utc"]))  # on the clock it was taken by, as it's shown (19 Dec)
+    start = moment_in(ctx, inp.start, zone, "start") if inp.start else parse_utc(nap["start_utc"])
+    kept_end = parse_utc(nap["end_utc"]) if nap["end_utc"] else None
+    end = moment_in(ctx, inp.end, zone, "end") if inp.end else kept_end
     if end is not None:
         check(start, end)
     clash(ctx, start, end if end is not None else ctx.now_utc, but=inp.id)
-    changes = {"start_utc": format_utc(start), "date": planning_date(start, ctx.tz, ctx.day_start).isoformat()}
+    changes = {"start_utc": format_utc(start), "date": planning_date(start, zone, ctx.day_start).isoformat()}
     ctx.db.update("naps", {"id": inp.id}, changes | ({"end_utc": format_utc(end)} if end is not None else {}))
-    return Changed(message=f"Nap now {said(ctx, start)}{f' to {said(ctx, end)}' if end is not None else ''}")
+    on = lambda moment: clock_time(to_local(moment, zone))  # noqa: E731
+    return Changed(message=f"Nap now {on(start)}{f' to {on(end)}' if end is not None else ''}")
 
 
 @command("nap_remove", affects_plan=True)

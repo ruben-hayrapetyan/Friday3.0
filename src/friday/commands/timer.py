@@ -16,7 +16,7 @@ from friday.commands.owners import shown
 from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.items import FieldError
-from friday.core.time import EPOCH, clock_time, format_utc, parse_utc
+from friday.core.time import EPOCH, clock_time, format_utc, parse_local, parse_utc, to_utc
 
 
 def write_progress(
@@ -113,6 +113,19 @@ def moment_said(ctx: Ctx, local: str | None, field: str = "at") -> int:
         minute = tapped_minute(ctx, local)
         return ctx.now_utc if minute is None else minute
     moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
+    if moment > ctx.now_utc + 5:
+        raise FieldError(field, "that's later than now")
+    return moment
+
+
+def moment_in(ctx: Ctx, local: str, zone: str, field: str = "at") -> int:
+    """A time you chose for a record kept on another zone's clock, as UTC minutes: read on that clock, as its popup
+    shows it (19 Dec: a New York lunch edited from Los Angeles was read on Los Angeles' clock, three hours off); never
+    later than now."""
+    try:
+        moment = to_utc(parse_local(local), zone)
+    except ValueError as error:
+        raise FieldError(field, f"{local!r} isn't a time like 2026-10-19T08:50") from error
     if moment > ctx.now_utc + 5:
         raise FieldError(field, "that's later than now")
     return moment

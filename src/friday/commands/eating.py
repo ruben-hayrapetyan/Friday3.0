@@ -35,7 +35,7 @@ from friday.api.views import MealChangeOut, MealDayOut, MealLearnedOut, MealOut,
 from friday.commands.items import edit_from, set_status
 from friday.commands.registry import Ctx, command, query, run
 from friday.commands.series import create_series, edit_series_from, load_series, series_stop
-from friday.commands.timer import chosen, moment_said
+from friday.commands.timer import chosen, moment_in, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.settings import minutes_of
@@ -255,14 +255,18 @@ def meal_edit(ctx: Ctx, inp: MealEditInput) -> Changed:
     meal = meal_row(ctx, inp.id)
     if meal["skipped"]:
         raise FieldError("id", "a skipped meal has no times")
-    start = moment_of(ctx, inp.start, "start") if inp.start else parse_utc(meal["start_utc"])
-    end = moment_of(ctx, inp.end, "end") if inp.end else (parse_utc(meal["end_utc"]) if meal["end_utc"] else None)
+    # on the clock it was eaten by, as it's shown (19 Dec): a New York lunch edited from Los Angeles
+    zone = ctx.zone_at(parse_utc(meal["start_utc"])) if meal["start_utc"] else ctx.tz
+    start = moment_in(ctx, inp.start, zone, "start") if inp.start else parse_utc(meal["start_utc"])
+    kept_end = parse_utc(meal["end_utc"]) if meal["end_utc"] else None
+    end = moment_in(ctx, inp.end, zone, "end") if inp.end else kept_end
     if end is not None and not start < end <= start + LONGEST_MIN:
         raise FieldError("end", "a meal ends after it starts, within four hours")
-    changes = {"start_utc": format_utc(start), "date": day_of(ctx, start).isoformat()}
+    changes = {"start_utc": format_utc(start), "date": planning_date(start, zone, ctx.day_start).isoformat()}
     ctx.db.update("meals", {"id": inp.id}, changes | ({"end_utc": format_utc(end)} if end is not None else {}))
-    until = f" to {said(ctx, end)}" if end is not None else ""
-    return Changed(message=f"{meal['kind'].capitalize()} now {said(ctx, start)}{until}")
+    on = lambda moment: clock_time(to_local(moment, zone))  # noqa: E731
+    until = f" to {on(end)}" if end is not None else ""
+    return Changed(message=f"{meal['kind'].capitalize()} now {on(start)}{until}")
 
 
 @command("meal_remove", affects_plan=True)
