@@ -8242,6 +8242,8 @@ export interface components {
              * @default 1
              */
             nth?: number;
+            /** Zone */
+            zone?: string | null;
         };
         /** MealPlanInput */
         MealPlanInput: {
@@ -8623,6 +8625,8 @@ export interface components {
             end?: string | null;
             /** Minutes */
             minutes?: number | null;
+            /** Zone */
+            zone?: string | null;
         };
         /** NapRef */
         NapRef: {
@@ -11884,6 +11888,8 @@ export interface components {
              * @default false
              */
             left_out?: boolean;
+            /** Zone */
+            zone?: string | null;
             /** Wind Down Min */
             wind_down_min?: number | null;
         };
