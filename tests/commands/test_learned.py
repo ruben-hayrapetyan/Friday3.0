@@ -198,3 +198,25 @@ def test_enough_timed_is_learned_at_once_not_overnight(app: App) -> None:
     learn_lengths_soon(app.conn, app.now_utc)
     assert kv_get(app.conn, "learned_durations")["model"]["n"] == 5
     assert app.do("learning")["durations"]["n"] == 5 and not app.do("learning")["durations"]["in_use"]  # still asks
+
+
+def test_slipping_hours_learned_before_a_move_stay_their_hours(app: App) -> None:
+    """19 Dec, the timezone audit: the map read each past half hour in Friday's zone now; after New York -> Los
+    Angeles, Monday's 3pm that never happens was learned as noon. Each half hour is read where it was planned."""
+    for day in (5, 12, 19, 26):
+        app.at(f"2026-10-{day:02d}T08:00")
+        late = app.do("add", text="deep work @deep ~1h")["item"]["id"]
+        early = app.do("add", text="morning work @deep ~1h")["item"]["id"]
+        app.do("pin", id=late, start=f"2026-10-{day:02d}T15:00", kind="locked")
+        app.do("pin", id=early, start=f"2026-10-{day:02d}T10:00", kind="locked")
+        replan(app.conn, app.now_utc)
+        app.at(f"2026-10-{day:02d}T18:00").do("review_submit", entries=[
+            {"block_key": f"T{late}@2026-10-{day:02d}T15:00", "status": "not_done"},
+            {"block_key": f"T{early}@2026-10-{day:02d}T10:00", "status": "done"},
+        ])  # fmt: skip
+        app.do("drop", id=late)
+        app.do("done", id=early)
+    app.at("2026-10-28T09:00")
+    app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 3})
+    learn_nightly(app.conn, app.now_utc)
+    assert app.do("learning")["energy"]["worst"][0]["time"] in ("15:00", "15:30")
