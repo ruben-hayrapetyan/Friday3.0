@@ -124,3 +124,11 @@ def test_a_projects_steps_are_due_with_it_not_undated(app: App) -> None:
     for d in range(5):
         app.do("log", id=draft, start=f"2026-10-{12 + d}T14:00", end=f"2026-10-{12 + d}T16:00")
     assert "learned:undated:window" not in asked(app)
+
+
+def test_undated_work_learned_before_a_move_is_asked_about_at_its_own_hours(app: App) -> None:
+    """19 Dec, the timezone audit: the habit read each sitting in Friday's zone now; after New York -> Los Angeles,
+    afternoons 2-4pm were asked about as 11am to 1pm."""
+    worked_afternoons(app)
+    app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
+    assert "between 2pm and 4pm" in asked(app)["learned:undated:window"]["title"]

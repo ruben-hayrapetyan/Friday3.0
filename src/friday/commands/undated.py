@@ -28,10 +28,12 @@ def sittings(ctx: Ctx) -> list[tuple]:
         "AND i.when_kind != 'fixed'",
         [ctx.user_id, *SOURCES, format_utc(ctx.now_utc - WINDOW_DAYS * 1440)],
     )
+    # each on the clock it was worked by (19 Dec: read in the zone now, after a move 2-4pm was asked about as 11am-1pm)
+    zone = lambda r: ctx.zone_at(parse_utc(r["start_utc"]))  # noqa: E731
     return [
         (
-            to_local(parse_utc(r["start_utc"]), ctx.tz).replace(tzinfo=None),
-            to_local(parse_utc(r["end_utc"]), ctx.tz).replace(tzinfo=None),
+            to_local(parse_utc(r["start_utc"]), zone(r)).replace(tzinfo=None),
+            to_local(parse_utc(r["end_utc"]), zone(r)).replace(tzinfo=None),
         )
         for r in found
     ]
