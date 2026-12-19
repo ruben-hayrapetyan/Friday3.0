@@ -11,7 +11,7 @@ import type { Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useMeals } from "@/hooks/queries"
 import { useAsks } from "@/inbox/asks"
-import { clockTime, clock, dayLabel, dur, weekday } from "@/lib/format"
+import { clockTime, clock, dayLabel, dur, weekday, zoneNote } from "@/lib/format"
 import { toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { InboxLink } from "./Learned"
@@ -103,7 +103,7 @@ function Timeline({ days }: { days: Schemas["MealDayOut"][] }) {
   const paint = color(null, "Routine") // meals are yellow
   const [hover, setHover] = useState<string | null>(null)
   const shown = days.find((d) => d.date === hover)
-  const said = (m: Schemas["MealOut"]) => (m.skipped ? `${m.kind} skipped` : `${m.kind} ${clock(m.start ?? "")}${m.end ? `–${clock(m.end)}` : ""}`)
+  const said = (m: Schemas["MealOut"]) => (m.skipped ? `${m.kind} skipped` : `${m.kind} ${clock(m.start ?? "")}${m.end ? `–${clock(m.end)}` : ""}${zoneNote(m.zone)}`)
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ display: "grid", gridTemplateColumns: "64px minmax(0,1fr)", gap: 10, fontSize: 11.5, color: "var(--color-neutral-500)" }}>

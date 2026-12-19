@@ -164,3 +164,15 @@ export function named(title: string, of?: string | null): string {
   if (!of || title.toLowerCase().includes(of.trim().toLowerCase())) return title
   return `${title}: ${of.trim()}`
 }
+
+/** A time zone as its place: "America/New_York" is "New York". */
+export function placeOf(zone: string): string {
+  return (zone.split("/").pop() ?? zone).replace(/_/g, " ")
+}
+
+/** " (New York time)" after a time kept from a zone other than Friday's now, "" otherwise (19 Dec, the user: "the
+ * insights popups seem to be wrong": Friday had moved to Vienna, and a lunch in New York at 12:30 is shown at 12:30,
+ * where it was eaten, saying so, while the calendar draws its moment where you are). */
+export function zoneNote(zone?: string | null): string {
+  return zone ? ` (${placeOf(zone)} time)` : ""
+}
