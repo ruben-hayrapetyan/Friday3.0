@@ -101,6 +101,13 @@ class EngineItem:
         self.allowed = tuple(sorted(set(allowed) | set(self.locked)))
         self.allowed_set = frozenset(self.allowed)
 
+    def room_on(self, most: int, day: int) -> int:
+        """Units it may still get on `day` (0 is today) at `most` a day: today, less what's done today; never below
+        none (20 Dec, a client's Friday: a side project timed past its hour made today's room 4 - 6 = -2, so even a
+        plan with nothing for it broke W4, and every plan was refused until the day turned at 4am). One rule for the
+        model, its check and the executor."""
+        return max(0, most - (self.progress_today if day == 0 else 0))
+
     @property
     def total_units(self) -> int:
         """The full amount, which dependencies on this item are sized by."""
