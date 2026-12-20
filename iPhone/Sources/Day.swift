@@ -302,6 +302,14 @@ enum Day {
         }
     }
 
+    /// The shown days whose break band is drawn under the date (Calendar.swift BreakBand): each break day, but today
+    /// only while the Now bar isn't showing its list (20 Dec, the user: "two places to click todays list. that's pretty
+    /// clutterful. just keep the bottom one"). Timing something or in an event, the bar has its own row, so the band is
+    /// today's way in; another day's list is only ever its band.
+    static func bandDays(_ s: Snapshot, _ days: [String], _ state: Now, today: String) -> [String] {
+        days.filter { s.breakOn($0) != nil && !($0 == today && breakRow(s, state, today: today)) }
+    }
+
     static func now(_ s: Snapshot, at local: String) -> Now {
         let today = s.day(Words.calendarDay(local))
         let at = today.filter { $0.start <= local && local < $0.end }

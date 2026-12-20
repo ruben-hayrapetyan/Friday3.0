@@ -1944,6 +1944,14 @@ await test("a break on the phone, as the Mac shows one: its words, its day's lis
     check(!Day.breakRow(s, .timing(itemId: 1, title: "History essay", since: nil, block: nil), today: "2026-10-19"), "timing")
     check(!Day.breakRow(s, .on(event), today: "2026-10-19"), "in an event")
     check(!Day.breakRow(s, .free(next: nil), today: "2026-10-20"), "a day not on a break")
+    // today's list in one place (20 Dec, the user: "two places to click todays list. that's pretty clutterful. just
+    // keep the bottom one"): the Now bar's; the band under the date only while the bar is busy, and on other days
+    let shown = ["2026-10-19", "2026-10-20"]
+    check(Day.bandDays(s, shown, .free(next: nil), today: "2026-10-19") == [], "free: the Now bar's alone")
+    check(Day.bandDays(s, shown, .timing(itemId: 1, title: "History essay", since: nil, block: nil), today: "2026-10-19")
+          == ["2026-10-19"], "timing: the band, the list's way in")
+    check(Day.bandDays(s, shown, .on(event), today: "2026-10-19") == ["2026-10-19"], "in an event: the band")
+    check(Day.bandDays(s, shown, .free(next: nil), today: "2026-10-18") == ["2026-10-19"], "another day's: its band")
     // ticked off on the phone: shown at once, the day's count with it, until the Mac's answer says so too
     let ticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 2, ticked: true), to: s, local: -1)
     check(ticked.breakDays?.first?.items.allSatisfy(\.ticked) == true, "ticked at once")

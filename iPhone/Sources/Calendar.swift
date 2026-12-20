@@ -67,8 +67,11 @@ struct CalendarView: View {
                         .padding(.bottom, 8)
                         .accessibilityIdentifier("calendar.day")
                     if !listed {
-                        // the break a day is on, as the Mac's band over its days: its list a tap away (17 Dec)
-                        BreakBand(s: s, days: days) { place.breakOpen = .init(id: $0) }
+                        // the break a day is on, as the Mac's band over its days: its list a tap away (17 Dec); today's
+                        // only while the Now bar isn't showing it (20 Dec: one place for today's list)
+                        BreakBand(s: s, days: Day.bandDays(s, days, Day.now(s, at: now), today: today)) {
+                            place.breakOpen = .init(id: $0)
+                        }
                         // the day's deadlines as the Mac marks them: a count to open, or a row (17 Dec)
                         DueMarks(s: s, days: days, now: now, lanes: Look.worn.deadlines == "Lanes") { dueOpen = .init(id: $0) }
                         AllDayRow(events: s.allDay(days, showing: store.showing))
