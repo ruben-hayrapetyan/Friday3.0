@@ -88,23 +88,24 @@ export default [
         expect(thing, `nothing to tick on today's list: ${JSON.stringify(list.items)}`)
         await open("/")
         await has("E2E light days")
-        // the day's line, then its list with the thing's own tick: its title alone is on the page before the list is
-        // (the plan's blocks, Today), so waiting for the words waited for nothing (6 Dec, a Linux server: "no Mark done")
-        await until(`!!document.querySelector(".fr-break-line")`, 10_000, "the break's line on a day")
-        await evaluate(`[...document.querySelectorAll(".fr-break-line")][0]?.click()`)
-        await until(`[...document.querySelectorAll(".fr-hover")].some((r) => r.innerText.includes(${JSON.stringify(thing.title)}) && r.querySelector('[role=checkbox]'))`, 10_000, `${thing.title} with its tick, on the day's list`)
-        const tick = (label) =>
-          evaluate(`(() => {
-            const row = [...document.querySelectorAll(".fr-hover")].find((r) => r.innerText.includes(${JSON.stringify(thing.title)}) && r.querySelector('[role=checkbox]'))
-            const b = row?.querySelector('[role=checkbox][aria-label="${label}"]')
-            if (!b) return false
-            b.click()
-            return true
-          })()`)
-        expect(await tick("Mark done"), `no Mark done beside ${thing.title}`)
+        // today's list under its date, each thing's tick named for it (20 Dec: the list moved from a drawer beside the
+        // calendar into it, its next three under each break day's date)
+        const own = `[role=checkbox][aria-label=${JSON.stringify(thing.title)}]`
+        await until(`!!document.querySelector(${JSON.stringify(own)})`, 10_000, `${thing.title}'s tick under today's date`)
+        await evaluate(`document.querySelector(${JSON.stringify(own)}).click()`)
         await settle(async () => (await q("vacation_day", { date: today })).items.find((t) => t.item_id === thing.item_id)?.ticked, "ticked on the server")
         await until(`document.body.innerText.includes("1/")`, 10_000, "the day's count going up")
-        expect(await tick("Mark not done"), "no Mark not done once ticked")
+        // the day view has the whole list, ticked things too: unticked there
+        await evaluate(`[...document.querySelectorAll('[role=group][aria-label=View] button')].find((b) => b.innerText.trim() === "Day")?.click()`)
+        await until(`[...document.querySelectorAll(".fr-hover")].some((r) => r.innerText.includes(${JSON.stringify(thing.title)}) && r.querySelector('[role=checkbox][aria-label="Mark not done"]'))`, 10_000, `${thing.title} ticked, in the day's list`)
+        const untick = await evaluate(`(() => {
+          const row = [...document.querySelectorAll(".fr-hover")].find((r) => r.innerText.includes(${JSON.stringify(thing.title)}) && r.querySelector('[role=checkbox]'))
+          const b = row?.querySelector('[role=checkbox][aria-label="Mark not done"]')
+          if (!b) return false
+          b.click()
+          return true
+        })()`)
+        expect(untick, "no Mark not done once ticked")
         await settle(async () => !(await q("vacation_day", { date: today })).items.find((t) => t.item_id === thing.item_id)?.ticked, "unticked on the server")
       } finally {
         await c("vacation_delete", { id: made.result.id ?? (await named(q, "E2E light days")).id })

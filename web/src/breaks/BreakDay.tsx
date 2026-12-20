@@ -1,4 +1,4 @@
-// A break day's list, beside the calendar as the to-do drawer is (18 Nov: "open like a different version of todo"):
+// A break day's list (18 Nov: "open like a different version of todo"; 20 Dec: inside the calendar, breaks/BreakLane):
 // what to get done that day to stay on track, by name, no times ("make it about tasks"). Tick one off, or time it
 // ("i really liked the timer"): what you time shows on the calendar where you worked. What's left moves on.
 
@@ -11,7 +11,6 @@ import { useCommand } from "@/hooks/useCommand"
 import { dur, hms } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { useLook } from "@/theme/LookProvider"
-import { DrawerFrame } from "@/todo/Drawer"
 import { dayWords, things } from "./words"
 import { otherTimed, startWords } from "@/now/startWords"
 
@@ -37,17 +36,8 @@ export function tickedNow(client: QueryClient, input: { date: string; item_id: n
   )
 }
 
-export function BreakDay({ date }: { date: string }) {
-  const { setBreakDay } = useShell()
-  return (
-    <DrawerFrame>
-      <BreakDayList date={date} onClose={() => setBreakDay(null)} />
-    </DrawerFrame>
-  )
-}
-
-/** A break day's list: what it is, how far along, each thing to tick or time. In the drawer it closes; in the day
- * view it's the lane inside the calendar (breaks/BreakLane.tsx), always open (20 Dec). */
+/** A break day's list: what it is, how far along, each thing to tick or time: the day view's lane inside the
+ * calendar (breaks/BreakLane.tsx), always open (20 Dec: it was a drawer beside the calendar). */
 export function BreakDayList({ date, onClose }: { date: string; onClose?: () => void }) {
   const { setBreakEdit, today } = useShell()
   const day = useBreakDay(date).data

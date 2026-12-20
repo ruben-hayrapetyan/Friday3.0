@@ -105,7 +105,7 @@ function BreakSlip({ date, v, column }: { date: string; v: OnBreak; column: numb
   const tick = useCommand("vacation_tick", { optimistic: tickedNow, label: (o) => o.result.message })
   const { color } = useLook()
   const done = items.filter((t) => t.ticked).length
-  const left = items.filter((t) => !t.ticked)
+  const left = items.filter((t) => !t.ticked) // done elsewhere isn't on a day's list unless ticked here (vacation_things)
   const shown = open ? left : left.slice(0, SHOWN)
   const ticked = v.ticked ?? 0
   return (

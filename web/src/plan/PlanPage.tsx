@@ -45,7 +45,7 @@ const VIEWS = [
 ]
 
 export function PlanPage() {
-  const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver, breakDay } = useShell()
+  const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver } = useShell()
   const today = useDate() // the calendar's pages center on its date, which turns at midnight (15 Nov)
   const view: View = place.view === 7 && !layout.weekFits ? 1 : place.view // a week too narrow to read shows its day
   const first = place.first
@@ -82,7 +82,7 @@ export function PlanPage() {
   return (
     <>
       <Header view={view} first={shown} onView={setView} onStep={step} onToday={() => setFirst(null)} />
-      {view === "month" ? <MonthView first={shown} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || !!breakDay || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
+      {view === "month" ? <MonthView first={shown} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
     </>
   )
 }

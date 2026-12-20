@@ -74,4 +74,13 @@ describe("a break day in the day view", () => {
     await user.click(within(views()).getByRole("button", { name: "Week" }))
     await waitFor(() => expect(screen.queryByRole("region", { name: /the day's list$/ })).toBeNull())
   })
+
+  it("the Now bar's Today's list opens today's day view, with its list inside the calendar, not a drawer", async () => {
+    await onBreak("light")
+    const { user } = await openFriday("/")
+    await user.click(await screen.findByRole("button", { name: "Today's list" }, { timeout: 15_000 }))
+    await lane()
+    expect(within(views()).getByRole("button", { name: "Day" }).getAttribute("aria-pressed")).toBe("true")
+  })
 })
+
