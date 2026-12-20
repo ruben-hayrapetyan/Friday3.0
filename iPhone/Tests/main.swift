@@ -2301,10 +2301,10 @@ await test("live timer: what it carries, from what's timed; nothing when nothing
     check(t?.itemId == 1 && t?.title == "History essay" && t?.shade == s.shade(area: nil, preset: "Assignment"), "what: \(String(describing: t))")
     check(t?.sittingFrom == nine && t?.ringFrom == nine && t?.ringTo == nine.addingTimeInterval(7200) && t?.more == 0, "when")
     check(t?.nextTitle == "Call the bank" && t?.nextAt == "2026-10-19T11:00", "then the bank at 11am")
-    check(t?.theme == "Match system" && t?.accentHue == 255, "no look said: as the phone is, Friday's navy")
+    check(t?.look == .standard && t?.look.theme == "Match system" && t?.look.accentHue == 255, "no look said: as the phone is, Friday's navy")
     let dark = TimerState.of(snapshotOf(changed { $0["look"] = ["theme": "Dark", "accent_hue": 30, "blocks": "Soft", "head_font": "Serif",
         "head_weight": "Bold", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"] }), at: at93947)
-    check(dark?.theme == "Dark" && dark?.accentHue == 30, "Friday's Dark and its accent: \(String(describing: dark))")
+    check(dark?.look.theme == "Dark" && dark?.look.accentHue == 30 && dark?.look.headFont == "Serif", "Friday's Dark, accent, face: \(String(describing: dark))")
     check(TimerState.of(snapshotOf(changed { $0["timer"] = NSNull() }), at: at93947) == nil, "nothing timed: no live timer")
     let three = TimerState.of(snapshotOf(threeTimed), at: at93947)
     check(three?.itemId == 5 && three?.more == 2, "the newest, +2")
@@ -2326,7 +2326,19 @@ await test("widgets' timeline: now, and each moment what they show changes (20 D
     let timing = GlanceFeed.make(snapshotOf(fixture), from: at93947, hours: 6)
     check(timing.entries.contains { $0.date == at("2026-10-19T11:00") }, "the estimate runs out at 11am")
     check(timing.entries.contains { $0.date > at("2026-10-19T11:00") && $0.date <= at("2026-10-19T11:15") } , "past it, it goes on")
-    check(timing.theme == "Match system", "its theme")
+    check(timing.look == .standard, "its Appearance")
+}
+
+await test("live timer: started only while Friday is open, kept as what's timed changes, ended when nothing is (20 Dec)") {
+    let s = snapshotOf(fixture)
+    let essay = TimerState.of(s, at: at93947)!
+    let bank = TimerState.of(snapshotOf(threeTimed), at: at93947)!
+    check(LiveTimerStep.of(running: nil, wanted: essay, open: true) == .start(essay), "open: started")
+    check(LiveTimerStep.of(running: nil, wanted: essay, open: false) == .none, "in the background iOS doesn't let it start")
+    check(LiveTimerStep.of(running: essay, wanted: essay, open: false) == .none, "the same: left as it is")
+    check(LiveTimerStep.of(running: essay, wanted: bank, open: false) == .update(bank), "switched: kept, in the background too")
+    check(LiveTimerStep.of(running: essay, wanted: nil, open: false) == .end, "nothing timed: ended")
+    check(LiveTimerStep.of(running: nil, wanted: nil, open: true) == .none, "nothing either way")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

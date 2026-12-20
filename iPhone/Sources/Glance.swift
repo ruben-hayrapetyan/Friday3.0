@@ -108,16 +108,15 @@ struct TimerState: Codable, Hashable {
     var more: Int = 0
     var nextTitle: String? = nil
     var nextAt: String? = nil
-    var theme: String = Snapshot.LookOut.standard.theme
-    var accentHue: Int = Snapshot.LookOut.standard.accentHue
+    /// Friday's Appearance, worn as the app wears it: theme, accent, heading face (20 Dec, the user).
+    var look: Snapshot.LookOut = .standard
 
     static func of(_ s: Snapshot, at moment: Date) -> TimerState? {
         let g = Glance.of(s, at: moment)
         guard g.kind == .timing, let id = g.itemId, let sitting = g.sittingFrom else { return nil }
-        let look = s.look ?? .standard
         return TimerState(itemId: id, title: g.title, shade: g.shade, sittingFrom: sitting, ringFrom: g.ringFrom,
                           ringTo: g.ringTo, more: g.more, nextTitle: g.then.first?.title, nextAt: g.then.first?.at,
-                          theme: look.theme, accentHue: look.accentHue)
+                          look: s.look ?? .standard)
     }
 }
 
@@ -129,8 +128,7 @@ struct GlanceFeed: Codable, Equatable {
         var glance: Glance
     }
 
-    var theme: String = Snapshot.LookOut.standard.theme
-    var accentHue: Int = Snapshot.LookOut.standard.accentHue
+    var look: Snapshot.LookOut = .standard
     var entries: [Entry] = []
 
     /// Now, each start and end of what's planned within `hours`, and when a timer's estimate runs out, then every 15
@@ -150,8 +148,22 @@ struct GlanceFeed: Codable, Equatable {
                 if date > moment, date <= until { moments.insert(date) }
             }
         }
-        let look = s.look ?? .standard
-        return GlanceFeed(theme: look.theme, accentHue: look.accentHue,
-                          entries: moments.sorted().map { Entry(date: $0, glance: Glance.of(s, at: $0)) })
+        return GlanceFeed(look: s.look ?? .standard, entries: moments.sorted().map { Entry(date: $0, glance: Glance.of(s, at: $0)) })
+    }
+}
+
+/// What to do with the live timer, given the one running and the one wanted (20 Dec): iOS lets an app start one only
+/// while it's open, so a timer started on the Mac shows when you next open Friday on the phone; one running is kept
+/// as what's timed changes, and ended when nothing is.
+enum LiveTimerStep: Equatable {
+    case none, start(TimerState), update(TimerState), end
+
+    static func of(running: TimerState?, wanted: TimerState?, open: Bool) -> LiveTimerStep {
+        switch (running, wanted) {
+        case (nil, nil): return .none
+        case (.some, nil): return .end
+        case (nil, .some(let want)): return open ? .start(want) : .none
+        case (.some(let have), .some(let want)): return have == want ? .none : .update(want)
+        }
     }
 }
