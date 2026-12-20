@@ -637,3 +637,60 @@ export function addedStandIn(client: QueryClient, input: Record<string, unknown>
   } as unknown as Item
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? [...list, standIn] : list))
 }
+
+// The last actions to show at once (20 Dec, goal 3, the user: "i dont want anything new until you do all of the
+// goals"): the Learning card, the comparison question, a rule let win, a step let go on without the late one.
+type Learning = Schemas["LearningOut"]
+type Questions = Schemas["QuestionsOut"]
+type RuleRow = Schemas["RuleOut"]
+type Clash = Schemas["RuleClashOut"]
+
+/** Approved or rejected: the suggestion leaves the card at once (learning.py learn_apply, learn_reject). */
+export function learnAnswered(client: QueryClient, input: { version?: number } | null): void {
+  client.setQueryData<Learning>(["learning"], (l) => (l && (l.suggested as { version?: number } | null)?.version === input?.version ? { ...l, suggested: null } : l))
+}
+
+/** Learned lengths or the hours work slips in, used or not: the offer and Insights' switch at once. */
+export function learnModuleSet(client: QueryClient, input: { module?: string; use?: boolean } | null): void {
+  const { module, use } = input ?? {}
+  if (typeof use !== "boolean") return
+  client.setQueryData<Learning>(["learning"], (l) => {
+    if (!l) return l
+    const part = (x: unknown) => (x && typeof x === "object" ? { ...(x as object), in_use: use } : x)
+    if (module === "durations") return { ...l, durations_wanted: use, durations: part(l.durations) } as Learning
+    if (module === "energy") return { ...l, energy: part(l.energy) } as Learning
+    return l
+  })
+}
+
+/** Answered (A, B or skip): the question leaves, the next one up. */
+export function comparisonAnswered(client: QueryClient, input: { id?: number; answer?: string } | null): void {
+  client.setQueryData<Questions>(["questions"], (q) => q && { ...q, comparisons: q.comparisons.filter((c) => c.id !== input?.id) })
+}
+
+/** One rule let win over another: both rows say so at once, and the question about them leaves. */
+export function ruleWon(client: QueryClient, input: { winner?: string; loser?: string } | null): void {
+  const { winner, loser } = input ?? {}
+  if (!winner || !loser) return
+  const without = (names: string[] | undefined, name: string) => (names ?? []).filter((n) => n !== name)
+  client.setQueryData<RuleRow[]>(["rules"], (all) =>
+    all?.map((r) =>
+      r.name === winner ? { ...r, wins_over: [...without(r.wins_over, loser), loser], gives_way_to: without(r.gives_way_to, loser) }
+      : r.name === loser ? { ...r, gives_way_to: [...without(r.gives_way_to, winner), winner], wins_over: without(r.wins_over, winner) }
+      : r,
+    ),
+  )
+  const pair = (c: Clash) => (c.rule === winner && c.other === loser) || (c.rule === loser && c.other === winner)
+  client.setQueryData<Clash[]>(["rule_clashes"], (all) => all?.filter((c) => !pair(c)))
+}
+
+/** A step let go on without the late one it waited for: off the late card's waiting list at once. Made to wait again,
+ * Friday says where it goes. */
+export function stepAnyTime(client: QueryClient, input: { id?: number; any_time?: boolean } | null): void {
+  const id = input?.id
+  if (!input?.any_time || typeof id !== "number") return
+  type Late = { waiting?: { id: number }[] }
+  client.setQueryData<Status>(["status"], (s) =>
+    s && { ...s, decisions: s.decisions?.map((d) => ({ ...d, items: d.items?.map((i) => ({ ...i, waiting: ((i as Late).waiting ?? []).filter((w) => w.id !== id) }) as typeof i) })) },
+  )
+}

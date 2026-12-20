@@ -89,12 +89,6 @@ const NOT_YET: Record<string, string> = {
   batch_accept: "the Inbox's Accept all from a source",
   suggestion_restore: "the Inbox's restore of a dismissed suggestion",
   archived_restore: "the Inbox's restore of an archived to-do",
-  step_any_time: "the Inbox's late decision: they go on without it",
-  learn_apply: "the Learning card in Insights (the Inbox's leaves at once)",
-  learn_reject: "the Learning card in Insights (the Inbox's leaves at once)",
-  learn_module: "the Learning card and Insights' Adjust estimates switch (the Inbox's leaves at once)",
-  rule_win: "the Rules page's let it win (the Inbox's leaves at once)",
-  compare_answer: "the comparison question in Insights (the Inbox's leaves at once)",
 }
 
 function sent(): Map<string, { always: boolean }> {
