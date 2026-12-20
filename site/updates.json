@@ -1,6 +1,32 @@
 {
-  "current": "0.8.0.0",
+  "current": "0.8.1.0",
   "versions": [
+    {
+      "version": "0.8.1.0",
+      "released": "2026-12-20",
+      "url": "https://friday-scheduler.com/get/Friday-0.8.1.dmg?via=update",
+      "sha256": "447c8f30f3ecc8e847ab830abc3cabbade8a6e03671ba20116ff6f5cb4406667",
+      "bytes": 248067672,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Everything you do shows at once, a break day's list inside the calendar, and meals that follow you when you change timezone.",
+        "new": [
+          "A break day's list is inside the calendar now. In the day view it sits beside your hours, always open: drag the line between them to share the room, and Friday keeps it where you left it. In 3 days and the week, each break day shows its next three things under its date, with “more” and “Show less” for that day. The month says how far along each break day is.",
+          "Breakfast, lunch and dinner follow you when you change timezone: lunch at 12:30pm stays 12:30pm wherever you are. Everything else that repeats keeps its real moment, as before."
+        ],
+        "changed": [
+          "What you do shows at once, before Friday answers: ticking a to-do off or back, a new name or due date, Pin, Skip, Delete, picking another way to plan, and changes in Settings' lists and your breaks. A new to-do says “Adding…” and a meal or nap you just logged says “Being saved” until Friday has it.",
+          "Today's list on the Now bar opens today's day view, where the list is; it no longer opens beside the calendar.",
+          "After you change timezone, what happened is read on the clock where it happened: Insights' meal and sleep popups, your usual meal and sleep times, when you work and your best hours, late nights, and work during a never rule. A time kept in another zone says so, like “(New York time)”, and is edited on its own clock.",
+          "Ready for the next Friday for iPhone: your phone shows your Mac's look, breaks with their lists, deadlines, your sleep and wind-down, and four weeks back; it can ask your Mac for Try elsewhere and Other ways; and a tap there counts from when you tapped it."
+        ],
+        "fixed": [
+          "After you changed timezone, Friday kept asking to move your lunch and dinner, however you answered.",
+          "After you changed timezone, changing a repeat's time from one day on could put it hours off.",
+          "A Start, Stop, meal, nap or sleep tapped on your phone counted from when it reached your Mac, not from the tap; a tap from a phone whose clock ran a little ahead was refused."
+        ]
+      }
+    },
     {
       "version": "0.8.0.0",
       "released": "2026-12-17",
