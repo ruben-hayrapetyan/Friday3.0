@@ -2286,5 +2286,48 @@ await test("glance: it wears Friday's theme, not only the phone's (20 Dec, the u
     check(Glance.dark(snapshotOf(fixture)) == nil, "no look said: as the phone is")
 }
 
+await test("glance: what's timed, what's on and what's next wear their paint, an event its own (20 Dec)") {
+    let s = snapshotOf(fixture)
+    let g = Glance.of(s, at: at93947)
+    check(g.shade == s.shade(area: nil, preset: "Assignment"), "the essay's kind's paint: \(g.shade)")
+    check(g.then.map(\.shade) == [s.shade(area: nil, preset: "Errand"), .pigment("graphite"), .pigment("graphite")]
+          || g.then[1].shade == s.shade(of: s.plan.fixed.compactMap(Snapshot.block(of:)).first { $0.title == "Chem lab" }!),
+          "the bank its kind's, the lab its own: \(g.then.map(\.shade))")
+}
+
+await test("live timer: what it carries, from what's timed; nothing when nothing is (20 Dec)") {
+    let s = snapshotOf(fixture)
+    let t = TimerState.of(s, at: at93947)
+    check(t?.itemId == 1 && t?.title == "History essay" && t?.shade == s.shade(area: nil, preset: "Assignment"), "what: \(String(describing: t))")
+    check(t?.sittingFrom == nine && t?.ringFrom == nine && t?.ringTo == nine.addingTimeInterval(7200) && t?.more == 0, "when")
+    check(t?.nextTitle == "Call the bank" && t?.nextAt == "2026-10-19T11:00", "then the bank at 11am")
+    check(t?.theme == "Match system" && t?.accentHue == 255, "no look said: as the phone is, Friday's navy")
+    let dark = TimerState.of(snapshotOf(changed { $0["look"] = ["theme": "Dark", "accent_hue": 30, "blocks": "Soft", "head_font": "Serif",
+        "head_weight": "Bold", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"] }), at: at93947)
+    check(dark?.theme == "Dark" && dark?.accentHue == 30, "Friday's Dark and its accent: \(String(describing: dark))")
+    check(TimerState.of(snapshotOf(changed { $0["timer"] = NSNull() }), at: at93947) == nil, "nothing timed: no live timer")
+    let three = TimerState.of(snapshotOf(threeTimed), at: at93947)
+    check(three?.itemId == 5 && three?.more == 2, "the newest, +2")
+}
+
+await test("widgets' timeline: now, and each moment what they show changes (20 Dec)") {
+    let s = snapshotOf(changed { $0["timer"] = NSNull() })
+    let feed = GlanceFeed.make(s, from: at93947, hours: 6)
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    check(feed.entries.first?.date == at93947, "from now: \(String(describing: feed.entries.first?.date))")
+    check(feed.entries.map(\.date) == feed.entries.map(\.date).sorted() && Set(feed.entries.map(\.date)).count == feed.entries.count,
+          "in order, each moment once")
+    for moment in ["2026-10-19T11:00", "2026-10-19T11:15", "2026-10-19T13:00", "2026-10-19T15:00"] {
+        check(feed.entries.contains { $0.date == at(moment) }, "a change at \(moment)")
+    }
+    check(!feed.entries.contains { $0.date > at93947.addingTimeInterval(6 * 3600) }, "within its hours")
+    for entry in feed.entries { check(entry.glance == Glance.of(s, at: entry.date), "as Glance says at \(entry.date)") }
+    check(feed.entries.first { $0.date == at("2026-10-19T11:15") }?.glance.title == "Chem lab", "free at 11:15: the lab next")
+    let timing = GlanceFeed.make(snapshotOf(fixture), from: at93947, hours: 6)
+    check(timing.entries.contains { $0.date == at("2026-10-19T11:00") }, "the estimate runs out at 11am")
+    check(timing.entries.contains { $0.date > at("2026-10-19T11:00") && $0.date <= at("2026-10-19T11:15") } , "past it, it goes on")
+    check(timing.theme == "Match system", "its theme")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

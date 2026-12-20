@@ -629,7 +629,7 @@ struct Showing: Codable, Equatable {
 
 /// What a block or a dot is painted with: a pigment, a hue (an older tag's), the neutral gray, or Friday's ink
 /// (Paint.color draws each).
-enum Shade: Equatable {
+enum Shade: Codable, Hashable {  // Codable: carried to the glances (Glance.swift), which have no snapshot
     case pigment(String)
     case hue(Int)
     case neutral
