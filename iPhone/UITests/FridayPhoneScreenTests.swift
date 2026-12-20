@@ -333,6 +333,8 @@ final class FridayPhoneScreenTests: XCTestCase {
         let inLab = NSPredicate { _, _ in title.exists && title.label == "Chemistry Lab" }
         wait(for: [XCTNSPredicateExpectation(predicate: inLab, object: nil)], timeout: 5)
         XCTAssertFalse(app.staticTexts["now.break"].exists, "an event you're in keeps its row")
+        // today's list in one place (20 Dec: "just keep the bottom one"): while the bar is busy, the band is its way in
+        XCTAssert(band.exists, "in an event, the band opens today's list")
     }
 
     func testTryElsewhereOnTheSampleSaysItCant() {
