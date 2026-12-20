@@ -4,11 +4,15 @@
 // screenshot: the week with the To-do list open wrapped it over five lines): its note shows whole or not at all, and a
 // name longer than the band ends in an ellipsis, as the all-day events beside it do.
 
+import { useState } from "react"
 import type { Schemas } from "@/api/client"
-import { Icon } from "@/components/fr/controls"
+import { Check, Icon } from "@/components/fr/controls"
+import { useCommand } from "@/hooks/useCommand"
+import { useLook } from "@/theme/LookProvider"
+import { tickedNow, useBreakDay } from "./BreakDay"
 import { useShell } from "@/shell/ShellContext"
 import { dur } from "@/lib/format"
-import { BREAK_ICON, inView, rangeWords, things } from "./words"
+import { BREAK_ICON, dayWords, inView, rangeWords, things } from "./words"
 
 type Day = Schemas["CalendarDay"]
 type OnBreak = NonNullable<Day["vacation"]>
@@ -43,7 +47,7 @@ export function lineWords(v: OnBreak): string {
 }
 
 export function BreakRow({ days, dates }: { days: Day[]; dates: string[] }) {
-  const { setBreakDay, breakDay, setBreakEdit } = useShell()
+  const { setBreakEdit } = useShell()
   const runs = breaksIn(days, dates)
   if (!runs.length) return null
   return (
@@ -82,38 +86,60 @@ export function BreakRow({ days, dates }: { days: Day[]; dates: string[] }) {
       {dates.map((date, n) => {
         const v = days.find((d) => d.date === date)?.vacation
         if (!v) return null
-        const quiet = v.mode === "off" || !v.things
-        const ticked = v.ticked ?? 0
-        const share = v.things ? ticked / v.things : 0
-        const words = lineWords(v)
-        return (
-          <button
-            key={`line${date}`}
-            className="fr-plain fr-break-line"
-            data-whole-words
-            aria-pressed={breakDay === date}
-            data-quiet={quiet || undefined}
-            aria-label={quiet ? words : `${words}, ${ticked} of ${v.things} done`}
-            onClick={() => setBreakDay(breakDay === date ? null : date)}
-            title={quiet ? `${words}: open the day` : `${words}, ${ticked} of ${things(v.things ?? 0)} done: open the day's list`}
-            style={{ gridColumn: n + 1, gridRow: 2, margin: "0 6px" }}
-          >
-            {/* the count first, laid right to left: it always shows; the words show whole or wrap out of sight
-                (22 Nov: "2 thin… 0/2" in a narrow column) */}
-            {!quiet && (
-              <>
-                <span className="tnum fr-break-line-count">
-                  {ticked}/{v.things}
-                </span>
-                <span className="fr-break-bar" aria-hidden>
-                  <span style={{ width: `${Math.round(share * 100)}%` }} />
-                </span>
-              </>
-            )}
-            <span className="fr-break-line-words">{words}</span>
-          </button>
-        )
+        if (dates.length === 1 && v.mode !== "off") return null // the day view: its list is the lane (BreakLane)
+        return <BreakSlip key={`slip${date}`} date={date} v={v} column={n + 1} />
       })}
+    </div>
+  )
+}
+
+const SHOWN = 3 // a day's next three things; more on request, that day only
+
+/** A break day's list under its date (20 Dec, the user chose design A: "i like A"): its next three things, what's
+ * done folded into a line, "N more" opening that day only ("opening a todo list for one day shouldn't do it for all
+ * days") and "Show less" folding it again. Off, or nothing to do, says so in a line. */
+function BreakSlip({ date, v, column }: { date: string; v: OnBreak; column: number }) {
+  const quiet = v.mode === "off" || !v.things
+  const items = useBreakDay(quiet ? null : date).data?.items ?? []
+  const [open, setOpen] = useState(false)
+  const tick = useCommand("vacation_tick", { optimistic: tickedNow, label: (o) => o.result.message })
+  const { color } = useLook()
+  const done = items.filter((t) => t.ticked).length
+  const left = items.filter((t) => !t.ticked)
+  const shown = open ? left : left.slice(0, SHOWN)
+  const ticked = v.ticked ?? 0
+  return (
+    <div className="fr-break-slip" style={{ gridColumn: column, gridRow: 2, margin: "0 6px", minWidth: 0 }}>
+      {quiet ? (
+        <span className="fr-break-slip-note">{lineWords(v)}</span>
+      ) : (
+        <>
+          <span className="fr-break-slip-head" title={`${ticked} of ${things(v.things ?? 0)} done`}>
+            <span className="tnum">
+              {ticked}/{v.things}
+            </span>
+            <span className="fr-break-bar" aria-hidden>
+              <span style={{ width: `${Math.round((ticked / (v.things || 1)) * 100)}%` }} />
+            </span>
+          </span>
+          {done > 0 && <span className="fr-break-slip-done">{`✓ ${done} done`}</span>}
+          <ul aria-label={`${dayWords(date)}'s list`} className="fr-break-slip-rows" data-open={open || undefined}>
+            {shown.map((t) => (
+              <li key={t.item_id} title={t.title}>
+                <Check small done={false} label={t.title} onToggle={() => tick({ date, item_id: t.item_id, ticked: true })} />
+                <span className="fr-break-slip-stripe" style={{ background: color(t.area, t.preset) }} />
+                <span className="fr-break-slip-title">{t.title}</span>
+              </li>
+            ))}
+          </ul>
+          {left.length > SHOWN && (
+            <button className="fr-link fr-break-slip-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? "Show less" : `${left.length - SHOWN} more`}
+            </button>
+          )}
+          {items.length > 0 && !left.length && <span className="fr-break-slip-note">All done</span>}
+        </>
+      )}
     </div>
   )
 }

@@ -1105,3 +1105,18 @@ kbd.fr-kbd {
 .fr-split:hover::after, .fr-split:focus-visible::after { opacity: .9; background: var(--fr-break); }
 .fr-split:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { .fr-split::before, .fr-split::after { transition: none; } }
+
+/* A break day's list under its date, in 3 days and the week (breaks/BreakRow.tsx BreakSlip, 20 Dec): its next three
+   things, "N more" opening that day only, "Show less" folding it. */
+.fr-break-slip { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.fr-break-slip-head { display: flex; align-items: center; gap: 6px; color: var(--color-neutral-300); font-size: 11.5px; }
+.fr-break-slip-head .fr-break-bar { flex: 1; }
+.fr-break-slip-note, .fr-break-slip-done { color: var(--color-neutral-400); font-size: 11.5px; padding: 1px 2px; }
+.fr-break-slip-note { color: var(--fr-break); }
+.fr-break-slip-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fr-break-slip-rows[data-open] { max-height: 236px; overflow-y: auto; overscroll-behavior: contain; }
+.fr-break-slip-rows li { display: grid; grid-template-columns: 15px 3px minmax(0, 1fr); gap: 6px; align-items: start; padding: 4px 2px; border-radius: 6px; }
+.fr-break-slip-rows li:hover { background: color-mix(in srgb, var(--fr-break) 10%, transparent); }
+.fr-break-slip-stripe { align-self: stretch; border-radius: 2px; }
+.fr-break-slip-title { line-height: 1.3; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fr-break-slip-more { align-self: flex-start; font-size: 12px; color: var(--fr-break); }
