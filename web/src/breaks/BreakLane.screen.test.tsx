@@ -11,9 +11,13 @@ const today = async () => (await friday.q<{ today: string }>("calendar", { start
 const views = () => screen.getByRole("group", { name: "View" })
 const lane = () => screen.findByRole("region", { name: /the day's list$/ }, { timeout: 15_000 })
 
+/** A break from today; a Light one once its list is planned (the day's list is its planned work, and the planner
+ * takes a while on a busy machine: the Now bar's "Today's list" waits for something to list). */
 async function onBreak(mode: "light" | "off") {
   const day = await today()
   await friday.c("vacation_add", { name: "Winter break", start: day, end: addDays(day, 2), mode, work_min: 120 })
+  if (mode === "off") return
+  await waitFor(async () => expect((await friday.q<{ items: unknown[] }>("vacation_day", { date: day })).items.length).toBeGreaterThan(0), { timeout: 60_000, interval: 400 })
 }
 
 afterEach(async () => {
@@ -63,7 +67,7 @@ describe("a break day in the day view", () => {
   it("an Off day has nothing to list: no lane, the day as it is", async () => {
     await onBreak("off")
     await dayView()
-    await screen.findByText(/Winter break/, {}, { timeout: 15_000 })
+    await screen.findAllByText(/Winter break/, {}, { timeout: 15_000 }) // on the calendar, and in the Now bar
     expect(screen.queryByRole("region", { name: /the day's list$/ })).toBeNull()
   })
 
