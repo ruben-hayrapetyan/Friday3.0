@@ -23,7 +23,18 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
   const { today, layout } = useShell()
   const { color } = useLook()
   const blocks = useHorizon().data?.blocks ?? []
-  const add = useCommand("add", { label: () => "Step added" })
+  // a new step shows at once, being added, until Friday has it (20 Dec, goal 3: "every action shows at once"; it showed
+  // only once Friday answered, as a to-do's did before 18 Dec): its id below 0, as the to-do's (now/instant.ts)
+  const add = useCommand("add", {
+    label: () => "Step added",
+    optimistic: (client, input) => {
+      const title = typeof input?.text === "string" ? input.text.trim() : ""
+      const parent = input?.parent_id
+      if (!title || parent == null) return
+      const standIn = { id: -Date.now(), title, status: "todo", parent_id: parent, duration_min: null } as unknown as Item
+      client.setQueryData<Project[]>(["projects"], (list) => list?.map((x) => (x.item.id === parent ? { ...x, children: [...x.children, standIn] } : x)))
+    },
+  })
   // the steps move at once, the server's answer after (17 Nov: "make the reordering instant")
   const reorder = useCommand("reorder", {
     label: () => "Reordered",
@@ -57,8 +68,9 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
   const addStep = async () => {
     if (!text.trim() || sending.current) return
     sending.current = true
+    setText("") // ready for the next at once; what you typed is back if Friday refuses it
     try {
-      if (await add({ text, parent_id: p.item.id, area: tag })) setText("")
+      if (!(await add({ text, parent_id: p.item.id, area: tag }))) setText(text)
     } finally {
       sending.current = false
     }
@@ -68,7 +80,7 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
   const [label, tone] = PROJECT_STATUS[p.status]
   const doneSteps = steps.filter((s) => s.status === "done").length
   const move = (i: number, by: number) => {
-    const ids = steps.map((s) => s.id)
+    const ids = steps.filter((s) => s.id > 0).map((s) => s.id) // one being added (last) isn't Friday's yet
     const j = i + by
     if (j < 0 || j >= ids.length) return
     ;[ids[i], ids[j]] = [ids[j], ids[i]]
@@ -134,12 +146,12 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
           {!layout.tight && <span style={{ textAlign: "right" }}>Planned</span>}
           <span />
         </div>
-        {steps.map((s, i) => (
+        {steps.map((s, i) => (s.id < 0 ? <AddingStep key={s.id} title={s.title} /> : (
           <div key={s.id} style={{ display: "contents" }}>
             {i > 0 && <Then step={s} above={steps.slice(0, i)} project={p} />}
             <Step step={s} linked={i > 0} first={i === 0} last={i === steps.length - 1} next={blocks.find((b) => b.item_id === s.id)?.start ?? null} later={p.step_finish?.[String(s.id)] ?? null} note={p.step_note?.[String(s.id)] ?? null} onMove={(by) => move(i, by)} />
           </div>
-        ))}
+        )))}
         <div className="fr-row" style={{ display: "flex", gap: 8, alignItems: "center", padding: "10px 0" }}>
           <Icon name="plus" style={{ color: "var(--color-neutral-500)", marginLeft: 40 }} />
           <input
@@ -232,6 +244,22 @@ function Then({ step, above, project }: { step: Item; above: Item[]; project: Pr
         </div>
       )}
     </span>
+  )
+}
+
+/** A step added a moment ago, shown at once until Friday has it (20 Dec, goal 3; as a to-do's, todo/TodoPage
+ * SendingRow): as you typed it, being added; not to tick, move, rename or delete until it's real. */
+function AddingStep({ title }: { title: string }) {
+  const { layout } = useShell()
+  return (
+    <div className="fr-row" data-step-adding aria-disabled="true" style={{ display: "grid", gridTemplateColumns: cols(layout.tight), gap: 12, alignItems: "center", padding: "10px 0", opacity: 0.6 }}>
+      <span />
+      <span />
+      <span style={{ fontWeight: 500, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+      <span style={{ textAlign: "right", fontSize: 12, color: "var(--color-neutral-500)" }}>Adding…</span>
+      {!layout.tight && <span />}
+      <span />
+    </div>
   )
 }
 
