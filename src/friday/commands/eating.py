@@ -435,7 +435,9 @@ def meal_use_time(ctx: Ctx, inp: MealLengthInput) -> Changed:
     lo += 1440 if lo < ctx.day_start else 0
     width = day_minutes(item.due_utc, ctx, ctx.day_start) - day_minutes(item.release_utc, ctx, ctx.day_start)
     offsets = {"release_offset_min": lo - base, "due_offset_min": lo - base + width}
-    edit_series_from(ctx, item.series_id, ctx.today.isoformat(), {}, offsets=offsets)
+    # the time you eat is a time on your clock where you are, so the routine is on it from today (20 Dec: in Vienna,
+    # "11am" went into the New York routine as 11am New York, 5pm there, and the offer came back after every answer)
+    edit_series_from(ctx, item.series_id, ctx.today.isoformat(), {}, offsets=offsets, zone=ctx.tz)
     return Changed(
         message=f"{inp.kind.capitalize()} is planned {clock_time(offer.new_start)} to {clock_time(offer.new_end)} "
         "from today"

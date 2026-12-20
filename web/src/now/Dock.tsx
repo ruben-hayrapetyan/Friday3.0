@@ -236,9 +236,10 @@ const TAPS = {
 
 /** Tracked sleep's one tap, when there's one to make; Friday learns your nights, mornings and evenings from them.
  * Napping, the nap and I'm up instead. */
-/** On a break (breaks/): today's list in a line, opening it beside the calendar. */
+/** On a break (breaks/): today's list in a line, opening today's day view, where the list is inside the calendar
+ * (breaks/BreakLane.tsx, 20 Dec: the list moved from beside the calendar into it). */
 function BreakTap() {
-  const { today, setBreakDay, breakDay } = useShell()
+  const { today, setPlace } = useShell()
   const navigate = useNavigate()
   const day = useBreakDay(today).data
   const v = day?.vacation
@@ -252,7 +253,7 @@ function BreakTap() {
         <span style={{ color: "var(--color-text)" }}>{v.name}</span> · {said}
       </span>
       {day.items.length > 0 && (
-        <button className="btn btn-secondary fr-press" onClick={() => (navigate("/"), setBreakDay(breakDay === today ? null : today))} style={{ fontSize: 12, padding: "2px 10px" }}>
+        <button className="btn btn-secondary fr-press" onClick={() => (navigate("/"), setPlace({ view: 1, first: today }))} style={{ fontSize: 12, padding: "2px 10px" }}>
           Today's list
         </button>
       )}

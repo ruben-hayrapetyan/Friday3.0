@@ -166,14 +166,14 @@ export function Chip(props: { on?: boolean; swatch?: string; onClick: () => void
 }
 
 /** A round check for to-dos. */
-export function Check({ done, onToggle, small }: { done: boolean; onToggle: () => void; small?: boolean }) {
+export function Check({ done, onToggle, small, label }: { done: boolean; onToggle: () => void; small?: boolean; label?: string }) {
   const size = small ? 15 : 18
   return (
     <button
       className="fr-check"
       role="checkbox"
       aria-checked={done}
-      aria-label={done ? "Mark not done" : "Mark done"}
+      aria-label={label ?? (done ? "Mark not done" : "Mark done")}
       style={{ width: size, height: size }}
       onClick={(e) => {
         e.stopPropagation()

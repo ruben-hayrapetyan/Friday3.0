@@ -33,6 +33,7 @@ import { BreaksButton } from "@/breaks/BreaksButton"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
 import { keyWords, useOnLinux } from "@/host"
+import { BreakLane } from "@/breaks/BreakLane"
 
 export type { View }
 
@@ -45,7 +46,7 @@ const VIEWS = [
 ]
 
 export function PlanPage() {
-  const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver, breakDay } = useShell()
+  const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver } = useShell()
   const today = useDate() // the calendar's pages center on its date, which turns at midnight (15 Nov)
   const view: View = place.view === 7 && !layout.weekFits ? 1 : place.view // a week too narrow to read shows its day
   const first = place.first
@@ -82,7 +83,7 @@ export function PlanPage() {
   return (
     <>
       <Header view={view} first={shown} onView={setView} onStep={step} onToday={() => setFirst(null)} />
-      {view === "month" ? <MonthView first={shown} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || !!breakDay || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
+      {view === "month" ? <MonthView first={shown} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
     </>
   )
 }
@@ -114,18 +115,23 @@ function useNudge(): (by: number) => void {
 function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; drawer: number; aside: boolean }) {
   const calendar = useCalendar(addDays(first, -1), view + 1).data
   const plan = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`).data
+  const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
   useEffect(() => {
     if (calendar) followServer(calendar.now)
   }, [calendar])
   const w = useWhatIf()
   const trying = w.on
   if (!calendar || !plan) return <div className="fr-panel" />
-  const margin = drawer ? drawer + 24 : view === 1 && aside ? 364 : 12
+  // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
+  // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
+  const away = view === 1 ? calendar.days.find((d) => d.date === first)?.vacation : undefined
+  const lane = !!away && away.mode !== "off" && !drawer && !trying
+  const margin = drawer ? drawer + 24 : lane ? laneAt + 24 : view === 1 && aside ? 364 : 12
   return (
     <>
       <Grid dates={dayRange(first, view)} calendar={calendar} plan={plan} marginRight={margin} />
       <PickBar plan={plan} />
-      {view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
+      {lane ? <BreakLane date={first} onWidth={setLaneAt} /> : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
     </>
   )
 }
