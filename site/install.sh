@@ -8,8 +8,8 @@
 # ~/Applications without it).
 set -eu
 
-VERSION="0.8.0"
-SHA256="35735f6f2300e7d38f4cd1e3a71aa6822466db25ff4420485347a3dadca8a48d"
+VERSION="0.8.1"
+SHA256="447c8f30f3ecc8e847ab830abc3cabbade8a6e03671ba20116ff6f5cb4406667"
 URL="https://friday-scheduler.com/get/Friday-$VERSION.dmg"
 
 fail() {
