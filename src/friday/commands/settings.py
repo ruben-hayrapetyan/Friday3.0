@@ -86,7 +86,10 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
     write_setting(ctx, inp.key, value)
     ctx.plan_unchanged = inp.key in VIEW_ONLY  # how a list is shown: nothing planned moves
     if inp.key == "time" and old_zone and ctx.settings["time"].timezone not in (None, old_zone):
+        from friday.commands.eating import meals_follow_you  # noqa: PLC0415 (eating saves through this module)
+
         keep_whole_days(ctx, old_zone, ctx.settings["time"].timezone)
+        meals_follow_you(ctx, old_zone, ctx.settings["time"].timezone)
     if inp.key == "time":
         from friday.commands.rules import follow_day_start  # noqa: PLC0415 (rules saves through this module)
         from friday.commands.series import follow_day_start_repeats  # noqa: PLC0415 (as rules)

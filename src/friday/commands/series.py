@@ -731,6 +731,32 @@ def skip(ctx: Ctx, inp: ItemRef) -> ItemResult:
     return ItemResult(item=item_out(ctx, require_item(ctx, inp.id)))
 
 
+def follow_you(ctx: Ctx, series_ids: list[int], old_zone: str, zone: str) -> None:
+    """Repeats that keep their times on your clock wherever you are, as meals do (20 Dec, the user's choice "Meals
+    follow me"; every other repeat keeps its real moment, C87): each is on `zone`'s clock from now, and its open times
+    from today on are re-timed, except one you changed for its day, which stays the moment you chose."""
+    for series_id in series_ids:
+        row = load_series(ctx, series_id)
+        was_row = row | {"zone": row["zone"] or old_zone}
+        if was_row["zone"] == zone:
+            continue
+        new_row = row | {"zone": zone, "updated_utc": ctx.now_text}
+        ctx.db.update("series", {"id": series_id}, {"zone": zone, "updated_utc": ctx.now_text})
+        for item in rows(
+            ctx.conn,
+            "SELECT id, occurrence_date, start_utc, end_utc, release_utc, due_utc FROM items WHERE series_id = ? "
+            "AND status = 'todo' AND detached = 0 AND occurrence_date >= ?",
+            [series_id, ctx.today.isoformat()],
+        ):
+            day = item["occurrence_date"]
+            was, now = timing_on(ctx, was_row, day), timing_on(ctx, new_row, day)
+            if any(item[k] != v for k, v in was.items() if k in item):
+                continue  # a time you changed for its day
+            times = {k: v for k, v in now.items() if k in item and item[k] != v}
+            if times:
+                ctx.db.update("items", {"id": item["id"]}, times | {"updated_utc": ctx.now_text})
+
+
 DAY_START_MOVED = "repeats_day_start_from"  # a day start the repeats still sit at (migration 046), moved once
 
 

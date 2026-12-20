@@ -1,6 +1,9 @@
 """A repeat's times set after you move timezone land where you set them (20 Dec, the user, in Vienna since the 19th:
 "asking me about lunch and dinner times constantly").
 
+(Since then meals follow you on a move, test_meals_follow_you.py; a routine left on another clock by a move before
+that, as the user's, is what "Use this time" puts right here.)
+
 The cause: a repeat keeps the zone it was made in (C87: a 2pm New York lecture stays 2pm New York time after a move),
 but three ways of setting its times wrote numbers read on the clock you're on into that zone. "Use this time" for a
 meal wrote "11am" (Vienna) into a New York routine, which made it 11am New York, 5pm in Vienna: the offer came back at
@@ -37,6 +40,14 @@ def move(app: App, zone: str) -> None:
     app.do("settings_set", key="time", value={"timezone": zone, "horizon_days": 16})
 
 
+def moved_before_meals_followed(app: App, zone: str) -> None:
+    """A move made before meals followed you (the user's own to Vienna, 19 Dec): the zone changed, the meals' routines
+    stayed on the clock they had. Its own data, written as that Friday left it."""
+    app.conn.execute("UPDATE settings SET value = json_set(value, '$.timezone', ?) WHERE key = 'time'", [zone])
+    app.conn.commit()
+    move(app, zone)  # the zone kept with when (as 19 Dec's Friday did), and the days ahead made
+
+
 def clock(moment: str, zone: str) -> str:
     return to_local(parse_utc(moment), zone).strftime("%Y-%m-%d %H:%M")
 
@@ -62,7 +73,7 @@ def test_using_the_time_you_eat_after_a_move_plans_it_then_and_asks_no_more(app:
     app.do("settings_set", key="meal_tracking", value={"on": True})
     app.do("series_add", title=title, preset="Routine", every="day", release_offset_min=opens, due_offset_min=closes,
            min_min=15, ideal_min=30, max_min=30)  # fmt: skip
-    move(app, VIENNA)
+    moved_before_meals_followed(app, VIENNA)
     for back in range(1, 8):
         day = date(2026, 10, 19) - timedelta(days=back)
         app.do("meal_log", kind=kind, start=f"{day}T{ate}", end=f"{day}T{done}")

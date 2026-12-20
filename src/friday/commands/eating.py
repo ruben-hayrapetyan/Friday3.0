@@ -12,6 +12,7 @@ no longer planned when you mostly skip it. A rule can say yes ahead for some mea
 `meal_learned`): each night `decide` applies what's offered for them, as the job.
 """
 
+import json
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -34,7 +35,7 @@ from friday.api.commands import (
 from friday.api.views import MealChangeOut, MealDayOut, MealLearnedOut, MealOut, MealPlanOut, MealsOut, MealTimeOut
 from friday.commands.items import edit_from, set_status
 from friday.commands.registry import Ctx, command, query, run
-from friday.commands.series import create_series, edit_series_from, load_series, series_stop
+from friday.commands.series import create_series, edit_series_from, ends_of, follow_you, load_series, series_stop
 from friday.commands.timer import chosen, moment_in, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
@@ -308,6 +309,20 @@ def planned_routines(ctx: Ctx) -> dict[str, tuple]:
         if item is not None:
             out[kind] = (item, (item.ideal_units or item.min_units or 1) * UNIT_MIN)
     return out
+
+
+def meals_follow_you(ctx: Ctx, old_zone: str, zone: str) -> None:
+    """A move keeps your meals at their times on your clock (20 Dec, the user's choice "Meals follow me": lunch at
+    12:30pm is 12:30pm in Vienna too, not 6:30pm, and Insights doesn't ask to move it). Your meals' routines are found
+    as planned_routines finds them (a routine named for a meal); one that ended before today is left as it was."""
+    ids = []
+    for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? AND external_id IS NULL", [ctx.user_id]):
+        template = json.loads(row["template"])
+        ended = ends_of(row)
+        named = any(kind in str(template.get("title", "")).lower() for kind in PLANNED)
+        if template.get("preset") == "Routine" and named and (ended is None or ended >= ctx.today):
+            ids.append(row["id"])
+    follow_you(ctx, ids, old_zone, zone)
 
 
 def recorded(ctx: Ctx, days: int) -> list[Meal]:
