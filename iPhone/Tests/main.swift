@@ -2210,5 +2210,81 @@ await test("another way picked on the phone shows at once, before the Mac's plan
     check(kept == .pickedWay(seed: 2, blocks: [block]), "kept with what wasn't answered yet, across a launch")
 }
 
+// MARK: - glances: the Lock Screen's live timer and the widgets (20 Dec, approved: UI/goals-4-2/index.html)
+
+let nine = Words.date("2026-10-19T09:00", in: ny)!
+
+await test("glance: timing, its count from this sitting, the ring toward its estimate, what's next (20 Dec)") {
+    let g = Glance.of(snapshotOf(fixture), at: at93947)
+    check(g.kind == .timing && g.itemId == 1 && g.title == "History essay" && g.preset == "Assignment", "timing: \(g)")
+    check(g.sittingFrom == nine && g.ringFrom == nine && g.ringTo == nine.addingTimeInterval(2 * 3600), "9am to 11am: \(g)")
+    check(abs((g.fraction(at: at93947) ?? 0) - 2387.0 / 7200) < 0.0001, "39:47 of 2h: \(String(describing: g.fraction(at: at93947)))")
+    check(g.more == 0, "one timer")
+    check(g.then.map(\.title) == ["Call the bank", "Chem lab", "Late show"] && g.then.map(\.at) ==
+          ["2026-10-19T11:00", "2026-10-19T13:00", "2026-10-20T00:30"], "the next three: \(g.then)")
+    check(g.then.map(\.isEvent) == [false, true, true], "the lab and the show are events")
+}
+
+await test("glance: the newest of several timers, \"+2\", and past its estimate the ring goes on (20 Dec)") {
+    let g = Glance.of(snapshotOf(threeTimed), at: at93947)
+    check(g.kind == .timing && g.itemId == 5 && g.more == 2, "the newest, two more: \(g)")
+    check((g.fraction(at: at93947) ?? 0) > 1.3, "19:47 of 15m, past it: \(String(describing: g.fraction(at: at93947)))")
+    check(!g.then.contains { [1, 4, 5].contains($0.title == "Call the bank" ? 5 : 0) }, "what's timed isn't next")
+}
+
+await test("glance: what was done before this sitting counts toward the ring; no length, no ring (20 Dec)") {
+    let before = Glance.of(snapshotOf(changed { json in
+        json["todos"] = (json["todos"] as! [[String: Any]]).map { t in
+            var t = t; if t["id"] as? Int == 1 { t["done_min"] = 30; t["remaining_min"] = 90 }; return t
+        }
+    }), at: at93947)
+    check(before.sittingFrom == nine && before.ringFrom == nine.addingTimeInterval(-1800), "the ring from 8:30: \(before)")
+    check(abs((before.fraction(at: at93947) ?? 0) - (1800 + 2387.0) / 7200) < 0.0001, "1:09:47 of 2h")
+    let open = Glance.of(snapshotOf(changed { json in
+        json["todos"] = (json["todos"] as! [[String: Any]]).map { t in var t = t; if t["id"] as? Int == 1 { t["amount"] = "open" }; return t }
+    }), at: at93947)
+    check(open.kind == .timing && open.ringTo == nil && open.fraction(at: at93947) == nil, "no length to fill: \(open)")
+}
+
+await test("glance: not timing, what's on until when; free, what's next; nothing ahead, nothing (20 Dec)") {
+    let still = snapshotOf(changed { $0["timer"] = NSNull() })
+    let on = Glance.of(still, at: at93947)
+    check(on.kind == .on && on.title == "History essay" && on.at == "2026-10-19T11:00", "on until 11am: \(on)")
+    check(on.then.first?.title == "Call the bank", "then the bank")
+    let free = Glance.of(still, at: Words.date("2026-10-19T11:30", in: ny)!)
+    check(free.kind == .next && free.title == "Chem lab" && free.at == "2026-10-19T13:00" && free.isEvent, "next: \(free)")
+    check(free.then.map(\.title) == ["Late show"], "then the show: \(free.then)")
+    let late = Glance.of(still, at: Words.date("2026-10-20T03:00", in: ny)!)
+    check(late.kind == .nothing && late.title.isEmpty && late.then.isEmpty, "nothing ahead: \(late)")
+}
+
+await test("glance: a break day says its list, as the Now bar does (20 Dec)") {
+    let away: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120,
+                               "keep_sleep": false, "things": 2, "ticked": 1]
+    let things: [[String: Any]] = [
+        ["item_id": 1, "title": "History essay", "area": NSNull(), "preset": "Assignment", "ticked": true, "done": false, "timed_min": 30],
+        ["item_id": 2, "title": "Reading", "area": NSNull(), "preset": "Reading", "ticked": false, "done": false, "timed_min": 0]]
+    let day: [String: Any] = ["date": "2026-10-19", "cap_hours": 10.0, "bedtime": "2026-10-19T22:00",
+                              "core": "2026-10-19T23:00", "wake": "2026-10-20T07:30", "vacation": away]
+    let s = snapshotOf(changed { json in
+        json["timer"] = NSNull()
+        json["days"] = [day]
+        json["break_days"] = [["date": "2026-10-19", "vacation": away, "items": things] as [String: Any]]
+    })
+    let g = Glance.of(s, at: at93947)
+    check(g.kind == .breakDay && g.title == "Long weekend" && g.line == "1 thing to do today", "the day's list: \(g)")
+}
+
+await test("glance: it wears Friday's theme, not only the phone's (20 Dec, the user)") {
+    let look = { (theme: String) -> [String: Any] in
+        ["theme": theme, "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking",
+         "deadlines": "Chips", "todo_rows": "Compact"]
+    }
+    check(Glance.dark(snapshotOf(changed { $0["look"] = look("Dark") })) == true, "Dark")
+    check(Glance.dark(snapshotOf(changed { $0["look"] = look("Light") })) == false, "Light")
+    check(Glance.dark(snapshotOf(changed { $0["look"] = look("Match system") })) == nil, "as the phone is")
+    check(Glance.dark(snapshotOf(fixture)) == nil, "no look said: as the phone is")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
