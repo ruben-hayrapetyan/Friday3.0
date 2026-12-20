@@ -64,6 +64,16 @@ def test_w4_amounts() -> None:
     assert "over_ceiling" in codes(side, plan(item_1=(0, 1, 2)))
 
 
+def test_w4_an_open_item_timed_past_its_day_may_get_nothing_more_today_and_that_breaks_nothing() -> None:
+    # 20 Dec, a client's Friday: a side project timed past its hour made today's room 4 - 6 = -2, so even a plan with
+    # nothing for it broke W4 ("over_ceiling day 0: 0 > -2"), and every plan was refused until the day turned at 4am
+    side = problem([item("side_project", 1, daily_ceiling_units=4, min_chunk_units=1)], progress_today_units={1: 6})
+    assert check(side, plan(item_1=())) == []
+    assert "over_ceiling" in codes(side, plan(item_1=(0,)))  # none left today, as before
+    exact = problem([item("side_project", 1, daily_ceiling_units=4, min_chunk_units=1)], progress_today_units={1: 4})
+    assert check(exact, plan(item_1=())) == [] and "over_ceiling" in codes(exact, plan(item_1=(0,)))  # at its hour
+
+
 def test_w4_allows_one_extra_unit_only_to_fill_a_coarse_slot() -> None:
     p = problem([item("assignment", 1, duration_units=3, due_utc=at(3, "12:00"), min_chunk_units=1)],
                 slots=None, days=2, fine_days=0)  # fmt: skip

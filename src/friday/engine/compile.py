@@ -161,7 +161,7 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
         max_chunk[i] = -1 if it.max_chunk is None else it.max_chunk
         # open: its units a day; target: its rhythm's most a day, 0 for none (the kernel then counts nothing)
         most = it.daily_ceiling if it.amount == "open" else (it.day_most or 0) if it.amount == "target" else 0
-        ceiling_day0[i] = max(0, most - it.progress_today) if most else 0
+        ceiling_day0[i] = it.room_on(most, 0) if most else 0
         ceiling[i] = most
         allowed[i, list(it.allowed)] = True
         locked[i, list(it.locked)] = True
