@@ -32,6 +32,7 @@ import { WhatIfBar } from "@/whatif/WhatIfPanel"
 import { BreaksButton } from "@/breaks/BreaksButton"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
+import { BreakLane } from "@/breaks/BreakLane"
 
 export type { View }
 
@@ -113,18 +114,23 @@ function useNudge(): (by: number) => void {
 function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; drawer: number; aside: boolean }) {
   const calendar = useCalendar(addDays(first, -1), view + 1).data
   const plan = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`).data
+  const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
   useEffect(() => {
     if (calendar) followServer(calendar.now)
   }, [calendar])
   const w = useWhatIf()
   const trying = w.on
   if (!calendar || !plan) return <div className="fr-panel" />
-  const margin = drawer ? drawer + 24 : view === 1 && aside ? 364 : 12
+  // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
+  // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
+  const away = view === 1 ? calendar.days.find((d) => d.date === first)?.vacation : undefined
+  const lane = !!away && away.mode !== "off" && !drawer && !trying
+  const margin = drawer ? drawer + 24 : lane ? laneAt + 24 : view === 1 && aside ? 364 : 12
   return (
     <>
       <Grid dates={dayRange(first, view)} calendar={calendar} plan={plan} marginRight={margin} />
       <PickBar plan={plan} />
-      {view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
+      {lane ? <BreakLane date={first} onWidth={setLaneAt} /> : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
     </>
   )
 }

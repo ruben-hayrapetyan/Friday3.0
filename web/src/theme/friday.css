@@ -1096,3 +1096,12 @@ kbd.fr-kbd {
     grid-column: 1 / -1;
   }
 }
+
+/* The line between a break day's hours and its list (breaks/BreakLane.tsx, 20 Dec): drag it, or focus it and use the
+   arrow keys; a grip shows where to take it. */
+.fr-split::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--fr-hairline, color-mix(in srgb, var(--color-text) 10%, transparent)); transition: background .15s; }
+.fr-split::after { content: ""; position: absolute; left: 3px; top: 50%; width: 6px; height: 34px; margin-top: -17px; border-radius: 4px; background: var(--color-neutral-400); opacity: .45; transition: opacity .15s, background .15s; }
+.fr-split:hover::before, .fr-split:focus-visible::before { background: var(--fr-break); }
+.fr-split:hover::after, .fr-split:focus-visible::after { opacity: .9; background: var(--fr-break); }
+.fr-split:focus-visible { outline: none; }
+@media (prefers-reduced-motion: reduce) { .fr-split::before, .fr-split::after { transition: none; } }
