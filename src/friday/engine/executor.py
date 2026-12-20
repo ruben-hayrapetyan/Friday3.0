@@ -175,7 +175,7 @@ def remaining_minutes(item: EngineItem, problem: Problem) -> int:
         units = max(0, item.target - item.progress)
     else:
         today = problem.scales[0].open_value_slopes if problem.scales else 1.0
-        units = item.daily_ceiling - item.progress_today if today > 0 else 0
+        units = item.room_on(item.daily_ceiling, 0) if today > 0 else 0
     return units * UNIT_MIN
 
 
