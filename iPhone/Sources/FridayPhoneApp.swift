@@ -90,6 +90,16 @@ struct FridayPhoneApp: App {
                     samples.open()
                 }
                 .task { await linkUp() }
+                .task {  // the glances outside the window (20 Dec): Pause and Done there are the Now bar's; iCloud's push
+                    // keeps them as the Mac changes things, waited for before iOS is told it's done
+                    GlanceActions.stop = { [phone] itemId, done in await phone.stop(itemId, done: done) }
+                    Pushes.whenPushed = { [phone] in
+                        await phone.refresh()
+                        GlanceSync.update(phone.shown)
+                    }
+                    GlanceSync.update(phone.shown)
+                }
+                .onChange(of: phone.shown) { _, shown in GlanceSync.update(shown) }
                 .onReceive(NotificationCenter.default.publisher(for: Pushes.changed)) { _ in
                     Task { await phone.refresh() }
                 }
@@ -108,10 +118,20 @@ struct FridayPhoneApp: App {
 final class Pushes: NSObject, UIApplicationDelegate {
     static let changed = Notification.Name("FridayZoneChanged")
 
+    /// What a push does once the app is up: read the zone and keep the glances (20 Dec), waited for before iOS is told
+    /// it's done, so the live timer changes with the Mac while the phone is locked.
+    @MainActor static var whenPushed: (() async -> Void)?
+
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
-        NotificationCenter.default.post(name: Pushes.changed, object: nil)
-        done(.newData)
+        Task { @MainActor in
+            if let read = Pushes.whenPushed {
+                await read()
+            } else {
+                NotificationCenter.default.post(name: Pushes.changed, object: nil)
+            }
+            done(.newData)
+        }
     }
 }
 

@@ -337,6 +337,32 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(band.exists, "in an event, the band opens today's list")
     }
 
+    func testTheGlancesWearFridaysAppearance() {
+        // 20 Dec, approved (UI/goals-4-2): the live timer's one line, the Dynamic Island, the widgets, drawn in the app
+        // from the sample's 2:09pm (timing Research paper); each in Friday's theme, not only the phone's (the user:
+        // "correspond with the color settings chosen in friday")
+        let looks = [("light", "Light"), ("dark", "Dark")]
+        for (name, theme) in looks {
+            app.terminate()
+            app.launchEnvironment["FRIDAY_GLANCES"] = "1"
+            app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = "{\"theme\": \"\(theme)\", \"accent_hue\": 255, \"blocks\": \"Soft\", \"head_font\": \"Serif\", \"head_weight\": \"Bold\", \"hours\": \"Waking\", \"deadlines\": \"Chips\", \"todo_rows\": \"Compact\"}"
+            app.launch()
+            let lock = app.descendants(matching: .any)["glance.lock"]
+            XCTAssert(lock.waitForExistence(timeout: 30), "the live timer's line, while the sample times something")
+            XCTAssert(lock.label.hasPrefix("Timing "), "what it's timing: \(lock.label)")
+            XCTAssert(app.descendants(matching: .any)["glance.island"].exists, "the Dynamic Island's expanded one")
+            XCTAssert(app.buttons["Pause"].exists && app.buttons["Done"].exists, "Pause and Done there")
+            XCTAssert(app.descendants(matching: .any)["glance.home"].exists, "the Home Screen's widgets")
+            XCTAssert(app.descendants(matching: .any)["glance.accessories"].exists, "the Lock Screen's two")
+            // the test simulator's own iCloud sign-in can ask for its password over the app: not Friday's, set aside
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            if springboard.buttons["Not Now"].waitForExistence(timeout: 2) { springboard.buttons["Not Now"].tap() }
+            shot("glances-\(name)")
+        }
+        app.launchEnvironment["FRIDAY_GLANCES"] = nil
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = nil
+    }
+
     func testTryElsewhereOnTheSampleSaysItCant() {
         // 17 Dec: Try elsewhere is the Mac's planner's to answer; the sample week, with no Mac, says so
         let paper = block("Research paper")

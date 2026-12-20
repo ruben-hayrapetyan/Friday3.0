@@ -1,16 +1,6 @@
 import Combine
 import Foundation
 
-/// The phone's clock: now, unless it's told to live ahead, as `fridayd demo --shift-minutes` serves a Friday ahead for
-/// screen tests (FRIDAY_SHIFT_MINUTES; tests/phone/demo.py --at). Never set outside tests.
-enum Clock {
-    static let given = Double(ProcessInfo.processInfo.environment["FRIDAY_SHIFT_MINUTES"] ?? "") ?? 0
-    static var shift = given  // the sample week's while it's open: its Thursday at 2pm (Sample.swift)
-    private static var held: Date?  // the App Store's pictures: one minute, the status bar's, however long they take
-    static func hold(_ at: Date?) { held = at }
-    static func now(_ date: Date = Date()) -> Date { held ?? date.addingTimeInterval(shift * 60) }
-}
-
 /// A change made on this phone, as it shows here until the Mac's next snapshot has it (UI principles §2: every tap
 /// shows its result at once, the Mac after).
 enum Change: Equatable, Codable {

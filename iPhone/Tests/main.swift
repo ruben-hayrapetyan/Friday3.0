@@ -2253,6 +2253,7 @@ await test("glance: not timing, what's on until when; free, what's next; nothing
     check(on.then.first?.title == "Call the bank", "then the bank")
     let free = Glance.of(still, at: Words.date("2026-10-19T11:30", in: ny)!)
     check(free.kind == .next && free.title == "Chem lab" && free.at == "2026-10-19T13:00" && free.isEvent, "next: \(free)")
+    check(free.atDate == Words.date("2026-10-19T13:00", in: ny) && on.atDate == Words.date("2026-10-19T11:00", in: ny), "its moment")
     check(free.then.map(\.title) == ["Late show"], "then the show: \(free.then)")
     let late = Glance.of(still, at: Words.date("2026-10-20T03:00", in: ny)!)
     check(late.kind == .nothing && late.title.isEmpty && late.then.isEmpty, "nothing ahead: \(late)")

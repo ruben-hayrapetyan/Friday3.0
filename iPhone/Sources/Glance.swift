@@ -33,6 +33,8 @@ struct Glance: Codable, Equatable {
     var shade: Shade = .ink
     /// What's on: when it ends; what's next: when it starts (local, as the snapshot says times).
     var at: String? = nil
+    /// That moment, in Friday's timezone (a widget doesn't know it): for "in 1h 21m".
+    var atDate: Date? = nil
     /// Timing: when this sitting began (the count runs from it).
     var sittingFrom: Date? = nil
     /// Timing: when the ring was empty, and when it closes (nil: no length to fill, so no ring).
@@ -64,6 +66,7 @@ struct Glance: Codable, Equatable {
         if case .on(let block) = Day.now(s, at: now) {
             return Glance(kind: .on, itemId: block.isFixed ? nil : block.itemId, title: block.title, area: block.area,
                           preset: block.preset, isEvent: block.isFixed, shade: s.shade(of: block), at: block.end,
+                          atDate: Words.date(block.end, in: s.timezone),
                           then: upcoming(s, after: now, besides: [block.itemId]))
         }
         if let day = s.breakDays?.first(where: { $0.date == Words.calendarDay(now) }), let v = day.vacation {
@@ -74,6 +77,7 @@ struct Glance: Codable, Equatable {
         let block = s.nextAfter(now, besides: [])
         return Glance(kind: .next, itemId: block.flatMap { $0.isFixed ? nil : $0.itemId }, title: next.title,
                       area: next.area, preset: next.preset, isEvent: next.isEvent, shade: next.shade, at: next.at,
+                      atDate: Words.date(next.at, in: s.timezone),
                       then: Array(ahead.dropFirst()))
     }
 
