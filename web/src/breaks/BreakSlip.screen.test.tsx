@@ -84,4 +84,22 @@ describe("a break day's list under its date, in 3 days and the week", () => {
     await waitFor(() => expect(screen.getAllByText("Off").length).toBeGreaterThan(0), { timeout: 15_000 })
     expect(screen.queryByRole("list", { name: named(day) })).toBeNull()
   })
+
+  it("the month says how far along each break day is, and its first two things", async () => {
+    const { longest, count } = await longBreak()
+    const items = (await friday.q<Day>("vacation_day", { date: longest })).items
+    const { user } = await openFriday("/")
+    await user.click(within(await screen.findByRole("group", { name: "View" }, { timeout: 15_000 })).getByRole("button", { name: "Month" }))
+    const cell = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`[data-month-break="${longest}"]`)
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    }, { timeout: 15_000 })
+    expect(cell.textContent).toMatch(new RegExp(`0 of ${count} done`))
+    await waitFor(() => expect(cell.textContent).toContain(items[0].title), { timeout: 10_000 }) // the day's list read
+    expect(cell.textContent).toContain(items[1].title)
+    expect(cell.textContent).not.toContain(items[2].title) // two, then how many more
+    expect(cell.textContent).toMatch(new RegExp(`${count - 2} more`))
+  })
 })
+

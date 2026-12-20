@@ -14,6 +14,8 @@ import { DueCount, dueBlock } from "./DueCount"
 import { asBlock } from "./Pieces"
 import { isOnDay, isWholeDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
+import type { Schemas } from "@/api/client"
+import { useBreakDay } from "@/breaks/BreakDay"
 import { lineWords } from "@/breaks/BreakRow"
 import { keptOnBreakDay } from "@/breaks/words"
 import { inSpan, spanDay, useSpan } from "@/breaks/daySpan"
@@ -116,12 +118,7 @@ export function MonthView({ first, onDay }: { first: string; onDay: (date: strin
                 <div style={{ height: 2, borderRadius: 1, background: "color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
                   <div style={{ height: "100%", width: `${Math.min(100, (hrs / cap) * 100)}%`, borderRadius: 1, background: hrs > cap ? "var(--fr-warn)" : "var(--color-neutral-400)" }} />
                 </div>
-                {away && (
-                  // wraps in a narrow day rather than cut (UI-PRINCIPLES): the break's name and what's left
-                  <span className="fr-month-break" title={`${away.name}: open the day to see its list`}>
-                    {away.name} · {lineWords(away).toLowerCase()}
-                  </span>
-                )}
+                {away && <MonthBreak date={date} away={away} />}
                 {items.slice(0, SHOWN).map((it) => (
                   <div
                     key={it.key}
@@ -145,5 +142,24 @@ export function MonthView({ first, onDay }: { first: string; onDay: (date: strin
         </div>
       ))}
     </div>
+  )
+}
+
+/** A break day in the month (20 Dec, of the round-1 mockup the user kept): how far along it is and its first two
+ * things still to do, then how many more; the day opens with its whole list. Off, or nothing to do, in a line. Wraps
+ * in a narrow day rather than cut (UI-PRINCIPLES). */
+function MonthBreak({ date, away }: { date: string; away: NonNullable<Schemas["CalendarDay"]["vacation"]> }) {
+  const listed = away.mode !== "off" && !!away.things
+  const left = (useBreakDay(listed ? date : null).data?.items ?? []).filter((t) => !t.ticked)
+  return (
+    <span className="fr-month-break" data-month-break={date} title={`${away.name}: open the day to see its list`}>
+      {listed ? `${away.name} · ${away.ticked ?? 0} of ${away.things} done` : `${away.name} · ${lineWords(away).toLowerCase()}`}
+      {left.slice(0, 2).map((t) => (
+        <span key={t.item_id} className="fr-month-break-thing">
+          {t.title}
+        </span>
+      ))}
+      {left.length > 2 && <span className="fr-month-break-thing fr-month-break-more">{left.length - 2} more</span>}
+    </span>
   )
 }
