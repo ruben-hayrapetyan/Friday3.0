@@ -35,6 +35,7 @@ const SHOWN_BY_PAGE: Record<string, string> = {
   reviewed: "the Inbox card leaves",
   sleep_skip: "the Inbox card leaves",
   suggestion_accept: "the suggestion is answered at once",
+  batch_accept: "Accept all answers every one from the source at once, as one Accept does, and a refused one is back",
   suggestion_reject: "the suggestion is answered at once",
   // elsewhere
   event_hold: "the card shows the to-do picked (BlockPopover's picked)",
@@ -86,9 +87,6 @@ const WAITS: Record<string, string> = {
 /** Not yet shown at once (18 Dec): to be done, each its own change. */
 const NOT_YET: Record<string, string> = {
   add: "a project's new step (ProjectDetail); New project opens what it makes, so it needs its id. A to-do from the box, Search or the drawer shows at once (a stand-in row), as an event's and an exam prep's do",
-  batch_accept: "the Inbox's Accept all from a source",
-  suggestion_restore: "the Inbox's restore of a dismissed suggestion",
-  archived_restore: "the Inbox's restore of an archived to-do",
 }
 
 function sent(): Map<string, { always: boolean }> {
