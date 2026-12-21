@@ -7745,6 +7745,8 @@ export interface components {
              * @default
              */
             location?: string;
+            /** Alert Min */
+            alert_min?: number | null;
         };
         /**
          * MacList
@@ -7903,6 +7905,8 @@ export interface components {
             notes?: string | null;
             /** Rule */
             rule?: string | null;
+            /** Alerts */
+            alerts?: number[] | null;
         };
         /**
          * MacWrittenInput

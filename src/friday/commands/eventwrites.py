@@ -173,10 +173,11 @@ def writes_to(conn: sqlite3.Connection, user_id: int, source_id: int) -> bool:
 
 
 def event_body(item: Item, tz: str) -> dict[str, Any]:
-    """The fields Friday owns: title, notes, place and times (whole days for an all-day event)."""
+    """The fields Friday owns: title, notes, place, alert and times (whole days for an all-day event)."""
     assert item.start_utc and item.end_utc
     start, end = parse_utc(item.start_utc), parse_utc(item.end_utc)
     body: dict[str, Any] = {"summary": item.title, "description": item.notes}
+    body["reminders"] = gcal.reminders(item.alert_min)  # its alert (21 Dec)
     if item.location:
         body["location"] = item.location
     local_start, local_end = to_local(start, tz), to_local(end, tz)
@@ -194,7 +195,8 @@ def change_body(conn: sqlite3.Connection, item: Item, tz: str) -> dict[str, Any]
     body = event_body(item, tz)
     kept = {"start": body["start"], "end": body["end"]}
     place = {"location": item.location or ""} if relocated(conn, item) else {}
-    return kept | ({"summary": item.title} if renamed(conn, item) else {}) | place
+    alert = {"reminders": body["reminders"]} if realerted(conn, item) else {}
+    return kept | ({"summary": item.title} if renamed(conn, item) else {}) | place | alert
 
 
 def renamed(conn: sqlite3.Connection, item: Item) -> bool:
@@ -222,6 +224,25 @@ def relocated(conn: sqlite3.Connection, item: Item) -> bool:
         if "title" in read or "location" in read:
             return (read.get("location") or None) != (item.location or None)
     return False
+
+
+def realerted(conn: sqlite3.Connection, item: Item) -> bool:
+    """Whether you changed its alert here (21 Dec): it isn't the one its calendar had when Friday last read it (kept on
+    the latest it accepted from the calendar, by suggesting.keep_alerts). One Friday made has its own; one read before
+    alerts were kept keeps the calendar's until it's read again."""
+    for r in rows(
+        conn,
+        "SELECT input FROM suggestions WHERE item_id = ? AND status = 'accepted' ORDER BY id DESC",
+        [item.id],
+    ):
+        read = json.loads(r["input"] or "{}")
+        return "alert_min" in read and read["alert_min"] != item.alert_min
+    return True
+
+
+def alarms(item: Item) -> list[int]:
+    """Its alert as the Mac app sets alarms: minutes before it starts; [] for none."""
+    return [] if item.alert_min is None else [item.alert_min]
 
 
 class NeedsSignIn(Exception):

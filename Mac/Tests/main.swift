@@ -264,6 +264,44 @@ test("a change Friday asks of a Mac event: which occurrence, and what it changes
           "taken off")
 }
 
+test("an event's alert: its nearest alarm read, and the one Friday sends set (21 Dec)") {
+    let event = EKEvent(eventStore: EKEventStore())
+    event.title = "Dentist"
+    event.startDate = Date(timeIntervalSince1970: 1_792_944_000)
+    event.endDate = event.startDate.addingTimeInterval(3600)
+    check(MacPayload.alertMinutes(event) == nil, "no alarm: none")
+    event.addAlarm(EKAlarm(relativeOffset: -15 * 60))
+    event.addAlarm(EKAlarm(relativeOffset: -24 * 3600))
+    check(MacPayload.alertMinutes(event) == 15, "its nearest: 15 minutes before")
+    let at = EKEvent(eventStore: EKEventStore())
+    at.startDate = event.startDate
+    at.endDate = event.endDate
+    at.addAlarm(EKAlarm(absoluteDate: event.startDate.addingTimeInterval(-10 * 60)))
+    check(MacPayload.alertMinutes(at) == 10, "one at a moment: from its start")
+
+    let times: [String: Any] = ["start": "2026-10-25T16:00:00Z", "end": "2026-10-25T17:00:00Z", "all_day": false]  // its own
+    check(!MacWriter.change(event, to: times.merging(["alerts": NSNull()]) { $1 }), "none sent: its alarms stay")
+    check(event.alarms?.count == 2, "both kept")
+    check(MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "changed here")
+    check(MacPayload.alertMinutes(event) == 30 && event.alarms?.count == 2, "its alert, the one a day before kept")
+    check(MacWriter.change(event, to: times.merging(["alerts": [2880]]) { $1 }), "two days before")
+    check(MacPayload.alertMinutes(event) == 2880 && event.alarms?.count == 1, "the nearer one goes: it's the nearest")
+    check(MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "back")
+    check(!MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "the same again changes nothing")
+    check(MacWriter.change(event, to: times.merging(["alerts": [Int]()]) { $1 }), "taken off")
+    check(MacPayload.alertMinutes(event) == nil && (event.alarms ?? []).isEmpty, "no alarms left")
+
+    let store = EKEventStore()
+    let sent = EKEvent(eventStore: store)
+    sent.calendar = EKCalendar(for: .event, eventStore: store)
+    sent.title = "Dentist"
+    sent.startDate = event.startDate
+    sent.endDate = event.endDate
+    check(MacPayload.event(sent)?["alert_min"] is NSNull, "sent to Friday: none, said")
+    sent.addAlarm(EKAlarm(relativeOffset: -5 * 60))
+    check(MacPayload.event(sent)?["alert_min"] as? Int == 5, "sent to Friday: 5 minutes before")
+}
+
 test("new events Friday made are made once") {
     let defaults = UserDefaults(suiteName: "friday-tests-\(UUID().uuidString)")!
     let made = Made(defaults: defaults)

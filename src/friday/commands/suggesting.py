@@ -212,7 +212,8 @@ def all_day_left_out(
 def keep_alerts(conn: sqlite3.Connection, source_id: int, found: list[Found]) -> None:
     """Each event's alert as its calendar has it now, kept on what Friday made of it, quietly (21 Dec, approved:
     UI/goals-4-2/notifications.html, "one from your calendars keeps the alert it has there"): a changed alert isn't a
-    change to decide, so it's never asked about. Read in each event's every version."""
+    change to decide, so it's never asked about. Only when the calendar's changed since Friday last read it (kept on
+    the latest it accepted from the calendar), so one you changed here isn't put back before it goes there."""
     for f in found:
         if f.event is None:
             continue
@@ -221,9 +222,17 @@ def keep_alerts(conn: sqlite3.Connection, source_id: int, found: list[Found]) ->
             conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, f.external_id]
         ):
             for item in made_items(conn, raw["id"]):
+                read = one(
+                    conn,
+                    "SELECT id, input FROM suggestions WHERE item_id = ? AND status = 'accepted' ORDER BY id DESC",
+                    [item["id"]],
+                )
+                if read is None or json.loads(read["input"] or "{}").get("alert_min", -1) == alert:
+                    continue  # the calendar's hasn't changed: one you changed here waits to go there (realerted)
+                conn.execute("UPDATE items SET alert_min = ? WHERE id = ? AND when_kind = 'fixed'", [alert, item["id"]])
                 conn.execute(
-                    "UPDATE items SET alert_min = ? WHERE id = ? AND when_kind = 'fixed' AND alert_min IS NOT ?",
-                    [alert, item["id"], alert],
+                    "UPDATE suggestions SET input = json_set(coalesce(input, '{}'), '$.alert_min', ?) WHERE id = ?",
+                    [alert, read["id"]],
                 )
 
 

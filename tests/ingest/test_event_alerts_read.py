@@ -48,8 +48,9 @@ def test_an_all_day_ones_alarm_counts_from_its_midnight() -> None:
     assert feed(alarm(":-PT15H"), when=day).event.alert_min == 15 * 60  # the day before at 9am
 
 
-def test_the_first_of_two_alarms() -> None:
+def test_of_two_alarms_the_one_nearest_the_event() -> None:
     assert feed(alarm(":-PT10M") + alarm(":-P1D")).event.alert_min == 10
+    assert feed(alarm(":-P1D") + alarm(":-PT10M")).event.alert_min == 10
 
 
 # Google

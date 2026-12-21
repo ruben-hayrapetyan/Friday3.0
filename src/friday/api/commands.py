@@ -1107,6 +1107,7 @@ class MacEvent(Model):
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
     location: str = ""  # where it is, as Calendar has it
+    alert_min: int | None = Field(None, ge=0)  # its first alarm, minutes before it starts; none: no alarm (21 Dec)
 
 
 class MacWrittenInput(Model):

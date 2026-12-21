@@ -25102,6 +25102,18 @@
       "type": "string",
       "title": "Location",
       "default": ""
+     },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
      }
     },
     "additionalProperties": false,
@@ -25500,6 +25512,20 @@
        }
       ],
       "title": "Rule"
+     },
+     "alerts": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alerts"
      }
     },
     "additionalProperties": false,

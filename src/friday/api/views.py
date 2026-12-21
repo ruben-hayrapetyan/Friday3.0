@@ -723,6 +723,8 @@ class MacWriteOut(Model):
     notes: str | None = None  # a new event's notes
     rule: str | None = None  # a repeat's RRULE ("FREQ=WEEKLY;BYDAY=FR"; an UNTIL in the Mac's own time); end_repeat:
     # only the end, "UNTIL=YYYYMMDD" (that day's times kept) or "" (never)
+    alerts: list[int] | None = None  # its alarms, minutes before it starts, when you changed its alert here ([]: none;
+    # always for a new one); else the calendar's stay (21 Dec)
 
 
 class RuleReadOut(Model):

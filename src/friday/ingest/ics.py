@@ -163,8 +163,10 @@ def event(component: Any, tz: str, moved: Iterable[str] = ()) -> Event | None:
 
 
 def alarm_minutes(component: Any, start: Any) -> int | None:
-    """An event's first alarm, minutes before it starts (21 Dec): a TRIGGER before its start ("-PT15M"), at it, or at a
-    moment (VALUE=DATE-TIME); an all-day one's counts from its midnight. None: no alarm."""
+    """An event's alert, its alarm nearest it, minutes before it starts (21 Dec, as the Mac's and Google's): a TRIGGER
+    before its start ("-PT15M"), at it, or at a moment (VALUE=DATE-TIME); an all-day one's counts from its midnight.
+    None: no alarm."""
+    found = []
     for alarm in component.walk("VALARM"):
         trigger = alarm.get("TRIGGER")
         at = getattr(trigger, "dt", None)
@@ -177,8 +179,8 @@ def alarm_minutes(component: Any, start: Any) -> int | None:
             before = begins - at
         else:
             continue
-        return max(0, int(before.total_seconds() // 60))
-    return None
+        found.append(max(0, int(before.total_seconds() // 60)))
+    return min(found, default=None)
 
 
 def skipped(component: Any, tz: str, moved: Iterable[str] = ()) -> str:
