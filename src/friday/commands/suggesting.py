@@ -50,6 +50,7 @@ def take(
         "UPDATE sources SET last_error = NULL, failures = 0, last_sync_utc = ? WHERE id = ?",
         [format_utc(now_utc), source["id"]],
     )
+    keep_alerts(conn, source["id"], found)
     made = 0
     fresh = [(raw_id, f) for f in found if (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]
     sorted_by = sort_fresh(conn, source, [f for _, f in fresh], settings, now_utc, user_id, client)
@@ -206,6 +207,24 @@ def all_day_left_out(
         return []
     events = [m for m in made_items(conn, raw_id) if m["start_utc"] and m["preset"] != "Exam prep"]
     return ahead_drops(events, now_utc, until)
+
+
+def keep_alerts(conn: sqlite3.Connection, source_id: int, found: list[Found]) -> None:
+    """Each event's alert as its calendar has it now, kept on what Friday made of it, quietly (21 Dec, approved:
+    UI/goals-4-2/notifications.html, "one from your calendars keeps the alert it has there"): a changed alert isn't a
+    change to decide, so it's never asked about. Read in each event's every version."""
+    for f in found:
+        if f.event is None:
+            continue
+        alert = f.event.alert_min
+        for raw in rows(
+            conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, f.external_id]
+        ):
+            for item in made_items(conn, raw["id"]):
+                conn.execute(
+                    "UPDATE items SET alert_min = ? WHERE id = ? AND when_kind = 'fixed' AND alert_min IS NOT ?",
+                    [alert, item["id"], alert],
+                )
 
 
 def made_item(conn: sqlite3.Connection, raw_id: int) -> dict[str, Any] | None:

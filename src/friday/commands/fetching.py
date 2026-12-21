@@ -152,6 +152,7 @@ def read_calendars(
     kv_set(conn, "google_calendars", listed, user_id)
     seed_calendars(conn, settings["gcal"], listed, user_id)
     owners = {c["id"]: c.get("account", google_auth.LEGACY) for c in listed}
+    alerts = {c["id"]: c.get("alert") for c in listed}  # each calendar's default alert, for events that don't say
     tz, since = settings["time"].timezone, now_utc - 24 * 60
     until = now_utc + settings["time"].allocator_weeks * 7 * 24 * 60
     made = 0
@@ -172,7 +173,10 @@ def read_calendars(
             series = {e.get("recurringEventId", "") for e in events} - {""}
             rules = gcal.repeat_rules(google, calendar_id, series)
             keep_calendar_rules(conn, user_id, {k: str(v) for k, v in rules.items() if v}, format_utc(now_utc))
-            found = (ics.google_event(e, tz, way, rules.get(e.get("recurringEventId", ""))) for e in events)
+            found = (
+                ics.google_event(e, tz, way, rules.get(e.get("recurringEventId", "")), alerts.get(calendar_id))
+                for e in events
+            )
             return [f for f in found if f is not None]
 
         made += take(conn, source, read, settings, now_utc, user_id, until, client, since)
