@@ -434,12 +434,25 @@ struct EventDraft: Equatable {
     var end: String
     var every = ""  // a repeat's rule, as the Mac's choices give it ("rrule:FREQ=DAILY"); "" doesn't repeat
     var calendar: String? = nil  // its calendar's id, "" only Friday; none: where new events go (Settings on the Mac)
+    var alert: Int? = 10  // minutes before it starts, none for no alert; a new one's 10 (21 Dec, as the Mac's)
+
+    /// A new event's alert: 10 minutes before; an all-day one, the day before at 9am (web/src/shell/alerts.ts).
+    static func firstAlert(allDay: Bool) -> Int { allDay ? 15 * 60 : 10 }
+
+    /// The Alert row's choices, as Calendar's: none, at its start, minutes to a week before (an all-day one's at 9am
+    /// some days before); and the one it has, if its calendar gave it another.
+    static func alertChoices(_ current: Int?, allDay: Bool) -> [Int?] {
+        let usual: [Int?] = allDay ? [nil, 900, 2340, 3780, 9540] : [nil, 0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080]
+        guard let current, !usual.contains(current) else { return usual }
+        return [nil] + (usual.compactMap { $0 } + [current]).sorted().map { Optional($0) }
+    }
 
     /// An event as it is, to change: its title, place, notes, times, calendar.
     static func of(_ e: Snapshot.Event, in s: Snapshot) -> EventDraft {
         var d = EventDraft(title: e.title, location: e.location ?? "", notes: e.notes ?? "", allDay: e.isAllDay,
                            start: e.start ?? "", end: e.end ?? "")
         d.calendar = s.calendarTargets?.first { $0.name == e.calendar }?.id ?? ""
+        d.alert = e.alertMin
         return d
     }
 
@@ -459,6 +472,7 @@ struct EventDraft: Equatable {
     var day: String { String(start.prefix(10)) }
 
     mutating func setAllDay(_ on: Bool) {
+        if alert == EventDraft.firstAlert(allDay: !on) { alert = EventDraft.firstAlert(allDay: on) }  // as the Mac's pane
         allDay = on
         start = on ? "\(day)T00:00" : "\(day)T09:00"
         end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"

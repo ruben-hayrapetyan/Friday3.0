@@ -39,7 +39,7 @@ describe("the settings page", () => {
     const { user } = await openFriday("/settings/shortcuts")
     const nav = screen.getByText("Appearance").closest("nav")!
     const sections = within(nav).getAllByRole("link").map((a) => a.textContent)
-    expect(sections).toEqual(["Appearance", "Calendars", "Tags/Kinds", "Schedule", "Repeating", "Breaks", "Integrations", "Phone", "Tokens", "Shortcuts", "Updates", "Advanced"])
+    expect(sections).toEqual(["Appearance", "Calendars", "Tags/Kinds", "Schedule", "Repeating", "Breaks", "Inbox notifications", "Integrations", "Phone", "Tokens", "Shortcuts", "Updates", "Advanced"])
     expect(screen.getByText("Changes apply right away")).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Back to plan" }))
     await waitFor(() => expect(window.location.hash).toBe("#/"))
@@ -582,5 +582,21 @@ describe("Advanced", () => {
     undo.push(answer("status", () => ({ json: { ...status, problems: ["plugin lab.py: SyntaxError on line 3"] } })))
     await openFriday("/settings/advanced")
     expect(await screen.findByText("plugin lab.py: SyntaxError on line 3")).toBeTruthy()
+  })
+})
+
+describe("Settings → Inbox notifications (21 Dec, approved: UI/goals-4-2/notifications.html)", () => {
+  it("is one switch, on to start, for all your devices; the rest says where it is", async () => {
+    const brief = (await friday.q<{ notify: { morning_brief: boolean } }>("settings")).notify.morning_brief
+    const { user } = await openFriday("/settings/notifications")
+    expect((await screen.findAllByText("Inbox notifications")).some((e) => e.classList.contains("fr-h"))).toBe(true) // its title
+    const inbox = await waitFor(() => field("Tell me about new things in my Inbox"))
+    expect(within(inbox).getByRole("button", { name: "On" }).getAttribute("aria-pressed")).toBe("true")
+    expect(screen.getByText(/Events alert as each one’s Alert says, set on the event\. To quiet a device, use its own Notifications settings\./)).toBeTruthy()
+    await user.click(within(inbox).getByRole("button", { name: "Off" }))
+    expect((await waitForSent("settings_set")).body).toMatchObject({ key: "notify", value: { inbox: false, morning_brief: brief } }) // the brief's kept as it was
+    await waitFor(async () => expect((await friday.q<{ notify: { inbox: boolean } }>("settings")).notify.inbox).toBe(false))
+    await user.click(within(field("Tell me about new things in my Inbox")).getByRole("button", { name: "On" }))
+    expect((await waitForSent("settings_set")).body).toMatchObject({ key: "notify", value: { inbox: true } })
   })
 })

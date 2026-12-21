@@ -20,6 +20,26 @@ struct Words {
         return "\(twelve)\(minute == 0 ? "" : String(format: ":%02d", minute))\(hour % 24 < 12 ? "am" : "pm")"
     }
 
+    /// An event's alert, as the Mac's Alert row says it (web/src/shell/alerts.ts sayAlert, 21 Dec): "10 minutes
+    /// before"; an all-day one's, a day and a time ("The day before at 9am"); "None".
+    func alert(_ minutes: Int?, allDay: Bool) -> String {
+        guard let minutes else { return "None" }
+        let day = 24 * 60
+        if allDay {
+            let days = (minutes + day - 1) / day
+            let at = days * day - minutes
+            let time = clockTime(String(format: "%02d:%02d", at / 60, at % 60))
+            let before = days == 0 ? "On the day" : days == 1 ? "The day before" : days == 7 ? "1 week before" : "\(days) days before"
+            return "\(before) at \(time)"
+        }
+        if minutes == 0 { return "At its start" }
+        let count = { (n: Int, unit: String) in "\(n) \(unit)\(n == 1 ? "" : "s")" }
+        if minutes % (7 * day) == 0 { return "\(count(minutes / (7 * day), "week")) before" }
+        if minutes % day == 0 { return "\(count(minutes / day, "day")) before" }
+        let parts = [minutes / 60 > 0 ? count(minutes / 60, "hour") : "", minutes % 60 > 0 ? count(minutes % 60, "minute") : ""]
+        return "\(parts.filter { !$0.isEmpty }.joined(separator: " ")) before"
+    }
+
     /// "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off (US order, the user's choice 13 Dec); a
     /// bare date has no time. A time at your day start is the end of the day before.
     func when(_ local: String, today: String) -> String {

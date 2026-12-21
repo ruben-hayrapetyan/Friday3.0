@@ -513,14 +513,17 @@ class EstimateSettings(Model):
 
 
 class NotifySettings(Model):
-    """What notifications left when they were removed (27 Oct: "remove notifications"): the morning brief's switch,
-    and the address your phone reaches Friday at, for the links in the Friday calendar's events. A setting saved
-    before then (its channels, quiet hours, kinds) still reads: what's gone is dropped, and its brief switch kept."""
+    """The morning brief's switch, the address your phone reaches Friday at (for the links in the Friday calendar's
+    events), and the one switch notifications have (21 Dec, approved: UI/goals-4-2/notifications.html): the Inbox's
+    new things, on all your devices. An event alerts as its own Alert says; a device is quieted in its own settings.
+    A setting saved before notifications were removed (27 Oct: its channels, quiet hours, kinds) still reads: what's
+    gone is dropped, and its brief switch kept."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     app_url: str | None = None  # e.g. a tailnet https URL
     morning_brief: bool = True  # open the brief with Friday's first look each morning
+    inbox: bool = True  # tell you about each new thing in your Inbox, once (Settings → Inbox notifications)
 
     @model_validator(mode="before")
     @classmethod

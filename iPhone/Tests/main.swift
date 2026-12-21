@@ -1237,6 +1237,86 @@ await test("phone: an event added shows on the calendar at once, and is sent as 
     check(phone.said == Said(message: "Added Study group", ok: true, undo: 51), "as the Mac's pane says it")
 }
 
+await test("an event's alert (21 Dec): in the Mac's words, its choices, a new one's, and an all-day one's") {
+    let w = Words()
+    check(w.alert(nil, allDay: false) == "None", "none")
+    check(w.alert(0, allDay: false) == "At its start", "at its start")
+    check(w.alert(10, allDay: false) == "10 minutes before", "10 minutes")
+    check(w.alert(1, allDay: false) == "1 minute before", "one minute")
+    check(w.alert(90, allDay: false) == "1 hour 30 minutes before", "an hour and a half")
+    check(w.alert(2880, allDay: false) == "2 days before", "two days")
+    check(w.alert(10080, allDay: false) == "1 week before", "a week")
+    check(w.alert(900, allDay: true) == "The day before at 9am", "all day: the day before at 9am")
+    check(w.alert(2340, allDay: true) == "2 days before at 9am", "two days before at 9am")
+    check(w.alert(0, allDay: true) == "On the day at 12am", "at its midnight")
+    check(EventDraft.alertChoices(10, allDay: false) == [nil, 0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080], "as Calendar's")
+    check(EventDraft.alertChoices(45, allDay: false).contains(45), "a calendar's own among them")
+    check(EventDraft.alertChoices(900, allDay: true) == [nil, 900, 2340, 3780, 9540], "an all-day one's")
+
+    var draft = EventDraft.on("2026-11-12", now: "2026-11-12T14:20")
+    check(draft.alert == 10, "a new one: 10 minutes before")
+    draft.setAllDay(true)
+    check(draft.alert == 900, "made all day: the day before at 9am")
+    draft.setAllDay(false)
+    check(draft.alert == 10, "and back")
+    draft.alert = 30
+    draft.setAllDay(true)
+    check(draft.alert == 30, "one you chose stays")
+
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(s.alerts == true, "this Mac keeps alerts")
+    let lab = s.plan.fixed.first { $0.title == "Chem lab" }!
+    check(lab.alertMin == 10, "an event's, from the Mac")
+    check(EventDraft.of(lab, in: s).alert == 10, "opened: its alert")
+}
+
+await test("phone: an event's alert is sent with a new one, and when changed, shown at once") {
+    let (phone, zone) = await linked()
+    var draft = EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00")
+    draft.title = "Study group"
+    draft.alert = nil
+    await phone.addEvent(draft)
+    check(input(zone.commands[0]).keys.contains("alert_min") && input(zone.commands[0])["alert_min"] is NSNull,
+          "a new one's, none said: \(input(zone.commands[0]))")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added", id: 51)
+    await phone.refresh()
+
+    let (p, z) = await linked()
+    let lab = p.shown!.plan.fixed.first { $0.title == "Chem lab" }!
+    await p.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                      notes: "Goggles", alert: lab.alertMin)
+    check(!input(z.commands[0]).keys.contains("alert_min"), "untouched: not sent")
+    z.macAnswers(z.commands[0], ok: true, message: "Saved", id: 52)
+    await p.refresh()
+    await p.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                      notes: "Goggles", alert: 30)
+    check(input(z.commands.last!)["alert_min"] as? Int == 30, "changed: sent")
+    check(p.shown!.plan.fixed.first { $0.id == lab.id }?.alertMin == 30, "shown at once")
+    z.macAnswers(z.commands.last!, ok: true, message: "Saved", id: 53)
+    await p.refresh()
+    await p.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                      notes: "Goggles", alert: nil)
+    check(input(z.commands.last!)["alert_min"] is NSNull, "none: sent as none")
+}
+
+await test("phone: a Mac that doesn't keep alerts is sent none (it would refuse one it doesn't know)") {
+    let zone = MemoryZone()
+    zone.macSaves(changed { $0.removeValue(forKey: "alerts") })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    check(phone.shown?.alerts != true, "an older Mac's snapshot doesn't say")
+    var draft = EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00")
+    draft.title = "Study group"
+    await phone.addEvent(draft)
+    check(!input(zone.commands[0]).keys.contains("alert_min"), "a new one: none sent")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added", id: 51)
+    await phone.refresh()
+    let lab = phone.shown!.plan.fixed.first { $0.title == "Chem lab" }!
+    await phone.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: "", notes: "x",
+                          alert: 30)
+    check(!input(zone.commands.last!).keys.contains("alert_min"), "an edit: none sent")
+}
+
 await test("Friday's ring: as far round the week as the Mac's icon, closed on Friday") {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "America/New_York")!

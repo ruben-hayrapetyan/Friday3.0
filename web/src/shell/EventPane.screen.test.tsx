@@ -446,3 +446,69 @@ describe("an event's calendar, changed as Calendar changes it", () => {
     await waitFor(async () => expect(((await friday.q("item", { id: String(made.item.id) })) as { item: { calendar: string | null } }).item.calendar).toBe("Home move"))
   })
 })
+
+describe("an event's Alert (21 Dec, approved: UI/goals-4-2/notifications.html)", () => {
+  const alert = () => screen.getByRole("group", { name: "Alert" })
+  const pressed = () => within(alert()).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent
+
+  it("a new one alerts 10 minutes before, an all-day one the day before at 9am; None is sent as none", async () => {
+    const { user } = await openFriday("/")
+    await host("newEvent")
+    await user.type(await screen.findByRole("textbox", { name: "Title" }), "Advising")
+    const day = dayOn(4)
+    fireEvent.change(screen.getByLabelText("Day"), { target: { value: day } })
+    expect(pressed()).toBe("10 min before")
+    await user.click(screen.getByRole("switch", { name: "All day" }))
+    expect(pressed()).toBe("Day before, 9am")
+    await user.click(screen.getByRole("switch", { name: "All day" }))
+    expect(pressed()).toBe("10 min before")
+    await user.click(within(alert()).getByRole("button", { name: "None" }))
+    await user.click(screen.getByRole("button", { name: "Add" }))
+    expect((await waitForSent("add")).body).toMatchObject({ title: "Advising", alert_min: null })
+  })
+
+  it("an untouched new one leaves it to Friday: 10 minutes before", async () => {
+    const { user } = await openFriday("/")
+    await host("newEvent")
+    await user.type(await screen.findByRole("textbox", { name: "Title" }), "Haircut")
+    await user.click(screen.getByRole("button", { name: "Add" }))
+    expect((await waitForSent("add")).body).not.toHaveProperty("alert_min")
+    await waitFor(async () => expect((await friday.q<{ title: string; alert_min: number | null }[]>("events", { text: "Haircut", limit: "5" }))[0]?.alert_min).toBe(10))
+  })
+
+  it("one opened again shows its alert; Other… picks any other, sent with Save", async () => {
+    const day = dayOn(5)
+    await friday.c("add", { title: "Dentist checkup", when: "fixed", start: `${day}T10:00`, end: `${day}T11:00`, alert_min: 45 })
+    const { user } = await openFriday("/")
+    await openEvent(user, "Dentist checkup")
+    expect(pressed()).toBe("Other…")
+    expect(screen.getByRole("button", { name: "Alert time" }).textContent).toContain("45 minutes before")
+    await user.click(screen.getByRole("button", { name: "Alert time" }))
+    await user.click(screen.getByRole("option", { name: "1 hour before" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect((await waitForSent("edit")).body).toMatchObject({ alert_min: 60 })
+  })
+
+  it("a saved one made all day goes from 10 minutes before to the day before at 9am", async () => {
+    const day = dayOn(6)
+    await friday.c("add", { title: "Career fair", when: "fixed", start: `${day}T10:00`, end: `${day}T11:00` })
+    const { user } = await openFriday("/")
+    await openEvent(user, "Career fair")
+    expect(pressed()).toBe("10 min before")
+    await user.click(screen.getByRole("switch", { name: "All day" }))
+    expect(pressed()).toBe("Day before, 9am")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect((await waitForSent("edit")).body).toMatchObject({ alert_min: 900 })
+  })
+
+  it("Save without touching it doesn't send it: a calendar's own stays as the calendar has it", async () => {
+    const day = dayOn(5)
+    await friday.c("add", { title: "Gym session", when: "fixed", start: `${day}T07:00`, end: `${day}T08:00`, alert_min: 0 })
+    const { user } = await openFriday("/")
+    await openEvent(user, "Gym session")
+    expect(pressed()).toBe("At start")
+    await user.type(screen.getByRole("textbox", { name: "Notes" }), "Legs")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect((await waitForSent("edit")).body).not.toHaveProperty("alert_min")
+  })
+})

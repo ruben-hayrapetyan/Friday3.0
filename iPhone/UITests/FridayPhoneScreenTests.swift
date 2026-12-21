@@ -363,6 +363,24 @@ final class FridayPhoneScreenTests: XCTestCase {
         app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = nil
     }
 
+    func testAnEventsAlertIsOnItsDetails() {
+        // 21 Dec, approved: UI/goals-4-2/notifications.html, "the same row on the phone": the event's Alert, set on it
+        let lab = block("Chemistry Lab")
+        XCTAssert(lab.waitForExistence(timeout: 30))
+        lab.tap()
+        XCTAssert(app.buttons["event.edit"].waitForExistence(timeout: 5))
+        app.buttons["event.edit"].tap()
+        XCTAssert(app.navigationBars["Edit event"].waitForExistence(timeout: 5))
+        let alert = app.buttons["event.alert"]
+        XCTAssert(alert.waitForExistence(timeout: 5), "its Alert row")
+        XCTAssert(alert.label.contains("10 minutes before"), "its calendar's: \(alert.label)")
+        shot("event-alert")
+        alert.tap()
+        XCTAssert(app.buttons["1 hour before"].waitForExistence(timeout: 5), "the choices, as Calendar's")
+        app.buttons["1 hour before"].tap()
+        XCTAssert(app.buttons["event.alert"].label.contains("1 hour before"), "chosen: \(app.buttons["event.alert"].label)")
+    }
+
     func testTryElsewhereOnTheSampleSaysItCant() {
         // 17 Dec: Try elsewhere is the Mac's planner's to answer; the sample week, with no Mac, says so
         let paper = block("Research paper")

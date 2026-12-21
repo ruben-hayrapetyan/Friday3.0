@@ -9392,6 +9392,11 @@ export interface components {
             version: number;
             /** Made */
             made: string;
+            /**
+             * Alerts
+             * @default true
+             */
+            alerts?: boolean;
             /** Generation */
             generation: number;
             /**

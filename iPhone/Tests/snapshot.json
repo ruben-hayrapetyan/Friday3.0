@@ -1,5 +1,6 @@
 {
  "ahead": [],
+ "alerts": true,
  "alongside": [],
  "badge": 1,
  "break_days": [],
@@ -1269,6 +1270,7 @@
   },
   "fixed": [
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": null,
     "background": false,
@@ -1326,6 +1328,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": null,
     "background": false,
@@ -1436,6 +1439,7 @@
  },
  "todos": [
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -1493,6 +1497,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -1550,6 +1555,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,

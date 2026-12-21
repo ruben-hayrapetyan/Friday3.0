@@ -25,6 +25,7 @@ import { EndsChoice } from "./EndsChoice"
 import { type EventDraft, useShell } from "./ShellContext"
 import { useSeriesRow } from "@/settings/Repeating"
 import { TimeInput } from "@/components/fr/TimeInput"
+import { alertQuick, firstAlert, isQuick, otherAlerts } from "./alerts"
 
 
 /** A new event's draft: an hour from the quarter hour it was asked for. */
@@ -34,7 +35,7 @@ export function draftAt(start: string, end?: string): EventDraft {
 
 /** An event to edit, as the drawer holds it. */
 export function draftOf(
-  item: Pick<Item, "id" | "title" | "start" | "end" | "series_id" | "color" | "notes" | "calendar" | "saves_to_calendar" | "calendar_repeat" | "chroma_color" | "category" | "category_color" | "calendar_color" | "location">,
+  item: Pick<Item, "id" | "title" | "start" | "end" | "series_id" | "color" | "notes" | "calendar" | "saves_to_calendar" | "calendar_repeat" | "chroma_color" | "category" | "category_color" | "calendar_color" | "location" | "alert_min">,
 ): EventDraft {
   const start = item.start ?? ""
   const end = item.end ?? start
@@ -45,7 +46,8 @@ export function draftOf(
     start,
     end,
     allDay,
-    was: { start, allDay, title: item.title },
+    was: { start, allDay, title: item.title, alert: item.alert_min },
+    alert: item.alert_min,
     color: item.color ?? null,
     notes: item.notes ?? "",
     location: item.location ?? "",
@@ -161,7 +163,9 @@ export function EventPane({ draft }: { draft: EventDraft }) {
       // Whether it keeps its time from work only changes with all day: saving anything else used to send it, and
       // undid "Skip it" (8 Nov).
       const allDayChanged = isNew || draft.allDay !== (draft.was?.allDay ?? draft.allDay)
-      const fields = { title: draft.title.trim(), start: draft.start, end: draft.end, color: draft.color, notes: draft.notes, location: draft.location.trim() || null, ...(allDayChanged ? { blocks_time: !draft.allDay } : {}) }
+      // its alert only when you set it (21 Dec): a calendar's own stays as the calendar has it, a new one's is Friday's
+      const alerted = draft.alert !== undefined && draft.alert !== draft.was?.alert
+      const fields = { title: draft.title.trim(), start: draft.start, end: draft.end, color: draft.color, notes: draft.notes, location: draft.location.trim() || null, ...(allDayChanged ? { blocks_time: !draft.allDay } : {}), ...(alerted ? { alert_min: draft.alert } : {}) }
       if (staged !== null) {
         const was = w.changes[staged].input as Record<string, unknown>
         whatIf.replace(staged, { ...(was.calendar !== undefined ? { calendar: was.calendar } : {}), ...fields, when: "fixed" })
@@ -214,10 +218,13 @@ export function EventPane({ draft }: { draft: EventDraft }) {
     if (toMin(end) <= toMin(draft.start)) end = `${addDays(day, 1)}T${time}` // past midnight
     set({ end })
   }
+  // an alert at the other kind's first one goes to this kind's (10 minutes before ↔ the day before at 9am)
+  const alertFor = (on: boolean) => (draft.alert === firstAlert(!on) ? { alert: firstAlert(on) } : {})
   const setAllDay = (on: boolean) =>
     on
-      ? set({ allDay: true, start: `${day}T00:00`, end: `${addDays(day, 1)}T00:00` })
-      : set({ allDay: false, start: `${day}T09:00`, end: `${day}T10:00` })
+      ? set({ allDay: true, start: `${day}T00:00`, end: `${addDays(day, 1)}T00:00`, ...alertFor(on) })
+      : set({ allDay: false, start: `${day}T09:00`, end: `${day}T10:00`, ...alertFor(on) })
+  const alert = draft.alert === undefined ? firstAlert(draft.allDay) : draft.alert
   return (
     <div
       onKeyDown={(e) => {
@@ -355,6 +362,22 @@ export function EventPane({ draft }: { draft: EventDraft }) {
             {external && <span style={{ color: "var(--color-neutral-500)" }}> · its repeat's calendar is changed there</span>}
           </span>
         )}
+      </Row>
+      <Row label="Alert">
+        {/* Its alert, set only here, as in Apple's Calendar (21 Dec, approved: UI/goals-4-2/notifications.html). */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+          <Seg
+            label="Alert"
+            size="small"
+            options={alertQuick(draft.allDay)}
+            value={isQuick(alert, draft.allDay) ? (alert === null ? "none" : String(alert)) : "other"}
+            onPick={(v) => {
+              if (v !== "other") return set({ alert: v === "none" ? null : Number(v) })
+              if (isQuick(alert, draft.allDay)) set({ alert: draft.allDay ? 2340 : 15 }) // Other… starts at its list's usual one
+            }}
+          />
+          {!isQuick(alert, draft.allDay) && <Menu label="Alert time" value={String(alert)} onPick={(v) => set({ alert: Number(v) })} options={otherAlerts(alert, draft.allDay)} />}
+        </div>
       </Row>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <span className="fr-eyebrow">Color</span>

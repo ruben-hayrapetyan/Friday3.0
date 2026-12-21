@@ -235,7 +235,10 @@ def term(student: Student, today: date, early: bool = False) -> Sample:
         prelims = tuple(p for p in student.prelims if p.day < 0)
         student = replace(student, prelims=prelims, letters=(), work=past, events=then)
     names = calendar_ids(student)
-    google = FakeGoogle({cid: [] for cid in names}, primary="primary@g", names=names)
+    # each calendar's default reminder, as a new Google calendar's: 10 minutes before (the sample's events show alerts)
+    google = FakeGoogle(
+        {cid: [] for cid in names}, primary="primary@g", names=names, reminders=dict.fromkeys(names, 10)
+    )
     events = google.calendars_by_id
     for n, m in enumerate(student.meetings):
         key = f"m{n}"

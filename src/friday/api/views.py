@@ -1229,6 +1229,7 @@ class PhoneSnapshot(Model):
 
     version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
     made: str  # local: when the Mac made it
+    alerts: bool = True  # this Mac keeps events' alerts (21 Dec): the phone shows an event's Alert row only then
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches
     # its answer's, so a moved block doesn't jump back while the Mac plans again (12 Dec)
     generation: int

@@ -18,6 +18,7 @@ import { Repeating } from "./Repeating"
 import { Schedule } from "./Schedule"
 import { Shortcuts } from "./Shortcuts"
 import { BreaksSection } from "./BreaksSection"
+import { InboxNotifications } from "./InboxNotifications"
 import { TagsKinds } from "./TagsKinds"
 import { UpdatesSection } from "./UpdatesSection"
 import { BREAK_ICON } from "@/breaks/words"
@@ -29,6 +30,7 @@ const SECTIONS = [
   { id: "schedule", label: "Schedule", icon: "clock", page: Schedule },
   { id: "repeating", label: "Repeating", icon: "repeat", page: Repeating },
   { id: "breaks", label: "Breaks", icon: BREAK_ICON, page: BreaksSection },
+  { id: "notifications", label: "Inbox notifications", icon: "bell", page: InboxNotifications },
   { id: "integrations", label: "Integrations", icon: "plugs", page: Integrations },
   { id: "phone", label: "Phone", icon: "device-mobile", page: Phone },
   { id: "tokens", label: "Tokens", icon: "key", page: Tokens },

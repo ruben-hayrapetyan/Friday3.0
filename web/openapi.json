@@ -30042,6 +30042,11 @@
       "type": "string",
       "title": "Made"
      },
+     "alerts": {
+      "type": "boolean",
+      "title": "Alerts",
+      "default": true
+     },
      "generation": {
       "type": "integer",
       "title": "Generation"
