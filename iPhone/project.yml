@@ -22,6 +22,8 @@ targets:
       - path: ../Mac/Sources/LinkZone.swift  # the zone the Mac app shares: one file, both apps
       - path: ../Mac/Sources/CloudZone.swift  # that zone in your iCloud
       - path: ../Mac/Shared/FridayCountdown.swift  # how far the week has come to Friday: the ring's, as the Mac's icon
+      - path: ../Mac/Shared/Telling.swift  # what it tells you (21 Dec): the Mac app's notifications, the same here
+      - path: ../Mac/Shared/TellingCenter.swift
       - Resources  # the icon (the Mac's, drawn by iPhone/make-icon.sh) and the privacy manifest
       - Glances/Shared  # what the app and its glances share (20 Dec): the live timer, its Pause and Done, their views
     dependencies:
@@ -71,6 +73,7 @@ targets:
       - path: Sources/Repeats.swift
       - path: ../Mac/Sources/LinkZone.swift
       - path: ../Mac/Shared/FridayCountdown.swift
+      - path: ../Mac/Shared/Telling.swift  # the snapshot's notifications, read
       - path: Resources/Fonts  # the Mac's heading faces, as the app's
     settings:
       base:

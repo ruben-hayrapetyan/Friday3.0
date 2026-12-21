@@ -302,6 +302,21 @@ test("an event's alert: its nearest alarm read, and the one Friday sends set (21
     check(MacPayload.event(sent)?["alert_min"] as? Int == 5, "sent to Friday: 5 minutes before")
 }
 
+test("notifications (21 Dec): the server's answer read, as it says it") {
+    let answer: [String: Any] = [
+        "inbox": true, "clock": "24h",
+        "events": [["id": 4, "title": "Advisor meeting", "start": "2026-10-19T15:00", "at": "2026-10-19T14:50:00-04:00",
+                    "all_day": false, "location": NSNull()]],
+        "waiting": [["key": "suggestion:9", "title": "Problem set 6"]],
+    ]
+    let said = Notifier.said(answer)
+    check(said?.inbox == true && said?.clock == "24h", "the switch and the clock")
+    check(said?.events.first?.allDay == false && said?.events.first?.location == nil, "an event, its fields")
+    check(said.map { Telling.banner($0.events[0], clock: $0.clock ?? "12h").body } == "15:00", "its banner on that clock")
+    check(said?.waiting.map(\.key) == ["suggestion:9"], "what's waiting")
+    check(Notifier.said(nil) == nil && Notifier.said(["nothing": 1]) == nil, "no answer: nothing")
+}
+
 test("new events Friday made are made once") {
     let defaults = UserDefaults(suiteName: "friday-tests-\(UUID().uuidString)")!
     let made = Made(defaults: defaults)

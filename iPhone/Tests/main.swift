@@ -1317,6 +1317,49 @@ await test("phone: a Mac that doesn't keep alerts is sent none (it would refuse 
     check(!input(zone.commands.last!).keys.contains("alert_min"), "an edit: none sent")
 }
 
+await test("telling (21 Dec): the Inbox's new things once, and nothing on a first look or with the switch off") {
+    let w = { (keys: [String]) in keys.map { Telling.Waiting(key: $0, title: "About \($0)") } }
+    let on = { (keys: [String]) in Telling.Said(inbox: true, events: [], waiting: w(keys)) }
+    var (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4"]), seen: nil)
+    check(tell.isEmpty && seen == ["decision:late", "suggestion:4"], "a first look: what's there isn't new")
+    (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4", "suggestion:9"]), seen: seen)
+    check(tell.map(\.key) == ["suggestion:9"], "a new one, told")
+    (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4", "suggestion:9"]), seen: seen)
+    check(tell.isEmpty, "told already: not again")
+    (tell, seen) = Telling.inbox(on(["decision:late"]), seen: seen)
+    check(tell.isEmpty && seen == ["decision:late"], "answered: forgotten")
+    (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4"]), seen: seen)
+    check(tell.map(\.key) == ["suggestion:4"], "back again: new again")
+    let off = Telling.Said(inbox: false, events: [], waiting: w(["decision:late", "suggestion:4", "suggestion:12"]))
+    (tell, seen) = Telling.inbox(off, seen: seen)
+    check(tell.isEmpty && seen.contains("suggestion:12"), "switched off: seen, not told")
+    (tell, _) = Telling.inbox(on(["decision:late", "suggestion:4", "suggestion:12"]), seen: seen)
+    check(tell.isEmpty, "switched on again: not what came while it was off")
+
+    check(Telling.banner(w(["suggestion:9"]))! == ("New in your Inbox", "About suggestion:9"), "one: what it is")
+    check(Telling.banner(w(["a", "b", "c"]))! == ("New in your Inbox", "3 new things"), "several at once: counted")
+    check(Telling.banner([]) == nil, "none: no banner")
+}
+
+await test("telling: an event's banner, and the id its alert goes by") {
+    let lab = Telling.Event(id: 7, title: "Chem lab", start: "2026-10-19T13:00", at: "2026-10-19T12:50:00-04:00",
+                            allDay: false, location: "Baker 200")
+    check(Telling.banner(lab, clock: "12h") == ("Chem lab", "1pm · Baker 200"), "\(Telling.banner(lab, clock: "12h"))")
+    check(Telling.banner(lab, clock: "24h").body == "13:00 · Baker 200", "on a 24-hour clock")
+    let day = Telling.Event(id: 8, title: "Remy's Birthday", start: "2026-10-22T00:00", at: "2026-10-21T09:00:00-04:00",
+                            allDay: true, location: nil)
+    check(Telling.banner(day, clock: "12h") == ("Remy's Birthday", "Thu, all day"), "\(Telling.banner(day, clock: "12h"))")
+    check(Telling.id(lab) == "friday.event.7.2026-10-19T12:50:00-04:00", "its id: the event and its moment")
+    check(Telling.moment(lab) == ISO8601DateFormatter().date(from: "2026-10-19T16:50:00Z"), "the moment, as it says")
+    let moved = Telling.Event(id: 7, title: "Chem lab", start: "2026-10-19T14:00", at: "2026-10-19T13:50:00-04:00",
+                              allDay: false, location: nil)
+    let (remove, add) = Telling.reschedule([moved, day], waiting: [Telling.id(lab), Telling.id(day), "someone.else"])
+    check(remove == [Telling.id(lab)], "moved: the old one taken away, nothing not Friday's: \(remove)")
+    check(add == [moved], "the new time added, the waiting one left: \(add.map(\.title))")
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(s.notifications?.inbox == true, "the snapshot says what to tell: \(String(describing: s.notifications))")
+}
+
 await test("Friday's ring: as far round the week as the Mac's icon, closed on Friday") {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "America/New_York")!

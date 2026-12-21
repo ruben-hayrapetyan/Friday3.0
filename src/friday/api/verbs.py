@@ -847,6 +847,14 @@ VERBS = {
         False,
         "These look alike but aren't the same: stop asking.",
     ),
+    "notifications": Verb(
+        "GET",
+        "/api/q/notifications",
+        commands.Empty,
+        False,
+        False,
+        "What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the",
+    ),
     "now": Verb(
         "GET",
         "/api/q/now",

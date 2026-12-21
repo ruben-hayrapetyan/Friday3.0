@@ -62,7 +62,8 @@ fi
 BUILD_DIR="build"
 APP="$BUILD_DIR/$APP_NAME.app"
 SHARED="Shared"  # the hotkeys and the live Dock icon, from the Swift app Friday grew out of
-SOURCES=(Sources/*.swift "$SHARED/GlobalHotKey.swift" "$SHARED/FridayIcon.swift" "$SHARED/FridayCountdown.swift")
+SOURCES=(Sources/*.swift "$SHARED/GlobalHotKey.swift" "$SHARED/FridayIcon.swift" "$SHARED/FridayCountdown.swift"
+         "$SHARED/Telling.swift" "$SHARED/TellingCenter.swift")
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 TARGET="$(uname -m)-apple-macos14.0"
 SWIFTC=(xcrun swiftc)

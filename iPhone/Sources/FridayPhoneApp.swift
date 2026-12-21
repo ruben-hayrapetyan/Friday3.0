@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// Friday on your iPhone (C94, C142–C145): what Friday on your Mac plans, and the few changes made on the go: add a
 /// to-do or an event, the timer, done, skip, the Inbox's answers. Planning, rules and settings stay on the Mac.
@@ -96,10 +97,18 @@ struct FridayPhoneApp: App {
                     Pushes.whenPushed = { [phone] in
                         await phone.refresh()
                         GlanceSync.update(phone.shown)
+                        if let said = phone.shown?.notifications { await TellingCenter.tell(said) }  // as the Mac's
                     }
+                    UNUserNotificationCenter.current().delegate = TellingInFront.shared
                     GlanceSync.update(phone.shown)
+                    if let said = phone.shown?.notifications { await TellingCenter.tell(said) }
                 }
-                .onChange(of: phone.shown) { _, shown in GlanceSync.update(shown) }
+                .onChange(of: phone.shown) { _, shown in
+                    GlanceSync.update(shown)
+                    // Friday's own events at their alerts, the Inbox's new things once (21 Dec): the linked Mac's, never
+                    // the sample week's
+                    if let said = shown?.notifications { Task { await TellingCenter.tell(said) } }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: Pushes.changed)) { _ in
                     Task { await phone.refresh() }
                 }

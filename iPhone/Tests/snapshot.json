@@ -1113,6 +1113,34 @@
   "1": "2026-10-19T09:00",
   "5": "2026-10-19T11:00"
  },
+ "notifications": {
+  "clock": "12h",
+  "events": [
+   {
+    "all_day": false,
+    "at": "2026-10-19T12:50:00-04:00",
+    "id": 2,
+    "location": null,
+    "start": "2026-10-19T13:00",
+    "title": "Chem lab"
+   },
+   {
+    "all_day": false,
+    "at": "2026-10-20T00:20:00-04:00",
+    "id": 3,
+    "location": null,
+    "start": "2026-10-20T00:30",
+    "title": "Late show"
+   }
+  ],
+  "inbox": true,
+  "waiting": [
+   {
+    "key": "decision:late",
+    "title": "Huge report will be late"
+   }
+  ]
+ },
  "now": {
   "alerts": [
    {

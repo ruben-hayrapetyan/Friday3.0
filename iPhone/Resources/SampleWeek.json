@@ -4518,12 +4518,12 @@
   ],
   "generation": 191,
   "paused": [],
-  "plan_id": 27,
+  "plan_id": 26,
   "provisional": false,
   "sessions": []
  },
  "look": null,
- "made": "2026-11-12T14:00",
+ "made": "2026-11-12T14:01",
  "meals": {
   "again": "lunch",
   "changes": [],
@@ -4602,12 +4602,31 @@
   "579": "2026-11-14T16:00",
   "669": "2026-11-12T17:15"
  },
+ "notifications": {
+  "clock": "12h",
+  "events": [],
+  "inbox": true,
+  "waiting": [
+   {
+    "key": "decision:late",
+    "title": "Research paper will be late"
+   },
+   {
+    "key": "suggestion:150",
+    "title": "Advising appointment"
+   },
+   {
+    "key": "suggestion:151",
+    "title": "Physics practice prelim"
+   }
+  ]
+ },
  "now": {
   "alerts": [
    {
     "item_id": 669,
     "kind": "triage",
-    "latest_start": "2026-11-12T13:59",
+    "latest_start": "2026-11-12T14:00",
     "title": "Research paper"
    }
   ],
@@ -4615,7 +4634,7 @@
    "area": "Math",
    "background": false,
    "cost": {},
-   "end": "2026-11-12T15:15",
+   "end": "2026-11-12T15:16",
    "estimated": true,
    "fixed": false,
    "item_id": 568,
@@ -4649,7 +4668,7 @@
   },
   "swaps": [],
   "then_same": false,
-  "timer_minutes": 30
+  "timer_minutes": 31
  },
  "paints": {
   "kinds": [
@@ -8119,7 +8138,7 @@
   ],
   "generation": 191,
   "paused": [],
-  "plan_id": 27,
+  "plan_id": 26,
   "provisional": false,
   "sessions": [
    {
@@ -10027,11 +10046,11 @@
   ],
   "generation": 191,
   "paused": [],
-  "plan_id": 27,
+  "plan_id": 26,
   "provisional": false,
   "sessions": []
  },
- "plan_id": 27,
+ "plan_id": 26,
  "provisional": false,
  "repeats": [],
  "rules": {
@@ -10096,10 +10115,10 @@
  },
  "suggestions": 2,
  "timer": {
-  "elapsed_s": 1800,
+  "elapsed_s": 1860,
   "item_id": 568,
   "message": "",
-  "minutes": 30,
+  "minutes": 31,
   "started": "2026-11-12T13:30",
   "title": "Math homework 9"
  },

@@ -13792,6 +13792,24 @@
     }
    }
   },
+  "/api/q/notifications": {
+   "get": {
+    "summary": "What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the",
+    "operationId": "notifications",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationsOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/now": {
    "get": {
     "summary": "What's on now, what's next, what else is safe to do, and deadlines needing attention.",
@@ -20079,6 +20097,52 @@
     "type": "object",
     "title": "Empty"
    },
+   "EventAlert": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "start": {
+      "type": "string",
+      "title": "Start"
+     },
+     "at": {
+      "type": "string",
+      "title": "At"
+     },
+     "all_day": {
+      "type": "boolean",
+      "title": "All Day",
+      "default": false
+     },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "start",
+     "at"
+    ],
+    "title": "EventAlert",
+    "description": "An event kept only in Friday, alerting as its Alert says (21 Dec): one on a calendar alerts from that\ncalendar's own app."
+   },
    "EventCalendarInput": {
     "properties": {
      "id": {
@@ -22307,6 +22371,26 @@
      "llm"
     ],
     "title": "InboxOut"
+   },
+   "InboxWaiting": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "title"
+    ],
+    "title": "InboxWaiting",
+    "description": "One thing waiting in the Inbox, for the devices to tell of once."
    },
    "InsightsOut": {
     "properties": {
@@ -27997,6 +28081,42 @@
     ],
     "title": "NotDuplicatesResult"
    },
+   "NotificationsOut": {
+    "properties": {
+     "inbox": {
+      "type": "boolean",
+      "title": "Inbox"
+     },
+     "clock": {
+      "type": "string",
+      "title": "Clock",
+      "default": "12h"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/EventAlert"
+      },
+      "type": "array",
+      "title": "Events",
+      "default": []
+     },
+     "waiting": {
+      "items": {
+       "$ref": "#/components/schemas/InboxWaiting"
+      },
+      "type": "array",
+      "title": "Waiting",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "inbox"
+    ],
+    "title": "NotificationsOut",
+    "description": "What the Mac and each iPhone tell you (21 Dec, approved: UI/goals-4-2/notifications.html): Friday's own events\nat their alerts, nearest first, for two weeks; and what's waiting in the Inbox, said even with its switch off, so\na device keeps it as seen and tells only what's new once it's on."
+   },
    "NowOut": {
     "properties": {
      "current": {
@@ -30046,6 +30166,16 @@
       "type": "boolean",
       "title": "Alerts",
       "default": true
+     },
+     "notifications": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/NotificationsOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "generation": {
       "type": "integer",

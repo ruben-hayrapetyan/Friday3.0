@@ -34,6 +34,7 @@ from friday.commands import (  # noqa: F401
     mail_app,
     moving,
     napping,
+    notifying,
     ongoing,
     optional_events,
     phone_link,

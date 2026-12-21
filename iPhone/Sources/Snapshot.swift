@@ -9,6 +9,7 @@ struct Snapshot: Decodable, Equatable {
     var version: Int
     var made: String
     var alerts: Bool? = nil  // the Mac keeps events' alerts (21 Dec): an event's Alert row shows only then
+    var notifications: Telling.Said? = nil  // what the phone tells you, as the Mac does (21 Dec)
     var generation: Int
     var provisional: Bool? = nil  // the Mac's quick placement while it plans again: not its plan yet
     var timezone: String
