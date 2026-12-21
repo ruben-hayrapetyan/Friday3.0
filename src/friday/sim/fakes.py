@@ -40,12 +40,14 @@ class FakeGoogle:
         names: dict[str, str] | None = None,
         rules: dict[str, str] | None = None,
         roles: dict[str, str] | None = None,
+        reminders: dict[str, int] | None = None,
     ):
         self.calendars_by_id = calendars or {}
         self.rules = rules or {}  # a repeating event's id → its RRULE, for the event its instances come from
         self.primary = primary
         self.names = {cid: cid.split("@")[0] for cid in self.calendars_by_id} | (names or {})
         self.roles = roles or {}  # a calendar's accessRole ("reader" for one shared read-only); else you own it
+        self.reminders = reminders or {}  # a calendar's default pop-up reminder, minutes before its events
         self.ids = itertools.count(1)
         self.writes: list[str] = []
         self.patches: list[dict[str, Any]] = []  # what each patch sent
@@ -64,6 +66,7 @@ class FakeGoogle:
         listed = [
             {"id": c, "summary": self.names[c], "primary": c == self.primary}
             | ({"accessRole": self.roles[c]} if c in self.roles else {})
+            | ({"defaultReminders": [{"method": "popup", "minutes": self.reminders[c]}]} if c in self.reminders else {})
             for c in self.calendars_by_id
         ]
         return Call(lambda: {"items": listed})

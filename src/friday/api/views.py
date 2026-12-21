@@ -726,6 +726,8 @@ class MacWriteOut(Model):
     notes: str | None = None  # a new event's notes
     rule: str | None = None  # a repeat's RRULE ("FREQ=WEEKLY;BYDAY=FR"; an UNTIL in the Mac's own time); end_repeat:
     # only the end, "UNTIL=YYYYMMDD" (that day's times kept) or "" (never)
+    alerts: list[int] | None = None  # its alarms, minutes before it starts, when you changed its alert here ([]: none;
+    # always for a new one); else the calendar's stay (21 Dec)
 
 
 class RuleReadOut(Model):
@@ -1223,6 +1225,36 @@ class TipOut(Model):
     page: str | None = None
 
 
+class EventAlert(Model):
+    """An event kept only in Friday, alerting as its Alert says (21 Dec): one on a calendar alerts from that
+    calendar's own app."""
+
+    id: int  # the item's
+    title: str
+    start: str  # local
+    at: str  # when it alerts, with its offset ("2026-10-19T14:50:00-04:00")
+    all_day: bool = False
+    location: str | None = None
+
+
+class InboxWaiting(Model):
+    """One thing waiting in the Inbox, for the devices to tell of once."""
+
+    key: str  # "decision:late", "suggestion:12": what a device keeps as told
+    title: str
+
+
+class NotificationsOut(Model):
+    """What the Mac and each iPhone tell you (21 Dec, approved: UI/goals-4-2/notifications.html): Friday's own events
+    at their alerts, nearest first, for two weeks; and what's waiting in the Inbox, said even with its switch off, so
+    a device keeps it as seen and tells only what's new once it's on."""
+
+    inbox: bool  # Settings → Inbox notifications
+    clock: str = "12h"  # your Clock setting, for the times the banners say
+    events: list[EventAlert] = []
+    waiting: list[InboxWaiting] = []
+
+
 class PhoneSnapshot(Model):
     """What Friday on your iPhone shows (C94, C143–C145, 9 Dec): the Mac's own answers, put together, so the phone says
     what the Mac's pages say, in their words and numbers. The Mac app's link sends it to the phone through your iCloud
@@ -1230,6 +1262,8 @@ class PhoneSnapshot(Model):
 
     version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
     made: str  # local: when the Mac made it
+    alerts: bool = True  # this Mac keeps events' alerts (21 Dec): the phone shows an event's Alert row only then
+    notifications: NotificationsOut | None = None  # what the phone tells you, as the Mac does (21 Dec)
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches
     # its answer's, so a moved block doesn't jump back while the Mac plans again (12 Dec)
     generation: int

@@ -26,7 +26,8 @@ export interface EventDraft {
   savesToCalendar: boolean // changes here are saved back to it
   calendarRepeat?: boolean // one of a calendar's own repeats: Delete asks whether it goes there too
   auto?: { color: string | null; from: string } // the color it wears with no pigment of its own, and why
-  was?: { start: string; allDay: boolean; title: string } // a saved event as opened: its day ("this and later"), all day, title
+  was?: { start: string; allDay: boolean; title: string; alert?: number | null } // a saved event as opened: its day ("this and later"), all day, title, alert
+  alert?: number | null // minutes before it starts, null for none; a new one's unset is Friday's own (10, or the day before at 9am)
 }
 
 /** A break open in its popup (breaks/BreakDialog.tsx): one of yours by id, or a new one, maybe with its days. */

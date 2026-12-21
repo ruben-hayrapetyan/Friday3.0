@@ -7,6 +7,7 @@ import { useCallback } from "react"
 import { command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
 import { refreshFor, staleSoon, streamLive } from "@/api/events"
 import { type Toast, useToast } from "@/components/Toasts"
+import { comparisonAnswered, learnAnswered, learnModuleSet, ruleWon, stepAnyTime } from "@/now/instant"
 import { areaAdded, areaEdited, calendarSet, categoryMerged, deleted, eventCategorized, eventChosen, eventOptional, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, paceSet, pinned, progressSet, ruleSet, seriesDeleted, seriesEdited, seriesEnded, seriesResumed, seriesSpaced, seriesStopped, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted, workLogged } from "@/now/instant"
 import { pending } from "@/plan/pending"
 import { whatIf } from "@/whatif/store"
@@ -19,6 +20,12 @@ const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", 
 // What these change in the Now bar and the timer, shown before the server answers wherever they're made from: the
 // bar, a block's card, a to-do, Space (now/instant.ts).
 const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
+  learn_apply: learnAnswered,
+  learn_reject: learnAnswered,
+  learn_module: learnModuleSet,
+  compare_answer: comparisonAnswered,
+  rule_win: ruleWon,
+  step_any_time: stepAnyTime,
   start: timerStarted,
   stop: timerStopped,
   done: markedDone,

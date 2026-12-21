@@ -8,6 +8,8 @@ struct Snapshot: Decodable, Equatable {
 
     var version: Int
     var made: String
+    var alerts: Bool? = nil  // the Mac keeps events' alerts (21 Dec): an event's Alert row shows only then
+    var notifications: Telling.Said? = nil  // what the phone tells you, as the Mac does (21 Dec)
     var generation: Int
     var provisional: Bool? = nil  // the Mac's quick placement while it plans again: not its plan yet
     var timezone: String
@@ -251,6 +253,7 @@ struct Snapshot: Decodable, Equatable {
         var savesToCalendar: Bool? = nil  // changes made here are saved back to its calendar
         var location: String? = nil
         var notes: String? = nil
+        var alertMin: Int? = nil  // its alert, minutes before it starts; none: no alert (21 Dec)
         var ahead: Bool? = nil  // on your calendar past Friday's weeks: shown as it is, not Friday's yet
         var calendarRepeat: Bool? = nil  // one of a calendar's own repeats: Delete asks whether it goes there too
         var paint: String? { color ?? chromaColor ?? categoryColor ?? calendarColor }
@@ -629,7 +632,7 @@ struct Showing: Codable, Equatable {
 
 /// What a block or a dot is painted with: a pigment, a hue (an older tag's), the neutral gray, or Friday's ink
 /// (Paint.color draws each).
-enum Shade: Equatable {
+enum Shade: Codable, Hashable {  // Codable: carried to the glances (Glance.swift), which have no snapshot
     case pigment(String)
     case hue(Int)
     case neutral

@@ -59,6 +59,7 @@ class Item:
     neglect_carry: float = 0.5
     energy: Energy | None = None
     location: str | None = None
+    alert_min: int | None = None  # an event's alert: minutes before it starts, 0 at its start; None, none (21 Dec)
     color: str | None = None  # an event's pigment: one of PIGMENTS, or None for its calendar's
     certainty: Certainty = "planned"
     event_kind: str | None = None

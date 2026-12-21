@@ -1,5 +1,14 @@
 import CoreText
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+typealias PlatformColor = UIColor
+typealias PlatformFont = UIFont
+#else
+import AppKit  // the Mac's widget wears the same look (21 Dec)
+typealias PlatformColor = NSColor
+typealias PlatformFont = NSFont
+#endif
 
 /// Friday's look, as the Mac's pages have it (web/src/theme/look.ts): paper and ink, a cool desk with pages on it,
 /// color spent on content and never on chrome; an iron-gall navy ink for what you tap; one red kept for now and
@@ -25,7 +34,9 @@ enum Look {
         let look = look ?? .standard
         if worn != look {
             worn = look
+            #if canImport(UIKit)
             titles()  // the navigation bars made from here on head in its face
+            #endif
         }
         return true
     }
@@ -42,7 +53,7 @@ enum Look {
     private static func number(_ weight: Font.Weight) -> Int { weights.first { $0.0 == weight }?.1 ?? 600 }
     private static func weight(_ number: Int) -> Font.Weight { weights.first { $0.1 == number }?.0 ?? .semibold }
 
-    private static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+    private static func uiStyle(_ style: Font.TextStyle) -> PlatformFont.TextStyle {
         switch style {
         case .largeTitle: .largeTitle
         case .title: .title1
@@ -69,7 +80,7 @@ enum Look {
     /// What you're looking at: in the Mac's Heading face and weight (17 Dec), sized with the text style.
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
         if let face = Ink.face(worn.headFont, worn.headWeight, number(weight)) {
-            return .custom(face, size: UIFont.preferredFont(forTextStyle: uiStyle(style)).pointSize, relativeTo: style)
+            return .custom(face, size: PlatformFont.preferredFont(forTextStyle: uiStyle(style)).pointSize, relativeTo: style)
         }
         return .system(style, design: .serif).weight(Self.weight(Ink.serifWeight(worn.headWeight, number(weight))))
     }
@@ -78,15 +89,25 @@ enum Look {
         .system(style, design: .monospaced).weight(weight)
     }
 
+    /// One color in the light and one in the dark, as the device (or Friday's Theme) is.
     static func paper(_ light: UInt32, _ dark: UInt32) -> Color {
+        #if canImport(UIKit)
         Color(UIColor { trait in rgb(trait.userInterfaceStyle == .dark ? dark : light) })
+        #else
+        Color(NSColor(name: nil) { look in rgb(look.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light) })
+        #endif
     }
 
-    static func rgb(_ hex: UInt32) -> UIColor {
-        UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-                blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+    static func rgb(_ hex: UInt32) -> PlatformColor {
+        let (r, g, b) = (CGFloat((hex >> 16) & 0xff) / 255, CGFloat((hex >> 8) & 0xff) / 255, CGFloat(hex & 0xff) / 255)
+        #if canImport(UIKit)
+        return UIColor(red: r, green: g, blue: b, alpha: 1)
+        #else
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        #endif
     }
 
+    #if canImport(UIKit)
     /// Navigation titles in Friday's serif, as its pages head each place.
     static func titles() {
         func serif(_ size: CGFloat, _ weight: Int) -> UIFont {
@@ -100,6 +121,7 @@ enum Look {
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, 700)]
         UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, 600)]
     }
+    #endif
 }
 
 /// Friday's mark: the ring of the Mac's icon (Mac/Shared/FridayIcon.swift), filling clockwise from twelve as the week
@@ -130,9 +152,11 @@ extension View {
 
     /// A list on Friday's desk, its top edge solid, so what scrolls under the search field or the bar is hidden
     /// there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
+    #if canImport(UIKit)
     func onPaper() -> some View {
         scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
     }
+    #endif
 }
 
 /// A press said the moment it lands (17 Dec, the owner: "you know how the shading instantaneously shifts for a little to

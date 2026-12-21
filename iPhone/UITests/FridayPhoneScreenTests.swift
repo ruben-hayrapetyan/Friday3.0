@@ -337,6 +337,50 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(band.exists, "in an event, the band opens today's list")
     }
 
+    func testTheGlancesWearFridaysAppearance() {
+        // 20 Dec, approved (UI/goals-4-2): the live timer's one line, the Dynamic Island, the widgets, drawn in the app
+        // from the sample's 2:09pm (timing Research paper); each in Friday's theme, not only the phone's (the user:
+        // "correspond with the color settings chosen in friday")
+        let looks = [("light", "Light"), ("dark", "Dark")]
+        for (name, theme) in looks {
+            app.terminate()
+            app.launchEnvironment["FRIDAY_GLANCES"] = "1"
+            app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = "{\"theme\": \"\(theme)\", \"accent_hue\": 255, \"blocks\": \"Soft\", \"head_font\": \"Serif\", \"head_weight\": \"Bold\", \"hours\": \"Waking\", \"deadlines\": \"Chips\", \"todo_rows\": \"Compact\"}"
+            app.launch()
+            let lock = app.descendants(matching: .any)["glance.lock"]
+            XCTAssert(lock.waitForExistence(timeout: 30), "the live timer's line, while the sample times something")
+            XCTAssert(lock.label.hasPrefix("Timing "), "what it's timing: \(lock.label)")
+            XCTAssert(app.descendants(matching: .any)["glance.island"].exists, "the Dynamic Island's expanded one")
+            XCTAssert(app.buttons["Pause"].exists && app.buttons["Done"].exists, "Pause and Done there")
+            XCTAssert(app.descendants(matching: .any)["glance.home"].exists, "the Home Screen's widgets")
+            XCTAssert(app.descendants(matching: .any)["glance.accessories"].exists, "the Lock Screen's two")
+            // the test simulator's own iCloud sign-in can ask for its password over the app: not Friday's, set aside
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            if springboard.buttons["Not Now"].waitForExistence(timeout: 2) { springboard.buttons["Not Now"].tap() }
+            shot("glances-\(name)")
+        }
+        app.launchEnvironment["FRIDAY_GLANCES"] = nil
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = nil
+    }
+
+    func testAnEventsAlertIsOnItsDetails() {
+        // 21 Dec, approved: UI/goals-4-2/notifications.html, "the same row on the phone": the event's Alert, set on it
+        let lab = block("Chemistry Lab")
+        XCTAssert(lab.waitForExistence(timeout: 30))
+        lab.tap()
+        XCTAssert(app.buttons["event.edit"].waitForExistence(timeout: 5))
+        app.buttons["event.edit"].tap()
+        XCTAssert(app.navigationBars["Edit event"].waitForExistence(timeout: 5))
+        let alert = app.buttons["event.alert"]
+        XCTAssert(alert.waitForExistence(timeout: 5), "its Alert row")
+        XCTAssert(alert.label.contains("10 minutes before"), "its calendar's: \(alert.label)")
+        shot("event-alert")
+        alert.tap()
+        XCTAssert(app.buttons["1 hour before"].waitForExistence(timeout: 5), "the choices, as Calendar's")
+        app.buttons["1 hour before"].tap()
+        XCTAssert(app.buttons["event.alert"].label.contains("1 hour before"), "chosen: \(app.buttons["event.alert"].label)")
+    }
+
     func testTryElsewhereOnTheSampleSaysItCant() {
         // 17 Dec: Try elsewhere is the Mac's planner's to answer; the sample week, with no Mac, says so
         let paper = block("Research paper")

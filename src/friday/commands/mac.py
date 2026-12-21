@@ -25,12 +25,14 @@ from friday.commands.ahead import from_mac, keep, read_ahead, window_end
 from friday.commands.calendars import editable, natural, source_of
 from friday.commands.eventwrites import (
     MAX_TRIES,
+    alarms,
     deleted_meanwhile,
     event_body,
     event_digest,
     land,
     let_go,
     mac_calendar_ids,
+    realerted,
     relink,
     relocated,
     remember,
@@ -42,6 +44,7 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import format_local, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.planner.store import event_links, kv_get, load_item
+from friday.sync import gcal
 
 OFF_TYPES = ("subscription", "birthday")
 OCCURRENCE = re.compile(r"^(.+)@(\d+)$")  # the Mac app's "<EventKit identifier>@<occurrence start, Unix seconds>"
@@ -157,8 +160,10 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
             when = "date" if day else "dateTime"
             title = item.title if renamed(ctx.conn, item) else None
             place = (item.location or "") if relocated(ctx.conn, item) else None
+            alerts = alarms(item) if realerted(ctx.conn, item) else None
             start, end = body["start"][when], body["end"][when]
-            out.append(MacWriteOut(op="save", title=title, start=start, end=end, all_day=day, location=place, **where))
+            out.append(MacWriteOut(op="save", title=title, start=start, end=end, all_day=day, location=place,
+                                   alerts=alerts, **where))  # fmt: skip
     return out
 
 
@@ -176,6 +181,7 @@ def created(ctx: Ctx, job: dict[str, Any], item: Any) -> MacWriteOut:
         all_day=when == "date",
         location=item.location or None,
         notes=item.notes or None,
+        alerts=alarms(item),
     )
 
 
@@ -377,6 +383,7 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["attendees"] = [{"self": True, "responseStatus": "declined"}]
     if e.location.strip():
         shaped["location"] = e.location.strip()
+    shaped["reminders"] = gcal.reminders(e.alert_min)  # its alarm, as Google says its own reminder (none: none)
     return shaped
 
 

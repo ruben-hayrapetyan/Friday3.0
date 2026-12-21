@@ -44,6 +44,7 @@ class Event:
     every: str | None = None
     series: str | None = None
     location: str | None = None  # where it is: a fixed event made of it is there (27 Oct)
+    alert_min: int | None = None  # its alert as the calendar has it, minutes before it starts; None, none (21 Dec)
     free: bool = (
         False  # marked free in its calendar: kept however it's read again (audit, 8 Nov: the AI's sort lost it)
     )
@@ -55,6 +56,7 @@ def placed(proposals: list[Proposed], e: Event) -> list[Proposed]:
         p.series = e.series
         if p.fixed:
             p.input["location"] = e.location
+            p.input["alert_min"] = e.alert_min  # its calendar's, none said: Friday doesn't give it its own 10 minutes
     return proposals
 
 
@@ -150,13 +152,35 @@ def event(component: Any, tz: str, moved: Iterable[str] = ()) -> Event | None:
     duration = component.get("DURATION")
     end_dt = end_raw.dt if end_raw is not None else start_raw.dt + (duration.dt if duration else timedelta(0))
     where = str(component.get("LOCATION", "")).strip() or None
+    alert = alarm_minutes(component, start_raw.dt)
     if start is None:
         if not isinstance(end_dt, datetime) and end_dt <= start_raw.dt:  # no end: the day (RFC 5545), not no time
             end_dt = start_raw.dt + timedelta(days=1)
-        return Event(summary, None, None, start_raw.dt.isoformat(), end_dt.isoformat(), location=where)
+        return Event(summary, None, None, start_raw.dt.isoformat(), end_dt.isoformat(), location=where, alert_min=alert)
     rule = component.get("RRULE")
     every = "rrule:" + rule.to_ical().decode() + skipped(component, tz, moved) if rule is not None else None
-    return Event(summary, start, local(end_dt, tz), None, None, every, location=where)
+    return Event(summary, start, local(end_dt, tz), None, None, every, location=where, alert_min=alert)
+
+
+def alarm_minutes(component: Any, start: Any) -> int | None:
+    """An event's alert, its alarm nearest it, minutes before it starts (21 Dec, as the Mac's and Google's): a TRIGGER
+    before its start ("-PT15M"), at it, or at a moment (VALUE=DATE-TIME); an all-day one's counts from its midnight.
+    None: no alarm."""
+    found = []
+    for alarm in component.walk("VALARM"):
+        trigger = alarm.get("TRIGGER")
+        at = getattr(trigger, "dt", None)
+        if isinstance(at, timedelta):
+            before = -at
+        elif isinstance(at, datetime):
+            begins = start if isinstance(start, datetime) else datetime.combine(start, datetime.min.time(), at.tzinfo)
+            if begins.tzinfo is None and at.tzinfo is not None:
+                begins = begins.replace(tzinfo=at.tzinfo)
+            before = begins - at
+        else:
+            continue
+        found.append(max(0, int(before.total_seconds() // 60)))
+    return min(found, default=None)
 
 
 def skipped(component: Any, tz: str, moved: Iterable[str] = ()) -> str:
@@ -239,10 +263,14 @@ def todo(component: Any, tz: str) -> list[Proposed]:
     return [Proposed("add", {"title": summary, "preset": "Assignment", "due": due}, {"title": summary})]
 
 
-def google_event(event: dict[str, Any], tz: str, read: Reading, rule: str | None = None) -> Found | None:
+def google_event(
+    event: dict[str, Any], tz: str, read: Reading, rule: str | None = None, default_alert: int | None = None
+) -> Found | None:
     """A Google Calendar event (one instance, `singleEvents`); None for one you declined. Instances of a repeating
     event share its id as `series`, and its `rule` is kept with them. Kept even when the rules propose nothing, for
-    the small model to read."""
+    the small model to read. Its alert: its own pop-up reminder (the one nearest it), else its calendar's
+    `default_alert` unless it says it has none (21 Dec); kept out of what's compared, so a changed alert is kept
+    quietly (suggesting.keep_alerts), never asked about."""
     if any(a.get("self") and a.get("responseStatus") == "declined" for a in event.get("attendees", [])):
         return None
     summary = (event.get("summary") or "").strip() or "Busy"
@@ -253,11 +281,16 @@ def google_event(event: dict[str, Any], tz: str, read: Reading, rule: str | None
     where = {"location": location} if location else {}
     if event.get("transparency") == "transparent":  # free or busy is a change too (audit, 8 Nov)
         where |= {"free": True}
+    reminders = event.get("reminders") or {}
+    popups = [r["minutes"] for r in reminders.get("overrides") or []
+              if r.get("method", "popup") == "popup" and isinstance(r.get("minutes"), int)]  # fmt: skip
+    alert = min(popups) if popups else default_alert if reminders.get("useDefault", True) else None
     if "dateTime" in start:
         timed = local(datetime.fromisoformat(start["dateTime"]), tz), local(datetime.fromisoformat(end["dateTime"]), tz)
-        facts = Event(summary, *timed, None, None, series=series, location=location or None)
+        facts = Event(summary, *timed, None, None, series=series, location=location or None, alert_min=alert)
     else:
-        facts = Event(summary, None, None, start.get("date"), end.get("date"), series=series, location=location or None)
+        facts = Event(summary, None, None, start.get("date"), end.get("date"), series=series, location=location or None,
+                      alert_min=alert)  # fmt: skip
     text = json.dumps({"summary": summary, "start": start, "end": end} | where, sort_keys=True)
     digest = hashlib.sha256(text.encode()).hexdigest()  # without the rule, so instances read before aren't "changed"
     if rule:

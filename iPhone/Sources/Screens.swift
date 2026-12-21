@@ -42,10 +42,34 @@ struct RootView: View {
     var body: some View {
         // the Mac's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
         let _ = Look.wear(phone.shown?.look)
-        content
+        Group {
+            if ProcessInfo.processInfo.environment["FRIDAY_GLANCES"] != nil, let shown = phone.shown {
+                GlancePreview(s: shown)  // the glances, drawn here for the screen tests (20 Dec)
+            } else {
+                content
+            }
+        }
             .id(Look.worn)
             .tint(Look.accent)  // Friday's ink for what you tap: red is kept for now and overdue
             .preferredColorScheme(Look.scheme)
+            .onOpenURL { url in open(url) }
+    }
+
+    /// A glance tapped (20 Dec): friday://now opens the Now sheet, friday://day/<date> that day's calendar,
+    /// friday://today today's.
+    private func open(_ url: URL) {
+        guard url.scheme == "friday" else { return }
+        switch url.host() {
+        case "now":
+            place.tab = .calendar
+            place.nowOpen = true
+        case "day":
+            place.tab = .calendar
+            place.day = url.lastPathComponent
+        default:
+            place.tab = .calendar
+            place.day = nil
+        }
     }
 
     @ViewBuilder private var content: some View {

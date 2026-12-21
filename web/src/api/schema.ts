@@ -3645,6 +3645,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the */
+        get: operations["notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/now": {
         parameters: {
             query?: never;
@@ -4472,6 +4489,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -5891,6 +5910,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -5980,6 +6001,28 @@ export interface components {
         };
         /** Empty */
         Empty: Record<string, never>;
+        /**
+         * EventAlert
+         * @description An event kept only in Friday, alerting as its Alert says (21 Dec): one on a calendar alerts from that
+         *     calendar's own app.
+         */
+        EventAlert: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Start */
+            start: string;
+            /** At */
+            at: string;
+            /**
+             * All Day
+             * @default false
+             */
+            all_day?: boolean;
+            /** Location */
+            location?: string | null;
+        };
         /**
          * EventCalendarInput
          * @description An event to another calendar, as Apple Calendar's Calendar row: `calendar` is its id (as new events name it),
@@ -6777,6 +6820,16 @@ export interface components {
              */
             archived?: components["schemas"]["ArchivedOut"][];
         };
+        /**
+         * InboxWaiting
+         * @description One thing waiting in the Inbox, for the devices to tell of once.
+         */
+        InboxWaiting: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
         /** InsightsOut */
         InsightsOut: {
             /** Weeks */
@@ -7096,6 +7149,8 @@ export interface components {
             buffer_after_min?: number | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /**
              * Waiting On
              * @default []
@@ -7756,6 +7811,8 @@ export interface components {
              * @default
              */
             location?: string;
+            /** Alert Min */
+            alert_min?: number | null;
         };
         /**
          * MacList
@@ -7914,6 +7971,8 @@ export interface components {
             notes?: string | null;
             /** Rule */
             rule?: string | null;
+            /** Alerts */
+            alerts?: number[] | null;
         };
         /**
          * MacWrittenInput
@@ -8718,6 +8777,31 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /**
+         * NotificationsOut
+         * @description What the Mac and each iPhone tell you (21 Dec, approved: UI/goals-4-2/notifications.html): Friday's own events
+         *     at their alerts, nearest first, for two weeks; and what's waiting in the Inbox, said even with its switch off, so
+         *     a device keeps it as seen and tells only what's new once it's on.
+         */
+        NotificationsOut: {
+            /** Inbox */
+            inbox: boolean;
+            /**
+             * Clock
+             * @default 12h
+             */
+            clock?: string;
+            /**
+             * Events
+             * @default []
+             */
+            events?: components["schemas"]["EventAlert"][];
+            /**
+             * Waiting
+             * @default []
+             */
+            waiting?: components["schemas"]["InboxWaiting"][];
+        };
         /** NowOut */
         NowOut: {
             current: components["schemas"]["BlockOut"] | null;
@@ -9399,6 +9483,12 @@ export interface components {
             version: number;
             /** Made */
             made: string;
+            /**
+             * Alerts
+             * @default true
+             */
+            alerts?: boolean;
+            notifications?: components["schemas"]["NotificationsOut"] | null;
             /** Generation */
             generation: number;
             /**
@@ -11034,6 +11124,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -11191,6 +11283,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -21451,6 +21545,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsOut"];
                 };
             };
         };

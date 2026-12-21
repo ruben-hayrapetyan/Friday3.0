@@ -43,6 +43,17 @@ def given_fields(fields: ItemFields) -> dict[str, Any]:
     return {k: v for k, v in fields.model_dump(exclude_unset=True).items() if k in ItemFields.model_fields}
 
 
+def with_alert(given: dict[str, Any]) -> dict[str, Any]:
+    """A new event alerts, as a calendar's does unless you say (21 Dec, approved: UI/goals-4-2/notifications.html):
+    10 minutes before; an all-day one the day before at 9am, 15 hours before its midnight. One whose alert is given
+    keeps it, none included (an event read from a calendar brings its own)."""
+    start, end = given.get("start"), given.get("end")
+    if not (start and end) or "alert_min" in given:
+        return given
+    whole = start.endswith("T00:00") and end.endswith("T00:00") and end > start
+    return given | {"alert_min": 15 * 60 if whole else 10}
+
+
 def all_day_is_free(given: dict[str, Any]) -> dict[str, Any]:
     """A new event from midnight to midnight is a day's label, like a birthday, not a day you're busy (7 Nov: Remy's
     Birthday, added without saying, blocked all of Tuesday and nothing was planned on it). Calendars' all-day
@@ -390,6 +401,7 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         buffer_before_min=item.buffer_before_min,
         buffer_after_min=item.buffer_after_min,
         location=item.location or None,
+        alert_min=item.alert_min,
         **event_facts(ctx, item),
     )
 

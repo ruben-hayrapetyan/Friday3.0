@@ -1,5 +1,6 @@
 {
  "ahead": [],
+ "alerts": true,
  "alongside": [],
  "badge": 1,
  "break_days": [],
@@ -1142,6 +1143,7 @@
  ],
  "done_today": [
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -1297,14 +1299,14 @@
     "cost": {
      "chunk_cost": 137
     },
-    "end": "2026-11-19T18:15",
+    "end": "2026-11-19T21:15",
     "estimated": true,
     "fixed": false,
     "item_id": 570,
-    "key": "T570@2026-11-19T18:00",
+    "key": "T570@2026-11-19T21:00",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-19T18:00",
+    "start": "2026-11-19T21:00",
     "state": null,
     "tentative": false,
     "title": "Math worksheet 9"
@@ -1458,6 +1460,7 @@
   "day_hours": {},
   "fixed": [
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -1515,6 +1518,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -1572,6 +1576,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -1629,6 +1634,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -1686,6 +1692,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -1743,6 +1750,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -1800,6 +1808,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -1857,6 +1866,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -1914,6 +1924,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -1971,6 +1982,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -2028,6 +2040,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -2085,6 +2098,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -2142,6 +2156,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -2199,6 +2214,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -2256,6 +2272,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -2313,6 +2330,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -2370,6 +2388,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -2427,6 +2446,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -2484,6 +2504,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -2541,6 +2562,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -2598,6 +2620,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -2655,6 +2678,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -2712,6 +2736,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -2769,6 +2794,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -2826,6 +2852,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -2883,6 +2910,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -2940,6 +2968,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -2997,6 +3026,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -3054,6 +3084,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -3111,6 +3142,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -3168,6 +3200,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -3225,6 +3258,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -3282,6 +3316,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -3339,6 +3374,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -3396,6 +3432,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -3453,6 +3490,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -3510,6 +3548,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -3567,6 +3606,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": null,
     "background": false,
@@ -3624,6 +3664,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -3681,6 +3722,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -3738,6 +3780,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -3795,6 +3838,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -3852,6 +3896,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -3909,6 +3954,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -3966,6 +4012,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -4023,6 +4070,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -4080,6 +4128,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -4137,6 +4186,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -4194,6 +4244,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -4251,6 +4302,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -4308,6 +4360,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -4365,6 +4418,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -4422,6 +4476,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -4486,7 +4541,7 @@
   "sessions": []
  },
  "look": null,
- "made": "2026-11-12T14:01",
+ "made": "2026-11-12T14:00",
  "meals": {
   "again": "lunch",
   "changes": [],
@@ -4503,7 +4558,8 @@
       "minutes": 30,
       "nth": 1,
       "skipped": false,
-      "start": "2026-11-12T12:15"
+      "start": "2026-11-12T12:15",
+      "zone": null
      }
     ]
    }
@@ -4532,15 +4588,15 @@
   "162": "2026-11-17T12:30",
   "163": "2026-11-18T11:15",
   "277": "2026-11-12T18:15",
-  "278": "2026-11-13T17:30",
+  "278": "2026-11-13T17:45",
   "279": "2026-11-14T18:00",
   "280": "2026-11-15T18:30",
   "281": "2026-11-16T18:00",
   "282": "2026-11-17T17:45",
-  "283": "2026-11-18T17:45",
+  "283": "2026-11-18T17:30",
   "397": "2026-11-13T08:15",
-  "398": "2026-11-14T08:30",
-  "399": "2026-11-15T08:30",
+  "398": "2026-11-14T08:45",
+  "399": "2026-11-15T08:45",
   "400": "2026-11-16T08:15",
   "401": "2026-11-17T08:00",
   "402": "2026-11-18T08:15",
@@ -4555,7 +4611,7 @@
   "547": "2026-11-21T09:30",
   "560": "2026-11-13T19:00",
   "567": "2026-11-14T14:15",
-  "568": "2026-11-12T20:15",
+  "568": "2026-11-12T20:00",
   "569": "2026-11-14T10:30",
   "570": "2026-11-18T14:45",
   "571": "2026-11-21T10:30",
@@ -4564,12 +4620,31 @@
   "579": "2026-11-14T16:00",
   "669": "2026-11-12T17:15"
  },
+ "notifications": {
+  "clock": "12h",
+  "events": [],
+  "inbox": true,
+  "waiting": [
+   {
+    "key": "decision:late",
+    "title": "Research paper will be late"
+   },
+   {
+    "key": "suggestion:150",
+    "title": "Advising appointment"
+   },
+   {
+    "key": "suggestion:151",
+    "title": "Physics practice prelim"
+   }
+  ]
+ },
  "now": {
   "alerts": [
    {
     "item_id": 669,
     "kind": "triage",
-    "latest_start": "2026-11-12T14:00",
+    "latest_start": "2026-11-12T13:59",
     "title": "Research paper"
    }
   ],
@@ -4577,7 +4652,7 @@
    "area": "Math",
    "background": false,
    "cost": {},
-   "end": "2026-11-12T15:16",
+   "end": "2026-11-12T15:15",
    "estimated": true,
    "fixed": false,
    "item_id": 568,
@@ -4611,7 +4686,7 @@
   },
   "swaps": [],
   "then_same": false,
-  "timer_minutes": 31
+  "timer_minutes": 30
  },
  "paints": {
   "kinds": [
@@ -4831,6 +4906,7 @@
   },
   "fixed": [
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": null,
     "background": false,
@@ -4888,6 +4964,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -4945,6 +5022,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -5002,6 +5080,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -5059,6 +5138,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -5116,6 +5196,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -5173,6 +5254,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -5230,6 +5312,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -5287,6 +5370,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -5344,6 +5428,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -5401,6 +5486,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -5458,6 +5544,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -5515,6 +5602,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -5572,6 +5660,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -5629,6 +5718,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -5686,6 +5776,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -5743,6 +5834,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -5800,6 +5892,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -5857,6 +5950,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -5914,6 +6008,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -5971,6 +6066,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -6028,6 +6124,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -6085,6 +6182,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -6142,6 +6240,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -6199,6 +6298,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -6256,6 +6356,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -6313,6 +6414,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -6370,6 +6472,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -6427,6 +6530,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -6484,6 +6588,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -6541,6 +6646,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -6598,6 +6704,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -6655,6 +6762,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -6712,6 +6820,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -6769,6 +6878,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -6826,6 +6936,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -6883,6 +6994,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -6940,6 +7052,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -6997,6 +7110,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -7054,6 +7168,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -7111,6 +7226,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -7168,6 +7284,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -7225,6 +7342,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -7282,6 +7400,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -7339,6 +7458,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -7396,6 +7516,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -7453,6 +7574,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -7510,6 +7632,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -7567,6 +7690,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -7624,6 +7748,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -7681,6 +7806,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -7738,6 +7864,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -7795,6 +7922,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -7852,6 +7980,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -7909,6 +8038,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -7966,6 +8096,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -8417,14 +8548,14 @@
     "cost": {
      "minimize_changes": 50
     },
-    "end": "2026-11-12T21:45",
+    "end": "2026-11-12T21:30",
     "estimated": true,
     "fixed": false,
     "item_id": 568,
-    "key": "T568@2026-11-12T20:15",
+    "key": "T568@2026-11-12T20:00",
     "pinned": null,
     "preset": "Assignment",
-    "start": "2026-11-12T20:15",
+    "start": "2026-11-12T20:00",
     "state": null,
     "tentative": false,
     "title": "Math homework 9"
@@ -8488,10 +8619,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 278,
-    "key": "T278@2026-11-13T17:30",
+    "key": "T278@2026-11-13T17:45",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-13T17:30",
+    "start": "2026-11-13T17:45",
     "state": null,
     "tentative": false,
     "title": "Dinner"
@@ -8520,10 +8651,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 398,
-    "key": "T398@2026-11-14T08:30",
+    "key": "T398@2026-11-14T08:45",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-14T08:30",
+    "start": "2026-11-14T08:45",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -8639,10 +8770,10 @@
     "estimated": false,
     "fixed": false,
     "item_id": 399,
-    "key": "T399@2026-11-15T08:30",
+    "key": "T399@2026-11-15T08:45",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-15T08:30",
+    "start": "2026-11-15T08:45",
     "state": null,
     "tentative": false,
     "title": "Breakfast"
@@ -8854,7 +8985,7 @@
     "area": null,
     "background": false,
     "cost": {},
-    "end": "2026-11-18T08:45",
+    "end": "2026-11-18T08:30",
     "estimated": false,
     "fixed": false,
     "item_id": 402,
@@ -8905,14 +9036,14 @@
     "area": null,
     "background": false,
     "cost": {},
-    "end": "2026-11-18T18:45",
+    "end": "2026-11-18T18:30",
     "estimated": false,
     "fixed": false,
     "item_id": 283,
-    "key": "T283@2026-11-18T17:45",
+    "key": "T283@2026-11-18T17:30",
     "pinned": null,
     "preset": "Routine",
-    "start": "2026-11-18T17:45",
+    "start": "2026-11-18T17:30",
     "state": null,
     "tentative": false,
     "title": "Dinner"
@@ -8939,15 +9070,16 @@
   ],
   "day_hours": {
    "2026-11-12": 5.0,
-   "2026-11-13": 5.0,
-   "2026-11-14": 6.25,
-   "2026-11-15": 5.25,
+   "2026-11-13": 4.75,
+   "2026-11-14": 6.0,
+   "2026-11-15": 5.0,
    "2026-11-16": 5.75,
    "2026-11-17": 5.0,
-   "2026-11-18": 5.75
+   "2026-11-18": 5.5
   },
   "fixed": [
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -9005,6 +9137,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -9062,6 +9195,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": null,
     "background": false,
@@ -9119,6 +9253,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -9176,6 +9311,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -9233,6 +9369,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -9290,6 +9427,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -9347,6 +9485,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -9404,6 +9543,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -9461,6 +9601,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -9518,6 +9659,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -9575,6 +9717,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -9632,6 +9775,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Physics",
     "background": false,
@@ -9689,6 +9833,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Writing",
     "background": false,
@@ -9746,6 +9891,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Math",
     "background": false,
@@ -9803,6 +9949,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Chemistry",
     "background": false,
@@ -9860,6 +10007,7 @@
     "when": "fixed"
    },
    {
+    "alert_min": 10,
     "amount": "fixed",
     "area": "Club",
     "background": false,
@@ -9977,7 +10125,8 @@
     "slept_min": 470,
     "up": "2026-11-12T07:30",
     "up_id": 2,
-    "wind_down_min": null
+    "wind_down_min": null,
+    "zone": null
    }
   ],
   "on": true,
@@ -9987,10 +10136,10 @@
  },
  "suggestions": 2,
  "timer": {
-  "elapsed_s": 1860,
+  "elapsed_s": 1800,
   "item_id": 568,
   "message": "",
-  "minutes": 31,
+  "minutes": 30,
   "started": "2026-11-12T13:30",
   "title": "Math homework 9"
  },
@@ -10003,6 +10152,7 @@
  },
  "todos": [
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -10060,6 +10210,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10117,6 +10268,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -10182,6 +10334,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10239,6 +10392,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10296,6 +10450,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10353,6 +10508,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10410,6 +10566,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -10467,6 +10624,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10524,6 +10682,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10581,6 +10740,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10638,6 +10798,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -10695,6 +10856,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10752,6 +10914,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10809,6 +10972,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10866,6 +11030,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10923,6 +11088,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -10980,6 +11146,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11037,6 +11204,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Physics",
    "background": false,
@@ -11094,6 +11262,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -11151,6 +11320,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11208,6 +11378,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11265,6 +11436,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Physics",
    "background": false,
@@ -11322,6 +11494,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11379,6 +11552,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11436,6 +11610,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11493,6 +11668,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11550,6 +11726,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Math",
    "background": false,
@@ -11641,6 +11818,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Writing",
    "background": false,
@@ -11698,6 +11876,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -11755,6 +11934,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11812,6 +11992,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11869,6 +12050,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -11926,6 +12108,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Chemistry",
    "background": false,
@@ -11983,6 +12166,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12040,6 +12224,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12097,6 +12282,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12154,6 +12340,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Math",
    "background": false,
@@ -12245,6 +12432,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -12302,6 +12490,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12359,6 +12548,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12416,6 +12606,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12473,6 +12664,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -12530,6 +12722,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12587,6 +12780,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12644,6 +12838,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12701,6 +12896,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Physics",
    "background": false,
@@ -12758,6 +12954,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12815,6 +13012,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12872,6 +13070,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -12929,6 +13128,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -12986,6 +13186,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13043,6 +13244,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13100,6 +13302,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Math",
    "background": false,
@@ -13165,6 +13368,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13222,6 +13426,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13279,6 +13484,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13336,6 +13542,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13393,6 +13600,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Math",
    "background": false,
@@ -13484,6 +13692,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -13541,6 +13750,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13598,6 +13808,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13655,6 +13866,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13712,6 +13924,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13769,6 +13982,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13826,6 +14040,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -13883,6 +14098,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Math",
    "background": false,
@@ -13974,6 +14190,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -14031,6 +14248,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14088,6 +14306,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14145,6 +14364,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14202,6 +14422,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -14259,6 +14480,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14316,6 +14538,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14373,6 +14596,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14430,6 +14654,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Physics",
    "background": false,
@@ -14487,6 +14712,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14544,6 +14770,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14601,6 +14828,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14658,6 +14886,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -14715,6 +14944,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14772,6 +15002,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14829,6 +15060,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14886,6 +15118,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -14943,6 +15176,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15000,6 +15234,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15057,6 +15292,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Math",
    "background": false,
@@ -15148,6 +15384,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -15205,6 +15442,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15262,6 +15500,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15319,6 +15558,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15376,6 +15616,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15433,6 +15674,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15490,6 +15732,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15547,6 +15790,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Math",
    "background": false,
@@ -15638,6 +15882,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -15695,6 +15940,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15752,6 +15998,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15809,6 +16056,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15866,6 +16114,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -15923,6 +16172,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -15980,6 +16230,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16037,6 +16288,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16094,6 +16346,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": "Physics",
    "background": false,
@@ -16151,6 +16404,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16208,6 +16462,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16265,6 +16520,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16322,6 +16578,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -16379,6 +16636,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16436,6 +16694,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16493,6 +16752,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16550,6 +16810,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16607,6 +16868,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16664,6 +16926,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16721,6 +16984,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -16778,6 +17042,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16835,6 +17100,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16892,6 +17158,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -16949,6 +17216,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17006,6 +17274,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17063,6 +17332,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17120,6 +17390,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -17177,6 +17448,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17234,6 +17506,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17291,6 +17564,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17348,6 +17622,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -17405,6 +17680,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17462,6 +17738,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17519,6 +17796,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17576,6 +17854,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17633,6 +17912,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17690,6 +17970,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17747,6 +18028,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -17804,6 +18086,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17861,6 +18144,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17918,6 +18202,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -17975,6 +18260,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18032,6 +18318,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18089,6 +18376,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18146,6 +18434,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -18203,6 +18492,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18260,6 +18550,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18317,6 +18608,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18374,6 +18666,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18431,6 +18724,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18488,6 +18782,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18545,6 +18840,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -18602,6 +18898,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18659,6 +18956,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18716,6 +19014,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18773,6 +19072,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -18830,6 +19130,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18887,6 +19188,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -18944,6 +19246,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19001,6 +19304,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19058,6 +19362,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19115,6 +19420,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19172,6 +19478,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -19229,6 +19536,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19286,6 +19594,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19343,6 +19652,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19400,6 +19710,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19457,6 +19768,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19514,6 +19826,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19571,6 +19884,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -19628,6 +19942,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19685,6 +20000,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19742,6 +20058,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19799,6 +20116,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19856,6 +20174,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19913,6 +20232,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -19970,6 +20290,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -20027,6 +20348,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20084,6 +20406,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20141,6 +20464,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20198,6 +20522,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -20255,6 +20580,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20312,6 +20638,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20369,6 +20696,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20426,6 +20754,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20483,6 +20812,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20540,6 +20870,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20597,6 +20928,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -20654,6 +20986,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20711,6 +21044,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20768,6 +21102,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20825,6 +21160,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20882,6 +21218,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20939,6 +21276,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -20996,6 +21334,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -21053,6 +21392,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21110,6 +21450,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21167,6 +21508,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21224,6 +21566,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21281,6 +21624,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21338,6 +21682,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21395,6 +21740,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -21452,6 +21798,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21509,6 +21856,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21566,6 +21914,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21623,6 +21972,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -21680,6 +22030,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21737,6 +22088,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21794,6 +22146,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21851,6 +22204,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21908,6 +22262,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -21965,6 +22320,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22022,6 +22378,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -22079,6 +22436,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22136,6 +22494,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22193,6 +22552,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22250,6 +22610,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22307,6 +22668,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22364,6 +22726,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22421,6 +22784,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -22478,6 +22842,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22535,6 +22900,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22592,6 +22958,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22649,6 +23016,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22706,6 +23074,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22763,6 +23132,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22820,6 +23190,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -22877,6 +23248,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22934,6 +23306,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -22991,6 +23364,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23048,6 +23422,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -23105,6 +23480,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23162,6 +23538,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23219,6 +23596,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23276,6 +23654,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23333,6 +23712,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23390,6 +23770,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23447,6 +23828,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -23504,6 +23886,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23561,6 +23944,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23618,6 +24002,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23675,6 +24060,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23732,6 +24118,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23789,6 +24176,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23846,6 +24234,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -23903,6 +24292,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -23960,6 +24350,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24017,6 +24408,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24074,6 +24466,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24131,6 +24524,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24188,6 +24582,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24245,6 +24640,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -24302,6 +24698,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24359,6 +24756,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24416,6 +24814,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24473,6 +24872,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -24530,6 +24930,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24587,6 +24988,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24644,6 +25046,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24701,6 +25104,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24758,6 +25162,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24815,6 +25220,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24872,6 +25278,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -24929,6 +25336,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -24986,6 +25394,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25043,6 +25452,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25100,6 +25510,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25157,6 +25568,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25214,6 +25626,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25271,6 +25684,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -25328,6 +25742,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25385,6 +25800,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25442,6 +25858,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25499,6 +25916,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25556,6 +25974,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25613,6 +26032,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25670,6 +26090,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -25727,6 +26148,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25784,6 +26206,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25841,6 +26264,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -25898,6 +26322,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -25955,6 +26380,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26012,6 +26438,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26069,6 +26496,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26126,6 +26554,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26183,6 +26612,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26240,6 +26670,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26297,6 +26728,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -26354,6 +26786,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26411,6 +26844,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26468,6 +26902,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26525,6 +26960,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26582,6 +27018,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26639,6 +27076,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26696,6 +27134,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -26753,6 +27192,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26810,6 +27250,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26867,6 +27308,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26924,6 +27366,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -26981,6 +27424,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27038,6 +27482,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27095,6 +27540,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -27152,6 +27598,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27209,6 +27656,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27266,6 +27714,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27323,6 +27772,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -27380,6 +27830,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27437,6 +27888,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27494,6 +27946,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27551,6 +28004,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27608,6 +28062,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27665,6 +28120,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27722,6 +28178,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -27779,6 +28236,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27836,6 +28294,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27893,6 +28352,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -27950,6 +28410,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28007,6 +28468,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28064,6 +28526,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28121,6 +28584,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -28178,6 +28642,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28235,6 +28700,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28292,6 +28758,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28349,6 +28816,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28406,6 +28874,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28463,6 +28932,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28520,6 +28990,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -28577,6 +29048,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28634,6 +29106,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28691,6 +29164,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28748,6 +29222,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -28805,6 +29280,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28862,6 +29338,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28919,6 +29396,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -28976,6 +29454,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29033,6 +29512,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29090,6 +29570,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29147,6 +29628,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -29204,6 +29686,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29261,6 +29744,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29318,6 +29802,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29375,6 +29860,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29432,6 +29918,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29489,6 +29976,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29546,6 +30034,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -29603,6 +30092,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29660,6 +30150,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29717,6 +30208,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29774,6 +30266,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29831,6 +30324,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29888,6 +30382,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -29945,6 +30440,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -30002,6 +30498,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30059,6 +30556,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30116,6 +30614,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30173,6 +30672,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -30230,6 +30730,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30287,6 +30788,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30344,6 +30846,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30401,6 +30904,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30458,6 +30962,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30515,6 +31020,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30572,6 +31078,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -30629,6 +31136,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30686,6 +31194,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30743,6 +31252,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30800,6 +31310,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30857,6 +31368,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30914,6 +31426,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -30971,6 +31484,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -31028,6 +31542,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31085,6 +31600,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31142,6 +31658,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31199,6 +31716,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31256,6 +31774,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31313,6 +31832,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31370,6 +31890,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -31427,6 +31948,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31484,6 +32006,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31541,6 +32064,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31598,6 +32122,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -31655,6 +32180,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31712,6 +32238,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31769,6 +32296,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31826,6 +32354,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31883,6 +32412,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31940,6 +32470,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -31997,6 +32528,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -32054,6 +32586,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32111,6 +32644,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32168,6 +32702,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32225,6 +32760,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32282,6 +32818,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32339,6 +32876,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32396,6 +32934,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -32453,6 +32992,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32510,6 +33050,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32567,6 +33108,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32624,6 +33166,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32681,6 +33224,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32738,6 +33282,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32795,6 +33340,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -32852,6 +33398,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32909,6 +33456,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -32966,6 +33514,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33023,6 +33572,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -33080,6 +33630,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33137,6 +33688,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33194,6 +33746,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33251,6 +33804,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33308,6 +33862,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33365,6 +33920,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33422,6 +33978,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -33479,6 +34036,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33536,6 +34094,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33593,6 +34152,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33650,6 +34210,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33707,6 +34268,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33764,6 +34326,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33821,6 +34384,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -33878,6 +34442,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33935,6 +34500,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -33992,6 +34558,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34049,6 +34616,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34106,6 +34674,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34163,6 +34732,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34220,6 +34790,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -34277,6 +34848,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34334,6 +34906,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34391,6 +34964,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34448,6 +35022,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -34505,6 +35080,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34562,6 +35138,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34619,6 +35196,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34676,6 +35254,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34733,6 +35312,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34790,6 +35370,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34847,6 +35428,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -34904,6 +35486,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -34961,6 +35544,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -35018,6 +35602,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -35075,6 +35660,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -35132,6 +35718,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -35189,6 +35776,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -35246,6 +35834,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "fixed",
    "area": null,
    "background": false,
@@ -35303,6 +35892,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -35360,6 +35950,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,
@@ -35417,6 +36008,7 @@
    "when": "window"
   },
   {
+   "alert_min": null,
    "amount": "elastic",
    "area": null,
    "background": false,

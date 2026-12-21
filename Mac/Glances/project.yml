@@ -1,0 +1,49 @@
+# Friday's widgets on the Mac (21 Dec, approved: UI/goals-4-2/index.html): a WidgetKit extension, built by
+# Mac/build.sh with Xcode (xcodegen makes the project) and put in Friday.app/Contents/PlugIns; Mac/sign.sh signs it
+# with its app group. The iPhone's widget views and the model they read, compiled for the Mac.
+name: FridayMacGlances
+options:
+  deploymentTarget:
+    macOS: "14.0"
+targets:
+  FridayMacGlances:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: MacGlances.swift
+      - path: MacGlanceFeed.swift
+      - path: ../Shared/GlanceGroup.swift
+      - path: ../Shared/FridayCountdown.swift
+      - path: ../Shared/Telling.swift
+      - path: ../Sources/LinkZone.swift
+      - path: ../../iPhone/Glances/Shared/GlanceViews.swift
+      - path: ../../iPhone/Sources/Glance.swift
+      - path: ../../iPhone/Sources/Clock.swift
+      - path: ../../iPhone/Sources/Snapshot.swift
+      - path: ../../iPhone/Sources/Words.swift
+      - path: ../../iPhone/Sources/Ink.swift
+      - path: ../../iPhone/Sources/Look.swift
+      - path: ../../iPhone/Sources/Paint.swift
+      - path: ../../iPhone/Sources/Lists.swift
+      - path: ../../iPhone/Sources/Day.swift
+      - path: ../../iPhone/Sources/Timing.swift
+      - path: ../../iPhone/Sources/Repeats.swift
+      - path: ../../iPhone/Resources/Fonts  # the Mac's heading faces
+        type: folder
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Friday
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.web.glances
+        PRODUCT_NAME: FridayGlances
+        SWIFT_VERSION: "5"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGNING_ALLOWED: "NO"  # Mac/sign.sh signs it, with the app
+        ENABLE_HARDENED_RUNTIME: "YES"

@@ -22,7 +22,12 @@ targets:
       - path: ../Mac/Sources/LinkZone.swift  # the zone the Mac app shares: one file, both apps
       - path: ../Mac/Sources/CloudZone.swift  # that zone in your iCloud
       - path: ../Mac/Shared/FridayCountdown.swift  # how far the week has come to Friday: the ring's, as the Mac's icon
+      - path: ../Mac/Shared/Telling.swift  # what it tells you (21 Dec): the Mac app's notifications, the same here
+      - path: ../Mac/Shared/TellingCenter.swift
       - Resources  # the icon (the Mac's, drawn by iPhone/make-icon.sh) and the privacy manifest
+      - Glances/Shared  # what the app and its glances share (20 Dec): the live timer, its Pause and Done, their views
+    dependencies:
+      - target: FridayGlances  # the widgets and the live timer, inside the app
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.phone
@@ -41,11 +46,51 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true  # the stand-in for iCloud on this Mac, in the simulator
         UIBackgroundModes: [remote-notification]  # iCloud's silent push: the Mac saved something new
+        NSSupportsLiveActivities: true  # the Lock Screen's live timer (20 Dec)
+        CFBundleURLTypes:  # a glance tapped opens Friday at it: friday://now, friday://day/<date>
+          - CFBundleURLName: com.rubenhayrapetyan.friday.phone
+            CFBundleURLSchemes: [friday]
         ITSAppUsesNonExemptEncryption: false  # only Apple's own (iCloud, HTTPS): exempt, so no question per upload
         # the versions from the build settings (13 Dec, the review: written as 1.0 and 1, a build number counted up
         # for an upload never reached the app, and App Store Connect refused the second build as a repeat)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+  FridayGlances:  # the widgets ("Now and next") and the Lock Screen's live timer (20 Dec, UI/goals-4-2)
+    type: app-extension
+    platform: iOS
+    sources:
+      - Glances
+      - path: Sources/Glance.swift
+      - path: Sources/Clock.swift
+      - path: Sources/Snapshot.swift
+      - path: Sources/Words.swift
+      - path: Sources/Ink.swift
+      - path: Sources/Look.swift
+      - path: Sources/Paint.swift
+      - path: Sources/Lists.swift
+      - path: Sources/Day.swift
+      - path: Sources/Timing.swift
+      - path: Sources/Repeats.swift
+      - path: ../Mac/Sources/LinkZone.swift
+      - path: ../Mac/Shared/FridayCountdown.swift
+      - path: ../Mac/Shared/Telling.swift  # the snapshot's notifications, read
+      - path: Resources/Fonts  # the Mac's heading faces, as the app's
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rubenhayrapetyan.friday.phone.glances
+        PRODUCT_NAME: FridayGlances
+        CODE_SIGN_ENTITLEMENTS: Glances/FridayGlances.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Friday
+        SKIP_INSTALL: YES
+    info:
+      path: Generated/Glances-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   FridayPhoneUITests:
     type: bundle.ui-testing
     platform: iOS

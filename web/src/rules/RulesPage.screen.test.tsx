@@ -3,7 +3,7 @@
 // they're up against, and rules that contradict say so. Your week's paces are here too.
 import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { friday, openFriday, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 
 type Rule = { name: string; sentence: string; enabled: boolean; strength: string; source: string; background?: boolean; wins_over?: string[]; gives_way_to?: string[] }
 const rules = () => friday.q<Rule[]>("rules")
@@ -280,7 +280,18 @@ describe("the Rules page", () => {
     const { user } = await openFriday("/rules")
     const wins = await screen.findByRole("button", { name: /Wins over “Gym between 8am and 12pm”/ })
     expect(screen.getByRole("button", { name: /Gives way to “Keep Sun 8am–12pm free”/ })).toBeTruthy()
-    await user.click(wins)
+    // swapped on both rows at once, before Friday answers (20 Dec, goal 3: "every action shows at once")
+    const held = holdCommand("rule_win")
+    try {
+      await user.click(wins)
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /Gives way to “Gym between 8am and 12pm”/ })).toBeTruthy()
+        expect(screen.getByRole("button", { name: /Wins over “Keep Sun 8am–12pm free”/ })).toBeTruthy()
+      }, { timeout: 1500 })
+    } finally {
+      held.release()
+      held.restore()
+    }
     expect((await waitForSent("rule_win")).body).toMatchObject({ winner: "you:gym-between-8am-and-12pm" })
     await waitFor(async () => expect((await rule("Gym between 8am and 12pm"))?.wins_over?.length).toBeGreaterThan(0))
   })

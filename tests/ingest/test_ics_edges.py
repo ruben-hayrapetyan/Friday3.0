@@ -69,7 +69,7 @@ def test_an_all_day_event_with_no_end_lasts_its_one_day() -> None:
     (holiday,) = ics.parse_feed(text, TZ, ics.reading(r"^due", r"exam", r"lecture", all_day=True))
     assert holiday.proposals[0].input | {"location": None} == {
         "title": "Fall break", "preset": "Event", "start": "2026-11-20T00:00", "end": "2026-11-21T00:00",
-        "blocks_time": False, "location": None,
+        "blocks_time": False, "location": None, "alert_min": None,
     }  # fmt: skip
 
 

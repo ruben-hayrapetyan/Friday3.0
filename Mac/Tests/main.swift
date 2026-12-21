@@ -131,6 +131,20 @@ test("the menu-bar label") {
           "24 characters fit")
 }
 
+test("the menu bar timer's ring (21 Dec, approved: UI/goals-4-2/index.html): how far along its estimate, as the phone's") {
+    let essay: [String: Any] = ["amount": "estimate", "done_min": 30, "remaining_min": 90]
+    check(MenuBarTimer.estimate(essay) == 120, "done and left")
+    check(MenuBarTimer.estimate(["amount": "open", "done_min": 30, "remaining_min": NSNull()]) == nil, "open-ended: none")
+    check(MenuBarTimer.estimate(["amount": "estimate", "done_min": 0, "remaining_min": 0]) == nil, "no length: none")
+    check(MenuBarTimer.estimate(nil) == nil, "not read: none")
+    check(MenuBarTimer.fraction(before: 30, seconds: 30 * 60, length: 120) == 0.5, "half, with what was done before")
+    check(MenuBarTimer.fraction(before: 30, seconds: 120 * 60, length: 120)! > 1, "past it: more than all")
+    check(MenuBarTimer.fraction(before: 30, seconds: 60, length: nil) == nil, "no estimate: no ring")
+    check(MenuBarTimer.words(title: "Essay", seconds: 62) == "Essay 1:02", "beside the ring: no dot")
+    let ring = MenuBarTimer.ring(0.5)
+    check(ring.size == NSSize(width: 14, height: 14) && !ring.isTemplate, "a ring the menu bar's size, its red its own")
+}
+
 test("the Dock counts the decisions waiting in the Inbox, and shows nothing when none wait") {
     check(DecisionsBadge.label(["decisions": [["key": "late"], ["key": "lock:-1509"]]]) == "2", "two")
     check(DecisionsBadge.label(["decisions": []]) == nil, "none")
@@ -262,6 +276,59 @@ test("a change Friday asks of a Mac event: which occurrence, and what it changes
     check(!MacWriter.change(event, to: day, calendar: york) && event.location == "Baker 200", "no place sent: it stays")
     check(MacWriter.change(event, to: day.merging(["location": ""]) { $1 }, calendar: york) && event.location == nil,
           "taken off")
+}
+
+test("an event's alert: its nearest alarm read, and the one Friday sends set (21 Dec)") {
+    let event = EKEvent(eventStore: EKEventStore())
+    event.title = "Dentist"
+    event.startDate = Date(timeIntervalSince1970: 1_792_944_000)
+    event.endDate = event.startDate.addingTimeInterval(3600)
+    check(MacPayload.alertMinutes(event) == nil, "no alarm: none")
+    event.addAlarm(EKAlarm(relativeOffset: -15 * 60))
+    event.addAlarm(EKAlarm(relativeOffset: -24 * 3600))
+    check(MacPayload.alertMinutes(event) == 15, "its nearest: 15 minutes before")
+    let at = EKEvent(eventStore: EKEventStore())
+    at.startDate = event.startDate
+    at.endDate = event.endDate
+    at.addAlarm(EKAlarm(absoluteDate: event.startDate.addingTimeInterval(-10 * 60)))
+    check(MacPayload.alertMinutes(at) == 10, "one at a moment: from its start")
+
+    let times: [String: Any] = ["start": "2026-10-25T16:00:00Z", "end": "2026-10-25T17:00:00Z", "all_day": false]  // its own
+    check(!MacWriter.change(event, to: times.merging(["alerts": NSNull()]) { $1 }), "none sent: its alarms stay")
+    check(event.alarms?.count == 2, "both kept")
+    check(MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "changed here")
+    check(MacPayload.alertMinutes(event) == 30 && event.alarms?.count == 2, "its alert, the one a day before kept")
+    check(MacWriter.change(event, to: times.merging(["alerts": [2880]]) { $1 }), "two days before")
+    check(MacPayload.alertMinutes(event) == 2880 && event.alarms?.count == 1, "the nearer one goes: it's the nearest")
+    check(MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "back")
+    check(!MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "the same again changes nothing")
+    check(MacWriter.change(event, to: times.merging(["alerts": [Int]()]) { $1 }), "taken off")
+    check(MacPayload.alertMinutes(event) == nil && (event.alarms ?? []).isEmpty, "no alarms left")
+
+    let store = EKEventStore()
+    let sent = EKEvent(eventStore: store)
+    sent.calendar = EKCalendar(for: .event, eventStore: store)
+    sent.title = "Dentist"
+    sent.startDate = event.startDate
+    sent.endDate = event.endDate
+    check(MacPayload.event(sent)?["alert_min"] is NSNull, "sent to Friday: none, said")
+    sent.addAlarm(EKAlarm(relativeOffset: -5 * 60))
+    check(MacPayload.event(sent)?["alert_min"] as? Int == 5, "sent to Friday: 5 minutes before")
+}
+
+test("notifications (21 Dec): the server's answer read, as it says it") {
+    let answer: [String: Any] = [
+        "inbox": true, "clock": "24h",
+        "events": [["id": 4, "title": "Advisor meeting", "start": "2026-10-19T15:00", "at": "2026-10-19T14:50:00-04:00",
+                    "all_day": false, "location": NSNull()]],
+        "waiting": [["key": "suggestion:9", "title": "Problem set 6"]],
+    ]
+    let said = Notifier.said(answer)
+    check(said?.inbox == true && said?.clock == "24h", "the switch and the clock")
+    check(said?.events.first?.allDay == false && said?.events.first?.location == nil, "an event, its fields")
+    check(said.map { Telling.banner($0.events[0], clock: $0.clock ?? "12h").body } == "15:00", "its banner on that clock")
+    check(said?.waiting.map(\.key) == ["suggestion:9"], "what's waiting")
+    check(Notifier.said(nil) == nil && Notifier.said(["nothing": 1]) == nil, "no answer: nothing")
 }
 
 test("new events Friday made are made once") {
@@ -1181,6 +1248,30 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(!waited { await link.publish() } && store.saved.count == 1, "only its time changed: not saved")
     friday.snapshot?["badge"] = 3
     check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
+}
+
+test("the Mac's widgets (21 Dec): each snapshot the link asks for, left for them; asked for when none is handed") {
+    let (link, _, friday) = linked()
+    var handed: [[String: Any]] = []
+    link.made = { handed.append($0) }
+    _ = waited { await link.publish() }
+    friday.snapshot?["made"] = "2026-12-09T15:01"
+    _ = waited { await link.publish() }
+    check(handed.count == 2 && handed[1]["made"] as? String == "2026-12-09T15:01", "every one it asked for, handed over")
+
+    let now = Date()
+    check(GlanceWriter.due(handed: nil, now: now), "none handed yet: asked for")
+    check(!GlanceWriter.due(handed: now.addingTimeInterval(-30), now: now), "the link's, a moment ago: not asked again")
+    check(GlanceWriter.due(handed: now.addingTimeInterval(-120), now: now), "the link quiet (no iPhone): asked for")
+
+    let snapshot: [String: Any] = ["version": 1, "made": "2026-12-09T15:00", "badge": 2]
+    guard let first = GlanceWriter.packed(snapshot, after: nil) else { return check(false, "the first: left") }
+    check(LinkZone.unpacked(first.body).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["badge"] as? Int == 2,
+          "packed as the phone gets it")
+    check(GlanceWriter.packed(snapshot.merging(["made": "2026-12-09T15:05"]) { $1 }, after: first.steady) == nil,
+          "only its time changed: not left again (the widgets aren't redrawn)")
+    check(GlanceWriter.packed(snapshot.merging(["badge": 3]) { $1 }, after: first.steady) != nil, "changed: left")
+    check(GlanceGroup.name(Bundle(for: MemoryStore.self)) == nil && GlanceGroup.url(nil) == nil, "signed without a group: none")
 }
 
 test("phone link: unchanged, the snapshot is saved again every ten minutes, so the phone knows the Mac is there") {

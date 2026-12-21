@@ -1,7 +1,8 @@
 // Every action shows at once (17 Dec, the user: "even if there is actually something being done in the backend").
 // Read from the source: every command the app sends is shown before Friday answers (in INSTANT, or given `optimistic`
 // wherever it's sent), or shown by its page itself, or listed here with why it waits. A new command fails this until
-// it's one of those; one listed that's no longer sent, or listed twice, fails it too.
+// it's one of those; one listed that's no longer sent, or listed twice, fails it too. There's no list of ones still to
+// do (20 Dec: goal 3 done, the last ten made instant): a new command shows at once or says why it can't.
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -35,6 +36,7 @@ const SHOWN_BY_PAGE: Record<string, string> = {
   reviewed: "the Inbox card leaves",
   sleep_skip: "the Inbox card leaves",
   suggestion_accept: "the suggestion is answered at once",
+  batch_accept: "Accept all answers every one from the source at once, as one Accept does, and a refused one is back",
   suggestion_reject: "the suggestion is answered at once",
   // elsewhere
   event_hold: "the card shows the to-do picked (BlockPopover's picked)",
@@ -47,6 +49,7 @@ const SHOWN_BY_PAGE: Record<string, string> = {
 
 /** Waits by nature: the result is another service's, or Friday's to work out, or a secret. */
 const WAITS: Record<string, string> = {
+  add: "New project opens the project it makes, so it waits for its id; every other add shows at once (a to-do, an event, an exam's prep, a project's step)",
   ai_key_set: "Friday checks the key works",
   local_model_use: "Friday checks the model runs",
   local_model_cancel: "stops a download under way",
@@ -83,19 +86,6 @@ const WAITS: Record<string, string> = {
   review_again: "Friday goes over everything it brought in again",
 }
 
-/** Not yet shown at once (18 Dec): to be done, each its own change. */
-const NOT_YET: Record<string, string> = {
-  add: "a project's new step (ProjectDetail); New project opens what it makes, so it needs its id. A to-do from the box, Search or the drawer shows at once (a stand-in row), as an event's and an exam prep's do",
-  batch_accept: "the Inbox's Accept all from a source",
-  suggestion_restore: "the Inbox's restore of a dismissed suggestion",
-  archived_restore: "the Inbox's restore of an archived to-do",
-  step_any_time: "the Inbox's late decision: they go on without it",
-  learn_apply: "the Learning card in Insights (the Inbox's leaves at once)",
-  learn_reject: "the Learning card in Insights (the Inbox's leaves at once)",
-  learn_module: "the Learning card and Insights' Adjust estimates switch (the Inbox's leaves at once)",
-  rule_win: "the Rules page's let it win (the Inbox's leaves at once)",
-  compare_answer: "the comparison question in Insights (the Inbox's leaves at once)",
-}
 
 function sent(): Map<string, { always: boolean }> {
   const found = new Map<string, { always: boolean }>()
@@ -124,13 +114,13 @@ describe("every command shows at once, or says why it waits", () => {
 
   it("each is instant, optimistic wherever it's sent, shown by its page, or listed as waiting", () => {
     const unsaid = [...commands]
-      .filter(([name, { always }]) => !instant.has(name) && !always && !(name in SHOWN_BY_PAGE) && !(name in WAITS) && !(name in NOT_YET))
+      .filter(([name, { always }]) => !instant.has(name) && !always && !(name in SHOWN_BY_PAGE) && !(name in WAITS))
       .map(([name]) => name)
     expect(unsaid, "show these at once (now/instant.ts) or list them here, with why").toEqual([])
   })
 
   it("lists only commands still sent, each once, none of them instant already", () => {
-    const listed = [...Object.keys(SHOWN_BY_PAGE), ...Object.keys(WAITS), ...Object.keys(NOT_YET)]
+    const listed = [...Object.keys(SHOWN_BY_PAGE), ...Object.keys(WAITS)]
     expect(listed.filter((name) => !commands.has(name)), "no longer sent").toEqual([])
     expect(listed.filter((name, i) => listed.indexOf(name) !== i), "listed twice").toEqual([])
     expect(listed.filter((name) => instant.has(name) || commands.get(name)?.always), "instant now: take it off the list").toEqual([])

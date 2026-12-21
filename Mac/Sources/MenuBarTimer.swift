@@ -1,7 +1,8 @@
 import AppKit
 
 /// The running timer in the menu bar: what you're timing and for how long, with Pause and Done, so
-/// it's in sight with Friday's window away. Hidden while nothing is timed.
+/// it's in sight with Friday's window away. Hidden while nothing is timed. Its ring (21 Dec, approved:
+/// UI/goals-4-2/index.html) is how far along your estimate you are, the extra past it in red, as the phone's.
 @MainActor
 final class MenuBarTimer: NSObject {
     private var item: NSStatusItem?
@@ -9,6 +10,8 @@ final class MenuBarTimer: NSObject {
     private var tick: Timer?
     private var title = ""
     private var since: Date?
+    private var before = 0  // minutes done before this sitting
+    private var length: Int?  // its estimate, done and left; none for open-ended work
 
     func start() {
         poll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
@@ -27,7 +30,10 @@ final class MenuBarTimer: NSObject {
         }
         let item = (timer["item_id"] as? Int).map { "api/q/item?id=\($0)" }
         let found = item == nil ? nil : await Server.get(item!) as? [String: Any]
-        title = ((found?["item"] as? [String: Any])?["title"] as? String) ?? "Timing"
+        let it = found?["item"] as? [String: Any]
+        title = (it?["title"] as? String) ?? "Timing"
+        before = (it?["done_min"] as? NSNumber)?.intValue ?? 0
+        length = MenuBarTimer.estimate(it)
         since = Date().addingTimeInterval(-elapsed)
         show()
     }
@@ -51,8 +57,60 @@ final class MenuBarTimer: NSObject {
     }
 
     private func draw() {
-        guard let since else { return }
-        item?.button?.title = MenuBarTimer.label(title: title, seconds: Date().timeIntervalSince(since))
+        guard let since, let button = item?.button else { return }
+        let seconds = Date().timeIntervalSince(since)
+        if let fraction = MenuBarTimer.fraction(before: before, seconds: seconds, length: length) {
+            button.image = MenuBarTimer.ring(fraction)
+            button.imagePosition = .imageLeading
+            button.title = " " + MenuBarTimer.words(title: title, seconds: seconds)
+        } else {
+            button.image = nil
+            button.title = MenuBarTimer.label(title: title, seconds: seconds)
+        }
+    }
+
+    /// Its estimate in minutes, done and left (the item's, as the phone reads it); none for open-ended work.
+    nonisolated static func estimate(_ item: [String: Any]?) -> Int? {
+        guard let item, item["amount"] as? String != "open" else { return nil }
+        let total = ((item["done_min"] as? NSNumber)?.intValue ?? 0) + ((item["remaining_min"] as? NSNumber)?.intValue ?? 0)
+        return total > 0 ? total : nil
+    }
+
+    /// How far along: what was done before and this sitting, over the estimate; past 1, over it.
+    nonisolated static func fraction(before: Int, seconds: Double, length: Int?) -> Double? {
+        guard let length, length > 0 else { return nil }
+        return (Double(before) * 60 + max(0, seconds)) / Double(length * 60)
+    }
+
+    /// The ring, as the menu bar draws: the way along in its text color, the extra past the estimate in red. Drawn as
+    /// it's shown, so a light or dark menu bar has its own; not a template, so the red stays red.
+    nonisolated static func ring(_ fraction: Double) -> NSImage {
+        NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+            let width: CGFloat = 2
+            let center = NSPoint(x: rect.midX, y: rect.midY), radius = (rect.width - width) / 2
+            func arc(_ part: Double, _ color: NSColor) {
+                guard part > 0 else { return }
+                let path = NSBezierPath()
+                path.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - 360 * CGFloat(min(part, 1)),
+                               clockwise: true)
+                path.lineWidth = width
+                path.lineCapStyle = .round
+                color.setStroke()
+                path.stroke()
+            }
+            let track = NSBezierPath(ovalIn: rect.insetBy(dx: width / 2, dy: width / 2))
+            track.lineWidth = width
+            NSColor.labelColor.withAlphaComponent(0.25).setStroke()
+            track.stroke()
+            arc(fraction, .labelColor)
+            arc(fraction - 1, .systemRed)
+            return true
+        }
+    }
+
+    /// "Essay 1:02", beside the ring.
+    nonisolated static func words(title: String, seconds: Double) -> String {
+        String(label(title: title, seconds: seconds).dropFirst(2))
     }
 
     /// "● Essay 1:02:03", the title cut to keep the menu bar tidy.

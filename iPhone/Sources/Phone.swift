@@ -1,16 +1,6 @@
 import Combine
 import Foundation
 
-/// The phone's clock: now, unless it's told to live ahead, as `fridayd demo --shift-minutes` serves a Friday ahead for
-/// screen tests (FRIDAY_SHIFT_MINUTES; tests/phone/demo.py --at). Never set outside tests.
-enum Clock {
-    static let given = Double(ProcessInfo.processInfo.environment["FRIDAY_SHIFT_MINUTES"] ?? "") ?? 0
-    static var shift = given  // the sample week's while it's open: its Thursday at 2pm (Sample.swift)
-    private static var held: Date?  // the App Store's pictures: one minute, the status bar's, however long they take
-    static func hold(_ at: Date?) { held = at }
-    static func now(_ date: Date = Date()) -> Date { held ?? date.addingTimeInterval(shift * 60) }
-}
-
 /// A change made on this phone, as it shows here until the Mac's next snapshot has it (UI principles §2: every tap
 /// shows its result at once, the Mac after).
 enum Change: Equatable, Codable {
@@ -25,7 +15,8 @@ enum Change: Equatable, Codable {
     case settled(key: String, done: Bool)  // a past block: done, or missed (planned again)
     case pinned(itemId: Int, how: String?, key: String? = nil)  // key: that block alone (Pin here, Lock here); else all  // "preferred" (pinned here), "locked", nil (Friday decides)
     case moved(key: String, itemId: Int, start: String, end: String, how: String)  // moved by hand: pinned where let go
-    case eventEdited(eventId: Int, title: String?, start: String?, end: String?, location: String?, notes: String?)
+    case eventEdited(eventId: Int, title: String?, start: String?, end: String?, location: String?, notes: String?,
+                     alert: Int?? = nil)  // alert: .some(nil) took it off
     case loosely(itemId: Int, tentative: Bool)  // might not happen, or will
     case dropped(itemId: Int)
     case seriesFrom(seriesId: Int, start: String, ended: Bool)  // a repeat's times from this one go (or after it, ended)
@@ -311,7 +302,8 @@ final class Phone: ObservableObject {
 
     /// An event, as the Mac's new-event pane sends it (web/src/shell/EventPane.tsx): shown on the calendar at once.
     func addEvent(_ draft: EventDraft) async {
-        guard let input = draft.input else { return }
+        guard var input = draft.input else { return }
+        if snapshot?.alerts == true { input["alert_min"] = draft.alert ?? NSNull() }  // an older Mac doesn't take one
         await send("add", input, shows: .addedEvent(title: draft.title.trimmingCharacters(in: .whitespaces),
                                                     start: draft.start, end: draft.end))
     }
@@ -449,8 +441,11 @@ final class Phone: ObservableObject {
     private func spoken(_ start: String, _ end: String) -> String { (shown?.words ?? Words()).span(start, end) }
 
     /// An event's details, as the Mac's event editor saves them: only what changed is sent.
-    func editEvent(_ e: Snapshot.Event, title: String, start: String, end: String, location: String, notes: String) async {
+    func editEvent(_ e: Snapshot.Event, title: String, start: String, end: String, location: String, notes: String,
+                   alert: Int? = nil) async {
         var input: [String: Any] = ["id": e.id]
+        let alerted = snapshot?.alerts == true && alert != e.alertMin  // only when you changed it (a calendar's stays)
+        if alerted { input["alert_min"] = alert ?? NSNull() }
         if title != e.title { input["title"] = title }
         if start != e.start || end != e.end { input["start"] = start; input["end"] = end }
         if location != (e.location ?? "") { input["location"] = location }
@@ -458,7 +453,8 @@ final class Phone: ObservableObject {
         guard input.count > 1 else { return }
         await send("edit", input, shows: .eventEdited(eventId: e.id, title: input["title"] as? String,
                                                      start: input["start"] as? String, end: input["end"] as? String,
-                                                     location: input["location"] as? String, notes: input["notes"] as? String),
+                                                     location: input["location"] as? String, notes: input["notes"] as? String,
+                                                     alert: alerted ? .some(alert) : .none),
                    says: "Saved")  // the Mac's event editor's
     }
 
@@ -693,7 +689,7 @@ final class Phone: ObservableObject {
                 }
                 return b
             }
-        case .eventEdited(let id, let title, let start, let end, let location, let notes):
+        case .eventEdited(let id, let title, let start, let end, let location, let notes, let alert):
             s.plan.fixed = s.plan.fixed.map { e in
                 var e = e
                 if e.id == id {
@@ -702,6 +698,7 @@ final class Phone: ObservableObject {
                     if let end { e.end = end }
                     if let location { e.location = location }
                     if let notes { e.notes = notes }
+                    if let alert { e.alertMin = alert }
                 }
                 return e
             }
