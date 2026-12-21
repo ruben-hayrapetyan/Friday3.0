@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             timer.start()
             badge.start()
             notifier.start()
+            GlanceWriter.shared.start()  // the widgets on the desktop or in Notification Center (21 Dec)
             calendars.start()
             reminders.start()
             things.start()

@@ -69,6 +69,7 @@ final class PhoneLink {
     private var published: Data?  // the last snapshot saved, without its time: saved again only when this changes
     private var publishedAt: Date?  // when it was: saved again, unchanged, after `heartbeat`
     var clock: () -> Date = Date.init
+    var made: (([String: Any]) -> Void)?  // each snapshot it asked for, for the Mac's widgets too (GlanceWriter)
     /// Saved again this often though nothing changed, so the phone knows this Mac is there (13 Dec, the review: a
     /// quiet hour's unchanged plan read "As your Mac planned it at 2pm" with the Mac on); the phone says so after 15.
     static let heartbeat: TimeInterval = 10 * 60
@@ -171,6 +172,7 @@ final class PhoneLink {
     func publish() async -> Bool {
         guard let snapshot = await api.query("phone_snapshot") as? [String: Any],
               let whole = try? JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys]) else { return false }
+        made?(snapshot)
         let key = PhoneLink.steady(snapshot)
         let due = publishedAt.map { clock().timeIntervalSince($0) >= PhoneLink.heartbeat } ?? true
         guard key != published || due, let body = LinkZone.packed(whole) else { return false }

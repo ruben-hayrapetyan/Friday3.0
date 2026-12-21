@@ -62,6 +62,31 @@ if [ "$IDENTITY" != - ] && [ "$BUNDLE" = com.rubenhayrapetyan.friday.web ]; then
   cp "$HERE/entitlements/app.plist" "$APP_ENTITLEMENTS"
   /usr/libexec/PlistBuddy -c "Merge $HERE/entitlements/friday-icloud.plist" "$APP_ENTITLEMENTS" >/dev/null
 fi
+# Friday's widgets (21 Dec, Mac/Glances): sandboxed, and sharing an app group with Friday, "<team>.<bundle id>" (the
+# Developer ID's team), which each one's Info.plist names; signed before the app, as it holds them.
+GLANCES="$APP/Contents/PlugIns/FridayGlances.appex"
+GLANCE_ENTITLEMENTS="$LIST.glances.plist"
+printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+  '<plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>' > "$GLANCE_ENTITLEMENTS"
+if [ -d "$GLANCES" ] && [ "$IDENTITY" != - ]; then
+  TEAM="$(security find-certificate -c "$IDENTITY" -p 2>/dev/null | openssl x509 -noout -subject -nameopt multiline 2>/dev/null \
+    | sed -n 's/^ *organizationalUnitName *= *//p' | head -1)"
+  [ -n "$TEAM" ] || die "the certificate's team can't be read, for the widgets' app group"
+  if [ "$APP_ENTITLEMENTS" = "$HERE/entitlements/app.plist" ]; then  # the repo's own is never changed
+    cp "$APP_ENTITLEMENTS" "$LIST.app.plist"
+    APP_ENTITLEMENTS="$LIST.app.plist"
+  fi
+  for plist in "$APP/Contents/Info.plist" "$GLANCES/Contents/Info.plist"; do
+    /usr/libexec/PlistBuddy -c "Delete :FridayGlanceGroup" "$plist" >/dev/null 2>&1 || true
+    /usr/libexec/PlistBuddy -c "Add :FridayGlanceGroup string $TEAM.$BUNDLE" "$plist"
+  done
+  for ents in "$APP_ENTITLEMENTS" "$GLANCE_ENTITLEMENTS"; do
+    /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$ents" >/dev/null 2>&1 || true
+    /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+      -c "Add :com.apple.security.application-groups:0 string $TEAM.$BUNDLE" "$ents"
+  done
+fi
 python3 -I - "$APP/Contents/Resources" "$LIST" <<'PY'
 import os, struct, sys
 programs, libraries = [], []
@@ -99,6 +124,7 @@ xargs -0 -P 8 -n 16 sh -c 'said="$(codesign --force --sign "$0" --options runtim
 while IFS= read -r -d '' program; do
   sign --entitlements "$PYTHON_ENTITLEMENTS" "$program"
 done < "$LIST.programs"
+[ ! -d "$GLANCES" ] || sign --entitlements "$GLANCE_ENTITLEMENTS" "$GLANCES"
 sign --entitlements "$APP_ENTITLEMENTS" "$APP"
 # --deep doesn't look in Resources, where the Python is: each of its files is checked too
 xargs -0 -P 8 -n 32 codesign --verify --strict < "$LIST.libraries" || die "a library's signature doesn't check"

@@ -131,6 +131,20 @@ test("the menu-bar label") {
           "24 characters fit")
 }
 
+test("the menu bar timer's ring (21 Dec, approved: UI/goals-4-2/index.html): how far along its estimate, as the phone's") {
+    let essay: [String: Any] = ["amount": "estimate", "done_min": 30, "remaining_min": 90]
+    check(MenuBarTimer.estimate(essay) == 120, "done and left")
+    check(MenuBarTimer.estimate(["amount": "open", "done_min": 30, "remaining_min": NSNull()]) == nil, "open-ended: none")
+    check(MenuBarTimer.estimate(["amount": "estimate", "done_min": 0, "remaining_min": 0]) == nil, "no length: none")
+    check(MenuBarTimer.estimate(nil) == nil, "not read: none")
+    check(MenuBarTimer.fraction(before: 30, seconds: 30 * 60, length: 120) == 0.5, "half, with what was done before")
+    check(MenuBarTimer.fraction(before: 30, seconds: 120 * 60, length: 120)! > 1, "past it: more than all")
+    check(MenuBarTimer.fraction(before: 30, seconds: 60, length: nil) == nil, "no estimate: no ring")
+    check(MenuBarTimer.words(title: "Essay", seconds: 62) == "Essay 1:02", "beside the ring: no dot")
+    let ring = MenuBarTimer.ring(0.5)
+    check(ring.size == NSSize(width: 14, height: 14) && !ring.isTemplate, "a ring the menu bar's size, its red its own")
+}
+
 test("the Dock counts the decisions waiting in the Inbox, and shows nothing when none wait") {
     check(DecisionsBadge.label(["decisions": [["key": "late"], ["key": "lock:-1509"]]]) == "2", "two")
     check(DecisionsBadge.label(["decisions": []]) == nil, "none")
@@ -1234,6 +1248,30 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(!waited { await link.publish() } && store.saved.count == 1, "only its time changed: not saved")
     friday.snapshot?["badge"] = 3
     check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
+}
+
+test("the Mac's widgets (21 Dec): each snapshot the link asks for, left for them; asked for when none is handed") {
+    let (link, _, friday) = linked()
+    var handed: [[String: Any]] = []
+    link.made = { handed.append($0) }
+    _ = waited { await link.publish() }
+    friday.snapshot?["made"] = "2026-12-09T15:01"
+    _ = waited { await link.publish() }
+    check(handed.count == 2 && handed[1]["made"] as? String == "2026-12-09T15:01", "every one it asked for, handed over")
+
+    let now = Date()
+    check(GlanceWriter.due(handed: nil, now: now), "none handed yet: asked for")
+    check(!GlanceWriter.due(handed: now.addingTimeInterval(-30), now: now), "the link's, a moment ago: not asked again")
+    check(GlanceWriter.due(handed: now.addingTimeInterval(-120), now: now), "the link quiet (no iPhone): asked for")
+
+    let snapshot: [String: Any] = ["version": 1, "made": "2026-12-09T15:00", "badge": 2]
+    guard let first = GlanceWriter.packed(snapshot, after: nil) else { return check(false, "the first: left") }
+    check(LinkZone.unpacked(first.body).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["badge"] as? Int == 2,
+          "packed as the phone gets it")
+    check(GlanceWriter.packed(snapshot.merging(["made": "2026-12-09T15:05"]) { $1 }, after: first.steady) == nil,
+          "only its time changed: not left again (the widgets aren't redrawn)")
+    check(GlanceWriter.packed(snapshot.merging(["badge": 3]) { $1 }, after: first.steady) != nil, "changed: left")
+    check(GlanceGroup.name(Bundle(for: MemoryStore.self)) == nil && GlanceGroup.url(nil) == nil, "signed without a group: none")
 }
 
 test("phone link: unchanged, the snapshot is saved again every ten minutes, so the phone knows the Mac is there") {

@@ -2453,6 +2453,21 @@ await test("widgets' timeline: now, and each moment what they show changes (20 D
     check(timing.look == .standard, "its Appearance")
 }
 
+await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
+    let s = snapshotOf(changed { $0["timer"] = NSNull() })
+    let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment
+    let shown = MacGlanceFeed.entries(s, from: later)
+    check(shown.first?.date == later, "what's showing now, from now: \(String(describing: shown.first?.date))")
+    check(shown.first?.glance == Glance.of(s, at: later), "as Glance says now")
+    check(shown.dropFirst().allSatisfy { $0.date > later }, "then each moment after")
+    check(shown.dropFirst().map(\.date) == GlanceFeed.make(s, from: later).entries.map(\.date).filter { $0 > later }, "the phone's own")
+    let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("friday-mac-glances-\(UUID().uuidString)")
+    try? LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!.write(to: file, atomically: true, encoding: .utf8)
+    check(MacGlanceFeed.snapshot(at: file)?.today == "2026-10-19", "read as Friday on the Mac left it")
+    check(MacGlanceFeed.snapshot(at: file.appendingPathExtension("none")) == nil, "none left yet: nothing")
+    try? FileManager.default.removeItem(at: file)
+}
+
 await test("live timer: started only while Friday is open, kept as what's timed changes, ended when nothing is (20 Dec)") {
     let s = snapshotOf(fixture)
     let essay = TimerState.of(s, at: at93947)!

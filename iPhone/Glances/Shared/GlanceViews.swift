@@ -112,6 +112,7 @@ struct TimerLine: View {
     }
 }
 
+#if os(iOS)  // the live timer's: iOS alone has it (the Mac's widget is the same widgets, 21 Dec)
 /// The expanded Dynamic Island's lower part: the estimate and what's next, then Pause and Done.
 struct TimerMore: View {
     let state: TimerState
@@ -135,6 +136,7 @@ struct TimerMore: View {
         return parts.joined(separator: " · ")
     }
 }
+#endif
 
 // MARK: - the widgets
 
