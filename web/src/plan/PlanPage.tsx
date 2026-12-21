@@ -8,10 +8,11 @@ import { useNavigate } from "react-router"
 import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
-import { useKeys } from "@/hooks/useKeys"
+import { useKeymap, useKeys } from "@/hooks/useKeys"
 import { followServer, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { pigment } from "@/lib/pigments"
+import { said } from "@/lib/shortcuts"
 import { useLook } from "@/theme/LookProvider"
 import { dayLabel, lateBy, monthDay, weekday, when } from "@/lib/format"
 import { addDays, dayRange, fromMin, pageStart, toMin } from "@/lib/time"
@@ -138,6 +139,7 @@ function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; 
 function Header(props: { view: View; first: string; onView: (v: View) => void; onStep: (by: number) => void; onToday: () => void }) {
   const { view, first, onView, onStep, onToday } = props
   const { setDialog, drawer, setDrawer, layout } = useShell()
+  const keys = useKeymap()
   const today = useDate()
   const days = view === "month" ? 1 : view
   const views = layout.weekFits ? VIEWS : VIEWS.filter((v) => v.value !== 7)
@@ -180,14 +182,14 @@ function Header(props: { view: View; first: string; onView: (v: View) => void; o
         {!below && <WhatIfBar tight={layout.tight || layout.main < WHAT_IF_FULL} />}
         <ShowMenu />
         <PlanMenu views={folded ? { options: views, value: view, onPick: onView, onToday } : undefined} breaks={layout.main < BREAKS_BUTTON_MIN} search={layout.main < SEARCH_BUTTON_MIN} today={!layout.tight && layout.main < BREAKS_WORD_MIN ? onToday : undefined} />
-        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label="Search (⌘K)" onClick={() => setDialog("search")} />}
+        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label={`Search (${said(keys.palette)})`} onClick={() => setDialog("search")} />}
         {layout.main >= BREAKS_BUTTON_MIN && <BreaksButton square={layout.main < BREAKS_WORD_MIN} />}
         <button
           className="btn btn-icon btn-secondary"
           data-tour="drawer"
           onClick={() => setDrawer(!drawer)}
           aria-label="To-do list"
-          title="To-do list (T)"
+          title={`To-do list (${said(keys.drawer)})`}
           style={{ flex: "none", color: drawer ? "var(--color-accent-200)" : undefined, background: drawer ? "color-mix(in srgb, var(--color-accent) 14%, transparent)" : undefined }}
         >
           <Icon name="list-checks" size={16} />

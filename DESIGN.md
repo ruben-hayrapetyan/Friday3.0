@@ -1559,7 +1559,10 @@ Typing free text offers "Add: …" first, with chips. Otherwise it fuzzy-searche
 
 ### 18.10 Keyboard shortcuts
 
-Single keys work only when nothing that takes text, and no dialog, has focus (`web/src/hooks/useKeys.ts`).
+Single keys work only when nothing that takes text, and no dialog, has focus (`web/src/hooks/useKeys.ts`). Each is
+changed in Settings → Shortcuts (setting `shortcuts`, 21 Dec) but `⌘F`, the arrows and `Enter`; these are Friday's own
+(`web/src/lib/shortcuts.ts`). Three work from any app, registered by the Mac app unless your Mac uses them
+(`Mac/Sources/Shortcuts.swift`): `⌃⌥⌘F` Friday, `⌃⌥⌘N` a new event, `⌃⌥⌘A` Ask Claude.
 
 | Key | Action |
 | --- | --- |

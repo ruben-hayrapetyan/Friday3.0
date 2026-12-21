@@ -1,21 +1,11 @@
 import AppKit
-import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-/// The Mac app around Friday's website: one window showing the website, and what a browser can't
-/// do — personal's global hotkeys, the live Dock icon (with the count of decisions waiting in the Inbox), opening at
-/// login, the menus and the timer in the menu bar. It starts `fridayd` when nothing answers, and stays running with its window closed, so the
-/// hotkeys still work.
-enum Hotkeys {
-    /// Bring Friday up with the to-do drawer open, or tuck it away.
-    static let summon = (key: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
-    /// A new event.
-    static let newEvent = (key: UInt32(kVK_Space), modifiers: UInt32(optionKey))
-    /// Ask Claude.
-    static let askClaude = (key: UInt32(kVK_Space), modifiers: UInt32(controlKey))
-}
-
+/// The Mac app around Friday's website: one window showing the website, and what a browser can't do: the keys from any
+/// app (Shortcuts.swift), the live Dock icon (with the count of decisions waiting in the Inbox), opening at login, the
+/// menus and the timer in the menu bar. It starts `fridayd` when nothing answers, and stays running with its window
+/// closed, so those keys still work.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let dockIcon = DockIcon()
@@ -25,19 +15,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let calendars = CalendarBridge()
     private let reminders = RemindersBridge()
     private let things = ThingsBridge()
-    private var hotKeys: [GlobalHotKey] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if TestUser.isTest { dockIcon.ribbon = "TEST" }
         dockIcon.start()
-        if !TestUser.isTest, UserDefaults.standard.object(forKey: "hotkeys") as? Bool ?? true {  // yours keeps them
-            register(Hotkeys.summon) { [weak self] in self?.toggle() }
-            register(Hotkeys.newEvent) { [weak self] in self?.show(then: .newEvent) }
-            register(Hotkeys.askClaude) { [weak self] in self?.show(then: .askClaude) }
-        }
         Task {
             if TestUser.current != nil, TestUser.fresh { await StartOver.forget() }  // before the new user's page loads
             await Server.shared.ensureRunning()
+            if !TestUser.isTest {  // Friday Test leaves the keys from any app to your Friday
+                ShortcutKeeper.shared.actions = [
+                    "open": { [weak self] in self?.toggle() },
+                    "new_event": { [weak self] in self?.show(then: .newEvent) },
+                    "ask_claude": { [weak self] in self?.show(then: .askClaude) },
+                ]
+                ShortcutKeeper.shared.start()
+            }
             timer.start()
             badge.start()
             notifier.start()
@@ -65,12 +57,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { show(then: nil) }
         return true
-    }
-
-    private func register(_ hotkey: (key: UInt32, modifiers: UInt32), action: @escaping () -> Void) {
-        if let made = GlobalHotKey(keyCode: hotkey.key, modifiers: hotkey.modifiers, action: action) {
-            hotKeys.append(made)
-        }
     }
 
     private func toggle() {
@@ -148,7 +134,7 @@ struct FridayShell: App {
         }
 
         Settings {
-            MacSettings()
+            MacSettings { app.show(then: .go("/settings/shortcuts")) }
         }
     }
 }
@@ -206,7 +192,7 @@ struct FridayMenus: Commands {
 
 /// The Mac app's own settings: the rest are on the website's Settings page.
 struct MacSettings: View {
-    @AppStorage("hotkeys") private var hotkeys = true
+    let openShortcuts: () -> Void
     @AppStorage("menuBarTimer") private var menuBarTimer = true
     @AppStorage("macCalendars") private var macCalendars = CalendarBridge.sends(stored: nil)
     @AppStorage("fridaydPath") private var fridaydPath = ""
@@ -215,13 +201,14 @@ struct MacSettings: View {
     var body: some View {
         Form {
             if TestUser.isTest {
-                Text("Friday Test leaves the global shortcuts and opening at login to your Friday, and never changes a "
+                Text("Friday Test leaves the shortcuts from any app and opening at login to your Friday, and never changes a "
                      + "real calendar: this Mac's and Google's are only read. It doesn't read this Mac's calendars "
                      + "unless you switch them on below.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Toggle("Global shortcuts: ⌃⌥Space Friday, ⌥Space new event, ⌃Space Ask Claude", isOn: $hotkeys)
-                Text("Takes effect the next time Friday opens.").font(.caption).foregroundStyle(.secondary)
+                Button("Shortcuts…", action: openShortcuts)
+                Text("Every shortcut, from any app and in Friday, is changed in Friday's own Settings → Shortcuts.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("The running timer in the menu bar", isOn: $menuBarTimer)
             Toggle("Send this Mac's calendars to Friday", isOn: $macCalendars)

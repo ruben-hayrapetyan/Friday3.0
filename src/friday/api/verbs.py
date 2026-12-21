@@ -1406,6 +1406,22 @@ VERBS = {
         True,
         "Your answers to Setup's questions: sleep, load, focus, free time, finishing early, calendars and the brief.",
     ),
+    "shortcuts_report": Verb(
+        "POST",
+        "/api/c/shortcuts_report",
+        commands.ShortcutsReport,
+        True,
+        False,
+        "Which keys from any app the Mac app couldn't take, and why: your Mac uses it or another app holds it.",
+    ),
+    "shortcuts_taken": Verb(
+        "GET",
+        "/api/q/shortcuts_taken",
+        commands.Empty,
+        False,
+        False,
+        "The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of",
+    ),
     "shove": Verb(
         "POST",
         "/api/c/shove",

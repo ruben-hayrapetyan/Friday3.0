@@ -526,10 +526,10 @@ describe("About you, now notes on the Rules page", () => {
 describe("Shortcuts", () => {
   it("lists what the keyboard does", async () => {
     await openFriday("/settings/shortcuts")
-    expect(screen.getByText("Everything on the plan works from the keyboard.")).toBeTruthy()
+    expect(await screen.findByText("Click a shortcut to change it, then press the new keys.")).toBeTruthy()
     const undoRow = screen.getByText("Undo").closest(".fr-row") as HTMLElement
     expect(Array.from(undoRow.querySelectorAll("kbd")).map((k) => k.textContent)).toEqual(["⌘", "Z"])
-    expect(screen.getByText("Accept, edit or reject in the Inbox")).toBeTruthy()
+    expect(screen.getByText("Accept, in the Inbox")).toBeTruthy()
   })
 })
 

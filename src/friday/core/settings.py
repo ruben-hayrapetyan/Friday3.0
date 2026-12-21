@@ -3,11 +3,20 @@
 import re
 import tomllib
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import tomli_w
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from friday.core.calendars import (
     NOT_AN_EXAM_FINAL,
@@ -609,6 +618,37 @@ class TodoView(Model):
     show_done: bool = False
 
 
+SHORTCUT = re.compile(r"^(ctrl\+)?(alt\+)?(shift\+)?(cmd\+)?[^+\s]+$")  # modifiers in this order, then the key
+
+
+def shortcut(value: str) -> str:
+    if not SHORTCUT.match(value):
+        raise ValueError(f"{value!r} isn't a shortcut: modifiers (ctrl, alt, shift, cmd, in that order) and a key")
+    return value
+
+
+def from_any_app(value: str) -> str:
+    """One from any app holds ⌃ or ⌘: a key alone, or with only ⌥ or ⇧, types a character in every app (⌥Space is a
+    non-breaking space), which it would take."""
+    if not any(f"{modifier}+" in shortcut(value) for modifier in ("ctrl", "cmd")):
+        raise ValueError(f"{value!r} needs ⌃ or ⌘ to work from any app: without, it types a character in every app")
+    return value
+
+
+class Shortcuts(Model):
+    """Friday's keyboard shortcuts, all set in Settings → Shortcuts (21 Dec, approved: UI/shortcuts/index.html; the
+    user's recording of 20 Dec: the keys from any app took ⌃Space and ⌃⌥Space from switching input sources). The keys
+    from any app, which the Mac app registers unless your Mac or another app uses them (`shortcuts_report`), as
+    modifiers and the key's place on the keyboard ("ctrl+alt+cmd+KeyF"); and the in-app keys you changed, by action, as
+    the key types it ("q", "cmd+k"); the rest are Friday's (web/src/lib/shortcuts.ts)."""
+
+    anywhere: bool = True  # use the keys from any app
+    open: Annotated[str, AfterValidator(from_any_app)] = "ctrl+alt+cmd+KeyF"  # open Friday, or tuck it away
+    new_event: Annotated[str, AfterValidator(from_any_app)] = "ctrl+alt+cmd+KeyN"
+    ask_claude: Annotated[str, AfterValidator(from_any_app)] = "ctrl+alt+cmd+KeyA"
+    keys: dict[str, Annotated[str, AfterValidator(shortcut)]] = {}
+
+
 class Look(Model):
     """How Friday looks wherever you open it (Settings → Appearance): the theme, the accent's hue, soft or solid
     blocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your
@@ -626,7 +666,7 @@ class Look(Model):
 
 
 # How things are shown, never what's planned: changing one doesn't replan.
-VIEW_ONLY = frozenset({"todo_view", "look"})
+VIEW_ONLY = frozenset({"todo_view", "look", "shortcuts"})
 
 SETTINGS_TYPES: dict[str, Any] = {
     "time": TimeSettings,
@@ -669,6 +709,7 @@ SETTINGS_TYPES: dict[str, Any] = {
     "breaks": BreakSettings,  # your defaults for a break (vacation days)
     "todo_view": TodoView,  # how the To-do page lists your work, followed by the iPhone app
     "look": Look | None,  # how Friday looks, followed by the iPhone app; None until the Mac's window sends its own
+    "shortcuts": Shortcuts,  # the keys from any app and the in-app keys you changed (Settings → Shortcuts)
     # an exam's own days of focus before it, by its id: 0 its own day, null none; one not here follows the rule (19 Nov)
     "exam_focus_each": dict[str, int | None],
     **INTEGRATION_TYPES,
@@ -721,6 +762,7 @@ DEFAULTS: dict[str, Any] = {
     "breaks": BreakSettings(),
     "todo_view": TodoView(),
     "look": None,
+    "shortcuts": Shortcuts(),
     "exam_focus_each": {},
     **INTEGRATION_DEFAULTS,
 }

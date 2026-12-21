@@ -1299,6 +1299,18 @@ class MacList(Model):
 MacKind = Literal["reminders", "things"]
 
 
+class TakenKey(Model):
+    key: str  # the keys it tried, as Settings keeps them ("ctrl+Space")
+    why: str
+
+
+class ShortcutsReport(Model):
+    """The keys from any app the Mac app couldn't take, by action ("ask_claude"): which keys, and why in its words
+    (your Mac uses them, and for what; or another app does). None: all taken."""
+
+    taken: dict[Literal["open", "new_event", "ask_claude"], TakenKey] = {}
+
+
 class PhoneLinkReport(Model):
     """How the link to your iPhone is going, from Friday's Mac app (C145): `linked` (a round went through iCloud),
     `unlinked` (it can't link, `said` says why) or `failed` (a round didn't go through, `said` says why)."""

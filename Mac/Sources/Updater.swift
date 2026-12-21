@@ -17,6 +17,8 @@ final class Updater: NSObject, WKScriptMessageHandler {
             NSApp.terminate(nil)
             return
         }
+        // Settings → Shortcuts: the keys from any app changed, or it waits for new ones
+        if let body = message.body as? [String: Any], ShortcutKeeper.shared.heard(body) { return }
         guard let body = message.body as? [String: Any], let action = body["update"] as? String,
               let path = body["app"] as? String, let staged = Updater.accepted(path, cache: Updater.cache) else { return }
         switch action {

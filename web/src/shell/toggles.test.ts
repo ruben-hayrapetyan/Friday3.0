@@ -9,7 +9,7 @@ describe("the same shortcut again takes back what it opened", () => {
     expect(closes("search", nothing, true)).toBe(false)
   })
 
-  it("⌥Space closes the new event it opened, not an event you opened to edit", () => {
+  it("a new event's key closes the new event it opened, not an event you opened to edit", () => {
     expect(closes("newEvent", { ...nothing, newEvent: true }, true)).toBe(true)
     expect(closes("newEvent", nothing, true)).toBe(false)
   })
