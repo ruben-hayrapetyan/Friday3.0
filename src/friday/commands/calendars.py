@@ -65,7 +65,7 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
         )
         raise FieldError("id", f"no such calendar {where}")
     if gone is not None:  # read once, gone since (12 Dec: "Gmail can't be read: No longer on your Mac"): it can stop
-        config = json.loads(gone["config"])
+        config = leave_show(ctx, gone, json.loads(gone["config"]))
         config = put_away(ctx, gone["id"], config) if gone["enabled"] else config
         ctx.db.update("sources", {"id": gone["id"]}, {"enabled": 0, "config": json.dumps(config)})
         forget_unanswered(ctx, gone["id"])
@@ -96,7 +96,10 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
         changes["config"] = json.dumps(json.loads(changes.get("config") or source["config"]) | {"kind": kind})
     if inp.on is False or (inp.on and not source["enabled"]):
         config = json.loads(changes.get("config") or source["config"])
-        changes["config"] = json.dumps(put_away(ctx, source["id"], config) if not inp.on else bring_back(ctx, config))
+        if inp.on:
+            changes["config"] = json.dumps(back_on_show(ctx, source, bring_back(ctx, config)))
+        else:
+            changes["config"] = json.dumps(put_away(ctx, source["id"], leave_show(ctx, source, config)))
     ctx.db.update("sources", {"id": source["id"]}, changes)
     if inp.on is not None or inp.kind is not None:
         forget_unanswered(ctx, source["id"])
@@ -182,6 +185,46 @@ def put_away(ctx: Ctx, source_id: int, config: dict[str, Any]) -> dict[str, Any]
         ctx.db.update("series", {"id": series_id}, {"active": 0})
     away = config.get("put_away") or {}
     return config | {"put_away": {"items": away.get("items", []) + items, "series": away.get("series", []) + series}}
+
+
+def leave_show(ctx: Ctx, source: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    """Off means off (21 Dec, the user: "when i do show for my 'family' calendars, it didn't show"): a hidden calendar
+    switched off leaves Show, as Friday no longer has its events to show, unless another calendar of that name is still
+    read. Kept as hidden in its config, so switching it back on hides it again (`back_on_show`)."""
+    look = ctx.settings["calendar_look"]
+    if source["name"] not in look.toolbar or read_namesake(ctx, source):
+        return config
+    set_toolbar(ctx, [n for n in look.toolbar if n != source["name"]])
+    return config | {"hidden": True}
+
+
+def back_on_show(ctx: Ctx, source: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    """A calendar hidden when it was switched off: on again, hidden again, its Show button back."""
+    if not config.pop("hidden", False):
+        return config
+    toolbar = ctx.settings["calendar_look"].toolbar
+    if source["name"] not in toolbar:
+        set_toolbar(ctx, [*toolbar, source["name"]])
+    return config
+
+
+def read_namesake(ctx: Ctx, source: dict[str, Any]) -> bool:
+    return (
+        one(
+            ctx.conn,
+            "SELECT 1 FROM sources WHERE user_id = ? AND name = ? AND id != ? AND enabled = 1 "
+            "AND kind IN ('gcal', 'mac', 'ics')",
+            [ctx.user_id, source["name"], source["id"]],
+        )
+        is not None
+    )
+
+
+def set_toolbar(ctx: Ctx, toolbar: list[str]) -> None:
+    from friday.commands.settings import write_setting  # noqa: PLC0415 (settings imports this module)
+    from friday.core.settings import to_json  # noqa: PLC0415
+
+    write_setting(ctx, "calendar_look", to_json("calendar_look", ctx.settings["calendar_look"]) | {"toolbar": toolbar})
 
 
 def bring_back(ctx: Ctx, config: dict[str, Any]) -> dict[str, Any]:
