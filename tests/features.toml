@@ -226,6 +226,12 @@ commands = ["ongoing_add", "ongoing_delete", "ongoing_projects", "ongoing_set"]
 pages = ["/projects"]
 
 [[feature]]
+id = "notifications"
+name = "Notifications: Friday's own events at their alerts, the Inbox's new things once (21 Dec); told by the Mac app (Mac/Sources/Notifier.swift) and the iPhone app (from the snapshot), both through Mac/Shared/Telling.swift, tested in Mac/test.sh and iPhone/test.sh; its switch is Settings → Inbox notifications (settings_set)"
+commands = ["notifications"]
+pages = []
+
+[[feature]]
 id = "optional_events"
 name = "Optional events"
 commands = ["event_mode", "event_optional"]
