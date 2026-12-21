@@ -1,6 +1,21 @@
 {
-  "current": "0.8.1.0",
+  "current": "0.8.2.0",
   "versions": [
+    {
+      "version": "0.8.2.0",
+      "released": "2026-12-21",
+      "sha256": "543dc29ffc1936585ae139a8fc0afb95f1f3738ec357addcd735825c247d4d26",
+      "bytes": 237034205,
+      "commit": "15abd0d7a8005922560896f9ee81e7cbd94edc05",
+      "notes": {
+        "summary": "Friday plans again after a side project, an ongoing project or a to-do with no length is timed past its time for the day.",
+        "new": [],
+        "changed": [],
+        "fixed": [
+          "If you timed a side project, an ongoing project or a to-do with no length past the time Friday gives it in a day (about an hour, or the project's daily rhythm), Friday couldn't make a new plan for the rest of that day: Settings → Advanced → Diagnose said “Friday couldn't make a new plan”. It plans again, with nothing more for that one that day and its time again the next."
+        ]
+      }
+    },
     {
       "version": "0.8.1.0",
       "released": "2026-12-20",
