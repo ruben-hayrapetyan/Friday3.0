@@ -15519,6 +15519,18 @@
       ],
       "title": "Location"
      },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
+     },
      "color": {
       "anyOf": [
        {
@@ -19748,6 +19760,18 @@
       ],
       "title": "Location"
      },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
+     },
      "color": {
       "anyOf": [
        {
@@ -23266,6 +23290,17 @@
        }
       ],
       "title": "Location"
+     },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
      },
      "waiting_on": {
       "items": {
@@ -34633,6 +34668,18 @@
       ],
       "title": "Location"
      },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
+     },
      "color": {
       "anyOf": [
        {
@@ -35334,6 +35381,18 @@
        }
       ],
       "title": "Location"
+     },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
      },
      "color": {
       "anyOf": [

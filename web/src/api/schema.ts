@@ -4455,6 +4455,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -5874,6 +5876,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -7079,6 +7083,8 @@ export interface components {
             buffer_after_min?: number | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /**
              * Waiting On
              * @default []
@@ -11017,6 +11023,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -11174,6 +11182,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */

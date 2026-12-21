@@ -32,6 +32,7 @@ from friday.commands.fields import (
     new_item,
     require_item,
     to_item_values,
+    with_alert,
 )
 from friday.commands.registry import Ctx, command, query
 from friday.commands.timer import stop_timer
@@ -504,7 +505,7 @@ def series_add(ctx: Ctx, inp: SeriesAddInput) -> SeriesOut:
         repeat["dtstart_local"] = format_local(
             local_midnight(date.fromisoformat(inp.start_date)) + timedelta(minutes=ctx.day_start)
         )
-    series_id, _ = create_series(ctx, all_day_is_free(given_fields(inp)), repeat)
+    series_id, _ = create_series(ctx, with_alert(all_day_is_free(given_fields(inp))), repeat)
     return series_out(ctx, series_id)
 
 

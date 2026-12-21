@@ -32,6 +32,7 @@ from friday.commands.fields import (
     require_item,
     to_item_values,
     update_item,
+    with_alert,
 )
 from friday.commands.project_steps import keep_rest, last_step_finished, project_reopened_by
 from friday.commands.registry import Ctx, command
@@ -73,7 +74,7 @@ PARSED_UNITS = {
 def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     """Create an item from fields or from a quick-add line."""
     given, warnings, repeat = from_text(ctx, inp.text) if inp.text else ({}, [], {})
-    given = all_day_is_free(given | given_fields(inp))
+    given = with_alert(all_day_is_free(given | given_fields(inp)))
     if not str(given.get("title") or "").strip():  # nothing said at all was a crash, not a word (audit, 8 Nov)
         raise FieldError("title", "give it a title: what is it?")
     # a step whose words name no kind is its project's kind of step, as a template's steps are: typed into a Project it

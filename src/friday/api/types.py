@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 
 class Model(BaseModel):
@@ -41,6 +41,7 @@ class ItemFields(Model):
     neglect_carry: float | None = None
     energy: Literal["deep", "light", "physical", "social"] | None = None
     location: str | None = None
+    alert_min: int | None = Field(None, ge=0)  # an event's alert, minutes before it starts; null, none (21 Dec)
     color: str | None = None
     certainty: Literal["planned", "tentative"] | None = None
     event_kind: str | None = None
@@ -112,6 +113,7 @@ class ItemOut(Model):
     buffer_before_min: int | None = None  # an event's gap, or a task's time to get there
     buffer_after_min: int | None = None  # and to get back
     location: str | None = None  # where an event is: its calendar's, or what you typed
+    alert_min: int | None = None  # an event's alert: minutes before it starts; none, no alert (21 Dec)
     waiting_on: list[int] = []  # unfinished items this one depends on (filled by the `items` query)
 
 
