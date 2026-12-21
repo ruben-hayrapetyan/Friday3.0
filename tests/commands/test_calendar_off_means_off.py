@@ -1,0 +1,133 @@
+"""Off means off (21 Dec, the user: "when i do show for my 'family' calendars, it didn't show", then chose "Off means
+off"): a calendar you hid has a Show button; one you switch off isn't read, so its events are put away and Show had
+nothing to bring back. Switching a calendar off takes it off Show (the Mac's title row and the phone's sheet), and
+switching it back on brings its Hide back. Black box: Monday 19 Oct 2026, 9am in New York.
+"""
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from friday.commands.fetching import read_mac
+from friday.core.db import MIGRATIONS, connect, rows
+from friday.planner.store import load_settings
+from tests.commands.helpers import App, new_app
+
+FAMILY = {"id": "fam", "name": "Family", "account": "iCloud", "type": "caldav", "color": "#3a5a8c", "writable": True}
+HOME = {"id": "home", "name": "Home", "account": "iCloud", "type": "caldav", "color": "#5a3a8c", "writable": True}
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> App:
+    return new_app(tmp_path)
+
+
+def sync(app: App, calendars: list[dict[str, Any]]) -> None:
+    at = {"start": "2026-10-20T18:00:00-04:00", "end": "2026-10-20T19:00:00-04:00"}
+    events = [
+        {"id": f"{c['id']}-dinner@1", "calendar": c["id"], "title": f"{c['name']} dinner"} | at for c in calendars
+    ]
+    app.do("mac_sync", calendars=calendars, events=events, since="2026-10-18T00:00:00-04:00",
+           until="2026-12-01T00:00:00-05:00")  # fmt: skip
+    read_mac(app.conn, load_settings(app.conn, 1), app.now_utc, 1)
+
+
+def hide(app: App, *names: str) -> None:
+    look = app.do("settings")["calendar_look"]
+    app.do("settings_set", key="calendar_look", value={**look, "toolbar": [*look["toolbar"], *names]})
+
+
+def toolbar(app: App) -> list[str]:
+    return app.do("settings")["calendar_look"]["toolbar"]
+
+
+def hidden_on_phone(app: App) -> set[str]:
+    return {c["name"] for c in app.do("phone_snapshot")["calendars"] if c["hidden"]}
+
+
+def test_switched_off_a_hidden_calendar_leaves_show_and_comes_back_hidden(app: App) -> None:
+    sync(app, [FAMILY, HOME])
+    hide(app, "Family")
+    assert "Family" in toolbar(app) and "Family" in hidden_on_phone(app)
+    app.do("calendar_set", id="fam", mac=True, on=False)
+    assert "Family" not in toolbar(app), "off: no Show button that can't show anything"
+    assert "Family" not in hidden_on_phone(app), "nor on the phone's Show"
+    app.do("calendar_set", id="fam", mac=True, on=True)
+    assert "Family" in toolbar(app), "on again: hidden again, as you left it"
+    sync(app, [FAMILY, HOME])
+    plan = app.do("plan", start="2026-10-20T00:00", end="2026-10-21T00:00", with_hidden=True)
+    (dinner,) = [f for f in plan["fixed"] if f["title"] == "Family dinner"]
+    assert dinner["hidden_calendar"] == "Family", "its events back, under Show"
+
+
+def test_one_shown_switched_off_and_on_stays_shown(app: App) -> None:
+    sync(app, [FAMILY, HOME])
+    app.do("calendar_set", id="home", mac=True, on=False)
+    app.do("calendar_set", id="home", mac=True, on=True)
+    assert "Home" not in toolbar(app)
+
+
+def test_a_hidden_calendar_gone_from_the_mac_leaves_show(app: App) -> None:
+    sync(app, [FAMILY, HOME])
+    hide(app, "Family")
+    sync(app, [HOME])  # deleted in Calendar
+    app.do("calendar_set", id="fam", mac=True, on=False)  # "No longer on your Mac": stopped
+    assert "Family" not in toolbar(app)
+
+
+def test_other_hidden_calendars_keep_their_buttons(app: App) -> None:
+    sync(app, [FAMILY, HOME])
+    hide(app, "Family", "Home")
+    app.do("calendar_set", id="fam", mac=True, on=False)
+    assert toolbar(app) == ["Home"]
+
+
+def test_a_friday_already_hidden_and_off_is_put_right(tmp_path: Path) -> None:
+    """Migration 053: a calendar hidden and switched off before this (the user's Family calendars, 23 Oct) leaves Show,
+    kept as hidden for when it's switched back on; one still read, or hidden with a read namesake, keeps its button."""
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path, isolation_level=None)
+    for migration in sorted(MIGRATIONS.glob("*.sql")):
+        if int(migration.name[:3]) <= 52:
+            old.executescript(migration.read_text())
+    old.execute("PRAGMA user_version = 52")
+    old.executescript(
+        """
+        INSERT INTO sources (id, kind, name, config, enabled) VALUES
+            (1, 'mac', 'Family (iCloud)', '{"calendar": "A", "put_away": {"items": [], "series": []}}', 0),
+            (2, 'mac', 'Family (Google)', '{"calendar": "B"}', 0),
+            (3, 'mac', 'Library Rooms', '{"calendar": "C"}', 1),
+            (4, 'mac', 'Work', '{"calendar": "D"}', 0), (5, 'gcal', 'Work', '{"calendar": "w@x"}', 1),
+            (6, 'mac', 'Home', '{"calendar": "E"}', 0);
+        INSERT INTO settings (user_id, key, value, version, updated_utc) VALUES (1, 'calendar_look',
+            '{"colors": {}, "toolbar": ["Library Rooms", "Family (iCloud)", "Family (Google)", "Work"],
+              "show_past_plan": false}', 3, '2026-12-04T20:17Z');
+        """
+    )
+    old.close()
+    conn = connect(path)
+    import json  # noqa: PLC0415
+
+    (look,) = rows(conn, "SELECT value, version FROM settings WHERE key = 'calendar_look'")
+    value = json.loads(look["value"])
+    assert value["toolbar"] == ["Library Rooms", "Work"], "the off ones leave; a read one and a read namesake stay"
+    assert value["show_past_plan"] is False and look["version"] == 4
+    hidden = {r["name"]: json.loads(r["config"]).get("hidden") for r in rows(conn, "SELECT name, config FROM sources")}
+    assert hidden == {"Family (iCloud)": True, "Family (Google)": True, "Library Rooms": None, "Work": None,
+                      "Home": None}  # fmt: skip
+    assert json.loads(rows(conn, "SELECT config FROM sources WHERE id = 1")[0]["config"])["put_away"] == {
+        "items": [], "series": []}  # fmt: skip
+
+
+def test_hidden_with_a_namesake_still_read_keeps_its_button(app: App) -> None:
+    """A Google calendar called Family is read too: its Show button still has events to show."""
+    sync(app, [FAMILY, HOME])
+    app.conn.execute(
+        "INSERT INTO sources (user_id, kind, name, config, enabled) VALUES (1, 'gcal', 'Family', ?, 1)",
+        ['{"calendar": "f@g"}'],
+    )
+    hide(app, "Family")
+    app.do("calendar_set", id="fam", mac=True, on=False)
+    assert "Family" in toolbar(app)
