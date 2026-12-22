@@ -1,16 +1,20 @@
 // The month view (v22): weeks of day cells with the planned hours, a load bar, dues and the first few blocks. A
 // click opens that day; a click on an event shows it in the popover, as the week does. Blocks exist only inside the planning horizon, so later days show fixed items and dues.
+// The weeks scroll on past the month's end under the weekday names (monthScroll.ts, 22 Dec); the title, the arrows and
+// the small month follow the month reached, and the days of the others are dimmed.
 
+import { memo, useCallback, useMemo, useRef } from "react"
 import { useShownPlan } from "@/plan/shown"
 import { useDragging } from "@/components/calendar/useDrag"
 import { useCalendar, useSettings } from "@/hooks/queries"
 import { useDate } from "@/hooks/useClock"
 import { clock } from "@/lib/format"
 import { eventPaint, wash } from "@/lib/pigments"
-import { addDays, toMin } from "@/lib/time"
+import { addDays } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
-import { useShell } from "@/shell/ShellContext"
+import { type CalendarPlace, useShell } from "@/shell/ShellContext"
 import { DueCount, dueBlock } from "./DueCount"
+import { monthOfWeek, monthStart, near, useMonthScroll, useSettled, weekStart } from "./monthScroll"
 import { asBlock } from "./Pieces"
 import { isOnDay, isWholeDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
@@ -21,45 +25,84 @@ import { keptOnBreakDay } from "@/breaks/words"
 import { inSpan, spanDay, useSpan } from "@/breaks/daySpan"
 
 const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 const SHOWN = 3
 
-export function monthStart(date: string): string {
-  return `${date.slice(0, 8)}01`
-}
+export { monthStart }
 
-export function MonthView({ first, onDay }: { first: string; onDay: (date: string) => void }) {
-  const { select } = useShell()
-  const today = useDate() // the calendar's date, turning at midnight (15 Nov)
-  const { skinOf, light } = useLook()
-  const { drag } = useDragging()
-  const span = useSpan() // days dragged across, to make a break (breaks/daySpan)
+export function MonthView({ at, first, onPlace, onDay }: { at: CalendarPlace; first: string; onPlace: (place: CalendarPlace) => void; onDay: (date: string) => void }) {
   const settings = useSettings().data as Record<string, { week_start?: string }> | undefined
-  const weekStart = settings?.time?.week_start ?? "mon"
-  const offset = DOWS.findIndex((d) => d.toLowerCase() === weekStart)
-  const dow = (new Date(toMin(first) * 60000).getUTCDay() + 6) % 7 // Monday is 0
-  const gridStart = addDays(first, -((dow - offset + 7) % 7))
-  const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
-  const calendar = useCalendar(gridStart, 42).data
-  const plan = useShownPlan(`${gridStart}T00:00`, `${addDays(gridStart, 42)}T00:00`).data
-  const caps = new Map(calendar?.days.map((d) => [d.date, d.cap_hours]))
-  const breaks = new Map((calendar?.days ?? []).filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
-  const month = first.slice(0, 7)
-  const weeks = days.filter((_, i) => i % 7 === 0).filter((d, w) => w < 5 || addDays(d, 0).slice(0, 7) === month)
+  const offset = Math.max(0, DOWS.findIndex((d) => d.toLowerCase() === (settings?.time?.week_start ?? "mon")))
+  const month = monthStart(first)
+  const { box, list, weeks } = useMonthScroll({ at, month, offset, onPlace })
+  const read = useSettled(month)
+  const shown = near(month)
+  const months = useMemo(() => {
+    const by = new Map<string, string[]>()
+    for (const w of weeks) by.set(monthOfWeek(w), [...(by.get(monthOfWeek(w)) ?? []), w])
+    return [...by]
+  }, [weeks])
+  const open = useRef(onDay)
+  open.current = onDay
+  const day = useCallback((date: string) => open.current(date), [])
   const dows = [...DOWS.slice(offset), ...DOWS.slice(0, offset)]
+  const gutter = { scrollbarGutter: "stable" } as const // the names stay over their days beside a scroll bar
   return (
-    // A week is at least 132px (its own min-height) and never shorter than its fullest day, the weeks sharing what's
-    // left of the page: a narrow day, its deadline count under its date, no longer squeezes its things to slivers
-    // (14 Nov; a 132px track's minimum held even when the month ran past the page and the day needed more).
-    <div className="fr-panel" style={{ overflowY: "auto", display: "grid", gridTemplateRows: `max-content repeat(${weeks.length}, minmax(min-content, 1fr))`, paddingBottom: dockRoom(116) }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))" }}>
+    <div className="fr-panel" style={{ display: "grid", gridTemplateRows: "max-content minmax(0, 1fr)", overflow: "hidden" }}>
+      <div style={{ ...COLUMNS, ...gutter, overflow: "hidden" }}>
         {dows.map((d) => (
           <div key={d} style={{ padding: "10px 12px 8px", fontSize: 12, color: "var(--color-neutral-500)" }}>
             {d}
           </div>
         ))}
       </div>
+      <div ref={box} data-month-scroll="" className="fr-month-scroll" style={{ ...gutter, position: "relative", overflowY: "auto", overscrollBehavior: "contain", paddingBottom: dockRoom(116) }}>
+        <div ref={list}>
+          {months.map(([m, its]) =>
+            !shown.includes(m) ? <Empty key={m} weeks={its} /> : read.includes(m) ? <Filled key={m} month={m} offset={offset} weeks={its} shown={month} onDay={day} /> : <Weeks key={m} weeks={its} shown={month} onDay={day} />,
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const COLUMNS = { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))" } as const
+
+/** Weeks far from the month shown: their place, and nothing in it. */
+const Empty = memo(function Empty({ weeks }: { weeks: string[] }) {
+  return weeks.map((start) => <div key={start} className="fr-row fr-month-week" />)
+})
+
+interface Shown {
+  weeks: string[]
+  shown: string // the month shown: the days of the others are dimmed
+  onDay: (date: string) => void
+}
+
+/** A month's weeks with what's on them, read for the six weeks its page holds. */
+const Filled = memo(function Filled({ month, offset, ...rest }: Shown & { month: string; offset: number }) {
+  const from = weekStart(month, offset)
+  const calendar = useCalendar(from, 42).data
+  const plan = useShownPlan(`${from}T00:00`, `${addDays(from, 42)}T00:00`).data
+  return <Weeks {...rest} calendar={calendar} plan={plan} />
+})
+
+const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown & { calendar?: Schemas["CalendarOut"]; plan?: Schemas["PlanOut"] }) {
+  const { select } = useShell()
+  const today = useDate() // the calendar's date, turning at midnight (15 Nov)
+  const { skinOf, light } = useLook()
+  const { drag } = useDragging()
+  const span = useSpan() // days dragged across, to make a break (breaks/daySpan)
+  const caps = new Map(calendar?.days.map((d) => [d.date, d.cap_hours]))
+  const breaks = new Map((calendar?.days ?? []).filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
+  const month = shown.slice(0, 7)
+  // A week is at least a sixth of the page or 132px (friday.css .fr-month-week) and never shorter than its fullest
+  // day: a narrow day, its deadline count under its date, doesn't squeeze its things to slivers (14 Nov).
+  return (
+    <>
       {weeks.map((start) => (
-        <div key={start} className="fr-row" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", minHeight: 132 }}>
+        <div key={start} className="fr-row fr-month-week" style={COLUMNS}>
           {Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
             const hrs = plan?.day_hours[date] ?? 0
             const cap = caps.get(date) ?? 8
@@ -108,6 +151,7 @@ export function MonthView({ first, onDay }: { first: string; onDay: (date: strin
                       textShadow: isToday ? "0 0 calc(18px * var(--g-today)) var(--color-accent)" : undefined,
                     }}
                   >
+                    {date.endsWith("-01") && <small style={{ fontSize: 13 }}>{MONTHS[Number(date.slice(5, 7)) - 1]} </small>}
                     {Number(date.slice(8, 10))}
                   </span>
                   {/* the day's deadlines as the week's header has them: one red count that opens the list */}
@@ -141,9 +185,9 @@ export function MonthView({ first, onDay }: { first: string; onDay: (date: strin
           })}
         </div>
       ))}
-    </div>
+    </>
   )
-}
+})
 
 /** A break day in the month (20 Dec, of the round-1 mockup the user kept): how far along it is and its first two
  * things still to do, then how many more; the day opens with its whole list. Off, or nothing to do, in a line. Wraps

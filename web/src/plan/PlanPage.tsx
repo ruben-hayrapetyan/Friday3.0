@@ -83,7 +83,7 @@ export function PlanPage() {
   return (
     <>
       <Header view={view} first={shown} onView={setView} onStep={step} onToday={() => setFirst(null)} />
-      {view === "month" ? <MonthView first={shown} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
+      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
     </>
   )
 }

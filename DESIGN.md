@@ -1577,6 +1577,8 @@ changed in Settings → Shortcuts (setting `shortcuts`, 21 Dec) but `⌘F`, the 
 | `↑` and `↓`, `Enter` | Move the selected block 15 minutes earlier or later; open it |
 | `⌘Z` | Undo the last command |
 
+The month is one long scroll of weeks (`plan/monthScroll.ts`): they run on past a month's end under the weekday names, the title and the small month follow the month reached, and the days of the others are dimmed. `[`, `]`, the arrows and Today glide there. Only the months near the one shown are filled in, and those are read ahead.
+
 ### 18.11 Themes, offline, errors
 
 - Light and dark themes follow the system setting. Colors are CSS variables.
