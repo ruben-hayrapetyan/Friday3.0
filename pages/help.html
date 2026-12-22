@@ -11,6 +11,9 @@ description: Getting Friday onto your Mac and your iPhone, and getting started.
     it.</li>
   <li>Open Friday from Applications.</li>
 </ol>
+{{#linux}}
+<p>On Linux instead? <a href="#linux">Friday on Linux</a>.</p>
+{{/linux}}
 
 <h2 id="first-run">The first time it opens</h2>
 <p>Friday walks you through a town from waking up to going to bed, with a few questions on the way: when you get up
@@ -72,8 +75,32 @@ description: Getting Friday onto your Mac and your iPhone, and getting started.
   (Settings on your iPhone, System Settings on your Mac). No Mac yet? The app shows a sample week to try, kept on your
   phone.</p>
 
+{{#linux}}
+<h2 id="linux">Friday on Linux</h2>
+<p>It needs a 64-bit Intel or AMD computer, and a Linux about as new as Ubuntu 20.04, Debian 11 or Fedora 29.</p>
+<ul>
+  <li><b>Ubuntu, Debian, Mint:</b> download the <a href="{{deb}}" download>.deb</a>, double-click it to install it, then
+    open Friday from your apps.</li>
+  <li><b>Fedora, openSUSE:</b> the same with the <a href="{{rpm}}" download>.rpm</a>.</li>
+  <li><b>Any other,</b> or if you'd rather use a terminal: paste this line. It installs Friday just for you.<br>
+    <code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code></li>
+</ul>
+<p>The first time you open it, Friday puts itself in your home folder, which takes up to a minute. It then has a window of
+  its own, and it updates itself there. Closing the window leaves Friday running for its timer and notifications; Quit
+  Friday, in its menu in the top bar, stops it.</p>
+<p>On Ubuntu 23.10 or newer, the terminal's line asks for your password once: Ubuntu lets only programs it knows open a
+  window like Friday's. If you skip it, Friday opens in your browser instead.</p>
+<p>No icon in the top bar? Your desktop may have no place for one. On GNOME (Fedora, Debian), the AppIndicator extension
+  adds it. Settings → Shortcuts says what your desktop has.</p>
+<p>Friday for iPhone, Apple Reminders and Things need a Mac.</p>
+<p>To remove Friday, remove it where you install apps, or, if you used the terminal's line, run
+  <code>~/.local/share/friday-app/uninstall.sh</code>. Your data stays in <code>~/.local/share/friday</code> and
+  <code>~/.config/friday</code> until you delete them.</p>
+
+{{/linux}}
 <h2 id="data">Where your data is</h2>
-<p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac, with a backup made
+<p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac{{#linux}} (on Linux,
+  <code>~/.local/share/friday</code>){{/linux}}, with a backup made
   every day in its <code>backups</code> folder. Nothing is kept anywhere else unless you link your iPhone or connect a
   service (<a href="/privacy.html">Privacy</a>).</p>
 

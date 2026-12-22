@@ -57,6 +57,15 @@ def test_without_one_nothing_says_there_is(tmp_path: Path) -> None:
     assert "<summary>Is there a Windows, Linux or Android version?</summary><p>Not yet." in pages["index.html"]
 
 
+def test_help_and_privacy_speak_of_linux_only_once_its_out(tmp_path: Path) -> None:
+    pages = built(tmp_path, LINUX)
+    assert 'id="linux"' in pages["help.html"] and "~/.local/share/friday-app/uninstall.sh" in pages["help.html"]
+    assert "~/.local/share/friday" in pages["privacy.html"]
+    (tmp_path / "before").mkdir()
+    before = built(tmp_path / "before", None)
+    assert all("local/share" not in before[name] and "On Linux" not in before[name] for name in before)
+
+
 @pytest.mark.parametrize("linux", [LINUX, None])
 def test_no_page_shows_a_placeholder(tmp_path: Path, linux: dict | None) -> None:
     for name, text in built(tmp_path, linux).items():
