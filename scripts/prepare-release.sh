@@ -11,9 +11,10 @@
 #   scripts/prepare-release.sh VERSION --train TEST_USERS_VERSION
 #
 # Friday for Linux (H251–H254): built on debian through remote-run while the Mac app is built, signed and
-# notarized here, then installed and run on fresh systems and as a person's own service there (tests/linux/), and
-# uploaded beside the disk image. The hub keeps it for test users only. --no-linux leaves it out (debian down, say):
-# Linux test users then aren't offered this version.
+# notarized here, then tried there every way (tests/linux/all.sh: fresh systems, a person's own service, its window, its
+# packages), and uploaded beside the disk image. Everyone's (.0) brings its .deb and .rpm too, without Google's client, and the hub puts
+# them on the site when it's released (22 Dec); test users' is kept for them. --no-linux leaves it out (debian down,
+# say): people on Linux then aren't offered this version.
 #
 # The train (H236, #22): what test users have goes to everyone under everyone's own number (24 Nov, your answers:
 # "Ask, then Release", the number typed each time: test users' 0.7.1 for everyone as 0.6.9, not 0.7.1). Run on main:
@@ -174,8 +175,9 @@ if $LINUX; then
     || die "Friday for Linux is built on debian with remote-run, which isn't here: --no-linux leaves it out"
   echo "==> Building Friday for Linux on debian, alongside the Mac app, then trying it on fresh systems there"
   rm -rf Linux/build tests/linux/results
-  ( remote-run -o Linux/build -o tests/linux/results -- bash -lc 'taskset -c 0-5 Linux/build.sh \
-      && taskset -c 0-5 tests/linux/fresh-systems.sh && taskset -c 0-5 tests/linux/systemd.sh' >"$WORK/linux.txt" 2>&1
+  LINUX_RUN='taskset -c 0-5 tests/linux/all.sh'
+  [ "${VERSION##*.}" = 1 ] || LINUX_RUN="FRIDAY_GOOGLE_CLIENT=0 $LINUX_RUN --keep-packages"
+  ( remote-run -o Linux/build -o tests/linux/results -- bash -lc "$LINUX_RUN" >"$WORK/linux.txt" 2>&1
     echo $? >"$WORK/linux.exit" ) &
   LINUX_PID=$!
 fi
@@ -213,7 +215,7 @@ spctl --assess --type open --context context:primary-signature "$DMG" \
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 BYTES="$(stat -f %z "$DMG")"
 
-LINUX_FILE="" LINUX_SHA="" LINUX_BYTES=""
+LINUX_FILES=()  # each "kind path", the kind as the hub names its file: tar.gz, deb, rpm
 if $LINUX; then
   echo "==> Waiting for Friday for Linux"
   wait "$LINUX_PID" || true
@@ -222,30 +224,34 @@ if $LINUX; then
     tail -15 "$WORK/linux.txt" >&2 || true
     die "Friday for Linux didn't build or didn't pass on fresh systems (above; all of it in tests/linux/results): --no-linux leaves it out"
   fi
-  LINUX_FILE="Linux/build/Friday-$VERSION-linux-x86_64.tar.gz"
-  [ -f "$LINUX_FILE" ] || die "debian built no $LINUX_FILE"
-  LINUX_SHA="$(shasum -a 256 "$LINUX_FILE" | cut -d' ' -f1)"
-  LINUX_BYTES="$(stat -f %z "$LINUX_FILE")"
+  LINUX_FILES=("tar.gz Linux/build/Friday-$VERSION-linux-x86_64.tar.gz")
+  [ "${VERSION##*.}" = 1 ] \
+    || LINUX_FILES+=("deb Linux/build/friday_${VERSION}_amd64.deb" "rpm Linux/build/friday-$VERSION.x86_64.rpm")
+  for each in "${LINUX_FILES[@]}"; do [ -f "${each#* }" ] || die "debian built no ${each#* }"; done
 fi
 
-python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" "$LINUX_SHA" "$LINUX_BYTES" \
+python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" ${LINUX_FILES[@]+"${LINUX_FILES[@]}"} \
   > "$WORK/candidate.json" <<'PY'
-import json, sys
+import hashlib, json, sys
 from datetime import datetime
-notes, version, sha, size, commit, with_, train, same, linux_sha, linux_size = sys.argv[1:]
+from pathlib import Path
+notes, version, sha, size, commit, with_, train, same, *linux_files = sys.argv[1:]
+files = {kind: Path(path) for kind, path in (f.split(" ", 1) for f in linux_files)}
+said = {k: {"sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": p.stat().st_size} for k, p in files.items()}
+linux = {**said.pop("tar.gz"), **said} if said else {}  # its download, and everyone's packages under their kind
 print(json.dumps({"version": version, "prepared": datetime.now().isoformat(timespec="seconds"), "sha256": sha,
                   "bytes": int(size), "commit": commit, "notes": json.load(open(notes)), "approved": False}
                  | ({"with": with_} if with_ else {}) | ({"same_as_with": True} if same else {})
                  | ({"train": train} if train else {})
-                 | ({"linux": {"sha256": linux_sha, "bytes": int(linux_size)}} if linux_sha else {}), indent=2))
+                 | ({"linux": linux} if linux else {}), indent=2))
 PY
 
 echo "==> Uploading to the laptop ($HOST)"
 # candidate.json goes last: the hub shows a version only once all of it has arrived
 ssh "$HOST" "mkdir -p friday-releases/candidates/$VERSION && rm -f friday-releases/candidates/$VERSION/candidate.json"
 scp -q "$DMG" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME.dmg"
-if [ -n "$LINUX_FILE" ]; then  # for test users only: the hub never puts it beside the site (H252); named as the hub
-  scp -q "$LINUX_FILE" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME-linux-x86_64.tar.gz"  # names it
-fi
+for each in ${LINUX_FILES[@]+"${LINUX_FILES[@]}"}; do  # named as the hub names them
+  scp -q "${each#* }" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME-linux-x86_64.${each%% *}"
+done
 scp -q "$WORK/candidate.json" "$HOST:friday-releases/candidates/$VERSION/candidate.json"
 echo "Friday $VERSION waits in the hub${FRIDAY_HUB_URL:+: $FRIDAY_HUB_URL}"

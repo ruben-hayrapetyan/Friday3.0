@@ -84,6 +84,10 @@ echo "remote-run $*" >> "{tmp_path}/debian.txt"
 v="$(tr -d '[:space:]' < VERSION)"
 mkdir -p Linux/build tests/linux/results
 printf 'Friday %s for Linux' "$v" > "Linux/build/Friday-$v-linux-x86_64.tar.gz"
+case "$*" in *--keep-packages*)
+  printf 'the .deb' > "Linux/build/friday_${{v}}_amd64.deb"
+  [ -f "{tmp_path}/no-rpm" ] || printf 'the .rpm' > "Linux/build/friday-$v.x86_64.rpm" ;;
+esac
 echo "OK every system" > tests/linux/results/fresh.txt
 """)
     for tool in ("ssh", "scp", "security", "codesign", "spctl", "xcrun", "remote-run"):
@@ -406,8 +410,42 @@ def test_friday_for_linux_is_built_on_debian_and_waits_beside_the_disk_image(set
     assert waiting["linux"] == {"sha256": hashlib.sha256(linux).hexdigest(), "bytes": len(linux)}
     ran = (setup["tmp"] / "debian.txt").read_text()
     assert ran.count("remote-run ") == 1
-    for step in ("Linux/build.sh", "tests/linux/fresh-systems.sh", "tests/linux/systemd.sh", "-o Linux/build"):
+    for step in ("tests/linux/all.sh", "-o Linux/build"):  # what all.sh does: tests/test_linux_release.py
         assert step in ran, step
+
+
+def test_everyones_version_brings_linux_with_its_packages_and_no_google_sign_in(setup: dict[str, Path]) -> None:
+    """22 Dec, the user: "we make the linux app, then poublish the new website and everything with both big chagnes for
+    all public users": the hub puts these on the site. Google's client stays out, as in the Mac's download (C77)."""
+    git(setup["repo"], "branch", "-M", "main")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 0, done.stderr
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0"
+    files = {"tar.gz": b"Friday 0.2.0.0 for Linux", "deb": b"the .deb", "rpm": b"the .rpm"}
+    for kind, body in files.items():  # named as the hub names them
+        assert (folder / f"Friday-0.2.0-linux-x86_64.{kind}").read_bytes() == body
+    said = {kind: {"sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)} for kind, body in files.items()}
+    waiting = json.loads((folder / "candidate.json").read_text())
+    assert waiting["linux"] == {**said["tar.gz"], "deb": said["deb"], "rpm": said["rpm"]}
+    ran = (setup["tmp"] / "debian.txt").read_text()
+    assert "FRIDAY_GOOGLE_CLIENT=0" in ran and "tests/linux/all.sh --keep-packages" in ran
+
+
+def test_test_users_linux_has_no_packages_and_keeps_google_sign_in(setup: dict[str, Path]) -> None:
+    on_test_users_line(setup)
+    assert prepare(setup, "0.2.0.1").returncode == 0
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1"
+    assert not [p.name for p in folder.iterdir() if p.suffix in (".deb", ".rpm")]
+    ran = (setup["tmp"] / "debian.txt").read_text()
+    assert "FRIDAY_GOOGLE_CLIENT=0" not in ran and "--keep-packages" not in ran
+
+
+def test_everyones_version_with_a_package_missing_isnt_prepared(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "no-rpm").write_text("")
+    git(setup["repo"], "branch", "-M", "main")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "debian built no Linux/build/friday-0.2.0.0.x86_64.rpm" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0" / "candidate.json").exists()
 
 
 def test_no_linux_leaves_it_out_and_never_asks_debian(setup: dict[str, Path]) -> None:

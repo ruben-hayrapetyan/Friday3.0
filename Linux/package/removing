@@ -1,0 +1,14 @@
+#!/bin/sh
+# Before the package is taken off (never while it's only replaced by a newer one), as root: each person's Friday with it,
+# through its own uninstall.sh, as them. What they planned stays in ~/.local/share/friday.
+getent passwd | while IFS=: read -r name _ uid _ _ home _; do
+  uninstall="$home/.local/share/friday-app/uninstall.sh"
+  [ "$uid" -ge 1000 ] 2>/dev/null && [ -x "$uninstall" ] || continue
+  runuser -u "$name" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$uninstall" </dev/null || true
+done
+if [ -f /etc/apparmor.d/friday-window ]; then
+  apparmor_parser -R /etc/apparmor.d/friday-window 2>/dev/null || true
+  rm -f /etc/apparmor.d/friday-window
+fi
+exit 0
