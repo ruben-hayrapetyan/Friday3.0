@@ -10,6 +10,7 @@ test("only Friday's own pages stay in the window", () => {
   const base = "http://127.0.0.1:8765"
   assert.ok(isFridays("http://127.0.0.1:8765/#/inbox", base))
   for (const no of ["http://127.0.0.1:8766/", "http://127.0.0.1:8765.evil.com/", "https://127.0.0.1:8765/", "http://127.0.0.1:8765@evil.com/",
+    "http://ana@127.0.0.1:8765/", "http://ana:secret@127.0.0.1:8765/",
     "file:///etc/passwd", "about:blank", "", "javascript:alert(1)"]) assert.ok(!isFridays(no, base), no)
 })
 
@@ -18,22 +19,24 @@ test("only the web, mail and phone numbers are handed to the desktop", () => {
   for (const no of ["file:///etc/passwd", "javascript:alert(1)", "smb://x/y", "vscode://x", "friday://new", "", "x"]) assert.ok(!opensOutside(no), no)
 })
 
-async function answering(handler) {
+async function answering(t, handler) {
   const web = createServer(handler)
   await new Promise((r) => web.listen(0, "127.0.0.1", r))
+  t.after(() => (web.closeAllConnections(), web.close())) // a check that fails too: left listening, the run never ended
   return { server: new FridayServer(() => web.address()?.port ?? 1), close: () => (web.closeAllConnections(), web.close()) }
 }
 
-test("reads and commands, as the Mac app sends them", async () => {
+test("reads and commands, as the Mac app sends them", async (t) => {
   const got = []
-  const { server, close } = await answering((q, s) => {
+  const { server, close } = await answering(t, (q, s) => {
     let body = ""
     q.on("data", (d) => (body += d)).on("end", () => {
       got.push([q.method, q.url, q.headers["x-friday-client"], body])
       s.setHeader("content-type", "application/json")
       if (q.url === "/api/q/broken") return s.end("{")
       if (q.url === "/api/q/gone") return (s.statusCode = 404), s.end("{}")
-      if (q.url === "/api/c/refused") return (s.statusCode = 422), s.end('{"detail":"no"}')
+      if (q.url === "/api/c/refused") return (s.statusCode = 422), s.end('{"result":{},"detail":"no"}')
+      if (q.url === "/api/c/unsaid") return s.end('{"detail":"what is that?"}')
       s.end(q.method === "GET" ? '{"ready":true}' : '{"result":{"message":"Added"}}')
     })
   })
@@ -42,17 +45,18 @@ test("reads and commands, as the Mac app sends them", async () => {
   assert.equal(await server.get("gone"), null)
   assert.equal(await server.send("add", { text: "essay 3h" }), true)
   assert.equal(await server.send("refused", {}), false)
+  assert.equal(await server.send("unsaid", {}), false, "an answer with no result: not done")
   assert.deepEqual(got[0].slice(0, 2), ["GET", "/api/q/status"])
   assert.deepEqual(got[3], ["POST", "/api/c/add", "linux", '{"text":"essay 3h"}'])
   close()
 })
 
-test("nothing there, or one that never answers: null, soon", async () => {
-  const gone = await answering(() => {})
+test("nothing there, or one that never answers: null, soon", async (t) => {
+  const gone = await answering(t, () => {})
   gone.close()
   assert.equal(await gone.server.get("status"), null)
   assert.equal(await gone.server.send("add", {}), false)
-  const slow = await answering(() => {})
+  const slow = await answering(t, () => {})
   slow.server.patience = 50
   const began = Date.now()
   assert.equal(await slow.server.get("status"), null)
@@ -78,9 +82,9 @@ test("only a port nobody else listens on is yours", () => {
   rmSync(proc, { recursive: true })
 })
 
-test("another person's Friday is never asked, or told, anything", async () => {
+test("another person's Friday is never asked, or told, anything", async (t) => {
   const got = []
-  const { server, close } = await answering((q, s) => (got.push(q.url), s.end("{}")))
+  const { server, close } = await answering(t, (q, s) => (got.push(q.url), s.end("{}")))
   const proc = (process.env.FRIDAY_PROC = listening(row(server.port(), process.getuid() + 1)))
   try {
     assert.equal(await server.get("status"), null)

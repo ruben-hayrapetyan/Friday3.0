@@ -23,6 +23,19 @@ test("where you left it, on whichever screen", () => {
   assert.deepEqual(placeOf({ x: 2700, y: 300, width: 1000, height: 700 }, [desk, beside], desk), { x: 2700, y: 300, width: 1000, height: 700 })
 })
 
+test("hanging off an edge, it stays while there's enough of it to take hold of; else it opens whole", () => {
+  const left = (x, y) => placeOf({ x, y, width: 1000, height: 700 }, [desk], desk)
+  const whole = { width: 1000, height: 700 }
+  assert.deepEqual(left(-919, 100), { x: -919, y: 100, ...whole }, "81 pixels of its right side")
+  assert.deepEqual(left(-920, 100), whole)
+  assert.deepEqual(left(2479, 100), { x: 2479, y: 100, ...whole }, "81 of its left")
+  assert.deepEqual(left(2480, 100), whole)
+  assert.deepEqual(left(100, 1327), { x: 100, y: 1327, ...whole }, "its title bar above the foot")
+  assert.deepEqual(left(100, 1328), whole)
+  assert.deepEqual(left(100, -10), { x: 100, y: -10, ...whole })
+  assert.deepEqual(left(100, -11), whole, "its title bar is above the screen")
+})
+
 test("left on a screen that's gone, it opens in the middle of this one, at its size", () => {
   assert.deepEqual(placeOf({ x: 2700, y: 300, width: 1000, height: 700 }, [desk], desk), { width: 1000, height: 700 })
 })

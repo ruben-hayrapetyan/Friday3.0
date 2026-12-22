@@ -56,6 +56,17 @@ test("a computer that slept through an alert tells it on waking, if its event ha
   assert.deepEqual(dueNow([lab], { now: at + 5 * 60_000, last: at + 60_000, told: new Set() }), [], "its moment was before Friday looked")
 })
 
+test("told late: within ten minutes of its moment whatever its event, or while its event is ahead; an all-day one through its day", () => {
+  const starting = { ...lab, at: "2026-10-19T13:00:00-04:00" } // its alert at the event's own time
+  const begins = Date.parse(starting.at)
+  const woken = (e, now) => dueNow([e], { now, last: Date.parse(e.at) - 3600_000, told: new Set() }).length === 1
+  assert.ok(woken(starting, begins + 10 * 60_000), "ten minutes into it")
+  assert.ok(!woken(starting, begins + 10 * 60_000 + 1), "a moment more: old news")
+  assert.ok(woken({ ...lab, at: "2026-10-19T09:00:00-04:00" }, begins - 1), "hours late, its event still ahead")
+  assert.ok(woken(day, Date.parse("2026-10-22T23:59:00-04:00")), "the birthday, at its day's end")
+  assert.ok(!woken(day, Date.parse("2026-10-23T00:00:00-04:00")), "and not the day after")
+})
+
 test("moved, it's a new alert; the old one is never told", () => {
   const moved = { ...lab, start: "2026-10-19T14:00", at: "2026-10-19T13:50:00-04:00" }
   assert.notEqual(eventId(moved), eventId(lab))

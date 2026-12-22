@@ -22,6 +22,11 @@ test("add a to-do, open a page or a new box; anything else is ignored", () => {
   assert.equal(linkOf("not a link"), null)
 })
 
+test("every page Friday has, by its name", () => {
+  const pages = { plan: "/", todo: "/todo", projects: "/projects", inbox: "/inbox", insights: "/insights", rules: "/rules", settings: "/settings" }
+  for (const [name, address] of Object.entries(pages)) assert.deepEqual(linkOf(`friday://open?page=${name}`), open("go", address))
+})
+
 test("an invite is only an invite's letters", () => {
   assert.deepEqual(linkOf("friday://join?invite=Inv1te-abcdefghijklmnop"), open("join", "Inv1te-abcdefghijklmnop"))
   assert.equal(linkOf("friday://join?invite=short"), null)
