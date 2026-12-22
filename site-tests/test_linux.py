@@ -66,6 +66,18 @@ def test_help_and_privacy_speak_of_linux_only_once_its_out(tmp_path: Path) -> No
     assert all("local/share" not in before[name] and "On Linux" not in before[name] for name in before)
 
 
+def test_google_calendar_on_linux_is_said_as_the_app_does_it(tmp_path: Path) -> None:
+    """The user, 22 Dec: "why don't the linux ppl js sign into google the same way as mac does": they add Google to the
+    computer, in the desktop's own settings; a private link where a desktop has none."""
+    pages = built(tmp_path, LINUX)
+    question = pages["index.html"].split("Does it work with Google Calendar?")[1].split("</details>")[0]
+    for said in (question, pages["help.html"].split('id="linux"')[1]):
+        assert "Settings → Online Accounts" in said and "private link" in said
+    assert "Internet Accounts" in question  # the Mac's way is still there
+    (tmp_path / "before").mkdir()
+    assert all("Online Accounts" not in text for text in built(tmp_path / "before", None).values())
+
+
 @pytest.mark.parametrize("linux", [LINUX, None])
 def test_no_page_shows_a_placeholder(tmp_path: Path, linux: dict | None) -> None:
     for name, text in built(tmp_path, linux).items():
