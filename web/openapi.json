@@ -25324,6 +25324,11 @@
       "type": "boolean",
       "title": "Writable",
       "default": false
+     },
+     "unread": {
+      "type": "boolean",
+      "title": "Unread",
+      "default": false
      }
     },
     "additionalProperties": false,
@@ -38996,6 +39001,22 @@
        }
       ],
       "title": "Host"
+     },
+     "desktop_calendars": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "reading",
+         "package",
+         "none"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Desktop Calendars"
      },
      "generation": {
       "type": "integer",

@@ -7814,6 +7814,11 @@ export interface components {
              * @default false
              */
             writable?: boolean;
+            /**
+             * Unread
+             * @default false
+             */
+            unread?: boolean;
         };
         /**
          * MacEvent
@@ -12413,6 +12418,8 @@ export interface components {
             server_orphan?: boolean;
             /** Host */
             host?: "linux" | null;
+            /** Desktop Calendars */
+            desktop_calendars?: ("reading" | "package" | "none") | null;
             /** Generation */
             generation: number;
             /** Plan Id */

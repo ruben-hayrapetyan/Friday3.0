@@ -18,7 +18,7 @@ from friday.core.db import connect
 from friday.core.paths import config_path
 from friday.engine.sampler import default_chains
 from friday.planner.store import load_settings
-from friday.server import logs, planner_cache
+from friday.server import desktop_calendars, logs, planner_cache
 from friday.server.app import create_app, query_by_get, wall_clock
 from friday.server.config import apply_config
 from friday.server.demo import run_demo
@@ -112,14 +112,14 @@ def main(argv: list[str] | None = None) -> None:
 
 def serve_forever(db_path: Path, host: str, port: int | None, clock: Callable[[], int] = wall_clock) -> None:
     conn = connect(db_path)
-    server = load_settings(conn)["server"]
+    serving = load_settings(conn)["server"]
     conn.close()
     # the port this Friday answers on, for links it hands out (a phone's pairing link, 24 Nov: it named Settings' port
     # when started with --port, so a scanned code opened whatever answered there)
-    os.environ["FRIDAY_SERVING_PORT"] = str(port or server.port)
-    where = logs.install(db_path.parent, server.log_level)
+    os.environ["FRIDAY_SERVING_PORT"] = str(port or serving.port)
+    where = logs.install(db_path.parent, serving.log_level)
     logging.getLogger("friday").info(
-        "fridayd starting on %s:%s, data in %s, log %s", host, port or server.port, db_path.parent, where
+        "fridayd starting on %s:%s, data in %s, log %s", host, port or serving.port, db_path.parent, where
     )
     planner_cache.seed()  # before the worker plans: the Mac app's compiled planner, kept outside the app
     tailnet = Tailnet()
@@ -127,19 +127,23 @@ def serve_forever(db_path: Path, host: str, port: int | None, clock: Callable[[]
     # Settings → Phone on: Friday answers on this Mac's Tailscale address too (C61). Served on every address already
     # (--host 0.0.0.0), it only keeps that address known, for the pairing rule.
     TailnetListener(
-        app, port or server.port, lambda: phone_on(db_path), tailnet, lambda: (tailnet_address(), tailnet_name()),
+        app, port or serving.port, lambda: phone_on(db_path), tailnet, lambda: (tailnet_address(), tailnet_name()),
         bind=host in ("127.0.0.1", "localhost", "::1"),
     ).start()  # fmt: skip
     # Open SSE streams never end on their own; the limit stays for a request that's slow to finish.
     config = uvicorn.Config(
         app,
         host=host,
-        port=port or server.port,
-        log_level=server.log_level,
+        port=port or serving.port,
+        log_level=serving.log_level,
         timeout_graceful_shutdown=2,
         proxy_headers=False,  # the client is the socket's: an X-Forwarded-For from this Mac can't pose as another
     )
-    Quick(config, app.state.services.hub).run()
+    server = Quick(config, app.state.services.hub)
+    server.beside = lambda: desktop_calendars.start(port or serving.port, db_path.parent)
+    server.run()
+    if server.reader is not None:
+        server.reader.stop()
     if linux_app.restart_asked:  # Friday for Linux's updater: a new version waits for systemd to start it
         raise SystemExit(linux_app.RESTART)
 
@@ -160,6 +164,8 @@ class Quick(uvicorn.Server):
     def __init__(self, config: uvicorn.Config, hub: Any) -> None:
         super().__init__(config)
         self.hub = hub
+        self.beside: Callable[[], desktop_calendars.DesktopCalendars | None] = lambda: None
+        self.reader: desktop_calendars.DesktopCalendars | None = None
 
     def handle_exit(self, sig: int, frame: Any) -> None:
         self.hub.close()
@@ -175,6 +181,7 @@ class Quick(uvicorn.Server):
         if self.started:  # answering: Friday for Linux's new version came up (Linux/start.sh puts nothing back)
             linux_app.serving(self.stop)
             linux_app.started()
+            self.reader = self.beside()  # Friday for Linux's reader of the desktop's calendars
 
 
 def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int) -> None:

@@ -35,6 +35,7 @@ from friday.api.views import GoogleAccountOut, GoogleConnectOut
 from friday.commands.calendars import let_go
 from friday.commands.fetching import list_calendars
 from friday.commands.registry import Ctx, command, query
+from friday.core import linux_app
 from friday.core.db import connect, rows
 from friday.core.items import FieldError
 from friday.planner.store import kv_get, kv_set
@@ -213,7 +214,7 @@ def plainly(error: Exception) -> str:
     if isinstance(error, WSGITimeoutError):
         return "Google's page waited five minutes without an answer. Try again when you're ready."
     if "access_denied" in text:
-        return (  # 8 Nov: everyone but the project's test users is blocked, and the old advice was the owner's
+        return linux_app.computer_words(  # 8 Nov: all but the project's test users are blocked; it advised its owner
             "Google says Friday wasn't allowed, so nothing changed. If its page said access is blocked, Google isn't "
             "letting this account in yet: bring its calendars in through your Mac instead (Settings → Integrations → "
             "Calendars on this Mac) and its mail with an app password (Gmail, just below). If the Google Cloud "
