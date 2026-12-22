@@ -135,10 +135,13 @@ extension Snapshot {
     func repeating(around date: String) -> [Event] {
         guard let all = repeats, !all.isEmpty, let base = Words.days(from: "2020-01-01", to: date) else { return [] }
         var out: [Event] = []
+        var days: [Int: String] = [:]  // the days around it, worked out once for every repeat (22 Dec)
         for (i, r) in all.enumerated() {
             let back = max(1, (r.minutes + 1439) / 1440)  // a long weekend away reaches back its days
             for offset in -back...1 {
-                guard let day = Words.adding(offset, to: date), let at = r.starts(on: day) else { continue }
+                guard let day = days[offset] ?? Words.adding(offset, to: date) else { continue }
+                days[offset] = day
+                guard let at = r.starts(on: day) else { continue }
                 out.append(Event(id: Repeat.ids + i * 100_000 + base + offset, title: r.title, start: at,
                                  end: Repeat.later(at, by: r.minutes), preset: nil, color: nil, chromaColor: nil,
                                  categoryColor: r.categoryColor, calendarColor: r.calendarColor, calendar: r.calendar,

@@ -200,11 +200,63 @@ extension Snapshot {
     }
 }
 
+/// What the month's grid says of each day: how many things are on it, and up to three of their shades, one each. Kept
+/// while the snapshot and your switches stay as they are, so a page sliding by isn't worked out again (22 Dec).
+final class MonthMarks {
+    struct Mark: Equatable {
+        var things: Int
+        var shades: [Shade]
+    }
+
+    private var from: (s: Snapshot, showing: Showing)?
+    private var kept: [String: Mark] = [:]
+    private(set) var drawing = 0  // one more with each change of what's marked
+
+    /// The marks of this snapshot, shown with these switches: asked for once a drawing.
+    func of(_ s: Snapshot, _ showing: Showing) -> MonthMarks {
+        if from?.s != s || from?.showing != showing { (kept, drawing) = ([:], drawing + 1) }
+        from = (s, showing)
+        return self
+    }
+
+    func day(_ day: String) -> Mark {
+        if let mark = kept[day] { return mark }
+        guard let (s, showing) = from else { return Mark(things: 0, shades: []) }
+        let things = s.day(day, showing: showing)
+        var seen = Set<Shade>()
+        let shades = s.allDay(day, showing: showing).map { Shade.pigment($0.paint ?? "graphite") }
+            + things.filter { $0.held != "off" }.map(s.shade(of:))  // one you're not going to: no dot
+        let mark = Mark(things: things.count, shades: Array(shades.filter { seen.insert($0).inserted }.prefix(3)))
+        kept[day] = mark
+        return mark
+    }
+}
+
 /// A month's days in weeks from Sunday, as Calendar lays them out; and the first day of the months before and after.
 struct MonthGrid: Equatable {
     var weeks: [[String?]] = []
     var before: String?
     var after: String?
+
+    /// The most weeks a month needs: every page of the month is this tall, so the day's list under it keeps its place.
+    static let rows = 6
+
+    /// The months the phone pages through, one a page: today's, and twenty years of them either way.
+    static let pages = 481
+
+    /// The 1st of the month on page `index`; none past either end.
+    static func month(at index: Int, around today: String) -> String? {
+        guard (0..<pages).contains(index), let parts = Words.ymd(today) else { return nil }
+        let months = parts.year * 12 + parts.month - 1 + index - pages / 2
+        return String(format: "%04d-%02d-01", months / 12, months % 12 + 1)
+    }
+
+    /// The page `day`'s month is on.
+    static func index(of day: String, around today: String) -> Int? {
+        guard let there = Words.ymd(day), let here = Words.ymd(today) else { return nil }
+        let index = (there.year - here.year) * 12 + there.month - here.month + pages / 2
+        return (0..<pages).contains(index) ? index : nil
+    }
 
     /// The week's days as the Mac names them (settings `time.week_start`), Sunday first.
     static let days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
