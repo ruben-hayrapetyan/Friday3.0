@@ -145,7 +145,9 @@ def main(what: str, *rest: str) -> int:
         if not mine(int(port)):
             return 0
         try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2).close()
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as page:
+                if b"<title>Friday</title>" in page.read(4096):
+                    return 1  # your own, slow to say more
         except urllib.error.HTTPError:
             return 0  # something answers, if not with a page
         except OSError:

@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,6 +21,7 @@ assert spec and spec.loader
 
 class Friday(http.server.BaseHTTPRequestHandler):
     sent: list[tuple[str, dict]]
+    slow = 0.0  # seconds before it answers a question; its page comes at once
 
     def answer(self, what: dict) -> None:
         self.send_response(200)
@@ -27,6 +29,12 @@ class Friday(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(what).encode())
 
     def do_GET(self) -> None:
+        if self.path == "/":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"<!doctype html><html><head><title>Friday</title></head></html>")
+            return
+        time.sleep(self.slow)
         self.answer({"server_pid": 7, "ready": True})
 
     def do_POST(self) -> None:
@@ -110,6 +118,18 @@ def friday() -> Iterator[tuple[int, list]]:
 def said(ask, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
     code = ask.main(*args)
     return code, capsys.readouterr().out.strip()
+
+
+def test_your_own_friday_slow_to_answer_isnt_another_program(ask, computer: Computer, friday, capsys) -> None:
+    """22 Dec, the review: on a busy computer opening Friday said "Another program is using Friday's port"."""
+    port, _ = friday
+    computer.listens(port, ME)
+    Friday.slow = 2.5
+    try:
+        assert said(ask, capsys, "status", str(port)) == (0, "")
+        assert said(ask, capsys, "taken", str(port))[0] == 1
+    finally:
+        Friday.slow = 0
 
 
 def test_only_your_own_friday_is_yours(ask, computer: Computer, friday, capsys) -> None:
