@@ -286,7 +286,7 @@ wrap: no
       <details><summary>Is there a Linux version?</summary><p>Yes, for 64-bit Intel and AMD computers: <a href="{{deb}}" download>.deb</a>, <a href="{{rpm}}" download>.rpm</a>, or <a href="/help.html#linux">a line for the terminal</a>. It has a window of its own and does everything the Mac app does but what's Apple's: Friday for iPhone, Reminders and Things.</p></details>
       <details><summary>Is there a Windows or Android version?</summary><p>Not yet. A Windows version is planned; for now Friday runs on Macs with Apple silicon and on Linux.</p></details>
 {{/linux}}
-      <details><summary>Where is my data?</summary><p>In <code>~/Library/Application Support/Friday</code> on your Mac, with a backup every day. <a href="/privacy.html">Privacy</a>.</p></details>
+      <details><summary>Where is my data?</summary><p>In <code>~/Library/Application Support/Friday</code> on your Mac{{#linux}} (on Linux, <code>~/.local/share/friday</code>){{/linux}}, with a backup every day. <a href="/privacy.html">Privacy</a>.</p></details>
       <details><summary>Something else?</summary><p><a href="/contact.html">Contact us</a>: a problem, a question or an idea goes straight to the person who makes Friday.</p></details>
     </div>
   </div></section>
@@ -305,7 +305,7 @@ wrap: no
     </div>
 {{#linux}}
     <div class="linux-ways" id="linux" data-for-linux hidden>
-      <div class="way"><h3>Ubuntu, Debian, Mint</h3><a class="button" href="{{deb}}" download>Download .deb</a><p>Double-click it to install, then open Friday from your apps.</p></div>
+      <div class="way"><h3>Ubuntu, Debian, Mint</h3><a class="button" href="{{deb}}" download>Download .deb</a><p>Double-click it to install, then open Friday from your apps. Ubuntu says it's potentially unsafe, as it does of every app from a website.</p></div>
       <div class="way"><h3>Fedora, openSUSE</h3><a class="button" href="{{rpm}}" download>Download .rpm</a><p>Double-click it to install, then open Friday from your apps.</p></div>
       <div class="way"><h3>Any other</h3><code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code><button class="button small ghost" type="button" data-copy="curl -fsSL https://friday-scheduler.com/linux.sh | bash">Copy</button><p>Paste it in a terminal. It installs Friday just for you.</p></div>
       <p class="specs">Free · {{version}} · {{linux_size}} · 64-bit Intel or AMD · <a href="/terms.html">Terms</a></p>

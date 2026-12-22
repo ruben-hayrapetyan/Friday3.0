@@ -80,14 +80,15 @@ description: Getting Friday onto your Mac and your iPhone, and getting started.
 <p>It needs a 64-bit Intel or AMD computer, and a Linux about as new as Ubuntu 20.04, Debian 11 or Fedora 29.</p>
 <ul>
   <li><b>Ubuntu, Debian, Mint:</b> download the <a href="{{deb}}" download>.deb</a>, double-click it to install it, then
-    open Friday from your apps.</li>
+    open Friday from your apps. Ubuntu's App Center says it's potentially unsafe and asks whether you're sure, as it does
+    for every app that comes from a website; then it asks for your password.</li>
   <li><b>Fedora, openSUSE:</b> the same with the <a href="{{rpm}}" download>.rpm</a>.</li>
   <li><b>Any other,</b> or if you'd rather use a terminal: paste this line. It installs Friday just for you.<br>
     <code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code></li>
 </ul>
 <p>The first time you open it, Friday puts itself in your home folder, which takes up to a minute. It then has a window of
   its own, and it updates itself there. Closing the window leaves Friday running for its timer and notifications; Quit
-  Friday, in its menu in the top bar, stops it.</p>
+  Friday, in its menu in the top bar or with Ctrl+Q in its window, stops it.</p>
 <p>On Ubuntu 23.10 or newer, the terminal's line asks for your password once: Ubuntu lets only programs it knows open a
   window like Friday's. If you skip it, Friday opens in your browser instead.</p>
 <p>For Google Calendar, add your Google account to your computer (Settings → Online Accounts, on Ubuntu, Fedora and

@@ -66,6 +66,28 @@ def test_help_and_privacy_speak_of_linux_only_once_its_out(tmp_path: Path) -> No
     assert all("local/share" not in before[name] and "On Linux" not in before[name] for name in before)
 
 
+def test_what_differs_on_linux_is_said_wherever_the_macs_way_is(tmp_path: Path) -> None:
+    """22 Dec, the review: where the data is and where the timer shows were the Mac's alone, and with no icon in the top
+    bar the only way said to quit Friday wasn't there."""
+    pages = built(tmp_path, LINUX)
+    data = pages["index.html"].split("Where is my data?")[1].split("</details>")[0]
+    assert "Library/Application Support/Friday" in data and "~/.local/share/friday" in data
+    assert "the menu bar (the top bar on Linux) shows what's running" in pages["features.html"]
+    assert "Ctrl+Q" in pages["help.html"].split('id="linux"')[1]
+    (tmp_path / "before").mkdir()
+    before = built(tmp_path / "before", None)
+    assert "the menu bar shows what's running" in before["features.html"]
+
+
+def test_what_ubuntu_asks_about_the_package_is_said_beside_it(tmp_path: Path) -> None:
+    """Seen on a real Ubuntu 24.04, 22 Dec: its App Center calls the .deb "Potentially unsafe" and asks "Are you sure?"."""
+    pages = built(tmp_path, LINUX)
+    help_ = pages["help.html"].split('id="linux"')[1]
+    card = pages["index.html"].split("<h3>Ubuntu, Debian, Mint</h3>")[1].split("</div>")[0]
+    for said in (help_, card):
+        assert "potentially unsafe" in said and "every app" in said
+
+
 def test_google_calendar_on_linux_is_said_as_the_app_does_it(tmp_path: Path) -> None:
     """The user, 22 Dec: "why don't the linux ppl js sign into google the same way as mac does": they add Google to the
     computer, in the desktop's own settings; a private link where a desktop has none."""
