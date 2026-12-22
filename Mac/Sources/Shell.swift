@@ -207,7 +207,7 @@ struct MacSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Button("Shortcuts…", action: openShortcuts)
-                Text("Every shortcut, from any app and in Friday, is changed in Friday's own Settings → Shortcuts.")
+                Text("The keys from any app and Friday's own are changed in Friday's Settings → Shortcuts; those in its menus stay.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("The running timer in the menu bar", isOn: $menuBarTimer)

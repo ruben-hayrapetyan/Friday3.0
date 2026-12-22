@@ -411,7 +411,7 @@ function AskClaude() {
   const on = !!claude?.events_without_asking
   const ai = useAi().name
   return (
-    <Card icon="chat-circle-text" title={`Ask ${ai}`} note={`Ask for changes in your own words (⌘J); ${spoken(ai)} suggests each one for you to keep or not.`}>
+    <Card icon="chat-circle-text" title={`Ask ${ai}`} note={`Ask for changes in your own words${inMacApp() ? " (⌘J)" : ""}; ${spoken(ai)} suggests each one for you to keep or not.`}>
       <label style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Switch on={on} onToggle={() => save({ key: "claude", value: { ...claude, events_without_asking: !on } })} label="Change calendar events without asking" />
         <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>

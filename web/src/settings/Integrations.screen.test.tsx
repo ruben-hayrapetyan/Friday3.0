@@ -346,6 +346,8 @@ describe("the AI", () => {
   it("Ask the AI changes calendar events without asking, once you say so", async () => {
     const { user, dialog, client } = await openBox("Ask the AI")
     expect(within(dialog).getByText("Ask Claude")).toBeTruthy()
+    // ⌘J is in the Mac app's menu: in a browser no key does it (22 Dec, the review)
+    expect(within(dialog).getByText("Ask for changes in your own words; Claude suggests each one for you to keep or not.")).toBeTruthy()
     expect(within(dialog).getByText(/Off: Claude asks before every change/)).toBeTruthy()
     await user.click(within(dialog).getByRole("switch", { name: "Change calendar events without asking" }))
     expect((await waitForSent("settings_set")).body).toEqual({ key: "claude", value: { events_without_asking: true } })
