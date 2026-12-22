@@ -9,7 +9,13 @@ case "$ROOT" in
   *) echo "Not uninstalling from $ROOT: it isn't Friday's folder" >&2; exit 1 ;;
 esac
 # its window first, so it doesn't start the service again; only this Friday's
-pkill -u "$(id -u)" -f "^$ROOT/(current|versions/[^/]+)/window/friday-window" 2>/dev/null
+windows() { pgrep -u "$(id -u)" -f "^$ROOT/(current|versions/[^/]+)/window/friday-window"; }
+# the window itself: its helpers, of the same name, end with it (they went first and it fell over, 22 Dec)
+for pid in $(windows); do
+  case "$(ps -ww -o args= -p "$pid")" in *" --type="*) ;; *) kill "$pid" 2>/dev/null ;; esac
+done
+for _ in $(seq $((${FRIDAY_PATIENCE:-10} * 5))); do windows >/dev/null || break; sleep 0.2; done
+for pid in $(windows); do kill -9 "$pid" 2>/dev/null; done
 if command -v systemctl >/dev/null; then
   systemctl --user disable --now "$UNIT.service" >/dev/null 2>&1
   rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT.service"

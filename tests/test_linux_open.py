@@ -2,7 +2,6 @@
 systemd and the browser: Linux/friday-open picks its own window or the browser, Linux/allow-window.sh gets the window
 its sandbox, Linux/service.sh keeps the app menu's entry."""
 
-import os
 import re
 import subprocess
 import sys
@@ -227,6 +226,49 @@ def test_the_app_menus_entry_takes_fridays_links_and_is_kept_up_to_date(computer
     assert not entry.exists(), "taken out of the menu by its person: it stays out"
 
 
+@pytest.mark.parametrize("deaf", [False, True])
+def test_uninstalling_closes_the_window_itself_and_waits_for_it(computer: Computer, deaf: bool) -> None:
+    """Its helpers are programs of the same name (22 Dec, on openSUSE: all signaled at once, the helpers went first
+    and the window fell over, there still as Friday's files went). One that won't close is ended all the same."""
+    program = computer.root / "versions/9/window/friday-window"
+    other = computer.home / "other/friday-app/versions/9/window/friday-window"  # another Friday's: left alone
+    other.parent.mkdir(parents=True)
+    (computer.root / "uninstall.sh").write_bytes((LINUX / "uninstall.sh").read_bytes())
+    (computer.root / "uninstall.sh").chmod(0o755)
+    said = computer.home / "signals"
+    said.write_text("")
+    body = (
+        'trap \'[ "$1" = deaf ] || { sleep 0.5; echo "$1" >> "$0"; exit 0; }\' TERM; echo up; '
+        "while true; do sleep 0.05; done"
+    )
+    kinds = [
+        (program, "deaf" if deaf else "window", ""),
+        (program, "helper", "--type=gpu-process"),
+        (other, "other", ""),
+    ]
+    began = [
+        subprocess.Popen([path, "-c", body, said, name, *([kind] if kind else [])], executable="/bin/bash",
+                         stdout=subprocess.PIPE)
+        for path, name, kind in kinds
+    ]  # fmt: skip
+    try:
+        for one in began:
+            assert one.stdout is not None and one.stdout.readline() == b"up\n"
+        ran = computer.run(computer.root / "uninstall.sh", FRIDAY_PATIENCE="1" if deaf else "10")
+        assert ran.returncode == 0, ran.stderr
+        window, helper, others = began
+        assert window.wait(5) == (-9 if deaf else 0) and others.poll() is None
+        assert helper.wait(5) == -9, "ended by itself with its window, or after it"
+        assert said.read_text().split() == ([] if deaf else ["window"]), (
+            "the helper was asked, as if it were the window"
+        )
+        assert not computer.root.exists()
+    finally:
+        for one in began:
+            one.kill()
+            one.wait()
+
+
 def test_uninstalling_takes_the_windows_things_too_and_only_those(computer: Computer) -> None:
     config = computer.home / ".config"
     (config / "autostart").mkdir(parents=True)
@@ -235,17 +277,12 @@ def test_uninstalling_takes_the_windows_things_too_and_only_those(computer: Comp
     for kept in ("friday-t-window", "friday"):
         (config / kept).mkdir()
         (config / kept / "x").touch()
-    computer.script(computer.bin / "pkill", "")
     said = computer.run(computer.root / "current/uninstall.sh")
     assert said.returncode == 1, "run from a version's folder, not Friday's own: refused"
     (computer.root / "uninstall.sh").write_bytes((LINUX / "uninstall.sh").read_bytes())
     (computer.root / "uninstall.sh").chmod(0o755)
     said = computer.run(computer.root / "uninstall.sh")
     assert said.returncode == 0, said.stderr
-    assert (
-        f"pkill -u {os.getuid()} -f ^{computer.root}/(current|versions/[^/]+)/window/friday-window"
-        in computer.said.read_text()
-    )
     assert not computer.root.exists() and not (config / "friday-t-window").exists()
     assert (
         sorted(p.name for p in (config / "autostart").iterdir()) == ["other.desktop"] and (config / "friday/x").exists()
