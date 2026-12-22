@@ -186,6 +186,32 @@ describe("the keys that work on every page", () => {
     await waitFor(() => expect(route()).toBe("/todo"))
   })
 
+  it("N, and the app's New to-do, put the cursor in the add box, wherever you are", async () => {
+    // 22 Dec, on a real Ubuntu: the list opened, and what was typed next ran as shortcuts (Shove, Month…)
+    const box = () => document.activeElement as HTMLInputElement
+    const inTheBox = (name: RegExp) => waitFor(() => expect(box().placeholder ?? "").toMatch(name))
+    const { user } = await openFriday("/")
+    await user.keyboard("n")
+    await inTheBox(/^Add a to-do$/)
+    expect(box().value, "the key itself isn't typed").toBe("")
+    await user.keyboard("Email Sam")
+    expect(box().value).toBe("Email Sam")
+    await user.keyboard("{Escape}")
+    box().blur()
+    await host("newTodo") // the list open already
+    await inTheBox(/^Add a to-do$/)
+    for (const from of ["/insights", "/todo"]) {
+      const again = await reopen(from)
+      await again.user.keyboard("n")
+      await waitFor(() => expect(route()).toBe("/todo"))
+      await inTheBox(/^Add anything else…$/)
+      expect(box().value).toBe("")
+      box().blur()
+      await host("newTodo")
+      await inTheBox(/^Add anything else…$/)
+    }
+  })
+
   it("T opens and closes the to-do list", async () => {
     const { user } = await openFriday("/")
     await user.keyboard("t")

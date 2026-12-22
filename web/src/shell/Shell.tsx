@@ -50,6 +50,7 @@ import { Sidebar } from "./Sidebar"
 import { closes, type Opener, wasInFront } from "./toggles"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { BreakDialog } from "@/breaks/BreakDialog"
+import { focusAdd } from "@/todo/focusAdd"
 import { SpanOffer } from "@/breaks/daySpan"
 
 export function Shell() {
@@ -191,7 +192,7 @@ function useShellKeys() {
     // While trying, ⌘Z takes back the last change you tried, never one of your real ones.
     undo: () => (whatIf.get().on && location.pathname === "/" ? whatIf.undoLast() : undoLast(client, toast)),
     drawer: () => setDrawer(!drawer),
-    quickAdd: () => (location.pathname === "/" ? setDrawer(true) : navigate("/todo")),
+    quickAdd: () => (location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd()),
     timer: () => {
       if (running) runCommand(client, toast, "stop", {})
       else if (now?.current && !now.current.fixed) runCommand(client, toast, "start", { id: now.current.item_id })
@@ -229,7 +230,7 @@ function useHostActions() {
         toPlan()
         return setEvent(draftAt(nextHour(nowMin())))
       case "newTodo":
-        return location.pathname === "/" ? setDrawer(true) : navigate("/todo")
+        return location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd()
       case "search":
         return setDialog(again("search") ? null : "search")
       case "ask":

@@ -17,6 +17,7 @@ import { type Read, readFields, useAdd, useAsk, useParsed } from "@/components/t
 import { dur, when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
+import { ADD_BOX } from "./focusAdd"
 import { DuePicker, LengthPicker, ListPicker, type Repeat, RepeatPicker, repeatLabel } from "./Pickers"
 import type { AddHint } from "@/now/instant"
 
@@ -157,6 +158,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   ]
   const field = (
     <input
+      {...(fill.preset || fill.area ? {} : { [ADD_BOX]: "" })} // not a section's own: what you add may be any kind
       ref={(el) => {
         line.current = el
         inputRef?.(el)
