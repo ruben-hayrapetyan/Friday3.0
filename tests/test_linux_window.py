@@ -48,3 +48,15 @@ def test_electrons_download_is_pinned_and_checked() -> None:
     script = (LINUX / "window.sh").read_text()
     assert re.search(r"^ELECTRON=\d+\.\d+\.\d+$", script, re.M) and re.search(r"^SHA256=[0-9a-f]{64}$", script, re.M)
     assert "sha256sum -c" in script and script.count("right ||") == 1 and "if ! right" in script
+
+
+def test_every_script_friday_runs_goes_in_the_download() -> None:
+    """22 Dec: the desktop's calendars had their reader, tested, and the build left it out of the download."""
+    build = (LINUX / "build.sh").read_text()
+    left_out = {"build.sh", "bundle.sh", "packages.sh", "window.sh"}  # what makes the download
+    scripts = {p.name for p in LINUX.iterdir() if p.is_file() and p.suffix in (".sh", ".py")} | {"friday-open"}
+    assert {"ask.py", "calendars.py", "setup.sh"} <= scripts
+    packed = set(
+        re.findall(r"[\w-]+\.py|[\w-]+\.sh|friday-open", build.split("Adding the scripts")[1].split("VERSION")[0])
+    )
+    assert scripts - left_out == packed
