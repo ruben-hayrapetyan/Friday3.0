@@ -47,7 +47,9 @@ class DesktopCalendars:
                 case "reading" | "none" | "package" as stands:
                     linux_app.desktop_calendars = stands
                     log.info("the desktop's calendars: %s", stands)
-        self.child.wait()
+        if self.child.wait() and not self.over.is_set():  # it broke, whatever it had said
+            linux_app.desktop_calendars = "failed"
+            log.warning("the desktop's calendars: their reader ended (%s)", self.child.returncode)
 
     def stop(self) -> None:
         with self.lock:

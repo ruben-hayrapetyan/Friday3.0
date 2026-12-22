@@ -70,7 +70,16 @@ describe("a desktop without calendars Friday can read", () => {
     undo.push(answer("google_connect_status", () => ({ json: PUBLIC })))
     await bringIn()
     expect(screen.getByText(/python3-gi gir1\.2-ecal-2\.0/)).toBeTruthy()
+    expect(screen.getByText(/dnf install python3-gobject evolution-data-server/)).toBeTruthy()
     expect(screen.getByText(/Paste your calendar's private link/)).toBeTruthy() // meanwhile
+  })
+
+  it("says so when reading them broke, and not what to install", async () => {
+    stands("failed")
+    undo.push(answer("google_connect_status", () => ({ json: PUBLIC })))
+    await bringIn()
+    expect(screen.getByText(/Friday couldn't read this computer's own calendars\. It tries again every ten minutes/)).toBeTruthy()
+    expect(screen.queryByText(/python3-gi/)).toBeNull()
   })
 
   it("points someone in Google Calendar's box to the private link", async () => {

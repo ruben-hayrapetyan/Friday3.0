@@ -25,7 +25,7 @@ RESTART = 75  # how this server ends to be started again: the service's RestartF
 stopping: Callable[[], None] | None = None  # this server's own way to shut down (server/main.py Quick)
 restart_asked = False
 # how the desktop's own calendars stand, as their reader last said (server/desktop_calendars.py), for the status
-desktop_calendars: Literal["reading", "package", "none"] | None = None
+desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None
 
 
 def is_linux_app() -> bool:

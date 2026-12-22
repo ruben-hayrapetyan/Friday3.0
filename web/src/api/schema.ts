@@ -12419,7 +12419,7 @@ export interface components {
             /** Host */
             host?: "linux" | null;
             /** Desktop Calendars */
-            desktop_calendars?: ("reading" | "package" | "none") | null;
+            desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
             /** Generation */
             generation: number;
             /** Plan Id */

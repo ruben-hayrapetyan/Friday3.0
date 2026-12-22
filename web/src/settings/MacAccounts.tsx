@@ -16,10 +16,12 @@ export const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?
 
 /** A Linux desktop that has calendars of its own and lacks what Friday reads them with: what to install. */
 export function LibraryNeeded({ className }: { className: string }) {
-  if (useStatus().data?.desktop_calendars !== "package") return null
+  const stands = useStatus().data?.desktop_calendars
+  if (stands === "failed") return <span className={className}>Friday couldn't read this computer's own calendars. It tries again every ten minutes.</span>
+  if (stands !== "package") return null
   return (
     <span className={className} style={{ textWrap: "pretty" }}>
-      Or add your Google account to this computer (Settings → Online Accounts), and Friday reads it from there, once it can read your desktop's calendars: on Ubuntu or Debian, <code style={{ userSelect: "all" }}>sudo apt install python3-gi gir1.2-ecal-2.0</code>. They appear here within ten minutes.
+      Or add your Google account to this computer (Settings → Online Accounts), and Friday reads it from there, once it can read your desktop's calendars: on Ubuntu or Debian, <code style={{ userSelect: "all" }}>sudo apt install python3-gi gir1.2-ecal-2.0</code>; on Fedora, <code style={{ userSelect: "all" }}>sudo dnf install python3-gobject evolution-data-server</code>. They appear here within ten minutes.
     </span>
   )
 }

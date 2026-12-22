@@ -157,8 +157,8 @@ class StatusOut(Model):
     # so the page offers nothing only the Mac app does (the Mac's calendars, Reminders, Things, the iPhone's plan)
     host: Literal["linux"] | None = None
     # how the desktop's own calendars stand there (Linux/calendars.py): read; "package", the desktop has them and lacks
-    # the library Friday reads them with; none; None until it's said, and on a Mac
-    desktop_calendars: Literal["reading", "package", "none"] | None = None
+    # the library Friday reads them with; none; failed, their reader broke; None until it's said, and on a Mac
+    desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None
     generation: int
     plan_id: int | None
     plan_generation: int | None

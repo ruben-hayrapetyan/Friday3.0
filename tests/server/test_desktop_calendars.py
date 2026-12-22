@@ -107,6 +107,28 @@ def test_stopped_while_it_waits_to_start_again_it_never_does(
     assert len(runs(tmp_path)) == 1
 
 
+@pytest.mark.parametrize("then", ["sys.exit(1)", "raise RuntimeError('no such type')", "os.kill(os.getpid(), 9)"])
+def test_one_that_broke_says_so(reader: Callable[[str], DesktopCalendars], then: str) -> None:
+    """22 Dec, the review: on a Linux whose Python it couldn't run on, it ended at once and Settings said nothing."""
+    reader(then)
+    until(lambda: linux_app.desktop_calendars == "failed")
+
+
+def test_one_that_ended_by_itself_stands_as_it_last_said(reader: Callable[[str], DesktopCalendars]) -> None:
+    one = reader("print('package', flush=True); sys.exit(0)")
+    until(lambda: one.child is not None and one.child.poll() is not None)
+    time.sleep(0.1)
+    assert linux_app.desktop_calendars == "package"
+
+
+def test_stopped_with_friday_it_hasnt_broken(reader: Callable[[str], DesktopCalendars]) -> None:
+    one = reader("time.sleep(60)")
+    until(lambda: linux_app.desktop_calendars == "reading")
+    one.stop()
+    time.sleep(0.2)
+    assert linux_app.desktop_calendars == "reading"
+
+
 def test_one_that_wont_stop_is_killed(reader: Callable[[str], DesktopCalendars], tmp_path: Path) -> None:
     one = reader("import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('none', flush=True); "
                  "time.sleep(60)")  # fmt: skip

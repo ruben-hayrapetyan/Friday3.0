@@ -105,7 +105,7 @@ def test_one_that_takes_no_changes_says_whose(app: App, monkeypatch: pytest.Monk
 
 def test_status_says_how_the_desktop_stands(app: App, linux: None, monkeypatch: pytest.MonkeyPatch) -> None:
     assert app.do("status")["desktop_calendars"] is None  # not said yet
-    for stands in ("reading", "none", "package"):
+    for stands in ("reading", "none", "package", "failed"):
         monkeypatch.setattr(linux_app, "desktop_calendars", stands)
         assert app.do("status")["desktop_calendars"] == stands
 

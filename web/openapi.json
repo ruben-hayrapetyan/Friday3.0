@@ -39009,7 +39009,8 @@
         "enum": [
          "reading",
          "package",
-         "none"
+         "none",
+         "failed"
         ]
        },
        {
