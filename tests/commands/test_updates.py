@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import sqlite3
 import threading
 import urllib.request
 from collections.abc import Iterator
@@ -276,3 +277,55 @@ def test_when_it_last_looked_says_its_zone_so_any_clock_reads_the_same_moment(ap
     looked = datetime.fromisoformat(said)
     assert looked.utcoffset() == timedelta(hours=9)  # Tokyo's clock, saying so
     assert said == "2026-10-19T22:00+09:00"  # Monday 9:00 in New York is 22:00 in Tokyo: the same moment
+
+
+# 22 Dec, found while testing Friday for Linux: a look or a download that ended in anything but the updater's own
+# errors (the database busy, a full disk) left the state "checking" or "downloading" for good, so Settings waited
+# forever and every later look was ignored until Friday restarted.
+
+
+@pytest.mark.parametrize(
+    "wrong", [sqlite3.OperationalError("database is locked"), OSError(28, "No space left on device"), KeyError("x")]
+)
+def test_a_look_that_ends_badly_says_so_and_the_next_one_works(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch, wrong: Exception
+) -> None:
+    launch(app)
+    works = updates.check
+
+    def fails(*args: object, **kwargs: object) -> bool:
+        raise wrong
+
+    monkeypatch.setattr(updates, "check", fails)
+    app.do("update_check")
+    updates.run_for(app.conn).thread.join(10)
+    status = app.do("update_status")
+    assert status["state"] == "failed" and status["message"] == "Friday couldn't look for an update. Try again."
+    monkeypatch.setattr(updates, "check", works)
+    app.do("update_check")
+    updates.run_for(app.conn).thread.join(10)
+    status = app.do("update_status")
+    assert status["state"] == "idle" and status["message"] is None and status["versions"]
+
+
+@pytest.mark.parametrize(
+    "wrong", [sqlite3.OperationalError("database is locked"), OSError(28, "No space left on device")]
+)
+def test_a_download_that_ends_badly_says_so_and_the_next_one_works(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch, wrong: Exception
+) -> None:
+    launch(app)
+    works = updates.fetch
+
+    def fails(*args: object, **kwargs: object) -> None:
+        raise wrong
+
+    monkeypatch.setattr(updates, "fetch", fails)
+    app.do("update_start")
+    updates.run_for(app.conn).thread.join(10)
+    status = app.do("update_status")
+    assert status["state"] == "failed" and status["message"] == "Friday couldn't download the update. Try again."
+    monkeypatch.setattr(updates, "fetch", works)
+    app.do("update_start")
+    updates.run_for(app.conn).thread.join(10)
+    assert app.do("update_status")["state"] == "ready"

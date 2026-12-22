@@ -322,6 +322,10 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
                 fetch(conn, run, user_id)
         except net.UpdateError as wrong:
             run.state, run.message = "failed", f"{str(wrong)[0].upper()}{str(wrong)[1:]}."
+        except Exception:  # the database busy, a full disk: left "checking", every later look was ignored (22 Dec)
+            log.exception("update %s", work)
+            what = "look for an update" if work == "check" else "download the update"
+            run.state, run.message = "failed", f"Friday couldn't {what}. Try again."
         finally:
             conn.close()
 
