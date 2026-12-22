@@ -169,15 +169,17 @@ export default [
       const today = (await q("calendar", { start: "2026-01-01", days: "1" })).today
       expect(start.title === titleOf(today, 0), `opens on ${start.title}, today is ${today}`)
       expect(start.topDays.includes(`${today.slice(0, 7)}-01`), `the month's first week isn't at the top: ${start.topDays}`)
-      const down = await wheel(960)
-      expect(down.title === titleOf(today, 1), `after scrolling down 960px the title says ${down.title}`)
+      // distances that end mid-month, however tall the weeks are (132px with nothing in them yet, more once filled in):
+      // 960px each way ended on a month's edge, and a busy Mac's was the month beyond
+      const down = await wheel(720)
+      expect(down.title === titleOf(today, 1), `after scrolling down 720px the title says ${down.title}`)
       expect(down.names === start.names, `the weekday names moved from ${start.names} to ${down.names}`)
       expect(down.mini === down.title, `the small month says ${down.mini}, the calendar ${down.title}`)
       expect(down.dimmed.every((d) => !d.startsWith(monthOf(today, 1))) && down.dimmed.length > 0, `dimmed: ${down.dimmed.slice(0, 3)}`)
       expect(down.firsts.some((f) => /^[A-Z][a-z]{2} 1$/.test(f)), `the 1st doesn't say its month: ${down.firsts}`)
       await until(`${MONTH_FILLED}(${JSON.stringify(monthOf(today, 1))})`, 10_000, "the next month's events, without stepping to it")
-      const up = await wheel(-1920)
-      expect(up.title === titleOf(today, -1), `after scrolling back up 1,920px the title says ${up.title}`)
+      const up = await wheel(-1320)
+      expect(up.title === titleOf(today, -1), `after scrolling back up 1,320px the title says ${up.title}`)
       // on and on: no end at a month's or a year's
       let far = up
       for (let i = 0; i < 4; i++) far = await wheel(1920)
