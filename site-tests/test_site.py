@@ -149,7 +149,7 @@ def test_the_pages_in_git_are_what_the_builder_writes_from_the_record() -> None:
 
 def test_the_pages_name_the_current_version_from_the_record() -> None:
     record = json.loads((ROOT / "releases" / "released.json").read_text())
-    version = record["current"]
+    version = ".".join(record["current"].split(".")[:3])  # as people see it: never its fourth number (16 Dec)
     home = (SITE / "index.html").read_text()
     assert f"/get/Friday-{version}.dmg" in home and f"Version {version}" in home
     assert f"Friday {version}" in (SITE / "whats-new.html").read_text()
