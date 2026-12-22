@@ -59,6 +59,10 @@ def called(_conn, sender, _path, _interface, method, args, answer) -> None:
         icons.append((name, path))
         said(icon=name)
         answer.return_value(None)
+        # its menu as Ubuntu's top bar asks for it, once, as the icon comes: one that comes later is never seen there
+        bus.call(name, "/com/canonical/dbusmenu", "com.canonical.dbusmenu", "GetLayout",
+                 GLib.Variant("(iias)", (0, -1, ["type"])), None, Gio.DBusCallFlags.NONE, 5000, None,
+                 lambda _, got: said(came_with=len(bus.call_finish(got).unpack()[1][2])))  # fmt: skip
     elif method == "Notify":
         last += 1
         picture = args.get_child_value(6).lookup_value("image-data", None)

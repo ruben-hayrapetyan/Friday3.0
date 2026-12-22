@@ -27,6 +27,7 @@ async function until(what, holds, most = 12_000) {
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` })()
 const friday = {
   up: true,
+  slow: 0, // ms before it answers
   sent: [], // commands, and what the page heard
   heard: [],
   answers: {
@@ -50,7 +51,7 @@ const web = createServer((q, s) => {
     const { pathname } = new URL(q.url, "http://x")
     s.setHeader("content-type", "application/json")
     if (pathname === "/heard") return friday.heard.push(JSON.parse(body)), s.end("{}")
-    if (pathname.startsWith("/api/q/")) return s.end(JSON.stringify(friday.answers[pathname.slice(7)] ?? null))
+    if (pathname.startsWith("/api/q/")) return setTimeout(() => s.end(JSON.stringify(friday.answers[pathname.slice(7)] ?? null)), friday.slow)
     if (pathname.startsWith("/api/c/")) return friday.sent.push([pathname.slice(7), JSON.parse(body)]), s.end('{"result":{}}')
     if (pathname === "/nothing") return (s.statusCode = 204), s.end() // a link that leaves the page as it is
     s.setHeader("content-type", "text/html")
@@ -85,7 +86,7 @@ const lines = () => readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l
 async function ask(command) {
   const before = lines().length
   desktop.stdin.write(`${command}\n`)
-  const said = await until(`the desktop's answer to ${command}`, () => lines().slice(before).find((l) => !l.notification && !l.icon))
+  const said = await until(`the desktop's answer to ${command}`, () => lines().slice(before).find((l) => !l.notification && !l.icon && l.came_with === undefined))
   if (said.wrong) throw new Error(said.wrong)
   return said
 }
@@ -144,6 +145,7 @@ async function check(part, name, body) {
 
 await check("every", "opens its own window on Friday's page, sandboxed", async () => {
   const began = Date.now()
+  if (PART === "bar") friday.slow = 700 // a computer busy with Friday's first start, until its icon is there
   app = start()
   // a program of 200 MB, read from a disk others may be busy on: its time is said below, not judged here
   await until("the page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday", 60_000)
@@ -157,6 +159,9 @@ await check("every", "opens its own window on Friday's page, sandboxed", async (
 
 await check("bar", "the icon in the top bar, and what's next in its menu", async () => {
   await until("the icon", () => lines().some((l) => l.icon))
+  // Ubuntu's top bar reads it as the icon comes: an empty one was there for good, with no way to quit (22 Dec)
+  assert.equal((await until("its menu read", () => lines().find((l) => l.came_with !== undefined))).came_with, 6)
+  friday.slow = 0
   await until("the menu", async () => (await ask("menu")).menu.length > 0)
   assert.deepEqual((await ask("menu")).menu, ["Next: Problem set & reading · 1pm (off)", "—", "Open Friday", "New to-do…", "—", "Quit Friday"])
 })

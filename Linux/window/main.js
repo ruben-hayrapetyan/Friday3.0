@@ -246,6 +246,9 @@ async function look() {
 }
 
 async function drawTray({ part, count, timing, next, off }) {
+  const clock = off ? "12h" : ((await server.get("notifications"))?.clock ?? "12h")
+  // nothing to wait for from here on: the icon comes with its menu. GNOME reads the menu as the icon comes, and one
+  // that was empty then stayed so, with no way to quit (22 Dec, on a real Ubuntu's first start)
   if (quitting) return
   const icon = `${Math.round(part * 200)} ${count > 0} ${ink()}`
   if (!tray || icon !== shownIcon) {
@@ -265,7 +268,6 @@ async function drawTray({ part, count, timing, next, off }) {
       tray.on("click", () => show()) // where a desktop has it; the menu's Open Friday is everywhere
     }
   }
-  const clock = off ? "12h" : ((await server.get("notifications"))?.clock ?? "12h")
   const day = new Date()
   const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
   const first = firstLine({ timing, next, clock, today, off })
