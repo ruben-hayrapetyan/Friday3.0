@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
         initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min)
     elif args.command == "mcp":
         conn = connect(db_path)
-        port = load_settings(conn)["server"].port
+        port = linux_app.port_beside() or load_settings(conn)["server"].port
         conn.close()
         serve_stdio(port, query_by_get)
     elif args.command == "google-calendars":

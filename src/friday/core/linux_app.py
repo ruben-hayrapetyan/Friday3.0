@@ -10,10 +10,12 @@ it regenerates ... it should be able to be killed and started"). A new version t
 up in two starts is put back by start.sh, which says so in `failed`; `started` clears `trying` once this server
 answers, and keeps only the current and previous versions."""
 
+import contextlib
 import logging
 import os
 import re
 import shutil
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -45,6 +47,19 @@ def root() -> Path | None:
     """Friday's folder, when this server is Friday for Linux."""
     where = os.environ.get("FRIDAY_APP_PATH")
     return Path(where) if is_linux_app() and where else None
+
+
+def port_beside() -> int | None:
+    """The port of the Friday for Linux whose Python runs this (`fridayd mcp`, which an assistant starts, not run.sh):
+    kept beside its versions, since a second person's Friday on a computer has another (Linux/ask.py)."""
+    folder = next((up.parent for up in Path(sys.executable).resolve().parents if up.name == "versions"), None)
+    if folder is None or not (folder / "start.sh").is_file():
+        return None
+    with contextlib.suppress(OSError, ValueError):
+        port = int((folder / "port").read_text())
+        if 1024 <= port <= 65535:
+            return port
+    return None
 
 
 def started() -> None:

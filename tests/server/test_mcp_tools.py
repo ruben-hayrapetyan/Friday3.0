@@ -5,6 +5,7 @@ daemon's HTTP API with its token (here a real server on a free port, and the std
 import io
 import json
 import socket
+import sys
 import threading
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -130,6 +131,27 @@ def test_stdio_needs_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FRIDAY_TOKEN", raising=False)
     with pytest.raises(SystemExit, match="FRIDAY_TOKEN"):
         mcp.serve_stdio(8765, query_by_get)
+
+
+@pytest.mark.parametrize(("kept", "asked"), [("8803\n", 8803), ("nonsense", 8765), ("80", 8765), (None, 8765)])
+def test_on_linux_an_assistant_reaches_the_friday_whose_program_it_ran(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str | None, asked: int
+) -> None:
+    """22 Dec, the review: a second person on the computer has their Friday on a port of its own, and `fridayd mcp`
+    asked the first person's."""
+    root = tmp_path / "friday-app"
+    python = root / "versions" / "0.9.3.0" / "friday" / "python" / "bin" / "python3.12"
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    (root / "start.sh").write_text("")
+    (root / "current").symlink_to("versions/0.9.3.0")
+    if kept is not None:
+        (root / "port").write_text(kept)
+    reached: list[int] = []
+    monkeypatch.setattr(fridayd, "serve_stdio", lambda port, _query: reached.append(port))
+    monkeypatch.setattr(sys, "executable", str(root / "current" / "friday" / "python" / "bin" / "python3.12"))
+    fridayd.main(["--data-dir", str(tmp_path / "data"), "mcp"])
+    assert reached == [asked]
 
 
 def rpc(number: int, method: str, params: dict[str, Any]) -> str:
