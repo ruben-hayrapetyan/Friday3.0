@@ -26,6 +26,7 @@ const CONFIG = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
 const ROOT = process.env.FRIDAY_APP_ROOT || join(homedir(), ".local/share/friday-app")
 const ICON = join(HERE, "friday.png")
 const STARTING = join(HERE, "starting.html")
+const PICTURE = nativeImage.createFromPath(ICON).resize({ width: 128, height: 128, quality: "best" }) // sent whole with each notification
 const LOGIN = join(CONFIG, "autostart", `${UNIT}-window.desktop`)
 const server = new FridayServer(process.env.FRIDAY_PORT || "8765")
 const wayland = process.env.XDG_SESSION_TYPE === "wayland"
@@ -315,7 +316,7 @@ const teller = new Teller({
   load: () => kept.told ?? null,
   keep: (told) => keep({ told }),
   show: ({ title, body }, page) => {
-    const banner = new Notification({ title, body, icon: ICON })
+    const banner = new Notification({ title, body, icon: PICTURE })
     shownNow.add(banner)
     banner.on("click", () => show({ action: "go", argument: page }))
     for (const gone of ["close", "failed"]) banner.on(gone, () => shownNow.delete(banner))

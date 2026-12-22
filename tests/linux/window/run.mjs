@@ -295,6 +295,8 @@ await check("telling", "notifications: an event at its moment, the Inbox's new t
     events: [{ id: 3, title: "Coffee with Sam", start: `${today}T15:00`, at, all_day: false, location: "Baker 200" }] }
   await until("the Inbox's", () => banners().some((b) => b.title === "New in your Inbox" && b.body === "Did you finish the lab?"), 65_000)
   assert.equal(banners()[0].app, "Friday")
+  // a banner shows it about 48 across: whole (512, a megabyte) it's sent again with each one, the window waiting
+  assert.ok(banners()[0].picture >= 96 && banners()[0].picture <= 128, `its picture is ${banners()[0].picture} across`)
   await closeIt()
   await until("hidden", async () => (await seen()).length === 0)
   const before = friday.heard.length
