@@ -361,10 +361,14 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     }
 
 
-def length_by(item: Item) -> Literal["you", "friday"] | None:
-    """Whose length it is: one you gave, or Friday's to decide; None for what has no one length (an event, a goal)."""
+def length_by(ctx: Ctx, item: Item) -> Literal["you", "friday"] | None:
+    """Whose length it is: one you gave, or Friday's to decide; None for what has no one length (an event, a goal). A
+    repeat made before 22 Dec didn't keep whose: one that isn't its kind's usual was typed."""
     if item.when == "fixed" or item.amount != "fixed":
         return None
+    if item.duration_source is None:
+        kind = ctx.settings["presets"].get(item.preset or "")
+        return "friday" if item.duration_units in (None, kind.duration_units if kind else None) else "you"
     return "you" if item.duration_source == "you" else "friday"
 
 
@@ -405,7 +409,7 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         remaining_min=remaining_minutes(item, done_minutes) if item.when != "fixed" else None,
         estimate=item.estimate_detail,
         guess_min=item.friday_estimate_units * UNIT_MIN if item.friday_estimate_units else None,
-        length_by=length_by(item),
+        length_by=length_by(ctx, item),
         buffer_before_min=item.buffer_before_min,
         buffer_after_min=item.buffer_after_min,
         location=item.location or None,

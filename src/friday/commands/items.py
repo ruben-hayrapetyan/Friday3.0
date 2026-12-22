@@ -19,7 +19,7 @@ from friday.api.commands import (
     ItemResult,
     OccurrenceChange,
 )
-from friday.commands.estimates import friday_guess, read_as
+from friday.commands.estimates import LENGTHS, as_guessed, fitted_chunk, friday_guess, item_guess, read_as
 from friday.commands.eventwrites import put_back, queue_event_write
 from friday.commands.fields import (
     all_day_is_free,
@@ -57,7 +57,7 @@ from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, to_local
-from friday.estimate.durations import Guess, bias_ratio, history
+from friday.estimate.durations import bias_ratio, history
 from friday.planner.progress import actual_minutes, minutes_by_item, progress_rows
 from friday.planner.store import area_names, kv_get
 
@@ -273,23 +273,6 @@ def estimated_length(ctx: Ctx, values: dict[str, Any], given: dict[str, Any], wa
     return as_guessed(guess) if guess else {"duration_source": "preset"}
 
 
-def as_guessed(guess: Guess) -> dict[str, Any]:
-    """A to-do's length left to Friday: the guess, whose it is and where it came from; no estimate of yours."""
-    units = guess.minutes // UNIT_MIN
-    source = "preset" if guess.detail["method"] == "usual" else "estimate"
-    return {"duration_units": units, "duration_source": source, "friday_estimate_units": units,
-            "your_estimate_units": None, "estimate_detail": guess.detail}  # fmt: skip
-
-
-def item_guess(ctx: Ctx, item: Item) -> Guess | None:
-    """How long Friday would say a to-do takes now: what "Friday decides" would set. None for what has no one length
-    (an event, a goal)."""
-    if item.when == "fixed" or item.amount != "fixed":
-        return None
-    area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
-    return friday_guess(ctx, item.title, area, item.preset)
-
-
 def friday_decides(ctx: Ctx, item: Item, changed: Item, given: dict[str, Any]) -> Item:
     """The length of an edited to-do, when it's Friday's to decide: you said so (a length of null), or it was already
     Friday's guess and what it's read from changed: its words (not its number), its tag or its kind."""
@@ -328,15 +311,6 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
     area = next((n for n in area_names(ctx.conn, ctx.user_id).values() if "".join(plain_words(n)) == wanted), None)
     guess = friday_guess(ctx, str(given.get("title") or ""), area, preset)
     return guess.minutes if guess else None
-
-
-def fitted_chunk(ctx: Ctx, before: Item, after: Item) -> int:
-    """The smallest piece after a new length: a 15-minute assignment is done in one go, as when it's added; made
-    longer again, it's back to its kind's smallest piece rather than split into 15-minute bits."""
-    kind = ctx.settings["presets"].get(after.preset) if after.preset else None
-    usual = max(before.min_chunk_units, kind.min_chunk_units if kind and kind.min_chunk_units else 1)
-    amount = amount_units(after)
-    return min(usual, amount) if amount else usual
 
 
 # What a to-do's kind decides (DEFAULT_PRESETS' fields, less an event's): each changes with the kind while it's still
@@ -415,13 +389,9 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     if inp.from_date is not None:
         if item.series_id is None:
             raise FieldError("from_date", f"T{item.id} doesn't repeat")
-        if given.get("duration_min", 0) is None and (guess := item_guess(ctx, item)):  # Friday decides, each of them
-            given["duration_min"] = guess.minutes
         return edit_from(ctx, item, inp.from_date, given)
     values = to_item_values(ctx, given)
-    if "duration_min" in given and values.get("duration_units"):  # your new length is your estimate now (audit, 8 Nov:
-        # an essay cut from 4 h to 1 h still had 8 h planned, the old estimate times the cushion)
-        values |= {"duration_source": "you", "your_estimate_units": values["duration_units"]}
+    values |= of_yours(values, given)
     base = of_kind(ctx, item, values["preset"], values) if values.get("preset") not in (None, item.preset) else item
     changed = dataclasses.replace(base, **values)
     if "preset" in values and changed.when == "fixed" and "event_kind" not in values:
@@ -488,6 +458,14 @@ def steps_of(ctx: Ctx, item: Item) -> list[Item]:
     return [*kids, *(p for p in prep if p.id not in {k.id for k in kids})]
 
 
+def of_yours(values: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
+    """Your new length is your estimate now (audit, 8 Nov: an essay cut from 4 h to 1 h still had 8 h planned, the old
+    estimate times the cushion)."""
+    if "duration_min" not in given or not values.get("duration_units"):
+        return {}
+    return {"duration_source": "you", "your_estimate_units": values["duration_units"]}
+
+
 def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> ItemResult:
     """This occurrence and the later ones changed where they are, and the series' template for those not made yet.
     Each keeps its id and the work recorded on it: remaking them lost both, and failed on the one being edited. New
@@ -495,6 +473,7 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     assert item.series_id is not None
     refuse_external(ctx, item.series_id)  # a calendar's own repeat changes there (review, 8 Nov)
     values = to_item_values(ctx, given)
+    values |= of_yours(values, given)
     times = {k: v for k, v in values.items() if k in TIME_KEYS}
     values = without_times(values)
     series = load_series(ctx, item.series_id)
@@ -506,6 +485,9 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
         )
     if times and item.occurrence_date:
         series = retimed(ctx, series, item, times)
+    decided = friday_decides(ctx, item, dataclasses.replace(item, **values), given)
+    if "duration_min" in given or any(getattr(decided, k) != getattr(item, k) for k in LENGTHS):
+        values |= {k: getattr(decided, k) for k in LENGTHS}  # those made later as these (22 Dec)
     template = json.loads(series["template"]) | values
     series["template"] = json.dumps(template)
     kept = ("template", "dtstart_local", "release_offset_min", "due_offset_min")

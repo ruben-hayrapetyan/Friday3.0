@@ -5,18 +5,23 @@ rule itself is estimate/durations.py's `guess_length`. Kept apart from `learned.
 review machinery."""
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
+from friday.commands.fields import length_by
 from friday.commands.registry import Ctx
 from friday.core.db import rows
+from friday.core.items import Item, amount_units
 from friday.core.textnorm import norm, type_text
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
 from friday.core.vacations import break_dates
 from friday.estimate.durations import LEARNED_SOURCES, Guess, guess_length
-from friday.planner.store import kv_get
+from friday.planner.store import area_names, kv_get
 
 ENERGY_DAYS = 56
+# a to-do's length, whose it is and what it's from
+LENGTHS = ("duration_units", "duration_source", "friday_estimate_units", "your_estimate_units", "estimate_detail")
 
 
 def friday_guess(ctx: Ctx, title: str, area: str | None, preset: str | None) -> Guess | None:
@@ -33,6 +38,49 @@ def friday_guess(ctx: Ctx, title: str, area: str | None, preset: str | None) -> 
 def read_as(ctx: Ctx, title: str, area: str | None) -> str:
     """A title as lengths are matched by it: its words without its tag's or any number."""
     return type_text(norm(title, ctx.settings["text"].rules(), area))
+
+
+def as_guessed(guess: Guess) -> dict[str, Any]:
+    """A to-do's length left to Friday: the guess, whose it is and where it came from; no estimate of yours."""
+    units = guess.minutes // UNIT_MIN
+    source = "preset" if guess.detail["method"] == "usual" else "estimate"
+    return {"duration_units": units, "duration_source": source, "friday_estimate_units": units,
+            "your_estimate_units": None, "estimate_detail": guess.detail}  # fmt: skip
+
+
+def item_guess(ctx: Ctx, item: Item) -> Guess | None:
+    """How long Friday would say a to-do takes now: what "Friday decides" would set. None for what has no one length
+    (an event, a goal)."""
+    if item.when == "fixed" or item.amount != "fixed":
+        return None
+    area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
+    return friday_guess(ctx, item.title, area, item.preset)
+
+
+def fitted_chunk(ctx: Ctx, before: Item, after: Item) -> int:
+    """The smallest piece after a new length: a 15-minute assignment is done in one go, as when it's added; made
+    longer again, it's back to its kind's smallest piece rather than split into 15-minute bits."""
+    kind = ctx.settings["presets"].get(after.preset) if after.preset else None
+    usual = max(before.min_chunk_units, kind.min_chunk_units if kind and kind.min_chunk_units else 1)
+    amount = amount_units(after)
+    return min(usual, amount) if amount else usual
+
+
+def whose_length(given: dict[str, Any]) -> dict[str, Any]:
+    """What a repeating to-do keeps of whose its length is: yours, as you typed it, or Friday's to decide as each of
+    its times is made (`decided`). (22 Dec, the review: it kept nothing, so your 45 minutes said "Friday's guess".)"""
+    if given.get("duration_min") is None:
+        return {"duration_source": "preset", "your_estimate_units": None}
+    return {"duration_source": "you", "your_estimate_units": -(-given["duration_min"] // UNIT_MIN)}
+
+
+def decided(ctx: Ctx, item: Item) -> Item:
+    """One time of a repeating to-do as it's made: with Friday's length when it's Friday's to decide, from what you've
+    timed by then."""
+    if length_by(ctx, item) != "friday" or (guess := item_guess(ctx, item)) is None:
+        return item
+    out = replace(item, **as_guessed(guess))
+    return replace(out, min_chunk_units=fitted_chunk(ctx, item, out))
 
 
 def learns_lengths(conn: sqlite3.Connection, settings: dict[str, Any], user_id: int) -> bool:

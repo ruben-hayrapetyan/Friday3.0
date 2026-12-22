@@ -30,9 +30,9 @@ from friday.api.views import (
     Swap,
 )
 from friday.commands.decisions import decisions
+from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
-from friday.commands.items import item_guess
 from friday.commands.owners import shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
@@ -87,7 +87,7 @@ def block_out(
         title=shown(ctx, item) if whose else item.title,
         area=area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None,
         preset=item.preset,
-        estimated=length_by(item) == "friday",
+        estimated=length_by(ctx, item) == "friday",
         start=begins,
         end=ctx.local(format_utc(end)) or "",
         cost=cost or {},
