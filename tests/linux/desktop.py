@@ -522,6 +522,25 @@ def test_every_kind_of_change(me: Person) -> None:
         me.delete(cid, daily["event"]["series"])
 
 
+def test_deleted_from_a_time_on_with_times_of_its_own(me: Person) -> None:
+    """22 Dec, the review: a repeat's times added one by one (RDATE) stayed after the day it was ended, and one made
+    only of those went whole, the earlier times too."""
+    memory = reader.Memory(HOME / "from.json")
+    nyc = "TZID=America/New_York"
+    extras = [f"RDATE;{nyc}:{ical(on(day, 18))}" for day in (2, 9, 16)]
+    for uid, rule in (("with-rule", ["RRULE:FREQ=WEEKLY;COUNT=4"]), ("own-times", [])):
+        me.make("system-calendar", uid, f"DTSTART;{nyc}:{ical(on(1, 9))}", "DURATION:PT1H", f"SUMMARY:{uid}", *rule,
+                *extras)  # fmt: skip
+        times = me.seen("system-calendar", uid)
+        held(f"{uid}: all of them", len(times), 7 if rule else 4)
+        from_ = next(e for e in times if here(e) == f"{on(9, 18):%Y-%m-%dT%H:%M}")
+        jobs(me, memory, {"op": "delete_from", "calendar": "system-calendar", "event": from_["id"]})
+        before = sorted([on(1, 9), on(2, 18), *([on(8, 9)] if rule else [])])
+        held(f"{uid}: the ones before", sorted(here(e) for e in me.seen("system-calendar", uid)),
+             [f"{at:%Y-%m-%dT%H:%M}" for at in before])  # fmt: skip
+        me.delete("system-calendar", uid)
+
+
 def test_moved_to_another_calendar(me: Person) -> None:
     memory = reader.Memory(HOME / "move.json")
     me.make(
@@ -638,18 +657,8 @@ def main() -> int:
     fill(me)
     server = start_friday()
     failed = 0
-    tests = [
-        test_what_is_read,
-        test_they_reach_friday,
-        test_a_change_on_the_desktop_reaches_friday,
-        test_fridays_events_reach_the_desktop_and_its_server,
-        test_one_time_of_a_repeat_changed_in_friday,
-        test_every_kind_of_change,
-        test_moved_to_another_calendar,
-        test_offline_and_back,
-        test_a_calendar_added_while_friday_runs,
-        test_the_desktops_services_restarted,
-    ]
+    # every one in this file, in its order: one was left out of a list kept by hand (22 Dec)
+    tests = [test for name, test in globals().items() if name.startswith("test_")]
     for test in tests:
         name, began = test.__name__.removeprefix("test_").replace("_", " "), time.monotonic()
         try:

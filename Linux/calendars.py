@@ -595,6 +595,17 @@ class Desktop:
         prop = comp.get_first_property(kind)
         return prop.get_value_as_string() if prop is not None else None
 
+    def all_of(self, comp: Any, kind: Any) -> list[Any]:
+        found, prop = [], comp.get_first_property(kind)
+        while prop is not None:
+            found.append(prop)
+            prop = comp.get_next_property(kind)
+        return found
+
+    def whole(self, client: Any, uid: str) -> Any:
+        """The repeat itself, not one of its times changed on its own."""
+        return next(c for c in self.components(client, uid) if not self.has(c, self.P.RECURRENCEID_PROPERTY))
+
     def strip(self, comp: Any, *kinds: Any) -> None:
         for kind in kinds:
             while (prop := comp.get_first_property(kind)) is not None:
@@ -622,8 +633,8 @@ class Desktop:
         return at.as_timet_with_zone(at.get_timezone() or self.zone_here())
 
     def moment(self, client: Any, prop: Any) -> tuple[bool, int]:
-        """A DTSTART, DTEND or RECURRENCE-ID: whether it's a whole day, and when."""
-        at = self.ICal.Time.new_from_string(prop.get_value_as_string())
+        """A DTSTART, DTEND, RECURRENCE-ID or RDATE: whether it's a whole day, and when."""
+        at = self.ICal.Time.new_from_string(prop.get_value_as_string().split("/")[0])  # an RDATE can have its end too
         if at.is_date():
             return True, self.seconds(at)
         if at.is_utc():
@@ -689,14 +700,21 @@ class Desktop:
         uid = master.get_uid()
         all_day, first = self.moment(client, master.get_first_property(self.P.DTSTART_PROPERTY))
         rule = self.text(master, self.P.RRULE_PROPERTY)
-        if found.at <= first or not rule:
+        if found.at <= first or not self.repeats(master):
             client.remove_object_sync(uid, None, self.MOD.ALL, self.ECal.OperationFlags.NONE, None)
             return {"id": job["id"], "ok": True}
         for comp in self.components(client, uid):
             rid = comp.get_first_property(self.P.RECURRENCEID_PROPERTY)
             if rid is not None and self.moment(client, rid)[1] >= found.at:
                 self.remove(client, Found(comp, self.MOD.THIS, self.rid(comp)))
-        self.reruled(client, uid, ended_before(rule, found.at, all_day))
+        comp = self.whole(client, uid)
+        for extra in self.all_of(comp, self.P.RDATE_PROPERTY):  # times of its own, beside its rule or with no rule
+            if self.moment(client, extra)[1] >= found.at:
+                comp.remove_property(extra)
+        if rule:
+            self.strip(comp, self.P.RRULE_PROPERTY)
+            self.add(comp, f"RRULE:{ended_before(rule, found.at, all_day)}")
+        client.modify_object_sync(comp, self.MOD.ALL, self.ECal.OperationFlags.NONE, None)
         return {"id": job["id"], "ok": True}
 
     def do_end_repeat(self, job: dict[str, Any], source: Any, client: Any, found: Found) -> dict[str, Any]:
@@ -723,7 +741,7 @@ class Desktop:
     def reruled(self, client: Any, uid: str, rule: str, comp: Any = None) -> None:
         """The whole repeat with this rule; the times changed on their own stay as they are."""
         if comp is None:
-            comp = next(c for c in self.components(client, uid) if not self.has(c, self.P.RECURRENCEID_PROPERTY))
+            comp = self.whole(client, uid)
         self.strip(comp, self.P.RRULE_PROPERTY)
         self.add(comp, f"RRULE:{rule}")
         client.modify_object_sync(comp, self.MOD.ALL, self.ECal.OperationFlags.NONE, None)
