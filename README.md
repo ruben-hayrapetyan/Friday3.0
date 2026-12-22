@@ -9,11 +9,11 @@ and when it's due; Friday reads your calendars and plans the work into the time 
 something changes, learns how long things really take you and what you prefer, and tells you plainly when more is due
 than fits.
 
-Friday runs on your own Mac. Your calendars, to-dos and everything Friday learns stay on it unless you link your
-iPhone or connect a service: there is no account and no Friday server.
+Friday runs on your own Mac or Linux computer. Your calendars, to-dos and everything Friday learns stay on it unless you
+link your iPhone or connect a service: there is no account and no Friday server.
 
 **Download it at [friday-scheduler.com](https://friday-scheduler.com)** (free, for Macs with Apple silicon and macOS
-14 or later). The [Help page](https://friday-scheduler.com/help.html) covers using it; this README is for reading and
+14 or later, and for Linux on 64-bit Intel and AMD). The [Help page](https://friday-scheduler.com/help.html) covers using it; this README is for reading and
 building the code.
 
 ## What it does
@@ -24,13 +24,14 @@ building the code.
 - **Rules in your own words:** "no work after 10pm", "readings in the morning". Friday plans by them, and says when one
   had to bend.
 - **Learns** how long each kind of work really takes you, and which plans you prefer.
-- **Reads what you already use:** your Mac's calendars (Google Calendar through the Mac), calendar links from school or
+- **Reads what you already use:** your computer's calendars (Google Calendar through the Mac, or through a Linux
+  desktop's Online Accounts), calendar links from school or
   work, deadlines in your mail (Gmail, Outlook, iCloud and others) and Slack, read by your AI, and to-dos from Todoist,
   TickTick, Notion, Trello, Microsoft To Do, Apple Reminders, Things, Google Tasks, Asana, Linear, Jira, GitHub and
   Canvas.
 - **Quiet by design.** Anything that needs you waits in the Inbox, with a count, and tells you once.
 - **Brings no AI of its own.** Connect the one you use (Claude, OpenAI or Gemini through their own command, such as
-  `claude`, or an API key; Grok, Muse, another service that speaks OpenAI's API, or a model on your Mac) to ask in words
+  `claude`, or an API key; Grok, Muse, another service that speaks OpenAI's API, or a model on your computer) to ask in words
   and to read your mail, syllabi and Slack; without one, planning and everything else work.
 
 ## How it's built
@@ -41,6 +42,7 @@ building the code.
 | [`web`](web) | The app itself, a website `fridayd` serves: React, Vite and TypeScript |
 | [`Mac`](Mac) | The Mac app around the website, in Swift with no Xcode project: global shortcuts, menus, the Dock icon with the Inbox's count, the timer in the menu bar, the Mac's calendars and reminders, and the iPhone app's link through iCloud |
 | [`iPhone`](iPhone) | Friday's iPhone app, [on the App Store](https://apps.apple.com/app/id6846520990), in SwiftUI: your Mac's plan, and changes sent back to it, through your own iCloud. Its Xcode project is made from `iPhone/project.yml` by xcodegen; it needs Xcode and iOS 26 |
+| [`Linux`](Linux) | Friday for Linux: the server as your own systemd service, its window (Electron) with the timer in the top bar, the desktop's calendars, and the .deb and .rpm |
 | [`tests`](tests) | The server's tests, from single rules to whole simulated terms |
 | [`pages`](pages) → [`site`](site) | [friday-scheduler.com](https://friday-scheduler.com) (`build_pages.py` makes `site/` from `pages/`) |
 | [`scripts`](scripts) | Building, checking, deploying and releasing |
@@ -69,6 +71,13 @@ Or build the Mac app, which starts `fridayd` itself and stops it when you quit:
 ```bash
 Mac/build.sh             # Mac/build/Friday.app
 Mac/build.sh --install   # into /Applications, and open it
+```
+
+Friday for Linux is built on Linux, with podman:
+
+```bash
+Linux/build.sh                                  # Linux/build/Friday-X-linux-x86_64.tar.gz; its setup.sh installs it
+Linux/packages.sh Linux/build/Friday-*.tar.gz   # the .deb and .rpm
 ```
 
 To try Friday as a brand-new user without touching your own data:
