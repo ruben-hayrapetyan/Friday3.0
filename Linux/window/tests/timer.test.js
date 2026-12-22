@@ -1,0 +1,61 @@
+// The tray: the same cases as the Mac's menu bar (Mac/Tests/main.swift, MenuBarTimer).
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { estimate, firstLine, fraction, iconPixels, long, short, waitingCount } from "../timer.js"
+
+test("how long, in whole minutes, as the approved menu has it", () => {
+  assert.equal(long(0), "just started")
+  assert.equal(long(59.9), "just started")
+  assert.equal(long(-5), "just started", "a clock that ran back")
+  assert.equal(long(60), "1m")
+  assert.equal(long(3599), "59m")
+  assert.equal(long(3600), "1h")
+  assert.equal(long(3723), "1h 2m")
+  assert.equal(short("x".repeat(40)), "x".repeat(40))
+  assert.equal(short("x".repeat(41)), `${"x".repeat(39)}…`)
+})
+
+test("how far along your estimate", () => {
+  assert.equal(estimate({ amount: "estimate", done_min: 30, remaining_min: 90 }), 120)
+  assert.equal(estimate({ amount: "open", done_min: 30, remaining_min: null }), null)
+  assert.equal(estimate({ amount: "estimate", done_min: 0, remaining_min: 0 }), null)
+  assert.equal(estimate(null), null)
+  assert.equal(fraction(30, 30 * 60, 120), 0.5)
+  assert.ok(fraction(30, 120 * 60, 120) > 1)
+  assert.equal(fraction(30, 60, null), null)
+})
+
+test("the menu's first line: what's timed and for how long, else what's next", () => {
+  assert.equal(firstLine({ timing: { title: "Essay", seconds: 62 } }), "Essay · 1m")
+  assert.equal(firstLine({ next: { title: "Chem 2090 Lec", start: "2026-12-22T13:00" }, clock: "12h", today: "2026-12-22" }), "Next: Chem 2090 Lec · 1pm")
+  assert.equal(firstLine({ next: { title: "Chem 2090 Lec", start: "2026-12-22T13:00" }, clock: "24h", today: "2026-12-22" }), "Next: Chem 2090 Lec · 13:00")
+  assert.equal(firstLine({ next: { title: "Essay", start: "2026-12-23T09:30" }, clock: "12h", today: "2026-12-22" }), "Next: Essay · Wed 9:30am")
+  assert.equal(firstLine({}), "Nothing planned next")
+  assert.equal(firstLine({ off: true }), "Friday isn't running")
+})
+
+const at = (px, size, x, y) => [...px.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)]
+const isRed = ([b, g, r, a]) => a > 100 && r > 150 && g < 110 && b < 110
+
+test("the icon's ring: the way along, the extra past the estimate red", () => {
+  const size = 32
+  const half = iconPixels({ size, fraction: 0.5, ink: [255, 255, 255] })
+  assert.equal(half.length, size * size * 4)
+  assert.ok(at(half, size, 30, 16)[3] > 200, "right of it: done")
+  assert.ok(at(half, size, 1, 16)[3] < 120, "left of it: only the track")
+  assert.ok(at(half, size, 1, 16)[3] > 20, "the track is there")
+  assert.equal(at(half, size, 16, 16)[3], 0, "empty inside")
+  const over = iconPixels({ size, fraction: 1.25, ink: [255, 255, 255] })
+  assert.ok(isRed(at(over, size, 25, 7)), `past it: red at the top right ${at(over, size, 25, 7)}`)
+  assert.ok(!isRed(at(over, size, 1, 16)), "the rest isn't")
+})
+
+test("the Inbox's count is a dot on the icon, only while something waits", () => {
+  const size = 32
+  const none = iconPixels({ size, fraction: 0, ink: [255, 255, 255], waiting: 0 })
+  const some = iconPixels({ size, fraction: 0, ink: [255, 255, 255], waiting: 2 })
+  assert.notDeepEqual(none, some)
+  assert.equal(waitingCount({ decisions: [1, 2], suggestions: 3 }), 2, "as the Dock's badge counts: the decisions")
+  assert.equal(waitingCount({}), 0)
+  assert.equal(waitingCount(null), 0)
+})

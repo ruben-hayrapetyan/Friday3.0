@@ -1,0 +1,332 @@
+// What tests/linux/window.sh runs: the real friday-window beside a Friday that answers what each check says.
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const { WORK, WINDOW, PART } = process.env
+const RESULTS = path.join(HERE, "../results")
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+async function until(what, holds, most = 12_000) {
+  let last
+  for (const end = Date.now() + most; Date.now() < end; await wait(100)) {
+    try {
+      last = await holds()
+      if (last) return last
+    } catch (why) {
+      last = why
+    }
+  }
+  throw new Error(`${what}: not within ${most / 1000} s (last: ${last instanceof Error ? last.message : JSON.stringify(last)})`)
+}
+
+// ---- Friday, answering what the check says
+const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` })()
+const friday = {
+  up: true,
+  sent: [], // commands, and what the page heard
+  heard: [],
+  answers: {
+    status: { host: "linux", server_build: "one", timer: null, decisions: [], ready: true },
+    now: { next: { title: "Problem set & reading", start: `${today}T13:00` } },
+    notifications: { inbox: true, clock: "12h", events: [], waiting: [{ key: "suggestion:1", title: "Old" }] },
+    settings: { shortcuts: { anywhere: true, open: "ctrl+alt+cmd+KeyF", new_event: "ctrl+alt+cmd+KeyN", ask_claude: "ctrl+alt+cmd+KeyA", keys: {} } },
+    item: { item: { title: "Essay", amount: "estimate", done_min: 30, remaining_min: 90 } },
+  },
+}
+const PAGE = `<!doctype html><title>Friday</title><div id="root"></div><a id="out" href="https://example.com/x">out</a>
+<a id="blank" href="https://example.com/y" target="_blank">blank</a><a id="file" href="file:///etc/passwd">file</a><script>
+setTimeout(() => { document.getElementById("root").innerHTML = "<h1>Friday</h1>" }, 700)
+addEventListener("friday:host", (e) => fetch("/heard", { method: "POST", body: JSON.stringify(e.detail) }))
+</script>`
+const web = createServer((q, s) => {
+  if (!friday.up) return q.socket.destroy()
+  let body = ""
+  q.on("data", (d) => (body += d)).on("end", () => {
+    const { pathname } = new URL(q.url, "http://x")
+    s.setHeader("content-type", "application/json")
+    if (pathname === "/heard") return friday.heard.push(JSON.parse(body)), s.end("{}")
+    if (pathname.startsWith("/api/q/")) return s.end(JSON.stringify(friday.answers[pathname.slice(7)] ?? null))
+    if (pathname.startsWith("/api/c/")) return friday.sent.push([pathname.slice(7), JSON.parse(body)]), s.end('{"result":{}}')
+    s.setHeader("content-type", "text/html")
+    s.end(PAGE)
+  })
+})
+await new Promise((r) => web.listen(0, "127.0.0.1", r))
+const PORT = String(web.address().port)
+
+// ---- its folders, and what it would run on the computer, writing down instead
+const HOME = path.join(WORK, "home")
+const ROOT = path.join(HOME, ".local/share/friday-app")
+const BIN = path.join(WORK, "bin")
+const RAN = path.join(WORK, "ran.txt")
+for (const d of [BIN, path.join(ROOT, "versions/1"), path.join(HOME, "Downloads")]) mkdirSync(d, { recursive: true })
+symlinkSync(WINDOW, path.join(ROOT, "versions/1/window"))
+symlinkSync("versions/1", path.join(ROOT, "current"))
+const script = (file, body) => writeFileSync(file, `#!/bin/bash\necho "$(basename "$0") $*" >> ${RAN}\n${body}\n`, { mode: 0o755 })
+script(path.join(BIN, "systemctl"), "")
+script(path.join(BIN, "xdg-open"), "")
+const opener = (body) => script(path.join(ROOT, "friday-open"), body)
+opener("exit 0")
+writeFileSync(RAN, "")
+const ran = () => readFileSync(RAN, "utf8")
+
+// ---- the desktop
+const LOG = path.join(WORK, "desktop.jsonl")
+writeFileSync(LOG, "")
+const wm = spawn("xfwm4", ["--compositor=off"], { stdio: "ignore" })
+const desktop = spawn("python3", [path.join(HERE, "desktop.py"), LOG], { stdio: ["pipe", "inherit", "inherit"] })
+const lines = () => readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+async function ask(command) {
+  const before = lines().length
+  desktop.stdin.write(`${command}\n`)
+  const said = await until(`the desktop's answer to ${command}`, () => lines().slice(before).find((l) => !l.notification && !l.icon))
+  if (said.wrong) throw new Error(said.wrong)
+  return said
+}
+await until("the desktop", () => lines().some((l) => l.ready))
+
+// ---- the window's program
+let app = null
+let output = ""
+const env = { ...process.env, HOME, PATH: `${BIN}:${process.env.PATH}`, XDG_CONFIG_HOME: path.join(HOME, ".config"), FRIDAY_PORT: PORT, FRIDAY_APP_ROOT: ROOT, FRIDAY_UNIT: "friday" }
+const DEBUG = Number(process.env.DEBUG_PORT)
+function start(...args) {
+  const child = spawn(path.join(ROOT, "current/window/friday-window"), [`--remote-debugging-port=${DEBUG}`, ...args], { env, stdio: ["ignore", "pipe", "pipe"] })
+  for (const s of [child.stdout, child.stderr]) s.on("data", (d) => (output += d))
+  child.ended = new Promise((r) => child.once("exit", (code, signal) => r({ code, signal })))
+  return child
+}
+const pages = async () => (await (await fetch(`http://127.0.0.1:${DEBUG}/json/list`)).json()).filter((p) => p.type === "page")
+/** The page, asked as DevTools does. */
+async function inPage(expression, method = "Runtime.evaluate", params = { expression, awaitPromise: true, returnByValue: true, userGesture: true }) {
+  const [page] = await pages()
+  const socket = new WebSocket(page.webSocketDebuggerUrl)
+  await new Promise((r, no) => ((socket.onopen = r), (socket.onerror = no)))
+  const said = new Promise((r) => (socket.onmessage = (m) => r(JSON.parse(m.data))))
+  socket.send(JSON.stringify({ id: 1, method, params }))
+  const { result } = await said
+  socket.close()
+  return method === "Runtime.evaluate" ? result.result?.value : result
+}
+const xprop = (...args) => new Promise((r) => { let o = ""; const c = spawn("xprop", args); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o)); c.on("error", () => r("")) })
+/** The windows a person sees, by the window manager's own list (one hidden isn't in it). */
+async function seen() {
+  const ids = [...(await xprop("-root", "_NET_CLIENT_LIST")).matchAll(/0x[0-9a-f]+/g)].map((m) => m[0])
+  return (await Promise.all(ids.map(async (id) => ({ id, is: await xprop("-id", id, "WM_CLASS", "_NET_WM_NAME") })))).filter((w) => /friday/i.test(w.is))
+}
+
+// ---- the checks
+let failed = 0
+/** A check of this part (each part: tests/linux/window.sh), or of every one. */
+async function check(part, name, body) {
+  if (part !== "every" && part !== PART) return
+  if (failed) return console.log(`SKIP ${name} (after a failure)`)
+  const began = Date.now()
+  try {
+    await body()
+    console.log(`OK ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)`)
+  } catch (why) {
+    failed++
+    console.log(`FAIL ${name}\n     ${why.stack?.split("\n").slice(0, 4).join("\n     ")}`)
+  }
+}
+
+await check("every", "opens its own window on Friday's page, sandboxed", async () => {
+  const began = Date.now()
+  app = start()
+  await until("the page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday")
+  console.log(`     the page drawn ${((Date.now() - began) / 1000).toFixed(1)} s after opening`)
+  const [window] = await until("the window", async () => { const w = await seen(); return w.length && w })
+  assert.match(window.is, /WM_CLASS\(STRING\) = "[^"]*", "friday"/i, window.is)
+  assert.match(window.is, /_NET_WM_NAME\(UTF8_STRING\) = "Friday"/)
+  assert.equal(await inPage("typeof require + typeof process"), "undefinedundefined", "the page reaches nothing of Node's")
+  assert.doesNotMatch(output, /no-sandbox|sandbox.*(fail|not)/i)
+})
+
+await check("bar", "the icon in the top bar, and what's next in its menu", async () => {
+  await until("the icon", () => lines().some((l) => l.icon))
+  await until("the menu", async () => (await ask("menu")).menu.length > 0)
+  assert.deepEqual((await ask("menu")).menu, ["Next: Problem set & reading · 1pm (off)", "—", "Open Friday", "New to-do…", "—", "Quit Friday"])
+})
+
+await check("bar", "timing: the ring fills, the menu says it and has Pause and Done; past the estimate the extra is red", async () => {
+  const { pixels: idle } = await ask("icon")
+  assert.equal(idle.red, 0)
+  friday.answers.status = { ...friday.answers.status, timer: { item_id: 4, elapsed_s: 1800 } }
+  await until("the timer's menu", async () => (await ask("menu")).menu[0] === "Essay · 30m (off)")
+  assert.deepEqual((await ask("menu")).menu, ["Essay · 30m (off)", "—", "Pause", "Done", "—", "Open Friday", "New to-do…", "—", "Quit Friday"])
+  const { pixels: half } = await ask("icon")
+  assert.ok(half.solid > idle.solid && half.red === 0, JSON.stringify({ idle, half }))
+  friday.answers.status = { ...friday.answers.status, timer: { item_id: 4, elapsed_s: 3 * 3600 } }
+  await until("red past the estimate", async () => (await ask("icon")).pixels.red > 0)
+  await ask("press Done")
+  await until("Done sent", () => friday.sent.some(([c, b]) => c === "stop" && b.done === true))
+  await ask("press Pause")
+  await until("Pause sent", () => friday.sent.some(([c, b]) => c === "stop" && b.done === undefined))
+  friday.answers.status = { ...friday.answers.status, timer: null }
+  await until("the menu back to what's next", async () => (await ask("menu")).menu[0].startsWith("Next:"))
+})
+
+await check("bar", "links to other sites open in the browser, a file never", async () => {
+  for (const id of ["out", "blank", "file"]) await inPage(`document.getElementById("${id}").click()`)
+  await until("both opened outside", () => ran().includes("xdg-open https://example.com/x") && ran().includes("xdg-open https://example.com/y"))
+  assert.doesNotMatch(ran(), /passwd/)
+  assert.equal(await inPage("location.href"), `http://127.0.0.1:${PORT}/`)
+  assert.equal((await pages()).length, 1)
+})
+
+await check("bar", "closing the window leaves Friday running; the menu opens it again, on the to-do box", async () => {
+  assert.equal((await seen()).length, 1)
+  await inPage("window.close()")
+  await until("the window gone", async () => (await seen()).length === 0)
+  assert.equal(app.exitCode, null, "still running")
+  assert.doesNotMatch(ran(), /systemctl/)
+  await ask("press New to-do…")
+  await until("the window back", async () => (await seen()).length === 1)
+  await until("the page asked", () => friday.heard.some((h) => h.action === "newTodo"))
+})
+
+await check("keys", "the keys from any app: tuck away, open, new event, ask", async () => {
+  await until("said none was refused", () => friday.sent.some(([c, b]) => c === "shortcuts_report" && Object.keys(b.taken).length === 0))
+  await ask("keys Control_L Alt_L Super_L f")
+  await until("tucked away", async () => (await seen()).length === 0)
+  await ask("keys Control_L Alt_L Super_L f")
+  await until("open", async () => (await seen()).length === 1)
+  await ask("keys Control_L Alt_L Super_L n")
+  await until("new event", () => friday.heard.some((h) => h.action === "newEvent"))
+  await ask("keys Control_L Alt_L Super_L a")
+  await until("ask", () => friday.heard.some((h) => h.action === "ask"))
+})
+
+await check("keys", "changed in Settings, the keys change at once; while it waits for new ones, Friday lets go", async () => {
+  await inPage("webkit.messageHandlers.friday.postMessage({ recording: true })")
+  await wait(300)
+  await ask("keys Control_L Alt_L Super_L f")
+  await wait(800)
+  assert.equal((await seen()).length, 1, "pressed while recording: the page's, not Friday's")
+  friday.answers.settings = { shortcuts: { ...friday.answers.settings.shortcuts, open: "ctrl+alt+KeyO" } }
+  await inPage("webkit.messageHandlers.friday.postMessage({ recording: false })")
+  await wait(500)
+  await ask("keys Control_L Alt_L o")
+  await until("the new key works", async () => (await seen()).length === 0)
+  await ask("keys Control_L Alt_L o")
+  await until("open again", async () => (await seen()).length === 1)
+})
+
+await check("keys", "what this desktop has, and opening at login, for Settings", async () => {
+  assert.deepEqual(await inPage("fridayHere()"), { keys: true, asks: false, tray: true, login: false })
+  const file = path.join(HOME, ".config/autostart/friday-window.desktop")
+  await inPage("webkit.messageHandlers.friday.postMessage({ login: true })")
+  await until("the login entry", () => existsSync(file))
+  assert.match(readFileSync(file, "utf8"), new RegExp(`^Exec="${ROOT}/friday-open" --hidden$`, "m"))
+  assert.equal((await inPage("fridayHere()")).login, true)
+  await inPage("webkit.messageHandlers.friday.postMessage({ login: false })")
+  await until("taken off", () => !existsSync(file))
+})
+
+await check("keys", "a second start shows the open Friday; its link is followed", async () => {
+  await inPage("window.close()")
+  await until("hidden", async () => (await seen()).length === 0)
+  const second = start("friday://open?page=inbox")
+  const { code } = await second.ended
+  assert.equal(code, 0)
+  await until("shown", async () => (await seen()).length === 1)
+  await until("on the Inbox", () => friday.heard.some((h) => h.action === "go" && h.argument === "/inbox"))
+  await inPage("window.close()")
+  await until("hidden again", async () => (await seen()).length === 0)
+  await start("friday://add?text=C++ & essay 3h").ended
+  await until("added", () => friday.sent.some(([c, b]) => c === "add" && b.text === "C++ & essay 3h"))
+  assert.equal((await seen()).length, 0, "adding doesn't open the window")
+  await start("friday://nonsense").ended
+  await wait(500)
+  assert.equal((await seen()).length, 0)
+  await start().ended
+  await until("shown by the app menu", async () => (await seen()).length === 1)
+})
+
+await check("telling", "notifications: an event at its moment, the Inbox's new thing; clicking one opens it", async () => {
+  const banners = () => lines().filter((l) => l.notification)
+  assert.equal(banners().length, 0, "what waited at the start isn't news")
+  const at = new Date(Date.now() + 66_000).toISOString()
+  friday.answers.notifications = { ...friday.answers.notifications, waiting: [...friday.answers.notifications.waiting, { key: "suggestion:2", title: "Did you finish the lab?" }],
+    events: [{ id: 3, title: "Coffee with Sam", start: `${today}T15:00`, at, all_day: false, location: "Baker 200" }] }
+  await until("the Inbox's", () => banners().some((b) => b.title === "New in your Inbox" && b.body === "Did you finish the lab?"), 65_000)
+  assert.equal(banners()[0].app, "Friday")
+  await inPage("window.close()")
+  await until("hidden", async () => (await seen()).length === 0)
+  const before = friday.heard.length
+  await ask("click")
+  await until("opened on the Inbox", () => friday.heard.slice(before).some((h) => h.argument === "/inbox"))
+  await until("shown", async () => (await seen()).length === 1)
+  await until("the event's", () => banners().some((b) => b.title === "Coffee with Sam" && b.body === "3pm · Baker 200"), 40_000)
+  assert.equal(banners().length, 2, "each once")
+})
+
+await check("staying", "Friday stopped by itself: the menu says so, and the window starts it again", async () => {
+  friday.up = false
+  web.closeAllConnections()
+  await until("the menu says so", async () => (await ask("menu")).menu[0] === "Friday isn't running (off)")
+  friday.up = true
+  await until("back", async () => (await ask("menu")).menu[0].startsWith("Next:"))
+})
+
+await check("staying", "a new version: the window starts again as it, still there", async () => {
+  const before = app.pid
+  mkdirSync(path.join(ROOT, "versions/2"))
+  const copy = spawn("cp", ["-a", WINDOW, path.join(ROOT, "versions/2/window")])
+  await new Promise((r) => copy.once("exit", r))
+  spawn("ln", ["-sfn", "versions/2", path.join(ROOT, "current")])
+  await wait(200)
+  friday.answers.status = { ...friday.answers.status, server_build: "two" }
+  await app.ended
+  const icons = lines().filter((l) => l.icon).length
+  await until("the new one's icon", () => lines().filter((l) => l.icon).length > icons || lines().filter((l) => l.icon).length >= 2, 20_000)
+  await until("its window", async () => (await seen()).length === 1, 20_000)
+  const said = await new Promise((r) => { let o = ""; const c = spawn("pgrep", ["-f", `${ROOT}/current/window/friday-window|versions/2/window/friday-window`]); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o)) })
+  assert.ok(said.trim() && !said.split("\n").includes(String(before)), said)
+  assert.doesNotMatch(ran(), /systemctl/, "the server isn't stopped for it")
+})
+
+await check("staying", "Quit Friday stops its service and the app", async () => {
+  await until("the menu", async () => (await ask("menu")).menu.length > 0)
+  await ask("press Quit Friday")
+  await until("the service stopped", () => ran().includes("systemctl --user stop friday.service"))
+  await until("the window gone", async () => (await seen()).length === 0)
+})
+
+await check("staying", "Friday not running: opening it starts the service; one that can't start says why, and Try again", async () => {
+  writeFileSync(RAN, "")
+  friday.up = false
+  opener('echo "Another program is using Friday\'s port." >&2; exit 1')
+  app = start()
+  await until("why", async () => (await inPage("document.getElementById('why')?.textContent"))?.includes("Another program is using"), 20_000)
+  assert.match(ran(), /friday-open --serve/)
+  const shot = await inPage("", "Page.captureScreenshot", { format: "png" })
+  writeFileSync(path.join(RESULTS, "window-not-started.png"), Buffer.from(shot.data, "base64"))
+  friday.up = true
+  opener("exit 0")
+  await inPage("document.getElementById('again').click()")
+  await until("Friday's page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday")
+})
+
+await check("staying", "opened at login it has no window, until it's asked for", async () => {
+  await ask("press Quit Friday")
+  await app.ended
+  app = start("--hidden")
+  const icons = lines().filter((l) => l.icon).length
+  await until("its icon", () => lines().filter((l) => l.icon).length > icons)
+  assert.equal((await seen()).length, 0)
+  await ask("press Open Friday")
+  await until("its window", async () => (await seen()).length === 1)
+  await ask("press Quit Friday")
+  await app.ended
+})
+
+if (failed) console.log(`== what the window said\n${output.split("\n").slice(-25).join("\n")}\n== what it ran\n${ran()}\n== the desktop\n${JSON.stringify(lines().slice(-6))}`)
+console.log(failed ? `${failed} failed` : "all passed")
+for (const child of [app, wm, desktop]) child?.kill("SIGKILL")
+process.exit(failed ? 1 : 0)

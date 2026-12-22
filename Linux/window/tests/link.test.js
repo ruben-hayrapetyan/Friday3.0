@@ -1,0 +1,61 @@
+// Friday's links on Linux: the same cases as the Mac's (Mac/Tests/main.swift, "Friday's links").
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { linkIn, linkOf } from "../link.js"
+
+const add = (text) => ({ add: text })
+const open = (action, argument) => ({ open: argument === undefined ? { action } : { action, argument } })
+
+test("add a to-do, open a page or a new box; anything else is ignored", () => {
+  assert.deepEqual(linkOf("friday://add?text=essay%203h%20due%20fri"), add("essay 3h due fri"))
+  assert.equal(linkOf("friday://add?text=%20%20"), null)
+  assert.equal(linkOf("friday://add"), null)
+  assert.deepEqual(linkOf("friday://open?page=Inbox"), open("go", "/inbox"))
+  assert.deepEqual(linkOf("friday://open"), open("go", "/"))
+  assert.equal(linkOf("friday://open?page=passwords"), null)
+  assert.equal(linkOf("friday://open?page=constructor"), null)
+  assert.deepEqual(linkOf("friday://new?what=event"), open("newEvent"))
+  assert.deepEqual(linkOf("friday://new"), open("newTodo"))
+  assert.equal(linkOf("fridaytest://add?text=x"), null)
+  assert.equal(linkOf("friday://delete?all=1"), null)
+  assert.equal(linkOf("https://example.com/?text=x"), null)
+  assert.equal(linkOf("not a link"), null)
+})
+
+test("an invite is only an invite's letters", () => {
+  assert.deepEqual(linkOf("friday://join?invite=Inv1te-abcdefghijklmnop"), open("join", "Inv1te-abcdefghijklmnop"))
+  assert.equal(linkOf("friday://join?invite=short"), null)
+  assert.equal(linkOf("friday://join"), null)
+  assert.equal(linkOf("friday://join?invite=%3Cscript%3Exxxxxxxxxxxxxxxx"), null)
+  assert.equal(linkOf("friday://join?invite=Inv1te-abcdefghijklmnop%0Ax"), null)
+})
+
+test("a + is a +, %2B one too, and %20 or a space a space", () => {
+  assert.deepEqual(linkOf("friday://add?text=C++%20homework"), add("C++ homework"))
+  assert.deepEqual(linkOf("friday://add?text=+1%20call%20mom"), add("+1 call mom"))
+  assert.deepEqual(linkOf("friday://add?text=essay+3h"), add("essay+3h"))
+  assert.deepEqual(linkOf("friday://add?text=a%2Bb%20c"), add("a+b c"))
+  assert.deepEqual(linkOf("friday://add?text=C++ 2h due fri"), add("C++ 2h due fri"))
+})
+
+test("the text is everything after text=, & and # included", () => {
+  assert.deepEqual(linkOf("friday://add?text=Tom%20&%20Jerry%20due%20fri"), add("Tom & Jerry due fri"))
+  assert.deepEqual(linkOf("friday://add?text=read%20ch.%204#2"), add("read ch. 4#2"))
+  assert.deepEqual(linkOf("friday://add?text=a&b=c"), add("a&b=c"))
+  assert.deepEqual(linkOf("friday://add?text=Tom%20%26%20Jerry"), add("Tom & Jerry"))
+  assert.deepEqual(linkOf("friday://add?text=100%25%20done"), add("100% done"))
+  assert.deepEqual(linkOf("friday://add?text=100% done"), add("100% done"))
+  assert.deepEqual(linkOf("friday://add?x=1&text=essay"), add("essay"))
+  assert.deepEqual(linkOf("friday://open?page=inbox&x=1"), open("go", "/inbox"))
+})
+
+test("a to-do is 500 characters at most", () => {
+  assert.deepEqual(linkOf(`friday://add?text=${"x".repeat(500)}`), add("x".repeat(500)))
+  assert.equal(linkOf(`friday://add?text=${"x".repeat(501)}`), null)
+})
+
+test("the link among what a desktop starts the app with", () => {
+  assert.equal(linkIn(["/opt/friday-window", "--some-flag", "friday://new"]), "friday://new")
+  assert.equal(linkIn(["/opt/friday-window", "--page=friday://new"]), null)
+  assert.equal(linkIn(["/opt/friday-window"]), null)
+})
