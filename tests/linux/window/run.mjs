@@ -146,7 +146,10 @@ async function check(part, name, body) {
 
 await check("every", "opens its own window on Friday's page, sandboxed", async () => {
   const began = Date.now()
-  if (PART === "bar") friday.slow = 700 // a computer busy with Friday's first start, until its icon is there
+  if (PART === "bar") {
+    friday.slow = 700 // a computer busy with Friday's first start, until its icon is there
+    friday.answers.notifications = { ...friday.answers.notifications, waiting: [] }
+  }
   app = start()
   // a program of 200 MB, read from a disk others may be busy on: its time is said below, not judged here
   await until("the page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday", 60_000)
@@ -188,6 +191,17 @@ await check("bar", "timing: the ring fills, the menu says it and has Pause and D
   await until("Pause sent", () => friday.sent.some(([c, b]) => c === "stop" && b.done === undefined))
   friday.answers.status = { ...friday.answers.status, timer: null }
   await until("the menu back to what's next", async () => (await ask("menu")).menu[0].startsWith("Next:"))
+})
+
+await check("bar", "something waiting in the Inbox, a suggestion too: a red dot, and the Inbox in the menu, with no number to differ from the page's", async () => {
+  const { notifications } = friday.answers
+  friday.answers.notifications = { ...notifications, waiting: [{ key: "suggestion:9", title: "Lab report" }] }
+  await until("the Inbox in the menu", async () => (await ask("menu")).menu.includes("Inbox"))
+  assert.ok((await ask("icon")).pixels.red > 0, "the dot")
+  await ask("press Inbox")
+  await until("the page asked", () => friday.heard.some((h) => h.action === "go" && h.argument === "/inbox"))
+  friday.answers.notifications = notifications
+  await until("gone with it", async () => !(await ask("menu")).menu.includes("Inbox") && (await ask("icon")).pixels.red === 0)
 })
 
 await check("bar", "links to other sites open in the browser, a file never", async () => {

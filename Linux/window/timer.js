@@ -33,8 +33,9 @@ export function firstLine({ timing, now, next, clock = "12h", today = "", off = 
   return `Next: ${short(next.title)} · ${day}${time(next.start, clock)}`
 }
 
-/** What waits in the Inbox for you to decide, as the Mac's Dock icon counts it. */
-export const waitingCount = (status) => status?.decisions?.length ?? 0
+/** What waits in the Inbox, as the notifications tell it (the `notifications` query): so the dot is there whenever
+ * something was told, and gone once it's answered. */
+export const waitingCount = (told) => told?.waiting?.length ?? 0
 
 const RED = [255, 69, 58]
 

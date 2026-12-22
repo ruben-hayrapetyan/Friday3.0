@@ -237,7 +237,6 @@ async function look() {
   const now = status && !timer ? await server.get("now") : null
   drawTray({
     part: timer ? fraction(item?.done_min ?? 0, timer.elapsed_s, estimate(item)) ?? 0 : 0,
-    count: waitingCount(status),
     timing: timer ? { title: item?.title ?? "Timing", seconds: timer.elapsed_s } : null,
     now: now?.current ?? null,
     next: now?.next ?? null,
@@ -246,8 +245,10 @@ async function look() {
   if (status) renewed(status)
 }
 
-async function drawTray({ part, count, timing, now, next, off }) {
-  const clock = off ? "12h" : ((await server.get("notifications"))?.clock ?? "12h")
+async function drawTray({ part, timing, now, next, off }) {
+  const told = off ? null : await server.get("notifications")
+  const clock = told?.clock ?? "12h"
+  const count = waitingCount(told)
   // nothing to wait for from here on: the icon comes with its menu. GNOME reads the menu as the icon comes, and one
   // that was empty then stayed so, with no way to quit (22 Dec, on a real Ubuntu's first start)
   if (quitting) return
@@ -272,8 +273,8 @@ async function drawTray({ part, count, timing, now, next, off }) {
   const day = new Date()
   const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
   const first = firstLine({ timing, now, next, clock, today, off })
-  const inbox = count ? `Inbox (${count})` : ""
-  const menu = JSON.stringify([first, !!timing, inbox])
+  // no number: the Inbox's own counts more than what's told (planned time to account for, copies…), in the sidebar
+  const menu = JSON.stringify([first, !!timing, count > 0])
   if (menu === shownMenu) return // rebuilt only when it says something else: that closes it under your pointer
   shownMenu = menu
   tray.setContextMenu(
@@ -281,7 +282,7 @@ async function drawTray({ part, count, timing, now, next, off }) {
       { label: plain(first), enabled: false },
       { type: "separator" },
       ...(timing ? [{ label: "Pause", click: () => void stop({}) }, { label: "Done", click: () => void stop({ done: true }) }, { type: "separator" }] : []),
-      ...(inbox ? [{ label: inbox, click: () => show({ action: "go", argument: "/inbox" }) }] : []),
+      ...(count ? [{ label: "Inbox", click: () => show({ action: "go", argument: "/inbox" }) }] : []),
       { label: "Open Friday", click: () => show() },
       { label: "New to-do…", click: () => show({ action: "newTodo" }) },
       { type: "separator" },
