@@ -98,6 +98,16 @@ export function placed(e: Press): string {
   return `${mods}${e.code ?? e.key}`
 }
 
+/** A key from any app as the same press is in Friday ("alt+cmd+KeyG": "alt+cmd+g"); null when Friday's own can't be it:
+ * those don't tell ⌃ from ⌘ and don't look at ⇧, so ⌘K still works beside one with either. */
+export function asInApp(key: string): string | null {
+  const mods = key.split("+")
+  const code = mods.pop() ?? ""
+  if (mods.includes("ctrl") || mods.includes("shift")) return null
+  const typed = /^(?:Key|Digit)(.)$/.exec(code)?.[1] ?? (/^(Arrow\w+|Enter|Tab|Space)$/.test(code) ? code : NAMED[code])
+  return typed ? `${mods.map((m) => `${m}+`).join("")}${typed.toLowerCase()}` : null
+}
+
 export function actionOf(map: Record<InAppAction, string>, key: string): InAppAction | null {
   return (Object.keys(map) as InAppAction[]).find((a) => map[a] === key) ?? null
 }
