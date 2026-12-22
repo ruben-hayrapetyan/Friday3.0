@@ -26,7 +26,7 @@ def stand_in(folder: Path, version: str) -> Path:
     run = folder / "run.sh"
     run.write_text(f'#!/bin/sh\necho "{version}" >> "$(dirname "$0")/../../ran"\n')
     run.chmod(0o755)
-    for script in ("start.sh", "friday-open", "uninstall.sh", "setup.sh", "service.sh"):
+    for script in ("start.sh", "friday-open", "uninstall.sh", "setup.sh", "service.sh", "allow-window.sh"):
         (folder / script).write_bytes((LINUX / script).read_bytes())
         (folder / script).chmod(0o755)
     (folder / "friday.png").write_bytes(b"png")
@@ -170,7 +170,8 @@ UNIT = f"friday-test-{os.getpid()}"  # never the person's own Friday's name, on 
 
 def setup(folder: Path, root: Path, home: Path, *args: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "HOME": str(home), "FRIDAY_APP_ROOT": str(root), "FRIDAY_NO_SYSTEMD": "1",
-           "XDG_DATA_HOME": str(home / ".local" / "share"), "FRIDAY_UNIT": UNIT}  # fmt: skip
+           "XDG_DATA_HOME": str(home / ".local" / "share"), "XDG_CONFIG_HOME": str(home / ".config"),
+           "FRIDAY_UNIT": UNIT, "FRIDAY_PROC": str(home / "no-proc")}  # fmt: skip
     return subprocess.run([folder / "setup.sh", *args], capture_output=True, text=True, timeout=60, env=env)
 
 

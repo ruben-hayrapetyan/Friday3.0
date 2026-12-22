@@ -1,8 +1,8 @@
 #!/bin/bash
 # Friday for Linux as test users download it (H251–H254): one file, Linux/build/Friday-VERSION-linux-x86_64.tar.gz,
 # holding Friday's server with its own Python (Linux/bundle.sh) and the scripts that install it for one person
-# (setup.sh), start it from systemd (start.sh, run.sh) and open it in their browser (friday-open). Built on Linux
-# x86_64; from the Mac, on debian:
+# (setup.sh), start it from systemd (start.sh, run.sh) and open it (friday-open) in its own window (Linux/window.sh).
+# Built on Linux x86_64; from the Mac, on debian:
 #
 #   remote-run -o Linux/build -- Linux/build.sh       scripts/prepare-release.sh does this for a release
 #
@@ -38,8 +38,10 @@ fi
 export FRIDAY_GOOGLE_CLIENT="${FRIDAY_GOOGLE_CLIENT:-1}"  # H253: Linux test users sign in with Google
 "$REPO/Linux/bundle.sh" "$STAGE"
 
+"$REPO/Linux/window.sh" "$STAGE/window"
+
 echo "==> Adding the scripts that install and run it"
-for script in setup.sh start.sh run.sh service.sh friday-open uninstall.sh; do
+for script in setup.sh start.sh run.sh service.sh friday-open allow-window.sh uninstall.sh; do
   install -m 0755 "$REPO/Linux/$script" "$STAGE/$script"
 done
 install -m 0644 "$REPO/Linux/ask.py" "$STAGE/ask.py"

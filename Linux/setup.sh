@@ -1,13 +1,14 @@
 #!/bin/bash
-# Installs this Friday for the person running it, with no sudo (H251–H254): the files in
+# Installs this Friday for the person running it (H251–H254), with no sudo but for the window on Ubuntu: the files in
 # ~/.local/share/friday-app (each version in versions/, `current` pointing at the one that runs), Friday as their own
-# systemd service started at login, and Friday in the app menu (it opens Friday in the browser). Their data stays in
+# systemd service started at login, and Friday in the app menu (friday-open: its own window, or the browser where a
+# Linux can't show one). Their data stays in
 # ~/.local/share/friday and ~/.config/friday, as fridayd keeps it anywhere. Run from the unpacked download:
 #
 #   friday-X/setup.sh [--pass PASS] [--no-open]
 #
 #   --pass PASS   a test user's one-time pass from their page (H251): Friday joins with it once it's running
-#   --no-open     don't open Friday in the browser at the end
+#   --no-open     don't open Friday at the end
 #
 # Installing again (the same or another version) keeps the data and replaces the files. Tests set FRIDAY_APP_ROOT,
 # FRIDAY_UNIT and FRIDAY_PORT to install a second Friday beside the first, and FRIDAY_NO_SYSTEMD=1 where there's no
@@ -63,22 +64,12 @@ rm -f "$ROOT/trying" "$ROOT/pending" "$ROOT/failed"  # installed by hand: nothin
 for script in start.sh friday-open uninstall.sh; do
   install -m 0755 "$ROOT/current/$script" "$ROOT/.$script.new" && mv -f "$ROOT/.$script.new" "$ROOT/$script"
 done
-install -m 0644 "$ROOT/current/friday.png" "$ROOT/friday.png"
 
 echo "==> Adding Friday to the app menu"
-APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "$APPS"
-cat > "$APPS/$UNIT.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Friday
-Comment=Your week, planned
-Exec="$ROOT/friday-open"
-Icon=$ROOT/friday.png
-Terminal=false
-Categories=Office;Calendar;
-EOF
-command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" >/dev/null 2>&1 || true
+"$ROOT/current/service.sh" menu "$ROOT" "$UNIT"
+# Ubuntu 23.10 and newer let only the programs named to them use what Chrome's sandbox is made of, so Friday's window
+# asks once, with sudo; without it, Friday opens in the browser (friday-open)
+if ! "$ROOT/current/allow-window.sh" --allowed; then "$ROOT/current/allow-window.sh" || true; fi
 
 if ! $SYSTEMD; then
   echo "Installed (no systemd here: start it with $ROOT/start.sh)."
@@ -118,4 +109,4 @@ if [ -n "$PASS" ]; then
   fi
 fi
 echo "Friday $VERSION is installed and running: Friday in your app menu, or http://127.0.0.1:$PORT"
-if $OPEN; then "$ROOT/friday-open" settings >/dev/null 2>&1 || true; fi
+if $OPEN; then (setsid "$ROOT/friday-open" settings >/dev/null 2>&1 &); fi  # the window outlives this line

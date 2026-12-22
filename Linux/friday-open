@@ -1,28 +1,26 @@
 #!/bin/bash
-# Friday in your browser: the app menu's Friday (setup.sh). Starts Friday's service if it isn't running, waits for it
-# to answer, and opens it; `friday-open settings` opens a page (plan, todo, projects, inbox, insights, rules, settings).
+# Opens Friday: the app menu's Friday (Linux/service.sh menu), a friday:// link, and login (--hidden, when Settings says
+# so). In its own window (Linux/window), which starts Friday's service if it isn't running; in the browser where a Linux
+# can't show the window: no desktop, a library missing, or a sandbox it isn't allowed (allow-window.sh).
+#
+#   friday-open [PAGE | friday://… | --hidden]   PAGE: plan, todo, projects, inbox, insights, rules, settings
+#   friday-open --browser [PAGE]                 in the browser, whatever this Linux can show
+#   friday-open --serve                          only starts Friday and waits until it answers; says why if it doesn't
 ROOT="$(cd "$(dirname "$0")" && pwd -P)"
 UNIT="${FRIDAY_UNIT:-friday}"
 PORT="${FRIDAY_PORT:-8765}"
-URL="http://127.0.0.1:$PORT/"
-case "${1:-}" in
-  todo | projects | inbox | insights | rules | settings) URL="$URL#/$1" ;;
-esac
-tell() {
-  echo "$1" >&2
-  command -v notify-send >/dev/null && notify-send -a Friday Friday "$1" 2>/dev/null
-}
 PY="$ROOT/current/friday/python/bin/python3.12"
-answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$PORT")" ]; }
-if ! answering; then
-  if "$PY" "$ROOT/current/ask.py" taken "$PORT"; then
-    tell "Another program is using Friday's port ($PORT), so Friday can't start."
-    exit 1
-  fi
-  systemctl --user start "$UNIT.service" 2>/dev/null
-  for _ in $(seq 1 360); do answering && break; sleep 0.5; done
-  answering || { tell "Friday didn't start. What it said: journalctl --user -u $UNIT"; exit 1; }
+WINDOW="$ROOT/current/window/friday-window"
+
+# From the .deb or .rpm (Linux/package): one installed since that's newer than this goes in first (it opens Friday then)
+PACKAGE="${FRIDAY_PACKAGE:-/opt/friday}"
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+if [ -z "${FRIDAY_FROM_PACKAGE:-}" ] && [ -x "$PACKAGE/open" ] && [ -f "$PACKAGE/VERSION" ] \
+  && newer "$(cat "$PACKAGE/VERSION")" "$(cat "$ROOT/current/VERSION" 2>/dev/null)"; then
+  exec "$PACKAGE/open" "$@"
 fi
+
+answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$PORT")" ]; }
 # Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep
 # from 11:30pm to 7:30am, which Setup then asks about; only while Friday isn't set up, never over what you chose.
 set_up() {
@@ -32,6 +30,43 @@ set_up() {
         --bedtime 23:30 --wake 07:30 >/dev/null 2>&1
   fi
 }
-set_up "$ROOT" || true
+serve() {  # Friday answering, started if it wasn't; else why not, on stderr
+  if ! answering; then
+    if "$PY" "$ROOT/current/ask.py" taken "$PORT"; then
+      echo "Another program is using Friday's port ($PORT), so Friday can't start." >&2
+      return 1
+    fi
+    systemctl --user start "$UNIT.service" 2>/dev/null
+    for _ in $(seq 1 360); do answering && break; sleep 0.5; done
+    answering || { echo "Friday didn't start. What it said: journalctl --user -u $UNIT" >&2; return 1; }
+  fi
+  set_up "$ROOT" || true
+}
+can_show() {
+  [ -x "$WINDOW" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && "$ROOT/current/allow-window.sh" --allowed \
+    && ! ldd "$WINDOW" 2>/dev/null | grep -q "not found"
+}
+
+case "${1:-}" in
+  --serve) serve; exit ;;
+  --browser) shift; BROWSER=true ;;
+  *) BROWSER=false ;;
+esac
+PAGE=""
+case "${1:-}" in plan | todo | projects | inbox | insights | rules | settings) PAGE="$1" ;; esac
+
+if ! $BROWSER && [ -z "${FRIDAY_NO_BROWSER:-}" ] && can_show; then
+  began=$SECONDS
+  "$WINDOW" ${PAGE:+--page="$PAGE"} "$@" && exit 0
+  code=$?
+  # closed by its person, or by a signal long after: over. One that fell over at once can't show here: the browser
+  [ $((SECONDS - began)) -ge 10 ] && exit "$code"
+fi
+[ "${1:-}" != --hidden ] || exit 0  # at login, with no window to wait in the top bar: Friday's service is already on
+if ! why="$(serve 2>&1 >/dev/null)"; then
+  echo "$why" >&2
+  command -v notify-send >/dev/null && notify-send -a Friday Friday "$why" 2>/dev/null
+  exit 1
+fi
 [ -n "${FRIDAY_NO_BROWSER:-}" ] && exit 0  # the tests: started and answering is all
-exec xdg-open "$URL" >/dev/null 2>&1
+exec xdg-open "http://127.0.0.1:$PORT/${PAGE:+#/${PAGE#plan}}" >/dev/null 2>&1

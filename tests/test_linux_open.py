@@ -1,0 +1,221 @@
+"""Opening Friday for Linux (22 Dec, approved: UI/linux-app), its scripts run for real beside stand-ins for the window,
+systemd and the browser: Linux/friday-open picks its own window or the browser, Linux/allow-window.sh gets the window
+its sandbox, Linux/service.sh keeps the app menu's entry."""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Friday for Linux's scripts run on Linux")
+LINUX = Path(__file__).resolve().parents[1] / "Linux"
+
+
+class Computer:
+    """A person's Linux: Friday's folder, what's on their PATH, and what each of those was run with."""
+
+    def __init__(self, folder: Path) -> None:
+        self.home = folder / "home"
+        self.root = self.home / ".local/share/friday-app"
+        self.bin = folder / "bin"
+        self.said = folder / "ran.txt"
+        self.proc = folder / "proc"
+        self.apparmor = folder / "apparmor.d"
+        version = self.root / "versions/9"
+        for made in (
+            self.bin,
+            version / "window",
+            version / "friday/python/bin",
+            self.apparmor,
+            self.proc / "sys/kernel",
+        ):
+            made.mkdir(parents=True)
+        (self.root / "current").symlink_to("versions/9")
+        for script in ("friday-open", "allow-window.sh", "service.sh", "start.sh", "uninstall.sh"):
+            self.script(version / script, (LINUX / script).read_text(), whole=True)
+        self.script(self.root / "friday-open", (LINUX / "friday-open").read_text(), whole=True)
+        (version / "friday.png").write_bytes(b"the icon")
+        self.up = folder / "up"  # Friday answers while this is here
+        self.script(version / "friday/python/bin/python3.12", f'case "$2" in status) [ -e {self.up} ] && echo 7 ;; '
+                    f'taken) [ -e {folder}/taken ] ;; ready) true ;; esac')  # fmt: skip
+        self.script(self.bin / "systemctl", f'touch "{self.up}"')
+        for name in ("xdg-open", "notify-send", "update-desktop-database"):
+            self.script(self.bin / name, "")
+        self.window()
+
+    def script(self, path: Path, body: str, whole: bool = False) -> None:
+        path.write_text(body if whole else f'#!/bin/bash\necho "$(basename "$0") $*" >> "{self.said}"\n{body}\n')
+        path.chmod(0o755)
+
+    def window(self, body: str = "") -> None:
+        self.script(self.root / "versions/9/window/friday-window", body)
+
+    def env(self, **more: str) -> dict[str, str]:
+        ours = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "DISPLAY": ":99",
+                "FRIDAY_UNIT": "friday-t",
+                "FRIDAY_PROC": str(self.proc), "FRIDAY_APPARMOR": str(self.apparmor),
+                "XDG_CONFIG_HOME": str(self.home / ".config"),
+                "XDG_DATA_HOME": str(self.home / ".local/share")}  # fmt: skip
+        return {**ours, **more}
+
+    def run(self, *command: object, **more: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [str(c) for c in command], env=self.env(**more), capture_output=True, text=True, timeout=30
+        )
+
+    def open(self, *args: str, **more: str) -> list[str]:
+        """What opening Friday ran, but for its asking whether Friday answers."""
+        self.said.write_text("")
+        self.last = self.run(self.root / "friday-open", *args, **more)
+        return [line.rstrip() for line in self.said.read_text().splitlines() if not line.startswith("python3.12")]
+
+    def kernel(self, name: str, value: str) -> None:
+        (self.proc / "sys" / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.proc / "sys" / name).write_text(f"{value}\n")
+
+
+@pytest.fixture
+def computer(tmp_path: Path) -> Computer:
+    return Computer(tmp_path)
+
+
+def test_opens_its_own_window_and_leaves_starting_friday_to_it(computer: Computer) -> None:
+    assert computer.open() == ["friday-window"]
+    assert computer.open("inbox") == ["friday-window --page=inbox inbox"]
+    assert computer.open("--hidden") == ["friday-window --hidden"]
+    assert computer.open("friday://add?text=Tom & Jerry 2h") == ["friday-window friday://add?text=Tom & Jerry 2h"]
+
+
+BROWSER = ["systemctl --user start friday-t.service", "xdg-open http://127.0.0.1:8765/"]
+
+
+def test_the_browser_where_there_is_no_window_to_show(computer: Computer) -> None:
+    assert computer.open(DISPLAY="") == BROWSER
+    assert computer.open("inbox", DISPLAY="") == ["xdg-open http://127.0.0.1:8765/#/inbox"]
+    assert computer.open("plan", DISPLAY="") == ["xdg-open http://127.0.0.1:8765/#/"]
+    assert computer.open("--browser", "settings") == ["xdg-open http://127.0.0.1:8765/#/settings"]
+    assert computer.open("--hidden", DISPLAY="") == [], "at login: no browser tab nobody asked for"
+    (computer.root / "versions/9/window/friday-window").unlink()
+    assert computer.open() == ["xdg-open http://127.0.0.1:8765/"]
+
+
+def test_a_window_that_falls_over_at_once_is_the_browser_instead(computer: Computer) -> None:
+    computer.window("exit 133")  # Chrome's end where its sandbox isn't allowed
+    assert computer.open() == ["friday-window", *BROWSER]
+    computer.window("exit 0")
+    assert computer.open() == ["friday-window"], "closed, or handed to the one already open"
+
+
+def test_a_library_missing_is_the_browser(computer: Computer) -> None:
+    computer.script(computer.bin / "ldd", 'echo "	libgtk-3.so.0 => not found"')
+    assert [ran for ran in computer.open() if not ran.startswith("ldd")] == BROWSER
+
+
+def test_serve_starts_friday_and_says_why_it_cant(computer: Computer) -> None:
+    assert computer.open("--serve") == ["systemctl --user start friday-t.service"] and computer.last.returncode == 0
+    assert computer.open("--serve") == [] and computer.last.returncode == 0
+    computer.up.unlink()
+    (computer.up.parent / "taken").touch()
+    assert computer.open("--serve") == [] and computer.last.returncode == 1
+    assert computer.last.stderr.strip() == "Another program is using Friday's port (8765), so Friday can't start."
+    ran = computer.open(DISPLAY="")
+    assert ran == ["notify-send -a Friday Friday Another program is using Friday's port (8765), so Friday can't start."]
+
+
+@pytest.mark.parametrize(
+    ("kernel", "allowed"),
+    [
+        ({}, True),
+        ({"kernel/unprivileged_userns_clone": "1", "user/max_user_namespaces": "127000"}, True),
+        ({"kernel/unprivileged_userns_clone": "0"}, False),
+        ({"user/max_user_namespaces": "0"}, False),
+        ({"kernel/apparmor_restrict_unprivileged_userns": "0"}, True),
+        ({"kernel/apparmor_restrict_unprivileged_userns": "1"}, False),
+    ],
+)
+def test_the_window_only_where_chrome_can_have_its_sandbox(computer: Computer, kernel: dict, allowed: bool) -> None:
+    for name, value in kernel.items():
+        computer.kernel(name, value)
+    assert (computer.run(LINUX / "allow-window.sh", "--allowed").returncode == 0) is allowed
+    assert computer.open() == (["friday-window"] if allowed else BROWSER)
+
+
+def test_ubuntu_is_asked_once_for_the_window(computer: Computer) -> None:
+    computer.kernel("kernel/apparmor_restrict_unprivileged_userns", "1")
+    computer.script(computer.bin / "sudo", 'while [ "$1" = -p ]; do shift 2; done; "$@"')
+    computer.script(computer.bin / "apparmor_parser", "")
+    said = computer.run(LINUX / "allow-window.sh")
+    assert said.returncode == 0, said.stderr
+    profile = (computer.apparmor / "friday-window").read_text()
+    assert "userns," in profile and "/.local/share/friday-app/versions/*/window/friday-window" in profile
+    assert f"apparmor_parser -r {computer.apparmor}/friday-window" in computer.said.read_text()
+    assert computer.open() == ["friday-window"]
+    computer.said.write_text("")
+    assert computer.run(LINUX / "allow-window.sh").returncode == 0 and "sudo" not in computer.said.read_text()
+
+
+def test_refused_or_without_sudo_its_the_browser_and_it_says_how_later(computer: Computer) -> None:
+    computer.kernel("kernel/apparmor_restrict_unprivileged_userns", "1")
+    computer.script(computer.bin / "sudo", "exit 1")
+    said = computer.run(LINUX / "allow-window.sh")
+    assert said.returncode == 1 and "allow-window.sh" in said.stderr and "browser" in said.stderr
+    assert not (computer.apparmor / "friday-window").exists()
+    assert computer.open() == BROWSER
+
+
+def test_the_sandbox_is_never_turned_off() -> None:
+    """Without it a page could reach the person's files: the window isn't shown instead (allow-window.sh)."""
+    for file in [*LINUX.glob("*.sh"), LINUX / "friday-open", *LINUX.glob("window/*.*js")]:
+        code = "\n".join(line for line in file.read_text().splitlines() if not re.match(r"\s*(#|//)", line))
+        assert not re.search(r"no-sandbox|disable-setuid-sandbox|sandbox: false", code), file
+
+
+def test_the_app_menus_entry_takes_fridays_links_and_is_kept_up_to_date(computer: Computer) -> None:
+    entry = computer.home / ".local/share/applications/friday-t.desktop"
+    service = computer.root / "current/service.sh"
+    assert computer.run(service, "menu", computer.root, "friday-t").returncode == 0
+    lines = entry.read_text().splitlines()
+    assert f'Exec="{computer.root}/friday-open" %u' in lines and f"Icon={computer.root}/friday.png" in lines
+    assert "MimeType=x-scheme-handler/friday;" in lines and "StartupWMClass=friday-t" in lines
+    assert (computer.root / "friday.png").read_bytes() == b"the icon"
+
+    # one installed before the window: the browser's entry, the placeholder icon
+    entry.write_text(f'[Desktop Entry]\nType=Application\nName=Friday\nExec="{computer.root}/friday-open"\n')
+    (computer.root / "friday.png").write_bytes(b"October's placeholder")
+    assert computer.run(service, "refresh", computer.root, "friday-t").returncode == 0
+    assert entry.read_text().splitlines() == lines and (computer.root / "friday.png").read_bytes() == b"the icon"
+
+    computer.said.write_text("")
+    computer.run(service, "refresh", computer.root, "friday-t")
+    assert "update-desktop-database" not in computer.said.read_text(), "up to date: nothing written"
+    entry.unlink()
+    computer.run(service, "refresh", computer.root, "friday-t")
+    assert not entry.exists(), "taken out of the menu by its person: it stays out"
+
+
+def test_uninstalling_takes_the_windows_things_too_and_only_those(computer: Computer) -> None:
+    config = computer.home / ".config"
+    (config / "autostart").mkdir(parents=True)
+    (config / "autostart/friday-t-window.desktop").touch()
+    (config / "autostart/other.desktop").touch()
+    for kept in ("friday-t-window", "friday"):
+        (config / kept).mkdir()
+        (config / kept / "x").touch()
+    computer.script(computer.bin / "pkill", "")
+    said = computer.run(computer.root / "current/uninstall.sh")
+    assert said.returncode == 1, "run from a version's folder, not Friday's own: refused"
+    (computer.root / "uninstall.sh").write_bytes((LINUX / "uninstall.sh").read_bytes())
+    (computer.root / "uninstall.sh").chmod(0o755)
+    said = computer.run(computer.root / "uninstall.sh")
+    assert said.returncode == 0, said.stderr
+    assert (
+        f"pkill -u {os.getuid()} -f ^{computer.root}/(current|versions/[^/]+)/window/friday-window"
+        in computer.said.read_text()
+    )
+    assert not computer.root.exists() and not (config / "friday-t-window").exists()
+    assert (
+        sorted(p.name for p in (config / "autostart").iterdir()) == ["other.desktop"] and (config / "friday/x").exists()
+    )
