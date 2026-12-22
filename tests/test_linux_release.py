@@ -37,9 +37,20 @@ def tree(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def run(tree: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def real_disk(tree: Path) -> Path:
+    return tree.with_name(f"{tree.name}-disk")
+
+
+def run(tree: Path, *args: str, disk: str = "ext2/ext3") -> subprocess.CompletedProcess[str]:
+    """`disk`: what the tree is on, as `stat -f -c %T` says it: "tmpfs" is memory, as debian's /tmp."""
+    bin_ = tree / "stand-ins"
+    bin_.mkdir(exist_ok=True)
+    (bin_ / "stat").write_text(f"#!/bin/sh\necho {disk}\n")
+    (bin_ / "stat").chmod(0o755)
+    real_disk(tree).mkdir(exist_ok=True)
+    env = {"PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tree), "FRIDAY_REAL_DISK": str(real_disk(tree))}
     return subprocess.run(["bash", str(tree / "tests" / "linux" / "all.sh"), *args], capture_output=True, text=True,
-                          timeout=60, env={"PATH": os.environ["PATH"], "HOME": str(tree)})  # fmt: skip
+                          timeout=60, env=env)  # fmt: skip
 
 
 def test_builds_then_tries_every_way(tree: Path) -> None:
@@ -82,3 +93,43 @@ def test_the_packages_are_kept_only_when_asked(tree: Path) -> None:
     assert sorted(p.name for p in (tree / "Linux" / "build").iterdir()) == [NAME]
     assert run(tree, "--keep-packages").returncode == 0
     assert len(list((tree / "Linux" / "build").iterdir())) == 3
+
+
+# ---- 22 Dec: debian's /tmp, where remote-run puts the project, is 12 GB of memory shared with everything else there.
+# It filled in the middle of a run, the results were cut short, and it read as two parts of Friday failing.
+
+
+@pytest.mark.parametrize("bad", [None, "systemd"])
+def test_a_project_kept_in_memory_is_built_and_tried_on_the_real_disk(tree: Path, bad: str | None) -> None:
+    if bad:
+        (tree / f"fails-{bad}-tests").write_text("")
+    done = run(tree, "--keep-packages", disk="tmpfs")
+    assert not (tree / "ran.txt").exists(), "nothing was built where it was put"
+    last = f"Friday for Linux failed: {bad}" if bad else "Friday for Linux passed everything."
+    assert (done.returncode, done.stdout.strip().splitlines()[-1]) == (1 if bad else 0, last), done.stderr
+    assert all((tree / "tests" / "linux" / "results" / f"all-{t}.txt").exists() for t in TRIES), "its words come back"
+    built = sorted(p.name for p in (tree / "Linux" / "build").glob("*"))
+    assert built == ([] if bad else sorted([NAME, "friday_9.9.9.1_amd64.deb", "friday-9.9.9.1.x86_64.rpm"]))
+    assert not list(real_disk(tree).iterdir()), "the copy is taken away"
+
+
+@pytest.mark.parametrize("disk", ["tmpfs", "ext2/ext3"])
+def test_a_full_disk_is_said_as_one_not_as_friday_failing(tree: Path, disk: str) -> None:
+    """A part whose result couldn't be written; and results that can't be brought back."""
+    script = tree / "tests" / "linux" / "calendars.sh"
+    script.write_text('#!/bin/bash\nHERE="$(cd "$(dirname "$0")" && pwd)"\nmkdir "$HERE/results/all-calendars.exit"\n')
+    done = run(tree, disk=disk)
+    assert done.returncode == 1
+    assert "calendars: its result couldn't be written" in done.stdout
+    assert done.stdout.strip().splitlines()[-1] == "Friday for Linux failed: calendars"
+
+
+def test_results_that_cant_be_brought_back_fail_it(tree: Path) -> None:
+    (tree / "Linux" / "build").write_text("in the way")
+    done = run(tree, "--keep-packages", disk="tmpfs")
+    assert done.returncode == 1
+    assert (
+        done.stdout.strip()
+        .splitlines()[-1]
+        .startswith("Friday for Linux failed: what it built couldn't be brought back")
+    )

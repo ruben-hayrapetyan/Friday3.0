@@ -14,7 +14,24 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 OUT="$HERE/results"
 mkdir -p "$OUT"
-rm -f "$OUT"/all-*
+rm -rf "$OUT"/all-*
+
+# Where remote-run puts the project is debian's /tmp: memory, shared with everything else there, and it filled during a
+# run (22 Dec), which read as Friday failing. So it's built and tried in a copy on the real disk, and only what it made
+# and said comes back.
+if [ "$(stat -f -c %T "$REPO" 2>/dev/null)" = tmpfs ] && [ -z "${FRIDAY_ON_REAL_DISK:-}" ]; then
+  COPY="$(mktemp -d "${FRIDAY_REAL_DISK:-/var/tmp}/friday-linux-all.XXXXXX")" || exit 1
+  trap 'rm -rf "$COPY"' EXIT
+  (cd "$REPO" && tar -cf - .) | tar -xf - -C "$COPY" || { echo "Friday for Linux failed: no room for a copy in $COPY"; exit 1; }
+  FRIDAY_ON_REAL_DISK=1 bash "$COPY/tests/linux/all.sh" "$@"
+  CODE=$?
+  cp -R "$COPY/tests/linux/results/." "$OUT/" || { echo "Friday for Linux failed: its results couldn't be brought back (is $REPO full?)"; exit 1; }
+  if [ $CODE = 0 ]; then
+    mkdir -p "$REPO/Linux/build" 2>/dev/null && cp -R "$COPY/Linux/build/." "$REPO/Linux/build/" \
+      || { echo "Friday for Linux failed: what it built couldn't be brought back (is $REPO full?)"; exit 1; }
+  fi
+  exit $CODE
+fi
 
 build() {
   "$@" >"$OUT/all-build.txt" 2>&1 && return 0
@@ -39,8 +56,9 @@ try calendars "$TAR" &
 wait
 FAILED=""
 for part in fresh-systems systemd window packages calendars; do
-  code="$(cat "$OUT/all-$part.exit" 2>/dev/null || echo none)"
-  echo "== $part: exit $code"
+  code="$(cat "$OUT/all-$part.exit" 2>/dev/null)"
+  echo "== $part: exit ${code:-none}"
+  [ -n "$code" ] || { echo "$part: its result couldn't be written (is the disk full?)"; df -h "$OUT"; }
   if [ "$code" = 0 ]; then grep "OK" "$OUT/all-$part.txt"; else FAILED="$FAILED $part"; tail -60 "$OUT/all-$part.txt"; fi
 done
 [ "${1:-}" = --keep-packages ] || rm -f "$REPO"/Linux/build/*.deb* "$REPO"/Linux/build/*.rpm*
