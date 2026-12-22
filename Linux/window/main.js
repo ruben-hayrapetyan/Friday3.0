@@ -172,13 +172,24 @@ function tellPage(asked) {
   window?.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("friday:host", { detail: ${JSON.stringify(asked)} }))`).catch(() => {})
 }
 
+/** Opened with Friday stopped since (killed, or out of memory): started again, as opening it from the app menu promises
+ * (Linux/service.sh). Its page, still here, finds it by itself, with whatever was being typed. */
+async function wake() {
+  if (quitting) return
+  const why = await ensureServer()
+  if (!window || quitting) return
+  const at = window.webContents.getURL()
+  if (why) await window.loadFile(STARTING, { query: { why } }).catch(() => {})
+  else if (!isFridays(at, server.base) && !at.startsWith("file:")) void load() // it started on another port
+}
+
 function show(asked) {
   if (!window) {
     makeWindow()
     void load()
   } else if (!window.isVisible() && !isFridays(window.webContents.getURL(), server.base)) {
     void load() // it was showing why Friday didn't start: try again
-  }
+  } else void wake()
   if (asked) tellPage(asked)
   if (window.isMinimized()) window.restore()
   window.show()
@@ -199,7 +210,9 @@ async function follow(argv) {
   const link = linkIn(argv)
   const asked = link && linkOf(link)
   if (asked?.add) {
-    if ((await ensureServer()) === "") await server.send("add", { text: asked.add }) // read as the add box reads it
+    // read as the add box reads it; the page isn't there to say it wasn't
+    if ((await ensureServer()) === "" && (await server.send("add", { text: asked.add }))) return
+    tell({ title: "Friday", body: `“${asked.add}” wasn't added: Friday didn't answer.` }, "/todo")
     return
   }
   if (link && !asked) return // one Friday doesn't know: nothing happens, as on the Mac
@@ -311,17 +324,19 @@ function renewed(status) {
 
 const shownNow = new Set() // each kept until it's gone: its click is lost with it
 
+function tell({ title, body }, page) {
+  const banner = new Notification({ title, body, icon: PICTURE })
+  shownNow.add(banner)
+  banner.on("click", () => show({ action: "go", argument: page }))
+  for (const gone of ["close", "failed"]) banner.on(gone, () => shownNow.delete(banner))
+  banner.show()
+}
+
 const teller = new Teller({
   ask: () => server.get("notifications"),
   load: () => kept.told ?? null,
   keep: (told) => keep({ told }),
-  show: ({ title, body }, page) => {
-    const banner = new Notification({ title, body, icon: PICTURE })
-    shownNow.add(banner)
-    banner.on("click", () => show({ action: "go", argument: page }))
-    for (const gone of ["close", "failed"]) banner.on(gone, () => shownNow.delete(banner))
-    banner.show()
-  },
+  show: tell,
 })
 
 // ---- the keys from any app

@@ -311,8 +311,30 @@ await check("staying", "Friday stopped by itself: the menu says so, and the wind
   friday.up = false
   web.closeAllConnections()
   await until("the menu says so", async () => (await ask("menu")).menu[0] === "Friday isn't running (off)")
+  // the service is started by opening Friday, whichever way (22 Dec, the review: this only started the stand-in itself)
+  for (const [how, open] of [["the menu", () => ask("press Open Friday")], ["the app menu", async () => (await start().ended)]]) {
+    friday.up = false
+    web.closeAllConnections()
+    if ((await seen()).length) await closeIt()
+    await until("closed", async () => (await seen()).length === 0)
+    writeFileSync(RAN, "")
+    await open()
+    await until(`started again by ${how}`, () => ran().includes("friday-open --serve"))
+    friday.up = true
+    await until("back", async () => (await ask("menu")).menu[0].startsWith("Next:"))
+    await until("shown", async () => (await seen()).length === 1)
+    assert.equal(await inPage("document.querySelector('h1')?.textContent"), "Friday", "the page that was there, with what was typed in it")
+  }
+})
+
+await check("staying", "a to-do from a link that couldn't be added is said, not lost", async () => {
+  friday.up = false
+  web.closeAllConnections()
+  opener("exit 1")
+  await start("friday://add?text=essay 3h").ended
+  await until("said", () => lines().some((l) => l.notification && l.body.includes("“essay 3h” wasn't added")))
   friday.up = true
-  await until("back", async () => (await ask("menu")).menu[0].startsWith("Next:"))
+  opener("exit 0")
 })
 
 await check("staying", "a new version: the window starts again as it, still there", async () => {
