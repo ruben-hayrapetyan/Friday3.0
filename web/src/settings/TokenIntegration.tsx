@@ -15,7 +15,7 @@ import type { Entry } from "./gallery"
 import { SCRIPT_LINK, scriptKey, scriptToken, tasksScript } from "./tasksScript"
 import { inMacApp } from "./MacAccounts"
 import { useOnce } from "./Held"
-import { computerWords, useOnLinux } from "@/host"
+import { computerWords, keyWords, useOnLinux } from "@/host"
 
 export type Connected = Schemas["Connected"]
 type Arrival = Connected["arrival"]
@@ -297,7 +297,7 @@ function ScriptConnect({ entry }: { entry: Entry }) {
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 5, fontSize: 13 }}>
         {s.steps.map((step) => (
           <li key={step} style={{ textWrap: "pretty" }}>
-            {step}
+            {keyWords(step, linux)}
           </li>
         ))}
       </ol>

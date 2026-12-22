@@ -5,6 +5,7 @@
 // table are the hours you'd work, the week on the notice board has your essay done on the day you chose. Each question
 // has a scene: where the one walking you through goes, what they do there, and where the camera looks from.
 
+import { computerWords } from "@/host"
 import * as THREE from "three"
 import type { Schemas } from "@/api/client"
 import { clockSetting } from "@/lib/clock"
@@ -1531,7 +1532,7 @@ function drawAi(ctx: CanvasRenderingContext2D, cw: number, ch: number, ai: Extra
       ctx.fillText(name, 72, 150)
       ctx.fillStyle = "#3fbf6a"
       ctx.font = FONT(600, 24)
-      ctx.fillText("Running on this Mac", 72, 196)
+      ctx.fillText(computerWords("Running on this Mac"), 72, 196)
       round(72, 240, cw - 144, 64, 14, "#1e1f24")
       ctx.fillStyle = "#8a8c95"
       ctx.fillText("> Read my syllabus", 96, 282)
@@ -1556,7 +1557,7 @@ function drawAi(ctx: CanvasRenderingContext2D, cw: number, ch: number, ai: Extra
     ctx.fillStyle = "#1f2430"
     ctx.font = FONT(800, 34)
     ctx.fillText("Choose an AI", 40, 70)
-    const options: [string, string][] = [["Claude", "#d97757"], ["ChatGPT", "#0d0d0d"], ["Gemini", "#4b7be5"], ["On this Mac", "#3fbf6a"]]
+    const options: [string, string][] = [["Claude", "#d97757"], ["ChatGPT", "#0d0d0d"], ["Gemini", "#4b7be5"], [computerWords("On this Mac"), "#3fbf6a"]]
     options.forEach(([label, color], i) => {
       const y = 100 + i * 70
       round(40, y, cw - 80, 56, 12, "#ffffff", "#dedbd3")

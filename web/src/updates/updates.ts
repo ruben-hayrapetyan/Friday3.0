@@ -10,7 +10,7 @@ import { command, errorWords, query, type Schemas } from "@/api/client"
 import { type Toast, useToast } from "@/components/Toasts"
 import { inMacApp } from "@/dialogs/Setup"
 import { useStatus } from "@/hooks/queries"
-import { useOnLinux } from "@/host"
+import { computerWords, useOnLinux } from "@/host"
 import { monthDay } from "@/lib/format"
 
 export type UpdateStatus = Schemas["UpdateStatusOut"]
@@ -81,7 +81,7 @@ function optimistic(status: UpdateStatus, name: Act, input: Record<string, unkno
 /** "You're a test user, as Ana", "Checking your code…" ("Joining…" with an invite), or that the site doesn't know it. */
 export function testUserLine(user: TestUser, state: UpdateStatus["state"]): string {
   if (user.known) return user.name ? `You're a test user, as ${user.name}` : "You're a test user"
-  if (user.known === false) return user.device ? "Friday's site no longer knows this Mac" : "Friday's site doesn't know this code"
+  if (user.known === false) return user.device ? computerWords("Friday's site no longer knows this Mac") : "Friday's site doesn't know this code"
   if (user.device) return state === "checking" ? "Joining…" : "Checked the next time Friday looks"
   return state === "checking" ? "Checking your code…" : "Your code is checked the next time Friday looks"
 }

@@ -757,7 +757,7 @@ function BringIn() {
         </button>
       )}
       {more && direct && (
-        <Source icon="envelope-simple" hue="var(--px-gold)" title="Gmail, and Google's own connection" note="Friday can suggest due dates and events from your mail (it never sends or deletes). Any Gmail can be read with an app password, in Settings → Integrations → Gmail. Google's own connection, below, lets in only the accounts its Google Cloud project lists; it also reads Google Calendar without the Mac." i={0}>
+        <Source icon="envelope-simple" hue="var(--px-gold)" title="Gmail, and Google's own connection" note={`Friday can suggest due dates and events from your mail (it never sends or deletes). Any Gmail can be read with an app password, in Settings → Integrations → Gmail. Google's own connection, below, lets in only the accounts its Google Cloud project lists; it also reads Google Calendar${linux ? "" : " without the Mac"}.`} i={0}>
           <ConnectedAccounts accounts={accounts} />
           <ConnectGoogle why={accounts.length ? "Google's page asks which account." : undefined} done="Choose the calendars it reads in Settings → Integrations." />
           <GmailSwitch />
