@@ -14,6 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from friday.core import linux_app
+
 log = logging.getLogger("friday.phone")
 
 THIS_MAC = {"127.0.0.1", "::1", "localhost"}
@@ -60,13 +62,17 @@ def refusal(path: str, host_header: str | None, client: str | None, tailnet: set
     if from_this_mac(client) or path in ("/pair", "/api/pair", "/manifest.webmanifest"):
         return None
     if path.startswith("/mcp"):  # assistants run on this Mac; the tailnet's listener has no MCP session of its own
-        return 403, "Assistants connect to Friday on this Mac, not over the tailnet."
+        return 403, linux_app.computer_words("Assistants connect to Friday on this Mac, not over the tailnet.")
     if paired():
         return None
-    return 401, (
+    return 401, linux_app.computer_words(
         "This device isn't paired with your Friday. On your Mac, open Friday → Settings → Phone and scan the code "
         "shown there with this phone's camera."
     )
+
+
+def pairing_page() -> str:
+    return linux_app.computer_words(PAIR_PAGE)
 
 
 PAIR_PAGE = """<!doctype html>

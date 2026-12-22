@@ -85,7 +85,10 @@ def phone_pair(ctx: Ctx, inp: Empty) -> PairCode:
 
     where = name() or address()
     if where is None:
-        raise FieldError("phone", "This Mac isn't on Tailscale right now: open Tailscale and sign in, then try again")
+        words = linux_app.computer_words(
+            "This Mac isn't on Tailscale right now: open Tailscale and sign in, then try again"
+        )
+        raise FieldError("phone", words)
     code = secrets.token_urlsafe(18)
     # alone: a code a phone used a moment ago isn't written back, to work again (audit, 12 Nov)
     with alone(ctx.conn):

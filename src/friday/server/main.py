@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     commands = parser.add_subparsers(dest="command")
     serve = commands.add_parser("serve", help="run the API, the solver worker and the jobs")
-    phone = "127.0.0.1 (this Mac); for your phone, switch on Settings → Phone instead"
+    phone = linux_app.computer_words("127.0.0.1 (this Mac); for your phone, switch on Settings → Phone instead")
     serve.add_argument("--host", default="127.0.0.1", help=phone)
     serve.add_argument("--port", type=int, help="default: settings server.port (8765)")
     init = commands.add_parser("init", help="set the timezone and sleep times (run once)")

@@ -119,9 +119,14 @@ WHO = {
     "gmail": "Gmail",
     "mail": "Your mail",
     "gcal": "Google Calendar",
-    "mac": "Your Mac's calendars",
+    "mac": "Your Mac's calendars",  # said through `whose`
     "canvas": "Canvas",
 }
+
+
+def whose(kind: str) -> str:
+    """What can't be read, as its error says it."""
+    return linux_app.computer_words(WHO.get(kind, "It"))
 
 
 def guarded(conn: sqlite3.Connection, kind: str, now_utc: int, user_id: int, read: Callable[[], int]) -> int:
@@ -132,7 +137,7 @@ def guarded(conn: sqlite3.Connection, kind: str, now_utc: int, user_id: int, rea
         conn.execute(
             "UPDATE sources SET last_error = ?, failures = failures + 1, last_sync_utc = ? "
             "WHERE user_id = ? AND kind = ?",
-            [kept(error, WHO.get(kind, "It")), format_utc(now_utc), user_id, kind],
+            [kept(error, whose(kind)), format_utc(now_utc), user_id, kind],
         )
         return 0
 

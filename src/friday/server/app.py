@@ -56,7 +56,7 @@ from friday.server import mcp
 from friday.server.auth import actor_of, bearer, user_of
 from friday.server.events import Hub
 from friday.server.jobs import JobLoop, backup
-from friday.server.phone import PAIR_PAGE, Tailnet, refusal
+from friday.server.phone import Tailnet, pairing_page, refusal
 from friday.server.placer import Placer
 from friday.server.plugins import PLUGIN_DIR, load_plugins
 from friday.server.worker import Supervisor, set_problem
@@ -206,7 +206,7 @@ def create_app(
 
     @app.get("/pair", response_class=HTMLResponse)
     def pair_page() -> HTMLResponse:
-        return HTMLResponse(PAIR_PAGE)
+        return HTMLResponse(pairing_page())
 
     @app.post("/api/pair")
     def pair(body: Annotated[dict[str, Any], Body()], request: Request) -> JSONResponse:
