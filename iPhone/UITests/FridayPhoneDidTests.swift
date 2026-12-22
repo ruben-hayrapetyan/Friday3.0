@@ -196,15 +196,23 @@ final class FridayPhoneDidTests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssert(containing("Day Hall 360").waitForExistence(timeout: 5), "its place, at once")
         app.swipeDown(velocity: .fast)
-        let papers = { self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", "Seminar paper")).allElementsBoundByIndex.map { "\($0.label) \($0.frame)" } }
-        // the Mac's plan settled: the paper's blocks the same three seconds running
+        // read in one picture of the screen: asked one by one, a plan landing between two took the next away (22 Dec)
+        let papers = { () -> [String] in
+            func blocks(_ e: XCUIElementSnapshot) -> [String] {
+                (e.identifier == "block" && e.label.hasSuffix("Seminar paper") ? ["\(e.label) \(e.frame)"] : []) + e.children.flatMap(blocks)
+            }
+            return (try? self.app.snapshot()).map(blocks) ?? []
+        }
+        // the Mac's plan settled: the paper's blocks the same for 20 seconds. Its last plan lands about 16 seconds after a
+        // move, after 11 with nothing new (22 Dec: three still seconds were taken for settled, and the block held was let
+        // go as that plan landed)
         let settled = {
-            var last = papers(), still = 0
-            for _ in 0..<30 where still < 3 {
+            var last = papers(), since = Date()
+            let start = since
+            while Date().timeIntervalSince(since) < 20 && Date().timeIntervalSince(start) < 120 {
                 sleep(1)
                 let now = papers()
-                still = now == last ? still + 1 : 0
-                last = now
+                if now != last { (last, since) = (now, Date()) }
             }
         }
         // a work block held and dragged an hour later: pinned there, its time said as it moves (18 Dec, task 15: the
