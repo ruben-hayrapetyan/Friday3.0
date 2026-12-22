@@ -7,11 +7,13 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from friday.core import linux_app
+from friday.sync import updates
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Friday for Linux's scripts run on Linux")
 LINUX = Path(__file__).resolve().parents[1] / "Linux"
@@ -214,6 +216,117 @@ def test_setup_links_what_was_unpacked_and_copies_only_from_another_disk(tmp_pat
     assert there.read_bytes() == unpacked.read_bytes()
     assert (there.stat().st_ino == unpacked.stat().st_ino) is same_disk
     assert sorted(p.name for p in (root / "versions").iterdir()) == ["0.7.7"]
+
+
+def person(tmp_path: Path) -> dict[str, str]:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    return {**os.environ, "HOME": str(home), "FRIDAY_NO_SYSTEMD": "1", "FRIDAY_UNIT": UNIT,
+            "FRIDAY_PROC": str(home / "no-proc"), "XDG_DATA_HOME": str(home / ".local" / "share"),
+            "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"),
+            "FRIDAY_PACKAGE": str(tmp_path / "opt" / "friday")}  # fmt: skip
+
+
+def package(tmp_path: Path, version: str, files: int = 3000) -> Path:
+    """/opt/friday as the .deb and .rpm leave it (Linux/packages.sh), with enough in it that two opens overlap."""
+    folder = stand_in(tmp_path / "making" / f"friday-{version}", version)
+    for n in range(files):
+        (folder / "friday" / f"{n}").write_bytes(b"x" * 64)
+    (folder / "friday-open").write_text(f'#!/bin/sh\necho "{version} $*" >> "$HOME/opened"\n')
+    opt = tmp_path / "opt" / "friday"
+    opt.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-czf", opt / "friday.tar.gz", "-C", folder.parent, folder.name], check=True)
+    (opt / "VERSION").write_text(f"{version}\n")
+    (opt / "open").write_bytes((LINUX / "package" / "open").read_bytes())
+    (opt / "open").chmod(0o755)
+    return opt
+
+
+def whole(tmp_path: Path, version: str, files: int = 3000) -> bool:
+    root = tmp_path / "home" / ".local" / "share" / "friday-app"
+    there = len(list((root / "current" / "friday").glob("[0-9]*")))
+    return (root / "current" / "VERSION").read_text().strip() == version and there == files and (
+        [p.name for p in (root / "versions").iterdir()] == [version]
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("apart", [0.0, 0.15, 0.6])
+def test_opened_twice_before_its_ready_its_installed_once_and_opens(tmp_path: Path, apart: float) -> None:
+    """22 Dec, the review: a second click while the first open was still installing left half a Friday for good."""
+    opt = package(tmp_path, "0.9.3.1")
+    clicks = []
+    for _ in range(3):
+        clicks.append(subprocess.Popen([opt / "open", "todo"], env=person(tmp_path), stderr=subprocess.PIPE, text=True))
+        time.sleep(apart)
+    said = [click.communicate(timeout=60)[1] for click in clicks]
+    assert [click.returncode for click in clicks] == [0, 0, 0], said
+    assert whole(tmp_path, "0.9.3.1")
+    assert (tmp_path / "home" / "opened").read_text().splitlines() == ["0.9.3.1 todo"] * 3
+    assert sum("Getting Friday ready" in words for words in said) == 1, "the others find it done"
+    assert not list((tmp_path / "home" / ".cache").glob("friday-setup.*/")), "nothing unpacked is left"
+
+
+@pytest.mark.parametrize("gone", ["run.sh", "friday/python/bin/python3.12", "VERSION"])
+def test_half_a_friday_is_put_right_by_opening_it(tmp_path: Path, gone: str) -> None:
+    opt = package(tmp_path, "0.9.3.1", files=5)
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    (tmp_path / "home" / ".local" / "share" / "friday-app" / "current" / gone).unlink()
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert whole(tmp_path, "0.9.3.1", files=5)
+    assert (tmp_path / "home" / ".local" / "share" / "friday-app" / "current" / gone).exists()
+
+
+def test_the_package_and_the_terminals_line_at_once_leave_one_whole_friday(tmp_path: Path) -> None:
+    opt = package(tmp_path, "0.9.3.1")
+    line = tmp_path / "making" / "friday-0.9.3.1" / "setup.sh"
+    both = [subprocess.Popen([c], env=person(tmp_path), stderr=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            for c in (opt / "open", line, line)]  # fmt: skip
+    said = [p.communicate(timeout=60) for p in both]
+    assert [p.returncode for p in both] == [0, 0, 0], said
+    assert whole(tmp_path, "0.9.3.1")
+
+
+def test_nothing_waits_on_the_window_that_setup_opened(tmp_path: Path) -> None:
+    """Held open by the window, the lock would keep the next setup waiting for as long as Friday is open."""
+    opt = package(tmp_path, "0.9.3.1", files=5)
+    window = tmp_path / "making" / "friday-0.9.3.1" / "friday-open"
+    window.write_text("#!/bin/sh\nsleep 20\n")
+    subprocess.run(["tar", "-czf", opt / "friday.tar.gz", "-C", window.parent.parent, window.parent.name], check=True)
+    first = subprocess.Popen([opt / "open"], env=person(tmp_path), stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and subprocess.run(["pgrep", "-P", str(first.pid), "sleep"],
+                                                         capture_output=True).returncode:  # fmt: skip
+        time.sleep(0.1)
+    began = time.monotonic()
+    subprocess.run([window.parent / "setup.sh", "--no-open"], env=person(tmp_path), check=True, timeout=15)
+    assert time.monotonic() - began < 10
+    first.kill()
+
+
+@pytest.mark.parametrize("number", ["0.9.3.0", "0.9.3.1", "0.7.1"])
+def test_the_number_is_said_as_everywhere_else(tmp_path: Path, number: str) -> None:
+    home, root = tmp_path / "home", tmp_path / "home" / ".local" / "share" / "friday-app"
+    said = setup(stand_in(tmp_path / "u" / f"friday-{number}", number), root, home)
+    assert f"Installing Friday {updates.shown(number)} in" in said.stdout, said.stdout
+
+
+def test_the_service_starts_friday_on_the_port_thats_its(tmp_path: Path) -> None:
+    version = tmp_path / "friday-app" / "versions" / "9"
+    (version / "friday" / "python" / "bin").mkdir(parents=True)
+    (version / "run.sh").write_bytes((LINUX / "run.sh").read_bytes())
+    (version / "run.sh").chmod(0o755)
+    (version / "app.env").write_text("FRIDAY_APP_VERSION=9\n")
+    python = version / "friday" / "python" / "bin" / "python3.12"
+    python.write_text('#!/bin/sh\n[ "$2" = port ] && { echo 8767; exit 0; }\necho "$*"\n')
+    python.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "FRIDAY_PORT"}
+    ran = subprocess.run([version / "run.sh"], env=env, capture_output=True, text=True, timeout=20)
+    assert ran.stdout.strip() == "-m friday.server.main serve --port 8767", ran.stderr
+    ran = subprocess.run([version / "run.sh"], env={**env, "FRIDAY_PORT": "9100"}, capture_output=True, text=True)
+    assert ran.stdout.strip() == "-m friday.server.main serve --port 9100"
+    python.write_text('#!/bin/sh\n[ "$2" = port ] && exit 1\necho "$*"\n')  # what picks it fails: as it was before
+    ran = subprocess.run([version / "run.sh"], env=env, capture_output=True, text=True, timeout=20)
+    assert ran.stdout.strip() == "-m friday.server.main serve"
 
 
 def test_setup_clears_what_an_earlier_friday_left_waiting(tmp_path: Path) -> None:

@@ -50,8 +50,11 @@ elif ! command -v systemctl >/dev/null || ! systemctl --user show-environment >/
 fi
 [ -x "$HERE/friday/python/bin/python3.12" ] || die "this folder isn't a whole Friday: unpack the download again"
 
-echo "==> Installing Friday $VERSION in $ROOT"
+echo "==> Installing Friday $SHOWN in $ROOT"
 mkdir -p "$ROOT/versions"
+# one at a time: two at once (a second click, the terminal's line beside the package) left half of each (22 Dec)
+exec 8>"$ROOT/.setup.lock"
+flock 8
 repoint() {  # NAME TARGET: $ROOT/NAME points at TARGET, swapped in one step
   ln -sfn "$2" "$ROOT/.$1.new" && mv -Tf "$ROOT/.$1.new" "$ROOT/$1"
 }
@@ -119,5 +122,6 @@ if [ -n "$PASS" ]; then
     echo "    Not joined ($said). Get a new line from your test user's page and run it again." >&2
   fi
 fi
-echo "Friday $VERSION is installed and running: Friday in your app menu, or http://127.0.0.1:$PORT"
+echo "Friday $SHOWN is installed and running: Friday in your app menu, or http://127.0.0.1:$PORT"
+exec 8>&-  # done: the window opened next would hold the lock for as long as it's open
 if $OPEN; then (setsid "$ROOT/friday-open" settings >/dev/null 2>&1 &); fi  # the window outlives this line

@@ -11,11 +11,16 @@ tell() {
   command -v notify-send >/dev/null && notify-send -a Friday -i "$HERE/friday.png" Friday "$1" 2>/dev/null
 }
 
-HAVE="$(cat "$ROOT/current/VERSION" 2>/dev/null)"
-if [ ! -x "$ROOT/friday-open" ] || newer "$(cat "$HERE/VERSION")" "$HAVE"; then
+whole() {  # all of a Friday in their folder: one cut short is put in again
+  [ -x "$ROOT/friday-open" ] && [ -s "$ROOT/current/VERSION" ] && [ -x "$ROOT/current/run.sh" ] \
+    && [ -x "$ROOT/current/friday/python/bin/python3.12" ]
+}
+# One at a time: a second click while the first is still getting Friday ready waits for it, then opens it (22 Dec: the
+# two together left half a Friday for good)
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+mkdir -p "$CACHE" && exec 9>"$CACHE/friday-setup.lock" && flock 9
+if ! whole || newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/current/VERSION" 2>/dev/null)"; then
   tell "Getting Friday ready for you. This takes about half a minute, once."
-  CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
-  mkdir -p "$CACHE"
   WORK="$(mktemp -d "$CACHE/friday-setup.XXXXXX")" || exit 1
   trap 'rm -r "$WORK"' EXIT
   # setup.sh says why it couldn't on its last line
@@ -26,5 +31,6 @@ if [ ! -x "$ROOT/friday-open" ] || newer "$(cat "$HERE/VERSION")" "$HAVE"; then
   rm -r "$WORK"
   trap - EXIT
 fi
+exec 9>&-
 export FRIDAY_FROM_PACKAGE=1
 exec "$ROOT/friday-open" "$@"
