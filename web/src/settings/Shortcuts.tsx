@@ -1,11 +1,12 @@
 // Settings → Shortcuts (21 Dec, approved: UI/shortcuts/index.html; the user's recording of 20 Dec): every shortcut in
 // one place, each changed with a click and the new keys. In Friday's Mac app the keys from any app come first: never
-// one your Mac or another app uses (the Mac app says which it couldn't take, and why); then the in-app keys.
+// one your Mac or another app uses (the Mac app says which it couldn't take, and why); then the in-app keys. In Friday
+// for Linux's window (22 Dec, approved: UI/linux-app) the same, where its desktop lets apps have such keys.
 
 import { useEffect, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { query } from "@/api/client"
-import { useOnLinux } from "@/host"
+import { type Here, theApp, useHere, useOnLinux } from "@/host"
 import { Switch } from "@/components/fr/controls"
 import { useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
@@ -16,20 +17,17 @@ type Kept = { anywhere: boolean; open: string; new_event: string; ask_claude: st
 type Changing = { action: string; anywhere: boolean }
 type Clash = { action: string; key: string; other: string; anywhere: boolean }
 
-/** Friday's Mac app around the page: told when the keys change, it takes them at once; told new ones are waited for,
- * it lets go of its own meanwhile, or pressing one here would do what it does instead of being read (22 Dec). */
-function macApp(): { postMessage: (message: unknown) => void } | undefined {
-  return (window as unknown as { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }).webkit?.messageHandlers?.friday
-}
-
 const DEFAULTS = Object.fromEntries(ANYWHERE.map((a) => [a.action, a.key])) as Record<AnywhereAction, string>
 
 export function Shortcuts() {
   const kept = (useSettings().data as { shortcuts?: Kept } | undefined)?.shortcuts
   const save = useCommand("settings_set", { label: () => "Saved" })
   const linux = useOnLinux() // a Linux keyboard: Ctrl where a Mac's has ⌘ (hooks/useKeys.ts takes either)
-  const mac = !!macApp()
-  const taken = useQuery({ queryKey: ["shortcuts_taken"], queryFn: () => query("shortcuts_taken"), enabled: mac, refetchInterval: 2000 })
+  const app = !!theApp() // told when the keys change, it takes them at once; told new ones are waited for, it lets go of
+  // its own meanwhile, or pressing one here would do what it does instead of being read (22 Dec)
+  const here = useHere()
+  const fromAny = app && here?.keys !== false
+  const taken = useQuery({ queryKey: ["shortcuts_taken"], queryFn: () => query("shortcuts_taken"), enabled: fromAny, refetchInterval: 2000 })
   const [changing, setChanging] = useState<Changing | null>(null)
   const [asked, setAsked] = useState<Clash | null>(null)
   const [hint, setHint] = useState<string | null>(null)
@@ -38,19 +36,19 @@ export function Shortcuts() {
 
   const fromAnyApp = kept && JSON.stringify([kept.anywhere, kept.open, kept.new_event, kept.ask_claude])
   useEffect(() => {
-    if (fromAnyApp) macApp()?.postMessage({ shortcuts: true }) // however they changed: here, or by an Undo
+    if (fromAnyApp) theApp()?.postMessage({ shortcuts: true }) // however they changed: here, or by an Undo
   }, [fromAnyApp])
   const waiting = changing !== null
   useEffect(() => {
     if (!waiting) return
-    macApp()?.postMessage({ recording: true })
-    return () => macApp()?.postMessage({ recording: false })
+    theApp()?.postMessage({ recording: true })
+    return () => theApp()?.postMessage({ recording: false })
   }, [waiting])
 
   const keep = async (change: Partial<Kept>) => {
     if (!kept) return
     await save({ key: "shortcuts", value: { ...kept, ...change } })
-    macApp()?.postMessage({ shortcuts: true }) // the Mac app takes them at once, no restart
+    theApp()?.postMessage({ shortcuts: true }) // the app takes them at once, no restart
   }
   /** The in-app keys as you set them: one back to Friday's own isn't kept as a change. */
   const inApp = (keys: Record<string, string>) =>
@@ -77,7 +75,7 @@ export function Shortcuts() {
       if (ONLY_MODIFIERS.has(e.key)) return
       const key = changing.anywhere ? placed(e) : pressed(e)
       if (changing.anywhere && !/(^|\+)(ctrl|cmd)\+/.test(key)) {
-        return setHint("Hold ⌃ or ⌘ too: without, it types a character in every app, which Friday would take.")
+        return setHint(`Hold ${linux ? "Ctrl or Super" : "⌃ or ⌘"} too: without, it types a character in every app, which Friday would take.`)
       }
       const theirs = changing.anywhere ? null : stays(changing.action as InAppAction, key)
       if (theirs) return setHint(`${said(key, linux)} is “${asLabeled(theirs, linux)}”, which stays: press another.`)
@@ -142,8 +140,8 @@ export function Shortcuts() {
   return (
     <>
       <SectionHead title="Shortcuts" note="Click a shortcut to change it, then press the new keys." />
-      {mac && (
-        <Field name="From any app" note="Work while Friday is in the background. Friday never takes keys your Mac uses. If another app answers to one of these too, change it here.">
+      {fromAny && (
+        <Field name="From any app" note={linux ? `Work while Friday is in the background. If another app answers to one of these too, change it here.${here?.asks ? " This desktop asks you once whether Friday may have them." : ""}` : "Work while Friday is in the background. Friday never takes keys your Mac uses. If another app answers to one of these too, change it here."}>
           <label style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 10px 6px" }}>
             <Switch on={kept.anywhere} onToggle={() => void keep({ anywhere: !kept.anywhere })} label="Use these from any app" />
             <span>Use these from any app</span>
@@ -153,6 +151,7 @@ export function Shortcuts() {
           </div>
         </Field>
       )}
+      {here && <OnThisDesktop here={here} />}
       <Field name="In Friday" note="Single keys work when you aren't typing.">
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           {IN_APP.map((k) => row(k.action, k.label, map[k.action], false))}
@@ -175,6 +174,29 @@ export function Shortcuts() {
         Put back Friday’s shortcuts
       </button>
     </>
+  )
+}
+
+/** Friday for Linux's window: opening at login, and what this desktop hasn't got, said rather than a switch that would
+ * do nothing. */
+function OnThisDesktop({ here }: { here: Here }) {
+  const client = useQueryClient()
+  const login = () => {
+    client.setQueryData<Here>(["here"], { ...here, login: !here.login })
+    theApp()?.postMessage({ login: !here.login })
+  }
+  return (
+    <Field name="On this computer">
+      <label style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 10px 6px" }}>
+        <Switch on={here.login} onToggle={login} label="Open Friday when you log in" />
+        <span>
+          Open Friday when you log in
+          <small style={small}>{here.tray ? "In the top bar, without its window" : `In the background, for its notifications${here.keys ? " and keys" : ""}`}</small>
+        </span>
+      </label>
+      {!here.keys && <p style={{ ...small, padding: "0 10px 6px", margin: 0 }}>This desktop doesn’t let apps have keys that work everywhere, so Friday’s work in its own window.</p>}
+      {!here.tray && <p style={{ ...small, padding: "0 10px 6px", margin: 0 }}>This desktop has no place for Friday’s icon and its timer. On GNOME, the AppIndicator extension adds one.</p>}
+    </Field>
   )
 }
 

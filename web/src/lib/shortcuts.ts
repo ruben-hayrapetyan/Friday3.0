@@ -135,6 +135,9 @@ export const asLabeled = (label: string, linux: boolean = onLinux()): string => 
 export function caps(shortcut: string, linux: boolean = onLinux()): string[] {
   const parts = shortcut.split("+")
   const key = parts.pop() ?? ""
+  // one from any app names the key's place ("KeyF"; an in-app one what it types, "f"), and every modifier is itself:
+  // where the Mac has ⌘ Linux's keyboard has Super, not Ctrl
+  if (linux && /^[A-Z]/.test(key)) return [...parts.map((m) => (m === "cmd" ? "Super" : (LINUX[MODS[m]] ?? m))), ...caps(key, false)]
   const name = NAMED[key] ?? key.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad/, "")
   return asCaps([...parts.map((m) => MODS[m] ?? m), name.length === 1 ? name.toUpperCase() : name], linux)
 }

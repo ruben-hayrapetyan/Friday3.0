@@ -4,7 +4,23 @@
 // same page reads the same on any machine (the screen tests' page says "X11" on a Mac and on Linux alike).
 
 import { useEffect } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { useStatus } from "@/hooks/queries"
+
+/** The app around this page, told things by it: Friday's Mac app (Mac/Sources/Updater.swift) or Friday for Linux's own
+ * window (Linux/window/preload.cjs), which has the same bridge. None in a browser. */
+export function theApp(): { postMessage: (message: unknown) => void } | undefined {
+  return (window as unknown as { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }).webkit?.messageHandlers?.friday
+}
+
+/** What this Linux desktop has, as Friday's window finds it: keys from any app (`asks`: the desktop asks you first), a
+ * place for Friday's icon; and whether Friday opens when you log in. */
+export type Here = { keys: boolean; asks: boolean; tray: boolean; login: boolean }
+
+export function useHere(): Here | undefined {
+  const ask = (window as unknown as { fridayHere?: () => Promise<Here | null> }).fridayHere
+  return useQuery({ queryKey: ["here"], queryFn: () => ask!(), enabled: !!ask }).data ?? undefined
+}
 
 /** The gallery's boxes only the Mac app connects (Mac/Sources: CalendarBridge, PlanCalendar, RemindersBridge,
  * ThingsBridge): the Mac's calendars, the plan on the iPhone (a calendar on the Mac), Apple Reminders and Things. */
@@ -12,9 +28,10 @@ export const MAC_ONLY = new Set(["mac-calendars", "mac-plan", "reminders", "thin
 
 let linux = false
 
-/** This page is Friday for Linux's. Before the server has answered, the Mac's, as before there was Linux. */
+/** This page is Friday for Linux's: in its own window at once; in a browser, once the server has said so (before that
+ * the Mac's, as before there was Linux). */
 export function useOnLinux(): boolean {
-  const said = useStatus().data?.host === "linux"
+  const said = useStatus().data?.host === "linux" || "fridayHere" in window
   useEffect(() => {
     linux = said
   }, [said])
