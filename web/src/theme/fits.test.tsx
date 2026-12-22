@@ -175,3 +175,14 @@ describe("the plan's blocks and a month's days (glass box)", () => {
     expect(html).toContain('<span class="tnum">1<span class="fr-due-word"> due</span></span>')
   })
 })
+
+// 22 Dec, the layout check: "moved from Thu 7:45pm" ran 33px past its block in a narrow column of the week, cut
+// mid-word, while you try a changed plan; its other one-line rows end in "…".
+describe("a block's one-line rows", () => {
+  it("end in an ellipsis, each of them, never cut mid-word", () => {
+    const pieces = readFileSync(join(__dirname, "../plan/Pieces.tsx"), "utf8")
+    const rows = pieces.split("\n").filter((l) => /<div style=.*whiteSpace: "nowrap"/.test(l))
+    expect(rows.length).toBeGreaterThan(1)
+    for (const row of rows) expect(row).toMatch(/overflow: "hidden".*textOverflow: "ellipsis"|textOverflow: "ellipsis".*overflow: "hidden"/)
+  })
+})

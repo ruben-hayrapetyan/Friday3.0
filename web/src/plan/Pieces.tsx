@@ -150,7 +150,7 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
         </TimeLine>
       )}
       {movedFrom && (
-        <div style={{ fontSize: 11, color: "var(--color-accent-200)", whiteSpace: "nowrap" }}>moved from {when(movedFrom, today)}</div>
+        <div style={{ fontSize: 11, color: "var(--color-accent-200)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>moved from {when(movedFrom, today)}</div>
       )}
       {inside && tall && !movedFrom && (
         <div style={{ fontSize: 11, color: s.sub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
