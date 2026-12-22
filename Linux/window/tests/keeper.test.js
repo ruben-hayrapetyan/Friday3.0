@@ -45,11 +45,17 @@ test("changed in Settings: the old one let go of, the new one taken", async () =
 test("one another app has: said so, tried again each time, and taken once it's free", async () => {
   const d = desk({ taken: ["Control+Alt+Super+F"] })
   await d.keeper.refresh(0)
-  assert.deepEqual(last(d), { open: { key: "ctrl+alt+cmd+KeyF", why: "another app uses it" } })
+  assert.deepEqual(last(d), { open: { key: "ctrl+alt+cmd+KeyF", why: "this desktop or another app uses it" } })
   assert.equal(d.held.size, 2)
-  d.taken.clear()
+  // 22 Dec, the review: the two that work were let go of and taken again each minute, and a press just then was lost
+  let dropped = 0
+  const { clear } = d.held
+  d.held.clear = () => (dropped++, clear.call(d.held))
   await d.keeper.refresh(60_000)
-  assert.equal(d.held.size, 3)
+  assert.deepEqual([d.registered, dropped], [2, 0], "only the refused one is asked for again")
+  d.taken.clear()
+  await d.keeper.refresh(120_000)
+  assert.deepEqual([d.held.size, d.registered, dropped], [3, 3, 0])
   assert.deepEqual(last(d), {})
 })
 

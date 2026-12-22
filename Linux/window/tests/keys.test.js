@@ -31,7 +31,7 @@ test("each registered; what wasn't, and why", () => {
   const got = []
   const refused = take(wanted(kept), (action, key) => (got.push([action, key]), action !== "new_event"))
   assert.deepEqual(got.map((g) => g[0]), ["ask_claude", "new_event", "open"])
-  assert.deepEqual(refused, { new_event: { key: "ctrl+alt+cmd+KeyN", why: "another app uses it" } })
+  assert.deepEqual(refused, { new_event: { key: "ctrl+alt+cmd+KeyN", why: "this desktop or another app uses it" } })
   assert.deepEqual(take({ open: "ctrl+Nope" }, () => true), { open: { key: "ctrl+Nope", why: "it doesn't work from any app" } })
 })
 

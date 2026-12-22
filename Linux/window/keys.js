@@ -46,7 +46,7 @@ export function take(keys, register) {
     } catch {
       // Electron throws for one it can't read: refused like any other
     }
-    if (!taken) refused[action] = { key, why: "another app uses it" }
+    if (!taken) refused[action] = { key, why: "this desktop or another app uses it" }
   }
   return refused
 }
@@ -89,10 +89,14 @@ export class KeyKeeper {
     const kept = (await this.#ways.settings())?.shortcuts
     if (!kept || now < this.#recordingUntil) return
     const keys = wanted(kept)
-    if (JSON.stringify(keys) !== this.#held || Object.keys(this.#refused).length > 0) {
+    const register = (action, key) => this.#ways.register(key, this.#ways.actions[action])
+    if (JSON.stringify(keys) !== this.#held) {
       this.#letGo()
-      this.#refused = take(keys, (action, key) => this.#ways.register(key, this.#ways.actions[action]))
+      this.#refused = take(keys, register)
       this.#held = JSON.stringify(keys)
+    } else if (Object.keys(this.#refused).length > 0) {
+      // only the ones refused, each look, in case they're free now: the others go on working meanwhile
+      this.#refused = take(Object.fromEntries(Object.keys(this.#refused).map((a) => [a, keys[a]])), register)
     }
     const said = JSON.stringify(this.#refused)
     if (said !== this.#reported && (await this.#ways.send("shortcuts_report", { taken: this.#refused }))) this.#reported = said

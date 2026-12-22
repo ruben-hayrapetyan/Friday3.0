@@ -55,9 +55,9 @@ describe("Settings → Shortcuts in Friday for Linux's window", () => {
 
   it("one another app has says so", async () => {
     inTheWindow()
-    undo.push(answer("shortcuts_taken", () => ({ json: { open: "another app uses it" } })))
+    undo.push(answer("shortcuts_taken", () => ({ json: { open: "this desktop or another app uses it" } })))
     await openFriday("/settings/shortcuts")
-    expect(await screen.findByText("Ctrl+Alt+Super+F: another app uses it. Not taken: pick another.")).toBeTruthy()
+    expect(await screen.findByText("Ctrl+Alt+Super+F: this desktop or another app uses it. Not taken: pick another.")).toBeTruthy()
   })
 
   it("says so where the desktop asks you first", async () => {
