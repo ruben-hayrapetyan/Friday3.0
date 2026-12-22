@@ -265,7 +265,11 @@ def test_another_title_kind_or_tag_is_decided_again(app: App) -> None:
 def test_a_new_number_or_a_note_changes_nothing(app: App) -> None:
     problem_sets(app)
     made = app.do("add", title="Chem problem set 8", preset="Assignment")["item"]
-    finish(app, "Chem problem set 7", 900)  # it would say more now
+    for n in (5, 6, 7):
+        finish(app, f"Chem problem set {n}", 900)
+    assert (
+        app.do("add", title="Chem problem set 9", preset="Assignment")["item"]["duration_min"] > 210
+    )  # it says more now
     for change in ({"title": "chem Problem Set 11"}, {"notes": "ask in section"}, {"due": "2026-10-20T17:00"}):
         assert app.do("edit", id=made["id"], **change)["item"]["duration_min"] == made["duration_min"]
 
