@@ -32,7 +32,7 @@ import { ConnectedAccounts } from "@/settings/GoogleAccounts"
 import { APP_PASSWORDS, GmailAppForm } from "@/settings/GmailAppForm"
 import { ConnectGoogle, GmailConnect, GmailSwitch, googleWay, useGoogleAccess } from "@/settings/GoogleConnect"
 import { AddFeed, Documents, Upload } from "@/settings/Integrations"
-import { Accounts, ACCOUNTS, PRIVACY, inMacApp } from "@/settings/MacAccounts"
+import { Accounts, ACCOUNTS, LibraryNeeded, PRIVACY, inMacApp } from "@/settings/MacAccounts"
 
 export { byAccount, inMacApp } from "@/settings/MacAccounts"
 import { Count, freeSpan } from "./onboard/Visuals"
@@ -690,13 +690,20 @@ function BringIn() {
   const direct = way.direct
   const [more, setMore] = useState(accounts.length > 0)
   const onMac = inMacApp() || mac.length > 0
-  const linux = useOnLinux() // Friday for Linux carries Google's client (H253): Google's own sign-in comes first
+  // Friday for Linux: the desktop's own calendars first, where it has them (Linux/calendars.py), then Google's own
+  // sign-in in a build that carries Google's client (H253), then a private link
+  const linux = useOnLinux()
   return (
     <div className="st-group">
       {!onMac && linux && direct ? (
         <Source icon="google-logo" hue="var(--px-class)" title="Google Calendar" note="Sign in with Google: Friday reads the calendars you choose, and the events you make in Friday go on them too. Google warns that it hasn't verified Friday: choose Advanced, then Go to Friday." i={0}>
           <ConnectedAccounts accounts={accounts} />
           <ConnectGoogle why={accounts.length ? "Google's page asks which account." : undefined} done="Choose the calendars it reads in Settings → Integrations." />
+        </Source>
+      ) : linux && onMac ? (
+        <Source icon="calendar-dots" hue="var(--px-class)" title="The calendars on this computer" note="Friday reads every calendar your desktop has: Google, Microsoft, Nextcloud, your school's. To bring in Google, add your Google account to this computer." i={0}>
+          <Accounts calendars={mac} />
+          <span className="st-source-note">In Settings → Online Accounts choose Google, sign in, and keep Calendar on. Its calendars appear here within a minute.</span>
         </Source>
       ) : onMac ? (
         <Source icon="calendar-dots" hue="var(--px-class)" title="The calendars on this Mac" note="Friday reads every calendar the Mac's Calendar has: iCloud, Google, Outlook, your school's. To bring in Google, add your Google account to the Mac." i={0}>
@@ -719,6 +726,7 @@ function BringIn() {
             Open Google Calendar's settings
           </a>
           <AddFeed trusted />
+          <LibraryNeeded className="st-source-note" />
         </Source>
       )}
       <Source icon="link-simple" hue="var(--px-free)" title="A calendar link" note="From Canvas, your school or Outlook: paste its address, and new dates go to your Inbox." i={1}>
