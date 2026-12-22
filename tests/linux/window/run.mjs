@@ -30,6 +30,7 @@ const friday = {
   slow: 0, // ms before it answers
   sent: [], // commands, and what the page heard
   heard: [],
+  pages: [], // each time the page was loaded: how much had been heard by then
   answers: {
     status: { host: "linux", server_build: "one", timer: null, decisions: [], ready: true },
     now: { next: { title: "Problem set & reading", start: `${today}T13:00` } },
@@ -55,6 +56,7 @@ const web = createServer((q, s) => {
     if (pathname.startsWith("/api/c/")) return friday.sent.push([pathname.slice(7), JSON.parse(body)]), s.end('{"result":{}}')
     if (pathname === "/nothing") return (s.statusCode = 204), s.end() // a link that leaves the page as it is
     s.setHeader("content-type", "text/html")
+    friday.pages.push(friday.heard.length)
     s.end(PAGE)
   })
 })
@@ -363,8 +365,12 @@ await check("staying", "a to-do from a link that couldn't be added is said, not 
   opener("exit 0")
 })
 
-await check("staying", "a new version: the window starts again as it, still there", async () => {
+/** A page heard being asked to go there, after `from` of what was heard. */
+const went = (page, from) => friday.heard.slice(from).some((h) => h.action === "go" && h.argument === page)
+
+await check("staying", "a new version: the window starts again as it, still there, on the page it was on", async () => {
   const before = app.pid
+  await inPage("history.pushState({}, '', '/todo')")
   mkdirSync(path.join(ROOT, "versions/2"))
   const copy = spawn("cp", ["-a", WINDOW, path.join(ROOT, "versions/2/window")])
   await new Promise((r) => copy.once("exit", r))
@@ -372,12 +378,27 @@ await check("staying", "a new version: the window starts again as it, still ther
   await wait(200)
   friday.answers.status = { ...friday.answers.status, server_build: "two" }
   await app.ended
+  const heard = friday.heard.length
   const icons = lines().filter((l) => l.icon).length
   await until("the new one's icon", () => lines().filter((l) => l.icon).length > icons || lines().filter((l) => l.icon).length >= 2, 20_000)
   await until("its window", async () => (await seen()).length === 1, 20_000)
   const said = await new Promise((r) => { let o = ""; const c = spawn("pgrep", ["-f", `${ROOT}/current/window/friday-window|versions/2/window/friday-window`]); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o)) })
   assert.ok(said.trim() && !said.split("\n").includes(String(before)), said)
   assert.doesNotMatch(ran(), /systemctl/, "the server isn't stopped for it")
+  await until("on To-do", () => went("/todo", heard))
+})
+
+await check("staying", "a newer version opened with a link: the new window follows it", async () => {
+  // a newer .deb, then a friday:// link: the old window took it, and was gone the next moment with what it had opened
+  mkdirSync(path.join(ROOT, "versions/3"))
+  await new Promise((r) => spawn("cp", ["-al", path.join(ROOT, "versions/2/window"), path.join(ROOT, "versions/3/window")]).once("exit", r))
+  await new Promise((r) => spawn("ln", ["-sfn", "versions/3", path.join(ROOT, "current")]).once("exit", r))
+  friday.answers.status = { ...friday.answers.status, server_build: "three" }
+  const loaded = friday.pages.length
+  await start("friday://open?page=inbox").ended
+  await until("the new window's page", () => friday.pages.length > loaded, 20_000)
+  await until("on the Inbox", () => went("/inbox", friday.pages[loaded]), 20_000)
+  await until("its window", async () => (await seen()).length === 1, 20_000)
 })
 
 await check("staying", "Quit Friday stops its service and the app", async () => {

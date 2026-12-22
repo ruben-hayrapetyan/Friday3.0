@@ -29,6 +29,13 @@ function asked(query, name) {
 /** The page of that name as an address in the app; null for one Friday hasn't got. */
 export const pageOf = (name) => PAGES.get(name.toLowerCase()) ?? null
 
+/** What opens a window on the page at this address again; nothing for one Friday hasn't got. */
+export function pageArg(url) {
+  const at = URL.canParse(url) ? `/${new URL(url).pathname.split("/")[1] ?? ""}` : ""
+  const name = [...PAGES].find(([, address]) => address === at)?.[0]
+  return name ? [`--page=${name}`] : []
+}
+
 /** What a link asks: `{add: text}`, `{open: {action, argument?}}`; null for one Friday doesn't know (ignored). */
 export function linkOf(link) {
   const found = /^friday:\/\/([a-z]+)\/?(?:\?([\s\S]*))?$/i.exec(link)

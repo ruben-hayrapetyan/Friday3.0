@@ -14,7 +14,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
 import { KeyKeeper } from "./keys.js"
-import { linkIn, linkOf, pageOf } from "./link.js"
+import { linkIn, linkOf, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
 import { FridayServer, isFridays, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
@@ -208,6 +208,9 @@ async function quit() {
 
 async function follow(argv) {
   const link = linkIn(argv)
+  // a newer Friday just put in, then opened with this: the new window follows it (22 Dec, the review: this one did, and
+  // was gone the next moment with what it had opened)
+  if (link && renewed(await server.get("status"), [link])) return
   const asked = link && linkOf(link)
   if (asked?.add) {
     // read as the add box reads it; the page isn't there to say it wasn't
@@ -307,21 +310,23 @@ const trayHere = async () =>
 
 let firstBuild
 
-/** Friday updated itself (Linux/start.sh put the new version in): this window is the old one's, so it starts again. */
-function renewed(status) {
-  firstBuild ??= status.server_build
-  if (!status.server_build || status.server_build === firstBuild || quitting) return
+/** Friday updated itself (Linux/start.sh put the new version in): this window is the old one's, so it starts again, on the
+ * page it was on or with `asked`. Whether it did. */
+function renewed(status, asked) {
+  firstBuild ??= status?.server_build
+  if (!status?.server_build || status.server_build === firstBuild || quitting) return false
   const program = join(ROOT, "current", "window", "friday-window")
   try {
-    if (realpathSync(program) === realpathSync(process.execPath)) return
+    if (realpathSync(program) === realpathSync(process.execPath)) return false
   } catch {
-    return // no window in that version: this one stays
+    return false // no window in that version: this one stays
   }
   quitting = true
   remember()
   app.releaseSingleInstanceLock()
-  app.relaunch({ execPath: program, args: window?.isVisible() ? [] : ["--hidden"] })
+  app.relaunch({ execPath: program, args: asked ?? (window?.isVisible() ? pageArg(window.webContents.getURL()) : ["--hidden"]) })
   app.exit(0)
+  return true
 }
 
 // ---- notifications
