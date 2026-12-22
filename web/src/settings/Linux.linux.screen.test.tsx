@@ -52,6 +52,14 @@ describe("Friday for Linux's page", () => {
     await openFriday("/settings/updates")
     expect(await screen.findByText("When Friday next starts")).toBeTruthy()
     expect(screen.queryByText("When I quit Friday")).toBeNull()
+    // in a browser there's nothing to quit it from
+    expect(screen.getByText("Restart into a downloaded update right away, or put it in the next time Friday starts: when you next log in.")).toBeTruthy()
+  })
+
+  it("in a browser alone, says that what's new in the Inbox isn't told there", async () => {
+    // 22 Dec, the review: a computer with no window for Friday was promised notifications nothing sends
+    await openFriday("/settings/notifications")
+    expect(await screen.findByText("Each new thing in your Inbox that needs you tells you once, from Friday’s own app on this computer. A browser alone doesn’t tell you: look at the Inbox’s count.")).toBeTruthy()
   })
 
   it("says this computer where the Mac's page says this Mac", async () => {

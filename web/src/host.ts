@@ -22,6 +22,9 @@ export function useHere(): Here | undefined {
   return useQuery({ queryKey: ["here"], queryFn: () => ask!(), enabled: !!ask }).data ?? undefined
 }
 
+/** When Friday for Linux next starts, for an update put in then: only its own window can quit it. */
+export const nextStart = (inWindow: boolean): string => (inWindow ? "after you quit it, or when you next log in" : "when you next log in")
+
 /** The gallery's boxes only the Mac app connects (Mac/Sources: CalendarBridge, PlanCalendar, RemindersBridge,
  * ThingsBridge): the Mac's calendars, the plan on the iPhone (a calendar on the Mac), Apple Reminders and Things. */
 export const MAC_ONLY = new Set(["mac-calendars", "mac-plan", "reminders", "things"])

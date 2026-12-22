@@ -4,16 +4,22 @@
 import { Seg } from "@/components/fr/controls"
 import { useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
-import { useOnLinux } from "@/host"
+import { useHere, useOnLinux } from "@/host"
 import { Field, SectionHead } from "./SettingsPage"
 
 export function InboxNotifications() {
   const notify = (useSettings().data as Record<string, unknown> | undefined)?.notify as { inbox?: boolean } | undefined
-  const where = useOnLinux() ? "on this computer, from Friday’s own window or the top bar" : "on your Mac and your iPhone"
+  const linux = useOnLinux()
+  const here = useHere()
+  const where = !linux
+    ? "on your Mac and your iPhone."
+    : here
+      ? "on this computer, from Friday’s own window or the top bar."
+      : "from Friday’s own app on this computer. A browser alone doesn’t tell you: look at the Inbox’s count."
   const save = useCommand("settings_set", { label: () => "Saved" })
   return (
     <>
-      <SectionHead title="Inbox notifications" note={`Each new thing in your Inbox that needs you tells you once, ${where}.`} />
+      <SectionHead title="Inbox notifications" note={`Each new thing in your Inbox that needs you tells you once, ${where}`} />
       <Field name="Tell me about new things in my Inbox" note="Several at once are told together.">
         <Seg
           options={[

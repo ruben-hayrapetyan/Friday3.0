@@ -111,6 +111,7 @@ it("in a browser on Linux none of it shows", async () => {
 })
 
 it("Settings → Inbox notifications says where they come on Linux, not a Mac or an iPhone", async () => {
+  inTheWindow()
   await openFriday("/settings/notifications")
   // once the server has said it's Friday for Linux
   await screen.findByText("Each new thing in your Inbox that needs you tells you once, on this computer, from Friday’s own window or the top bar.")
@@ -129,4 +130,12 @@ it("the terms' Quit quits the app around the page, not a tab", async () => {
   expect(told).toHaveBeenCalledWith({ quit: true })
   expect(close).not.toHaveBeenCalled()
   close.mockRestore()
+})
+
+describe("what the window can do that a browser can't", () => {
+  it("quit Friday: an update can go in after that too", async () => {
+    inTheWindow()
+    await openFriday("/settings/updates")
+    expect(await screen.findByText("Restart into a downloaded update right away, or put it in the next time Friday starts: after you quit it, or when you next log in.")).toBeTruthy()
+  })
 })

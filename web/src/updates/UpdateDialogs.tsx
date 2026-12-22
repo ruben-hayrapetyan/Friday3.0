@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { H, Icon } from "@/components/fr/controls"
 import { Modal } from "@/dialogs/Dialogs"
-import { useOnLinux } from "@/host"
+import { nextStart, useHere, useOnLinux } from "@/host"
 import { useShell } from "@/shell/ShellContext"
 import { headline, newest, popupOpen, progressLine, shownOf, type UpdateStatus, type UpdateVersion, useLookWhenOpened, useNewPageForNewServer, useSwapWhenReady, useUpdateAct, useUpdates } from "./updates"
 
@@ -49,13 +49,14 @@ function Progress({ status, onStop, onClose }: { status: UpdateStatus; onStop: (
   const done = status.state === "ready"
   const quitting = status.restart === "quit"
   const linux = useOnLinux()
+  const here = useHere()
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ height: 6, borderRadius: 3, background: "color-mix(in srgb, var(--color-text) 10%, transparent)", overflow: "hidden" }}>
         <div style={{ width: `${Math.round((done ? 1 : (status.progress ?? 0)) * 100)}%`, height: "100%", background: "var(--color-accent)", transition: "width .4s" }} />
       </div>
       {done ? (
-        <span>{quitting ? (linux ? "It goes in the next time Friday starts, when you next log in." : "It goes in when you quit Friday, and opens the next time you do.") : linux ? "Friday is restarting into it; this page loads again once it's back…" : "Friday is restarting into it…"}</span>
+        <span>{quitting ? (linux ? `It goes in the next time Friday starts: ${nextStart(!!here)}.` : "It goes in when you quit Friday, and opens the next time you do.") : linux ? "Friday is restarting into it; this page loads again once it's back…" : "Friday is restarting into it…"}</span>
       ) : (
         <>
           <span className="tnum" style={{ color: "var(--color-neutral-400)" }}>{progressLine(status.progress ?? 0, seconds)}</span>

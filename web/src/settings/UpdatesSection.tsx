@@ -10,14 +10,14 @@ import { Seg } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings } from "@/hooks/queries"
 import { headline, lookedAgo, newest, pastedInvite, testCode, testUserLine, type UpdateStatus, useUpdateAct, useUpdates } from "@/updates/updates"
-import { thisComputer, useOnLinux } from "@/host"
+import { nextStart, thisComputer, useHere, useOnLinux } from "@/host"
 import { Field, SectionHead } from "./SettingsPage"
 
 const RESTART = [
   { value: "now" as const, label: "Right away" },
   { value: "quit" as const, label: "When I quit Friday" },
 ]
-// Friday for Linux runs until the computer stops: a downloaded update goes in when it next starts (Linux/start.sh)
+// Friday for Linux runs on without its window: a downloaded update goes in when it next starts (Linux/start.sh)
 const RESTART_LINUX = [RESTART[0], { value: "quit" as const, label: "When Friday next starts" }]
 
 export function UpdatesSection() {
@@ -28,6 +28,7 @@ export function UpdatesSection() {
   const save = useCommand("settings_set", { label: () => "Saved" })
   const busy = status?.state === "checking" || status?.state === "downloading"
   const linux = useOnLinux()
+  const here = useHere()
   return (
     <>
       <SectionHead title="Updates" note="Friday looks for a new version when it opens, when you come back to it after six hours or more, and once a day, and asks before updating." />
@@ -54,7 +55,7 @@ export function UpdatesSection() {
         {status?.message && <span style={{ color: "var(--fr-warn)" }}>{status.message}</span>}
       </Field>
       {status?.checks && <TestUserField status={status} />}
-      <Field name="After updating" note={linux ? "Restart into a downloaded update right away, or put it in the next time Friday starts (when you next log in)." : "Restart into a downloaded update right away, or install it when you quit."}>
+      <Field name="After updating" note={linux ? `Restart into a downloaded update right away, or put it in the next time Friday starts: ${nextStart(!!here)}.` : "Restart into a downloaded update right away, or install it when you quit."}>
         <Seg options={linux ? RESTART_LINUX : RESTART} value={updates?.restart ?? "now"} onPick={(restart) => save({ key: "updates", value: { restart } })} label="When an update goes in" />
       </Field>
     </>
