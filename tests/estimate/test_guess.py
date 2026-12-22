@@ -41,7 +41,7 @@ def test_the_ones_like_it_pulled_a_little_toward_their_kind() -> None:
     found = guess("chem problem set", past)
     assert found.minutes == 165  # five fours of an hour against two of the kind's 1h: nearer the ones like it
     assert found.detail == {
-        "method": "similar", "like": 5, "range_min": [240, 240],
+        "method": "similar", "like": 5, "range_min": [240, 240], "kind_min": 60,
         "used": [{"title": "chem problem set", "minutes": 240}] * 5,
     }  # fmt: skip
 
