@@ -25,15 +25,56 @@ SHORTEST, LONGEST = 15.0, 29.5  # Apple's 15 to 30 seconds, a little under the m
 
 
 def marks(log: str) -> dict[str, float]:
-    """When the tour said the app was on screen ("from") and done ("to"), on this Mac's clock."""
-    return {m[1]: float(m[2]) for m in re.finditer(r"PREVIEW (from|to) (\d+\.\d+)", log)}
+    """When the tour said the app was on screen ("from"), done ("to") and closed ("gone"), on this Mac's clock."""
+    return {m[1]: float(m[2]) for m in re.finditer(r"PREVIEW (from|to|gone) (\d+\.\d+)", log)}
+
+
+LOOKS, SMALL = 10, (22, 48)  # the recording looked through ten times a second, each look this small and gray
+SAME = 6  # how far apart (of 255) two looks at the same still screen may be: the video's own noise
+CLOSES = 50  # how much the screen changes as the app closes, at least (22 Dec: 112; from page to page inside it, 23)
+
+
+def _apart(a: bytes, b: bytes) -> float:
+    return sum(abs(x - y) for x, y in zip(a, b, strict=True)) / len(a)
+
+
+def _from_the_end(raw: Path) -> list[float]:
+    """How far each look at the recording is from its last, the Home Screen, the tour having closed the app."""
+    size = SMALL[0] * SMALL[1]
+    scale = f"fps={LOOKS},scale={SMALL[0]}:{SMALL[1]},format=gray"
+    said = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(raw), "-vf", scale, "-f", "rawvideo", "-"],
+                          capture_output=True, check=True).stdout  # fmt: skip
+    looks = [said[at : at + size] for at in range(0, len(said) - size + 1, size)]
+    return [_apart(look, looks[-1]) for look in looks]
+
+
+def closed_at(raw: Path) -> float:
+    """The second of the recording at which the app closed, which is where the tour is in it: a simulator's recording
+    begins seconds after it's asked for (22 Dec: up to six). It keeps a frame only when something changes, so the still
+    Home Screen after may last a third of a second there."""
+    apart = _from_the_end(raw)
+    at = len(apart)
+    while at and apart[at - 1] < SAME:
+        at -= 1
+    if not at or apart[at - 1] < CLOSES:
+        raise SystemExit("the recording never saw the app close")
+    return at / LOOKS
+
+
+def only_the_app(raw: Path, start: float, length: float) -> None:
+    """A preview may only show the app itself: a cut with the Home Screen in it is refused."""
+    if min(_from_the_end(raw)[int(start * LOOKS) : round((start + length) * LOOKS)]) < SAME:
+        raise SystemExit("the cut shows the Home Screen: Apple takes only the app itself")
 
 
 def span(found: dict[str, float], recording_from: float) -> tuple[float, float]:
-    """The seconds of the recording the preview takes: from "from" to "to", kept to 15–29.5 seconds."""
+    """The seconds of the recording the preview takes: from "from" to "to", 15 at least. A tour past 29.5 is said, not
+    cut: its last pages would be missing (22 Dec: the month's slide and the Inbox were)."""
     start = max(found["from"] - recording_from, 0.0)
-    length = min(max(found["to"] - found["from"], SHORTEST), LONGEST)
-    return start, length
+    toured = found["to"] - found["from"]
+    if toured > LONGEST:
+        raise SystemExit(f"the tour ran {toured:.1f} s: Apple takes up to 30, so shorten FridayPhonePreviewTour")
+    return start, max(toured, SHORTEST)
 
 
 # Apple's App preview specifications (developer.apple.com): H.264 up to High Profile Level 4.0, 30 frames a second at
@@ -89,7 +130,6 @@ def record(out: Path) -> None:
                 time.sleep(1)
             recording = ["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", str(raw)]
             recorder = subprocess.Popen(recording, env=XCODE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            recording_from = time.time()
             time.sleep(2)
             tour = subprocess.run(
                 ["xcodebuild", "test-without-building", "-xctestrun", str(run), "-destination", f"id={udid}",
@@ -103,10 +143,11 @@ def record(out: Path) -> None:
             subprocess.run(["xcrun", "simctl", "status_bar", udid, "clear"], env=XCODE, capture_output=True)
             subprocess.run(["xcrun", "simctl", "shutdown", udid], env=XCODE, capture_output=True)
         found = marks(tour.stdout)
-        if tour.returncode or set(found) != {"from", "to"}:
+        if tour.returncode or set(found) != {"from", "to", "gone"}:
             failed = [line for line in tour.stdout.splitlines() if "error: -[" in line]
             raise SystemExit(f"the tour stopped: {failed or tour.stdout[-2000:]}")
-        start, length = span(found, recording_from)
+        start, length = span(found, found["gone"] - closed_at(raw))
+        only_the_app(raw, start, length)
         recorded = float(probe(raw)["format"]["duration"])
         if start + length > recorded + 0.5:  # the preview past the end of what was recorded: say so, never cut short
             raise SystemExit(f"recorded {recorded:.1f} s, the preview wants {start:.1f}–{start + length:.1f} s")

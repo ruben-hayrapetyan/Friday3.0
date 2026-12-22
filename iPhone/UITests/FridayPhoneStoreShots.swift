@@ -49,8 +49,10 @@ final class FridayPhoneStoreShots: XCTestCase {
         XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
         sleep(1)
         // its now line at the status bar's minute, however long the tour has taken (16 Dec: 2:09 over a 2:10pm line)
-        XCTAssert(app.descendants(matching: .any)["now.slice"].label.contains("2:09pm"),
-                  "the sample's minute: \(app.descendants(matching: .any)["now.slice"].label)")
+        // (the minute from the script, off the sample itself: 22 Dec, the sample was remade at 2pm, and 2:09 stood here)
+        let slice = app.descendants(matching: .any)["now.slice"].label
+        let minute = ProcessInfo.processInfo.environment["MINUTE"] ?? "?"
+        XCTAssert(slice.components(separatedBy: ", ").contains(minute), "\(minute), the status bar's minute: \(slice)")
         shot("2-now")  // the Now bar, opened
         app.swipeDown(velocity: .fast)
         let closed = NSPredicate(format: "exists == false")

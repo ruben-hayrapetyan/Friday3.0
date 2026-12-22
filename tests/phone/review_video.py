@@ -17,7 +17,6 @@ import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).parents[2]
 XCODE = {**os.environ, "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer"}
@@ -28,10 +27,18 @@ SAMPLE = ROOT / "iPhone" / "Resources" / "SampleWeek.json"
 def sample_moment(sample: Path = SAMPLE) -> str:
     """The status bar's time: the minute the sample was made, as its clock starts there (13 Dec: the bar read 2:00
     over a Now line at 1:58pm, then 2:09pm once a busy Mac took nine minutes to plan it). A full UTC time with its
-    milliseconds, as simctl's override takes it."""
+    milliseconds, as simctl's override takes it, which the simulator draws in this Mac's zone, not the sample's (22 Dec,
+    in Vienna: "8:00" over a day at 2pm)."""
     said = json.loads(sample.read_text())
-    local = datetime.fromisoformat(said["made"]).replace(tzinfo=ZoneInfo(said["timezone"]))
-    return local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:00.000Z")
+    here = datetime.fromisoformat(said["made"]).astimezone()  # that hour and minute on this Mac's clock
+    return here.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:00.000Z")
+
+
+def sample_minute(sample: Path = SAMPLE) -> str:
+    """The same minute as Friday writes it on the Now line, "2pm" or "2:09pm", for the screenshots' check."""
+    at = datetime.fromisoformat(json.loads(sample.read_text())["made"])
+    minutes = f":{at:%M}" if at.minute else ""
+    return f"{at.hour % 12 or 12}{minutes}{at:%p}".replace("AM", "am").replace("PM", "pm")
 
 
 BAR = ("--time", sample_moment(), "--batteryState", "charged", "--batteryLevel", "100", "--cellularMode", "active",
