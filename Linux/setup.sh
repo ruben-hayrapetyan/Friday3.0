@@ -53,7 +53,9 @@ repoint() {  # NAME TARGET: $ROOT/NAME points at TARGET, swapped in one step
 }
 if [ "$HERE" != "$(cd "$ROOT/versions" && pwd -P)/$VERSION" ]; then
   rm -rf "$ROOT/versions/.$VERSION.new"
-  cp -a "$HERE" "$ROOT/versions/.$VERSION.new"
+  # linked, not copied, where it was unpacked on the same disk: it's a gigabyte
+  cp -al "$HERE" "$ROOT/versions/.$VERSION.new" 2>/dev/null \
+    || { rm -rf "$ROOT/versions/.$VERSION.new" && cp -a "$HERE" "$ROOT/versions/.$VERSION.new"; }
   rm -rf "${ROOT:?}/versions/$VERSION"
   mv "$ROOT/versions/.$VERSION.new" "$ROOT/versions/$VERSION"
 fi

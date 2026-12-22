@@ -4,6 +4,7 @@ a waiting version in and the one before back when a new one doesn't come up, and
 both, so they run on Linux only: on debian, through remote-run, and on GitHub's Linux machines."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -189,6 +190,30 @@ def test_setup_installs_a_version_and_a_second_one_keeps_the_first_as_previous(t
     assert os.readlink(root / "current") == "versions/0.7.8" and os.readlink(root / "previous") == "versions/0.7.7"
     again = setup(second, root, home)  # the same version again: nothing breaks, previous stays
     assert again.returncode == 0 and os.readlink(root / "previous") == "versions/0.7.7"
+
+
+@pytest.mark.parametrize("same_disk", [True, False])
+def test_setup_links_what_was_unpacked_and_copies_only_from_another_disk(tmp_path: Path, same_disk: bool) -> None:
+    """22 Dec: a gigabyte was unpacked and then copied, so the first open took twice as long as it had to."""
+    home, root = tmp_path / "home", tmp_path / "home" / ".local" / "share" / "friday-app"
+    folder = stand_in(tmp_path / "unpacked" / "friday-0.7.7", "0.7.7")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    if not same_disk:  # cp as it is there: some of it made before it says it can't link
+        (bin_ / "cp").write_text(
+            '#!/bin/bash\n[ "$1" = -al ] && mkdir -p "$3/run.sh" && echo "Invalid cross-device link" >&2 && exit 1\n'
+            f'exec {shutil.which("cp")} "$@"\n'
+        )
+        (bin_ / "cp").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(home), "FRIDAY_APP_ROOT": str(root),
+           "FRIDAY_NO_SYSTEMD": "1", "FRIDAY_UNIT": UNIT, "FRIDAY_PROC": str(home / "no-proc"),
+           "XDG_DATA_HOME": str(home / ".local" / "share"), "XDG_CONFIG_HOME": str(home / ".config")}  # fmt: skip
+    said = subprocess.run([folder / "setup.sh"], capture_output=True, text=True, timeout=60, env=env)
+    assert said.returncode == 0, said.stderr
+    there, unpacked = root / "versions" / "0.7.7" / "run.sh", folder / "run.sh"
+    assert there.read_bytes() == unpacked.read_bytes()
+    assert (there.stat().st_ino == unpacked.stat().st_ino) is same_disk
+    assert sorted(p.name for p in (root / "versions").iterdir()) == ["0.7.7"]
 
 
 def test_setup_clears_what_an_earlier_friday_left_waiting(tmp_path: Path) -> None:
