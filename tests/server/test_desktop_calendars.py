@@ -2,7 +2,9 @@
 started with Friday for Linux once it answers, with the system's Python, its word on how the desktop stands kept for
 the status; started again if it ends; stopped with Friday. A stand-in plays the program."""
 
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -125,18 +127,26 @@ def test_only_friday_for_linux_with_its_reader_has_one(root: Path, tmp_path: Pat
 
 
 def test_the_real_reader_ends_when_friday_is_killed(tmp_path: Path) -> None:
-    """`ends_with`, in the reader itself: Friday killed outright (kill -9) can't stop it."""
+    """`ends_with`, in the reader itself: Friday killed outright (kill -9) can't stop it. Its Friday is named to it, as
+    `--parent` does: looked up by the reader, one already killed was never missed, and the reader stayed."""
     script = Path(__file__).resolve().parents[2] / "Linux" / "calendars.py"
     inner = (
         "import importlib.util, os, sys; spec = importlib.util.spec_from_file_location('c', sys.argv[1]); "
         "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
-        "print(os.getpid(), flush=True); m.ends_with(os.getppid())"
+        "print(os.getpid(), flush=True); m.ends_with(int(sys.argv[2]))"
     )
-    outer = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]]); time.sleep(60)"  # noqa: E501
+    outer = (
+        "import os, subprocess, sys, time; "
+        "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], str(os.getpid())]); time.sleep(60)"
+    )
     friday = subprocess.Popen([sys.executable, "-c", outer, inner, str(script)], stdout=subprocess.PIPE, text=True)
     assert friday.stdout is not None
     pid = int(friday.stdout.readline())
     assert alive(pid)
     friday.kill()
     friday.wait()
-    until(lambda: not alive(pid), 10)
+    try:
+        until(lambda: not alive(pid))
+    finally:
+        with contextlib.suppress(ProcessLookupError):  # never left running, should it not end
+            os.kill(pid, signal.SIGKILL)

@@ -6,6 +6,7 @@ Python as Friday runs it; the real one, on a real desktop's calendars, is tests/
 Friday starts it once it answers, its events come onto the plan, an event made here for one of its calendars goes to
 it and is answered, and it ends with Friday, stopped or killed."""
 
+import contextlib
 import json
 import os
 import signal
@@ -101,5 +102,6 @@ def test_it_ends_with_friday(friday: Friday, how: signal.Signals) -> None:
     friday.process.send_signal(how)
     friday.process.wait(timeout=30)
     if how == signal.SIGKILL:  # the stand-in doesn't look (the real reader does: tests/server/test_desktop_calendars)
-        os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):  # ended already, had it just asked a Friday no longer there
+            os.kill(pid, signal.SIGKILL)
     assert ended(pid)
