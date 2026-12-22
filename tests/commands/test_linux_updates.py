@@ -163,6 +163,16 @@ def test_status_says_its_friday_for_linux(app: App, root: Path) -> None:
     assert app.do("status")["host"] == "linux"
 
 
+def test_a_version_just_put_back_isnt_offered_until_the_next_look_either(app: App, site: Site, root: Path) -> None:
+    """22 Dec, the review: found before it was put in, it stood in the list, its window popping up, until then."""
+    assert launch(app)["versions"][0]["version"] == "0.7.9"
+    (root / "failed").write_text("0.7.9\n")
+    shown = app.do("update_status")
+    assert [v["version"] for v in shown["versions"]] == ["0.7.8"]
+    (root / "failed").write_text("0.7.8\n")
+    assert [v["version"] for v in app.do("update_status")["versions"]] == ["0.7.9"]
+
+
 def test_a_version_put_back_isnt_offered_again_and_settings_says_so(app: App, site: Site, root: Path) -> None:
     """6 Dec, in a systemd container: put back, then a look for updates cleared what Settings said."""
     (root / "failed").write_text("0.7.9\n")

@@ -266,6 +266,8 @@ def status(ctx: Ctx) -> UpdateStatusOut:
     mine = have()
     notes = kv_get(ctx.conn, "update_notes", {}, ctx.user_id)
     newer = [notes[v] for v in kv_get(ctx.conn, "update_newer", [], ctx.user_id) if v in notes]
+    put_back = linux_app.put_back()  # found before it was put in and didn't start: not offered again meanwhile
+    newer = [e for e in newer if e["version"] != put_back]
     if mine:  # what you've since installed isn't offered (a move to the other line is, whatever its number)
         newer = [e for e in newer if net.updates_from(e["version"], mine)]
     checked = kv_get(ctx.conn, "update_checked", None, ctx.user_id)
