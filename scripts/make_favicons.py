@@ -10,6 +10,9 @@ read as a circle inside Google's circle and the F was small. The user's choice: 
 48/96/192, what browsers and search use) the app's own F alone, filling the navy, no ring; the home-screen icon
 (180) and 512 stay the app icon.
 
+22 Dec: the web app's own two (web/public: a phone's Home Screen) come from here as well, the app icon to the edges;
+they had stayed October's placeholder.
+
     uv run --with pillow --with numpy python scripts/make_favicons.py
 """
 
@@ -18,7 +21,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-IMAGES = Path(__file__).resolve().parent.parent / "site" / "images"
+REPO = Path(__file__).resolve().parent.parent
+IMAGES = REPO / "site" / "images"
+APP = REPO / "web" / "public"  # the web app's manifest names these (web/vite.config.ts)
 SMALL = (48, 96, 192)  # the bold F
 F_HEIGHT = 0.62  # of the square: inside Google's circle crop, corners and all
 
@@ -62,8 +67,11 @@ def main() -> None:
         small.resize((size, size), Image.Resampling.LANCZOS).save(IMAGES / f"icon-{size}.png", optimize=True)
     made.resize((512, 512), Image.Resampling.LANCZOS).save(IMAGES / "icon-512.png", optimize=True)
     made.resize((180, 180), Image.Resampling.LANCZOS).save(IMAGES / "icon-180.png", optimize=True)
+    (APP / "icon-512.png").write_bytes((IMAGES / "icon-512.png").read_bytes())
+    made.resize((192, 192), Image.Resampling.LANCZOS).save(APP / "icon-192.png", optimize=True)
     small.save(IMAGES.parent / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
     print(f"made icon-{'/'.join(map(str, SMALL))}.png and favicon.ico (the F), icon-180/512.png (the app icon)")
+    print("and the web app's icon-192/512.png (the app icon)")
 
 
 if __name__ == "__main__":
