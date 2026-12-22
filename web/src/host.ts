@@ -35,7 +35,7 @@ let linux = false
 /** This page is Friday for Linux's: in its own window at once; in a browser, once the server has said so (before that
  * the Mac's, as before there was Linux). */
 export function useOnLinux(): boolean {
-  const said = useStatus().data?.host === "linux" || "fridayHere" in window
+  const said = useStatus().data?.host === "linux" || (typeof window !== "undefined" && "fridayHere" in window)
   useEffect(() => {
     linux = said
   }, [said])
