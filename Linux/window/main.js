@@ -378,6 +378,18 @@ function openAtLogin(on) {
   writeFileSync(LOGIN, `[Desktop Entry]\nType=Application\nName=Friday\nComment=Your week, planned\nExec="${join(ROOT, "friday-open")}" --hidden\nIcon=${join(ROOT, "friday.png")}\nTerminal=false\n`)
 }
 
+/** On from Friday's first opening, as on the Mac (Mac/Sources/Shell.swift LoginItem): its notifications and keys come
+ * from here, so after a restart there were none until you opened it. Then it's yours to switch, in Settings. */
+function openAtLoginOnce() {
+  if (kept.login) return
+  try {
+    openAtLogin(true)
+  } catch (why) {
+    console.error(`friday-window: ${why.message}`)
+  }
+  keep({ login: true })
+}
+
 const fromFriday = (event) => isFridays(event.senderFrame?.url ?? "", server.base)
 
 ipcMain.on("friday", (event, message) => {
@@ -439,6 +451,7 @@ app.whenReady().then(async () => {
     item.setSaveDialogOptions({ defaultPath: join(app.getPath("downloads"), item.getFilename()) }), // you choose where, starting in Downloads
   )
   menus()
+  openAtLoginOnce()
   await follow(process.argv)
   await ensureServer()
   await look()

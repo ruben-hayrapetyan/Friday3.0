@@ -66,6 +66,7 @@ const HOME = path.join(WORK, "home")
 const ROOT = path.join(HOME, ".local/share/friday-app")
 const BIN = path.join(WORK, "bin")
 const RAN = path.join(WORK, "ran.txt")
+const AT_LOGIN = path.join(HOME, ".config/autostart/friday-window.desktop")
 for (const d of [BIN, path.join(ROOT, "versions/1"), path.join(HOME, "Downloads")]) mkdirSync(d, { recursive: true })
 symlinkSync(WINDOW, path.join(ROOT, "versions/1/window"))
 symlinkSync("versions/1", path.join(ROOT, "current"))
@@ -267,14 +268,15 @@ await check("keys", "changed in Settings, the keys change at once; while it wait
 })
 
 await check("keys", "what this desktop has, and opening at login, for Settings", async () => {
-  assert.deepEqual(await inPage("fridayHere()"), { keys: true, asks: false, tray: true, login: false })
-  const file = path.join(HOME, ".config/autostart/friday-window.desktop")
-  await inPage("webkit.messageHandlers.friday.postMessage({ login: true })")
-  await until("the login entry", () => existsSync(file))
-  assert.match(readFileSync(file, "utf8"), new RegExp(`^Exec="${ROOT}/friday-open" --hidden$`, "m"))
-  assert.equal((await inPage("fridayHere()")).login, true)
+  // on from its first opening, as on the Mac and in the approved design (22 Dec, the review: off, said nowhere, so
+  // after a restart nothing told you of an event)
+  assert.deepEqual(await inPage("fridayHere()"), { keys: true, asks: false, tray: true, login: true })
+  assert.match(readFileSync(AT_LOGIN, "utf8"), new RegExp(`^Exec="${ROOT}/friday-open" --hidden$`, "m"))
   await inPage("webkit.messageHandlers.friday.postMessage({ login: false })")
-  await until("taken off", () => !existsSync(file))
+  await until("taken off", () => !existsSync(AT_LOGIN))
+  assert.equal((await inPage("fridayHere()")).login, false)
+  await inPage("webkit.messageHandlers.friday.postMessage({ login: true })")
+  await until("back on", () => existsSync(AT_LOGIN))
 })
 
 await check("keys", "a second start shows the open Friday; its link is followed", async () => {
@@ -386,12 +388,15 @@ await check("staying", "Friday not running: opening it starts the service; one t
   await until("Friday's page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday")
 })
 
-await check("staying", "opened at login it has no window, until it's asked for", async () => {
+await check("staying", "opened at login it has no window, until it's asked for; switched off, it stays off", async () => {
+  await inPage("webkit.messageHandlers.friday.postMessage({ login: false })")
+  await until("taken off", () => !existsSync(AT_LOGIN))
   await ask("press Quit Friday")
   await app.ended
-  app = start("--hidden")
   const icons = lines().filter((l) => l.icon).length
+  app = start("--hidden")
   await until("its icon", () => lines().filter((l) => l.icon).length > icons)
+  assert.ok(!existsSync(AT_LOGIN), "only its first opening switches it on")
   assert.equal((await seen()).length, 0)
   await ask("press Open Friday")
   await until("its window", async () => (await seen()).length === 1)
