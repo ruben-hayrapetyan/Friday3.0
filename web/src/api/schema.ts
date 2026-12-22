@@ -863,7 +863,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Use, or stop using, learned durations or the learned energy map (your approval in suggest mode). */
+        /** Use, or stop using, what you timed for new lengths, or the learned energy map (your approval in suggest mode). */
         post: operations["learn_module"];
         delete?: never;
         options?: never;
@@ -6718,6 +6718,18 @@ export interface components {
             /** Account */
             account: string;
         };
+        /**
+         * GuessOut
+         * @description How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`).
+         */
+        GuessOut: {
+            /** Minutes */
+            minutes: number;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6999,6 +7011,7 @@ export interface components {
         /** ItemDetail */
         ItemDetail: {
             item: components["schemas"]["ItemOut"];
+            guess?: components["schemas"]["GuessOut"] | null;
             /** Blocks */
             blocks: components["schemas"]["BlockOut"][];
             /** Progress */
@@ -7160,6 +7173,8 @@ export interface components {
             } | null;
             /** Guess Min */
             guess_min?: number | null;
+            /** Length By */
+            length_by?: ("you" | "friday") | null;
             /** Buffer Before Min */
             buffer_before_min?: number | null;
             /** Buffer After Min */
@@ -7461,7 +7476,7 @@ export interface components {
             } | null;
             /**
              * Durations Wanted
-             * @default false
+             * @default true
              */
             durations_wanted?: boolean;
             /** Energy */

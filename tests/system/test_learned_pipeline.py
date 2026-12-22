@@ -1,10 +1,9 @@
-"""The learned lengths and hours switch (tests/features.toml: learned: learn_module), the whole pipeline (24 Nov, the
-user: "go through every single functionality of the app and build an extensive test suite"): a real `fridayd serve`,
-the switch flipped over HTTP as Insights does, before anything is learned and after; five timed things finished, and
-the server's own nightly job (moved to the minute just gone, so it runs now) learning their lengths. The tests run in
-order on one server."""
+"""The switches for lengths from what you timed and for learned hours (tests/features.toml: learned: learn_module), the
+whole pipeline (24 Nov, the user: "go through every single functionality of the app and build an extensive test suite"):
+a real `fridayd serve`, the switches flipped over HTTP as Insights does; things timed and finished, and a new one's
+length read from them at once (22 Dec; it waited for the nightly job and a yes before). The tests run in order on one
+server."""
 
-import time
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
@@ -30,75 +29,68 @@ def refused(friday: Friday, command: str, /, **body: Any) -> dict[str, Any]:
     return answer.json()
 
 
-def test_1_switched_on_before_anything_is_learned_its_kept_for_later(friday: Friday) -> None:
+def reading(friday: Friday, n: int, **more: Any) -> dict[str, Any]:
+    return friday.c("add", title=f"Chapter {n} reading", preset="Reading", **more)["item"]
+
+
+def test_1_on_from_the_start_with_nothing_timed_yet(friday: Friday) -> None:
     out = friday.q("learning")
-    assert (out["durations"], out["durations_wanted"], out["energy"]) == (None, False, None)
-    said = friday.c("learn_module", module="durations", use=True)
-    assert said["message"] == "On: Friday adjusts new estimates once it has learned how long things take"
-    assert friday.q("learning")["durations_wanted"] is True
-    assert friday.q("learning")["durations"] is None  # nothing learned yet: nothing made up
+    assert (out["durations"], out["durations_wanted"], out["energy"]) == (None, True, None)
+    made = reading(friday, 1)
+    assert (made["duration_min"], made["length_by"], made["estimate"]["method"]) == (60, "friday", "usual")
+    friday.c("drop", id=made["id"])
 
 
-def test_2_switched_off_again_before_anything_is_learned(friday: Friday) -> None:
-    assert friday.c("learn_module", module="durations", use=False)["message"] == "Off"
-    assert friday.q("learning")["durations_wanted"] is False
-
-
-def test_3_the_good_and_bad_hours_switch_says_its_own_words(friday: Friday) -> None:
+def test_2_the_good_and_bad_hours_switch_says_its_own_words(friday: Friday) -> None:
     said = friday.c("learn_module", module="energy", use=True)
     assert said["message"] == "On: Friday uses your good and bad hours once it has learned them"
     assert friday.q("learning")["energy"] is None
-    assert friday.q("learning")["durations_wanted"] is False  # the other switch stays as it was
+    assert friday.q("learning")["durations_wanted"] is True  # the other switch stays as it was
     assert friday.c("learn_module", module="energy", use=False)["message"] == "Off"
 
 
-def test_4_only_the_two_modules_and_a_yes_or_no(friday: Friday) -> None:
+def test_3_only_the_two_modules_and_a_yes_or_no(friday: Friday) -> None:
     assert refused(friday, "learn_module", module="moods", use=True)["detail"][0]["loc"] == ["body", "module"]
     assert refused(friday, "learn_module", module="durations")["detail"][0]["loc"] == ["body", "use"]
-    assert friday.q("learning")["durations_wanted"] is False
-
-
-@pytest.fixture(scope="module")
-def learned(friday: Friday) -> dict[str, Any]:
-    """Five readings timed and finished over the last days, then the night's job run now: lengths learned."""
-    friday.c("learn_module", module="durations", use=True)  # wanted before it's learned: in use once it is
-    for n in range(5):
-        task = friday.c("add", title=f"Chapter {n + 1} reading", duration_min=60, preset="Reading")["item"]["id"]
-        start = (NOW - timedelta(days=n + 1)).replace(hour=14, minute=0)
-        friday.c("log", id=task, start=local(start), end=local(start + timedelta(minutes=40 + 5 * n)))
-        friday.c("done", id=task)
-    assert counted(friday.q("learning")["progress"]["lengths"]) == {"have": 5, "need": 5}
-    began = datetime.now(ZoneInfo(TZ))
-    time.sleep(61 - began.second)  # into a minute that began after the server's first night job
-    jobs = friday.q("settings")["jobs"]
-    tonight = datetime.now(ZoneInfo(TZ)).strftime("%H:%M")
-    friday.c("settings_set", key="jobs", value=jobs | {"nightly_replan_at": tonight})
-    out = friday.until(lambda: friday.q("learning")["durations"], timeout=150)
-    friday.c("settings_set", key="jobs", value=jobs)
-    return out
-
-
-def test_5_once_learned_what_you_switched_on_is_in_use(friday: Friday, learned: dict[str, Any]) -> None:
-    assert learned["n"] == 5 and learned["in_use"] is True
     assert friday.q("learning")["durations_wanted"] is True
 
 
-def test_6_stopped_and_used_again_once_learned(friday: Friday, learned: dict[str, Any]) -> None:
-    said = friday.c("learn_module", module="durations", use=False)
-    assert said["message"] == "Stopped using learned durations"
+def test_4_what_you_time_is_the_next_ones_length_at_once(friday: Friday) -> None:
+    for n in range(5):
+        task = reading(friday, n + 1, duration_min=60)["id"]
+        start = (NOW - timedelta(days=n + 1)).replace(hour=14, minute=0)
+        friday.c("log", id=task, start=local(start), end=local(start + timedelta(minutes=100 + 5 * n)))
+        friday.c("done", id=task)
     out = friday.q("learning")
-    assert out["durations"]["in_use"] is False and out["durations"]["n"] == 5 and out["durations_wanted"] is False
-    assert friday.c("learn_module", module="durations", use=True)["message"] == "Using learned durations"
-    assert friday.q("learning")["durations"]["in_use"] is True
+    assert out["durations"] == {"in_use": True, "n": 5}
+    assert out["progress"]["lengths"] == {"have": 5, "need": 1, "aside": 0}
+    made = reading(friday, 6)
+    assert made["duration_min"] == 120  # 100 to 120 minutes each, their middle 110, up to a quarter hour
+    assert made["estimate"]["like"] == 5 and made["estimate"]["range_min"] == [100, 120]
 
 
-def test_7_starting_lengths_over_forgets_them(friday: Friday, learned: dict[str, Any]) -> None:
+def test_5_friday_decides_over_a_length_of_yours_and_undo_gives_it_back(friday: Friday) -> None:
+    mine = reading(friday, 7, duration_min=30)["id"]
+    before = friday.q("item", id=mine)
+    assert (before["item"]["length_by"], before["guess"]["minutes"]) == ("you", 120)
+    pressed = friday.http.post("/api/c/edit", json={"id": mine, "duration_min": None}).json()
+    after = friday.q("item", id=mine)["item"]
+    assert (after["duration_min"], after["remaining_min"], after["length_by"]) == (120, 120, "friday")
+    friday.c("undo", command_id=pressed["command_id"])
+    back = friday.q("item", id=mine)["item"]
+    assert (back["duration_min"], back["length_by"]) == (30, "you")
+
+
+def test_6_switched_off_and_on_again(friday: Friday) -> None:
+    assert friday.c("learn_module", module="durations", use=False)["message"] == "New lengths are each kind's usual one"
+    out = friday.q("learning")
+    assert (out["durations"], out["durations_wanted"]) == ({"in_use": False, "n": 5}, False)
+    assert reading(friday, 8)["duration_min"] == 60
+    assert friday.c("learn_module", module="durations", use=True)["message"] == "New lengths come from what you timed"
+    assert reading(friday, 9)["duration_min"] == 120
+
+
+def test_7_starting_lengths_over_forgets_them(friday: Friday) -> None:
     assert friday.c("learn_reset", module="durations")["message"] == "Reset durations"
     assert friday.q("learning")["durations"] is None
-    said = friday.c("learn_module", module="durations", use=True)  # back to waiting for something learned
-    assert said["message"].startswith("On: Friday adjusts new estimates")
-
-
-def counted(progress: dict) -> dict:
-    """How much has been learned and how much it needs; the test users' line also counts what's set aside."""
-    return {k: v for k, v in progress.items() if k in ("have", "need")}
+    assert reading(friday, 10)["duration_min"] == 60

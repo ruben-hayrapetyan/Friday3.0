@@ -32,4 +32,27 @@ export default [
       expect((await find(q, "E2E lab writeup")).status === "todo", "Open again didn't open it on the server")
     },
   },
+  {
+    name: "Friday decides sets the length it says, says where it's from, and is the length that's planned",
+    async run({ open, click, has, until, q, c, day, planned, expect }) {
+      const add = async (more) => (await c("add", { title: "E2E kiln glazing", preset: "Errand", duration_min: 30, ...more })).result.item.id
+      for (let n = 0; n < 3; n++) await c("done", { id: await add(), actual_min: 105 })
+      const id = await add({ due: `${day(3)}T17:00` })
+      const would = (await q("item", { id })).guess.minutes
+      const said = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`)
+      expect(would > 30, `Friday would say ${would} min of work that took 105 three times`)
+      await open(`/todo?item=${id}`)
+      await has(`Your length. Friday would say ${said(would)}.`)
+      await click("Set", { within: "[data-panel=todo-detail]" })
+      await click("Friday decides", { within: "[data-panel=todo-detail]" })
+      await has("Friday’s guess, from 3 like it: 1h 45m each.")
+      await until(`[...document.querySelectorAll("[data-panel=todo-detail] .fr-chip")].find((b) => b.innerText.trim() === "Friday decides")?.getAttribute("aria-pressed") === "true"`, 5000, "the button lit")
+      for (let i = 0; i < 40 && (await q("item", { id })).item.length_by !== "friday"; i++) await new Promise((r) => setTimeout(r, 250))
+      const { item } = await q("item", { id })
+      expect(item.length_by === "friday" && item.duration_min === would, `the server has ${item.duration_min} min by ${item.length_by}`)
+      await planned()
+      const total = (await q("item", { id })).blocks.reduce((sum, b) => sum + (new Date(b.end) - new Date(b.start)) / 60_000, 0)
+      expect(total === would, `planned ${total} min of the ${would} it shows`)
+    },
+  },
 ]

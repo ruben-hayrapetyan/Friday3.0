@@ -3606,7 +3606,7 @@
   },
   "/api/c/learn_module": {
    "post": {
-    "summary": "Use, or stop using, learned durations or the learned energy map (your approval in suggest mode).",
+    "summary": "Use, or stop using, what you timed for new lengths, or the learned energy map (your approval in suggest mode).",
     "operationId": "learn_module",
     "parameters": [
      {
@@ -22143,6 +22143,27 @@
     ],
     "title": "GoogleTasksInput"
    },
+   "GuessOut": {
+    "properties": {
+     "minutes": {
+      "type": "integer",
+      "title": "Minutes"
+     },
+     "detail": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Detail"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "minutes",
+     "detail"
+    ],
+    "title": "GuessOut",
+    "description": "How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`)."
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -22944,6 +22965,16 @@
      "item": {
       "$ref": "#/components/schemas/ItemOut"
      },
+     "guess": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GuessOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "blocks": {
       "items": {
        "$ref": "#/components/schemas/BlockOut"
@@ -23441,6 +23472,21 @@
        }
       ],
       "title": "Guess Min"
+     },
+     "length_by": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "you",
+         "friday"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length By"
      },
      "buffer_before_min": {
       "anyOf": [
@@ -24386,7 +24432,7 @@
      "durations_wanted": {
       "type": "boolean",
       "title": "Durations Wanted",
-      "default": false
+      "default": true
      },
      "energy": {
       "anyOf": [

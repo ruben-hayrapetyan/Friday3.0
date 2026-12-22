@@ -326,7 +326,7 @@ class PaceSettings(Model):
 
 class LearnSettings(Model):
     weights: Literal["off", "suggest", "auto"] = "suggest"
-    durations: Literal["off", "suggest", "auto"] = "suggest"  # learned lengths (§21.7)
+    durations: Literal["off", "suggest", "auto"] = "suggest"  # off: every new length is its kind's usual one (§6.6)
     energy: Literal["off", "suggest", "auto"] = "suggest"  # learned good and bad hours (§21.7)
     drag_weight: float = 3
     prior_sd: float = 1
@@ -510,7 +510,7 @@ class TextSettings(Model):
 class EstimateSettings(Model):
     window_days: int = 365
     area_bonus: float = 0.2
-    min_similarity: float = 0.6
+    min_similarity: float = 0.5  # the share of their words two titles have in common to be alike
     k: int = 5
     min_samples: int = 3
     bias_window: int = 20

@@ -25,7 +25,7 @@ class ItemFields(Model):
     release: str | None = None
     due: str | None = None
     amount: Literal["fixed", "elastic", "target", "open"] | None = None
-    duration_min: int | None = None
+    duration_min: int | None = None  # null: Friday decides, from what you timed (DESIGN §6.6)
     min_min: int | None = None
     ideal_min: int | None = None
     max_min: int | None = None
@@ -110,6 +110,7 @@ class ItemOut(Model):
     remaining_min: int | None  # None for open items
     estimate: dict[str, Any] | None = None
     guess_min: int | None = None  # Friday's own guess at its length, beside yours when you gave one
+    length_by: Literal["you", "friday"] | None = None  # whose length; edit it with null: Friday decides
     buffer_before_min: int | None = None  # an event's gap, or a task's time to get there
     buffer_after_min: int | None = None  # and to get back
     location: str | None = None  # where an event is: its calendar's, or what you typed

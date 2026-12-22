@@ -13,8 +13,9 @@ where its time came from, by what you recorded:
 - untold: nothing recorded says how.
 
 What happens in `MIN_CASES` finishes is offered as a change, never made on its own: nights reached into on the
-evenings it happened become planning time (their margin grows), and a kind you finish faster is planned at the
-share of its length you take. Mornings, events and daytime are reported only: no setting says them better.
+evenings it happened become planning time (their margin grows). The rest are reported only: mornings, events and
+daytime no setting says better, and what you finish faster is in what you timed, which Friday's own lengths read
+(estimate/durations.py); the length you give is the length that's planned.
 """
 
 import math
@@ -27,7 +28,6 @@ from friday.core.time import WEEKDAYS
 FASTER = 0.8  # under this share of the planned length is faster
 MIN_CASES = 3  # finishes before a pattern is offered
 MIN_MIN = 15  # minutes inside a night or an event before they count
-SHARE_FLOOR = 0.5  # a kind is never planned at less than half its length
 MARGIN_MAX = 240  # the most a night's margin can be (settings' SleepDay)
 QUARTER = 15
 
@@ -60,7 +60,6 @@ class Finish:
     planned_min: int | None  # the length Friday planned it at
     actual_min: int | None  # what you recorded, when you did
     worked: tuple[Span, ...] = ()  # recorded sittings with their times
-    scalable: bool = False  # its length is yours or the kind's (Friday's own estimates learn from your times)
 
 
 @dataclass(frozen=True)
@@ -103,19 +102,9 @@ class LaterNights:
 
 
 @dataclass(frozen=True)
-class Speed:
-    """Offer: plan `kind` at `share` of its length."""
-
-    kind: str
-    share: float
-    cases: int
-
-
-@dataclass(frozen=True)
 class Summary:
     hows: list[How]
     nights: LaterNights | None
-    speeds: list[Speed]
     counts: Mapping[str, int]  # way → finishes that used it
 
 
@@ -170,7 +159,7 @@ def summarize(hows: Sequence[How], margins: Mapping[str, int]) -> Summary:
     for how in hows:
         for way in how.ways:
             counts[way] = counts.get(way, 0) + 1
-    return Summary(list(hows), later_nights(hows, margins), speeds(hows), counts)
+    return Summary(list(hows), later_nights(hows, margins), counts)
 
 
 def later_nights(hows: Sequence[How], margins: Mapping[str, int]) -> LaterNights | None:
@@ -190,20 +179,3 @@ def later_nights(hows: Sequence[How], margins: Mapping[str, int]) -> LaterNights
         if e in evenings and margins.get(e, 0) < MARGIN_MAX
     }  # fmt: skip
     return LaterNights(grown, extra, len(used)) if grown else None
-
-
-def speeds(hows: Sequence[How]) -> list[Speed]:
-    """Each kind finished faster in `MIN_CASES` timed finishes of lengths it can scale, by its median share
-    rounded up to a twentieth (never under `SHARE_FLOOR`), the most cases first."""
-    by_kind: dict[str, list[float]] = {}
-    for how in hows:
-        f = how.finish
-        if f.kind and f.scalable and how.speed is not None:
-            by_kind.setdefault(f.kind, []).append(how.speed)
-    out = []
-    for kind, shares in by_kind.items():
-        middle = median(shares)
-        if len(shares) >= MIN_CASES and middle < FASTER:
-            share = max(SHARE_FLOOR, math.ceil(round(middle * 20, 6)) / 20)
-            out.append(Speed(kind, share, len(shares)))
-    return sorted(out, key=lambda s: (-s.cases, s.kind))

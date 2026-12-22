@@ -572,7 +572,7 @@ VERBS = {
         commands.LearnModuleInput,
         True,
         True,
-        "Use, or stop using, learned durations or the learned energy map (your approval in suggest mode).",
+        "Use, or stop using, what you timed for new lengths, or the learned energy map (your approval in suggest mode).",
     ),
     "learn_order": Verb(
         "POST",

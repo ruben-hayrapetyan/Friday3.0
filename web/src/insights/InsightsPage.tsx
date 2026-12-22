@@ -89,7 +89,7 @@ export function InsightsPage() {
               <Heat heat={data.heat} hours={data.heat_hours ?? Array.from({ length: 16 }, (_, i) => i + 8)} weeks={data.weeks} />
               <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>{data.best_hours ?? "Not enough recorded work yet to see a pattern."}</span>
             </Section>
-            <Section title="What Friday learned" note="Suggestions from how you actually work. Nothing changes until you approve.">
+            <Section title="What Friday learned" note="From how you actually work. A suggestion changes nothing until you approve it.">
               <Learned />
             </Section>
             <BeatPlan />
@@ -122,7 +122,7 @@ function Accuracy({ kinds }: { kinds: { kind: string; n: number; median: number;
   const learning = useQuery({ queryKey: ["learning"], queryFn: () => query("learning") }).data
   const use = useCommand("learn_module", { label: (o) => o.result.message ?? "Saved" })
   const durations = learning?.durations as { in_use: boolean; n: number } | null | undefined
-  const on = durations ? !!durations.in_use : !!learning?.durations_wanted
+  const on = !!learning?.durations_wanted
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -157,10 +157,10 @@ function Accuracy({ kinds }: { kinds: { kind: string; n: number; median: number;
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: "var(--radius-md)", background: "var(--color-bg)" }}>
         {/* your choice, from the first click (Friday Notes, 23 Nov: it sprang back off with "Nothing learned yet") */}
-        <Switch on={on} onToggle={() => use({ module: "durations", use: !on })} label="Adjust estimates" />
+        <Switch on={on} onToggle={() => use({ module: "durations", use: !on })} label="Learn lengths from what I timed" />
         <span style={{ display: "flex", flexDirection: "column" }}>
-          <span>Adjust new estimates automatically</span>
-          <span className="fr-kicker">{durations ? `Learned from ${durations.n} finished things.` : on ? `On: Friday adjusts them once it has learned how long things take. ${switchWords(learning?.progress?.lengths ?? {})}` : switchWords(learning?.progress?.lengths ?? {})}</span>
+          <span>Learn lengths from what I timed</span>
+          {learning && <span className="fr-kicker">{switchWords(on, durations)}</span>}
         </span>
       </div>
     </>

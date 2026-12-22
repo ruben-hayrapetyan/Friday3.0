@@ -43,14 +43,19 @@ describe("Insights → Trends", () => {
     expect(screen.getByText(/^Actual time against the estimate, by kind\. \d+ of \d+ finished things were timed; the rest were checked off without a time\.$/)).toBeTruthy()
   })
 
-  it("turns on adjusting new estimates from what it learned", async () => {
+  it("turns lengths from what you timed off and on again", async () => {
     const { user } = await openFriday("/insights?tab=trends")
-    const adjust = await screen.findByRole("switch", { name: "Adjust estimates" })
-    expect(adjust.getAttribute("aria-checked")).toBe("false")
-    expect(await screen.findByText(/^Learned from \d+ finished things\.$/)).toBeTruthy()
-    await user.click(adjust)
+    const learns = await screen.findByRole("switch", { name: "Learn lengths from what I timed" })
+    const inUse = async () => ((await friday.q("learning")) as { durations: { in_use: boolean } }).durations.in_use
+    expect(learns.getAttribute("aria-checked")).toBe("true") // from the start (22 Dec)
+    expect(await screen.findByText(/^From the \d+ finished things you timed, those most like it first\.$/)).toBeTruthy()
+    await user.click(learns)
+    expect((await waitForSent("learn_module")).body).toEqual({ module: "durations", use: false })
+    expect(await screen.findByText("Off: each kind’s usual length.")).toBeTruthy()
+    await waitFor(async () => expect(await inUse()).toBe(false))
+    await user.click(learns)
     expect((await waitForSent("learn_module")).body).toEqual({ module: "durations", use: true })
-    await waitFor(async () => expect(((await friday.q("learning")) as { durations: { in_use: boolean } }).durations.in_use).toBe(true))
+    await waitFor(async () => expect(await inUse()).toBe(true))
   })
 
   it("shows when work gets done, hour by hour, with the pattern in words", async () => {

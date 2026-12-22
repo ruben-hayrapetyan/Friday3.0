@@ -18,8 +18,16 @@ class PlanOut(Model):
     paused: list[int] = []  # events a break pauses: drawn paused, their time free
 
 
+class GuessOut(Model):
+    """How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`)."""
+
+    minutes: int
+    detail: dict[str, Any]
+
+
 class ItemDetail(Model):
     item: ItemOut
+    guess: GuessOut | None = None  # what "Friday decides" (a length of null) would set
     blocks: list[BlockOut]  # a project's: its steps'
     progress: list[dict[str, Any]]
     depends_on: list[dict[str, Any]]
@@ -476,8 +484,8 @@ class LearningOut(Model):
     state: dict[str, Any] | None  # {on, gain, mood} while state inference is on
     proposals: dict[str, Any]  # pending, accepted, refused
     digest: list[str]
-    durations: dict[str, Any] | None = None  # learned lengths: in use, n, error against the old estimator
-    durations_wanted: bool = False  # the switch as you set it, before anything is learned too (23 Nov)
+    durations: dict[str, Any] | None = None  # new lengths from what you timed: in use, and from how many
+    durations_wanted: bool = True  # the switch as you set it, on until you turn it off (22 Dec)
     energy: dict[str, Any] | None = None  # learned hours: in use, observations, the hours where work slips most
     order: OrderOut | None = None  # a kind you keep starting before another that's planned first
     # What each learner has to go on so far, and what it waits for before it can suggest anything: {have, need}.

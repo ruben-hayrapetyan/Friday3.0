@@ -227,7 +227,7 @@ friday/
       state.py                    # dial-seeded hidden state: inference and the gate (opt-in)
       proposals.py                # missing-rule templates and cross-validated gain
       queries.py                  # which comparisons to ask
-      durations.py  energy.py     # learned lengths and the learned energy map (21.7)
+      energy.py                   # the learned energy map (21.7)
     planner/
       snapshot.py                 # db state -> Snapshot (frozen, picklable)
       build.py                    # Snapshot -> Problem (grid, pruning, pins, locks, the rules it adds, 12.6)
@@ -240,7 +240,7 @@ friday/
       registry.py                 # @command decorator, context, transaction, log, undo
       items.py  pins.py  progress.py  series.py  shove.py  settings.py  reviews.py  queries.py
       inbox.py  decisions.py  phone_link.py  ...   # one module per area; the full list is api/verbs.py
-    estimate/durations.py         # length estimates and bias (section 6.6); the learned version is learn/durations.py
+    estimate/durations.py         # Friday's lengths, from what you timed, and bias (section 6.6)
     notify/webhooks.py            # webhooks (22.8); notifications were removed (section 20)
     ingest/                       # ICS feeds, LLM extraction, the calendar sorter, the AI providers (22)
     sync/                         # Google Calendar and Gmail, IMAP mail, Google sign-in
@@ -484,13 +484,13 @@ Projects: an item with children has no amount of its own. Its due date is the la
 
 Two forms come from the words. **Identity text** keeps every word; duplicate checks use it, so problem set 3 and 4 stay different. **Type text** drops numbers; estimates use it, so problem set 3 and 4 count as the same kind of work. **Similarity** is rapidfuzz `token_set_ratio / 100` (1.0 when one set of words contains the other). Rule scopes compare titles by identity text, so `title = "shower"` matches "Shower", "shower!" and every occurrence of a daily Shower series.
 
-**Estimating a missing length** (`estimate/durations.py`). History = completions in the same area (or the same preset if the item has no area) in the last `estimate.window_days` (365) whose actual source is `timer`, `review` or `retro`. The first step that gives a value wins:
+**Estimating a missing length** (`estimate/durations.py` `guess_length`, wired in one place, `commands/estimates.py` `friday_guess`; rewritten 22 Dec). Adding with no length, the "Friday decides" button (a length of null, on `add` and `edit`), the details' "Friday would say" and the Inbox's guess all ask the same function, so the rule can change without the screens. History = completions of any kind in the last `estimate.window_days` (365) whose actual source is `timer`, `review` or `retro`, more than 0 minutes, not on a break, since the last Start over.
 
-1. **Similar past items.** Score = type-text similarity, plus `estimate.area_bonus` (0.2) if the area matches. Keep scores ≥ `min_similarity` (0.6), take the best `k` (5), ties to the most recent. With at least `min_samples` (3), the estimate is the **median** of their actual minutes.
-2. **Group median.** The median of the whole history, if it has at least `min_samples` rows.
-3. **Preset default** length.
+1. **What its kind takes.** The median of the history of its preset, once there are `min_samples` (3); until then the preset's usual length.
+2. **Those like it.** Two titles are alike when they share at least `min_similarity` (0.5) of the longer one's words, whole words, numbers out, each with its own tag's words in; sharing only the tag isn't alike. Its own tag's first (`area_bonus`, for the order only), then the most alike, then the latest: the best `k` (5).
+3. **The guess.** The median of those, pulled toward the kind's in log minutes with the weight of two of them. With none alike, the kind's.
 
-The result is rounded up to whole units. `estimate_detail` stores the method, every past item used with its time and score, the median, and the range, so the app can say *"3.5 h (range 3–4 h), from 3 similar: PS1 3.5 h, PS2 4 h, PS3 3 h"*. `friday_estimate_units` is computed for every new item, even when you give a length, so Friday's own accuracy can be measured.
+It is rounded up to a quarter hour, one best guess, the same with a hard deadline or without: a margin would be its own line, not hidden in the guess. `estimate_detail` stores `method` (`similar`, `kind` or `usual`), how many were alike, each with its minutes, and their range, so the details say *"Friday's guess, from your last 5 like it: 1h 50m to 7h 2m."* or that nothing is like it yet and it is what the kind usually takes. `friday_estimate_units` is computed for every new item, even when you give a length, so Friday's own accuracy can be measured. A length you gave changes only when you change it or press the button; one Friday decided is decided again when the title's words, the tag or the kind change. **The length shown is the length planned**, except for work you run over on, whose cushion the details say (`planner/cushion.py`). Until 22 Dec a kind could also be planned at a share of its length (75%), said nowhere.
 
 **How your estimates run.** Per area, take the last `bias_window` (20) completions that have both your typed estimate and a real actual time. Ratio = actual ÷ your estimate. With at least `bias_min_samples` (5) ratios, let m be the median and consistency the share of ratios on the same side of 1 as m. If m > `bias_threshold` (1.15) or m < 1 / 1.15, and consistency ≥ `bias_consistency` (0.7), quick-add suggests your estimate × m (rounded up) next to the length chip. Accepting sets `duration_source = estimate` and keeps your typed value in `your_estimate_units`. Ratios always use what you typed, never an accepted correction, so corrections don't feed back into the ratio. Learning (section 21) replaces this in M9.
 
@@ -1233,7 +1233,7 @@ A shove that matches an open tentative item ("Is this Store run?") was designed 
 ### 15.6 Replans as time passes
 
 - `tick` (every `jobs.tick_replan_min`, 15 min): a warm replan if a block boundary has passed since the last plan.
-- `nightly` (`jobs.nightly_replan_at`, 3:30am): end-of-day assumptions for the previous planning day, series materialization, refits of learned lengths and the energy map, a backup, then a cold full replan.
+- `nightly` (`jobs.nightly_replan_at`, 3:30am): end-of-day assumptions for the previous planning day, series materialization, a refit of the energy map, a backup, then a cold full replan.
 
 ---
 
@@ -1300,7 +1300,7 @@ The result is a ranked list of (action, late hours saved, side effects), shown a
 | `energy_map` | 7 × 48 half-hour cells, points per hour (default all 0) |
 | `learn` | weights "suggest" (off / suggest / auto), durations "suggest", energy "suggest" (21.7), drag_weight 3, prior_sd 1, theta_min 0.02, answer_scale 0.05, state_inference "off", state_gate_nats 2, proposals "ask" (off / ask), proposal_from_week 6, proposal_every_weeks 2, proposal_min_gain 0.114, proposal_min_comparisons 40, questions_per_day 3, questions_per_week 15, query_stop_disagreement 0.2 (section 21) |
 | `text` | abbreviations, numbered words, stopwords (section 6.6) |
-| `estimate` | window_days 365, area_bonus 0.2, min_similarity 0.6, k 5, min_samples 3, bias_window 20, bias_min_samples 5, bias_threshold 1.15, bias_consistency 0.7 (section 6.6) |
+| `estimate` | window_days 365, area_bonus 0.2, min_similarity 0.5, k 5, min_samples 3, bias_window 20, bias_min_samples 5, bias_threshold 1.15, bias_consistency 0.7 (section 6.6) |
 | `notify` | app_url (where your phone reaches Friday, for the links in the Friday calendar's events), morning_brief true. What else it held went with notifications (section 20) |
 | `jobs` | nightly_replan_at "03:30", tick_replan_min 15, backup_keep 14 |
 | `server` | port 8765, data_dir "~/.local/share/friday", log_level "info", allow_plugins true |
@@ -1405,7 +1405,7 @@ web/src/
   todo/           the To-do page and drawer: quick add, lists, logging work
   projects/ projects-v2/   projects, exams and their prep
   inbox/          the Inbox: suggestions, decisions, questions, the review
-  insights/       how weeks went, learned lengths, comparisons
+  insights/       how weeks went, lengths from what you timed, comparisons
   rules/          the Rules page
   settings/       Settings
   body/           meals and sleep
@@ -1742,25 +1742,11 @@ Both learn from what you actually did, never from comparisons, and only from day
 mustn't teach Friday that you're slow). Both are new modules of the learned profile with their own mode
 (`learn.durations`, `learn.energy`: off / suggest / auto, default suggest) and their own reset.
 
-**Durations** (`learn/durations.py`, replacing step 1–2 of §6.6's estimator; your typed lengths and the bias
-correction stay as they are).
-
-- **Data.** Completions whose actual source is `timer`, `review` or `retro`, in the last `estimate.window_days`,
-  each as log(actual minutes), with its area, its preset and its *kind*: the cluster of its type text (titles with
-  similarity ≥ `estimate.min_similarity` link into one kind, single linkage; "problem set 3" and "problem set 4"
-  are one kind).
-- **Model.** log m = μ + a_area + p_preset + k_kind + ε, with a, p, k drawn from N(0, τ²) per level and ε ~ N(0, σ²).
-  Fitted nightly by empirical Bayes: σ and the τ's by maximum marginal likelihood (a few hundred rows; scipy,
-  milliseconds), the offsets as their posterior means, so a kind seen twenty times stands on its own and one seen
-  twice is pulled toward its area and preset, the more so the less kinds differ in your history.
-- **Prediction** for a new item: the posterior predictive mean and variance of log m from its area, preset and
-  kind (unknown levels contribute 0 and their τ² of variance). **p50** for flexible items, **p80**
-  (mean + 0.84 sd) for hard-deadline items, rounded up to whole units. `estimate_detail` keeps the level offsets,
-  the rows behind the kind, and the p50–p80 range, so the drawer can say *"~3 h (2.5–4 h): problem sets in CS
-  1110 run 3 h; this kind, 4 done"*.
-- **Below 5 completions in all**, the §6.6 estimator is used unchanged.
-- **Gate.** Each night the model is scored on the last 20 completions it didn't see (rolling), against §6.6's
-  estimator; in `suggest` mode the weekly digest offers to switch once its median absolute log error is lower.
+**Durations.** Friday's lengths read what you timed directly (§6.6), from the first thing timed, on until you switch it
+off (`learn.durations` off, or the switch in Insights; the two are one switch). Off, every new length is its kind's usual one.
+Until 22 Dec a model was fitted here nightly (log minutes by area, preset and title cluster, empirical Bayes; the 80th
+percentile for hard deadlines) and offered once it scored better on held-out work. In real use its guesses ran about twice
+too long: its clusters matched titles by their letters, and it showed the cautious end as the guess.
 
 **Energy map** (`learn/energy.py`; settings `energy_map` stays yours, the learned part is added to it).
 
