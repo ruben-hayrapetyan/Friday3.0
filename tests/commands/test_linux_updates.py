@@ -391,6 +391,14 @@ def test_a_version_put_back_is_named_as_people_see_it(root: Path, monkeypatch: p
     assert ".3.1" not in said and ".2.1" not in said
 
 
+def test_the_app_menus_icon_is_fridays() -> None:
+    """22 Dec: it was the web app's, October's placeholder. The app icon as the Mac has it, its corners rounded: a Linux
+    desktop shows it as it is."""
+    build = (Path(__file__).parents[2] / "Linux" / "build.sh").read_text()
+    assert 'install -m 0644 "$REPO/site/images/icon.png" "$STAGE/friday.png"' in build
+    assert (Path(__file__).parents[2] / "site" / "images" / "icon.png").is_file()
+
+
 def test_linux_builds_a_four_number_version(tmp_path: Path) -> None:
     """Linux/build.sh takes VERSION's whole number (16 Dec); it stops at once, with no web app to build, past the
     check it used to fail."""

@@ -43,7 +43,7 @@ for script in setup.sh start.sh run.sh service.sh friday-open uninstall.sh; do
   install -m 0755 "$REPO/Linux/$script" "$STAGE/$script"
 done
 install -m 0644 "$REPO/Linux/ask.py" "$STAGE/ask.py"
-install -m 0644 "$REPO/web/public/icon-512.png" "$STAGE/friday.png"
+install -m 0644 "$REPO/site/images/icon.png" "$STAGE/friday.png"
 printf '%s\n' "$VERSION" > "$STAGE/VERSION"
 # what run.sh gives the server: its version and build, and where it looks for updates (commands/updates.py)
 cat > "$STAGE/app.env" <<EOF
