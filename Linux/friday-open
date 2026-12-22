@@ -8,7 +8,6 @@
 #   friday-open --serve                          only starts Friday and waits until it answers; says why if it doesn't
 ROOT="$(cd "$(dirname "$0")" && pwd -P)"
 UNIT="${FRIDAY_UNIT:-friday}"
-PORT="${FRIDAY_PORT:-8765}"
 PY="$ROOT/current/friday/python/bin/python3.12"
 WINDOW="$ROOT/current/window/friday-window"
 
@@ -20,11 +19,16 @@ if [ -z "${FRIDAY_FROM_PACKAGE:-}" ] && [ -x "$PACKAGE/open" ] && [ -f "$PACKAGE
   exec "$PACKAGE/open" "$@"
 fi
 
-answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$PORT")" ]; }
+port() {  # yours: run.sh picks it as Friday starts (ask.py port)
+  local kept="${FRIDAY_PORT:-$(cat "$ROOT/port" 2>/dev/null)}"
+  [[ "$kept" =~ ^[0-9]+$ ]] && echo "$kept" || echo 8765
+}
+ask() { "$PY" "$ROOT/current/ask.py" "$1" "$(port)" "${@:2}"; }
+answering() { [ -n "$(ask status)" ]; }
 # Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep
 # from 11:30pm to 7:30am, which Setup then asks about; only while Friday isn't set up, never over what you chose.
 set_up() {
-  if ! "$PY" "$1/current/ask.py" ready "$PORT"; then
+  if ! ask ready; then
     "$PY" -m friday.server.main init --bedtime 23:30 --wake 07:30 >/dev/null 2>&1 \
       || "$PY" -m friday.server.main init --timezone "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" \
         --bedtime 23:30 --wake 07:30 >/dev/null 2>&1
@@ -32,15 +36,15 @@ set_up() {
 }
 serve() {  # Friday answering, started if it wasn't; else why not, on stderr
   if ! answering; then
-    if "$PY" "$ROOT/current/ask.py" taken "$PORT"; then
-      echo "Another program is using Friday's port ($PORT), so Friday can't start." >&2
+    systemctl --user start "$UNIT.service" 2>/dev/null
+    for _ in $(seq 1 "${FRIDAY_PATIENCE:-360}"); do answering && break; sleep 0.5; done
+    if ! answering; then
+      if ask taken; then echo "Another program is using Friday's port ($(port)), so Friday can't start." >&2
+      else echo "Friday didn't start. What it said: journalctl --user -u $UNIT" >&2; fi
       return 1
     fi
-    systemctl --user start "$UNIT.service" 2>/dev/null
-    for _ in $(seq 1 360); do answering && break; sleep 0.5; done
-    answering || { echo "Friday didn't start. What it said: journalctl --user -u $UNIT" >&2; return 1; }
   fi
-  set_up "$ROOT" || true
+  set_up || true
 }
 can_show() {
   [ -x "$WINDOW" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && "$ROOT/current/allow-window.sh" --allowed \
@@ -63,10 +67,16 @@ if ! $BROWSER && [ -z "${FRIDAY_NO_BROWSER:-}" ] && can_show; then
   [ $((SECONDS - began)) -ge 10 ] && exit "$code"
 fi
 [ "${1:-}" != --hidden ] || exit 0  # at login, with no window to wait in the top bar: Friday's service is already on
-if ! why="$(serve 2>&1 >/dev/null)"; then
-  echo "$why" >&2
-  command -v notify-send >/dev/null && notify-send -a Friday Friday "$why" 2>/dev/null
+refuse() {
+  echo "$1" >&2
+  command -v notify-send >/dev/null && notify-send -a Friday Friday "$1" 2>/dev/null
   exit 1
-fi
+}
+why="$(serve 2>&1 >/dev/null)" || refuse "$why"
+WHERE="${PAGE:+/${PAGE#plan}}"
+case "${1:-}" in friday://*)  # done here as the window does it (Linux/window/link.js); "-" when there's no page to open
+  WHERE="$(ask link "$1")" || refuse "$WHERE"
+  [ "$WHERE" != - ] || exit 0 ;;
+esac
 [ -n "${FRIDAY_NO_BROWSER:-}" ] && exit 0  # the tests: started and answering is all
-exec xdg-open "http://127.0.0.1:$PORT/${PAGE:+#/${PAGE#plan}}" >/dev/null 2>&1
+exec xdg-open "http://127.0.0.1:$(port)/${WHERE:+#$WHERE}" >/dev/null 2>&1

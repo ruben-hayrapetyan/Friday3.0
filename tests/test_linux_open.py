@@ -40,7 +40,9 @@ class Computer:
         (version / "friday.png").write_bytes(b"the icon")
         self.up = folder / "up"  # Friday answers while this is here
         self.script(version / "friday/python/bin/python3.12", f'case "$2" in status) [ -e {self.up} ] && echo 7 ;; '
-                    f'taken) [ -e {folder}/taken ] ;; ready) true ;; esac')  # fmt: skip
+                    f'taken) [ -e {folder}/taken ] ;; ready) true ;; '
+                    f'link) cat {folder}/link; [ ! -e {folder}/refused ] ;; esac')  # fmt: skip
+        self.link = folder / "link"  # what Friday's Python says of a friday:// link (tests/test_linux_port.py)
         self.script(self.bin / "systemctl", f'touch "{self.up}"')
         for name in ("xdg-open", "notify-send", "update-desktop-database"):
             self.script(self.bin / name, "")
@@ -55,7 +57,7 @@ class Computer:
 
     def env(self, **more: str) -> dict[str, str]:
         ours = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "DISPLAY": ":99",
-                "FRIDAY_UNIT": "friday-t",
+                "FRIDAY_UNIT": "friday-t", "FRIDAY_PATIENCE": "2",
                 "FRIDAY_PROC": str(self.proc), "FRIDAY_APPARMOR": str(self.apparmor),
                 "XDG_CONFIG_HOME": str(self.home / ".config"),
                 "XDG_DATA_HOME": str(self.home / ".local/share")}  # fmt: skip
@@ -118,11 +120,40 @@ def test_serve_starts_friday_and_says_why_it_cant(computer: Computer) -> None:
     assert computer.open("--serve") == ["systemctl --user start friday-t.service"] and computer.last.returncode == 0
     assert computer.open("--serve") == [] and computer.last.returncode == 0
     computer.up.unlink()
+    computer.script(computer.bin / "systemctl", "")  # started, and never answering
+    start = "systemctl --user start friday-t.service"
+    assert computer.open("--serve") == [start] and computer.last.returncode == 1
+    assert "Friday didn't start" in computer.last.stderr and "journalctl --user -u friday-t" in computer.last.stderr
     (computer.up.parent / "taken").touch()
-    assert computer.open("--serve") == [] and computer.last.returncode == 1
-    assert computer.last.stderr.strip() == "Another program is using Friday's port (8765), so Friday can't start."
-    ran = computer.open(DISPLAY="")
-    assert ran == ["notify-send -a Friday Friday Another program is using Friday's port (8765), so Friday can't start."]
+    assert computer.open("--serve") == [start], "beside another program Friday is started, and moves (ask.py port)"
+    why = "Another program is using Friday's port (8765), so Friday can't start."
+    assert computer.last.stderr.strip() == why and computer.last.returncode == 1
+    assert computer.open(DISPLAY="") == [start, f"notify-send -a Friday Friday {why}"]
+
+
+def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:
+    """Moved from 8765 when it started: another person's Friday or another program had it (22 Dec, the review)."""
+    computer.script(computer.bin / "systemctl", f'touch "{computer.up}"; echo 8767 > "{computer.root}/port"')
+    assert computer.open(DISPLAY="") == [BROWSER[0], "xdg-open http://127.0.0.1:8767/"]
+    assert "python3.12" in computer.said.read_text() and "status 8767" in computer.said.read_text()
+    assert computer.open("todo", DISPLAY="") == ["xdg-open http://127.0.0.1:8767/#/todo"]
+    for bad in ("", "x y", "87 67"):
+        (computer.root / "port").write_text(bad)
+        assert computer.open(DISPLAY="") == ["xdg-open http://127.0.0.1:8765/"], bad
+    assert computer.open(DISPLAY="", FRIDAY_PORT="9100") == ["xdg-open http://127.0.0.1:9100/"]
+
+
+def test_a_link_without_a_window_is_still_done(computer: Computer) -> None:
+    computer.link.write_text("-\n")
+    assert computer.open("friday://add?text=essay 3h", DISPLAY="") == [BROWSER[0]], "added; no page nobody asked for"
+    assert "link 8765 friday://add?text=essay 3h" in computer.said.read_text()
+    computer.link.write_text("/settings/updates\n")
+    assert computer.open("friday://join?invite=x", DISPLAY="") == ["xdg-open http://127.0.0.1:8765/#/settings/updates"]
+    computer.link.write_text("“essay” wasn't added: Friday didn't answer.\n")
+    (computer.up.parent / "refused").touch()
+    said = computer.open("friday://add?text=essay", DISPLAY="")
+    assert said == ["notify-send -a Friday Friday “essay” wasn't added: Friday didn't answer."]
+    assert computer.last.returncode == 1
 
 
 @pytest.mark.parametrize(

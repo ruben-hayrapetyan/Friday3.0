@@ -17,9 +17,13 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 VERSION="$(tr -d '[:space:]' < "$HERE/VERSION")"
+case "$VERSION" in  # as Friday says it everywhere (sync/updates.py shown): never its last number, whose line it is
+  *.*.*.0) SHOWN="${VERSION%.0}" ;;
+  *.*.*.1) SHOWN="${VERSION%.1} (test)" ;;
+  *) SHOWN="$VERSION" ;;
+esac
 ROOT="${FRIDAY_APP_ROOT:-$HOME/.local/share/friday-app}"
 UNIT="${FRIDAY_UNIT:-friday}"
-PORT="${FRIDAY_PORT:-8765}"
 PASS="" OPEN=true
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -87,10 +91,15 @@ systemctl --user enable "$UNIT.service" >/dev/null 2>&1
 systemctl --user restart "$UNIT.service"
 
 PY="$ROOT/current/friday/python/bin/python3.12"
-answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$PORT")" ]; }
+port() {  # yours: run.sh picks it as Friday starts (ask.py port)
+  local kept="${FRIDAY_PORT:-$(cat "$ROOT/port" 2>/dev/null)}"
+  [[ "$kept" =~ ^[0-9]+$ ]] && echo "$kept" || echo 8765
+}
+answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$(port)")" ]; }
 echo "==> Waiting for Friday to answer (the first start takes a minute)"
 for _ in $(seq 1 360); do answering && break; sleep 0.5; done
-answering || die "Friday's service didn't answer on port $PORT. What it said: journalctl --user -u $UNIT"
+answering || die "Friday's service didn't answer on port $(port). What it said: journalctl --user -u $UNIT"
+PORT="$(port)"
 # Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep
 # from 11:30pm to 7:30am, which Setup then asks about; only while Friday isn't set up, never over what you chose.
 set_up() {

@@ -13,4 +13,6 @@ set +a
 export FRIDAY_APP_HOST=linux FRIDAY_APP_PATH="$ROOT" FRIDAY_UPDATE_DIR="$ROOT/updates"
 export NUMBA_CPU_NAME=generic PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 export NUMBA_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/friday/planner"
-exec "$HERE/friday/python/bin/python3.12" -m friday.server.main serve ${FRIDAY_PORT:+--port "$FRIDAY_PORT"}
+# yours, wherever it is: 8765, or the port it moved to beside another person's Friday or another program (ask.py)
+PORT="${FRIDAY_PORT:-$("$HERE/friday/python/bin/python3.12" "$HERE/ask.py" port "$ROOT")}"
+exec "$HERE/friday/python/bin/python3.12" -m friday.server.main serve ${PORT:+--port "$PORT"}

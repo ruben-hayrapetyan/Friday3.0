@@ -28,7 +28,7 @@ const ICON = join(HERE, "friday.png")
 const STARTING = join(HERE, "starting.html")
 const PICTURE = nativeImage.createFromPath(ICON).resize({ width: 128, height: 128, quality: "best" }) // sent whole with each notification
 const LOGIN = join(CONFIG, "autostart", `${UNIT}-window.desktop`)
-const server = new FridayServer(process.env.FRIDAY_PORT || "8765")
+const server = new FridayServer(() => process.env.FRIDAY_PORT || keptPort(ROOT))
 const wayland = process.env.XDG_SESSION_TYPE === "wayland"
 
 app.setName("Friday")

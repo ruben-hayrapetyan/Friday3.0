@@ -1,17 +1,122 @@
-"""What Friday for Linux's scripts ask Friday's server (setup.sh, friday-open), with Friday's own Python: a fresh
-Ubuntu has no curl.
+"""What Friday for Linux's scripts ask Friday's server (setup.sh, run.sh, friday-open), with Friday's own Python: a
+fresh Ubuntu has no curl. Only ever your own Friday: another person's on this computer isn't asked, or told, anything.
 
-    ask.py status PORT        prints the server's pid when Friday answers on PORT; nothing otherwise
+    ask.py port ROOT          prints the port your Friday has, and keeps it in ROOT/port: 8765, or the next free one
+                              where another person's Friday or another program has that; once moved, it stays
+    ask.py status PORT        prints the server's pid when your Friday answers on PORT; nothing otherwise
     ask.py ready PORT         exits 0 when Friday is set up (a time zone and sleep: its first start's init done)
-    ask.py taken PORT         exits 0 when something that isn't Friday answers on PORT
+    ask.py taken PORT         exits 0 when something that isn't your Friday answers on PORT
     ask.py join PORT PASS     joins as a test user with a pass from their page; prints "joined" or what was said
+    ask.py link PORT LINK     does what a friday:// link asks (Linux/window/link.js), for a Linux that can't show the
+                              window; prints the page to open, "-" for none, or why it couldn't
 """
 
 import contextlib
 import json
+import os
+import re
+import socket
 import sys
+import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+from urllib.parse import unquote
+
+FIRST = 8765
+WAITS = 3.0  # seconds for a Friday just stopped to let go of its port
+PAGES = {"plan": "/", **{p: f"/{p}" for p in ("todo", "projects", "inbox", "insights", "rules", "settings")}}
+INVITE = re.compile(r"[A-Za-z0-9_-]{16,}")
+
+
+def mine(port: int) -> bool:
+    """Nobody but you listens on that port, as Linux lists it (server.js reads the same). Where it doesn't say, yes."""
+    for table in ("tcp", "tcp6"):
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            rows = Path(os.environ.get("FRIDAY_PROC", "/proc"), "net", table).read_text().splitlines()[1:]
+            for row in rows:
+                _, local, _, state, _, _, _, uid, *_ = row.split()
+                if state == "0A" and int(local.rsplit(":", 1)[1], 16) == port and int(uid) != os.getuid():
+                    return False
+    return True
+
+
+def free(port: int) -> bool:
+    with socket.socket() as trying:
+        trying.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # as the server does: one just closed is free
+        try:
+            trying.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def choose(root: Path) -> int:
+    kept = root / "port"
+    port = FIRST
+    with contextlib.suppress(OSError, ValueError):
+        said = int(kept.read_text())
+        port = said if 1024 <= said <= 65535 else FIRST
+    until = time.monotonic() + WAITS
+    while not (there := free(port)) and mine(port) and time.monotonic() < until:
+        if status(str(port)):
+            there = True  # your own Friday, on its way out: its port stays yours
+            break
+        time.sleep(0.1)
+    if not there:
+        port = next((p for p in range(FIRST, min(FIRST + 200, 65536)) if free(p)), port)
+    with contextlib.suppress(OSError):  # a full disk: this start still has a port
+        new = root / f".port.{os.getpid()}"
+        new.write_text(f"{port}\n")
+        new.replace(kept)
+    return port
+
+
+def status(port: str) -> str:
+    if mine(int(port)):
+        with contextlib.suppress(OSError, ValueError):
+            return str(ask(port, "/api/q/status").get("server_pid") or "")
+    return ""
+
+
+def link(port: str, asked: str) -> tuple[int, str]:
+    found = re.fullmatch(r"friday://([a-z]+)/?(?:\?(.*))?", asked, re.IGNORECASE | re.DOTALL)
+    what, query = (found[1].lower(), found[2] or "") if found else ("", "")
+    given = {k: unquote(v) for k, _, v in (part.partition("=") for part in reversed(query.split("#")[0].split("&")))}
+    if what == "add":
+        text = unquote(re.sub(r"^.*?(?:^|&)text=|^(?!.*(?:^|&)text=).*$", "", query, count=1, flags=re.DOTALL)).strip()
+        if not text or len(text) > 500:
+            return 0, "-"
+        try:
+            ask(port, "/api/c/add", {"text": text}, timeout=30)
+        except (OSError, ValueError):
+            return 1, f"“{text}” wasn't added: Friday didn't answer."
+        return 0, "-"
+    if what == "open":
+        return 0, PAGES.get((given.get("page") or "plan").lower(), "-")
+    if what == "new":
+        return 0, "/" if given.get("what", "").lower() == "event" else "/todo"
+    if what == "join" and INVITE.fullmatch(given.get("invite", "")):
+        code, said = join(port, given["invite"])
+        return (0, "/settings/updates") if code == 0 else (code, f"Friday couldn't join: {said}")
+    return 0, "-"
+
+
+def join(port: str, invite: str) -> tuple[int, str]:
+    if not mine(int(port)):
+        return 1, "your Friday isn't running"
+    try:
+        said = ask(port, "/api/c/update_test_invite", {"invite": invite}, timeout=60)
+    except urllib.error.HTTPError as refused:
+        try:
+            return 1, str(json.loads(refused.read()).get("message") or refused)
+        except ValueError:
+            return 1, str(refused)
+    except OSError as wrong:
+        return 1, str(wrong)
+    said = said.get("result", said)  # a command's answer comes as {"result": …}
+    joined = (said.get("test_user") or {}).get("device")
+    return (0, "joined") if joined else (1, "not joined")
 
 
 def ask(port: str, path: str, body: dict | None = None, timeout: float = 2) -> dict:
@@ -22,43 +127,34 @@ def ask(port: str, path: str, body: dict | None = None, timeout: float = 2) -> d
         return json.loads(answer.read())
 
 
-def main(what: str, port: str, *rest: str) -> int:
+def main(what: str, *rest: str) -> int:
+    if what == "port":
+        print(choose(Path(rest[0])))
+        return 0
+    port = rest[0] if rest else ""
     if what == "status":
-        with contextlib.suppress(OSError, ValueError):
-            print(ask(port, "/api/q/status").get("server_pid") or "")
+        if pid := status(port):
+            print(pid)
         return 0
     if what == "ready":
         try:
-            return 0 if ask(port, "/api/q/status").get("ready") else 1
+            return 0 if mine(int(port)) and ask(port, "/api/q/status").get("ready") else 1
         except (OSError, ValueError):
             return 1
     if what == "taken":
+        if not mine(int(port)):
+            return 0
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2).close()
         except urllib.error.HTTPError:
             return 0  # something answers, if not with a page
         except OSError:
             return 1
-        try:
-            return 1 if ask(port, "/api/q/status").get("server_pid") else 0
-        except (OSError, ValueError):
-            return 0
-    if what == "join":
-        try:
-            said = ask(port, "/api/c/update_test_invite", {"invite": rest[0]}, timeout=60)
-        except urllib.error.HTTPError as refused:
-            try:
-                print(json.loads(refused.read()).get("message") or refused)
-            except ValueError:
-                print(refused)
-            return 1
-        except OSError as wrong:
-            print(wrong)
-            return 1
-        said = said.get("result", said)  # a command's answer comes as {"result": …}
-        joined = (said.get("test_user") or {}).get("device")
-        print("joined" if joined else "not joined")
-        return 0 if joined else 1
+        return 1 if status(port) else 0
+    if what in ("join", "link"):
+        code, said = (join if what == "join" else link)(port, rest[1])
+        print(said)
+        return code
     print(__doc__, file=sys.stderr)
     return 2
 

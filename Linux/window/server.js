@@ -1,14 +1,48 @@
 // Friday's server on this computer (its own systemd service), as the Mac app talks to its own (Mac/Sources/Server.swift).
+import { readFileSync } from "node:fs"
+
+/** Nobody but you listens on that port, as Linux lists it (Linux/ask.py `mine`, the same): another person's Friday on
+ * this computer isn't asked, or told, anything. Where it doesn't say, yes. */
+export function mine(port, proc = process.env.FRIDAY_PROC || "/proc", me = process.getuid?.()) {
+  for (const table of ["tcp", "tcp6"]) {
+    let rows = []
+    try {
+      rows = readFileSync(`${proc}/net/${table}`, "utf8").split("\n").slice(1)
+    } catch {
+      continue
+    }
+    for (const row of rows) {
+      const [, local, , state, , , , uid] = row.trim().split(/\s+/)
+      if (state === "0A" && parseInt(local.split(":")[1], 16) === Number(port) && Number(uid) !== me) return false
+    }
+  }
+  return true
+}
+
+/** Where your Friday answers: run.sh picks it as Friday starts (Linux/ask.py `port`), kept in Friday's folder. */
+export function keptPort(root) {
+  try {
+    return /^\d+$/.exec(readFileSync(`${root}/port`, "utf8").trim())?.[0] ?? "8765"
+  } catch {
+    return "8765"
+  }
+}
 
 export class FridayServer {
   patience = 5000
 
+  /** `port`: read each time, since Friday may start on another (Linux/run.sh). */
   constructor(port) {
-    this.base = `http://127.0.0.1:${port}`
+    this.port = port
   }
 
-  /** A query's answer; null when Friday isn't answering. */
+  get base() {
+    return `http://127.0.0.1:${this.port()}`
+  }
+
+  /** A query's answer; null when your Friday isn't answering. */
   async get(query) {
+    if (!mine(this.port())) return null
     try {
       const said = await fetch(`${this.base}/api/q/${query}`, { signal: AbortSignal.timeout(this.patience) })
       return said.ok ? await said.json() : null
@@ -19,6 +53,7 @@ export class FridayServer {
 
   /** A command; whether it was done. */
   async send(command, body = {}) {
+    if (!mine(this.port())) return false
     try {
       const said = await fetch(`${this.base}/api/c/${command}`, {
         method: "POST",

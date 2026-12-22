@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { test } from "node:test"
-import { FridayServer, isFridays, opensOutside } from "../server.js"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { FridayServer, isFridays, keptPort, mine, opensOutside } from "../server.js"
 
 test("only Friday's own pages stay in the window", () => {
   const base = "http://127.0.0.1:8765"
@@ -18,7 +21,7 @@ test("only the web, mail and phone numbers are handed to the desktop", () => {
 async function answering(handler) {
   const web = createServer(handler)
   await new Promise((r) => web.listen(0, "127.0.0.1", r))
-  return { server: new FridayServer(web.address().port), close: () => (web.closeAllConnections(), web.close()) }
+  return { server: new FridayServer(() => web.address()?.port ?? 1), close: () => (web.closeAllConnections(), web.close()) }
 }
 
 test("reads and commands, as the Mac app sends them", async () => {
@@ -55,4 +58,50 @@ test("nothing there, or one that never answers: null, soon", async () => {
   assert.equal(await slow.server.get("status"), null)
   assert.ok(Date.now() - began < 1000)
   slow.close()
+})
+
+// 22 Dec, the review: with two people on one computer, the second one's window showed the first one's Friday
+const row = (port, uid, state = "0A") => `   0: 0100007F:${port.toString(16).toUpperCase().padStart(4, "0")} 00000000:0000 ${state} 00000000:00000000 00:00000000 00000000  ${uid}        0 1 1 0 100 0 0 10 0`
+function listening(...rows) {
+  const proc = mkdtempSync(join(tmpdir(), "friday-proc-"))
+  mkdirSync(join(proc, "net"))
+  writeFileSync(join(proc, "net/tcp"), ["  sl  local_address rem_address   st", ...rows, ""].join("\n"))
+  return proc
+}
+
+test("only a port nobody else listens on is yours", () => {
+  const proc = listening(row(8765, 1001), row(8766, 1000), row(8767, 1001, "01"))
+  assert.ok(!mine(8765, proc, 1000))
+  assert.ok(mine(8766, proc, 1000))
+  assert.ok(mine("8767", proc, 1000), "a connection through it, not a program waiting on it")
+  assert.ok(mine(9000, proc, 1000) && mine(8765, "/nowhere", 1000))
+  rmSync(proc, { recursive: true })
+})
+
+test("another person's Friday is never asked, or told, anything", async () => {
+  const got = []
+  const { server, close } = await answering((q, s) => (got.push(q.url), s.end("{}")))
+  const proc = (process.env.FRIDAY_PROC = listening(row(server.port(), process.getuid() + 1)))
+  try {
+    assert.equal(await server.get("status"), null)
+    assert.equal(await server.send("add", { text: "x" }), false)
+    assert.deepEqual(got, [])
+  } finally {
+    delete process.env.FRIDAY_PROC
+    rmSync(proc, { recursive: true })
+    close()
+  }
+})
+
+test("Friday is where its folder says, read each time", () => {
+  const root = mkdtempSync(join(tmpdir(), "friday-root-"))
+  const server = new FridayServer(() => keptPort(root))
+  assert.equal(server.base, "http://127.0.0.1:8765")
+  writeFileSync(join(root, "port"), "8767\n")
+  assert.equal(server.base, "http://127.0.0.1:8767")
+  for (const bad of ["", "x", "87 67"]) {
+    writeFileSync(join(root, "port"), bad)
+    assert.equal(keptPort(root), "8765")
+  }
+  rmSync(root, { recursive: true })
 })
