@@ -39,6 +39,7 @@ let window = null
 let tray = null
 let quitting = false
 let drawn = false // the page has drawn itself: it hears what the menus ask
+let loads = 0 // how many times a page has begun to load
 let waiting = [] // what was asked before that
 let starting = null
 
@@ -103,9 +104,12 @@ function makeWindow() {
     return { action: "deny" }
   })
   page.on("did-start-navigation", (e) => {
-    if (e.isMainFrame && !e.isSameDocument) drawn = false
+    if (!e.isMainFrame || e.isSameDocument) return
+    drawn = false
+    loads++
   })
   page.on("did-finish-load", () => void whenDrawn())
+  page.on("did-stop-loading", () => void whenDrawn()) // begun, then not gone to (a link opened outside): the page is still here
   page.on("did-fail-load", (_e, code, _why, _url, isMain) => {
     if (isMain && code !== -3) void load() // -3: given up for another load, not failed
   })
@@ -148,8 +152,11 @@ async function load() {
 async function whenDrawn() {
   const page = window?.webContents
   if (!page || !isFridays(page.getURL(), server.base)) return
+  const load = loads
   for (let tries = 0; tries < 100 && window; tries++) {
-    if (await page.executeJavaScript("(document.getElementById('root')?.childElementCount ?? 0) > 0").catch(() => false)) {
+    const there = await page.executeJavaScript("(document.getElementById('root')?.childElementCount ?? 0) > 0").catch(() => false)
+    if (load !== loads) return // another page has begun: this was the one before it
+    if (there) {
       drawn = true
       for (const asked of waiting.splice(0)) tellPage(asked)
       return

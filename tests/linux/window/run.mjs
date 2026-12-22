@@ -38,7 +38,8 @@ const friday = {
   },
 }
 const PAGE = `<!doctype html><title>Friday</title><div id="root"></div><a id="out" href="https://example.com/x">out</a>
-<a id="blank" href="https://example.com/y" target="_blank">blank</a><a id="file" href="file:///etc/passwd">file</a><script>
+<a id="blank" href="https://example.com/y" target="_blank">blank</a><a id="file" href="file:///etc/passwd">file</a>
+<a id="nothing" href="/nothing">nothing</a><a id="here" href="#here">here</a><script>
 setTimeout(() => { document.getElementById("root").innerHTML = "<h1>Friday</h1>" }, 700)
 addEventListener("friday:host", (e) => fetch("/heard", { method: "POST", body: JSON.stringify(e.detail) }))
 </script>`
@@ -51,6 +52,7 @@ const web = createServer((q, s) => {
     if (pathname === "/heard") return friday.heard.push(JSON.parse(body)), s.end("{}")
     if (pathname.startsWith("/api/q/")) return s.end(JSON.stringify(friday.answers[pathname.slice(7)] ?? null))
     if (pathname.startsWith("/api/c/")) return friday.sent.push([pathname.slice(7), JSON.parse(body)]), s.end('{"result":{}}')
+    if (pathname === "/nothing") return (s.statusCode = 204), s.end() // a link that leaves the page as it is
     s.setHeader("content-type", "text/html")
     s.end(PAGE)
   })
@@ -108,8 +110,10 @@ async function inPage(expression, method = "Runtime.evaluate", params = { expres
   await new Promise((r, no) => ((socket.onopen = r), (socket.onerror = no)))
   const said = new Promise((r) => (socket.onmessage = (m) => r(JSON.parse(m.data))))
   socket.send(JSON.stringify({ id: 1, method, params }))
-  const { result } = await said
+  const answer = await Promise.race([said, wait(10_000)])
   socket.close()
+  if (!answer) throw new Error(`the page never answered ${expression || method}`)
+  const { result } = answer
   return method === "Runtime.evaluate" ? result.result?.value : result
 }
 const xprop = (...args) => new Promise((r) => { let o = ""; const c = spawn("xprop", args); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o)); c.on("error", () => r("")) })
@@ -118,6 +122,9 @@ async function seen() {
   const ids = [...(await xprop("-root", "_NET_CLIENT_LIST")).matchAll(/0x[0-9a-f]+/g)].map((m) => m[0])
   return (await Promise.all(ids.map(async (id) => ({ id, is: await xprop("-id", id, "WM_CLASS", "_NET_WM_NAME") })))).filter((w) => /friday/i.test(w.is))
 }
+
+/** Closed by its X, as a person does: a page closing itself (window.close()) may take the answer to this with it. */
+const closeIt = async () => ask(`close ${(await seen())[0].id}`)
 
 // ---- the checks
 let failed = 0
@@ -138,7 +145,8 @@ async function check(part, name, body) {
 await check("every", "opens its own window on Friday's page, sandboxed", async () => {
   const began = Date.now()
   app = start()
-  await until("the page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday")
+  // a program of 200 MB, read from a disk others may be busy on: its time is said below, not judged here
+  await until("the page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday", 60_000)
   console.log(`     the page drawn ${((Date.now() - began) / 1000).toFixed(1)} s after opening`)
   const [window] = await until("the window", async () => { const w = await seen(); return w.length && w })
   assert.match(window.is, /WM_CLASS\(STRING\) = "[^"]*", "friday"/i, window.is)
@@ -181,13 +189,44 @@ await check("bar", "links to other sites open in the browser, a file never", asy
 
 await check("bar", "closing the window leaves Friday running; the menu opens it again, on the to-do box", async () => {
   assert.equal((await seen()).length, 1)
-  await inPage("window.close()")
+  await closeIt()
   await until("the window gone", async () => (await seen()).length === 0)
   assert.equal(app.exitCode, null, "still running")
   assert.doesNotMatch(ran(), /systemctl/)
   await ask("press New to-do…")
   await until("the window back", async () => (await seen()).length === 1)
   await until("the page asked", () => friday.heard.some((h) => h.action === "newTodo"))
+})
+
+await check("bar", "whatever link was clicked, the menu still reaches the page, once; a page starting again hears it when it's there", async () => {
+  // 22 Dec: a link to another site was opened in the browser, and then the menu, the keys and the notifications brought
+  // the window up and nothing more, until the page was loaded again
+  for (const link of ["out", "blank", "file", "nothing", "here"]) {
+    await inPage(`document.getElementById("${link}").click()`)
+    await wait(300)
+    const before = friday.heard.length
+    await ask("press New to-do…")
+    await until(`heard after the link "${link}"`, () => friday.heard.length > before, 5_000)
+    await wait(200)
+    assert.deepEqual(friday.heard.slice(before).map((h) => h.action), ["newTodo"], link)
+  }
+  const before = friday.heard.length
+  await inPage("void location.reload()")
+  await ask("press New to-do…")
+  await until("heard by the page started again", () => friday.heard.length > before)
+  await wait(1500)
+  assert.equal(friday.heard.length, before + 1)
+})
+
+await check("bar", "closed and opened over and over, its page answers every time", async () => {
+  for (let i = 0; i < 25; i++) {
+    await closeIt()
+    await until(`closed (${i})`, async () => (await seen()).length === 0)
+    assert.equal(await inPage("1 + 1"), 2)
+    await ask("press Open Friday")
+    await until(`open (${i})`, async () => (await seen()).length === 1)
+    assert.equal(await inPage("1 + 1"), 2)
+  }
 })
 
 await check("keys", "the keys from any app: tuck away, open, new event, ask", async () => {
@@ -229,14 +268,14 @@ await check("keys", "what this desktop has, and opening at login, for Settings",
 })
 
 await check("keys", "a second start shows the open Friday; its link is followed", async () => {
-  await inPage("window.close()")
+  await closeIt()
   await until("hidden", async () => (await seen()).length === 0)
   const second = start("friday://open?page=inbox")
   const { code } = await second.ended
   assert.equal(code, 0)
   await until("shown", async () => (await seen()).length === 1)
   await until("on the Inbox", () => friday.heard.some((h) => h.action === "go" && h.argument === "/inbox"))
-  await inPage("window.close()")
+  await closeIt()
   await until("hidden again", async () => (await seen()).length === 0)
   await start("friday://add?text=C++ & essay 3h").ended
   await until("added", () => friday.sent.some(([c, b]) => c === "add" && b.text === "C++ & essay 3h"))
@@ -256,7 +295,7 @@ await check("telling", "notifications: an event at its moment, the Inbox's new t
     events: [{ id: 3, title: "Coffee with Sam", start: `${today}T15:00`, at, all_day: false, location: "Baker 200" }] }
   await until("the Inbox's", () => banners().some((b) => b.title === "New in your Inbox" && b.body === "Did you finish the lab?"), 65_000)
   assert.equal(banners()[0].app, "Friday")
-  await inPage("window.close()")
+  await closeIt()
   await until("hidden", async () => (await seen()).length === 0)
   const before = friday.heard.length
   await ask("click")

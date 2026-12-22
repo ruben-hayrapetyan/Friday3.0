@@ -21,13 +21,14 @@ part() {  # NUMBER NAME
   local work="$WORK/parts/$2" window="$WORK/window"
   mkdir -m 0700 -p "$work" "$work/run"
   WORK="$work" WINDOW="$window" PART="$2" DEBUG_PORT=$((9330 + $1)) XDG_RUNTIME_DIR="$work/run" \
-    timeout -k 5 150 xvfb-run -a -e /dev/null -s "-screen 0 1600x1000x24" dbus-run-session -- \
+    timeout -k 5 240 xvfb-run -a -e /dev/null -s "-screen 0 1600x1000x24" dbus-run-session -- \
     node "$HERE/window/run.mjs" >"$HERE/results/window-$2.txt" 2>"$work/err.txt"
   local code=$?
   [ $code = 0 ] || grep -v "dbus-daemon" "$work/err.txt" | tail -15 >>"$HERE/results/window-$2.txt"
+  [ $code != 124 ] && [ $code != 137 ] || echo "FAIL not over within 4 minutes" >>"$HERE/results/window-$2.txt"
   echo $code >"$work/exit"
 }
-PARTS="bar keys telling staying"
+PARTS="${PARTS:-bar keys telling staying}"
 n=0
 for p in $PARTS; do
   n=$((n + 1))

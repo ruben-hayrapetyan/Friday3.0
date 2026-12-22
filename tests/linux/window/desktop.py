@@ -5,6 +5,7 @@ down what it got (one JSON object a line, in the file named), and does what's as
     menu                 the icon's menu, as its words
     press WORDS          clicks the menu's item of those words
     click                clicks the last notification
+    close WINDOW         the X of the window of that number (0x…)
     icon                 the icon's pixels: their digest, how many are red and how many solid
     keys NAME...         presses these keys together (X11's names: Control_L Alt_L Super_L f), as a person would
 """
@@ -51,7 +52,8 @@ def said(**what: object) -> None:
 
 def called(_conn, sender, _path, _interface, method, args, answer) -> None:
     global last
-    a = args.unpack()
+    # a notification's picture isn't unpacked: byte by byte it took 2.8 s, the window waiting for it
+    a = [args.get_child_value(i).unpack() if (method, i) != ("Notify", 6) else None for i in range(args.n_children())]
     if method == "RegisterStatusNotifierItem":
         name, path = (sender, a[0]) if a[0].startswith("/") else (a[0], "/StatusNotifierItem")
         icons.append((name, path))
@@ -59,7 +61,9 @@ def called(_conn, sender, _path, _interface, method, args, answer) -> None:
         answer.return_value(None)
     elif method == "Notify":
         last += 1
-        said(notification=last, app=a[0], title=a[3], body=a[4], actions=a[5])
+        picture = args.get_child_value(6).lookup_value("image-data", None)
+        wide = picture.get_child_value(0).get_int32() if picture else 0
+        said(notification=last, app=a[0], title=a[3], body=a[4], actions=a[5], picture=wide)
         answer.return_value(GLib.Variant("(u)", (last,)))
     elif method == "GetCapabilities":
         answer.return_value(GLib.Variant("(as)", (["body", "actions"],)))
@@ -130,6 +134,27 @@ def press_keys(names):
     x11.XCloseDisplay(display)
 
 
+class ClientMessage(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int),
+                ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("message", ctypes.c_ulong),
+                ("format", ctypes.c_int), ("data", ctypes.c_long * 5), ("rest", ctypes.c_long * 24)]  # fmt: skip
+
+
+def close_window(number):
+    """The window's X, as its window manager is asked for it (_NET_CLOSE_WINDOW)."""
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XInternAtom.restype = x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    display = ctypes.c_void_p(x11.XOpenDisplay(None))
+    root = ctypes.c_ulong(x11.XDefaultRootWindow(display))
+    asks = ClientMessage(type=33, send_event=1, window=number, format=32)
+    asks.message = x11.XInternAtom(display, b"_NET_CLOSE_WINDOW", 0)
+    asks.data[1] = 2  # asked by a person, not the program
+    x11.XSendEvent(display, root, 0, ctypes.c_long((1 << 20) | (1 << 19)), ctypes.byref(asks))
+    x11.XSync(display, 0)
+    x11.XCloseDisplay(display)
+
+
 def asked(channel, _condition):
     line = channel.readline().strip()
     if not line:
@@ -157,6 +182,9 @@ def asked(channel, _condition):
         elif what == "keys":
             press_keys(rest.split())
             said(keys=rest)
+        elif what == "close":
+            close_window(int(rest, 16))
+            said(closed=rest)
         elif what == "icon":
             said(pixels=pixels())
     except Exception as wrong:  # noqa: BLE001  (said, for the test to fail on)
