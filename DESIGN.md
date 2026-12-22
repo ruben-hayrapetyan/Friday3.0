@@ -2173,7 +2173,7 @@ Each milestone ends with a gate. Real-use gates are passed by using Friday, not 
 | Settings | Database rows with versions; `friday.toml` for what you set in a file; Python plugins for the personal build |
 | Frontend | React + TypeScript + Vite + TanStack Query + Tailwind/shadcn; custom calendar grid |
 | Live updates | SSE; scheduler in a worker process with chains as threads; the quick placement in a process of its own after the answer; 3 s debounce; cooperative cancellation |
-| Hosting | The Mac app first, with the iPhone app over iCloud and a Linux build for test users; Pi 5 or VM later |
+| Hosting | The Mac app first, with the iPhone app over iCloud and the Linux app; Pi 5 or VM later |
 | Published form | Personal build first; hosted service is the eventual target; seams kept now (§23) |
 | Learning | Bradley–Terry multipliers from comparisons and drags (drags ×3), prior at the hand-set weights, suggest by default; query-by-committee questions in the review; missing rules proposed, never auto-added; walls never soften silently; inferred state off by default and gated per user. Versioned profile; plans record its version |
 | Code style | Readable without many comments; plain, sparse comments about why |
