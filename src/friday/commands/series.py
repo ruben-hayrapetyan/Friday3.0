@@ -23,6 +23,7 @@ from friday.api.commands import (
     SeriesSpacingInput,
 )
 from friday.api.views import SeriesRow
+from friday.commands.estimates import decided, whose_length
 from friday.commands.eventwrites import queue_event_write, writes_to
 from friday.commands.fields import (
     all_day_is_free,
@@ -74,7 +75,10 @@ def create_series(
 ) -> tuple[int, int]:
     """A series from item fields and a repeat (`every` shorthand or a parsed `rrule`); returns its id and count. A
     repeating event goes to `calendar` ("" keeps it only in Friday), else where new events go, as a one-off does."""
-    series_id = new_series(ctx, to_item_values(ctx, given), repeat)
+    if not given.get("start"):
+        given = {k: v for k, v in given.items() if k != "duration_min" or v is not None}
+    values = to_item_values(ctx, given) | ({} if given.get("start") else whose_length(given))
+    series_id = new_series(ctx, values, repeat)
     if calendar is not None:
         keep_calendar(ctx, series_id, calendar)
     made = materialize_series(ctx, series_id)
@@ -296,7 +300,7 @@ def materialize_series(ctx: Ctx, series_id: int) -> int:
     made = materialize(series, ctx.today, ctx.settings["time"].materialize_days, ctx.tz, existing)
     calendar = calendar_of(ctx, series_id)
     for item in made:
-        item_id = insert_item(ctx, with_defaults(item))
+        item_id = insert_item(ctx, with_defaults(decided(ctx, item)))
         if not row["external_id"]:  # a calendar's own repeat is that calendar's already
             queue_event_write(ctx, require_item(ctx, item_id), "save", target=calendar)
     return len(made)
@@ -399,7 +403,10 @@ def edit_series_from(
         first = next_occurrence(rule_from(ctx, every), begins, begins - timedelta(seconds=1)) or begins
     ctx.db.update("series", {"id": series_id}, {"rrule": ending_before(old["rrule"], day), "updated_utc": ctx.now_text})
     remove_future_occurrences(ctx, series_id, day)
-    template = json.loads(old["template"]) | without_times(values) | template_times
+    template = json.loads(old["template"])
+    if "duration_min" in given and template.get("when") != "fixed":
+        values |= whose_length(given) | {"duration_units": values["duration_units"] or template.get("duration_units")}
+    template |= without_times(values) | template_times
     new_id = ctx.db.insert(
         "series",
         {

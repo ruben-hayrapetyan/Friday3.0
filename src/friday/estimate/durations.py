@@ -26,7 +26,8 @@ KIND_WEIGHT = 2  # what a kind usually takes counts as much as this many like it
 class Guess:
     minutes: int  # in whole quarter hours
     # "method": similar (some like it), kind (none like it: what its kind takes you) or usual (too few of its kind
-    # timed: the kind's own length); "like": how many like it; with some, "range_min" and "used", each and its minutes
+    # timed: the kind's own length); "like": how many like it; with some, "range_min", "used", each and its minutes, and
+    # "kind_min", what its kind takes
     detail: dict[str, Any]
 
 
@@ -83,6 +84,8 @@ def guess_length(
         log_min = (len(best) * math.log(near) + KIND_WEIGHT * math.log(toward)) / (len(best) + KIND_WEIGHT)
         used = [{"title": row["norm_title"], "minutes": row["actual_minutes"]} for row in best]
         detail = {"method": "similar", "like": len(best), "range_min": [min(minutes), max(minutes)], "used": used}
+        if kind_min:
+            detail["kind_min"] = round(kind_min)  # in the length too, so the details can say so
         return Guess(quarters(math.exp(log_min)), detail)
     if not kind_min:
         return None

@@ -1,6 +1,6 @@
 // Friday's shortcuts, as kept and as pressed (21 Dec, approved: UI/shortcuts/index.html).
 import { describe, expect, it } from "vitest"
-import { ANYWHERE, actionOf, caps, clash, FIXED, IN_APP, keymap, placed, pressed, said, stays } from "./shortcuts"
+import { ANYWHERE, actionOf, asInApp, caps, clash, FIXED, IN_APP, keymap, placed, pressed, said, stays } from "./shortcuts"
 
 describe("the in-app keys", () => {
   it("are Friday's until you change one", () => {
@@ -87,5 +87,27 @@ describe("caps", () => {
     expect(caps("arrowup")).toEqual(["↑"])
     expect(said("cmd+k")).toBe("⌘K") // in a sentence
     expect(said("t")).toBe("T")
+  })
+})
+
+describe("one from any app, as the same press is in Friday (22 Dec: the two were never compared)", () => {
+  it("on a Mac: with ⌘ or ⌥, never with ⌃ or ⇧, which Friday's own don't tell apart", () => {
+    expect(asInApp("cmd+KeyK")).toBe("cmd+k")
+    expect(asInApp("alt+cmd+Digit1")).toBe("alt+cmd+1")
+    expect(asInApp("alt+cmd+Space")).toBe("alt+cmd+space")
+    expect(asInApp("cmd+BracketLeft")).toBe("cmd+[")
+    expect(asInApp("cmd+ArrowUp")).toBe("cmd+arrowup")
+    for (const key of ["ctrl+alt+cmd+KeyF", "ctrl+KeyK", "shift+cmd+KeyK", "cmd+F5"]) expect(asInApp(key), key).toBeNull()
+  })
+
+  it("on Linux: with Ctrl or Alt, never with Super", () => {
+    expect(asInApp("ctrl+KeyK", true)).toBe("cmd+k")
+    expect(asInApp("ctrl+alt+Digit1", true)).toBe("alt+cmd+1") // Ctrl+Alt+1, a hidden calendar's
+    for (const key of ["ctrl+alt+cmd+KeyF", "cmd+KeyK", "ctrl+shift+KeyK"]) expect(asInApp(key, true), key).toBeNull()
+  })
+
+  it("every one of Friday's own is free of every in-app key", () => {
+    const mine = [...IN_APP.map((k) => k.key), ...FIXED.flatMap((f) => f.holds)]
+    expect(ANYWHERE.filter((a) => mine.includes(asInApp(a.key) ?? ""))).toEqual([])
   })
 })

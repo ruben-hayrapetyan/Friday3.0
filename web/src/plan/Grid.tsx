@@ -31,7 +31,7 @@ import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
 import { eatenRoutines, pastMeals } from "./pastMeals"
-import { laneBox, type Running, runningSpans, timerLanes } from "./timerLanes"
+import { laneBox, LEAST_MIN, type Running, runningSpans, timerLanes } from "./timerLanes"
 import { isWholeDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
 import { inSpan, spanDay, useSpan } from "@/breaks/daySpan"
@@ -303,7 +303,7 @@ function TimerBox({ title, top, seconds, shown, lane, lanes }: { title: string; 
         position: "absolute",
         ...laneBox(lane, lanes),
         top,
-        height: Math.max(15, minutes) * PX,
+        height: Math.max(LEAST_MIN, minutes) * PX,
         zIndex: 1,
         pointerEvents: "none",
         borderRadius: 6,

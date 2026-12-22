@@ -21,6 +21,7 @@ import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { Dropdown } from "@/components/fr/Dropdown"
 import { BulkBar, menuOpen, pickWith } from "./Bulk"
+import { ADD_BOX } from "./focusAdd"
 import { grouped, type SortBy } from "./groups"
 import { SortPicker } from "./SortPicker"
 import { ExpiresMark } from "./TodoPage"
@@ -171,6 +172,7 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
       <div data-tour="drawer-add" style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px", height: 34, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
         <Icon name="plus" style={{ color: "var(--color-neutral-500)" }} />
         <input
+          {...{ [ADD_BOX]: "" }}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={async (e) => {

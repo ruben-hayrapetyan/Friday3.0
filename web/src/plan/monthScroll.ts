@@ -116,10 +116,11 @@ export function useMonthScroll({ at, month, offset, onPlace }: { at: CalendarPla
   )
 
   const opened = useRef(false)
+  const following = at.first ? null : month // today's month, which midnight can change with the calendar left open
   useLayoutEffect(() => {
     if (at !== mine.current) go(latest.current.month, opened.current)
     opened.current = true
-  }, [at, go])
+  }, [at, following, go])
   useLayoutEffect(hold, [weeks, hold]) // the weeks taken around another month: the same week stays at the top
 
   useEffect(() => {

@@ -103,6 +103,33 @@ describe("the keys from any app, in the Mac app", () => {
     await waitFor(() => expect(told).toHaveBeenCalledWith({ shortcuts: true }))
   })
 
+  it("one that works from any app isn't taken in Friday too, nor the other way: the app would have it first (22 Dec)", async () => {
+    macApp()
+    const { user } = await openFriday("/settings/shortcuts")
+    await user.click(await screen.findByRole("button", { name: "Change Open Friday, or tuck it away" }))
+    await user.keyboard("{Meta>}k{/Meta}")
+    expect(within(row("open")).getByText("⌘K is Search everything already: pick another.")).toBeTruthy()
+    expect(within(row("open")).queryByRole("button", { name: /Swap/ }), "a key in Friday may be a plain one").toBeNull()
+    await user.click(within(row("open")).getByRole("button", { name: /Pick another/ }))
+    await user.keyboard("{Alt>}{Meta>}1{/Meta}{/Alt}")
+    expect(within(row("open")).getByText("⌥⌘1 is “Show or hide a hidden calendar”, which stays: press another.")).toBeTruthy()
+    await user.keyboard("{Alt>}{Meta>}g{/Meta}{/Alt}")
+    await waitFor(async () => expect((await kept()).open).toBe("alt+cmd+KeyG"))
+    await user.click(await screen.findByRole("button", { name: "Change Add a to-do" }))
+    await user.keyboard("{Alt>}{Meta>}g{/Meta}{/Alt}")
+    expect(within(row("quickAdd")).getByText("⌥⌘G is Open Friday, or tuck it away already: pick another.")).toBeTruthy()
+    expect((await kept()).keys).toEqual({})
+  })
+
+  it("names the AI you chose", async () => {
+    macApp()
+    const inbox = await friday.q<Record<string, unknown>>("inbox")
+    undo.push(answer("inbox", () => ({ json: { ...inbox, llm: { ...(inbox.llm as object), provider: "gemini", name: "Gemini" } } })))
+    await openFriday("/settings/shortcuts")
+    expect(await screen.findByRole("button", { name: "Change Ask Gemini" })).toBeTruthy()
+    expect(row("ask_claude").textContent).toContain("Ask Gemini")
+  })
+
   it("the Mac app lets go of its keys while new ones are waited for, and takes them again (22 Dec)", async () => {
     // pressed on this page, ⌃⌥⌘F tucked Friday away instead of being read, so a clash with it was never seen
     const told = macApp()

@@ -5,8 +5,9 @@ A calendar is hidden when its name is among `calendar_look.toolbar` (core/calend
 calendars with a Show button in the plan's header. Friday keeps reading it, and plans around its events when you
 count it as busy (`busy.calendars`, a choice of its own), but nothing of it surfaces: not its events (shown in the plan
 only while you switch it on under Show), not what it suggests (new events, changes, invitations), not an invitation
-that came by mail too. It's all read at the moment it's asked for, so hiding a calendar takes its things away at once
-and showing it again brings them back; nothing is deleted.
+that came by mail too. One you then switched off, or whose link or account was removed, has no Show button any more
+and stays hidden all the same (`hidden_and_off`). It's all read at the moment it's asked for, so hiding a calendar
+takes its things away at once and showing it again brings them back; nothing is deleted.
 
 Where an event came from: the latest suggestion you (or a trusted calendar) accepted for it names its source, a
 Google calendar, one of the Mac's or a calendar link (ics), by the source's name; an event made here and saved to a
@@ -121,9 +122,22 @@ def also_on(conn: sqlite3.Connection, user_id: int) -> dict[int, set[str]]:
     return out
 
 
+def hidden_and_off(conn: sqlite3.Connection, user_id: int) -> frozenset[str]:
+    """The calendars you hid that Friday no longer reads (`hidden` in their config: commands/calendars.leave_show,
+    migration 053): what they'd already put on your calendar stays out of sight (22 Dec, the review: leaving Show
+    brought back their past). One read again, or another of that name, is hidden only if its Show button says so."""
+    found = rows(
+        conn,
+        f"SELECT name, enabled, json_extract(config, '$.hidden') AS hidden FROM sources WHERE user_id = ? "
+        f"AND kind IN ({', '.join('?' * len(CALENDAR_KINDS))})",
+        [user_id, *CALENDAR_KINDS],
+    )
+    return frozenset({r["name"] for r in found if r["hidden"]} - {r["name"] for r in found if r["enabled"]})
+
+
 def hidden_of(conn: sqlite3.Connection, settings: dict[str, Any], user_id: int) -> Hidden:
     """What the calendars you hid keep out of sight now; NOTHING when you hid none (nothing more is read)."""
-    names = hidden_calendars(settings["calendar_look"])
+    names = hidden_calendars(settings["calendar_look"]) | hidden_and_off(conn, user_id)
     if not names:
         return NOTHING
     marks = ", ".join("?" * len(CALENDAR_KINDS))

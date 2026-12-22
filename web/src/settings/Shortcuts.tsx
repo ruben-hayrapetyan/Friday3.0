@@ -10,12 +10,13 @@ import { type Here, theApp, useHere, useOnLinux } from "@/host"
 import { Switch } from "@/components/fr/controls"
 import { useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
-import { ANYWHERE, type AnywhereAction, asCaps, asLabeled, caps, clash, FIXED, IN_APP, type InAppAction, keymap, ONLY_MODIFIERS, placed, pressed, said, stays } from "@/lib/shortcuts"
+import { actionOf, ANYWHERE, type AnywhereAction, asCaps, asInApp, asLabeled, caps, clash, FIXED, IN_APP, type InAppAction, keymap, ONLY_MODIFIERS, placed, pressed, said, stays } from "@/lib/shortcuts"
+import { useAi } from "./AiConnect"
 import { Field, SectionHead } from "./SettingsPage"
 
 type Kept = { anywhere: boolean; open: string; new_event: string; ask_claude: string; keys: Record<string, string> }
 type Changing = { action: string; anywhere: boolean }
-type Clash = { action: string; key: string; other: string; anywhere: boolean }
+type Clash = { action: string; key: string; other: string; anywhere: boolean; across?: boolean } // `across`: one works from any app, one in Friday
 
 const DEFAULTS = Object.fromEntries(ANYWHERE.map((a) => [a.action, a.key])) as Record<AnywhereAction, string>
 
@@ -27,6 +28,7 @@ export function Shortcuts() {
   // its own meanwhile, or pressing one here would do what it does instead of being read (22 Dec)
   const here = useHere()
   const fromAny = app && here?.keys !== false
+  const ai = useAi().name
   const taken = useQuery({ queryKey: ["shortcuts_taken"], queryFn: () => query("shortcuts_taken"), enabled: fromAny, refetchInterval: 2000 })
   const [changing, setChanging] = useState<Changing | null>(null)
   const [asked, setAsked] = useState<Clash | null>(null)
@@ -77,12 +79,16 @@ export function Shortcuts() {
       if (changing.anywhere && !/(^|\+)(ctrl|cmd)\+/.test(key)) {
         return setHint(`Hold ${linux ? "Ctrl or Super" : "⌃ or ⌘"} too: without, it types a character in every app, which Friday would take.`)
       }
-      const theirs = changing.anywhere ? null : stays(changing.action as InAppAction, key)
+      const inPage = changing.anywhere ? asInApp(key, linux) : key // what it is in Friday, if anything
+      const theirs = inPage && stays(changing.anywhere ? "palette" : (changing.action as InAppAction), inPage)
       if (theirs) return setHint(`${said(key, linux)} is “${asLabeled(theirs, linux)}”, which stays: press another.`)
       setChanging(null)
       setHint(null)
       const other = changing.anywhere ? clash(anywhere, changing.action as AnywhereAction, key) : clash(map, changing.action as InAppAction, key)
       if (other) return setAsked({ action: changing.action, key, other, anywhere: changing.anywhere })
+      // the app takes one from any app before Friday's page sees it (22 Dec, the review: only its own list was looked at)
+      const across = changing.anywhere ? inPage && actionOf(map, inPage) : fromAny && kept?.anywhere && ANYWHERE.find((a) => asInApp(anywhere[a.action], linux) === key)?.action
+      if (across) return setAsked({ action: changing.action, key, other: across, anywhere: changing.anywhere, across: true })
       void set({ action: changing.action, key, anywhere: changing.anywhere })
     }
     window.addEventListener("keydown", press, true)
@@ -90,12 +96,12 @@ export function Shortcuts() {
   })
 
   if (!kept) return null
-  const labelOf = (action: string) => [...IN_APP, ...ANYWHERE].find((k) => k.action === action)?.label ?? action
+  const labelOf = (action: string) => (action === "ask_claude" ? `Ask ${ai}` : ([...IN_APP, ...ANYWHERE].find((k) => k.action === action)?.label ?? action))
   const row = (action: string, label: string, key: string, isAnywhere: boolean, why?: string) => {
     const now = changing?.action === action && changing.anywhere === isAnywhere
     const clashing = asked?.action === action && asked.anywhere === isAnywhere ? asked : null
     // the other would get this one's: not a swap when it can't have it
-    const swaps = clashing && (isAnywhere || !stays(clashing.other as InAppAction, key))
+    const swaps = clashing && !clashing.across && (isAnywhere || !stays(clashing.other as InAppAction, key))
     const pick = () => (setAsked(null), setHint(null), setChanging({ action, anywhere: isAnywhere }))
     return (
       <div key={action} className="fr-row" data-shortcut={action} style={{ ...rowStyle, ...(now ? recordingStyle : clashing || why ? clashStyle : {}) }}>
@@ -147,7 +153,7 @@ export function Shortcuts() {
             <span>Use these from any app</span>
           </label>
           <div style={{ display: "flex", flexDirection: "column", gap: 2, opacity: kept.anywhere ? 1 : 0.55 }}>
-            {ANYWHERE.map((a) => row(a.action, a.label, anywhere[a.action], true, kept.anywhere ? taken.data?.[a.action] : undefined))}
+            {ANYWHERE.map((a) => row(a.action, labelOf(a.action), anywhere[a.action], true, kept.anywhere ? taken.data?.[a.action] : undefined))}
           </div>
         </Field>
       )}
