@@ -6,6 +6,8 @@
 # not in one, so swapping versions never changes what's running.
 set -u
 ROOT="$(cd "$(dirname "$0")" && pwd -P)"
+# a whole version, as core/linux_app.py's VERSION takes them: four numbers since 16 Dec, the last saying whose line it is
+NUMBER='^[0-9]+\.[0-9]+\.[0-9]+(\.[01])?$'
 say() { echo "friday: $*" >&2; }  # into the journal: journalctl --user -u friday
 repoint() {  # NAME TARGET: $ROOT/NAME points at TARGET, swapped in one step
   ln -sfn "$2" "$ROOT/.$1.new" && mv -Tf "$ROOT/.$1.new" "$ROOT/$1"
@@ -16,7 +18,7 @@ if [ -f "$ROOT/pending" ]; then
   rm -f "$ROOT/pending"
   version="$(tr -d '[:space:]' < "$staged/VERSION" 2>/dev/null)"
   case "$staged" in "$ROOT/updates/"*) ;; *) staged="" ;; esac  # only what the updater unpacked
-  if [ -n "$staged" ] && [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ -x "$staged/friday/python/bin/python3.12" ] \
+  if [ -n "$staged" ] && [[ "$version" =~ $NUMBER ]] && [ -x "$staged/friday/python/bin/python3.12" ] \
     && [ -x "$staged/run.sh" ]; then
     was="$(readlink "$ROOT/current")"
     rm -rf "${ROOT:?}/versions/$version"

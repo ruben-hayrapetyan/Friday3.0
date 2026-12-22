@@ -227,7 +227,8 @@ def put_back_said() -> str | None:
     bad = linux_app.put_back()
     if bad is None:
         return None
-    return (f"Friday {bad} didn't start on this computer, so Friday {have()} is back. You'll be offered the version "
+    bad, here = net.shown(bad), net.shown(have() or "")
+    return (f"Friday {bad} didn't start on this computer, so Friday {here} is back. You'll be offered the version "
             "after it.")  # fmt: skip
 
 

@@ -382,6 +382,15 @@ def test_a_four_number_version_is_kept_dropped_put_back_and_put_in_as_any(root: 
     assert linux_app.install(place, now=False)
 
 
+def test_a_version_put_back_is_named_as_people_see_it(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """22 Dec: the last number is ours, never shown (16 Dec, the owner)."""
+    monkeypatch.setenv("FRIDAY_APP_VERSION", "0.9.2.1")
+    (root / "failed").write_text("0.9.3.1\n")
+    said = updates.put_back_said() or ""
+    assert "Friday 0.9.3 (test) didn't start" in said and "Friday 0.9.2 (test) is back" in said, said
+    assert ".3.1" not in said and ".2.1" not in said
+
+
 def test_linux_builds_a_four_number_version(tmp_path: Path) -> None:
     """Linux/build.sh takes VERSION's whole number (16 Dec); it stops at once, with no web app to build, past the
     check it used to fail."""

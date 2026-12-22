@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from friday.core import linux_app
+
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Friday for Linux's scripts run on Linux")
 LINUX = Path(__file__).resolve().parents[1] / "Linux"
 
@@ -71,6 +73,44 @@ def test_a_waiting_version_goes_in_and_the_one_before_is_kept(root: Path) -> Non
     assert os.readlink(root / "current") == "versions/0.7.8" and os.readlink(root / "previous") == "versions/0.7.7"
     assert not (root / "pending").exists() and (root / "trying").read_text().strip() == "1"
     assert not (root / "updates" / "0.7.8" / "friday-0.7.8").exists()
+
+
+@pytest.mark.parametrize(("have", "new"), [("0.7.12", "0.9.0.1"), ("0.9.2.1", "0.9.3.1"), ("0.8.2.0", "0.8.3.0")])
+def test_a_four_number_version_goes_in_as_any(root: Path, have: str, new: str) -> None:
+    """22 Dec: since 16 Dec a version has four numbers, the last saying whose line it is, and start.sh still took three:
+    every update a Linux test user's Friday downloaded was thrown away as "not a whole Friday", the old one started
+    again, and the update offered again."""
+    stand_in(root / "versions" / have, have)
+    (root / "current").unlink()
+    (root / "current").symlink_to(f"versions/{have}")
+    wait_for(root, staged(root, new))
+    said = start(root)
+    assert ran(root) == [new] and f"updated from {have} to {new}" in said.stderr
+    assert os.readlink(root / "current") == f"versions/{new}" and os.readlink(root / "previous") == f"versions/{have}"
+
+
+def test_a_four_number_version_that_doesnt_come_up_is_put_back_by_its_whole_number(root: Path) -> None:
+    """`failed` names it as the feed does, or it's offered again (commands/updates.py leaves out that one)."""
+    wait_for(root, staged(root, "0.9.3.1"))
+    for _ in range(3):
+        start(root)
+    assert ran(root) == ["0.9.3.1", "0.9.3.1", "0.7.7"] and (root / "failed").read_text().strip() == "0.9.3.1"
+
+
+NUMBERS = {"0.7.12": True, "0.9.3.1": True, "0.8.3.0": True, "10.20.30.1": True, "0.9.3.2": False, "0.9.3.1.1": False,
+           "0.9": False, "0.9.3.": False, "v0.9.3.1": False, "../0.9.3.1": False}  # fmt: skip
+
+
+@pytest.mark.parametrize(("number", "good"), NUMBERS.items())
+def test_start_sh_takes_the_versions_the_updater_does(root: Path, number: str, good: bool) -> None:
+    """The updater checks a version before it leaves one waiting (core/linux_app.py) and start.sh again before it puts
+    it in: where the two differ, an update downloads and is then thrown away."""
+    place = staged(root, "0.7.8")
+    (place / "VERSION").write_text(f"{number}\n")
+    wait_for(root, place)
+    start(root)
+    assert bool(linux_app.VERSION.fullmatch(number)) is good
+    assert (os.readlink(root / "current") == f"versions/{number}") is good
 
 
 def test_a_new_version_that_doesnt_come_up_twice_is_put_back(root: Path) -> None:

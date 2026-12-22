@@ -3,13 +3,19 @@
 # then updated, put back and taken off. Says OK or FAIL for each step.
 set -uo pipefail
 cd "$HOME" || exit 1
-fail() { echo "FAIL $*"; exit 1; }
+fail() {  # with what Settings → Updates says then: a look that never ended said nothing here (22 Dec)
+  echo "FAIL $*"
+  [ -d "$ROOT/current" ] && echo "     update_status: $(ask GET /api/q/update_status | cut -c1-600)"
+  exit 1
+}
 ok() { echo "OK $*"; }
 ROOT="$HOME/.local/share/friday-app"
 FEED="$HOME/feed"
 REAL="$(tar -tzf /tmp/friday.tar.gz | head -1 | cut -d/ -f1)"
 
-# The same Friday under test numbers, each looking for updates in the feed served here.
+# The same Friday under test numbers, each looking for updates in the feed served here: four numbers, as versions have
+# been since 16 Dec (with three here, start.sh throwing every real update away went unseen until 22 Dec), ending in .0:
+# those ending in .1 are offered only to someone the feed names as a test user.
 make_version() {  # NUMBER [broken]
   rm -rf work && mkdir -p work "$FEED/test" && tar -xzf /tmp/friday.tar.gz -C work || return 1
   mv "work/$REAL" "work/friday-$1"
@@ -64,24 +70,24 @@ have() { [ "$(ask GET /api/q/update_status | field "d.get('have')" 2>/dev/null)"
 offered() { [ "$(ask GET /api/q/update_status | field "[v['version'] for v in d.get('versions', [])]" 2>/dev/null)" = "$1" ]; }
 state() { [ "$(ask GET /api/q/update_status | field "d.get('state')" 2>/dev/null)" = "$1" ]; }
 serve_feed() {  # with the unpacked download's Python, which stays whatever versions come and go
-  (cd "$FEED" && nohup "$HOME/friday-9.0.0/friday/python/bin/python3.12" -m http.server 9900 --bind 127.0.0.1 \
+  (cd "$FEED" && nohup "$HOME/friday-9.0.0.0/friday/python/bin/python3.12" -m http.server 9900 --bind 127.0.0.1 \
     >"$HOME/feed.log" 2>&1 &)
 }
 
-echo "== versions 9.0.0 (installed), 9.0.1, 9.0.2 (doesn't start) and 9.0.3"
-for n in 9.0.0 9.0.1; do make_version "$n" || fail "making $n"; done
-make_version 9.0.2 broken || fail "making 9.0.2"
-make_version 9.0.3 || fail "making 9.0.3"
+echo "== versions 9.0.0.0 (installed), 9.0.1.0, 9.0.2.0 (doesn't start) and 9.0.3.0"
+for n in 9.0.0.0 9.0.1.0; do make_version "$n" || fail "making $n"; done
+make_version 9.0.2.0 broken || fail "making 9.0.2.0"
+make_version 9.0.3.0 || fail "making 9.0.3.0"
 ok "made"
 
-tar -xzf "$FEED/test/Friday-9.0.0-linux-x86_64.tar.gz" || fail "unpacking 9.0.0"
-"$HOME/friday-9.0.0/setup.sh" --no-open || fail "setup.sh"
+tar -xzf "$FEED/test/Friday-9.0.0.0-linux-x86_64.tar.gz" || fail "unpacking 9.0.0.0"
+"$HOME/friday-9.0.0.0/setup.sh" --no-open || fail "setup.sh"
 systemctl --user is-enabled friday.service >/dev/null || fail "the service isn't started at login"
 systemctl --user is-active friday.service >/dev/null || fail "the service isn't running"
 [ "$(ask GET /api/q/status | field "d['host']")" = linux ] || fail "status doesn't say linux"
 ok "installed as the person's own service, started at login, answering"
 [ "$(ask GET /api/q/status | field "d['ready']")" = True ] || fail "not set up for its first start (the Mac app's init)"
-[ "$(ask GET /api/q/update_status | field "d['have']")" = 9.0.0 ] || fail "Settings → Updates doesn't answer: $(ask GET /api/q/update_status)"
+[ "$(ask GET /api/q/update_status | field "d['have']")" = 9.0.0.0 ] || fail "Settings → Updates doesn't answer: $(ask GET /api/q/update_status)"
 ok "set up for its first start, as the Mac app does; Settings → Updates answers"
 grep -q "Exec=\"$ROOT/friday-open\"" "$HOME/.local/share/applications/friday.desktop" || fail "no app-menu entry"
 ok "in the app menu"
@@ -152,60 +158,60 @@ ok "your to-do $item"
 kept() { [ "$(ask GET /api/q/items | field "[i['title'] for i in d if i['id'] == $item]")" = "['Essay draft']" ]; }
 
 echo "== an update, right away"
-offer 9.0.1 9.0.0
+offer 9.0.1.0 9.0.0.0
 ask POST /api/c/update_check >/dev/null
-until_ 60 offered "['9.0.1']" || fail "9.0.1 wasn't offered: $(ask GET /api/q/update_status)"
+until_ 60 offered "['9.0.1.0']" || fail "9.0.1.0 wasn't offered: $(ask GET /api/q/update_status)"
 ask POST /api/c/update_start >/dev/null
-until_ 300 state ready || fail "9.0.1 didn't download: $(ask GET /api/q/update_status)"
+until_ 300 state ready || fail "9.0.1.0 didn't download: $(ask GET /api/q/update_status)"
 ask POST /api/c/update_install >/dev/null
-until_ 240 have 9.0.1 || fail "Friday didn't come back as 9.0.1"
-[ "$(readlink "$ROOT/current")" = versions/9.0.1 ] && [ "$(readlink "$ROOT/previous")" = versions/9.0.0 ] \
+until_ 240 have 9.0.1.0 || fail "Friday didn't come back as 9.0.1.0"
+[ "$(readlink "$ROOT/current")" = versions/9.0.1.0 ] && [ "$(readlink "$ROOT/previous")" = versions/9.0.0.0 ] \
   || fail "current $(readlink "$ROOT/current"), previous $(readlink "$ROOT/previous")"
 until_ 30 test ! -e "$ROOT/trying" || fail "trying wasn't cleared"
 kept || fail "your to-do is gone after updating"
-ok "updated to 9.0.1 right away; 9.0.0 kept as previous; your to-do kept"
+ok "updated to 9.0.1.0 right away; 9.0.0.0 kept as previous; your to-do kept"
 
 echo "== an update that doesn't start"
-offer 9.0.2 9.0.1 9.0.0
+offer 9.0.2.0 9.0.1.0 9.0.0.0
 ask POST /api/c/update_check >/dev/null
-until_ 60 offered "['9.0.2']" || fail "9.0.2 wasn't offered"
+until_ 60 offered "['9.0.2.0']" || fail "9.0.2.0 wasn't offered"
 ask POST /api/c/update_start >/dev/null
-until_ 300 state ready || fail "9.0.2 didn't download: $(ask GET /api/q/update_status)"
+until_ 300 state ready || fail "9.0.2.0 didn't download: $(ask GET /api/q/update_status)"
 ask POST /api/c/update_install >/dev/null
-until_ 240 test -e "$ROOT/failed" || fail "9.0.2 wasn't put back"
-until_ 240 have 9.0.1 || fail "Friday didn't come back as 9.0.1 after 9.0.2 didn't start"
-[ "$(cat "$ROOT/failed")" = 9.0.2 ] || fail "failed says $(cat "$ROOT/failed")"
-told() { ask GET /api/q/update_status | field "d['message']" | grep -q "Friday 9.0.2 didn't start on this computer"; }
+until_ 240 test -e "$ROOT/failed" || fail "9.0.2.0 wasn't put back"
+until_ 240 have 9.0.1.0 || fail "Friday didn't come back as 9.0.1.0 after 9.0.2.0 didn't start"
+[ "$(cat "$ROOT/failed")" = 9.0.2.0 ] || fail "failed says $(cat "$ROOT/failed")"
+told() { ask GET /api/q/update_status | field "d['message']" | grep -qF "Friday 9.0.2 didn't start on this computer"; }
 until_ 60 told || fail "Settings says: $(ask GET /api/q/update_status | field "d['message']")"
 ask POST /api/c/update_check >/dev/null
-until_ 60 offered "[]" || fail "9.0.2 is offered again: $(ask GET /api/q/update_status)"
-kept || fail "your to-do is gone after 9.0.2"
-journalctl --user -u friday --no-pager 2>/dev/null | grep -q "9.0.2 didn't start twice: back to 9.0.1" \
-  && echo "OK the journal says 9.0.2 didn't start" || echo "NOTE this container keeps no journal for the person"
-ok "9.0.2 didn't start, 9.0.1 put back, said in Settings and not offered again; your to-do kept"
+until_ 60 offered "[]" || fail "9.0.2.0 is offered again: $(ask GET /api/q/update_status)"
+kept || fail "your to-do is gone after 9.0.2.0"
+journalctl --user -u friday --no-pager 2>/dev/null | grep -q "9.0.2.0 didn't start twice: back to 9.0.1.0" \
+  && echo "OK the journal says 9.0.2.0 didn't start" || echo "NOTE this container keeps no journal for the person"
+ok "9.0.2.0 didn't start, 9.0.1.0 put back, said in Settings and not offered again; your to-do kept"
 
 echo "== an update when Friday next starts"
-offer 9.0.3 9.0.2 9.0.1 9.0.0
+offer 9.0.3.0 9.0.2.0 9.0.1.0 9.0.0.0
 set_setting updates '{"restart": "quit"}' >/dev/null
 ask POST /api/c/update_check >/dev/null
-until_ 60 offered "['9.0.3']" || fail "9.0.3 wasn't offered"
+until_ 60 offered "['9.0.3.0']" || fail "9.0.3.0 wasn't offered"
 ask POST /api/c/update_start >/dev/null
-until_ 300 state ready || fail "9.0.3 didn't download"
+until_ 300 state ready || fail "9.0.3.0 didn't download"
 ask POST /api/c/update_install >/dev/null
 sleep 5
-have 9.0.1 || fail "Friday restarted though it was to wait"
+have 9.0.1.0 || fail "Friday restarted though it was to wait"
 [ -f "$ROOT/pending" ] || fail "nothing waits for the next start"
 systemctl --user restart friday.service  # the next login
-until_ 240 have 9.0.3 || fail "9.0.3 didn't go in at the next start"
-[ ! -e "$ROOT/failed" ] || fail "9.0.2's failure is still said after 9.0.3 went in"
-kept || fail "your to-do is gone after 9.0.3"
-ls "$ROOT/versions" | sort | tr '\n' ' ' | grep -qx "9.0.1 9.0.3 " || fail "versions kept: $(ls "$ROOT/versions")"
-ok "9.0.3 went in at the next start; only 9.0.1 and 9.0.3 kept; your to-do kept"
+until_ 240 have 9.0.3.0 || fail "9.0.3.0 didn't go in at the next start"
+[ ! -e "$ROOT/failed" ] || fail "9.0.2.0's failure is still said after 9.0.3.0 went in"
+kept || fail "your to-do is gone after 9.0.3.0"
+ls "$ROOT/versions" | sort | tr '\n' ' ' | grep -qx "9.0.1.0 9.0.3.0 " || fail "versions kept: $(ls "$ROOT/versions")"
+ok "9.0.3.0 went in at the next start; only 9.0.1.0 and 9.0.3.0 kept; your to-do kept"
 
 echo "== the app menu's Friday starts a stopped Friday"
 systemctl --user stop friday.service
 FRIDAY_NO_BROWSER=1 "$ROOT/friday-open" || fail "friday-open"
-have 9.0.3 || fail "Friday isn't running after friday-open"
+have 9.0.3.0 || fail "Friday isn't running after friday-open"
 ok "friday-open started it"
 
 echo "== uninstalling"

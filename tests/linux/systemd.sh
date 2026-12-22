@@ -46,7 +46,10 @@ podman exec --user tester -e HOME=/home/tester -e XDG_RUNTIME_DIR=/run/user/1001
 status=${PIPESTATUS[0]}
 if [ "$status" -ne 0 ]; then
   echo "== the service's journal"
-  podman exec --user tester -e XDG_RUNTIME_DIR=/run/user/1001 "$NAME" journalctl --user -u friday --no-pager -n 60 \
-    2>&1 | tee -a "$OUT/systemd.txt"
+  podman exec --user tester -e XDG_RUNTIME_DIR=/run/user/1001 "$NAME" journalctl --user -u friday --no-pager -n 3000 \
+    2>&1 | grep -v '"GET /api/' | tail -80 | tee -a "$OUT/systemd.txt"  # the test's own asking, each half second, hid the rest
 fi
+# what went wrong inside Friday without a check here failing for it (22 Dec)
+podman exec --user tester -e XDG_RUNTIME_DIR=/run/user/1001 "$NAME" journalctl --user -u friday --no-pager 2>/dev/null \
+  | grep -A25 "Traceback" | head -60 | tee -a "$OUT/systemd.txt"
 exit "$status"
