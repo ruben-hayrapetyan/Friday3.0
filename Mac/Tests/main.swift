@@ -1,8 +1,20 @@
+import Carbon.HIToolbox
 import CloudKit
 import EventKit
 import Foundation
 
 // A plain executable rather than XCTest, like UI/Tests: runs with only the Command Line Tools. Run ./test.sh.
+
+if CommandLine.arguments.contains("--hold-a-key") {  // run by a test below as another app, keeping keys for itself
+    let key = KeySpec("ctrl+alt+shift+cmd+F12")!
+    var ref: EventHotKeyRef?
+    let status = RegisterEventHotKey(key.code, key.modifiers, EventHotKeyID(signature: 1, id: 1), GetApplicationEventTarget(),
+                                     OptionBits(kEventHotKeyExclusive), &ref)
+    print(status == noErr ? "held" : "not held: \(status)")
+    fflush(stdout)
+    sleep(60)
+    exit(0)
+}
 
 var failures = 0
 
@@ -329,6 +341,255 @@ test("notifications (21 Dec): the server's answer read, as it says it") {
     check(said.map { Telling.banner($0.events[0], clock: $0.clock ?? "12h").body } == "15:00", "its banner on that clock")
     check(said?.waiting.map(\.key) == ["suggestion:9"], "what's waiting")
     check(Notifier.said(nil) == nil && Notifier.said(["nothing": 1]) == nil, "no answer: nothing")
+}
+
+test("shortcuts from any app (21 Dec): read as Friday keeps them") {
+    let f = KeySpec("ctrl+alt+cmd+KeyF")
+    check(f?.code == UInt32(kVK_ANSI_F) && f?.modifiers == UInt32(controlKey | optionKey | cmdKey), "⌃⌥⌘F")
+    check(KeySpec("ctrl+Space") == KeySpec(code: UInt32(kVK_Space), modifiers: UInt32(controlKey)), "⌃Space")
+    check(KeySpec("shift+cmd+Digit3") == KeySpec(code: UInt32(kVK_ANSI_3), modifiers: UInt32(shiftKey | cmdKey)), "⇧⌘3")
+    check(KeySpec("ctrl+Nope") == nil && KeySpec("") == nil && KeySpec("hyper+KeyF") == nil, "not a key")
+}
+
+// macOS's own, as com.apple.symbolichotkeys keeps them: (character, key code, modifier flags), on or off
+let symbolic: [String: Any] = [
+    "60": ["enabled": true, "value": ["parameters": [32, 49, 262144], "type": "standard"]],
+    "61": ["enabled": true, "value": ["parameters": [32, 49, 786432], "type": "standard"]],
+    "64": ["enabled": false, "value": ["parameters": [32, 49, 1048576], "type": "standard"]],
+    "79": ["enabled": true],  // on, its key left as macOS ships it: a Mac lists some so (22 Dec, seen on the user's)
+    "81": ["enabled": false],
+    "999": ["enabled": true, "value": ["parameters": [102, 3, 1835008], "type": "standard"]],
+    "1000": ["enabled": true, "value": ["parameters": [97, 0, 8650752], "type": "standard"]],  // 🌐⌃A, not ⌃A
+]
+
+test("your Mac's own shortcuts, as you've set them, by name (21 Dec)") {
+    let macs = MacShortcuts.read(symbolic)
+    let name = { (key: String) in MacShortcuts.name(of: KeySpec(key)!, in: macs) }
+    check(name("ctrl+Space") == "Select the previous input source", "⌃Space")
+    check(name("ctrl+alt+Space") == "Select next source in Input menu", "⌃⌥Space")
+    check(name("cmd+Space") == nil, "Spotlight's switched off: free")
+    check(name("ctrl+ArrowLeft") == "Move left a space", "on, with macOS's own key: \(name("ctrl+ArrowLeft") ?? "free")")
+    check(name("ctrl+ArrowRight") == nil, "off, with macOS's own key: free")
+    check(name("shift+cmd+Digit4") == "Save picture of selected area as a file", "not listed: as shipped")
+    check(name("ctrl+alt+cmd+KeyF") == "one of your Mac's keyboard shortcuts", "one Friday has no name for")
+    check(name("ctrl+KeyA") == nil, "one held with 🌐 isn't the same keys")
+    check(name("ctrl+alt+cmd+KeyN") == nil, "free")
+    let pristine = MacShortcuts.read([:])  // a Mac that never changed one: its defaults
+    check(MacShortcuts.name(of: KeySpec("ctrl+Space")!, in: pristine) == "Select the previous input source", "as shipped")
+    check(MacShortcuts.name(of: KeySpec("cmd+Space")!, in: pristine) == "Show Spotlight search", "Spotlight as shipped")
+}
+
+test("what macOS says is on now wins over what's kept (22 Dec): every one of its own, the switched off free") {
+    // CopySymbolicHotKeys: Carbon's codes and modifiers, 🌐 (1 << 17) said on arrows and F keys whether held or not
+    let live = MacShortcuts.live([
+        ["kHISymbolicHotKeyCode": 49, "kHISymbolicHotKeyModifiers": 4096, "kHISymbolicHotKeyEnabled": false],
+        ["kHISymbolicHotKeyCode": 126, "kHISymbolicHotKeyModifiers": 135168, "kHISymbolicHotKeyEnabled": true],
+        ["kHISymbolicHotKeyCode": 2, "kHISymbolicHotKeyModifiers": 4352, "kHISymbolicHotKeyEnabled": true],
+        ["kHISymbolicHotKeyCode": 3, "kHISymbolicHotKeyModifiers": 135168, "kHISymbolicHotKeyEnabled": true],
+        ["kHISymbolicHotKeyCode": 65535, "kHISymbolicHotKeyModifiers": 0, "kHISymbolicHotKeyEnabled": true],
+    ])
+    let macs = MacShortcuts.held(live: live, kept: [:])
+    let name = { (key: String) in MacShortcuts.name(of: KeySpec(key)!, in: macs) }
+    check(name("ctrl+Space") == nil, "one input source, so macOS has it off: free")
+    check(name("ctrl+ArrowUp") == "Mission Control", "⌃↑, by its name")
+    check(name("ctrl+cmd+KeyD") == "one of your Mac's keyboard shortcuts", "⌃⌘D looks a word up")
+    check(name("ctrl+KeyF") == nil, "🌐⌃F isn't ⌃F")
+    check(live.count == 2, "off, held with 🌐, or no key at all: none of these; \(live)")
+    let unsaid = MacShortcuts.held(live: [], kept: symbolic)
+    check(MacShortcuts.name(of: KeySpec("ctrl+Space")!, in: unsaid) == "Select the previous input source", "nothing said: as kept")
+    check(!MacShortcuts.current().isEmpty, "this Mac's own are read")
+}
+
+test("which keys are taken, and why not (21 Dec)") {
+    let macs = MacShortcuts.read(symbolic)
+    let fridays: [String: Any] = ["anywhere": true, "open": "ctrl+alt+cmd+KeyF", "new_event": "ctrl+alt+cmd+KeyN",
+                                  "ask_claude": "ctrl+Space", "keys": [String: String]()]
+    let wanted = ShortcutKeeper.wanted(fridays)
+    check(wanted == ["open": "ctrl+alt+cmd+KeyF", "new_event": "ctrl+alt+cmd+KeyN", "ask_claude": "ctrl+Space"], "\(wanted)")
+    check(ShortcutKeeper.wanted(fridays.merging(["anywhere": false]) { $1 }).isEmpty, "switched off: none")
+    var tried: [String] = []
+    let taken = ShortcutKeeper.take(wanted, macs: macs) { action, _ in tried.append(action); return action != "new_event" }
+    check(taken == ["ask_claude": "your Mac's “Select the previous input source”", "new_event": "another app uses it",
+                    "open": "one of your Mac's keyboard shortcuts"], "\(taken)")  // ⌃⌥⌘F is the Mac's here (999)
+    check(tried == ["new_event"], "your Mac's own never tried: \(tried)")
+    let pristine = MacShortcuts.read([:])
+    check(ShortcutKeeper.take(wanted, macs: pristine) { _, _ in true } == ["ask_claude": "your Mac's “Select the previous input source”"],
+          "a Mac as shipped: only ⌃Space left to you")
+    check(ShortcutKeeper.take(["open": "ctrl+Numpad1"], macs: []) { _, _ in true } == ["open": "it doesn't work from any app"],
+          "a key Friday can't register says so, never nothing")
+}
+
+/// Runs work on the main actor and waits for it, the main queue running meanwhile (`waited` would hold it up).
+func onMain(_ work: @escaping @MainActor () async -> Void) {
+    let done = Waiting<Bool>()
+    Task { @MainActor in await work(); done.value = true }
+    while done.value == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+}
+
+/// Friday and a Mac as the keeper asks them: what's registered now is in `on`, let go of as its token goes.
+@MainActor
+final class KeysMac {
+    final class Token {
+        let gone: () -> Void
+        init(gone: @escaping () -> Void) { self.gone = gone }
+        deinit { gone() }
+    }
+
+    var kept: [String: Any] = ["anywhere": true, "open": "ctrl+alt+cmd+KeyF", "new_event": "ctrl+alt+cmd+KeyN",
+                               "ask_claude": "ctrl+alt+cmd+KeyA", "keys": ["quickAdd": "q"]]
+    var macs: [MacShortcuts.Held] = []
+    var others: Set<UInt32> = []  // key codes another app keeps for itself
+    var on: [UInt32: () -> Void] = [:]
+    var made = 0
+    var sent: [(name: String, body: [String: Any])] = []
+    var answers = true
+    let defaults = UserDefaults(suiteName: "friday-tests-\(UUID().uuidString)")!
+
+    func keeper() -> ShortcutKeeper {
+        ShortcutKeeper(ways: .init(
+            settings: { ["shortcuts": self.kept] },
+            send: { name, body in
+                guard self.answers else { return false }
+                self.sent.append((name, body))
+                if name == "settings_set", let value = body["value"] as? [String: Any] { self.kept = value }
+                return true
+            },
+            macs: { self.macs },
+            register: { key, action in
+                if self.others.contains(key.code) { return nil }
+                self.made += 1
+                self.on[key.code] = action
+                return Token { MainActor.assumeIsolated { self.on[key.code] = nil } }
+            },
+            defaults: defaults))
+    }
+
+    var reports: [[String: [String: String]]] {
+        sent.filter { $0.name == "shortcuts_report" }.compactMap { $0.body["taken"] as? [String: [String: String]] }
+    }
+}
+
+let keyF = UInt32(kVK_ANSI_F), keyN = UInt32(kVK_ANSI_N), keyA = UInt32(kVK_ANSI_A), keyG = UInt32(kVK_ANSI_G), space = UInt32(kVK_Space)
+
+test("Friday's keys from any app follow its settings at once, no restart (21 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        var did: [String] = []
+        keeper.actions = ["open": { did.append("open") }, "ask_claude": { did.append("ask") }]
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "all three taken: \(mac.on.keys)")
+        mac.on[keyF]?()
+        mac.on[keyA]?()
+        check(did == ["open", "ask"], "each does its own: \(did)")
+        check(mac.reports.map(\.count) == [0], "said once: none refused")
+        await keeper.refresh()
+        check(mac.made == 3 && mac.reports.count == 1, "nothing changed: nothing let go of, nothing said again")
+        mac.kept["open"] = "ctrl+alt+cmd+KeyG"
+        check(keeper.heard(["shortcuts": true]), "the page's word is the keeper's")
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyG, keyN, keyA], "the new key taken, the old let go of: \(mac.on.keys)")
+        mac.kept["anywhere"] = false
+        await keeper.refresh()
+        check(mac.on.isEmpty, "switched off: none")
+        check(!keeper.heard(["update": "install"]) && !keeper.heard(["quit": true]), "the updater's words aren't")
+    }
+}
+
+test("a key your Mac starts using is left to it, and taken back when it's free (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        mac.kept["ask_claude"] = "ctrl+Space"
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, space], "one input source: ⌃Space is free")
+        mac.macs = MacShortcuts.read(["60": ["enabled": true]])  // a second input source added
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN], "⌃Space switches input sources again: \(mac.on.keys)")
+        check(mac.reports.last == ["ask_claude": ["key": "ctrl+Space", "why": "your Mac's “Select the previous input source”"]],
+              "and Settings says why: \(mac.reports)")
+        mac.macs = []
+        mac.others = [keyF]
+        await keeper.refresh()
+        check(mac.reports.last == ["open": ["key": "ctrl+alt+cmd+KeyF", "why": "another app uses it"]], "\(mac.reports)")
+        mac.others = []  // that app quit
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, space] && mac.reports.last?.isEmpty == true, "taken once it's free: \(mac.on.keys)")
+    }
+}
+
+test("a report that didn't go through is said again (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        mac.others = [keyF]
+        mac.answers = false
+        await keeper.refresh()
+        check(mac.reports.isEmpty, "Friday wasn't answering")
+        mac.answers = true
+        await keeper.refresh()
+        check(mac.reports.last?["open"]?["why"] == "another app uses it", "said on the next look: \(mac.reports)")
+    }
+}
+
+test("while Settings waits for new keys Friday's own are let go of, so they reach the page (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        await keeper.refresh()
+        check(keeper.heard(["recording": true]) && mac.on.isEmpty, "let go of at once: ⌃⌥⌘F there would have hidden Friday")
+        await keeper.refresh()
+        check(mac.on.isEmpty, "and not taken back by the minute's look")
+        check(keeper.heard(["recording": false]), "the keys were pressed, or Esc")
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "taken again: \(mac.on.keys)")
+        _ = keeper.heard(["recording": true])
+        await keeper.refresh(now: Date().addingTimeInterval(61))
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "a page that went away doesn't leave them off: \(mac.on.keys)")
+    }
+}
+
+test("never started, as in Friday Test, the page's word takes no key (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        _ = keeper.heard(["shortcuts": true])
+        _ = keeper.heard(["recording": false])
+        try? await Task.sleep(for: .milliseconds(50))
+        check(mac.on.isEmpty && mac.sent.isEmpty, "your Friday keeps them: \(mac.on.keys)")
+    }
+}
+
+test("hotkeys you had switched off in the app's settings stay off (21 Dec): said to Friday's settings once") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        mac.defaults.set(false, forKey: "hotkeys")
+        mac.answers = false
+        await keeper.refresh()
+        check(mac.on.isEmpty, "Friday wasn't answering yet: none taken before it's known")
+        mac.answers = true
+        await keeper.refresh()
+        check(mac.on.isEmpty && mac.kept["anywhere"] as? Bool == false, "off, as you had them")
+        check((mac.kept["keys"] as? [String: String]) == ["quickAdd": "q"], "the rest of your shortcuts kept: \(mac.kept)")
+        mac.kept["anywhere"] = true  // switched on in Settings → Shortcuts
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "and not switched off a second time: \(mac.on.keys)")
+        let other = KeysMac()
+        other.defaults.set(true, forKey: "hotkeys")
+        await other.keeper().refresh()
+        check(other.sent.allSatisfy { $0.name != "settings_set" }, "had them on: nothing to move")
+    }
+}
+
+test("keys another app keeps for itself, for real: found, and free again once it quits (22 Dec)") {
+    let key = KeySpec("ctrl+alt+shift+cmd+F12")!  // one nobody uses
+    let held = { GlobalHotKey.heldElsewhere(keyCode: key.code, modifiers: key.modifiers) }
+    check(!held(), "free at first")
+    let other = Process(), said = Pipe()
+    other.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    other.arguments = ["--hold-a-key"]
+    other.standardOutput = said
+    try! other.run()
+    _ = said.fileHandleForReading.availableData  // it has the key
+    check(held(), "held by another app")
+    other.terminate()
+    other.waitUntilExit()
+    check(!held(), "free again")
 }
 
 test("new events Friday made are made once") {

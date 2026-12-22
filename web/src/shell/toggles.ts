@@ -1,7 +1,7 @@
 // The same shortcut again takes back what it opened (27 Oct: "make the same keyboard command done again undo the
-// action, eg option space gets rid of the popup, cmd k get rid of the popup"): ⌥Space or ⌘N a new event, ⌘K or ⌘F
-// search, ⌘J or ⌃Space Ask Claude, S Shove, P Pace. Only while Friday was already in front: the Mac's hotkeys also
-// bring it up from behind other apps, and then they open what they open, whatever was left open before.
+// action, eg option space gets rid of the popup, cmd k get rid of the popup"): ⌘N a new event, ⌘K or ⌘F
+// search, ⌘J Ask Claude, S Shove, P Pace (or the keys you gave them), and the keys from any app for the same (Settings →
+// Shortcuts). Only while Friday was already in front: those also bring it up from behind other apps, and then they open what they open, whatever was left open before.
 
 export type Opener = "search" | "ask" | "newEvent" | "shove" | "pace"
 

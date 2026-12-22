@@ -1,6 +1,10 @@
-// Keyboard shortcuts (DESIGN §18.10). Single keys work only when nothing that takes text or a dialog has focus.
+// Keyboard shortcuts (DESIGN §18.10). Single keys work only when nothing that takes text or a dialog has focus. Which
+// key does what is Friday's unless you changed it in Settings → Shortcuts (21 Dec, lib/shortcuts.ts).
 
+import type { QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
+import { useSettings } from "@/hooks/queries"
+import { actionOf, type InAppAction, keymap, pressed, said } from "@/lib/shortcuts"
 
 export type KeyAction =
   | "quickAdd"
@@ -20,37 +24,26 @@ export type KeyAction =
   | "later"
   | "open"
 
-const SINGLE: Record<string, KeyAction> = {
-  n: "quickAdd",
-  d: "day",
-  "3": "three",
-  w: "week",
-  m: "month",
-  "[": "previous",
-  "]": "next",
-  t: "drawer",
-  s: "shove",
-  p: "pace",
-  " ": "timer",
-  ArrowUp: "earlier",
-  ArrowDown: "later",
-  Enter: "open",
-}
+// the selected block's keys, not changed in Settings
+const FIXED: Record<string, KeyAction> = { ArrowUp: "earlier", ArrowDown: "later", Enter: "open" }
 
 export interface KeyPress {
   key: string
+  keyCode?: number // the key itself where ⌥ types another character
   meta: boolean // ⌘ on a Mac, Ctrl elsewhere
   alt: boolean
   busy: boolean // focus is in a text field, a dialog or a control that uses the key itself
   modal?: boolean // something is open over the page (setup, a dialog): even ⌘K waits
+  keys?: Partial<Record<string, string>> // the in-app keys you changed (settings.shortcuts.keys)
 }
 
-export function keyAction({ key, meta, alt, busy, modal }: KeyPress): KeyAction | null {
+export function keyAction({ key, keyCode, meta, alt, busy, modal, keys }: KeyPress): KeyAction | null {
   if (modal) return null // the audit (31 Oct): under setup, Space ran the timer and ⌘K swapped setup for search
-  if (meta && (key.toLowerCase() === "k" || key.toLowerCase() === "f")) return "palette" // one search
-  if (busy || alt) return null
-  if (meta) return key.toLowerCase() === "z" ? "undo" : null
-  return SINGLE[key] ?? null
+  const action = actionOf(keymap(keys), pressed({ key, keyCode, metaKey: meta, altKey: alt }))
+  if (action === "palette" || (meta && !alt && key.toLowerCase() === "f")) return "palette" // one search, ⌘F as on a Mac
+  if (busy) return null
+  if (!meta && !alt && FIXED[key]) return FIXED[key]
+  return action && !action.startsWith("inbox") ? (action as KeyAction) : null // the Inbox's are its own (InboxPage)
 }
 
 function busy(target: EventTarget | null, key: string): boolean {
@@ -66,12 +59,26 @@ function modal(): boolean {
   return typeof document !== "undefined" && document.querySelector("[aria-modal=true]") !== null
 }
 
+type Kept = { shortcuts?: { keys?: Record<string, string> } } | undefined
+
+/** Which key does what: Friday's, but for those you changed. */
+export function useKeymap(): Record<InAppAction, string> {
+  return keymap((useSettings().data as Kept)?.shortcuts?.keys)
+}
+
+/** What a toast says takes it back, with the key you have for it: "⌘Z undoes it". */
+export function undoes(client: QueryClient): string {
+  return `${said(keymap(client.getQueryData<Kept>(["settings"])?.shortcuts?.keys).undo)} undoes it`
+}
+
 export function useKeys(handlers: Partial<Record<KeyAction, () => void>>): void {
   const current = useRef(handlers)
   current.current = handlers
+  const keys = useRef<Record<InAppAction, string> | undefined>(undefined)
+  keys.current = useKeymap()
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      const action = keyAction({ key: e.key, meta: e.metaKey || e.ctrlKey, alt: e.altKey, busy: busy(e.target, e.key), modal: modal() })
+      const action = keyAction({ key: e.key, keyCode: e.keyCode, meta: e.metaKey || e.ctrlKey, alt: e.altKey, busy: busy(e.target, e.key), modal: modal(), keys: keys.current })
       const handler = action && current.current[action]
       if (!handler) return
       e.preventDefault()

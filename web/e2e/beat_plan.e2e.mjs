@@ -1,7 +1,7 @@
 // Late on paper, on time in practice (tests/features.toml: beat_plan): three problem sets every plan shows late (due
 // in two hours, two and a half hours each, the two hours busy), finished on time in an hour each. Insights says how
-// many of the things shown late you finished on time and how, with the server's numbers; its link goes to the
-// Inbox's question, and answered there, the link goes.
+// many of the things shown late you finished on time and how, with the server's numbers, and asks nothing of what's
+// finished faster (22 Dec: it offered to plan the kind at a share of its length).
 
 const pad = (n) => String(n).padStart(2, "0")
 const local = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
@@ -49,25 +49,13 @@ export default [
     },
   },
   {
-    name: "its link opens the Inbox's question; answered there, Insights no longer points to it",
-    async run({ open, click, has, until, q, expect, wait }) {
+    name: "what you finish faster is said, not asked about: the length you see is the length planned",
+    async run({ open, has, until, q, expect }) {
       const out = await q("beat_plan")
-      const speed = out.asking.find((a) => a.startsWith("Assignment takes you about"))
-      expect(speed, `nothing asked about Assignment's speed: ${JSON.stringify(out.asking)}`)
+      expect(!out.asking.some((a) => a.includes("takes you about")), `still asks to plan at a share: ${JSON.stringify(out.asking)}`)
       await open("/insights?tab=trends")
       await has(SECTION, "body", 20_000)
-      await click(out.asking.length === 1 ? "A question about it is waiting in the Inbox" : `${out.asking.length} questions about it are waiting in the Inbox`)
-      await until(`location.hash.startsWith("#/inbox")`, 10_000, "the Inbox open")
-      await has(speed)
-      await until(`(() => { const row = [...document.querySelectorAll("[role=listitem]")].find((r) => r.innerText.includes(${JSON.stringify(speed)})); if (!row) return false; row.click(); return true })()`, 10_000, "its row")
-      const pct = speed.match(/about (\d+)%/)[1]
-      await click(`Plan Assignment at ${pct}% of its length`)
-      await eventually(async () => !(await q("beat_plan")).asking.includes(speed), 10_000, "the question answered on the server", wait)
-      const left = (await q("beat_plan")).asking.length
-      await open("/insights?tab=trends")
-      await has(SECTION, "body", 20_000)
-      if (left === 0) await until(`!document.body.innerText.includes("waiting in the Inbox")`, 10_000, "the link gone")
-      else await has(left === 1 ? "A question about it is waiting in the Inbox" : `${left} questions about it are waiting in the Inbox`)
+      if (!out.asking.length) await until(`!document.body.innerText.includes("waiting in the Inbox")`, 10_000, "no question pointed to")
     },
   },
 ]

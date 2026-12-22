@@ -863,7 +863,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Use, or stop using, learned durations or the learned energy map (your approval in suggest mode). */
+        /** Use, or stop using, what you timed for new lengths, or the learned energy map (your approval in suggest mode). */
         post: operations["learn_module"];
         delete?: never;
         options?: never;
@@ -2140,6 +2140,23 @@ export interface paths {
         put?: never;
         /** Your answers to Setup's questions: sleep, load, focus, free time, finishing early, calendars and the brief. */
         post: operations["setup_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/shortcuts_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Which keys from any app the Mac app couldn't take, and why: your Mac uses it or another app holds it. */
+        post: operations["shortcuts_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4096,6 +4113,23 @@ export interface paths {
         };
         /** Setup's questions, answered with what Friday does now. */
         get: operations["setup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/shortcuts_taken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of */
+        get: operations["shortcuts_taken"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6701,6 +6735,18 @@ export interface components {
             /** Account */
             account: string;
         };
+        /**
+         * GuessOut
+         * @description How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`).
+         */
+        GuessOut: {
+            /** Minutes */
+            minutes: number;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6982,6 +7028,7 @@ export interface components {
         /** ItemDetail */
         ItemDetail: {
             item: components["schemas"]["ItemOut"];
+            guess?: components["schemas"]["GuessOut"] | null;
             /** Blocks */
             blocks: components["schemas"]["BlockOut"][];
             /** Progress */
@@ -7143,6 +7190,8 @@ export interface components {
             } | null;
             /** Guess Min */
             guess_min?: number | null;
+            /** Length By */
+            length_by?: ("you" | "friday") | null;
             /** Buffer Before Min */
             buffer_before_min?: number | null;
             /** Buffer After Min */
@@ -7444,7 +7493,7 @@ export interface components {
             } | null;
             /**
              * Durations Wanted
-             * @default false
+             * @default true
              */
             durations_wanted?: boolean;
             /** Energy */
@@ -11680,6 +11729,41 @@ export interface components {
             generation?: number | null;
         };
         /**
+         * ShortcutsReport
+         * @description The keys from any app the Mac app couldn't take, by action ("ask_claude"): which keys, and why in its words
+         *     (your Mac uses them, and for what; or another app does). None: all taken.
+         */
+        ShortcutsReport: {
+            /**
+             * Taken
+             * @default {}
+             */
+            taken?: {
+                [key: string]: components["schemas"]["TakenKey"];
+            };
+        };
+        /** ShortcutsReportResult */
+        ShortcutsReportResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
+        /**
          * ShoveInput
          * @description `30m`, `1h`, `12:00-13:30` (today, or `12:00-13:30 wed`), `rest`, `day fri` (or several days).
          */
@@ -12651,6 +12735,13 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /** TakenKey */
+        TakenKey: {
+            /** Key */
+            key: string;
+            /** Why */
+            why: string;
         };
         /**
          * TemplateApplyInput
@@ -18768,6 +18859,43 @@ export interface operations {
             };
         };
     };
+    shortcuts_report: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ShortcutsReport"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortcutsReportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     shove: {
         parameters: {
             query?: {
@@ -22216,6 +22344,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupOut"];
+                };
+            };
+        };
+    };
+    shortcuts_taken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };

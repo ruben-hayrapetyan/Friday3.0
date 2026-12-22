@@ -42,7 +42,10 @@ describe("Friday for Linux's page", () => {
     const keys = () => [...document.querySelectorAll("kbd")].map((k) => k.textContent)
     await waitFor(() => expect(keys()).toContain("Ctrl")) // once the server has said it's Friday for Linux
     expect(keys()).not.toContain("⌘")
+    expect(keys()).not.toContain("⌥")
+    expect(keys()).toContain("Alt")
     expect(screen.getByText("Search everything, as in other apps")).toBeTruthy()
+    expect(screen.queryByText("From any app")).toBeNull() // the Mac app's
   })
 
   it("puts an update in when Friday next starts, not when you quit", async () => {

@@ -10,7 +10,6 @@ from friday.core.pace import dials_on, scales
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, planning_date, planning_day_start_utc, to_local
 from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours_on, night_times
-from friday.planner.cushion import past_shortened
 from friday.planner.progress import recorded_minutes, remaining_minutes
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.spacing import LastDone, brought_closer, let_go_of, over_of, spaced, still_late
@@ -281,8 +280,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         # other way came out as your plan or paid for each hour it moved (C89). Pins and what you're timing still hold.
         stability = 0.0
     last = {k: LastDone(*v) for k, v in snapshot.series_last.items()}
-    items, waits, originals = spaced([past_shortened(i, done.get(i.id, 0) // UNIT_MIN) for i in snapshot.items],
-                                     snapshot.series_gaps, last)  # fmt: skip
+    items, waits, originals = spaced(list(snapshot.items), snapshot.series_gaps, last)
     inp = BuildInput(
         items=items,
         now_utc=snapshot.now_utc,

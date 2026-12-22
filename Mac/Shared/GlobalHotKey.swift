@@ -37,6 +37,17 @@ final class GlobalHotKey {
         if let ref { UnregisterEventHotKey(ref) }
     }
 
+    /// Whether another app keeps these keys to itself. macOS says so only to an app that asks for the same (22 Dec,
+    /// tried with two apps: registered the usual way, both are told "yes", and Friday's would never be heard), so they
+    /// are asked for that way and let go of at once. Keys apps merely share, macOS tells no one about.
+    static func heldElsewhere(keyCode: UInt32, modifiers: UInt32) -> Bool {
+        var asked: EventHotKeyRef?
+        let status = RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x43414C52), id: 0),
+                                         GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &asked)
+        if let asked { UnregisterEventHotKey(asked) }
+        return status == OSStatus(eventHotKeyExistsErr)
+    }
+
     private static func installHandlerIfNeeded() {
         guard !handlerInstalled else { return }
         handlerInstalled = true

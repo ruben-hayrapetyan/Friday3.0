@@ -15,7 +15,9 @@ import { DateTimeInput } from "@/components/fr/TimeInput"
 import { useToast } from "@/components/Toasts"
 import { useAreas } from "@/hooks/queries"
 import { undoAll, useCommand } from "@/hooks/useCommand"
+import { useKeymap } from "@/hooks/useKeys"
 import { clock, dur, lateBy, when } from "@/lib/format"
+import { pressed, said } from "@/lib/shortcuts"
 import { useNotes } from "@/settings/AboutYou"
 import { useShell } from "@/shell/ShellContext"
 import { useLook } from "@/theme/LookProvider"
@@ -403,13 +405,16 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
       else unanswer(x.id)
     }
   }
+  // Accept, edit, reject: A, E and R unless you changed them (Settings → Shortcuts, 21 Dec)
+  const keys = useKeymap()
   useEffect(() => {
     if (resolved) return
     const press = (e: KeyboardEvent) => {
-      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === "a") doAccept()
-      if (e.key === "r") doReject()
-      if (e.key === "e") setEditing((x) => !x)
+      if (typing(e)) return
+      const key = pressed(e)
+      if (key === keys.inboxAccept) doAccept()
+      if (key === keys.inboxReject) doReject()
+      if (key === keys.inboxEdit) setEditing((x) => !x)
     }
     window.addEventListener("keydown", press)
     return () => window.removeEventListener("keydown", press)
@@ -495,17 +500,17 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
               <button className="btn btn-primary" onClick={doAccept}>
                 <Icon name="check" />
                 {actionLabel}
-                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.7 }}>A</kbd>
+                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.7 }}>{said(keys.inboxAccept)}</kbd>
               </button>
               <button className="btn btn-secondary" onClick={() => setEditing(!editing)}>
                 <Icon name="pencil-simple" />
                 {editing ? "Done editing" : "Edit"}
-                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>E</kbd>
+                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>{said(keys.inboxEdit)}</kbd>
               </button>
               <button className="btn btn-secondary" onClick={doReject}>
                 <Icon name="x" />
                 Reject
-                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>R</kbd>
+                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>{said(keys.inboxReject)}</kbd>
               </button>
             </div>
             <span className="fr-kicker">{s.command === "drop" ? "Dropping takes it off your plan; Undo brings it back." : "Accepting adds it and Friday plans it. You can undo it from the plan."}</span>

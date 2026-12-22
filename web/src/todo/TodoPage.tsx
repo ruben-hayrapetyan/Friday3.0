@@ -14,6 +14,7 @@ import { type Item, query } from "@/api/client"
 import { Check, Chip, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { rememberTogether, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
+import { undoes } from "@/hooks/useKeys"
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
 import { useClock } from "@/hooks/useClock"
@@ -84,7 +85,7 @@ export function TodoPage() {
       if (out?.command_id != null) done.push(out.command_id)
     }
     rememberTogether(done)
-    if (done.length) toast({ message: keyWords(`Moved ${tasks(done.length)} to ${where}. ⌘Z undoes it`), action: { label: "Undo", run: () => undoAll(client, toast, done) } })
+    if (done.length) toast({ message: `Moved ${tasks(done.length)} to ${where}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, done) } })
   }
   const [over, setOver] = useState<string | null>(null) // the section a task is being dragged over
   const [view, setView] = useTodoView() // kept with your settings: the iPhone app follows it

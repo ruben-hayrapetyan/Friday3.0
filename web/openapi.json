@@ -3606,7 +3606,7 @@
   },
   "/api/c/learn_module": {
    "post": {
-    "summary": "Use, or stop using, learned durations or the learned energy map (your approval in suggest mode).",
+    "summary": "Use, or stop using, what you timed for new lengths, or the learned energy map (your approval in suggest mode).",
     "operationId": "learn_module",
     "parameters": [
      {
@@ -9081,6 +9081,84 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/SetupSaveResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/c/shortcuts_report": {
+   "post": {
+    "summary": "Which keys from any app the Mac app couldn't take, and why: your Mac uses it or another app holds it.",
+    "operationId": "shortcuts_report",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ShortcutsReport"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Inp"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ShortcutsReportResult"
         }
        }
       }
@@ -14700,6 +14778,28 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/SetupOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/shortcuts_taken": {
+   "get": {
+    "summary": "The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of",
+    "operationId": "shortcuts_taken",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object",
+         "title": "Response Shortcuts Taken"
         }
        }
       }
@@ -22121,6 +22221,27 @@
     ],
     "title": "GoogleTasksInput"
    },
+   "GuessOut": {
+    "properties": {
+     "minutes": {
+      "type": "integer",
+      "title": "Minutes"
+     },
+     "detail": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Detail"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "minutes",
+     "detail"
+    ],
+    "title": "GuessOut",
+    "description": "How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`)."
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -22922,6 +23043,16 @@
      "item": {
       "$ref": "#/components/schemas/ItemOut"
      },
+     "guess": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GuessOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "blocks": {
       "items": {
        "$ref": "#/components/schemas/BlockOut"
@@ -23419,6 +23550,21 @@
        }
       ],
       "title": "Guess Min"
+     },
+     "length_by": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "you",
+         "friday"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length By"
      },
      "buffer_before_min": {
       "anyOf": [
@@ -24364,7 +24510,7 @@
      "durations_wanted": {
       "type": "boolean",
       "title": "Durations Wanted",
-      "default": false
+      "default": true
      },
      "energy": {
       "anyOf": [
@@ -36834,6 +36980,99 @@
     ],
     "title": "SetupSaveResult"
    },
+   "ShortcutsReport": {
+    "properties": {
+     "taken": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/TakenKey"
+      },
+      "propertyNames": {
+       "enum": [
+        "open",
+        "new_event",
+        "ask_claude"
+       ]
+      },
+      "type": "object",
+      "title": "Taken",
+      "default": {}
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "ShortcutsReport",
+    "description": "The keys from any app the Mac app couldn't take, by action (\"ask_claude\"): which keys, and why in its words\n(your Mac uses them, and for what; or another app does). None: all taken."
+   },
+   "ShortcutsReportResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "ShortcutsReportResult"
+   },
    "ShoveInput": {
     "properties": {
      "range": {
@@ -39713,6 +39952,25 @@
      "result"
     ],
     "title": "SyncNowResult"
+   },
+   "TakenKey": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "why": {
+      "type": "string",
+      "title": "Why"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "why"
+    ],
+    "title": "TakenKey"
    },
    "TemplateApplyInput": {
     "properties": {

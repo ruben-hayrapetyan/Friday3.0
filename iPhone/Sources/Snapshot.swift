@@ -475,11 +475,17 @@ struct Snapshot: Decodable, Equatable {
         let ate = Set(meals.map(\.itemId).filter { $0 > 0 })  // the routines a meal stands for: they give way
         // the calendar's day, midnight to midnight, as the Mac's Plan page draws it (17 Dec): what runs over midnight
         // shows on both days
-        let on = { (b: Block) in Words.covers(b.start, b.end, on: date) }
+        // which are on this day, by their times read in place: an event is two dozen strings, and copying a calendar's
+        // year of them to look at two was most of the time a month took (22 Dec)
+        let covers = Words.covering(date)
+        let (blocks, fixed) = (plan.blocks, plan.fixed)
+        let todays = blocks.indices.filter { covers(blocks[$0].start, blocks[$0].end) }.map { blocks[$0] }
+        let dated = fixed.indices.filter { covers(fixed[$0].start ?? "", fixed[$0].end ?? "") }.map { fixed[$0] }
+        let on = { (b: Block) in covers(b.start, b.end) }
         // a break day has a list, not times (17 Dec, as the Mac's Grid.tsx): its planned blocks aren't drawn
         let away = Set((days ?? []).filter { $0.vacation != nil }.map(\.date))
         let work = showing.plan
-            ? plan.blocks.filter { on($0) && (pastPlan || $0.state == nil) && !away.contains(Words.calendarDay($0.start))
+            ? todays.filter { (pastPlan || $0.state == nil) && !away.contains(Words.calendarDay($0.start))
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
         let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
             var b = sitting
@@ -488,9 +494,9 @@ struct Snapshot: Decodable, Equatable {
         }
         let did = sittings + meals.filter(on) + timing(now: now).filter(on)
         var seen = Set<String>()
-        let events = (plan.fixed + repeating(around: date)).compactMap { e -> Block? in
+        let events = (dated + repeating(around: date)).compactMap { e -> Block? in
             // on each day it covers (13 Dec, the review: a timed event past midnight, or over days, showed on its first)
-            guard let start = e.start, let end = e.end, !e.isAllDay, Words.covers(start, end, on: date),
+            guard let start = e.start, let end = e.end, covers(start, end), !e.isAllDay,
                   showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
             return Self.block(of: e)
         }
@@ -568,10 +574,12 @@ struct Snapshot: Decodable, Equatable {
 
     func allDay(_ date: String, showing: Showing = Showing()) -> [Event] {
         var seen = Set<String>()
-        return (plan.fixed + repeating(around: date)).filter { e in
-            guard e.isAllDay, let start = e.start, let end = e.end, showing.shows(e) else { return false }
-            return String(start.prefix(10)) <= date && date < String(end.prefix(10))
-                && seen.insert("\(e.title)\u{0}\(start)").inserted
+        let fixed = plan.fixed  // read in place, as `day` does
+        let dated = fixed.indices.filter { (fixed[$0].start ?? "~").prefix(10) <= date && date < (fixed[$0].end ?? "").prefix(10) }
+        return (dated.map { fixed[$0] } + repeating(around: date)).filter { e in
+            guard let start = e.start, let end = e.end, e.isAllDay, start.prefix(10) <= date, date < end.prefix(10),
+                  showing.shows(e) else { return false }
+            return seen.insert("\(e.title)\u{0}\(start)").inserted
         }
     }
 

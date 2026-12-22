@@ -340,6 +340,12 @@ commands = ["setup", "setup_save", "tour_offered"]
 pages = ["/"]
 
 [[feature]]
+id = "shortcuts"
+name = "Shortcuts: every key changed in Settings → Shortcuts (settings_set), and the three from any app, which the Mac app registers unless your Mac uses them, and says which it couldn't (21 Dec); the Mac's half is Mac/Sources/Shortcuts.swift, tested in Mac/test.sh"
+commands = ["shortcuts_report", "shortcuts_taken"]
+pages = ["/settings/shortcuts"]
+
+[[feature]]
 id = "shove"
 name = "Shove: push the day on"
 commands = ["shove", "unshove"]

@@ -17,7 +17,7 @@ import { placedByHand } from "@/plan/glide"
 import { pending } from "@/plan/pending"
 import { inARow, itemsOf, type Pick, picks, shifted } from "@/plan/picks"
 import { rememberTogether, runCommand, undoAll } from "./useCommand"
-import { keyWords } from "@/host"
+import { undoes } from "./useKeys"
 
 export interface Selection {
   start: string
@@ -145,7 +145,7 @@ async function sendMoves(client: QueryClient, toast: (t: Toast) => void, moved: 
     if (out.command_id != null) ids.push(out.command_id)
   }
   rememberTogether(ids)
-  if (ids.length) toast({ message: keyWords(`Moved ${count} ${by < 0 ? "earlier" : "later"}. ⌘Z undoes it`), action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+  if (ids.length) toast({ message: `Moved ${count} ${by < 0 ? "earlier" : "later"}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
 }
 
 /** The event a task was just pinned over, if one keeps work off that time and isn't already for a task: the time the
@@ -181,7 +181,7 @@ async function groupTo(client: QueryClient, toast: (t: Toast) => void, list: Pic
   }
   rememberTogether(ids)
   const said = day ? `${tasks.length} due ${weekday(day)} ${Number(day.slice(8, 10))}` : `Friday decides ${tasks.length} again`
-  if (ids.length) toast({ message: keyWords(`${said}. ⌘Z undoes it`), action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+  if (ids.length) toast({ message: `${said}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
   if (!day) picks.clear()
 }
 
@@ -202,7 +202,7 @@ async function dropRows(client: QueryClient, toast: (t: Toast) => void, drag: Dr
   }
   rememberTogether(ids)
   const said = day ? `${rows.length} due ${weekday(day)} ${Number(day.slice(8, 10))}` : `Planned ${rows.length} one after another`
-  if (ids.length) toast({ message: keyWords(`${said}. ⌘Z undoes it`), action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+  if (ids.length) toast({ message: `${said}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
 }
 
 export function useDrop(onSelection: (selection: Selection) => void): (drag: Drag) => void {

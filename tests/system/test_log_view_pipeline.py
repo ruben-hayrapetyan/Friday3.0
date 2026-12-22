@@ -41,21 +41,23 @@ def run(friday: Friday, verb: str, **body: Any) -> tuple[int, Any]:
 def test_the_estimate_ratio_is_the_time_things_took_over_fridays_estimates(friday: Friday) -> None:
     # first in the file: nothing finished yet, so the ratio is these alone
     assert friday.q("stats") == {"done_this_week": 0, "hours_this_week": 0.0, "late_items": 0, "estimate_ratio": None}
-    for n in (1, 2, 3):  # lengths you gave: Friday has no estimate of its own to compare yet
+    guesses = 0
+    for n in (1, 2, 3):  # lengths you gave: Friday's own guess is kept beside each, and it's that one that's measured
         item = friday.c("add", title=f"Stats: chapter {n}", preset="Reading", duration_min=60, due=soon(3))["item"]
+        guesses += item["guess_min"]
         friday.c("done", id=item["id"], actual_min=30)
-    assert friday.q("stats")["estimate_ratio"] is None
+    assert friday.q("stats")["estimate_ratio"] == round(90 / guesses, 2)
     four = friday.c("add", title="Stats: chapter 4", preset="Reading", due=soon(3))["item"]  # no length: Friday's
     g4 = friday.q("item", id=four["id"])["item"]["guess_min"]
     assert g4 == 30  # what the last three readings took
     friday.c("done", id=four["id"], actual_min=60)
-    assert friday.q("stats")["estimate_ratio"] == 2.0  # twice as long as Friday thought
+    assert friday.q("stats")["estimate_ratio"] == round((90 + 60) / (guesses + 30), 2)
     five = friday.c("add", title="Stats: chapter 5", preset="Reading", due=soon(3))["item"]
     g5 = friday.q("item", id=five["id"])["item"]["guess_min"]
     assert g5
     friday.c("done", id=five["id"], actual_min=g5)
     after = friday.q("stats")
-    assert after["estimate_ratio"] == round((60 + g5) / (30 + g5), 2)  # summed, not averaged
+    assert after["estimate_ratio"] == round((90 + 60 + g5) / (guesses + 30 + g5), 2)  # summed, not averaged
     assert (after["done_this_week"], after["hours_this_week"]) == (5, round((90 + 60 + g5) / 60, 1))
 
 

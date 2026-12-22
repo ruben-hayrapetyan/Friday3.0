@@ -30,6 +30,23 @@ describe("shortcuts", () => {
     expect(press("3")).toBe("three") // the 3 days view
   })
 
+  it("follow the keys you changed in Settings → Shortcuts (21 Dec)", () => {
+    const keys = { quickAdd: "q", palette: "cmd+p", three: "y" }
+    expect(press("q", { keys } as never)).toBe("quickAdd")
+    expect(press("n", { keys } as never)).toBeNull() // moved: N no longer adds
+    expect(press("p", { meta: true, busy: true, keys } as never)).toBe("palette") // even while typing, as ⌘K was
+    expect(press("k", { meta: true, keys } as never)).toBeNull()
+    expect(press("f", { meta: true, keys } as never)).toBe("palette") // ⌘F stays, as on a Mac
+    expect(press("y", { keys } as never)).toBe("three")
+    expect(press("a")).toBeNull() // the Inbox's keys are the Inbox's
+    expect(press("ArrowUp")).toBe("earlier")
+  })
+
+  it("with ⌥ follow the key, whatever it types on a Mac (22 Dec)", () => {
+    const keys = { shove: "alt+s" }
+    expect(press("ß", { alt: true, keyCode: 83, keys } as never)).toBe("shove")
+  })
+
   it("wait while setup or a dialog is open over the page, even ⌘K", () => {
     // the audit, 31 Oct: under setup, Space ran the timer and ⌘K swapped setup for search
     expect(press(" ", { modal: true })).toBeNull()

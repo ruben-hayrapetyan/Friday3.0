@@ -17,6 +17,7 @@ from friday.api.commands import (
 from friday.api.types import BlockOut, Empty, ItemOut
 from friday.api.views import (
     Alert,
+    GuessOut,
     ItemDetail,
     LateItem,
     LogEntry,
@@ -29,8 +30,9 @@ from friday.api.views import (
     Swap,
 )
 from friday.commands.decisions import decisions
-from friday.commands.fields import event_facts, item_out, require_item, waiting_on
+from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
+from friday.commands.items import item_guess
 from friday.commands.owners import shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
@@ -86,7 +88,7 @@ def block_out(
         title=shown(ctx, item) if whose else item.title,
         area=area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None,
         preset=item.preset,
-        estimated=item.estimate_detail is not None,
+        estimated=length_by(item) == "friday",
         start=begins,
         end=ctx.local(format_utc(end)) or "",
         cost=cost or {},
@@ -620,7 +622,13 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     note = None if blocks else step_notes(ctx, behind).get(str(inp.id))
     cut = prep_said(report.get("even_cut"), inp.id)  # your rule cut its prep with every exam's (planner/even_cut.py)
     return ItemDetail(
-        item=item_out(ctx, found, done), blocks=blocks, progress=progress, depends_on=deps, note=note, cut=cut
+        item=item_out(ctx, found, done),
+        blocks=blocks,
+        progress=progress,
+        depends_on=deps,
+        note=note,
+        cut=cut,
+        guess=GuessOut(minutes=guess.minutes, detail=guess.detail) if (guess := item_guess(ctx, found)) else None,
     )
 
 

@@ -1,13 +1,12 @@
 """Work your plans showed late that you finished on time anyway, and what Friday learns from it (2 Nov: "tell me what
 friday learns from the fact that it consistently proposes schedules that have things late but i don't do anything
 late"). The reading is learn/beat_plan.py's; this gathers what it reads and asks in the Inbox (beside
-commands/conflicts.py's questions) before changing anything:
+commands/conflicts.py's questions) before changing anything: later nights. Your margin past bedtime grows on the
+evenings you worked into, so Friday plans late work there before showing it late (the margin stays the time it plans
+in last). An answer stands until what it's about changes (a longer reach).
 
-- later nights: your margin past bedtime grows on the evenings you worked into, so Friday plans late work there
-  before showing it late (the margin stays the time it plans in last);
-- a kind you finish faster is planned at the share of its length you take (planner/cushion.py `shortened`).
-
-An answer stands until what it's about changes (a longer reach, a smaller share)."""
+It also asked to plan a kind you finish faster at a share of its length, until 22 Dec: the length you see is the length
+that's planned, and what you timed is in Friday's own lengths (commands/estimates.py)."""
 
 import json
 from datetime import date, timedelta
@@ -15,7 +14,7 @@ from typing import Any
 
 from friday.api.types import Empty
 from friday.api.views import BeatFinish, BeatPlanOut
-from friday.commands.conflicts import Clash, Option, put
+from friday.commands.conflicts import Clash, Option
 from friday.commands.decisions import spoken
 from friday.commands.registry import Ctx, query
 from friday.commands.settings import write_setting
@@ -24,9 +23,8 @@ from friday.core.rule_text import days_spoken
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, to_local
 from friday.learn.beat_plan import Event, Finish, Night, Summary, read, summarize
 from friday.planner.build import night_times
-from friday.planner.cushion import LEARNED_SOURCES, SHARES
+from friday.planner.cushion import LEARNED_SOURCES
 from friday.planner.planned_late import planned_late
-from friday.planner.store import kv_get
 
 WINDOW_DAYS = 56  # finishes this recent are read
 LONG_EVENT_MIN = 12 * 60  # a whole-day event isn't time you worked through
@@ -77,7 +75,6 @@ def finish_of(ctx: Ctx, r: dict[str, Any]) -> Finish:
         planned_min=r["duration_units"] * UNIT_MIN if fixed else None,
         actual_min=timed["actual_minutes"] if timed else None,
         worked=tuple((parse_utc(w["start_utc"]), parse_utc(w["end_utc"])) for w in worked),
-        scalable=bool(fixed) and r["duration_source"] in ("you", "preset"),
     )
 
 
@@ -168,18 +165,13 @@ def said(found: Summary, finished_late: int) -> list[str]:
 
 
 def offers(ctx: Ctx) -> list[Clash]:
-    """The Inbox's questions from what you finished on time: later nights, shorter kinds."""
+    """The Inbox's question from what you finished on time: later nights."""
     found, _, _ = summary(ctx)
     return offers_from(ctx, found)
 
 
 def offers_from(ctx: Ctx, found: Summary) -> list[Clash]:
-    out = []
-    if found.nights is not None:
-        out.append(nights_offer(found))
-    shares = kv_get(ctx.conn, SHARES, {}, ctx.user_id) or {}
-    out += [speed_offer(s.kind, s.share, s.cases) for s in found.speeds if shares.get(s.kind) != s.share]
-    return out
+    return [nights_offer(found)] if found.nights is not None else []
 
 
 def nights_offer(found: Summary) -> Clash:
@@ -213,33 +205,3 @@ def answer_nights(ctx: Ctx, option: str, margins: dict[str, int]) -> str:
         sleep[day]["margin_min"] = margin
     write_setting(ctx, "sleep", sleep)
     return f"Later nights on {days_spoken(tuple(margins))} when work would be late"
-
-
-def speed_offer(kind: str, share: float, cases: int) -> Clash:
-    pct = round(share * 100)
-    return Clash(
-        key=f"beat:speed:{kind}",
-        title=f"{kind} takes you about {pct}% of the time Friday plans for it",
-        detail=f"{cases} times your plans showed {kind} late, you finished it on time in about {pct}% of its length. "
-        "Friday can plan it at that share of the length you give it or the kind's default; its own estimates "
-        "already learn from your times.",
-        update="rule",
-        about=str(share),
-        options=(
-            Option(
-                "shorten",
-                f"Plan {kind} at {pct}% of its length",
-                "Less time set aside; finish early and it's simply done.",
-                True,
-            ),  # fmt: skip
-            Option("keep", "Keep planning full lengths", "Friday keeps showing that work late."),
-        ),
-        apply=lambda ctx_, option: answer_speed(ctx_, option, kind, share),
-    )
-
-
-def answer_speed(ctx: Ctx, option: str, kind: str, share: float) -> str:
-    if option == "keep":
-        return f"Planning {kind} at full length"
-    put(ctx, SHARES, (kv_get(ctx.conn, SHARES, {}, ctx.user_id) or {}) | {kind: share})
-    return f"Planning {kind} at {round(share * 100)}% of its length"

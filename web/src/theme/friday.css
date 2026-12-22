@@ -1008,6 +1008,13 @@ kbd.fr-kbd {
 .fr-month-day {
   container-type: inline-size;
 }
+/* The month's scrolling column (plan/monthScroll.ts): six weeks to a page, none under 132px */
+.fr-month-scroll {
+  container-type: size;
+}
+.fr-month-week {
+  min-height: max(132px, calc(100cqh / 6));
+}
 @container (max-width: 96px) {
   .fr-month-time,
   .fr-month-day .fr-due-word {

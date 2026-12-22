@@ -28,6 +28,7 @@ export const BEHIND_THE_SCENES: Record<string, string> = {
   reminder_writes: "the Mac app asks whether to read Reminders and what to change there (C100)",
   reminder_written: "the Mac app says what it changed in Reminders (C100)",
   phone_link_report: "the Mac app says how its iPhone link is going; Settings → Phone reads it from phone_status (C145)",
+  shortcuts_report: "the Mac app says which keys it couldn't take; Settings → Shortcuts reads it from shortcuts_taken (22 Dec)",
   phone_snapshot: "the Mac app's link asks what your iPhone shows, to save it in iCloud (C143)",
   import_personal: "moving in from Todo List, done once",
   import_chroma_colors: "moving in from Chroma, done once",

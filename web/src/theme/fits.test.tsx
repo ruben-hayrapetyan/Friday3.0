@@ -162,8 +162,10 @@ describe("the plan's blocks and a month's days (glass box)", () => {
 
   it("in a day too narrow for them, drop a thing's time and the word 'due', keeping the title and the count", () => {
     const month = read("plan/MonthView.tsx")
-    expect(month).toContain("repeat(${weeks.length}, minmax(min-content, 1fr))") // a week never shorter than its fullest day
-    expect(month).toMatch(/className="fr-row" style=\{\{ display: "grid", gridTemplateColumns: "repeat\(7, minmax\(0,1fr\)\)", minHeight: 132 \}\}/)
+    // a week never shorter than its fullest day: a least height, and none given
+    expect(rule(".fr-month-week")).toEqual({ "min-height": "max(132px, calc(100cqh / 6))" })
+    expect(month).toContain('<div key={start} className="fr-row fr-month-week" style={COLUMNS}>')
+    expect(month).toContain('const COLUMNS = { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))" } as const')
     expect(month).toContain('className="fr-hover-accent fr-month-day"')
     expect(month).toContain('className="tnum fr-month-time"')
     expect(rule(".fr-month-day")["container-type"]).toBe("inline-size")

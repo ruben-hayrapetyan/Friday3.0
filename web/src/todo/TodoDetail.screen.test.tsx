@@ -67,6 +67,8 @@ async function detailOf(title: string) {
   return { ...f, item, aside }
 }
 
+/** The details' line under the length: whose it is, and why. */
+const lengthLine = (aside: HTMLElement) => aside.querySelector("[data-length-by]") as HTMLElement
 describe("a task's detail", () => {
   it("shows the task, what's left and its planned sessions, and Close puts it away", async () => {
     // how much the sample did depends on the day it's lived to: none of it, so all of it is left
@@ -203,6 +205,71 @@ describe("a task's detail", () => {
     expect((await waitForSent("edit")).body).toEqual({ id: item.id, duration_min: 180 })
     await waitFor(async () => expect((await itemNamed(task.title)).duration_min).toBe(180))
     await friday.c("edit", { id: item.id, duration_min: task.duration_min }) // its own estimate again
+  })
+
+  // 22 Dec, the user: "the 'friday decides' button doesn't actually do anything". Three an hour and three quarters long.
+  async function timedAlike(title: string) {
+    for (const minutes of [105, 105, 105]) {
+      const { result } = await friday.c<{ result: { item: Item } }>("add", { title, preset: "Errand", duration_min: 30 })
+      await friday.c("done", { id: result.item.id, actual_min: minutes })
+    }
+  }
+
+  it("Friday decides: the length it says, at once, and it's saved as Friday's", async () => {
+    await timedAlike("Rocket glue run")
+    await friday.c("add", { title: "Rocket glue run", preset: "Errand", duration_min: 30 })
+    sent.length = 0 // those were the test's, not the page's
+    const { user, aside, item } = await detailOf("Rocket glue run")
+    const would = (await friday.q<{ guess: { minutes: number } }>("item", { id: String(item.id) })).guess.minutes
+    expect(would).not.toBe(30)
+    expect(lengthLine(aside).textContent).toBe(`Your length. Friday would say ${dur(would)}.`)
+    await user.click(within(aside).getByRole("button", { name: "Set" }))
+    const decides = within(aside).getByRole("button", { name: "Friday decides" })
+    expect(decides.getAttribute("aria-pressed")).toBe("false")
+    const slow = holdCommand("edit")
+    try {
+      await user.click(decides)
+      // before the server has answered: the new length, whose it is, and the button lit
+      expect(lengthLine(aside).textContent).toBe("Friday’s guess, from 3 like it: 1h 45m each.")
+      expect(within(aside).getByRole("button", { name: `Less: ${dur(would - 15)}` })).toBeTruthy()
+      expect(within(aside).getByRole("button", { name: "Friday decides" }).getAttribute("aria-pressed")).toBe("true")
+    } finally {
+      slow.release()
+      slow.restore()
+    }
+    expect((await waitForSent("edit")).body).toEqual({ id: item.id, duration_min: null })
+    await waitFor(async () => {
+      const now = await itemNamed("Rocket glue run")
+      expect([now.duration_min, now.length_by]).toEqual([would, "friday"])
+    })
+    expect(within(aside).getByRole("button", { name: "Friday decides" })).toBeTruthy() // the panel stays open
+    // a size of yours again: the button goes out, and it says what Friday would
+    await user.click(within(aside).getByRole("button", { name: "30m" }))
+    expect(lengthLine(aside).textContent).toBe(`Your length. Friday would say ${dur(would)}.`)
+    expect(within(aside).getByRole("button", { name: "Friday decides" }).getAttribute("aria-pressed")).toBe("false")
+    await waitFor(async () => expect((await itemNamed("Rocket glue run")).length_by).toBe("you"))
+  })
+
+  it("Friday decides with nothing like it: the kind's usual length, and it says so", async () => {
+    await friday.c("add", { title: "Zeppelin varnish", preset: "Chore", duration_min: 240 })
+    sent.length = 0 // that was the test's, not the page's
+    const { user, aside } = await detailOf("Zeppelin varnish")
+    await user.click(within(aside).getByRole("button", { name: "Set" }))
+    await user.click(within(aside).getByRole("button", { name: "Friday decides" }))
+    expect(lengthLine(aside).textContent).toMatch(/^Friday’s guess: nothing like it yet, so (what a Chore usually takes you|a Chore’s usual length)\. If you know better, pick a length\.$/)
+    await waitFor(async () => expect((await itemNamed("Zeppelin varnish")).length_by).toBe("friday"))
+    expect((await itemNamed("Zeppelin varnish")).duration_min).toBeLessThan(240)
+  })
+
+  it("the length you step to is yours, and says so at once", async () => {
+    await friday.c("add", { title: "Zeppelin polish", preset: "Chore" })
+    sent.length = 0 // that was the test's, not the page's
+    const { user, aside, item } = await detailOf("Zeppelin polish")
+    expect(lengthLine(aside).textContent).toMatch(/^Friday’s guess/)
+    await user.click(within(aside).getByRole("button", { name: /^More: / }))
+    const saved = await waitForSent("edit")
+    expect(saved.body).toEqual({ id: item.id, duration_min: (item.duration_min as number) + 15 })
+    await waitFor(() => expect(lengthLine(aside).textContent).toMatch(/^Your length\. Friday would say /))
   })
 
   it("keeps time free around it to get there and back", async () => {

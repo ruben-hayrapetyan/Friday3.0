@@ -1,44 +1,194 @@
-// Shortcuts (v22): what the keyboard does.
+// Settings → Shortcuts (21 Dec, approved: UI/shortcuts/index.html; the user's recording of 20 Dec): every shortcut in
+// one place, each changed with a click and the new keys. In Friday's Mac app the keys from any app come first: never
+// one your Mac or another app uses (the Mac app says which it couldn't take, and why); then the in-app keys.
 
+import { useEffect, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { query } from "@/api/client"
 import { useOnLinux } from "@/host"
-import { SectionHead } from "./SettingsPage"
+import { Switch } from "@/components/fr/controls"
+import { useSettings } from "@/hooks/queries"
+import { useCommand } from "@/hooks/useCommand"
+import { ANYWHERE, type AnywhereAction, asCaps, asLabeled, caps, clash, FIXED, IN_APP, type InAppAction, keymap, ONLY_MODIFIERS, placed, pressed, said, stays } from "@/lib/shortcuts"
+import { Field, SectionHead } from "./SettingsPage"
 
-const KEYS: [string, string[]][] = [
-  ["Search everything", ["⌘", "K"]],
-  ["Search everything, as on a Mac", ["⌘", "F"]],
-  ["Add a to-do", ["N"]],
-  ["Shove: take time back", ["S"]],
-  ["Change pace", ["P"]],
-  ["Start or pause the timer", ["Space"]],
-  ["Day, 3 days, week or month", ["D", "3", "W", "M"]],
-  ["Earlier or later period", ["[", "]"]],
-  ["Show or hide the to-do list", ["T"]],
-  ["Move the selected block by 15 minutes", ["↑", "↓"]],
-  ["Open the selected block's to-do", ["Enter"]],
-  ["Undo", ["⌘", "Z"]],
-  ["Close a panel", ["Esc"]],
-  ["The next or previous message in the Inbox", ["↑", "↓"]],
-  ["Answer how much of a task you did, in the Inbox", ["1", "2", "3", "4"]],
-  ["Accept, edit or reject in the Inbox", ["A", "E", "R"]],
-]
+type Kept = { anywhere: boolean; open: string; new_event: string; ask_claude: string; keys: Record<string, string> }
+type Changing = { action: string; anywhere: boolean }
+type Clash = { action: string; key: string; other: string; anywhere: boolean }
+
+/** Friday's Mac app around the page: told when the keys change, it takes them at once; told new ones are waited for,
+ * it lets go of its own meanwhile, or pressing one here would do what it does instead of being read (22 Dec). */
+function macApp(): { postMessage: (message: unknown) => void } | undefined {
+  return (window as unknown as { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }).webkit?.messageHandlers?.friday
+}
+
+const DEFAULTS = Object.fromEntries(ANYWHERE.map((a) => [a.action, a.key])) as Record<AnywhereAction, string>
 
 export function Shortcuts() {
+  const kept = (useSettings().data as { shortcuts?: Kept } | undefined)?.shortcuts
+  const save = useCommand("settings_set", { label: () => "Saved" })
   const linux = useOnLinux() // a Linux keyboard: Ctrl where a Mac's has ⌘ (hooks/useKeys.ts takes either)
+  const mac = !!macApp()
+  const taken = useQuery({ queryKey: ["shortcuts_taken"], queryFn: () => query("shortcuts_taken"), enabled: mac, refetchInterval: 2000 })
+  const [changing, setChanging] = useState<Changing | null>(null)
+  const [asked, setAsked] = useState<Clash | null>(null)
+  const [hint, setHint] = useState<string | null>(null)
+  const map = keymap(kept?.keys)
+  const anywhere: Record<AnywhereAction, string> = kept ? { open: kept.open, new_event: kept.new_event, ask_claude: kept.ask_claude } : DEFAULTS
+
+  const fromAnyApp = kept && JSON.stringify([kept.anywhere, kept.open, kept.new_event, kept.ask_claude])
+  useEffect(() => {
+    if (fromAnyApp) macApp()?.postMessage({ shortcuts: true }) // however they changed: here, or by an Undo
+  }, [fromAnyApp])
+  const waiting = changing !== null
+  useEffect(() => {
+    if (!waiting) return
+    macApp()?.postMessage({ recording: true })
+    return () => macApp()?.postMessage({ recording: false })
+  }, [waiting])
+
+  const keep = async (change: Partial<Kept>) => {
+    if (!kept) return
+    await save({ key: "shortcuts", value: { ...kept, ...change } })
+    macApp()?.postMessage({ shortcuts: true }) // the Mac app takes them at once, no restart
+  }
+  /** The in-app keys as you set them: one back to Friday's own isn't kept as a change. */
+  const inApp = (keys: Record<string, string>) =>
+    Object.fromEntries(Object.entries(keys).filter(([action, key]) => IN_APP.find((k) => k.action === action)?.key !== key))
+
+  const set = (c: { action: string; key: string; anywhere: boolean; other?: string }, swap = false) => {
+    const other = swap ? c.other : undefined
+    setAsked(null)
+    if (c.anywhere) {
+      const was = anywhere[c.action as AnywhereAction]
+      return keep({ [c.action]: c.key, ...(other ? { [other]: was } : {}) })
+    }
+    const was = map[c.action as InAppAction]
+    return keep({ keys: inApp({ ...map, [c.action]: c.key, ...(other ? { [other]: was } : {}) }) })
+  }
+
+  // Changing one: the next keys pressed (Esc lets it be), before anything else on the page can take them
+  useEffect(() => {
+    if (!changing) return
+    const press = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === "Escape") return (setChanging(null), setHint(null))
+      if (ONLY_MODIFIERS.has(e.key)) return
+      const key = changing.anywhere ? placed(e) : pressed(e)
+      if (changing.anywhere && !/(^|\+)(ctrl|cmd)\+/.test(key)) {
+        return setHint("Hold ⌃ or ⌘ too: without, it types a character in every app, which Friday would take.")
+      }
+      const theirs = changing.anywhere ? null : stays(changing.action as InAppAction, key)
+      if (theirs) return setHint(`${said(key, linux)} is “${asLabeled(theirs, linux)}”, which stays: press another.`)
+      setChanging(null)
+      setHint(null)
+      const other = changing.anywhere ? clash(anywhere, changing.action as AnywhereAction, key) : clash(map, changing.action as InAppAction, key)
+      if (other) return setAsked({ action: changing.action, key, other, anywhere: changing.anywhere })
+      void set({ action: changing.action, key, anywhere: changing.anywhere })
+    }
+    window.addEventListener("keydown", press, true)
+    return () => window.removeEventListener("keydown", press, true)
+  })
+
+  if (!kept) return null
+  const labelOf = (action: string) => [...IN_APP, ...ANYWHERE].find((k) => k.action === action)?.label ?? action
+  const row = (action: string, label: string, key: string, isAnywhere: boolean, why?: string) => {
+    const now = changing?.action === action && changing.anywhere === isAnywhere
+    const clashing = asked?.action === action && asked.anywhere === isAnywhere ? asked : null
+    // the other would get this one's: not a swap when it can't have it
+    const swaps = clashing && (isAnywhere || !stays(clashing.other as InAppAction, key))
+    const pick = () => (setAsked(null), setHint(null), setChanging({ action, anywhere: isAnywhere }))
+    return (
+      <div key={action} className="fr-row" data-shortcut={action} style={{ ...rowStyle, ...(now ? recordingStyle : clashing || why ? clashStyle : {}) }}>
+        <span style={{ minWidth: 0 }}>{label}</span>
+        <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          {now ? (
+            <span role="status" style={{ fontFamily: "var(--font-mono)", fontSize: 13, color: "var(--color-accent)" }}>
+              Press the new keys… Esc to cancel
+            </span>
+          ) : (
+            <>
+              {caps(clashing ? clashing.key : key, linux).map((cap, i) => (
+                <Kbd key={i}>{cap}</Kbd>
+              ))}
+              {clashing ? (
+                <>
+                  {swaps && (
+                    <button className="fr-plain fr-link" onClick={() => void set(clashing, true)} aria-label={`Swap ${label} and ${labelOf(clashing.other)}`} style={change}>
+                      Swap
+                    </button>
+                  )}
+                  <button className="fr-plain fr-link" onClick={pick} aria-label={`Pick another for ${label}`} style={change}>
+                    Pick another
+                  </button>
+                </>
+              ) : (
+                <button className="fr-plain fr-link" onClick={pick} aria-label={`Change ${label}`} style={change}>
+                  Change
+                </button>
+              )}
+            </>
+          )}
+        </span>
+        {/* the row's whole width under it: beside the keys, a narrow window left it a word a line */}
+        {why && !now && !clashing && <small style={note}>{`${said(key, linux)}: ${why}. Not taken: pick another.`}</small>}
+        {clashing && <small style={note}>{`${said(clashing.key, linux)} is ${labelOf(clashing.other)} already: ${swaps ? "swap them, or " : ""}pick another.`}</small>}
+        {now && hint && <small style={note}>{hint}</small>}
+      </div>
+    )
+  }
+
   return (
     <>
-      <SectionHead title="Shortcuts" note="Everything on the plan works from the keyboard." />
-      {KEYS.map(([action, keys]) => (
-        <div key={action} className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 24, alignItems: "center", padding: "12px 0" }}>
-          <span>{linux ? action.replace(", as on a Mac", ", as in other apps") : action}</span>
-          <span style={{ display: "flex", gap: 4 }}>
-            {keys.map((k) => (linux && k === "⌘" ? "Ctrl" : k)).map((k) => (
-              <kbd key={k} style={{ minWidth: 24, padding: "2px 7px", borderRadius: 6, background: "var(--color-bg)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--color-text) 8%, transparent), 0 1px 0 color-mix(in srgb, var(--color-text) 14%, transparent)", font: "inherit", fontSize: 12, textAlign: "center" }}>
-                {k}
-              </kbd>
-            ))}
-          </span>
+      <SectionHead title="Shortcuts" note="Click a shortcut to change it, then press the new keys." />
+      {mac && (
+        <Field name="From any app" note="Work while Friday is in the background. Friday never takes keys your Mac uses. If another app answers to one of these too, change it here.">
+          <label style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 10px 6px" }}>
+            <Switch on={kept.anywhere} onToggle={() => void keep({ anywhere: !kept.anywhere })} label="Use these from any app" />
+            <span>Use these from any app</span>
+          </label>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2, opacity: kept.anywhere ? 1 : 0.55 }}>
+            {ANYWHERE.map((a) => row(a.action, a.label, anywhere[a.action], true, kept.anywhere ? taken.data?.[a.action] : undefined))}
+          </div>
+        </Field>
+      )}
+      <Field name="In Friday" note="Single keys work when you aren't typing.">
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          {IN_APP.map((k) => row(k.action, k.label, map[k.action], false))}
+          {FIXED.map((f) => (
+            <div key={f.label} className="fr-row" style={rowStyle}>
+              <span style={{ minWidth: 0 }}>
+                {asLabeled(f.label, linux)}
+                {f.note && <small style={small}>{f.note}</small>}
+              </span>
+              <span style={{ display: "flex", gap: 4 }}>
+                {asCaps(f.keys, linux).map((cap) => (
+                  <Kbd key={cap}>{cap}</Kbd>
+                ))}
+              </span>
+            </div>
+          ))}
         </div>
-      ))}
+      </Field>
+      <button className="fr-plain fr-link" onClick={() => void keep({ ...DEFAULTS, keys: {} })} style={{ ...change, marginTop: 14 }}>
+        Put back Friday’s shortcuts
+      </button>
     </>
   )
 }
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd style={{ minWidth: 24, padding: "2px 7px", borderRadius: 6, background: "var(--color-bg)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--color-text) 8%, transparent), 0 1px 0 color-mix(in srgb, var(--color-text) 14%, transparent)", font: "inherit", fontFamily: "var(--font-mono)", fontSize: 12, textAlign: "center" }}>
+      {children}
+    </kbd>
+  )
+}
+
+const rowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", columnGap: 16, rowGap: 2, alignItems: "center", padding: "7px 10px", borderRadius: 9 }
+const recordingStyle: React.CSSProperties = { background: "color-mix(in oklab, var(--color-accent) 10%, transparent)", boxShadow: "inset 0 0 0 1.5px var(--color-accent)" }
+const clashStyle: React.CSSProperties = { background: "color-mix(in oklab, var(--fr-mark) 8%, transparent)", boxShadow: "inset 3px 0 0 var(--fr-mark)" }
+const small: React.CSSProperties = { display: "block", fontSize: 12, color: "var(--color-neutral-500)" }
+const note: React.CSSProperties = { ...small, gridColumn: "1 / -1", color: "var(--fr-mark)" }
+const change: React.CSSProperties = { fontSize: 13, fontWeight: 600, padding: "2px 4px" }

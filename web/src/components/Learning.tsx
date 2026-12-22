@@ -20,7 +20,6 @@ export function LearnedDigest() {
   const reject = useCommand("learn_reject", { label: (o) => o.result.message ?? "Kept" })
   const useModule = useCommand("learn_module", { label: (o) => o.result.message ?? "Saved" })
   if (!learned) return null
-  const durations = learned.durations as { in_use: boolean; better: boolean | null; error: number; error_before: number } | null
   const energy = learned.energy as { in_use: boolean; worst: { day: string; time: string }[] } | null
   if (learned.mode === "off") return <p className="text-muted-foreground">Learning is off (Settings).</p>
   return (
@@ -28,12 +27,6 @@ export function LearnedDigest() {
       <p className="text-muted-foreground">
         From {learned.comparisons} answers and {learned.drags} moves you made.
       </p>
-      {durations?.better && !durations.in_use && (
-        <Offer onUse={() => useModule({ module: "durations", use: true })}>
-          Learned lengths are typically {Math.round(100 * durations.error)}% off, against{" "}
-          {Math.round(100 * durations.error_before)}% now.
-        </Offer>
-      )}
       {energy && energy.worst.length > 0 && !energy.in_use && (
         <Offer onUse={() => useModule({ module: "energy", use: true })}>
           Planned work often slips around {energy.worst.slice(0, 3).map((w) => `${w.day} ${w.time}`).join(", ")}: plan
@@ -90,6 +83,7 @@ export function LearningSettings() {
   const learn = useSettings().data?.learn as Learn | undefined
   const set = useCommand("settings_set", { label: () => "Learning saved" })
   const reset = useCommand("learn_reset", { label: (o) => o.result.message ?? "Reset" })
+  const use = useCommand("learn_module", { label: (o) => o.result.message ?? "Saved" }) // Insights' switch, the same one
   if (!learn || !learned) return null
   const change = (key: keyof Learn, value: string) => set({ key: "learn", value: { ...learn, [key]: value } })
   const multipliers = Object.entries(learned.multipliers).filter(([, v]) => Math.abs(v - 1) > 0.05)
@@ -100,9 +94,9 @@ export function LearningSettings() {
         <span style={{ justifySelf: "start" }}>
           <Menu label="Learned weights" value={learn.weights} onPick={(v) => change("weights", v)} options={[{ value: "off", label: "Off" }, { value: "suggest", label: "Suggest, I approve" }, { value: "auto", label: "Apply by itself (small steps)" }]} />
         </span>
-        <span>Learned lengths</span>
+        <span>Lengths from what I timed</span>
         <span style={{ justifySelf: "start" }}>
-          <Menu label="Learned lengths" value={learn.durations} onPick={(v) => change("durations", v)} options={[{ value: "off", label: "Off" }, { value: "suggest", label: "Suggest, I approve" }, { value: "auto", label: "Use when better" }]} />
+          <Menu label="Lengths from what I timed" value={learned.durations_wanted ? "on" : "off"} onPick={(v) => use({ module: "durations", use: v === "on" })} options={[{ value: "off", label: "Off: each kind's usual" }, { value: "on", label: "Use" }]} />
         </span>
         <span>Good and bad hours</span>
         <span style={{ justifySelf: "start" }}>

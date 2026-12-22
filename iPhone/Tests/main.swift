@@ -343,6 +343,79 @@ await test("to-do: grouped and sorted as the Mac lists it, every grouping and so
           "a search: within the groups")
 }
 
+await test("month: pages, one a month, twenty years either way of today's, each in six rows or fewer (22 Dec)") {
+    let today = "2026-11-12"
+    let at = MonthGrid.index(of: today, around: today) ?? -1
+    check(MonthGrid.month(at: at, around: today) == "2026-11-01", "today's month: \(at)")
+    check(MonthGrid.index(of: "2026-11-30", around: today) == at && MonthGrid.index(of: "2026-12-01", around: today) == at + 1
+          && MonthGrid.index(of: "2026-10-31", around: today) == at - 1, "a day's page is its month's")
+    check(MonthGrid.month(at: at + 1, around: today) == "2026-12-01" && MonthGrid.month(at: at + 2, around: today) == "2027-01-01"
+          && MonthGrid.month(at: at - 11, around: today) == "2025-12-01", "over the years' ends")
+    check(MonthGrid.month(at: 0, around: today) == "2006-11-01" && MonthGrid.month(at: MonthGrid.pages - 1, around: today) == "2046-11-01",
+          "the first and the last")
+    check(MonthGrid.month(at: -1, around: today) == nil && MonthGrid.month(at: MonthGrid.pages, around: today) == nil
+          && MonthGrid.index(of: "2046-12-01", around: today) == nil && MonthGrid.index(of: "2006-10-31", around: today) == nil, "none past them")
+    for i in 0..<MonthGrid.pages {
+        guard let first = MonthGrid.month(at: i, around: today) else { check(false, "no month at \(i)"); break }
+        let there = MonthGrid.index(of: first, around: today)
+        if there != i { check(false, "\(first) is page \(i), found at \(there ?? -1)") }
+        for start in ["sun", "mon", "sat"] where MonthGrid(of: first, weekStart: start).weeks.count > MonthGrid.rows {
+            check(false, "\(first) from \(start) needs more than \(MonthGrid.rows) rows")
+        }
+    }
+}
+
+await test("month: its dots are each day's own, kept while nothing changes, and quick on a full calendar (22 Dec)") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let (event, block) = (s.plan.fixed.first { !$0.isAllDay }!, s.plan.blocks[0])
+    s.plan.fixed = []
+    s.plan.blocks = []
+    let paints = ["sage", "ochre", "plum", "teal", "brick"]
+    for i in 0..<365 {  // a year of three events a day, one of them past midnight, and sixteen weeks of six blocks
+        let day = Words.adding(i, to: "2026-10-15")!, next = Words.adding(i + 1, to: "2026-10-15")!
+        for (n, times) in [("\(day)T09:00", "\(day)T10:00"), ("\(day)T13:00", "\(day)T14:30"), ("\(day)T23:00", "\(next)T01:00")].enumerated() {
+            var e = event
+            (e.id, e.title, e.start, e.end, e.chromaColor) = (90_000 + i * 10 + n, "Event \(i) \(n)", times.0, times.1, paints[(i + n) % 5])
+            s.plan.fixed.append(e)
+        }
+        for n in 0..<(i < 112 ? 6 : 0) {
+            var b = block
+            (b.key, b.itemId, b.start, b.end) = ("B\(i)-\(n)", 80_000 + n, "\(day)T\(10 + n):00", "\(day)T\(10 + n):45")
+            s.plan.blocks.append(b)
+        }
+    }
+    s.repeats = (0..<12).map { n in
+        Repeat(title: "Club \(n)", calendar: "Personal", start: "2026-09-01T19:00", minutes: 60, after: "2026-09-01T00:00",
+               rule: .init(freq: "WEEKLY", interval: 1, byDay: ["TU", "TH"], byMonthDay: [], byMonth: [], until: nil, wkst: "MO"))
+    }
+    let days = MonthGrid(of: "2026-11-12").weeks.flatMap { $0 }.compactMap { $0 }
+    let marks = MonthMarks()
+    for day in days {
+        let things = s.day(day, showing: Showing())
+        var seen = Set<Shade>()
+        let shades = (s.allDay(day).map { Shade.pigment($0.paint ?? "graphite") } + things.map(s.shade(of:))).filter { seen.insert($0).inserted }
+        let mark = marks.of(s, Showing()).day(day)
+        if mark != MonthMarks.Mark(things: things.count, shades: Array(shades.prefix(3))) { check(false, "\(day): \(mark)") }
+    }
+    check(marks.of(s, Showing()).day("2026-11-10").things > marks.of(s, Showing()).day("2026-11-11").things, "Tuesday has its clubs")
+    let before = marks.of(s, Showing()).day("2026-11-11").things
+    s.plan.fixed.removeAll { $0.start == "2026-11-11T09:00" }
+    check(marks.of(s, Showing()).day("2026-11-11").things == before - 1, "a change on the calendar shows")
+    var none = Showing()
+    none.plan = false
+    check(marks.of(s, none).day("2026-11-11").things < before - 1, "and what Show hides")
+    let drawing = marks.of(s, none).drawing
+    check(marks.of(s, none).drawing == drawing && marks.of(s, Showing()).drawing != drawing, "a drawing's number changes with it")
+    // it was 360 ms here (75 now), and every page asked for it twice
+    let took = (0..<5).map { _ -> Double in
+        let began = Date(), fresh = MonthMarks().of(s, Showing())
+        for day in days { _ = fresh.day(day) }
+        return Date().timeIntervalSince(began) * 1000
+    }.min()!
+    print(String(format: "  a full month's dots: %.0f ms", took))
+    check(took < 180, "a month's dots took \(Int(took)) ms")
+}
+
 await test("month: its days in weeks from the Mac's first weekday, the months either side; why a day lists nothing") {
     // 17 Dec: the Mac's week start (Settings → Schedule), as its month starts its rows (MonthView.tsx); Monday if unsaid
     let november = MonthGrid(of: "2026-11-12", weekStart: "sun")  // 1 November 2026 is a Sunday

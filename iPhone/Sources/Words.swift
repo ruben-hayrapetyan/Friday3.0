@@ -118,9 +118,14 @@ struct Words {
 
     /// Whether something from `start` to `end` shows on `date`'s calendar day: any of it between that midnight and the
     /// next (one ending at midnight is the day before's).
-    static func covers(_ start: String, _ end: String, on date: String) -> Bool {
-        guard let next = adding(1, to: date) else { return false }
-        return start < "\(next)T00:00" && end > "\(date)T00:00" && (end > start || start >= "\(date)T00:00")
+    static func covers(_ start: String, _ end: String, on date: String) -> Bool { covering(date)(start, end) }
+
+    /// The same, asked of many: the day's midnights worked out once (22 Dec: again for each event and block, a full
+    /// calendar's month took 180 ms).
+    static func covering(_ date: String) -> (_ start: String, _ end: String) -> Bool {
+        guard let next = adding(1, to: date) else { return { _, _ in false } }
+        let from = "\(date)T00:00", to = "\(next)T00:00"
+        return { start, end in start < to && end > from && (end > start || start >= from) }
     }
 
     /// The planning day a local time belongs to: before your day start it's still the day before.

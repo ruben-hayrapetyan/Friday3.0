@@ -53,6 +53,7 @@ from friday.commands import (  # noqa: F401
     series,
     settings,
     setup,
+    shortcuts,
     shove,
     sleeping,
     terms,

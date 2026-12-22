@@ -123,18 +123,35 @@ export function markedOpen(client: QueryClient, input: { id?: number } | null): 
 }
 
 /** What an edit says, set at once on the item in every list and detail the page holds (17 Dec: a row's new name or due
- * waited for the list to be read again): the fields that are the item's as they are; how long it takes is the
- * server's to work out (what's left of it), so that one waits. */
+ * waited for the list to be read again): the fields that are the item's as they are, and how long it takes, with what's
+ * left of it (22 Dec: "Friday decides" waited, and looked as if it did nothing). */
 const EDITED = ["title", "due", "notes", "certainty", "firmness", "long_term", "preset", "release"] as const
 
 export function itemEdited(client: QueryClient, input: Record<string, unknown> | null): void {
   const id = input?.id
   if (typeof id !== "number") return
   const said = Object.fromEntries(EDITED.filter((k) => k in (input ?? {})).map((k) => [k, input?.[k]])) as Partial<Item>
-  if (!Object.keys(said).length) return
-  const set = (item: Item): Item => (item.id === id ? { ...item, ...said } : item)
+  const length = lengthSaid(client, id, input?.duration_min)
+  if (!Object.keys(said).length && !length) return
+  const set = (item: Item): Item => (item.id === id ? { ...item, ...said, ...(length && relengthened(item, length)) } : item)
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+}
+
+type Length = Pick<Item, "length_by" | "estimate"> & { duration_min: number }
+
+/** The length an edit gives: yours, or for null what Friday says, which the open details already hold (`guess`). None
+ * when it says nothing of the length, or Friday's isn't here to show. */
+function lengthSaid(client: QueryClient, id: number, given: unknown): Length | null {
+  if (typeof given === "number") return { duration_min: given, length_by: "you", estimate: null }
+  const guess = given === null ? client.getQueryData<Schemas["ItemDetail"]>(["item", id])?.guess : null
+  return guess ? { duration_min: guess.minutes, length_by: "friday", estimate: guess.detail } : null
+}
+
+/** An item at its new length: what's done of it stays done. An event or a goal has no one length: as it was. */
+function relengthened(item: Item, length: Length): Partial<Item> {
+  if (!item.length_by) return {}
+  return { ...length, remaining_min: item.remaining_min == null ? item.remaining_min : Math.max(0, length.duration_min - (item.done_min ?? 0)) }
 }
 
 /** An item's status in every list and detail the page holds, as the server will have it: its box ticked or not
@@ -650,7 +667,7 @@ export function learnAnswered(client: QueryClient, input: { version?: number } |
   client.setQueryData<Learning>(["learning"], (l) => (l && (l.suggested as { version?: number } | null)?.version === input?.version ? { ...l, suggested: null } : l))
 }
 
-/** Learned lengths or the hours work slips in, used or not: the offer and Insights' switch at once. */
+/** Lengths from what you timed, or the hours work slips in, used or not: the offer and Insights' switch at once. */
 export function learnModuleSet(client: QueryClient, input: { module?: string; use?: boolean } | null): void {
   const { module, use } = input ?? {}
   if (typeof use !== "boolean") return

@@ -16,6 +16,7 @@ import { TimesApart, useSeriesRow } from "@/settings/Repeating"
 import { usePresets } from "./AddBox"
 import { progress } from "./groups"
 import { fadingSaid } from "./fading"
+import { lengthWords } from "./lengthWords"
 import { LogWork } from "./LogWork"
 import { DuePicker, LengthPicker, LengthStepper, ListPicker } from "./Pickers"
 import { dockRoom } from "@/now/dockRoom"
@@ -103,6 +104,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const starting = startWords(other, !!item.done_min, "Start now")
   const toggle = (k: typeof pick) => setPick(pick === k ? null : k)
   const length = item.duration_min
+  const whose = lengthWords(item, detail.guess)
   // The same each way here; an item given different times before and after shows neither chip.
   const travel = (item.buffer_before_min ?? 0) === (item.buffer_after_min ?? 0) ? item.buffer_before_min ?? 0 : null
   const button = (k: typeof pick, content: React.ReactNode) => (
@@ -247,12 +249,18 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
         <span className="fr-kicker">Estimate</span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <LengthStepper key={id} value={length} onSave={saveLength} />
-          {item.guess_min ? <span className="fr-kicker">{item.guess_min === length ? "Friday’s guess" : `Friday guessed ${dur(item.guess_min)}`}</span> : null}
           <button onClick={() => toggle("length")} className="btn btn-ghost" style={{ padding: "2px 8px", fontSize: 12 }}>
             Set
           </button>
         </div>
-        {pick === "length" && panel(<LengthPicker value={length} onPick={(v) => v && edit({ id, duration_min: v })} />)}
+        {length && whose.length > 0 && (
+          <span className="fr-kicker" data-length-by={item.length_by} style={{ gridColumn: "2" }}>
+            <b style={{ fontWeight: 600, color: "var(--color-neutral-300)" }}>{whose[0]}</b>
+            {whose.slice(1).map((sentence) => ` ${sentence}`)}
+          </span>
+        )}
+        {/* null is "Friday decides": the length it says, from what you timed (22 Dec: the button did nothing) */}
+        {pick === "length" && panel(<LengthPicker value={length} decided={item.length_by === "friday"} onPick={(v) => edit({ id, duration_min: v })} />)}
         {(item.cushion ?? 1) > 1 && length && (
           <span className="fr-kicker" style={{ gridColumn: "2" }} title="Settings → Advanced → estimate.cushion turns this off">
             Friday plans {dur(Math.ceil((length * (item.cushion ?? 1)) / 15) * 15)}: you run about {(item.cushion ?? 1).toFixed(1)}× on{" "}

@@ -3,7 +3,7 @@
 import math
 from collections.abc import Container
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from friday.api.types import ItemFields, ItemOut
 from friday.commands.categories import place
@@ -361,6 +361,13 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     }
 
 
+def length_by(item: Item) -> Literal["you", "friday"] | None:
+    """Whose length it is: one you gave, or Friday's to decide; None for what has no one length (an event, a goal)."""
+    if item.when == "fixed" or item.amount != "fixed":
+        return None
+    return "you" if item.duration_source == "you" else "friday"
+
+
 def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
     area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
     return ItemOut(
@@ -398,6 +405,7 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         remaining_min=remaining_minutes(item, done_minutes) if item.when != "fixed" else None,
         estimate=item.estimate_detail,
         guess_min=item.friday_estimate_units * UNIT_MIN if item.friday_estimate_units else None,
+        length_by=length_by(item),
         buffer_before_min=item.buffer_before_min,
         buffer_after_min=item.buffer_after_min,
         location=item.location or None,
