@@ -36,8 +36,12 @@ set_up() {
 }
 serve() {  # Friday answering, started if it wasn't; else why not, on stderr
   if ! answering; then
-    systemctl --user start "$UNIT.service" 2>/dev/null
-    for _ in $(seq 1 "${FRIDAY_PATIENCE:-360}"); do answering && break; sleep 0.5; done
+    # a new version that hangs is started again: its third start puts back the one before (start.sh)
+    for how in start restart restart; do
+      systemctl --user "$how" "$UNIT.service" 2>/dev/null
+      for _ in $(seq 1 "${FRIDAY_PATIENCE:-360}"); do answering && break 2; sleep 0.5; done
+      [ -f "$ROOT/trying" ] || break
+    done
     if ! answering; then
       if ask taken; then echo "Another program is using Friday's port ($(port)), so Friday can't start." >&2
       else echo "Friday didn't start. What it said: journalctl --user -u $UNIT" >&2; fi

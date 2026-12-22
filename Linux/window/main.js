@@ -67,8 +67,9 @@ function keep(changes) {
 
 // ---- the server: its own service, started by friday-open's own way of starting it
 
+// ten minutes: friday-open --serve waits three for each of three starts, when a new version hangs
 const run = (program, args) =>
-  new Promise((done) => execFile(program, args, { timeout: 200_000 }, (failed, _, said) => done({ ok: !failed, said: said.trim() })))
+  new Promise((done) => execFile(program, args, { timeout: 600_000 }, (failed, _, said) => done({ ok: !failed, said: said.trim() })))
 
 /** Friday answering: at once, or started and waited for. "" when it does; else why not. */
 function ensureServer() {

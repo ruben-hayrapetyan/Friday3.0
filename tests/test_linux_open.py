@@ -130,6 +130,24 @@ def test_serve_starts_friday_and_says_why_it_cant(computer: Computer) -> None:
     assert computer.open(DISPLAY="") == [start, f"notify-send -a Friday Friday {why}"]
 
 
+def test_a_new_version_that_hangs_is_put_back_by_opening_friday(computer: Computer) -> None:
+    """22 Dec, the review: one that starts and never answers doesn't end, so nothing started it again and start.sh never
+    came to put the one before back: opening Friday said it didn't start, each time, until the computer restarted."""
+    start, again = (f"systemctl --user {how} friday-t.service" for how in ("start", "restart"))
+    trying = computer.root / "trying"
+    trying.write_text("1\n")
+    # as start.sh: the third start puts the one before back, which answers
+    computer.script(computer.bin / "systemctl", f'n=$(cat "{trying}"); echo $((n + 1)) > "{trying}"; '
+                    f'[ "$n" -lt 3 ] || {{ rm "{trying}"; touch "{computer.up}"; }}')  # fmt: skip
+    assert computer.open("--serve") == [start, again, again] and computer.last.returncode == 0
+    computer.up.unlink()
+    computer.script(computer.bin / "systemctl", "")
+    trying.write_text("1\n")  # with none to put back it never ends: said, not tried for ever
+    assert computer.open("--serve") == [start, again, again] and computer.last.returncode == 1
+    trying.unlink()
+    assert computer.open("--serve") == [start], "one that has answered before is left to get there"
+
+
 def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:
     """Moved from 8765 when it started: another person's Friday or another program had it (22 Dec, the review)."""
     computer.script(computer.bin / "systemctl", f'touch "{computer.up}"; echo 8767 > "{computer.root}/port"')
