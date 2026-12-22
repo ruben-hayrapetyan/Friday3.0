@@ -164,6 +164,17 @@ const LINKS: Entry[] = [
   },
 ]
 
+/** The computer's own calendars as Friday for Linux says them (22 Dec): the desktop's, not the Mac's. */
+export const onThisComputer = (e: Entry): Entry =>
+  e.id !== "mac-calendars"
+    ? e
+    : {
+        ...e,
+        name: "Calendars on this computer",
+        line: "Every calendar your desktop has: Google, Microsoft, Nextcloud, your school's",
+        aliases: ["gnome calendar", "evolution", "google calendar", "outlook", "exchange", "nextcloud", "caldav"],
+      }
+
 export const CATALOG: Entry[] = [
   {
     id: "mac-calendars",

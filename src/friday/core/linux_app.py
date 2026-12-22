@@ -17,12 +17,15 @@ import shutil
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 log = logging.getLogger("friday.linux")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.[01])?")  # 16 Dec: the whole number, its last saying whose line it is
 RESTART = 75  # how this server ends to be started again: the service's RestartForceExitStatus (Linux/service.sh)
 stopping: Callable[[], None] | None = None  # this server's own way to shut down (server/main.py Quick)
 restart_asked = False
+# how the desktop's own calendars stand, as their reader last said (server/desktop_calendars.py), for the status
+desktop_calendars: Literal["reading", "package", "none"] | None = None
 
 
 def is_linux_app() -> bool:
@@ -30,11 +33,12 @@ def is_linux_app() -> bool:
 
 
 def computer_words(text: str) -> str:
-    """Words about the Mac as Friday for Linux says them ("this Mac" is "this computer", "your Mac's" "your
-    computer's"); on a Mac, as written. The page does the same for its own words (web/src/host.ts)."""
+    """Words about the Mac as Friday for Linux says them ("this Mac" and "the Mac" are "this computer", "your Mac's"
+    "your computer's"); on a Mac, as written. The page does the same for its own words (web/src/host.ts)."""
     if not is_linux_app():
         return text
-    return re.sub(r"\b([Tt]his|[Yy]our) Mac\b", lambda m: f"{m[1]} computer", text)
+    named = re.sub(r"\b([Tt]his|[Yy]our) Mac\b", lambda m: f"{m[1]} computer", text)
+    return re.sub(r"\b([Tt])he Mac\b(?! app)", lambda m: f"{m[1]}his computer", named)
 
 
 def root() -> Path | None:

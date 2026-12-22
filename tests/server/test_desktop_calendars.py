@@ -1,0 +1,142 @@
+"""The desktop's calendars read by a program of their own (server/desktop_calendars.py, Linux/calendars.py; 22 Dec):
+started with Friday for Linux once it answers, with the system's Python, its word on how the desktop stands kept for
+the status; started again if it ends; stopped with Friday. A stand-in plays the program."""
+
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from friday.core import linux_app
+from friday.server import desktop_calendars
+from friday.server.desktop_calendars import DesktopCalendars
+
+STAND_IN = """
+import os, sys, time
+args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+with open(os.path.join(os.path.dirname(args["--state"]), "ran"), "a") as out:
+    out.write(f"{os.getpid()} {args['--port']} {args['--parent']}\\n")
+print("reading", flush=True)
+print("a word Friday doesn't know", flush=True)
+{then}
+"""
+
+
+@pytest.fixture
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    (tmp_path / "app" / "versions" / "9.0.0").mkdir(parents=True)
+    (tmp_path / "app" / "current").symlink_to("versions/9.0.0")
+    monkeypatch.setenv("FRIDAY_APP_HOST", "linux")
+    monkeypatch.setenv("FRIDAY_APP_PATH", str(tmp_path / "app"))
+    monkeypatch.setattr(linux_app, "desktop_calendars", None)
+    monkeypatch.setattr(desktop_calendars, "PYTHON", sys.executable)
+    return tmp_path / "app" / "versions" / "9.0.0"
+
+
+@pytest.fixture
+def reader(root: Path, tmp_path: Path) -> Iterator[Callable[[str], DesktopCalendars]]:
+    made: list[DesktopCalendars] = []
+
+    def start(then: str) -> DesktopCalendars:
+        (root / "calendars.py").write_text(STAND_IN.replace("{then}", then))
+        reader = desktop_calendars.start(8765, tmp_path)
+        assert reader is not None
+        made.append(reader)
+        return reader
+
+    yield start
+    for one in made:
+        one.stop()
+
+
+def until(true: Callable[[], object], seconds: float = 20) -> None:
+    end = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < end, "it never came"
+        time.sleep(0.02)
+
+
+def runs(tmp_path: Path) -> list[list[str]]:
+    ran = tmp_path / "ran"
+    return [line.split() for line in ran.read_text().splitlines()] if ran.exists() else []
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_it_runs_beside_friday_and_says_how_the_desktop_stands(
+    reader: Callable[[str], DesktopCalendars], tmp_path: Path
+) -> None:
+    one = reader("time.sleep(60)")
+    until(lambda: linux_app.desktop_calendars == "reading")
+    ((pid, port, parent),) = runs(tmp_path)
+    assert (port, parent) == ("8765", str(os.getpid()))
+    one.stop()
+    assert not alive(int(pid))
+
+
+def test_it_starts_again_when_it_ends_but_not_at_once(
+    reader: Callable[[str], DesktopCalendars], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(desktop_calendars, "AGAIN", 0.5)
+    began = time.monotonic()
+    reader("sys.exit(1)")
+    until(lambda: len(runs(tmp_path)) >= 3)
+    assert time.monotonic() - began >= 1  # half a second between each
+
+
+def test_stopped_while_it_waits_to_start_again_it_never_does(
+    reader: Callable[[str], DesktopCalendars], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(desktop_calendars, "AGAIN", 0.3)
+    one = reader("sys.exit(0)")
+    until(lambda: len(runs(tmp_path)) == 1 and one.child is not None and one.child.poll() is not None)
+    one.stop()
+    time.sleep(0.6)
+    assert len(runs(tmp_path)) == 1
+
+
+def test_one_that_wont_stop_is_killed(reader: Callable[[str], DesktopCalendars], tmp_path: Path) -> None:
+    one = reader("import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('none', flush=True); "
+                 "time.sleep(60)")  # fmt: skip
+    until(lambda: linux_app.desktop_calendars == "none")
+    one.stop()
+    assert not alive(int(runs(tmp_path)[0][0]))
+
+
+def test_only_friday_for_linux_with_its_reader_has_one(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+                                                       ) -> None:  # fmt: skip
+    assert desktop_calendars.start(8765, tmp_path) is None  # a version from before it
+    (root / "calendars.py").write_text("raise SystemExit")
+    monkeypatch.setattr(desktop_calendars, "PYTHON", str(tmp_path / "no-python"))
+    assert desktop_calendars.start(8765, tmp_path) is None  # no Python of the system's own
+    monkeypatch.setattr(desktop_calendars, "PYTHON", sys.executable)
+    monkeypatch.delenv("FRIDAY_APP_HOST")
+    assert desktop_calendars.start(8765, tmp_path) is None  # the Mac app reads the Mac's
+
+
+def test_the_real_reader_ends_when_friday_is_killed(tmp_path: Path) -> None:
+    """`ends_with`, in the reader itself: Friday killed outright (kill -9) can't stop it."""
+    script = Path(__file__).resolve().parents[2] / "Linux" / "calendars.py"
+    inner = (
+        "import importlib.util, os, sys; spec = importlib.util.spec_from_file_location('c', sys.argv[1]); "
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
+        "print(os.getpid(), flush=True); m.ends_with(os.getppid())"
+    )
+    outer = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]]); time.sleep(60)"  # noqa: E501
+    friday = subprocess.Popen([sys.executable, "-c", outer, inner, str(script)], stdout=subprocess.PIPE, text=True)
+    assert friday.stdout is not None
+    pid = int(friday.stdout.readline())
+    assert alive(pid)
+    friday.kill()
+    friday.wait()
+    until(lambda: not alive(pid), 10)

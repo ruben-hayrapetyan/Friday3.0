@@ -64,6 +64,9 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
     strays = {e.calendar for e in inp.events} - known
     if strays:
         raise FieldError("events", f"events on calendars not listed: {', '.join(sorted(strays))}")
+    unread = {c.id for c in inp.calendars if c.unread}
+    if said := unread & {e.calendar for e in inp.events}:
+        raise FieldError("events", f"events on a calendar that wasn't read: {', '.join(sorted(said))}")
     for e in inp.events:  # a time that isn't one, taken, broke every later read of its calendar (24 Nov)
         try:
             for at in (e.start, e.end):
@@ -78,14 +81,18 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
     for e in inp.events:
         starts = f"{e.start}T00:00" if e.all_day else ctx.local(format_utc(parse_utc(e.start)))[:16]
         (later if starts >= cut_local else events)[e.calendar].append(google_shape(e))
-    listed = [c.model_dump() | {"source_name": named[c.id]} for c in inp.calendars]
+    # one it lists and couldn't read (the desktop's on Linux come and go: Linux/calendars.py) keeps what was read last
+    before = kv_get(ctx.conn, "mac_events", {}, ctx.user_id) if unread else {}
+    events |= {cid: before.get(cid, []) for cid in unread}
+    listed = [c.model_dump(exclude={"unread"}) | {"source_name": named[c.id]} for c in inp.calendars]
     seed(ctx, inp.calendars, named)
     keep_one_offs(ctx, inp.events)
     put(ctx, "mac_calendars", listed)
     put(ctx, "mac_events", events)
     put(ctx, "mac_window", window | {"until": min(window["until"], cut)})
     if window["until"] > cut:  # a Mac app that reads past Friday's weeks
-        keep_ahead(ctx, inp.calendars, named, events, later, ctx.local(format_utc(window["until"]))[:16])
+        read = [c for c in inp.calendars if not c.unread]
+        keep_ahead(ctx, read, named, events, later, ctx.local(format_utc(window["until"]))[:16])
     put(ctx, "mac_sync_now", ctx.now_text)
     n = len(inp.events)
     return Changed(message=f"Read {n} event{'' if n == 1 else 's'} on {len(inp.calendars)} Mac calendars")

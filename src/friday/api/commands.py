@@ -1089,6 +1089,7 @@ class MacCalendar(Model):
     type: Literal["local", "caldav", "exchange", "subscription", "birthday", "other"] = "other"
     color: str | None = None  # "#rrggbb"
     writable: bool = False
+    unread: bool = False  # listed but not read this time (Linux/calendars.py): what Friday has of it stays
 
 
 class MacEvent(Model):

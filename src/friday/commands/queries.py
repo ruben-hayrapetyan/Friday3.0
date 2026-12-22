@@ -790,6 +790,7 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
         host="linux" if linux_app.is_linux_app() else None,
+        desktop_calendars=linux_app.desktop_calendars if linux_app.is_linux_app() else None,
         suggestions=waiting_count(ctx),
     )
 

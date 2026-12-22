@@ -8,6 +8,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { useInbox } from "@/inbox/InboxPage"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
+import { useMacCalendars } from "./Calendars"
 import type { Entry } from "./gallery"
 import { computerWords, useOnLinux } from "@/host"
 
@@ -108,17 +109,19 @@ export function LinkIntegration({ entry }: { entry: Entry }) {
   )
 }
 
-const linuxVia = (name: string) => [
+const linuxVia = (name: string, here: boolean) => [
   `In the ${name} app: More → Settings → Calendar Sync → Enable, and pick your Google calendar.`,
-  "Friday then reads your shifts through Google Calendar (connect it here, under Google Calendar), with nothing else to do.",
+  here ? "Friday then reads your shifts through Calendars on this computer, with nothing else to connect." : "Friday then reads your shifts through Google Calendar (connect it here, under Google Calendar), with nothing else to do.",
 ]
 
 /** A service that reaches Friday through the Mac's calendars (Homebase): its steps, and the way to those calendars. */
 export function ViaMac({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => void }) {
   const navigate = useNavigate()
   const linux = useOnLinux()
-  // Friday for Linux has no Mac's calendars: the service's calendar sync goes to Google, which Friday reads itself
-  const via = linux ? { ...entry.viaMac!, steps: [entry.viaMac!.steps[0], ...linuxVia(entry.name)] } : entry.viaMac!
+  // Friday for Linux has no Mac's calendars: the service's calendar sync goes to Google, which the desktop's own
+  // calendars bring in, or else Friday reads itself
+  const here = (useMacCalendars().data ?? []).length > 0
+  const via = linux ? { ...entry.viaMac!, steps: [entry.viaMac!.steps[0], ...linuxVia(entry.name, here)] } : entry.viaMac!
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
@@ -130,8 +133,8 @@ export function ViaMac({ entry, onOpen }: { entry: Entry; onOpen: (id: string) =
         {entry.name}'s own help on this
       </a>
       <div style={{ display: "flex", gap: 8 }}>
-        <button className="btn btn-secondary" onClick={() => onOpen(linux ? "google" : "mac-calendars")} style={{ fontSize: 12 }}>
-          {linux ? "Google Calendar" : "Calendars on this Mac"}
+        <button className="btn btn-secondary" onClick={() => onOpen(linux && !here ? "google" : "mac-calendars")} style={{ fontSize: 12 }}>
+          {linux && !here ? "Google Calendar" : computerWords("Calendars on this Mac", linux)}
         </button>
         <button className="fr-link" onClick={() => navigate("/settings/calendars")} style={{ fontSize: 12 }}>
           Choose which calendars Friday reads

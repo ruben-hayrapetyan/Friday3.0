@@ -18,6 +18,7 @@ from friday.commands.inbox import record_spend, spend
 from friday.commands.mail import read_mail
 from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
+from friday.core import linux_app
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
 from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, status_of
@@ -215,7 +216,7 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
 
         def read(calendar_id: str | None = config.get("calendar"), way: ics.Reading = way) -> list[Found]:
             if calendar_id not in listed:
-                raise LookupError("no longer on your Mac")
+                raise LookupError(linux_app.computer_words("no longer on your Mac"))
             mine = events.get(calendar_id, [])
             rules = {
                 e["recurringEventId"]: e["recurrence"]

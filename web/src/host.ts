@@ -26,6 +26,10 @@ export function useHere(): Here | undefined {
  * ThingsBridge): the Mac's calendars, the plan on the iPhone (a calendar on the Mac), Apple Reminders and Things. */
 export const MAC_ONLY = new Set(["mac-calendars", "mac-plan", "reminders", "things"])
 
+/** Whether this page leaves a box out: on Linux the Mac app's, but not the computer's own calendars once the desktop
+ * has sent them (Linux/calendars.py: GNOME's and the like). */
+export const leftOut = (id: string, onLinux: boolean, calendars: boolean): boolean => onLinux && MAC_ONLY.has(id) && !(id === "mac-calendars" && calendars)
+
 let linux = false
 
 /** This page is Friday for Linux's: in its own window at once; in a browser, once the server has said so (before that
@@ -49,12 +53,14 @@ export function setOnLinux(value: boolean): void {
 /** "this Mac" on a Mac; "this computer" on Linux. */
 export const thisComputer = (onLinux: boolean): string => (onLinux ? "this computer" : "this Mac")
 
-/** Words about the Mac as Friday for Linux says them: "this Mac" is "this computer", "your Mac" "your computer". */
+/** Words about the Mac as Friday for Linux says them: "this Mac" and "the Mac" are "this computer", "your Mac" "your
+ * computer". */
 export function computerWords(text: string, onLinux: boolean = linux): string {
   if (!onLinux) return text
   return text
     .replace(/\byour Mac's Calendar\b/g, "your Google Calendar") // Deputy's way round a link that needs a login
     .replace(/\b([Tt]his|[Yy]our) Mac\b/g, (_, which: string) => `${which} computer`)
+    .replace(/\b([Tt])he Mac\b(?! app)/g, (_, t: string) => `${t}his computer`)
 }
 
 /** A shortcut as this keyboard has it: ⌘ is Ctrl on Linux, ⌥ Alt, ↩ Enter ("⌥⌘1" → "Ctrl+Alt+1", "⌘-click" →

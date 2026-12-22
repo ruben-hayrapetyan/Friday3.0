@@ -1,7 +1,7 @@
 // Friday for Linux's words (host.ts, H251): keys as a Linux keyboard has them, "this computer" for "this
 // Mac", and on a Mac every word exactly as before.
 import { describe, expect, it } from "vitest"
-import { computerWords, keyWords, MAC_ONLY, thisComputer } from "./host"
+import { computerWords, keyWords, leftOut, MAC_ONLY, thisComputer } from "./host"
 
 describe("keys on Linux", () => {
   it.each([
@@ -28,6 +28,9 @@ describe("the computer on Linux", () => {
     ["On this Mac", "On this computer"],
     ["add it to your Mac's Calendar instead", "add it to your Google Calendar instead"],
     ["Friday's Mac app reads it", "Friday's Mac app reads it"],
+    ["The Mac doesn't let you", "This computer doesn't let you"],
+    ["add it to the Mac", "add it to this computer"],
+    ["once the Mac app runs", "once the Mac app runs"],
     ["Macintosh, this Machine", "Macintosh, this Machine"],
   ])("%s → %s", (mac, linux) => {
     expect(computerWords(mac, true)).toBe(linux)
@@ -41,5 +44,11 @@ describe("the computer on Linux", () => {
 
   it("leaves out only what the Mac app connects", () => {
     expect([...MAC_ONLY].sort()).toEqual(["mac-calendars", "mac-plan", "reminders", "things"])
+    for (const id of MAC_ONLY) {
+      expect(leftOut(id, true, false)).toBe(true)
+      expect(leftOut(id, true, true)).toBe(id !== "mac-calendars") // the desktop's own calendars, where it has them
+      expect(leftOut(id, false, false)).toBe(false)
+    }
+    expect(leftOut("google", true, false)).toBe(false)
   })
 })
