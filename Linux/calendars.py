@@ -18,6 +18,8 @@ desktop's calendars come and go: an online account's are listed once it's up, an
 that can't be read, has gone or is suddenly empty is sent as `unread` (Friday keeps what it had) until it has been so
 for an hour."""
 
+from __future__ import annotations
+
 import argparse
 import calendar
 import contextlib
@@ -33,17 +35,18 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional, Tuple  # noqa: UP035 (Ubuntu 20.04's Python is 3.8)
 
 SEND_EVERY = 600  # seconds, as the Mac app's
 SETTLE = 2
 WRITE_EVERY = 20
 AGAIN = 5  # Friday didn't answer
 HOUR = 3600
-UTC = timezone.utc  # noqa: UP017 (the system's Python, 3.10 on Ubuntu 22.04)
+UTC = timezone.utc  # noqa: UP017 (the system's Python: 3.8 and newer)
 
-Event = dict[str, Any]
-Reading = tuple[dict[str, Any], "list[Event] | None"]  # a calendar and its events; None: it couldn't be read
+Event = Dict[str, Any]  # noqa: UP006 (an alias is worked out as it runs)
+# a calendar and its events; None: it couldn't be read
+Reading = Tuple[Event, Optional[List[Event]]]  # noqa: UP006, UP045
 
 
 # Times, repeats, alarms, colors: no desktop needed
@@ -235,8 +238,11 @@ class Memory:
             if found is None or emptied:
                 if known is None:
                     continue  # Friday has nothing of it to keep
+                if found is None:
+                    known["away"] = None  # it's here, if out of reach: not on its way to being gone
                 if found is None or self.lately(known, now):
-                    calendars.append({**listed, "unread": True})
+                    # whether it takes changes is as it was: one that can't be opened now says it doesn't
+                    calendars.append({**listed, "writable": known["calendar"]["writable"], "unread": True})
                     continue
             assert found is not None
             calendars.append(listed)
@@ -302,6 +308,7 @@ class Bridge:
         since, until, far = window(now)
         readings = self.desktop.read(since, until, far)
         unused = not self.accounts and self.desktop.only_stock() and not any(found for _, found in readings)
+        unused = unused and not self.memory.seen  # emptied since, it's one that's used: Friday has its events to let go
         calendars, events = ([], []) if unused else self.memory.believe(readings, now)
         if not calendars:  # an empty list would have nothing to say either
             self.say("none")

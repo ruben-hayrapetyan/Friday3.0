@@ -5,6 +5,7 @@ Server) runs in real Ubuntu and Fedora containers: tests/linux/calendars.sh.
 
 Glass box over its small parts (times, repeats' ends, alarms, colors), black box over what reaches Friday."""
 
+import ast
 import importlib.util
 import json
 import sys
@@ -387,6 +388,69 @@ def test_a_desktop_without_accounts_whose_own_calendars_are_empty_has_none(world
     world.desktop.calendars["system-calendar"] = [event("Dentist", "system-calendar")]  # used after all
     world.bridge.send()
     assert len(world.friday.syncs) == 1 and world.said == ["none", "reading"]
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_the_last_event_deleted_there_leaves_friday_too(world: World, restarted: bool) -> None:
+    """22 Dec, the review: with no events left its calendar was taken for one never used, and nothing was sent, so
+    "Dentist" stayed on the plan for good."""
+    world.desktop.stock = {"system-calendar"}
+    world.desktop.calendars = {"system-calendar": [event("Dentist", "system-calendar")]}
+    world.bridge.accounts = False
+    world.bridge.send()
+    world.desktop.calendars["system-calendar"] = []
+    if restarted:
+        world.start()
+        world.bridge.accounts = False
+        world.bridge.send()
+        world.now += HOUR + 60  # not believed at once as Friday starts
+    world.bridge.send()
+    last = world.friday.syncs[-1]
+    assert last["calendars"] == [calendar("system-calendar")] and last["events"] == []
+
+
+def test_one_that_cant_be_opened_is_still_yours_to_change(world: World) -> None:
+    """22 Dec, the review: said to take no changes while it couldn't be opened, a change made in Friday then was
+    never sent, and the two disagreed from then on."""
+    world.bridge.send()
+    read = world.desktop.read
+
+    def closed(*window: int) -> list[Any]:  # as calendars.py's own Desktop says one it couldn't open
+        return [({**listed, "writable": False}, None) if listed["id"] == "work" else (listed, events)
+                for listed, events in read(*window)]  # fmt: skip
+
+    world.desktop.read = closed  # type: ignore[method-assign]
+    world.start()
+    world.bridge.send()
+    assert calendar("work") | {"unread": True} in world.friday.syncs[-1]["calendars"]
+
+
+def test_late_at_two_logins_its_never_been_gone(world: World) -> None:
+    """Not listed for a minute, listed but offline all day, late again at the next login (22 Dec, the review): the hour
+    counted from the first."""
+    world.bridge.send()
+    work = world.desktop.calendars.pop("work")
+    world.bridge.send()
+    world.desktop.calendars["work"] = None
+    world.bridge.send()
+    world.now += 9 * HOUR
+    del world.desktop.calendars["work"]
+    world.start()
+    world.bridge.send()
+    assert calendar("work") | {"unread": True} in world.friday.syncs[-1]["calendars"]
+    world.desktop.calendars["work"] = work
+
+
+def test_an_older_linuxs_python_can_run_it(calendars: ModuleType) -> None:
+    """Ubuntu 20.04 has Python 3.8, Debian 11 and AlmaLinux 9 have 3.9 (22 Dec, the review: it ended there at its first
+    line of types, and nothing said so). Run on a real 3.8 by tests/linux/calendars.sh."""
+    source = SCRIPT.read_text()
+    tree = ast.parse(source, feature_version=(3, 8))
+    assert any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and n.names[0].name == "annotations"
+               for n in tree.body)  # types are never worked out as it runs  # fmt: skip
+    for alias in (n for n in tree.body if isinstance(n, ast.Assign)):
+        for part in ast.walk(alias.value):
+            assert not (isinstance(part, ast.Subscript) and getattr(part.value, "id", "") in ("tuple", "list", "dict"))
 
 
 def test_the_same_calendars_on_a_desktop_with_accounts_are_sent(world: World) -> None:
