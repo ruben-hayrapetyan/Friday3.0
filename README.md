@@ -28,7 +28,7 @@ building the code.
   work, deadlines in your mail (Gmail, Outlook, iCloud and others) and Slack, read by your AI, and to-dos from Todoist,
   TickTick, Notion, Trello, Microsoft To Do, Apple Reminders, Things, Google Tasks, Asana, Linear, Jira, GitHub and
   Canvas.
-- **No notifications.** Anything that needs you waits in the Inbox, with a count.
+- **Quiet by design.** Anything that needs you waits in the Inbox, with a count, and tells you once.
 - **Brings no AI of its own.** Connect the one you use (Claude, OpenAI or Gemini through their own command, such as
   `claude`, or an API key; Grok, Muse, another service that speaks OpenAI's API, or a model on your Mac) to ask in words
   and to read your mail, syllabi and Slack; without one, planning and everything else work.
@@ -40,7 +40,7 @@ building the code.
 | [`src/friday`](src/friday) | `fridayd`, the server, and `friday`, its command line, in Python: the engine (an allocator, a scheduler and the rules it plans by), the planner, learning, the integrations, and the commands (each one an HTTP endpoint, a CLI verb and an MCP tool) |
 | [`web`](web) | The app itself, a website `fridayd` serves: React, Vite and TypeScript |
 | [`Mac`](Mac) | The Mac app around the website, in Swift with no Xcode project: global shortcuts, menus, the Dock icon with the Inbox's count, the timer in the menu bar, the Mac's calendars and reminders, and the iPhone app's link through iCloud |
-| [`iPhone`](iPhone) | Friday's iPhone app (in testing, on TestFlight), in SwiftUI: your Mac's plan, and changes sent back to it, through your own iCloud. Its Xcode project is made from `iPhone/project.yml` by xcodegen; it needs Xcode and iOS 26 |
+| [`iPhone`](iPhone) | Friday's iPhone app, [on the App Store](https://apps.apple.com/app/id6846520990), in SwiftUI: your Mac's plan, and changes sent back to it, through your own iCloud. Its Xcode project is made from `iPhone/project.yml` by xcodegen; it needs Xcode and iOS 26 |
 | [`tests`](tests) | The server's tests, from single rules to whole simulated terms |
 | [`pages`](pages) → [`site`](site) | [friday-scheduler.com](https://friday-scheduler.com) (`build_pages.py` makes `site/` from `pages/`) |
 | [`scripts`](scripts) | Building, checking, deploying and releasing |

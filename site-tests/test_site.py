@@ -535,3 +535,19 @@ def test_the_icons_fill_their_square_for_search_results() -> None:
     for page in ("index.html", "help.html", "features.html", "privacy.html", "whats-new.html"):
         text = (SITE / page).read_text()
         assert 'href="/favicon.ico"' in text and "/images/icon-96.png" in text and "/images/icon-180.png" in text
+
+
+def test_no_page_says_friday_never_notifies() -> None:
+    """Notifications came back on 17 Dec, and the site still said "No notifications" (22 Dec)."""
+    for page in SITE.glob("*.html"):
+        text = " ".join(page.read_text().split()).lower()
+        for old in ("no notifications", "never with a notification", "without notifications"):
+            assert old not in text, (page.name, old)
+    readme = (ROOT / "README.md").read_text()
+    assert "No notifications" not in readme and "TestFlight" not in readme
+
+
+def test_the_iphone_app_is_shown_with_what_it_does_now() -> None:
+    features = " ".join((SITE / "features.html").read_text().split())
+    for part in ("Your timer on the Lock Screen", "<b>Widgets:</b>", "<b>Alerts:</b>"):
+        assert part in features, part
