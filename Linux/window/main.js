@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
 import { KeyKeeper } from "./keys.js"
 import { linkIn, linkOf, pageOf } from "./link.js"
+import { placeOf } from "./place.js"
 import { FridayServer, isFridays, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
 import { estimate, firstLine, fraction, iconPixels, waitingCount } from "./timer.js"
@@ -79,19 +80,13 @@ function ensureServer() {
 
 // ---- the window
 
-function place() {
-  const at = kept.window ?? { width: 1280, height: 840 }
-  if (at.x === undefined) return at
-  const { workArea: w } = screen.getDisplayMatching(at)
-  const seen = at.x < w.x + w.width - 80 && at.x + at.width > w.x + 80 && at.y >= w.y - 10 && at.y < w.y + w.height - 80
-  return seen ? at : { width: at.width, height: at.height } // its screen is gone: the middle of this one
-}
+const place = () => placeOf(kept.window, screen.getAllDisplays().map((d) => d.workArea), screen.getPrimaryDisplay().workArea)
 
 function makeWindow() {
   window = new BrowserWindow({
     ...place(),
     minWidth: 360, // the page fits any width (web/src/shell/layout.ts)
-    minHeight: 480,
+    minHeight: 400,
     title: "Friday",
     icon: ICON,
     show: false,
