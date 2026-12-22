@@ -69,7 +69,9 @@ fi
 OLD="$(readlink "$ROOT/current" 2>/dev/null || true)"
 if [ -n "$OLD" ] && [ "$OLD" != "versions/$VERSION" ] && [ -d "$ROOT/$OLD" ]; then repoint previous "$OLD"; fi
 repoint current "versions/$VERSION"
-rm -f "$ROOT/trying" "$ROOT/pending" "$ROOT/failed"  # installed by hand: nothing to try or put back
+rm -f "$ROOT/trying" "$ROOT/pending" "$ROOT/failed"
+# put back if it doesn't come up, as an update is (start.sh)
+if [ -n "$OLD" ] && [ "$OLD" != "versions/$VERSION" ] && [ -x "$ROOT/$OLD/run.sh" ]; then echo 0 > "$ROOT/trying"; fi
 for script in start.sh friday-open uninstall.sh; do
   install -m 0755 "$ROOT/current/$script" "$ROOT/.$script.new" && mv -f "$ROOT/.$script.new" "$ROOT/$script"
 done
@@ -102,6 +104,9 @@ answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$(port)")" ]; }
 echo "==> Waiting for Friday to answer (the first start takes a minute)"
 for _ in $(seq 1 360); do answering && break; sleep 0.5; done
 answering || die "Friday's service didn't answer on port $(port). What it said: journalctl --user -u $UNIT"
+if [ "$(cat "$ROOT/failed" 2>/dev/null)" = "$VERSION" ]; then
+  die "$SHOWN didn't start on this computer, so the Friday you had is back. What it said: journalctl --user -u $UNIT"
+fi
 PORT="$(port)"
 # Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep
 # from 11:30pm to 7:30am, which Setup then asks about; only while Friday isn't set up, never over what you chose.

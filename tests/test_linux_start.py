@@ -338,6 +338,46 @@ def test_setup_clears_what_an_earlier_friday_left_waiting(tmp_path: Path) -> Non
     assert not any((root / leftover).exists() for leftover in ("trying", "pending", "failed"))
 
 
+def test_a_version_installed_over_another_that_doesnt_come_up_is_put_back(tmp_path: Path) -> None:
+    """22 Dec, the review: only the updater's were; a newer package or the install line left one that never came up.
+    `trying` is cleared by the server once it answers, so here it never does."""
+    home, root = tmp_path / "home", tmp_path / "app" / "friday-app"
+    for version in ("0.7.7", "0.7.8"):
+        assert setup(stand_in(tmp_path / version / f"friday-{version}", version), root, home).returncode == 0
+    for _ in range(3):
+        start(root)
+    assert ran(root) == ["0.7.8", "0.7.8", "0.7.7"] and (root / "failed").read_text().strip() == "0.7.8"
+
+
+def test_a_package_that_didnt_come_up_isnt_put_in_again_at_each_opening(tmp_path: Path) -> None:
+    opt, root = package(tmp_path, "0.9.3.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    package(tmp_path, "0.9.4.1", files=5)
+    (root / "failed").write_text("0.9.4.1\n")  # as start.sh leaves it, 0.9.3.1 back
+    said = subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60, capture_output=True, text=True)
+    assert "Getting Friday ready" not in said.stderr and whole(tmp_path, "0.9.3.1", files=5)
+    package(tmp_path, "0.9.5.1", files=5)
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert (root / "current" / "VERSION").read_text().strip() == "0.9.5.1"
+
+
+def test_a_package_that_cant_be_put_in_says_why_and_opens_the_friday_they_had(tmp_path: Path) -> None:
+    opt = package(tmp_path, "0.9.3.1", files=5)
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    package(tmp_path, "0.9.4.1", files=5)
+    (opt / "friday.tar.gz").write_bytes(b"cut short")
+    said = subprocess.run([opt / "open", "todo"], env=person(tmp_path), timeout=60, capture_output=True, text=True)
+    assert said.returncode == 0 and "couldn't be unpacked" in said.stderr
+    assert (tmp_path / "home" / "opened").read_text().splitlines()[-1] == "0.9.3.1 todo"
+
+
+def test_the_same_version_installed_again_has_nothing_to_go_back_to(tmp_path: Path) -> None:
+    home, root = tmp_path / "home", tmp_path / "app" / "friday-app"
+    for n in range(2):
+        assert setup(stand_in(tmp_path / str(n) / "friday-0.7.7", "0.7.7"), root, home).returncode == 0
+    assert not (root / "trying").exists()
+
+
 @pytest.mark.parametrize("bad", ["short", "has space here and more", "semi;colon-1234567890", '"quote"1234567890123'])
 def test_setup_takes_only_a_pass_as_the_page_gives_it(tmp_path: Path, bad: str) -> None:
     root = tmp_path / "app" / "friday-app"
