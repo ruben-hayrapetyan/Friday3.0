@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: J9SGR27W4A  # Ruben Hayrapetyan's team (its Developer ID signs the Mac app)
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.0.6"  # the App Store's version (12 Dec: App Store Connect); the build number counts up per upload
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "1.0.7"  # the App Store's version (12 Dec: App Store Connect); the build number counts up per upload
+    CURRENT_PROJECT_VERSION: "9"
 targets:
   FridayPhone:
     type: application
