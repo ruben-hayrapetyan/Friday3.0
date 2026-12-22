@@ -1,7 +1,7 @@
 // Insights over Alex's sample: the last weeks in numbers, how long things take by kind and the switch to adjust
 // estimates, when work gets done, what Friday learned so far, the load ahead; the week's look back with its choices;
 // and the Sleep and Meals tabs, once tracking is on and there are nights and meals to learn from.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, openFriday, sent, waitForSent } from "@/test/friday"
 import { addDays } from "@/lib/time"
@@ -43,14 +43,19 @@ describe("Insights → Trends", () => {
     expect(screen.getByText(/^Actual time against the estimate, by kind\. \d+ of \d+ finished things were timed; the rest were checked off without a time\.$/)).toBeTruthy()
   })
 
-  it("turns on adjusting new estimates from what it learned", async () => {
+  it("turns lengths from what you timed off and on again", async () => {
     const { user } = await openFriday("/insights?tab=trends")
-    const adjust = await screen.findByRole("switch", { name: "Adjust estimates" })
-    expect(adjust.getAttribute("aria-checked")).toBe("false")
-    expect(await screen.findByText(/^Learned from \d+ finished things\.$/)).toBeTruthy()
-    await user.click(adjust)
+    const learns = await screen.findByRole("switch", { name: "Learn lengths from what I timed" })
+    const inUse = async () => ((await friday.q("learning")) as { durations: { in_use: boolean } }).durations.in_use
+    expect(learns.getAttribute("aria-checked")).toBe("true") // from the start (22 Dec)
+    expect(await screen.findByText(/^From the \d+ finished things you timed, those most like it first\.$/)).toBeTruthy()
+    await user.click(learns)
+    expect((await waitForSent("learn_module")).body).toEqual({ module: "durations", use: false })
+    expect(await screen.findByText("Off: each kind’s usual length.")).toBeTruthy()
+    await waitFor(async () => expect(await inUse()).toBe(false))
+    await user.click(learns)
     expect((await waitForSent("learn_module")).body).toEqual({ module: "durations", use: true })
-    await waitFor(async () => expect(((await friday.q("learning")) as { durations: { in_use: boolean } }).durations.in_use).toBe(true))
+    await waitFor(async () => expect(await inUse()).toBe(true))
   })
 
   it("shows when work gets done, hour by hour, with the pattern in words", async () => {
@@ -396,5 +401,45 @@ describe("meals and sleep in the period picked above", () => {
     for (const n of logged.filter((x) => x.date === day(-20))) await friday.c("nap_remove", { id: n.id })
     await friday.c("settings_set", { key: "sleep_tracking", value: was.sleep_tracking })
     await friday.c("settings_set", { key: "meal_tracking", value: was.meal_tracking })
+  })
+})
+
+describe("Insights → a meal or a night from another zone", () => {
+  it("says which zone a meal or a night was in when it wasn't Friday's now (19 Dec)", async () => {
+    // the user: "while the main calendar might be right the insights popups seem to be wrong": Friday had moved from
+    // New York to Vienna. A meal or a night kept from another zone shows its clock there, and says so. Last in the
+    // file, nine days back: clear of the other tests' meals and nights.
+    await friday.c("settings_set", { key: "meal_tracking", value: { on: true, min_days: 4 } })
+    await friday.c("meal_log", { kind: "lunch", start: `${day(-9)}T12:30`, end: `${day(-9)}T13:00` })
+    await friday.c("settings_set", { key: "sleep_tracking", value: { on: true, min_nights: 4, morning_hours: 4 } })
+    await friday.c("sleep_mark", { kind: "bed", at: `${day(-9)}T23:30` })
+    await friday.c("sleep_mark", { kind: "up", at: `${day(-8)}T07:30` })
+    const real = window.fetch
+    const elsewhere = (body: Record<string, unknown>) => {
+      for (const d of (body.days as { date: string; meals: Record<string, unknown>[] }[] | undefined) ?? []) if (d.date === day(-9)) d.meals.forEach((m) => (m.zone = "America/New_York"))
+      for (const n of (body.nights as Record<string, unknown>[] | undefined) ?? []) if (n.date === day(-9)) n.zone = "America/New_York"
+      return body
+    }
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      const answer = await real(input, init)
+      if (!/\/api\/q\/(meals|sleep)\b/.test(url)) return answer
+      return new Response(JSON.stringify(elsewhere(await answer.json())), { status: answer.status, headers: { "content-type": "application/json" } })
+    }) as typeof fetch
+    globalThis.fetch = window.fetch
+    try {
+      await openFriday("/insights?tab=meals")
+      const label = (await screen.findAllByText(new RegExp(`^\\w{3} ${Number(day(-9).slice(8, 10))}$`)))[0]
+      fireEvent.mouseEnter(label.parentElement as HTMLElement)
+      expect(await screen.findByText(/lunch 12:30pm–1pm \(New York time\)/)).toBeTruthy()
+      cleanup()
+      await openFriday("/insights?tab=sleep")
+      const night = (await screen.findAllByText(new RegExp(`^\\w{3} ${Number(day(-9).slice(8, 10))}$`)))[0]
+      fireEvent.mouseEnter(night.parentElement as HTMLElement)
+      expect(await screen.findByText(/bed 11:30pm, up 7:30am[^·]*\(New York time\)/)).toBeTruthy()
+    } finally {
+      window.fetch = real
+      globalThis.fetch = real
+    }
   })
 })

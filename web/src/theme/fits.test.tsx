@@ -162,8 +162,10 @@ describe("the plan's blocks and a month's days (glass box)", () => {
 
   it("in a day too narrow for them, drop a thing's time and the word 'due', keeping the title and the count", () => {
     const month = read("plan/MonthView.tsx")
-    expect(month).toContain("repeat(${weeks.length}, minmax(min-content, 1fr))") // a week never shorter than its fullest day
-    expect(month).toMatch(/className="fr-row" style=\{\{ display: "grid", gridTemplateColumns: "repeat\(7, minmax\(0,1fr\)\)", minHeight: 132 \}\}/)
+    // a week never shorter than its fullest day: a least height, and none given
+    expect(rule(".fr-month-week")).toEqual({ "min-height": "max(132px, calc(100cqh / 6))" })
+    expect(month).toContain('<div key={start} className="fr-row fr-month-week" style={COLUMNS}>')
+    expect(month).toContain('const COLUMNS = { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))" } as const')
     expect(month).toContain('className="fr-hover-accent fr-month-day"')
     expect(month).toContain('className="tnum fr-month-time"')
     expect(rule(".fr-month-day")["container-type"]).toBe("inline-size")
@@ -171,5 +173,16 @@ describe("the plan's blocks and a month's days (glass box)", () => {
     expect(narrow).toMatch(/\.fr-month-time,\s*\.fr-month-day \.fr-due-word \{\s*display: none;/)
     const html = renderToStaticMarkup(<DueCount dues={[{ item_id: 1, title: "CS A4", due: "2026-11-05T23:59" }]} onPick={() => {}} />)
     expect(html).toContain('<span class="tnum">1<span class="fr-due-word"> due</span></span>')
+  })
+})
+
+// 22 Dec, the layout check: "moved from Thu 7:45pm" ran 33px past its block in a narrow column of the week, cut
+// mid-word, while you try a changed plan; its other one-line rows end in "…".
+describe("a block's one-line rows", () => {
+  it("end in an ellipsis, each of them, never cut mid-word", () => {
+    const pieces = readFileSync(join(__dirname, "../plan/Pieces.tsx"), "utf8")
+    const rows = pieces.split("\n").filter((l) => /<div style=.*whiteSpace: "nowrap"/.test(l))
+    expect(rows.length).toBeGreaterThan(1)
+    for (const row of rows) expect(row).toMatch(/overflow: "hidden".*textOverflow: "ellipsis"|textOverflow: "ellipsis".*overflow: "hidden"/)
   })
 })

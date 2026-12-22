@@ -3,7 +3,7 @@
 import math
 from collections.abc import Container
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from friday.api.types import ItemFields, ItemOut
 from friday.commands.categories import place
@@ -41,6 +41,17 @@ TIME_FIELDS = {"start": "start_utc", "end": "end_utc", "release": "release_utc",
 def given_fields(fields: ItemFields) -> dict[str, Any]:
     """The item fields a request set (null included, so an edit can clear a due time)."""
     return {k: v for k, v in fields.model_dump(exclude_unset=True).items() if k in ItemFields.model_fields}
+
+
+def with_alert(given: dict[str, Any]) -> dict[str, Any]:
+    """A new event alerts, as a calendar's does unless you say (21 Dec, approved: UI/goals-4-2/notifications.html):
+    10 minutes before; an all-day one the day before at 9am, 15 hours before its midnight. One whose alert is given
+    keeps it, none included (an event read from a calendar brings its own)."""
+    start, end = given.get("start"), given.get("end")
+    if not (start and end) or "alert_min" in given:
+        return given
+    whole = start.endswith("T00:00") and end.endswith("T00:00") and end > start
+    return given | {"alert_min": 15 * 60 if whole else 10}
 
 
 def all_day_is_free(given: dict[str, Any]) -> dict[str, Any]:
@@ -350,6 +361,13 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     }
 
 
+def length_by(item: Item) -> Literal["you", "friday"] | None:
+    """Whose length it is: one you gave, or Friday's to decide; None for what has no one length (an event, a goal)."""
+    if item.when == "fixed" or item.amount != "fixed":
+        return None
+    return "you" if item.duration_source == "you" else "friday"
+
+
 def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
     area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
     return ItemOut(
@@ -387,9 +405,11 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         remaining_min=remaining_minutes(item, done_minutes) if item.when != "fixed" else None,
         estimate=item.estimate_detail,
         guess_min=item.friday_estimate_units * UNIT_MIN if item.friday_estimate_units else None,
+        length_by=length_by(item),
         buffer_before_min=item.buffer_before_min,
         buffer_after_min=item.buffer_after_min,
         location=item.location or None,
+        alert_min=item.alert_min,
         **event_facts(ctx, item),
     )
 

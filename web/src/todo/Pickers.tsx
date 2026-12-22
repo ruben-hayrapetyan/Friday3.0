@@ -245,9 +245,10 @@ export function LengthStepper({ value, onSave }: { value: number | null; onSave:
 
 const SAVE_AFTER_MS = 600
 
-/** A length in minutes; null leaves it to Friday's estimate. Under 15 minutes still takes one 15-minute slot. For
- * several tasks (`group`), null is lengths that differ, and there's no leaving it to Friday. */
-export function LengthPicker({ value, onPick, group }: { value: number | null; onPick: (v: number | null) => void; group?: boolean }) {
+/** A length in minutes; null leaves it to Friday. Under 15 minutes still takes one 15-minute slot. `decided`: the
+ * length shown is the one Friday decided. For several tasks (`group`), null is lengths that differ, and there's no
+ * leaving it to Friday. */
+export function LengthPicker({ value, onPick, group, decided = value === null }: { value: number | null; onPick: (v: number | null) => void; group?: boolean; decided?: boolean }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 12, color: "var(--color-neutral-400)" }}>
@@ -258,12 +259,12 @@ export function LengthPicker({ value, onPick, group }: { value: number | null; o
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {[5, 15, 30, 60, 120, 180].map((v) => (
-          <Chip key={v} on={value === v} onClick={() => onPick(v)}>
+          <Chip key={v} on={value === v && !decided} onClick={() => onPick(v)}>
             {dur(v)}
           </Chip>
         ))}
         {!group && (
-          <Chip on={value === null} onClick={() => onPick(null)}>
+          <Chip on={decided} onClick={() => onPick(null)}>
             Friday decides
           </Chip>
         )}

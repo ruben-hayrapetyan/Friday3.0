@@ -1,4 +1,4 @@
-// A break day's list, beside the calendar as the to-do drawer is (18 Nov: "open like a different version of todo"):
+// A break day's list (18 Nov: "open like a different version of todo"; 20 Dec: inside the calendar, breaks/BreakLane):
 // what to get done that day to stay on track, by name, no times ("make it about tasks"). Tick one off, or time it
 // ("i really liked the timer"): what you time shows on the calendar where you worked. What's left moves on.
 
@@ -11,7 +11,6 @@ import { useCommand } from "@/hooks/useCommand"
 import { dur, hms } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { useLook } from "@/theme/LookProvider"
-import { DrawerFrame } from "@/todo/Drawer"
 import { dayWords, things } from "./words"
 import { otherTimed, startWords } from "@/now/startWords"
 
@@ -37,14 +36,16 @@ export function tickedNow(client: QueryClient, input: { date: string; item_id: n
   )
 }
 
-export function BreakDay({ date }: { date: string }) {
-  const { setBreakDay, setBreakEdit, today } = useShell()
+/** A break day's list: what it is, how far along, each thing to tick or time: the day view's lane inside the
+ * calendar (breaks/BreakLane.tsx), always open (20 Dec: it was a drawer beside the calendar). */
+export function BreakDayList({ date, onClose }: { date: string; onClose?: () => void }) {
+  const { setBreakEdit, today } = useShell()
   const day = useBreakDay(date).data
   const v = day?.vacation
   const items = day?.items ?? []
   const done = items.filter((t) => t.ticked).length
   return (
-    <DrawerFrame>
+    <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 32 }}>
         <span className="fr-kicker" style={{ color: "var(--fr-break)", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
           {v ? `${v.name} · day ${v.day_n} of ${v.days}` : "Not on a break"}
@@ -54,9 +55,11 @@ export function BreakDay({ date }: { date: string }) {
             Break settings
           </button>
         )}
-        <button className="btn btn-icon btn-ghost" onClick={() => setBreakDay(null)} aria-label="Close" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
-          <Icon name="x" />
-        </button>
+        {onClose && (
+          <button className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Close" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
+            <Icon name="x" />
+          </button>
+        )}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <H size={24}>{date === today ? `Today, ${dayWords(date)}` : dayWords(date)}</H>
@@ -85,7 +88,7 @@ export function BreakDay({ date }: { date: string }) {
           </span>
         )}
       </div>
-    </DrawerFrame>
+    </>
   )
 }
 

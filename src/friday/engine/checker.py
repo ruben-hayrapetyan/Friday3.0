@@ -115,7 +115,7 @@ def amount_violations(problem: Problem, solution: Solution, item: EngineItem) ->
     most = item.daily_ceiling if item.amount == "open" else item.day_most if item.amount == "target" else None
     if most is not None:  # open, or a target with a rhythm: units a day
         for d in range(grid.n_days):
-            ceiling = most - (item.progress_today if d == 0 else 0)
+            ceiling = item.room_on(most, d)
             got = sum(int(grid.units[s]) for s in slots if grid.slots[s].day == d)
             if got > ceiling:
                 out.append(Violation("over_ceiling", key, f"day {d}: {got} > {ceiling}"))

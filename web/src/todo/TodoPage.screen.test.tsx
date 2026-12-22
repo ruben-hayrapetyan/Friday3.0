@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { dur } from "@/lib/format"
 import { addDays } from "@/lib/time"
-import { friday, openFriday, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 import { DEFAULT_VIEW, KEPT_HERE } from "./todoView"
 
 type View = { group: string; sort: string; show_done: boolean }
@@ -96,6 +96,34 @@ describe("the To-do page", () => {
     await waitFor(async () => expect((await itemNamed(title)).status).toBe("todo"), { timeout: 5000 })
   })
 
+  it("ticks a task done at once and opens it again at once, before Friday answers", async () => {
+    // 17 Dec, the user: every action shows at once, "even if there is actually something being done in the backend";
+    // the audit: the box waited for the list to be read again. Show done on, so the ticked row stays listed.
+    const title = await nextHomework()
+    const { user } = await openFriday("/todo")
+    await row(title)
+    await viewOptions(user)
+    await user.click(screen.getByRole("button", { name: "Show done" }))
+    const done = holdCommand("done")
+    try {
+      await user.click(within(await row(title)).getByRole("checkbox", { name: "Mark done" }))
+      await waitFor(async () => expect(within(await row(title)).getByRole("checkbox", { name: "Mark not done" })).toBeTruthy(), { timeout: 1000 })
+    } finally {
+      done.release()
+      done.restore()
+    }
+    await waitFor(async () => expect((await itemNamed(title)).status).toBe("done"))
+    const reopen = holdCommand("reopen")
+    try {
+      await user.click(within(await row(title)).getByRole("checkbox", { name: "Mark not done" }))
+      await waitFor(async () => expect(within(await row(title)).getByRole("checkbox", { name: "Mark done" })).toBeTruthy(), { timeout: 1000 })
+    } finally {
+      reopen.release()
+      reopen.restore()
+    }
+    await waitFor(async () => expect((await itemNamed(title)).status).toBe("todo"))
+  })
+
   it("renames a task by double-clicking its title, and Escape keeps the old one", async () => {
     const title = await nextHomework()
     const { id } = await itemNamed(title)
@@ -133,6 +161,32 @@ describe("the To-do page", () => {
     expect(screen.queryByRole("textbox", { name: "Due" })).toBeNull()
     await waitFor(async () => expect((await itemNamed(title)).due).toBe(`${ymd(1)}T23:59`))
     await friday.c("edit", { id, due: was }) // its own due again, for the tests after
+  })
+
+  it("shows a new name or due typed in its row at once, before Friday answers", async () => {
+    // 17 Dec, the user: every action shows at once; the audit: a row's edits waited for the list to be read again
+    const { id, title, due: was } = (await openWork()).find((i) => i.due && !i.due.startsWith(ymd(1))) as Item
+    const renamed = `${title}, at once`
+    const { user } = await openFriday("/todo")
+    await row(title)
+    const held = holdCommand("edit")
+    try {
+      await user.dblClick(within(await row(title)).getByText(title))
+      const field = screen.getByRole("textbox", { name: "Title" })
+      await user.clear(field)
+      await user.type(field, `${renamed}{Enter}`)
+      await screen.findByTitle(`${renamed}${TIP}`, {}, { timeout: 1000 })
+      const due = within(await row(renamed)).getByTitle("Due. Click to change")
+      const before = due.textContent
+      await user.click(due)
+      await user.type(screen.getByRole("textbox", { name: "Due" }), "tomorrow{Enter}")
+      await waitFor(async () => expect(within(await row(renamed)).getByTitle("Due. Click to change").textContent).not.toBe(before), { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    await waitFor(async () => expect(await itemNamed(renamed)).toMatchObject({ id, due: `${ymd(1)}T23:59` }))
+    await friday.c("edit", { id, title, due: was }) // as it was, for the tests after
   })
 
   it("changes how long a task takes in its row, and Done closes the editor", async () => {
@@ -422,6 +476,51 @@ describe("the To-do page", () => {
     await user.click(await row(await nextHomework()))
     await user.keyboard("{/Meta}")
     expect(await screen.findByRole("toolbar", { name: "2 tasks picked" })).toBeTruthy()
+  })
+
+  // 18 Dec, "every action instant": a line added showed in the list only once Friday had read it (with Claude reading
+  // it, seconds); the phone shows it at once. Now it's there at once, as Friday will name it, being added: it can't
+  // be opened until it's real, and then the row Friday made takes its place.
+  const standIn = () => document.querySelector<HTMLElement>('[data-todo-row^="-"]')
+  it.each([["/todo", "Add an assignment…"], ["/todo?list=Due", "Add a to-do…"]])("shows a to-do added in the box at once on %s (%s), before Friday answers", async (path, line) => {
+    const { user } = await openFriday(path)
+    await row(await nextHomework())
+    const held = holdCommand("add")
+    try {
+      await user.type(screen.getByLabelText(line), "water the plants due tomorrow{Enter}")
+      await waitFor(() => expect(standIn()?.textContent).toMatch(/^water the plants.*Adding…/), { timeout: 1500 })
+      expect(standIn()?.getAttribute("aria-disabled")).toBe("true")
+      await user.click(standIn() as HTMLElement)
+      expect(new URLSearchParams(window.location.search).get("item")).toBeNull() // nothing opened
+    } finally {
+      held.release()
+      held.restore()
+    }
+    await waitForSent("add")
+    expect(await row("water the plants")).toBeTruthy()
+    await waitFor(() => expect(standIn()).toBeNull())
+    await friday.c("drop", { id: (await itemNamed("water the plants")).id })
+  })
+
+  it("takes a to-do added in the box off again when Friday refuses it, the line back in the box", async () => {
+    const { user } = await openFriday("/todo")
+    await row(await nextHomework())
+    const real = window.fetch
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.includes("/api/c/add")) return new Response(JSON.stringify({ field: "text", message: "Friday couldn't read that" }), { status: 422, headers: { "content-type": "application/json" } })
+      return real(input, init)
+    }) as typeof fetch
+    globalThis.fetch = window.fetch
+    try {
+      await user.type(screen.getByLabelText("Add an assignment…"), "feed the cat due tomorrow{Enter}")
+      expect(await screen.findByText("Friday couldn't read that")).toBeTruthy()
+      await waitFor(() => expect(standIn()).toBeNull())
+      expect((screen.getByLabelText("Add an assignment…") as HTMLInputElement).value).toBe("feed the cat due tomorrow")
+    } finally {
+      window.fetch = real
+      globalThis.fetch = real
+    }
   })
 
   it("adds a to-do on the Due list's own add line", async () => {

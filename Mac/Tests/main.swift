@@ -1,8 +1,20 @@
+import Carbon.HIToolbox
 import CloudKit
 import EventKit
 import Foundation
 
 // A plain executable rather than XCTest, like UI/Tests: runs with only the Command Line Tools. Run ./test.sh.
+
+if CommandLine.arguments.contains("--hold-a-key") {  // run by a test below as another app, keeping keys for itself
+    let key = KeySpec("ctrl+alt+shift+cmd+F12")!
+    var ref: EventHotKeyRef?
+    let status = RegisterEventHotKey(key.code, key.modifiers, EventHotKeyID(signature: 1, id: 1), GetApplicationEventTarget(),
+                                     OptionBits(kEventHotKeyExclusive), &ref)
+    print(status == noErr ? "held" : "not held: \(status)")
+    fflush(stdout)
+    sleep(60)
+    exit(0)
+}
 
 var failures = 0
 
@@ -129,6 +141,20 @@ test("the menu-bar label") {
     check(long == "● Problem set 7 for linea… 1:01", "a long title is cut: \(long)")
     check(MenuBarTimer.label(title: String(repeating: "x", count: 24), seconds: 0).contains(String(repeating: "x", count: 24)),
           "24 characters fit")
+}
+
+test("the menu bar timer's ring (21 Dec, approved: UI/goals-4-2/index.html): how far along its estimate, as the phone's") {
+    let essay: [String: Any] = ["amount": "estimate", "done_min": 30, "remaining_min": 90]
+    check(MenuBarTimer.estimate(essay) == 120, "done and left")
+    check(MenuBarTimer.estimate(["amount": "open", "done_min": 30, "remaining_min": NSNull()]) == nil, "open-ended: none")
+    check(MenuBarTimer.estimate(["amount": "estimate", "done_min": 0, "remaining_min": 0]) == nil, "no length: none")
+    check(MenuBarTimer.estimate(nil) == nil, "not read: none")
+    check(MenuBarTimer.fraction(before: 30, seconds: 30 * 60, length: 120) == 0.5, "half, with what was done before")
+    check(MenuBarTimer.fraction(before: 30, seconds: 120 * 60, length: 120)! > 1, "past it: more than all")
+    check(MenuBarTimer.fraction(before: 30, seconds: 60, length: nil) == nil, "no estimate: no ring")
+    check(MenuBarTimer.words(title: "Essay", seconds: 62) == "Essay 1:02", "beside the ring: no dot")
+    let ring = MenuBarTimer.ring(0.5)
+    check(ring.size == NSSize(width: 14, height: 14) && !ring.isTemplate, "a ring the menu bar's size, its red its own")
 }
 
 test("the Dock counts the decisions waiting in the Inbox, and shows nothing when none wait") {
@@ -262,6 +288,308 @@ test("a change Friday asks of a Mac event: which occurrence, and what it changes
     check(!MacWriter.change(event, to: day, calendar: york) && event.location == "Baker 200", "no place sent: it stays")
     check(MacWriter.change(event, to: day.merging(["location": ""]) { $1 }, calendar: york) && event.location == nil,
           "taken off")
+}
+
+test("an event's alert: its nearest alarm read, and the one Friday sends set (21 Dec)") {
+    let event = EKEvent(eventStore: EKEventStore())
+    event.title = "Dentist"
+    event.startDate = Date(timeIntervalSince1970: 1_792_944_000)
+    event.endDate = event.startDate.addingTimeInterval(3600)
+    check(MacPayload.alertMinutes(event) == nil, "no alarm: none")
+    event.addAlarm(EKAlarm(relativeOffset: -15 * 60))
+    event.addAlarm(EKAlarm(relativeOffset: -24 * 3600))
+    check(MacPayload.alertMinutes(event) == 15, "its nearest: 15 minutes before")
+    let at = EKEvent(eventStore: EKEventStore())
+    at.startDate = event.startDate
+    at.endDate = event.endDate
+    at.addAlarm(EKAlarm(absoluteDate: event.startDate.addingTimeInterval(-10 * 60)))
+    check(MacPayload.alertMinutes(at) == 10, "one at a moment: from its start")
+
+    let times: [String: Any] = ["start": "2026-10-25T16:00:00Z", "end": "2026-10-25T17:00:00Z", "all_day": false]  // its own
+    check(!MacWriter.change(event, to: times.merging(["alerts": NSNull()]) { $1 }), "none sent: its alarms stay")
+    check(event.alarms?.count == 2, "both kept")
+    check(MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "changed here")
+    check(MacPayload.alertMinutes(event) == 30 && event.alarms?.count == 2, "its alert, the one a day before kept")
+    check(MacWriter.change(event, to: times.merging(["alerts": [2880]]) { $1 }), "two days before")
+    check(MacPayload.alertMinutes(event) == 2880 && event.alarms?.count == 1, "the nearer one goes: it's the nearest")
+    check(MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "back")
+    check(!MacWriter.change(event, to: times.merging(["alerts": [30]]) { $1 }), "the same again changes nothing")
+    check(MacWriter.change(event, to: times.merging(["alerts": [Int]()]) { $1 }), "taken off")
+    check(MacPayload.alertMinutes(event) == nil && (event.alarms ?? []).isEmpty, "no alarms left")
+
+    let store = EKEventStore()
+    let sent = EKEvent(eventStore: store)
+    sent.calendar = EKCalendar(for: .event, eventStore: store)
+    sent.title = "Dentist"
+    sent.startDate = event.startDate
+    sent.endDate = event.endDate
+    check(MacPayload.event(sent)?["alert_min"] is NSNull, "sent to Friday: none, said")
+    sent.addAlarm(EKAlarm(relativeOffset: -5 * 60))
+    check(MacPayload.event(sent)?["alert_min"] as? Int == 5, "sent to Friday: 5 minutes before")
+}
+
+test("notifications (21 Dec): the server's answer read, as it says it") {
+    let answer: [String: Any] = [
+        "inbox": true, "clock": "24h",
+        "events": [["id": 4, "title": "Advisor meeting", "start": "2026-10-19T15:00", "at": "2026-10-19T14:50:00-04:00",
+                    "all_day": false, "location": NSNull()]],
+        "waiting": [["key": "suggestion:9", "title": "Problem set 6"]],
+    ]
+    let said = Notifier.said(answer)
+    check(said?.inbox == true && said?.clock == "24h", "the switch and the clock")
+    check(said?.events.first?.allDay == false && said?.events.first?.location == nil, "an event, its fields")
+    check(said.map { Telling.banner($0.events[0], clock: $0.clock ?? "12h").body } == "15:00", "its banner on that clock")
+    check(said?.waiting.map(\.key) == ["suggestion:9"], "what's waiting")
+    check(Notifier.said(nil) == nil && Notifier.said(["nothing": 1]) == nil, "no answer: nothing")
+}
+
+test("shortcuts from any app (21 Dec): read as Friday keeps them") {
+    let f = KeySpec("ctrl+alt+cmd+KeyF")
+    check(f?.code == UInt32(kVK_ANSI_F) && f?.modifiers == UInt32(controlKey | optionKey | cmdKey), "⌃⌥⌘F")
+    check(KeySpec("ctrl+Space") == KeySpec(code: UInt32(kVK_Space), modifiers: UInt32(controlKey)), "⌃Space")
+    check(KeySpec("shift+cmd+Digit3") == KeySpec(code: UInt32(kVK_ANSI_3), modifiers: UInt32(shiftKey | cmdKey)), "⇧⌘3")
+    check(KeySpec("ctrl+Nope") == nil && KeySpec("") == nil && KeySpec("hyper+KeyF") == nil, "not a key")
+}
+
+// macOS's own, as com.apple.symbolichotkeys keeps them: (character, key code, modifier flags), on or off
+let symbolic: [String: Any] = [
+    "60": ["enabled": true, "value": ["parameters": [32, 49, 262144], "type": "standard"]],
+    "61": ["enabled": true, "value": ["parameters": [32, 49, 786432], "type": "standard"]],
+    "64": ["enabled": false, "value": ["parameters": [32, 49, 1048576], "type": "standard"]],
+    "79": ["enabled": true],  // on, its key left as macOS ships it: a Mac lists some so (22 Dec, seen on the user's)
+    "81": ["enabled": false],
+    "999": ["enabled": true, "value": ["parameters": [102, 3, 1835008], "type": "standard"]],
+    "1000": ["enabled": true, "value": ["parameters": [97, 0, 8650752], "type": "standard"]],  // 🌐⌃A, not ⌃A
+]
+
+test("your Mac's own shortcuts, as you've set them, by name (21 Dec)") {
+    let macs = MacShortcuts.read(symbolic)
+    let name = { (key: String) in MacShortcuts.name(of: KeySpec(key)!, in: macs) }
+    check(name("ctrl+Space") == "Select the previous input source", "⌃Space")
+    check(name("ctrl+alt+Space") == "Select next source in Input menu", "⌃⌥Space")
+    check(name("cmd+Space") == nil, "Spotlight's switched off: free")
+    check(name("ctrl+ArrowLeft") == "Move left a space", "on, with macOS's own key: \(name("ctrl+ArrowLeft") ?? "free")")
+    check(name("ctrl+ArrowRight") == nil, "off, with macOS's own key: free")
+    check(name("shift+cmd+Digit4") == "Save picture of selected area as a file", "not listed: as shipped")
+    check(name("ctrl+alt+cmd+KeyF") == "one of your Mac's keyboard shortcuts", "one Friday has no name for")
+    check(name("ctrl+KeyA") == nil, "one held with 🌐 isn't the same keys")
+    check(name("ctrl+alt+cmd+KeyN") == nil, "free")
+    let pristine = MacShortcuts.read([:])  // a Mac that never changed one: its defaults
+    check(MacShortcuts.name(of: KeySpec("ctrl+Space")!, in: pristine) == "Select the previous input source", "as shipped")
+    check(MacShortcuts.name(of: KeySpec("cmd+Space")!, in: pristine) == "Show Spotlight search", "Spotlight as shipped")
+}
+
+test("what macOS says is on now wins over what's kept (22 Dec): every one of its own, the switched off free") {
+    // CopySymbolicHotKeys: Carbon's codes and modifiers, 🌐 (1 << 17) said on arrows and F keys whether held or not
+    let live = MacShortcuts.live([
+        ["kHISymbolicHotKeyCode": 49, "kHISymbolicHotKeyModifiers": 4096, "kHISymbolicHotKeyEnabled": false],
+        ["kHISymbolicHotKeyCode": 126, "kHISymbolicHotKeyModifiers": 135168, "kHISymbolicHotKeyEnabled": true],
+        ["kHISymbolicHotKeyCode": 2, "kHISymbolicHotKeyModifiers": 4352, "kHISymbolicHotKeyEnabled": true],
+        ["kHISymbolicHotKeyCode": 3, "kHISymbolicHotKeyModifiers": 135168, "kHISymbolicHotKeyEnabled": true],
+        ["kHISymbolicHotKeyCode": 65535, "kHISymbolicHotKeyModifiers": 0, "kHISymbolicHotKeyEnabled": true],
+    ])
+    let macs = MacShortcuts.held(live: live, kept: [:])
+    let name = { (key: String) in MacShortcuts.name(of: KeySpec(key)!, in: macs) }
+    check(name("ctrl+Space") == nil, "one input source, so macOS has it off: free")
+    check(name("ctrl+ArrowUp") == "Mission Control", "⌃↑, by its name")
+    check(name("ctrl+cmd+KeyD") == "one of your Mac's keyboard shortcuts", "⌃⌘D looks a word up")
+    check(name("ctrl+KeyF") == nil, "🌐⌃F isn't ⌃F")
+    check(live.count == 2, "off, held with 🌐, or no key at all: none of these; \(live)")
+    let unsaid = MacShortcuts.held(live: [], kept: symbolic)
+    check(MacShortcuts.name(of: KeySpec("ctrl+Space")!, in: unsaid) == "Select the previous input source", "nothing said: as kept")
+    check(!MacShortcuts.current().isEmpty, "this Mac's own are read")
+}
+
+test("which keys are taken, and why not (21 Dec)") {
+    let macs = MacShortcuts.read(symbolic)
+    let fridays: [String: Any] = ["anywhere": true, "open": "ctrl+alt+cmd+KeyF", "new_event": "ctrl+alt+cmd+KeyN",
+                                  "ask_claude": "ctrl+Space", "keys": [String: String]()]
+    let wanted = ShortcutKeeper.wanted(fridays)
+    check(wanted == ["open": "ctrl+alt+cmd+KeyF", "new_event": "ctrl+alt+cmd+KeyN", "ask_claude": "ctrl+Space"], "\(wanted)")
+    check(ShortcutKeeper.wanted(fridays.merging(["anywhere": false]) { $1 }).isEmpty, "switched off: none")
+    var tried: [String] = []
+    let taken = ShortcutKeeper.take(wanted, macs: macs) { action, _ in tried.append(action); return action != "new_event" }
+    check(taken == ["ask_claude": "your Mac's “Select the previous input source”", "new_event": "another app uses it",
+                    "open": "one of your Mac's keyboard shortcuts"], "\(taken)")  // ⌃⌥⌘F is the Mac's here (999)
+    check(tried == ["new_event"], "your Mac's own never tried: \(tried)")
+    let pristine = MacShortcuts.read([:])
+    check(ShortcutKeeper.take(wanted, macs: pristine) { _, _ in true } == ["ask_claude": "your Mac's “Select the previous input source”"],
+          "a Mac as shipped: only ⌃Space left to you")
+    check(ShortcutKeeper.take(["open": "ctrl+Numpad1"], macs: []) { _, _ in true } == ["open": "it doesn't work from any app"],
+          "a key Friday can't register says so, never nothing")
+}
+
+/// Runs work on the main actor and waits for it, the main queue running meanwhile (`waited` would hold it up).
+func onMain(_ work: @escaping @MainActor () async -> Void) {
+    let done = Waiting<Bool>()
+    Task { @MainActor in await work(); done.value = true }
+    while done.value == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+}
+
+/// Friday and a Mac as the keeper asks them: what's registered now is in `on`, let go of as its token goes.
+@MainActor
+final class KeysMac {
+    final class Token {
+        let gone: () -> Void
+        init(gone: @escaping () -> Void) { self.gone = gone }
+        deinit { gone() }
+    }
+
+    var kept: [String: Any] = ["anywhere": true, "open": "ctrl+alt+cmd+KeyF", "new_event": "ctrl+alt+cmd+KeyN",
+                               "ask_claude": "ctrl+alt+cmd+KeyA", "keys": ["quickAdd": "q"]]
+    var macs: [MacShortcuts.Held] = []
+    var others: Set<UInt32> = []  // key codes another app keeps for itself
+    var on: [UInt32: () -> Void] = [:]
+    var made = 0
+    var sent: [(name: String, body: [String: Any])] = []
+    var answers = true
+    let defaults = UserDefaults(suiteName: "friday-tests-\(UUID().uuidString)")!
+
+    func keeper() -> ShortcutKeeper {
+        ShortcutKeeper(ways: .init(
+            settings: { ["shortcuts": self.kept] },
+            send: { name, body in
+                guard self.answers else { return false }
+                self.sent.append((name, body))
+                if name == "settings_set", let value = body["value"] as? [String: Any] { self.kept = value }
+                return true
+            },
+            macs: { self.macs },
+            register: { key, action in
+                if self.others.contains(key.code) { return nil }
+                self.made += 1
+                self.on[key.code] = action
+                return Token { MainActor.assumeIsolated { self.on[key.code] = nil } }
+            },
+            defaults: defaults))
+    }
+
+    var reports: [[String: [String: String]]] {
+        sent.filter { $0.name == "shortcuts_report" }.compactMap { $0.body["taken"] as? [String: [String: String]] }
+    }
+}
+
+let keyF = UInt32(kVK_ANSI_F), keyN = UInt32(kVK_ANSI_N), keyA = UInt32(kVK_ANSI_A), keyG = UInt32(kVK_ANSI_G), space = UInt32(kVK_Space)
+
+test("Friday's keys from any app follow its settings at once, no restart (21 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        var did: [String] = []
+        keeper.actions = ["open": { did.append("open") }, "ask_claude": { did.append("ask") }]
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "all three taken: \(mac.on.keys)")
+        mac.on[keyF]?()
+        mac.on[keyA]?()
+        check(did == ["open", "ask"], "each does its own: \(did)")
+        check(mac.reports.map(\.count) == [0], "said once: none refused")
+        await keeper.refresh()
+        check(mac.made == 3 && mac.reports.count == 1, "nothing changed: nothing let go of, nothing said again")
+        mac.kept["open"] = "ctrl+alt+cmd+KeyG"
+        check(keeper.heard(["shortcuts": true]), "the page's word is the keeper's")
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyG, keyN, keyA], "the new key taken, the old let go of: \(mac.on.keys)")
+        mac.kept["anywhere"] = false
+        await keeper.refresh()
+        check(mac.on.isEmpty, "switched off: none")
+        check(!keeper.heard(["update": "install"]) && !keeper.heard(["quit": true]), "the updater's words aren't")
+    }
+}
+
+test("a key your Mac starts using is left to it, and taken back when it's free (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        mac.kept["ask_claude"] = "ctrl+Space"
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, space], "one input source: ⌃Space is free")
+        mac.macs = MacShortcuts.read(["60": ["enabled": true]])  // a second input source added
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN], "⌃Space switches input sources again: \(mac.on.keys)")
+        check(mac.reports.last == ["ask_claude": ["key": "ctrl+Space", "why": "your Mac's “Select the previous input source”"]],
+              "and Settings says why: \(mac.reports)")
+        mac.macs = []
+        mac.others = [keyF]
+        await keeper.refresh()
+        check(mac.reports.last == ["open": ["key": "ctrl+alt+cmd+KeyF", "why": "another app uses it"]], "\(mac.reports)")
+        mac.others = []  // that app quit
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, space] && mac.reports.last?.isEmpty == true, "taken once it's free: \(mac.on.keys)")
+    }
+}
+
+test("a report that didn't go through is said again (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        mac.others = [keyF]
+        mac.answers = false
+        await keeper.refresh()
+        check(mac.reports.isEmpty, "Friday wasn't answering")
+        mac.answers = true
+        await keeper.refresh()
+        check(mac.reports.last?["open"]?["why"] == "another app uses it", "said on the next look: \(mac.reports)")
+    }
+}
+
+test("while Settings waits for new keys Friday's own are let go of, so they reach the page (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        await keeper.refresh()
+        check(keeper.heard(["recording": true]) && mac.on.isEmpty, "let go of at once: ⌃⌥⌘F there would have hidden Friday")
+        await keeper.refresh()
+        check(mac.on.isEmpty, "and not taken back by the minute's look")
+        check(keeper.heard(["recording": false]), "the keys were pressed, or Esc")
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "taken again: \(mac.on.keys)")
+        _ = keeper.heard(["recording": true])
+        await keeper.refresh(now: Date().addingTimeInterval(61))
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "a page that went away doesn't leave them off: \(mac.on.keys)")
+    }
+}
+
+test("never started, as in Friday Test, the page's word takes no key (22 Dec)") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        _ = keeper.heard(["shortcuts": true])
+        _ = keeper.heard(["recording": false])
+        try? await Task.sleep(for: .milliseconds(50))
+        check(mac.on.isEmpty && mac.sent.isEmpty, "your Friday keeps them: \(mac.on.keys)")
+    }
+}
+
+test("hotkeys you had switched off in the app's settings stay off (21 Dec): said to Friday's settings once") {
+    onMain {
+        let mac = KeysMac(), keeper = mac.keeper()
+        mac.defaults.set(false, forKey: "hotkeys")
+        mac.answers = false
+        await keeper.refresh()
+        check(mac.on.isEmpty, "Friday wasn't answering yet: none taken before it's known")
+        mac.answers = true
+        await keeper.refresh()
+        check(mac.on.isEmpty && mac.kept["anywhere"] as? Bool == false, "off, as you had them")
+        check((mac.kept["keys"] as? [String: String]) == ["quickAdd": "q"], "the rest of your shortcuts kept: \(mac.kept)")
+        mac.kept["anywhere"] = true  // switched on in Settings → Shortcuts
+        await keeper.refresh()
+        check(Set(mac.on.keys) == [keyF, keyN, keyA], "and not switched off a second time: \(mac.on.keys)")
+        let other = KeysMac()
+        other.defaults.set(true, forKey: "hotkeys")
+        await other.keeper().refresh()
+        check(other.sent.allSatisfy { $0.name != "settings_set" }, "had them on: nothing to move")
+    }
+}
+
+test("keys another app keeps for itself, for real: found, and free again once it quits (22 Dec)") {
+    let key = KeySpec("ctrl+alt+shift+cmd+F12")!  // one nobody uses
+    let held = { GlobalHotKey.heldElsewhere(keyCode: key.code, modifiers: key.modifiers) }
+    check(!held(), "free at first")
+    let other = Process(), said = Pipe()
+    other.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    other.arguments = ["--hold-a-key"]
+    other.standardOutput = said
+    try! other.run()
+    _ = said.fileHandleForReading.availableData  // it has the key
+    check(held(), "held by another app")
+    other.terminate()
+    other.waitUntilExit()
+    check(!held(), "free again")
 }
 
 test("new events Friday made are made once") {
@@ -502,6 +830,14 @@ test("a build with a feed tells its server the feed; every bundled one its versi
     let yours = Server.ThisApp(version: "0.2.0", path: "/Applications/Friday.app", feed: nil)
     let built = Server.bundledLauncher(python, home: home, exists: { _ in false }, app: yours).environment([:])
     check(built["FRIDAY_UPDATE_FEED"] == nil && built["FRIDAY_APP_VERSION"] == "0.2.0", "a build without a feed (Friday Test) never looks")
+}
+
+test("the version Friday runs is its whole number; macOS's own field has three (16 Dec: .0 everyone's, .1 test users')") {
+    check(Server.ThisApp.version(info: ["FridayVersion": "0.9.0.1", "CFBundleShortVersionString": "0.9.0"]) == "0.9.0.1",
+          "the whole number, whose line it is in its last")
+    check(Server.ThisApp.version(info: ["CFBundleShortVersionString": "0.6.18"]) == "0.6.18",
+          "a build from before the lines: macOS's field")
+    check(Server.ThisApp.version(info: [:]) == nil, "none: not a bundled app")
 }
 
 test("the updater swaps in only a Friday.app the server unpacked into its updates folder") {
@@ -1043,6 +1379,14 @@ final class FakeFriday: FridayAPI {
     var told: [(command: String, input: [String: Any])] = []
 
     func query(_ name: String) async -> Any? { name == "phone_snapshot" ? snapshot : nil }
+    var asked: [(name: String, input: [String: Any])] = []
+    var replies: [String: (status: Int, answer: Any?)] = [:]
+
+    func ask(_ name: String, _ input: [String: Any]) async -> (status: Int, answer: Any?)? {
+        if silent { return nil }
+        asked.append((name, input))
+        return replies[name] ?? (200, ["asked": name])
+    }
 
     func tell(_ command: String, _ input: [String: Any]) async -> Bool {
         if silent { return false }
@@ -1100,6 +1444,33 @@ test("phone link: a token the zone refuses is dropped and the zone read from its
     check(!store.records.values.contains { $0.record.type == "Command" }, "both gone from the zone")
 }
 
+test("phone link: a question the phone asks is the server's to answer, its answer in the Result (17 Dec)") {
+    // the user chose the Mac's Try elsewhere and Other ways for the phone: each a question (why_not, other_way) whose
+    // answer the phone shows, not a change; anything else is a change, the server's to take or refuse
+    let (link, store, friday) = linked()
+    friday.replies["why_not"] = (200, ["to_start": "2026-12-09T16:00", "to_end": "2026-12-09T17:00", "total": 12])
+    store.phoneSends("w", "why_not", "{\"key\":\"T7@2026-12-09T15:00\"}")
+    waited { await link.round() }
+    check(friday.asked.map(\.name) == ["why_not"] && friday.asked.first?.input["key"] as? String == "T7@2026-12-09T15:00",
+          "asked as a question: \(friday.asked.map(\.name))")
+    check(friday.sent.isEmpty, "never sent as a change")
+    let fields = store.records["result/w"]?.record.fields ?? [:]
+    // packed in the Result's message, a field iCloud's Production schema has (a new one it would refuse until deployed)
+    let answer = fields["message"].flatMap(LinkZone.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    check(fields["ok"] == "true" && answer?["to_start"] as? String == "2026-12-09T16:00" && answer?["total"] as? Int == 12,
+          "its answer, packed in the Result: \(fields)")
+    check(Set(fields.keys) == ["ok", "message", "command"], "only the fields a Result has: \(fields.keys.sorted())")
+    friday.replies["other_way"] = (422, ["detail": [["msg": "seed: too big"]]])
+    store.phoneSends("o", "other_way", "{\"seed\":99}")
+    waited { await link.round() }
+    let refused = store.records["result/o"]?.record.fields ?? [:]
+    check(refused["ok"] == "false" && refused["message"].flatMap(LinkZone.unpacked) == nil && !(refused["message"] ?? "").isEmpty,
+          "refused, in words: \(refused)")
+    store.phoneSends("p", "plan", "{}")  // not a question the phone may ask: a change, which the server refuses
+    waited { await link.round() }
+    check(friday.sent.map(\.command) == ["plan"] && friday.asked.count == 2, "a change, not a question")
+}
+
 test("cloud store: what passes by itself is asked again; anything else from iCloud may be the token, refused") {
     for code in [CKError.Code.networkUnavailable, .networkFailure, .notAuthenticated, .quotaExceeded, .serviceUnavailable,
                  .requestRateLimited, .zoneBusy] {
@@ -1138,6 +1509,30 @@ test("phone link: what the phone shows is saved once, then again only when it ch
     check(!waited { await link.publish() } && store.saved.count == 1, "only its time changed: not saved")
     friday.snapshot?["badge"] = 3
     check(waited { await link.publish() } && store.saved.count == 2, "the badge changed: saved")
+}
+
+test("the Mac's widgets (21 Dec): each snapshot the link asks for, left for them; asked for when none is handed") {
+    let (link, _, friday) = linked()
+    var handed: [[String: Any]] = []
+    link.made = { handed.append($0) }
+    _ = waited { await link.publish() }
+    friday.snapshot?["made"] = "2026-12-09T15:01"
+    _ = waited { await link.publish() }
+    check(handed.count == 2 && handed[1]["made"] as? String == "2026-12-09T15:01", "every one it asked for, handed over")
+
+    let now = Date()
+    check(GlanceWriter.due(handed: nil, now: now), "none handed yet: asked for")
+    check(!GlanceWriter.due(handed: now.addingTimeInterval(-30), now: now), "the link's, a moment ago: not asked again")
+    check(GlanceWriter.due(handed: now.addingTimeInterval(-120), now: now), "the link quiet (no iPhone): asked for")
+
+    let snapshot: [String: Any] = ["version": 1, "made": "2026-12-09T15:00", "badge": 2]
+    guard let first = GlanceWriter.packed(snapshot, after: nil) else { return check(false, "the first: left") }
+    check(LinkZone.unpacked(first.body).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["badge"] as? Int == 2,
+          "packed as the phone gets it")
+    check(GlanceWriter.packed(snapshot.merging(["made": "2026-12-09T15:05"]) { $1 }, after: first.steady) == nil,
+          "only its time changed: not left again (the widgets aren't redrawn)")
+    check(GlanceWriter.packed(snapshot.merging(["badge": 3]) { $1 }, after: first.steady) != nil, "changed: left")
+    check(GlanceGroup.name(Bundle(for: MemoryStore.self)) == nil && GlanceGroup.url(nil) == nil, "signed without a group: none")
 }
 
 test("phone link: unchanged, the snapshot is saved again every ten minutes, so the phone knows the Mac is there") {

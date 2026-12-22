@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from friday.api.commands import TimerOut
 from friday.api.types import BlockOut, ItemOut, Model
-from friday.core.settings import TodoView
+from friday.core.settings import Look, TodoView, Weekday
 
 
 class PlanOut(Model):
@@ -18,8 +18,16 @@ class PlanOut(Model):
     paused: list[int] = []  # events a break pauses: drawn paused, their time free
 
 
+class GuessOut(Model):
+    """How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`)."""
+
+    minutes: int
+    detail: dict[str, Any]
+
+
 class ItemDetail(Model):
     item: ItemOut
+    guess: GuessOut | None = None  # what "Friday decides" (a length of null) would set
     blocks: list[BlockOut]  # a project's: its steps'
     progress: list[dict[str, Any]]
     depends_on: list[dict[str, Any]]
@@ -476,8 +484,8 @@ class LearningOut(Model):
     state: dict[str, Any] | None  # {on, gain, mood} while state inference is on
     proposals: dict[str, Any]  # pending, accepted, refused
     digest: list[str]
-    durations: dict[str, Any] | None = None  # learned lengths: in use, n, error against the old estimator
-    durations_wanted: bool = False  # the switch as you set it, before anything is learned too (23 Nov)
+    durations: dict[str, Any] | None = None  # new lengths from what you timed: in use, and from how many
+    durations_wanted: bool = True  # the switch as you set it, on until you turn it off (22 Dec)
     energy: dict[str, Any] | None = None  # learned hours: in use, observations, the hours where work slips most
     order: OrderOut | None = None  # a kind you keep starting before another that's planned first
     # What each learner has to go on so far, and what it waits for before it can suggest anything: {have, need}.
@@ -606,7 +614,8 @@ class GoogleConnectOut(Model):
 class UpdateVersionOut(Model):
     """A version of Friday and its notes: a sentence, then New, Changed and Fixed."""
 
-    version: str
+    version: str  # its whole number: the last says whose line it is, .0 everyone's, .1 test users' (16 Dec)
+    shown: str = ""  # as people see it: never the last number, a test users' one saying so ("0.9.0 (test)")
     released: str  # 2026-11-07
     summary: str
     new: list[str] = []
@@ -629,6 +638,7 @@ class UpdateStatusOut(Model):
 
     checks: bool  # looks for updates: every Mac build but Friday Test (H169)
     have: str | None  # the version running
+    have_shown: str | None = None  # as people see it ("0.8.0", "0.9.0 (test)")
     last_checked: str | None = None  # Friday's clock with its zone: 2026-11-19T13:40+09:00
     state: Literal["idle", "checking", "downloading", "ready", "failed"]
     progress: float = 0.0  # while downloading, 0 to 1
@@ -721,6 +731,8 @@ class MacWriteOut(Model):
     notes: str | None = None  # a new event's notes
     rule: str | None = None  # a repeat's RRULE ("FREQ=WEEKLY;BYDAY=FR"; an UNTIL in the Mac's own time); end_repeat:
     # only the end, "UNTIL=YYYYMMDD" (that day's times kept) or "" (never)
+    alerts: list[int] | None = None  # its alarms, minutes before it starts, when you changed its alert here ([]: none;
+    # always for a new one); else the calendar's stay (21 Dec)
 
 
 class RuleReadOut(Model):
@@ -920,6 +932,7 @@ class SleepNightOut(Model):
     done_timed: bool = False  # done is the last timer you stopped before bed, not a tap
     done_id: int | None = None
     left_out: bool = False  # on a break that doesn't count its sleep: shown, out of what's usual (30 Nov)
+    zone: str | None = None  # slept in a zone other than Friday's now: its times and plan are its clock (19 Dec)
     wind_down_min: int | None = None  # done with work to bed
 
 
@@ -929,6 +942,7 @@ class NapOut(Model):
     start: str  # local
     end: str | None = None  # local; None while you nap
     minutes: int | None = None
+    zone: str | None = None  # taken in a zone other than Friday's now: its times are that zone's clock (19 Dec)
 
 
 class SleepChangeOut(Model):
@@ -989,6 +1003,7 @@ class MealOut(Model):
     skipped: bool = False
     item_id: int | None = None  # the routine it ticked off (that day's Lunch): the calendar draws the meal in its place
     nth: int = 1  # its place among that day's meals of its kind: 2 is a second dinner (5 Nov)
+    zone: str | None = None  # eaten in a zone other than Friday's now: its times are that zone's clock (19 Dec)
 
 
 class MealDayOut(Model):
@@ -1048,6 +1063,9 @@ class MealsOut(Model):
     times: list[MealTimeOut] = []  # routines whose window is well off when you eat
     plans: list[MealPlanOut] = []  # meals to start or stop planning
     decided: list[str] = []  # meals a rule leaves to Friday: what's learned of them it applies itself, each night
+    # today's routine for each meal, by its item id: started, it's that meal eaten (progress.py meal_of); the phone
+    # shows it so at once (18 Dec)
+    routines: dict[str, int] = {}
 
 
 class WhatIfReadyOut(Model):
@@ -1212,6 +1230,36 @@ class TipOut(Model):
     page: str | None = None
 
 
+class EventAlert(Model):
+    """An event kept only in Friday, alerting as its Alert says (21 Dec): one on a calendar alerts from that
+    calendar's own app."""
+
+    id: int  # the item's
+    title: str
+    start: str  # local
+    at: str  # when it alerts, with its offset ("2026-10-19T14:50:00-04:00")
+    all_day: bool = False
+    location: str | None = None
+
+
+class InboxWaiting(Model):
+    """One thing waiting in the Inbox, for the devices to tell of once."""
+
+    key: str  # "decision:late", "suggestion:12": what a device keeps as told
+    title: str
+
+
+class NotificationsOut(Model):
+    """What the Mac and each iPhone tell you (21 Dec, approved: UI/goals-4-2/notifications.html): Friday's own events
+    at their alerts, nearest first, for two weeks; and what's waiting in the Inbox, said even with its switch off, so
+    a device keeps it as seen and tells only what's new once it's on."""
+
+    inbox: bool  # Settings → Inbox notifications
+    clock: str = "12h"  # your Clock setting, for the times the banners say
+    events: list[EventAlert] = []
+    waiting: list[InboxWaiting] = []
+
+
 class PhoneSnapshot(Model):
     """What Friday on your iPhone shows (C94, C143–C145, 9 Dec): the Mac's own answers, put together, so the phone says
     what the Mac's pages say, in their words and numbers. The Mac app's link sends it to the phone through your iCloud
@@ -1219,6 +1267,8 @@ class PhoneSnapshot(Model):
 
     version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
     made: str  # local: when the Mac made it
+    alerts: bool = True  # this Mac keeps events' alerts (21 Dec): the phone shows an event's Alert row only then
+    notifications: NotificationsOut | None = None  # what the phone tells you, as the Mac does (21 Dec)
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches
     # its answer's, so a moved block doesn't jump back while the Mac plans again (12 Dec)
     generation: int
@@ -1254,6 +1304,10 @@ class PhoneSnapshot(Model):
     # start past the week too (the To-do page's horizon, a project's from its steps'), what you finished today, and the
     # plan's late and slipping work (the Due view says which Friday has late).
     todo_view: TodoView | None = None
+    # How the Mac looks (settings `look`: theme, accent, blocks, heading face, hours, deadlines, to-do rows; none until
+    # its window sends its own) and the week's first day (17 Dec, the user: the phone should copy the display settings)
+    look: Look | None = None
+    week_start: Weekday = "mon"
     next: dict[str, str] = {}  # item id → its next block's start, local
     done_today: list[ItemOut] = []
     late: list[LateItem] = []
@@ -1263,6 +1317,18 @@ class PhoneSnapshot(Model):
     # Past the week (11 Dec: "events far into the future don't show up"): Friday's plan to the end of its own weeks,
     # and past them, your calendars a year ahead as they are
     later: "PlanOut | None" = None
+    # Before today (17 Dec, the owner: the phone's week strip goes back "4 weeks"): the Plan page's answer for the days
+    # from `past_from` to today's start: the events, Friday's past plan, what you timed
+    past: "PlanOut | None" = None
+    past_from: str | None = None
+    # each day's sleep (bedtime, core, wake) and break from past_from to the end of the plan's weeks, and the deadlines
+    # a year ahead, as the calendar query says them (17 Dec: the Mac's breaks, deadlines and sleep bands on the phone)
+    days: list[CalendarDay] = []
+    dues: list[DueMarker] = []
+    # each break day's list among those days, as the Mac's break day lists it (17 Dec, the user: "Show + tick off")
+    break_days: list[VacationDayOut] = []
+    # each rule's sentence by its name, as the Rules page says it: Try elsewhere's costs, rule by rule (17 Dec)
+    rules: dict[str, str] = {}
     ahead: list["AheadEvent"] = []
     sleep: "PhoneSleep | None" = None  # the Meals & sleep tab's (11 Dec): only when you track sleep
     repeats: list["RepeatOut"] = []  # your calendars' repeats past `ahead`, drawn there (11 Dec: "do the proper fix")

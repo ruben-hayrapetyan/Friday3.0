@@ -32,6 +32,7 @@ from friday.commands.fields import (
     new_item,
     require_item,
     to_item_values,
+    with_alert,
 )
 from friday.commands.registry import Ctx, command, query
 from friday.commands.timer import stop_timer
@@ -374,9 +375,11 @@ def edit_series_from(
     every: str | None = None,
     per_window: int | None = None,
     offsets: dict[str, int] | None = None,
+    zone: str | None = None,
 ) -> int:
     """End the series the day before `from_date` and start a changed copy on it; returns the new series id. `offsets`:
-    a new window (`release_offset_min`, `due_offset_min` from the day's start), as a meal's learned time gives."""
+    a new window (`release_offset_min`, `due_offset_min` from the day's start), as a meal's learned time gives, on
+    `zone`'s clock when given (the copy is then on it), else on the repeat's own."""
     old = load_series(ctx, series_id)
     day = date.fromisoformat(from_date)
     at = parse_local(old["dtstart_local"]).time()
@@ -385,7 +388,7 @@ def edit_series_from(
     if every is not None and values.get("start_utc"):
         # a new pattern with its time (8 Nov: the editor sent the time as an edit first, which split the repeat once,
         # and the pattern split it again: every Wednesday twice): one split, at the new time and length
-        moved = to_local(parse_utc(values["start_utc"]), ctx.tz)
+        moved = to_local(parse_utc(values["start_utc"]), clock_of(ctx, old, values["start_utc"], values.get("end_utc")))
         at = moved.time()
         if values.get("end_utc"):
             template_times["length_min"] = parse_utc(values["end_utc"]) - parse_utc(values["start_utc"])
@@ -401,7 +404,7 @@ def edit_series_from(
         "series",
         {
             "template": json.dumps(template),
-            "zone": old["zone"] or ctx.tz,  # the later part of a repeat keeps its zone
+            "zone": zone or old["zone"] or ctx.tz,  # the later part of a repeat keeps its zone, unless given another
             "rrule": counted_on(
                 rule_from(ctx, every) if every else old["rrule"], old["rrule"], parse_local(old["dtstart_local"]), day
             ),  # fmt: skip
@@ -428,6 +431,18 @@ def continued_from(old: dict[str, Any], day: date) -> datetime:
     return found or datetime.combine(day, start.time())
 
 
+def clock_of(ctx: Ctx, row: dict[str, Any], start_utc: str | None = None, end_utc: str | None = None) -> str:
+    """The zone a repeat's numbers (its start, window and due) are on: the one it was made in (C87: a 2pm New York
+    lecture is 2pm New York time after a move); a whole-day time, yours wherever you are, as its times are made
+    (C70). A time you give it is written on this clock (20 Dec: after a move to Vienna, a time read on Vienna's clock
+    went into a New York repeat as it was, six hours off)."""
+    if start_utc and end_utc:
+        start, end = to_local(parse_utc(start_utc), ctx.tz), to_local(parse_utc(end_utc), ctx.tz)
+        if start.time() == time.min and (end - start) % timedelta(days=1) == timedelta(0):
+            return ctx.tz
+    return row.get("zone") or ctx.tz
+
+
 def without_times(values: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in values.items() if k not in TIME_KEYS}
 
@@ -441,9 +456,10 @@ def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str]) -> 
     if re.search(r"FREQ=(HOURLY|MINUTELY|SECONDLY)|BY(HOUR|MINUTE|SECOND)=", row["rrule"].upper()):
         raise FieldError("start", f"{item.title}'s times are part of how it repeats: change them one at a time")
     if template.get("when") == "fixed":
-        was = to_local(parse_utc(item.start_utc), ctx.tz)
-        start = to_local(parse_utc(times.get("start_utc", item.start_utc)), ctx.tz)
-        end = to_local(parse_utc(times.get("end_utc", item.end_utc)), ctx.tz)
+        new_start, new_end = times.get("start_utc", item.start_utc), times.get("end_utc", item.end_utc)
+        zone = clock_of(ctx, row, new_start, new_end)
+        was = to_local(parse_utc(item.start_utc), zone)
+        start, end = to_local(parse_utc(new_start), zone), to_local(parse_utc(new_end), zone)
         if start.date() != was.date():
             raise FieldError("start", f"{item.title} moves to another day by changing how it repeats")
         length = (end - start) // timedelta(minutes=1)
@@ -457,7 +473,7 @@ def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str]) -> 
     out = dict(row)
     for key, offset in (("release_utc", "release_offset_min"), ("due_utc", "due_offset_min")):
         if key in times:
-            out[offset] = (to_local(parse_utc(times[key]), ctx.tz) - opens) // timedelta(minutes=1)
+            out[offset] = (to_local(parse_utc(times[key]), clock_of(ctx, row)) - opens) // timedelta(minutes=1)
     return out
 
 
@@ -489,7 +505,7 @@ def series_add(ctx: Ctx, inp: SeriesAddInput) -> SeriesOut:
         repeat["dtstart_local"] = format_local(
             local_midnight(date.fromisoformat(inp.start_date)) + timedelta(minutes=ctx.day_start)
         )
-    series_id, _ = create_series(ctx, all_day_is_free(given_fields(inp)), repeat)
+    series_id, _ = create_series(ctx, with_alert(all_day_is_free(given_fields(inp))), repeat)
     return series_out(ctx, series_id)
 
 
@@ -714,6 +730,32 @@ def skip(ctx: Ctx, inp: ItemRef) -> ItemResult:
     ctx.db.update("items", {"id": inp.id}, {"status": "skipped", "updated_utc": ctx.now_text})
     queue_event_write(ctx, item, "delete")  # one time of a calendar's repeating event: gone from the calendar too
     return ItemResult(item=item_out(ctx, require_item(ctx, inp.id)))
+
+
+def follow_you(ctx: Ctx, series_ids: list[int], old_zone: str, zone: str) -> None:
+    """Repeats that keep their times on your clock wherever you are, as meals do (20 Dec, the user's choice "Meals
+    follow me"; every other repeat keeps its real moment, C87): each is on `zone`'s clock from now, and its open times
+    from today on are re-timed, except one you changed for its day, which stays the moment you chose."""
+    for series_id in series_ids:
+        row = load_series(ctx, series_id)
+        was_row = row | {"zone": row["zone"] or old_zone}
+        if was_row["zone"] == zone:
+            continue
+        new_row = row | {"zone": zone, "updated_utc": ctx.now_text}
+        ctx.db.update("series", {"id": series_id}, {"zone": zone, "updated_utc": ctx.now_text})
+        for item in rows(
+            ctx.conn,
+            "SELECT id, occurrence_date, start_utc, end_utc, release_utc, due_utc FROM items WHERE series_id = ? "
+            "AND status = 'todo' AND detached = 0 AND occurrence_date >= ?",
+            [series_id, ctx.today.isoformat()],
+        ):
+            day = item["occurrence_date"]
+            was, now = timing_on(ctx, was_row, day), timing_on(ctx, new_row, day)
+            if any(item[k] != v for k, v in was.items() if k in item):
+                continue  # a time you changed for its day
+            times = {k: v for k, v in now.items() if k in item and item[k] != v}
+            if times:
+                ctx.db.update("items", {"id": item["id"]}, times | {"updated_utc": ctx.now_text})
 
 
 DAY_START_MOVED = "repeats_day_start_from"  # a day start the repeats still sit at (migration 046), moved once

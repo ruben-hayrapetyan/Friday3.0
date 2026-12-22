@@ -6,7 +6,7 @@ import { configure, fireEvent, screen, waitFor, within } from "@testing-library/
 import { beforeAll, describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { addDays } from "@/lib/time"
-import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 
 // A real server, replanning after each change: a moment longer than the default second to answer.
 configure({ asyncUtilTimeout: 5000 })
@@ -106,6 +106,40 @@ describe("projects", () => {
     for (const s of ["Research", "Slides", "Rehearse"]) expect(step(s)).toBeTruthy()
     expect(screen.getByText("Timeline")).toBeTruthy()
     expect(screen.getByText("When each step is planned, up to the deadline")).toBeTruthy()
+  })
+
+  it("shows a new step at once, being added, until Friday has it", async () => {
+    // 20 Dec, goal 3 ("every action shows at once"): a step showed only once Friday answered; a to-do's was at once
+    const { user, client } = await page()
+    await user.click(await screen.findByRole("button", { name: /^Rocketry design review/ }))
+    const box = (await screen.findByRole("textbox", { name: "Add a step" })) as HTMLInputElement
+    const held = holdCommand("add")
+    try {
+      try {
+        await user.type(box, "Order the poster ~20m{Enter}")
+        const adding = await waitFor(() => {
+          const row = document.querySelector<HTMLElement>("[data-step-adding]")
+          expect(row?.textContent).toContain("Order the poster")
+          expect(row?.textContent).toContain("Adding…")
+          return row as HTMLElement
+        }, { timeout: 1500 })
+        expect(box.value).toBe("") // the box is ready for the next
+        expect(within(adding).queryAllByRole("button")).toEqual([]) // not to tick, move or delete until it's real
+      } finally {
+        held.release()
+        held.restore()
+      }
+      await live(client, () => expect(step("Order the poster")).toBeTruthy())
+      expect(document.querySelector("[data-step-adding]")).toBeNull()
+    } finally {
+      // the project as the tests after this one know it: three steps (the step is made once its answer is let go)
+      const made = await waitFor(async () => {
+        const found = ((await friday.q<Item[]>("items")) ?? []).find((i) => i.title === "Order the poster")
+        expect(found).toBeTruthy()
+        return found as Item
+      }, { timeout: 15_000 }).catch(() => null)
+      if (made) await friday.c("drop", { id: made.id })
+    }
   })
 
   it("adds a step, moves it, and changes how long it takes", async () => {

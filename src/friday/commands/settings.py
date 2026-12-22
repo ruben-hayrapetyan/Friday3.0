@@ -44,6 +44,11 @@ def write_setting(ctx: Ctx, key: str, value: Any) -> Any:
         {"value": json.dumps(to_json(key, parsed)), "version": version, "updated_utc": ctx.now_text},
     )
     ctx.settings[key] = parsed
+    if key == "time" and parsed.timezone and parsed.timezone != next(reversed(ctx.zones), (0, None))[1]:
+        # a move kept with when, so what happened before is read where it happened (core/zones.py, 19 Dec); written
+        # as this change's own, so its Undo takes it back too
+        ctx.db.insert("zones", {"from_utc": ctx.now_text, "tz": parsed.timezone})
+        ctx.memo.pop("zones", None)
     if key in RESHAPING:
         loosen_next_replan(ctx, 0.0)
     return parsed
@@ -81,7 +86,10 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
     write_setting(ctx, inp.key, value)
     ctx.plan_unchanged = inp.key in VIEW_ONLY  # how a list is shown: nothing planned moves
     if inp.key == "time" and old_zone and ctx.settings["time"].timezone not in (None, old_zone):
+        from friday.commands.eating import meals_follow_you  # noqa: PLC0415 (eating saves through this module)
+
         keep_whole_days(ctx, old_zone, ctx.settings["time"].timezone)
+        meals_follow_you(ctx, old_zone, ctx.settings["time"].timezone)
     if inp.key == "time":
         from friday.commands.rules import follow_day_start  # noqa: PLC0415 (rules saves through this module)
         from friday.commands.series import follow_day_start_repeats  # noqa: PLC0415 (as rules)

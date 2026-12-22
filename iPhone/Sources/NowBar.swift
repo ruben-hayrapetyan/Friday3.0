@@ -13,15 +13,35 @@ struct NowBar: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             let now = Words.localNow(s.timezone, at: Clock.now(context.date))
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let state = Day.now(s, at: now)
             let timed = s.timed(at: Clock.now(context.date))
             if timed.count > 1 {
                 split(timed)
+            } else if Day.breakRow(s, state, today: today), let day = s.breakDays?.first(where: { $0.date == today }) {
+                onBreak(day, today: today)  // a break day, nothing timed: its list, as the Mac's Now bar (17 Dec)
             } else {
                 one(state, now: now, today: today)
             }
         }
+    }
+
+    /// A break day with nothing timed (the Mac's BreakTap): its name, what's left on today's list, and the list.
+    private func onBreak(_ day: Snapshot.BreakDay, today: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "calendar.badge.minus").foregroundStyle(Look.breakInk)
+            Text("\(day.vacation?.name ?? "Break") · \(Lists.breakToday(day))")
+                .font(.subheadline).lineLimit(2)
+                .accessibilityIdentifier("now.break")
+            Spacer(minLength: 0)
+            if !day.items.isEmpty {
+                Button("Today's list") { place.breakOpen = .init(id: today) }
+                    .buttonStyle(.bordered).tapFeedback()
+                    .font(.footnote.weight(.semibold))
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
     }
 
     /// Several timed: a part each, alike, with a hairline between.
@@ -51,7 +71,7 @@ struct NowBar: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .accessibilityLabel("Timing: \(t.title)")
                 .accessibilityValue(Words.dur(t.ranMin) + (t.lengthMin.map { " · \(Words.dur(t.doneMin)) of \(Words.dur($0)) done" } ?? ""))
                 .accessibilityHint("Opens what you're timing")
@@ -81,7 +101,7 @@ struct NowBar: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
             .accessibilityValue(detail(state, now: now, today: today))
             .accessibilityHint("Opens it: the timer, and how much is done")

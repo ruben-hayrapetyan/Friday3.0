@@ -9,6 +9,20 @@ final class Place: ObservableObject {
     @Published var day: String?  // nil: today
     @Published var adding: Adding?
     @Published var nowOpen = false  // the Now bar opened: NowSheet
+    @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
+    @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
+
+    /// A break day, by its date: its list's sheet.
+    struct BreakOpen: Identifiable { let id: String }
+    // A block or its edge held on the day, and when the last was let go: that drag isn't a swipe to another day
+    // (Day.turns). Not published: nothing is drawn from it.
+    var held = false
+    var heldEnded: Date?
+
+    func hold(_ on: Bool) {
+        held = on
+        if !on { heldEnded = Date() }
+    }
 
     /// What + adds where you are: on the calendar an event, on its day; in To-do a to-do.
     enum Adding: Identifiable {
@@ -26,9 +40,46 @@ struct RootView: View {
     let linked: Bool
 
     var body: some View {
+        // the Mac's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
+        let _ = Look.wear(phone.shown?.look)
+        Group {
+            if ProcessInfo.processInfo.environment["FRIDAY_GLANCES"] != nil, let shown = phone.shown {
+                GlancePreview(s: shown)  // the glances, drawn here for the screen tests (20 Dec)
+            } else {
+                content
+            }
+        }
+            .id(Look.worn)
+            .tint(Look.accent)  // Friday's ink for what you tap: red is kept for now and overdue
+            .preferredColorScheme(Look.scheme)
+            .onOpenURL { url in open(url) }
+    }
+
+    /// A glance tapped (20 Dec): friday://now opens the Now sheet, friday://day/<date> that day's calendar,
+    /// friday://today today's.
+    private func open(_ url: URL) {
+        guard url.scheme == "friday" else { return }
+        switch url.host() {
+        case "now":
+            place.tab = .calendar
+            place.nowOpen = true
+        case "day":
+            place.tab = .calendar
+            place.day = url.lastPathComponent
+        default:
+            place.tab = .calendar
+            place.day = nil
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if let shown = phone.shown {
             tabs(shown)
                 .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown).toasted() }
+                .sheet(isPresented: $place.otherWays) { OtherWaysSheet(s: shown).toasted() }
+                .sheet(item: $place.breakOpen) { open in
+                    BreakDaySheet(date: open.id).presentationDetents([.medium, .large]).toasted()
+                }
                 .overlay(alignment: .bottom) { Toast().padding(.bottom, 132) }
                 .sheet(item: $place.adding) { adding in
                     switch adding {
@@ -108,7 +159,7 @@ struct DecisionCard: View {
     let s: Snapshot
 
     var body: some View {
-        let today = s.words.planningDay(Words.localNow(s.timezone, at: Clock.now()))
+        let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         VStack(alignment: .leading, spacing: 10) {
             Text(decision.title).font(Look.head(.headline))
             ForEach(decision.late, id: \.itemId) { item in
@@ -123,12 +174,12 @@ struct DecisionCard: View {
             }
             switch decision.kind {
             case "late":
-                Button("Leave it late") { Task { await phone.leaveLate(decision) } }.buttonStyle(.bordered)
+                Button("Leave it late") { Task { await phone.leaveLate(decision) } }.buttonStyle(.bordered).tapFeedback()
                 Text("To make room instead, choose a way in Friday's Inbox on your Mac.").font(.caption).foregroundStyle(.secondary)
             case "lock":
                 HStack {
-                    Button("Let it move") { Task { await phone.letMove(decision) } }.prominent()
-                    Button("Keep it") { Task { await phone.keepLock(decision) } }.buttonStyle(.bordered)
+                    Button("Let it move") { Task { await phone.letMove(decision) } }.prominent().tapFeedback()
+                    Button("Keep it") { Task { await phone.keepLock(decision) } }.buttonStyle(.bordered).tapFeedback()
                 }
             case "learned":  // what Friday learned against a rule of yours, as the Mac's Inbox asks it
                 ForEach(decision.evidence ?? [], id: \.label) { line in
@@ -148,17 +199,17 @@ struct DecisionCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(decision.options ?? []) { option in
                         if option.recommended == true {
-                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.prominent()
+                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.prominent().tapFeedback()
                         } else {
-                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.bordered)
+                            Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.bordered).tapFeedback()
                         }
                     }
                 }
                 Text("Nothing waits on your answer: the plan goes on meanwhile.").font(.caption).foregroundStyle(.secondary)
             case "break":  // a break Friday saw coming, as the Mac's Inbox asks it
                 HStack {
-                    Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.prominent()
-                    Button("Not a break") { Task { await phone.takeBreak(decision, take: false) } }.buttonStyle(.bordered)
+                    Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.prominent().tapFeedback()
+                    Button("Not a break") { Task { await phone.takeBreak(decision, take: false) } }.buttonStyle(.bordered).tapFeedback()
                 }
                 Text("To change it first, open it in Friday on your Mac.").font(.caption).foregroundStyle(.secondary)
             default:
@@ -274,7 +325,7 @@ struct NoMacView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).tapFeedback()
             .padding(.top, 8)
             .accessibilityIdentifier("sample.open")
             Spacer(minLength: 0)
@@ -317,7 +368,7 @@ struct Banners: View {
                     Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
                 }
                 if phone.newerMac { Text("Friday on your Mac is newer than this app. Update it to see your latest plan.") }
-                if old { Text("As your Mac planned it at \(s.words.when(s.made, today: s.words.planningDay(now))).") }
+                if old { Text("As your Mac planned it at \(s.words.when(s.made, today: Words.calendarDay(now))).") }
             }
             .font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)

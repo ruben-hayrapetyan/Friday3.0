@@ -8,6 +8,7 @@ Now bar shows first; the others run alongside it, and each gets the whole time i
 import time
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from friday.api.commands import TimerOut
 from friday.commands.fields import require_item
@@ -15,7 +16,7 @@ from friday.commands.owners import shown
 from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.items import FieldError
-from friday.core.time import EPOCH, clock_time, format_utc, parse_utc
+from friday.core.time import EPOCH, clock_time, format_utc, parse_local, parse_utc, to_utc
 
 
 def write_progress(
@@ -62,11 +63,82 @@ def on_the_wall_clock(ctx: Ctx) -> bool:
     return ctx.now_utc == int(time.time() // 60)
 
 
-def started_text(ctx: Ctx) -> str:
-    """Now, to the second when it can be: a timer that ticked only in whole minutes looked dead for a minute."""
+TAP_LATE_S = 60  # a Start tapped this long before its command came counts from the tap
+
+
+def started_text(ctx: Ctx, at: str | None = None) -> str:
+    """Now, to the second when it can be: a timer that ticked only in whole minutes looked dead for a minute. Or when
+    you tapped Start (`at`, local): a minute or more before its command came, from then (18 Dec); never more than a
+    day back. A tap that seems later than now is now: the phone's clock runs a little apart from this one (19 Dec: such
+    Starts were refused, and the phone took them back); a time you chose later than now is refused."""
+    if at:
+        now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
+        tapped = tapped_seconds(ctx, at)
+        if chosen(at) and tapped > now + 5:
+            raise FieldError("at", "that's later than now")
+        if now - tapped > 86_400:
+            raise FieldError("at", "that's more than a day ago")
+        if now - tapped >= TAP_LATE_S:
+            return datetime.fromtimestamp(tapped, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     if on_the_wall_clock(ctx):
         return datetime.fromtimestamp(time.time(), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return format_utc(ctx.now_utc)
+
+
+def tapped_minute(ctx: Ctx, at: str | None) -> int | None:
+    """When a stop said it was (`at`, local), as UTC minutes, or None for now: a phone's tap, to the second, a minute or
+    more before its command came, counts from the tap, and within the minute from now (18 Dec); a time to the minute
+    (the Mac's "Forgot to stop?") as said. A tap never more than a day back; one that seems later than now is now (19
+    Dec: the clocks differ, it wasn't tapped in the future)."""
+    if not at:
+        return None
+    if chosen(at):
+        return parse_utc(ctx.utc(at, "at"))
+    now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
+    tapped = tapped_seconds(ctx, at)
+    if now - tapped > 86_400:
+        raise FieldError("at", "that's more than a day ago")
+    return None if now - tapped < TAP_LATE_S else int(tapped // 60)
+
+
+def chosen(at: str | None) -> bool:
+    """A time you chose, to the minute (the Mac's "ended at", Forgot to stop?), not a phone's tap, to the second."""
+    return at is not None and len(at) <= 16
+
+
+def moment_said(ctx: Ctx, local: str | None, field: str = "at") -> int:
+    """When a meal, nap or sleep tap was, as UTC minutes: a phone's tap from then when it came a minute or more later,
+    else now (18 Dec); a time you chose as said, never later than now; none, now."""
+    if local and not chosen(local):
+        minute = tapped_minute(ctx, local)
+        return ctx.now_utc if minute is None else minute
+    moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
+    if moment > ctx.now_utc + 5:
+        raise FieldError(field, "that's later than now")
+    return moment
+
+
+def moment_in(ctx: Ctx, local: str, zone: str, field: str = "at") -> int:
+    """A time you chose for a record kept on another zone's clock, as UTC minutes: read on that clock, as its popup
+    shows it (19 Dec: a New York lunch edited from Los Angeles was read on Los Angeles' clock, three hours off); never
+    later than now."""
+    try:
+        moment = to_utc(parse_local(local), zone)
+    except ValueError as error:
+        raise FieldError(field, f"{local!r} isn't a time like 2026-10-19T08:50") from error
+    if moment > ctx.now_utc + 5:
+        raise FieldError(field, "that's later than now")
+    return moment
+
+
+def tapped_seconds(ctx: Ctx, at: str) -> float:
+    """A local time, `2026-10-19T08:50` or to the second, in your zone, as seconds since 1970."""
+    for shape in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+        try:
+            return datetime.strptime(at, shape).replace(tzinfo=ZoneInfo(ctx.tz)).timestamp()
+        except ValueError:
+            continue
+    raise FieldError("at", f"{at!r} isn't a time like 2026-10-19T08:50")
 
 
 def elapsed_seconds(ctx: Ctx, timer: dict[str, Any]) -> int:

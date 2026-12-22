@@ -70,5 +70,9 @@ iPhone/Generated/
 # Mac/provision.sh: the profiles it keeps (development ones name this Mac) and the project it makes them with
 Mac/profiles/
 Mac/Provisioning/FridayProvisioning.xcodeproj/
+
+# The Mac's widgets (Mac/Glances): the project xcodegen makes from its project.yml, and what Xcode builds
+Mac/Glances/FridayMacGlances.xcodeproj/
+Mac/Glances/build/
 # The iPhone app's exported and built leftovers
 iPhone/build/

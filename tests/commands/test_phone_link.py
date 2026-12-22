@@ -201,13 +201,15 @@ def test_every_command_the_phone_may_send_is_a_change_friday_has() -> None:
 
 def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
     """Quick add, the timer, done, moving or skipping a block, every Inbox answer (a learned rule's and a break's,
-    11 Dec) and a block's card as the Mac's (11 Dec); planning, rules and settings stay the Mac's."""
+    11 Dec), a block's card as the Mac's (11 Dec), a break day's list ticked off and another way picked (17 Dec);
+    planning, rules, settings and making breaks stay the Mac's."""
     assert {
         "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
         "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
         "conflict_resolve", "break_suggestion",
         "settle", "edit", "drop", "series_delete", "series_end", "event_choice", "event_keep", "event_calendar",
         "meal_start", "meal_end", "meal_skip", "sleep_mark", "nap_start", "nap_end",
+        "vacation_tick", "other_way_pick",
     } == PHONE_COMMANDS  # fmt: skip
 
 
@@ -508,6 +510,88 @@ def test_the_todo_pages_choice_and_changing_it_never_replans(app: App) -> None:
         app.do("settings_set", key="todo_view", value={"group": "Due"})  # the Mac's page has no Due grouping
 
 
+def test_the_macs_look_and_week_go_to_the_phone_and_changing_the_look_never_replans(app: App) -> None:
+    """17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should" (the
+    Mac's theme, accent, blocks, heading face, hours shown, deadlines and to-do rows; the week's first day): kept with
+    your settings, not in one window, so the phone can follow them. None until the Mac's window sends its own."""
+    assert snap(app)["look"] is None and snap(app)["week_start"] == "mon"
+    before = app.do("status")["generation"]
+    look = {"theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo", "head_weight": "Black",
+            "hours": "All day", "deadlines": "Lanes", "todo_rows": "Detailed"}  # fmt: skip
+    app.do("settings_set", key="look", value=look)
+    assert snap(app)["look"] == look
+    assert app.do("status")["generation"] == before  # how things look: nothing planned moves
+    app.do("settings_set", key="time", value={**app.do("settings")["time"], "week_start": "sun"})
+    assert snap(app)["week_start"] == "sun"
+    for wrong, field in ((("theme", "Sepia"), "look.theme"), (("accent_hue", 400), "look.accent_hue"),
+                         (("chrome", "Flat"), "look.chrome")):  # fmt: skip
+        with pytest.raises(FieldError, match=field):  # one window's chrome stays in that window
+            app.do("settings_set", key="look", value={**look, wrong[0]: wrong[1]})
+
+
+def test_the_phone_gets_each_days_sleep_and_break_and_the_deadlines_as_the_plan_page_draws_them(app: App) -> None:
+    """17 Dec, the user chose the Mac's breaks, deadlines and sleep and wind-down bands for the phone: each day's sleep
+    (bedtime, core, wake) and break from the four weeks back to the end of the plan's weeks, as the calendar query
+    says them, and the deadlines a year ahead, as its due markers say them."""
+    app.do("vacation_add", name="Long weekend", start="2026-10-23", end="2026-10-25", mode="off")
+    app.do("add", title="Thesis", duration_min=60, due="2027-05-03T17:00")  # far past the plan's weeks
+    s = snap(app)
+    days, dues = s["days"], s["dues"]
+    assert days[0]["date"] == s["past_from"] == "2026-09-21"
+    ends = max(b["end"] for b in s["later"]["blocks"])[:10] if s["later"]["blocks"] else s["today"]
+    assert days[-1]["date"] >= ends, (days[-1]["date"], ends)  # the plan's weeks, every day of them
+    assert [d["date"] for d in days] == sorted({d["date"] for d in days})  # each once, in order
+    for start in range(0, len(days), 42):  # each as the calendar query says it, six weeks at a time
+        said = app.do("calendar", start=days[start]["date"], days=min(42, len(days) - start))
+        assert days[start : start + 42] == said["days"]
+    off = {d["date"]: d["vacation"] for d in days if d["vacation"]}
+    assert sorted(off) == ["2026-10-23", "2026-10-24", "2026-10-25"] and off["2026-10-23"]["name"] == "Long weekend"
+    week = app.do("calendar", start="2026-10-19", days=7)["dues"]
+    assert [d for d in dues if "2026-10-19" <= d["due"][:10] < "2026-10-26"] == week  # as the week's due markers
+    assert any(d["title"] == "Thesis" and d["due"] == "2027-05-03T17:00" for d in dues)  # a year ahead
+
+
+def test_the_phone_gets_each_break_days_list_and_ticks_it_off_as_the_mac_does(app: App) -> None:
+    """17 Dec, the user on breaks: "Show + tick off": the phone shows the break and opens the day's list, to tick
+    things off or time them; making and editing breaks stays on the Mac."""
+    app.do("vacation_add", name="Long weekend", start="2026-10-23", end="2026-10-25", mode="light")
+    lists = {d["date"]: d for d in snap(app)["break_days"]}
+    assert sorted(lists) == ["2026-10-23", "2026-10-24", "2026-10-25"]
+    for date, day in lists.items():
+        assert day == app.do("vacation_day", date=date)  # as the Mac's break day lists it
+    essay = item_id(app, "Essay")
+    as_phone(app).do("vacation_tick", date="2026-10-23", item_id=essay)  # ticked off the day's list on the phone
+    after = {d["date"]: d for d in snap(app)["break_days"]}["2026-10-23"]
+    assert after == app.do("vacation_day", date="2026-10-23")
+    assert [(i["title"], i["ticked"]) for i in after["items"]] == [("Essay", True)] and after["vacation"]["ticked"] == 1
+    with pytest.raises(FieldError, match="not on your phone"):
+        as_phone(app).do("vacation_add", name="Another", start="2026-11-02", end="2026-11-03")
+
+
+def test_the_phone_names_each_rule_as_the_rules_page_does(app: App) -> None:
+    """17 Dec: Try elsewhere on the phone says what another place costs rule by rule, each by its sentence on the Rules
+    page ("Wind down before bed"), never its name, as the Mac's does."""
+    rules = app.do("rules")
+    assert rules and snap(app)["rules"] == {r["name"]: r["sentence"] for r in rules}
+
+
+def test_the_phone_picks_another_way_as_the_mac_does(app: App) -> None:
+    """17 Dec, the user chose the Mac's Other ways for the phone: the ways are the Mac's planner's to find (the phone
+    asks, PhoneLink.questions), and the phone picks one as the Mac's Pick this does."""
+    for title, minutes, due in (
+        ("Problem set", 180, "2026-10-23T17:00"),
+        ("Reading notes", 90, "2026-10-22T12:00"),
+        ("Slides", 120, "2026-10-24T17:00"),
+        ("Review", 60, "2026-10-20T20:00"),
+    ):
+        app.do("add", title=title, duration_min=minutes, due=due)  # a week with more than one way to plan it
+    replan(app.conn, app.now_utc)
+    way = next(w for seed in range(1, 7) if (w := app.do("other_way", seed=seed)["way"]))
+    before = app.do("status")["generation"]
+    as_phone(app).do("other_way_pick", weights=way["weights"], seed=way["seed"], rule_totals=way["rule_totals"])
+    assert app.do("status")["generation"] > before  # planned again, its way
+
+
 def test_each_todos_next_start_as_the_todo_page_reads_the_horizon(app: App) -> None:
     said = snap(app)["next"]
     horizon = sorted(app.do("plan")["blocks"], key=lambda b: b["start"])
@@ -556,3 +640,19 @@ def test_the_phone_may_answer_a_break_or_what_friday_learned(app: App, name: str
     with pytest.raises(FieldError) as refused:
         as_phone(app).do(name, **body)
     assert refused.value.field != "command"
+
+
+# The phone's past (17 Dec, the owner: its week strip goes back, "4 weeks back")
+
+
+def test_the_snapshot_carries_the_four_weeks_before_today_as_the_plan_page_draws_them(app: App) -> None:
+    """The Plan page's answer for the 28 days before today's start: the events, Friday's past plan, what you timed; and
+    from which day, so the phone goes back exactly that far."""
+    app.do("add", title="Ten days ago", start="2026-10-09T10:00", end="2026-10-09T11:00")
+    app.do("add", title="Five weeks ago", start="2026-09-14T10:00", end="2026-09-14T11:00")
+    said = app.do("phone_snapshot")
+    assert said["past_from"] == "2026-09-21"
+    assert said["past"] == app.do("plan", start="2026-09-21T04:00", end="2026-10-19T04:00", with_hidden=True)
+    titles = [f["title"] for f in said["past"]["fixed"]]
+    assert "Ten days ago" in titles and "Five weeks ago" not in titles
+    assert said["plan"] == week_of(app)  # the week as it was: the past is beside it

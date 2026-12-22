@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { Icon, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useMeals, useSettings } from "@/hooks/queries"
-import { clock, dayLabel, dur } from "@/lib/format"
+import { clock, dayLabel, dur, zoneNote } from "@/lib/format"
 import { addDays, nearestAt } from "@/lib/time"
 import { lastWeeks } from "./period"
 import { Section } from "@/insights/Section"
@@ -117,7 +117,7 @@ function Days({ days, weeks }: { days: Schemas["MealDayOut"][]; weeks: number })
               <span style={{ color: "var(--color-neutral-400)" }}>{date === today ? "Today" : dayLabel(date)}</span>
               <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                 {meals.map((m) => (
-                  <MealChip key={m.id} meal={m} on={here === String(m.id)} onClick={() => setOpen(here === String(m.id) ? null : `${date}/${m.id}`)} />
+                  m.id < 0 ? <SavingChip key={m.id} meal={m} /> : <MealChip key={m.id} meal={m} on={here === String(m.id)} onClick={() => setOpen(here === String(m.id) ? null : `${date}/${m.id}`)} />
                 ))}
                 {!meals.length && shown !== date && (
                   <>
@@ -164,6 +164,18 @@ function AddChip({ label, on, title, onClick }: { label: string; on: boolean; ti
   )
 }
 
+/** A meal just logged, shown at once (now/instant.ts mealLogged) until Friday has it: not to be opened before then,
+ * since a change to it would name no meal Friday has (19 Dec, the gate's e2e: one changed at once was refused). */
+function SavingChip({ meal }: { meal: Schemas["MealOut"] }) {
+  return (
+    <span className="tnum" title="Being saved" style={{ display: "inline-flex", gap: 6, alignItems: "center", padding: "3px 9px", borderRadius: 999, background: "color-mix(in srgb, var(--color-text) 4%, transparent)", color: "var(--color-neutral-400)", opacity: 0.7 }}>
+      <Icon name={MEAL_ICON[meal.kind] ?? "fork-knife"} size={13} style={{ color: "var(--color-neutral-500)" }} />
+      {mealLabel(meal.kind, meal.nth ?? 1)} {clock(meal.start ?? "")}
+      {meal.end ? `–${clock(meal.end)}` : ""}
+    </span>
+  )
+}
+
 function MealChip({ meal, on, onClick }: { meal: Schemas["MealOut"]; on: boolean; onClick: () => void }) {
   const label = mealLabel(meal.kind, meal.nth ?? 1)
   return (
@@ -181,6 +193,7 @@ function MealChip({ meal, on, onClick }: { meal: Schemas["MealOut"]; on: boolean
         <span>
           {label} {clock(meal.start ?? "")}
           {meal.end ? `–${clock(meal.end)}` : " (eating)"}
+          {zoneNote(meal.zone)}
           {meal.minutes ? <span style={{ color: "var(--color-neutral-500)" }}> · {dur(meal.minutes)}</span> : null}
         </span>
       )}

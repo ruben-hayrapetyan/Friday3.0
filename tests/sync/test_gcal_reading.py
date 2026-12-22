@@ -59,7 +59,7 @@ def test_events_are_read_as_due_work_exams_with_prep_classes_and_commitments(app
     assert by_title["MATH 1920, Discussion"]["preset"] == "Class"
     assert by_title["Startup Expo"]["preset"] == "Event"
     # All-day ones are whole days at the top of the plan, never busy (in by default since 15 Nov): an all-day quiz too
-    whole = {"blocks_time": False, "location": None}
+    whole = {"blocks_time": False, "location": None, "alert_min": None}  # its calendar's alert: none
     assert by_title["MATH Quiz 2"] | {} == whole | {"title": "MATH Quiz 2", "preset": "Exam",
                                                    "start": "2026-10-20T00:00", "end": "2026-10-21T00:00"}  # fmt: skip
     assert by_title["Fall break"] | {} == whole | {"title": "Fall break", "preset": "Event",

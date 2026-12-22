@@ -37,9 +37,23 @@ def calendars(service: Any) -> list[dict[str, Any]]:
             "primary": bool(c.get("primary")),
             "writable": c.get("accessRole", "owner") in ("owner", "writer"),
             "color": c.get("backgroundColor"),  # its color in Google, for its events when you chose none
+            "alert": default_alert(c),  # its events' alert when they don't say their own (21 Dec)
         }
         for c in paged(service.calendarList())
     ]
+
+
+def reminders(alert_min: int | None) -> dict[str, Any]:
+    """An event's alert as Google has it: its own pop-up reminder, or none (never the calendar's default, so it is
+    the one you set)."""
+    return {"useDefault": False, "overrides": [] if alert_min is None else [{"method": "popup", "minutes": alert_min}]}
+
+
+def default_alert(calendar: dict[str, Any]) -> int | None:
+    """A calendar's default pop-up reminder, minutes before its events: the one nearest them; None for none."""
+    popups = [r["minutes"] for r in calendar.get("defaultReminders") or []
+              if r.get("method", "popup") == "popup" and isinstance(r.get("minutes"), int)]  # fmt: skip
+    return min(popups) if popups else None
 
 
 def save_event(service: Any, calendar_id: str, event_id: str, body: dict[str, Any]) -> dict[str, Any]:

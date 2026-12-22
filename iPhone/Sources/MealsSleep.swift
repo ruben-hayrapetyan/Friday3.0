@@ -87,7 +87,7 @@ struct MealsSleepView: View {
                 HStack(spacing: 8) {
                     ForEach(["breakfast", "lunch", "dinner", "snack"], id: \.self) { kind in
                         Button(Snapshot.mealLabel(kind)) { Task { await phone.mealStart(kind) } }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.bordered).tapFeedback()
                             .font(.footnote)
                             .lineLimit(1)
                             .fixedSize()
@@ -157,7 +157,7 @@ private struct Primary: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
         }
-        .prominent()
+        .prominent().tapFeedback()
         .tint(Look.accent)
     }
 }
@@ -177,7 +177,7 @@ private struct Secondary: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.bordered).tapFeedback()
         .tint(Look.accent)
     }
 }

@@ -7,6 +7,8 @@
 // isn't listed. A click outside the card, Esc or the ? again closes it; the tour is a click away.
 
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react"
+import { useKeymap } from "@/hooks/useKeys"
+import { said } from "@/lib/shortcuts"
 import { useShell } from "./ShellContext"
 
 /** What each anchored control does, in a few words. */
@@ -21,7 +23,7 @@ export const HELP: Record<string, string> = {
   help: "This help: press again or Esc to close",
   menu: "Pages and settings",
   views: "Show a day, three days, a week or a month",
-  search: "Find anything: to-dos, events, settings (⌘K)",
+  search: "Find anything: to-dos, events, settings", // its key is added as it's shown: you may have changed it
   "plan-menu": "Change the plan: pace, take time back, try a change, ask your AI",
   show: "What the calendar shows: the past, each calendar",
   drawer: "Your to-dos beside the calendar",
@@ -139,6 +141,7 @@ function Badge({ n, on, style }: { n: number; on: boolean; style?: CSSProperties
 
 export function HelpOverlay() {
   const { setHelp, setTour } = useShell()
+  const keys = useKeymap()
   const [marks, setMarks] = useState<Mark[]>([])
   const [on, setOn] = useState<string | null>(null)
   const [size, setSize] = useState({ width: window.innerWidth, height: window.innerHeight })
@@ -241,7 +244,7 @@ export function HelpOverlay() {
               }}
             >
               <Badge n={m.n} on={m.key === on} />
-              <span style={{ paddingTop: 1 }}>{m.text}</span>
+              <span style={{ paddingTop: 1 }}>{m.key === "search" ? `${m.text} (${said(keys.palette)})` : m.text}</span>
             </li>
           ))}
         </ol>

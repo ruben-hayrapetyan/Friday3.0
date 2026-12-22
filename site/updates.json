@@ -1,6 +1,68 @@
 {
-  "current": "0.6.18",
+  "current": "0.8.2.0",
   "versions": [
+    {
+      "version": "0.8.2.0",
+      "released": "2026-12-21",
+      "url": "https://friday-scheduler.com/get/Friday-0.8.2.dmg?via=update",
+      "sha256": "543dc29ffc1936585ae139a8fc0afb95f1f3738ec357addcd735825c247d4d26",
+      "bytes": 237034205,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Friday plans again after a side project, an ongoing project or a to-do with no length is timed past its time for the day.",
+        "new": [],
+        "changed": [],
+        "fixed": [
+          "If you timed a side project, an ongoing project or a to-do with no length past the time Friday gives it in a day (about an hour, or the project's daily rhythm), Friday couldn't make a new plan for the rest of that day: Settings → Advanced → Diagnose said “Friday couldn't make a new plan”. It plans again, with nothing more for that one that day and its time again the next."
+        ]
+      }
+    },
+    {
+      "version": "0.8.1.0",
+      "released": "2026-12-20",
+      "url": "https://friday-scheduler.com/get/Friday-0.8.1.dmg?via=update",
+      "sha256": "447c8f30f3ecc8e847ab830abc3cabbade8a6e03671ba20116ff6f5cb4406667",
+      "bytes": 248067672,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Everything you do shows at once, a break day's list inside the calendar, and meals that follow you when you change timezone.",
+        "new": [
+          "A break day's list is inside the calendar now. In the day view it sits beside your hours, always open: drag the line between them to share the room, and Friday keeps it where you left it. In 3 days and the week, each break day shows its next three things under its date, with “more” and “Show less” for that day. The month says how far along each break day is.",
+          "Breakfast, lunch and dinner follow you when you change timezone: lunch at 12:30pm stays 12:30pm wherever you are. Everything else that repeats keeps its real moment, as before."
+        ],
+        "changed": [
+          "What you do shows at once, before Friday answers: ticking a to-do off or back, a new name or due date, Pin, Skip, Delete, picking another way to plan, and changes in Settings' lists and your breaks. A new to-do says “Adding…” and a meal or nap you just logged says “Being saved” until Friday has it.",
+          "Today's list on the Now bar opens today's day view, where the list is; it no longer opens beside the calendar.",
+          "After you change timezone, what happened is read on the clock where it happened: Insights' meal and sleep popups, your usual meal and sleep times, when you work and your best hours, late nights, and work during a never rule. A time kept in another zone says so, like “(New York time)”, and is edited on its own clock.",
+          "Ready for the next Friday for iPhone: your phone shows your Mac's look, breaks with their lists, deadlines, your sleep and wind-down, and four weeks back; it can ask your Mac for Try elsewhere and Other ways; and a tap there counts from when you tapped it."
+        ],
+        "fixed": [
+          "After you changed timezone, Friday kept asking to move your lunch and dinner, however you answered.",
+          "After you changed timezone, changing a repeat's time from one day on could put it hours off.",
+          "A Start, Stop, meal, nap or sleep tapped on your phone counted from when it reached your Mac, not from the tap; a tap from a phone whose clock ran a little ahead was refused."
+        ]
+      }
+    },
+    {
+      "version": "0.8.0.0",
+      "released": "2026-12-17",
+      "url": "https://friday-scheduler.com/get/Friday-0.8.0.dmg?via=update",
+      "sha256": "35735f6f2300e7d38f4cd1e3a71aa6822466db25ff4420485347a3dadca8a48d",
+      "bytes": 237144399,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Two or three timers shown as equals, and nothing planned after you've gone to bed.",
+        "new": [],
+        "changed": [
+          "Timing two or three things at once: each gets a whole card on the Now bar, side by side in the order you started them, with its own Done, Pause, Wrong start time? and Forgot to stop?. Nothing is “also timing” anymore.",
+          "Friday's terms are updated (Dec 14): they name each kind of service and AI Friday can connect to, what each one gets, and what goes into your iCloud with the iPhone app. You'll be asked to accept them once more."
+        ],
+        "fixed": [
+          "After you said “Going to bed”, Friday could still plan work later that night.",
+          "The link with Friday for iPhone could stop for good (“Can't reach iCloud”); it now picks itself up again."
+        ]
+      }
+    },
     {
       "version": "0.6.18",
       "released": "2026-12-14",

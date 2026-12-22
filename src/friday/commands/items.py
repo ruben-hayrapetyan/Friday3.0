@@ -19,7 +19,7 @@ from friday.api.commands import (
     ItemResult,
     OccurrenceChange,
 )
-from friday.commands.estimates import learned_minutes
+from friday.commands.estimates import friday_guess, read_as
 from friday.commands.eventwrites import put_back, queue_event_write
 from friday.commands.fields import (
     all_day_is_free,
@@ -32,6 +32,7 @@ from friday.commands.fields import (
     require_item,
     to_item_values,
     update_item,
+    with_alert,
 )
 from friday.commands.project_steps import keep_rest, last_step_finished, project_reopened_by
 from friday.commands.registry import Ctx, command
@@ -56,7 +57,7 @@ from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, to_local
-from friday.estimate.durations import Estimate, bias_ratio, estimate_length, history
+from friday.estimate.durations import Guess, bias_ratio, history
 from friday.planner.progress import actual_minutes, minutes_by_item, progress_rows
 from friday.planner.store import area_names, kv_get
 
@@ -73,7 +74,9 @@ PARSED_UNITS = {
 def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     """Create an item from fields or from a quick-add line."""
     given, warnings, repeat = from_text(ctx, inp.text) if inp.text else ({}, [], {})
-    given = all_day_is_free(given | given_fields(inp))
+    given = with_alert(all_day_is_free(given | given_fields(inp)))
+    if given.get("duration_min", 0) is None:  # "Friday decides", over a length in the words too: as if you'd given none
+        given.pop("duration_min")  # (22 Dec: it was made with no length at all, and never planned)
     if not str(given.get("title") or "").strip():  # nothing said at all was a crash, not a word (audit, 8 Nov)
         raise FieldError("title", "give it a title: what is it?")
     # a step whose words name no kind is its project's kind of step, as a template's steps are: typed into a Project it
@@ -249,33 +252,63 @@ def resolve_ref(ctx: Ctx, ref: int | str, warnings: list[str]) -> int:
 
 
 def estimated_length(ctx: Ctx, values: dict[str, Any], given: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
-    """Friday's estimate for every new fixed-amount flexible item; it sets the length only when none was given."""
+    """Friday's guess for every new fixed-amount flexible item; it sets the length only when none was given."""
     if values.get("start_utc") or values.get("amount", "fixed") != "fixed":
         return {}
     settings = ctx.settings["estimate"]
     area = area_names(ctx.conn, ctx.user_id).get(values.get("area_id")) if values.get("area_id") else None
-    past = history(ctx.conn, area, values.get("preset"), ctx.now_utc, settings.window_days, ctx.user_id, ctx.settings)
-    estimate = learned_estimate(ctx, values, area) or estimate_length(
-        values.get("title", ""), area, past, settings, ctx.settings["text"].rules()
-    )
-    out: dict[str, Any] = {}
-    if estimate is not None:
-        out = {
-            "friday_estimate_units": estimate.units,
-            "estimate_detail": {"method": estimate.method, **estimate.detail},
-        }
+    guess = friday_guess(ctx, values.get("title", ""), area, values.get("preset"))
     if "duration_min" in given:
+        out = {"friday_estimate_units": guess.minutes // UNIT_MIN, "estimate_detail": guess.detail} if guess else {}
         out |= {"duration_source": "you", "your_estimate_units": values["duration_units"]}
+        past = history(
+            ctx.conn, area, values.get("preset"), ctx.now_utc, settings.window_days, ctx.user_id, ctx.settings
+        )
         ratio = bias_ratio(past, settings)
         if ratio is not None:
             suggested = math.ceil(values["duration_units"] * ratio) * UNIT_MIN
             where = f" for {area}" if area else ""
             warnings.append(f"your estimates{where} run ×{ratio:.2f}: maybe {suggested} min")
-    elif estimate is not None:
-        out |= {"duration_units": estimate.units, "duration_source": "estimate"}
-    else:
-        out |= {"duration_source": "preset"}
-    return out
+        return out
+    return as_guessed(guess) if guess else {"duration_source": "preset"}
+
+
+def as_guessed(guess: Guess) -> dict[str, Any]:
+    """A to-do's length left to Friday: the guess, whose it is and where it came from; no estimate of yours."""
+    units = guess.minutes // UNIT_MIN
+    source = "preset" if guess.detail["method"] == "usual" else "estimate"
+    return {"duration_units": units, "duration_source": source, "friday_estimate_units": units,
+            "your_estimate_units": None, "estimate_detail": guess.detail}  # fmt: skip
+
+
+def item_guess(ctx: Ctx, item: Item) -> Guess | None:
+    """How long Friday would say a to-do takes now: what "Friday decides" would set. None for what has no one length
+    (an event, a goal)."""
+    if item.when == "fixed" or item.amount != "fixed":
+        return None
+    area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
+    return friday_guess(ctx, item.title, area, item.preset)
+
+
+def friday_decides(ctx: Ctx, item: Item, changed: Item, given: dict[str, Any]) -> Item:
+    """The length of an edited to-do, when it's Friday's to decide: you said so (a length of null), or it was already
+    Friday's guess and what it's read from changed: its words (not its number), its tag or its kind."""
+    if given.get("duration_min") is not None or changed.when == "fixed" or changed.amount != "fixed":
+        return changed  # yours, or it has no one length now (a Side project is open-ended)
+    if "duration_min" not in given:
+        if item.duration_source == "you" or item.duration_units != item.friday_estimate_units:
+            return changed
+        areas = area_names(ctx.conn, ctx.user_id)
+
+        def read(i: Item) -> tuple[Any, ...]:
+            return i.preset, i.area_id, read_as(ctx, i.title, areas.get(i.area_id) if i.area_id else None)
+
+        if read(changed) == read(item):
+            return changed
+    if guess := item_guess(ctx, changed):
+        return dataclasses.replace(changed, **as_guessed(guess))
+    # nothing to go on: it keeps the length it had, rather than none and never be planned
+    return dataclasses.replace(changed, duration_units=changed.duration_units or item.duration_units)
 
 
 def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
@@ -293,27 +326,8 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
         return None
     wanted = "".join(plain_words(str(given.get("area") or "")))
     area = next((n for n in area_names(ctx.conn, ctx.user_id).values() if "".join(plain_words(n)) == wanted), None)
-    settings = ctx.settings["estimate"]
-    past = history(ctx.conn, area, preset, ctx.now_utc, settings.window_days, ctx.user_id, ctx.settings)
-    title = str(given.get("title") or "")
-    estimate = learned_estimate(ctx, {"title": title, "preset": preset}, area) or estimate_length(
-        title, area, past, settings, ctx.settings["text"].rules()
-    )
-    units = estimate.units if estimate is not None else kind.duration_units
-    return units * UNIT_MIN if units else None
-
-
-def learned_estimate(ctx: Ctx, values: dict[str, Any], area: str | None) -> Estimate | None:
-    """Learned durations, when in use (§21.7): the cautious p80 for hard-deadline work, else p50."""
-    preset = values.get("preset")
-    firmness = values.get("firmness") or (
-        ctx.settings["presets"][preset].firmness if preset in ctx.settings["presets"] else None
-    )
-    found = learned_minutes(ctx, values.get("title", ""), area, preset, firmness == "hard")
-    if found is None:
-        return None
-    minutes, detail = found
-    return Estimate(max(1, -(-minutes // UNIT_MIN)), "learned", detail)
+    guess = friday_guess(ctx, str(given.get("title") or ""), area, preset)
+    return guess.minutes if guess else None
 
 
 def fitted_chunk(ctx: Ctx, before: Item, after: Item) -> int:
@@ -401,6 +415,8 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     if inp.from_date is not None:
         if item.series_id is None:
             raise FieldError("from_date", f"T{item.id} doesn't repeat")
+        if given.get("duration_min", 0) is None and (guess := item_guess(ctx, item)):  # Friday decides, each of them
+            given["duration_min"] = guess.minutes
         return edit_from(ctx, item, inp.from_date, given)
     values = to_item_values(ctx, given)
     if "duration_min" in given and values.get("duration_units"):  # your new length is your estimate now (audit, 8 Nov:
@@ -417,6 +433,7 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
             changed = dataclasses.replace(changed, firmness="none")
     elif "due_utc" in values:
         changed = due_is_a_deadline(changed, values)
+    changed = friday_decides(ctx, item, changed, given)
     if changed.series_id is not None:
         changed.detached = True  # regeneration leaves an edited occurrence alone
     if "min_chunk_min" not in given and amount_units(changed) != amount_units(base):
@@ -439,7 +456,7 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
             update_item(ctx, step, dataclasses.replace(step, area_id=changed.area_id))
     # one time of a repeat goes where its repeat goes ("Only Friday" stays in Friday; 8 Nov it went to Google)
     queue_event_write(ctx, changed, "save", target=calendar_of(ctx, changed.series_id) if changed.series_id else None)
-    lengthened = changed.duration_units != item.duration_units  # yours, or the new kind's
+    lengthened = changed.duration_units != item.duration_units  # yours, Friday's, or the new kind's
     if lengthened or "duration_units" in values or changed.parent_id != item.parent_id:  # a length or a project: rest
         for project in {item.parent_id, changed.parent_id, item.id} - {None}:
             keep_rest(ctx, project)  # type: ignore[arg-type]

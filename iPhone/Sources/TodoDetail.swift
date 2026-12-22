@@ -14,7 +14,7 @@ struct TodoDetail: View {
     @State private var asking = false  // a repeat's Delete: just this one, or from this one on
 
     var body: some View {
-        let today = s.words.planningDay(now)
+        let today = Words.calendarDay(now)
         Group {
             if let todo = s.todos.first(where: { $0.id == id }) ?? s.doneToday?.first(where: { $0.id == id }) {
                 card(todo, today: today)
@@ -108,7 +108,7 @@ struct TodoDetail: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(planned, id: \.key) { block in
-                let day = s.words.planningDay(block.start)
+                let day = Words.calendarDay(block.start)
                 Button {
                     place.tab = .calendar
                     place.day = day
@@ -126,7 +126,7 @@ struct TodoDetail: View {
                     .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
                 .accessibilityHint("Shows that day on the calendar")
                 .accessibilityIdentifier("todo.session")
             }
@@ -142,14 +142,14 @@ struct TodoDetail: View {
                 Button("Just this one") { Task { await phone.drop(todo.id); dismiss() } }
                 Button("From this one on") { Task { await phone.seriesFrom(todo: todo, seriesId: series); dismiss() } }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).tapFeedback()
             .font(.footnote)
         } else {
             HStack {
                 Button(loose ? "It will happen" : "Might not happen", systemImage: "cloud") {
                     Task { await phone.loosely(todo.id, !loose) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.bordered).tapFeedback()
                 Spacer()
                 Button("Delete", systemImage: "trash") {  // no red: kept for now and overdue
                     if todo.seriesId != nil { asking = true } else { Task { await phone.drop(todo.id); dismiss() } }

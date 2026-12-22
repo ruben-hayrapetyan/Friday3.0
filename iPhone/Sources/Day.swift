@@ -15,21 +15,45 @@ enum Day {
         var id: String { block.key }
     }
 
-    /// The days you can go to on the phone: today and the year after it (the past is your Mac's; 11 Dec, a year ahead).
-    static let reach = 0...365
+    /// The days you can go to on the phone: back to the first day the Mac sent of the past (`earliest`, 17 Dec: "4
+    /// weeks back"; none from a Mac that doesn't send it), and the year after today (11 Dec).
+    static func reach(today: String, earliest: String?) -> ClosedRange<Int> {
+        min(0, earliest.flatMap { Words.days(from: today, to: $0) } ?? 0)...365
+    }
 
-    /// The week strip's seven days: the week from today that holds `chosen`, so a day far ahead shows in its own week
-    /// (11 Dec: the strip stayed on this week, a far day chosen in the month marked nowhere).
+    /// The week strip's seven days: the week from today (a week on or back) that holds `chosen`, so a day far ahead or
+    /// before today shows in its own week (11 Dec: the strip stayed on this week, a far day chosen in the month marked
+    /// nowhere).
     static func weekOf(_ chosen: String, today: String) -> [String] {
-        let gap = max(0, Words.days(from: today, to: chosen) ?? 0)
-        let first = Words.adding(gap / 7 * 7, to: today) ?? today
+        let first = Words.adding(weekStart(of: Words.days(from: today, to: chosen) ?? 0), to: today) ?? today
         return (0..<7).compactMap { Words.adding($0, to: first) }
     }
 
+    /// Days from today to the first of the week holding a day `gap` days away: a week on or back, whole weeks.
+    private static func weekStart(of gap: Int) -> Int { Int((Double(gap) / 7).rounded(.down)) * 7 }
+
+    /// The strip's weeks, the first day of each, as it pages: from the week holding the earliest day you can go to,
+    /// to the year after today.
+    static func weeks(today: String, earliest: String?) -> [String] {
+        let range = reach(today: today, earliest: earliest)
+        return stride(from: weekStart(of: range.lowerBound), through: range.upperBound, by: 7)
+            .compactMap { Words.adding($0, to: today) }
+    }
+
+    /// Which of `weeks` holds `chosen`.
+    static func weekIndex(_ chosen: String, today: String, earliest: String?) -> Int {
+        let first = weekStart(of: reach(today: today, earliest: earliest).lowerBound)
+        return (weekStart(of: Words.days(from: today, to: chosen) ?? 0) - first) / 7
+    }
+
     /// A day `step` days from `chosen`, if it's one you can go to.
-    static func stepped(_ chosen: String, by step: Int, today: String) -> String? {
-        guard let day = Words.adding(step, to: chosen), let gap = Words.days(from: today, to: day) else { return nil }
-        return reach.contains(gap) ? day : step < 0 && reach.contains(0) ? today : nil
+    static func stepped(_ chosen: String, by step: Int, today: String, earliest: String? = nil) -> String? {
+        let reach = reach(today: today, earliest: earliest)
+        guard let day = Words.adding(step, to: chosen), let gap = Words.days(from: today, to: day),
+              let at = Words.days(from: today, to: chosen) else { return nil }
+        if reach.contains(gap) { return day }
+        // a week back from a day nearer than that: its first day, once (then no further)
+        return step < 0 && at > reach.lowerBound ? Words.adding(reach.lowerBound, to: today) : nil
     }
 
     /// Which way a swipe turns the day (or week, or month): 1 the next, -1 the one before, nil when it isn't a swipe
@@ -56,6 +80,12 @@ enum Day {
     /// block under the finger (13 Dec).
     static func holds(_ size: CGSize, at point: CGPoint) -> Bool {
         point.x >= 0 && point.y >= 0 && point.x <= size.width && point.y <= size.height
+    }
+
+    /// Whether a swipe across may turn the day: not while a block or its edge is held, nor just after one is let go
+    /// (the two gestures end in either order). 17 Dec: a block moved with the finger drifting sideways turned the day.
+    static func turns(held: Bool, heldEnded: Date?, at now: Date) -> Bool {
+        !held && (heldEnded.map { now.timeIntervalSince($0) >= 0.5 } ?? true)
     }
 
     static func swiped(across dx: Double, down dy: Double, heading predicted: Double? = nil) -> Int? {
@@ -92,10 +122,17 @@ enum Day {
         var struck = false
         var badge: String? = nil  // "pin", "lock", "Skip?"
         var behind = false
+        var solid = false  // filled with its paint, words in the page's ink (the Mac's Solid blocks)
     }
 
-    static func tileLook(_ b: Snapshot.Block) -> TileLook {
+    static func tileLook(_ b: Snapshot.Block, solid: Bool = false) -> TileLook {
         var t = TileLook()
+        // Solid (the Mac's Appearance): work filled with its paint, as skin.ts fills all but events, meals, maybes and
+        // what's done (17 Dec: the phone wears the Mac's look)
+        if solid && !b.isFixed && b.preset != "Routine" && b.tentative != true && b.state != "missed" && b.state != "done" {
+            t.solid = true
+            t.stripe = false
+        }
         if b.isFixed {
             switch b.held {
             case "proposed": t.edge = .dotted; t.badge = "Skip?"  // still in its color: yours to decide
@@ -113,18 +150,107 @@ enum Day {
         return t
     }
 
-    /// Minutes from the start of `date`'s planning day to `local`.
-    static func minutes(_ local: String, on date: String, dayStart: String) -> Int? {
-        Words.minutes(from: "\(date)T\(dayStart)", to: local)
+    /// The hours a day shows, minutes after its midnight, whole hours.
+    struct Axis: Equatable {
+        var start: Int
+        var end: Int
+    }
+
+    /// The hours shown, as the Mac's grid has them (Grid.tsx, fitAxis; 17 Dec, the user: the phone follows its Hours
+    /// shown): all day, midnight to midnight; waking, from the morning's wake to the start of the night's core sleep,
+    /// out to the hour of anything shown beyond them, and from midnight for anything in the small hours before the day
+    /// starts (`dayStart`, minutes). A day the Mac sent no sleep for: all of it.
+    static func axis(waking: Bool, on dates: [String], days: [Snapshot.CalendarDay], things: [(String, String)],
+                     dayStart: Int) -> Axis {
+        guard waking else { return Axis(start: 0, end: 1440) }
+        var start = Int.max, end = 0
+        for date in dates {
+            guard let before = Words.adding(-1, to: date), let morning = days.first(where: { $0.date == before }),
+                  let night = days.first(where: { $0.date == date }),
+                  let wake = minutes(morning.wake, on: date), let core = minutes(night.core, on: date)
+            else { return Axis(start: 0, end: 1440) }
+            start = min(start, wake / 60 * 60)
+            end = max(end, min(core, 1440))
+        }
+        for (from, to) in things {
+            for date in dates {
+                guard let a = minutes(from, on: date), let z = minutes(to, on: date), z > 0, a < 1440, z > a else { continue }
+                let lo = max(a, 0), hi = min(z, 1440)
+                start = min(start, lo < dayStart ? 0 : lo / 60 * 60)
+                end = max(end, (hi + 59) / 60 * 60)
+            }
+        }
+        return Axis(start: max(0, start), end: min(1440, (end + 59) / 60 * 60))
+    }
+
+    /// A block's edge, dragged.
+    enum Edge { case top, bottom }
+
+    /// A move of `by` minutes kept within the day's hours, as the Mac's column keeps a drag (18 Dec: the paper at
+    /// 11–11:30pm dragged an hour later went past midnight, off the day, pinned in the night).
+    static func clamped(_ by: Int, start: Int, end: Int, axis: Axis) -> Int {
+        min(max(by, axis.start - start), max(0, axis.end - end))
+    }
+
+    /// An edge dragged `by` minutes, kept within the day's hours and a quarter hour from the other edge.
+    static func clamped(_ by: Int, edge: Edge, start: Int, end: Int, axis: Axis) -> Int {
+        switch edge {
+        case .top: return min(max(by, axis.start - start), end - 15 - start)
+        case .bottom: return max(min(by, axis.end - end), start + 15 - end)
+        }
+    }
+
+    /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
+    struct Night: Equatable {
+        var start: Int
+        var end: Int
+        var core: Bool
+    }
+
+    /// The nights over `date`, as the Mac draws them (Nights): the night before's and this one's, the wind-down then
+    /// the core night, within the hours shown; none on a break that drops your sleep schedule.
+    static func nights(on date: String, days: [Snapshot.CalendarDay], axis: Axis) -> [Night] {
+        if let today = days.first(where: { $0.date == date }), let away = today.vacation, away.keepSleep != true { return [] }
+        let before = Words.adding(-1, to: date)
+        let around = days.filter { $0.date == before || $0.date == date }
+        func band(_ from: String, _ to: String, core: Bool) -> Night? {
+            guard let a = minutes(from, on: date), let z = minutes(to, on: date) else { return nil }
+            let lo = max(a, axis.start), hi = min(z, axis.end)
+            return hi > lo ? Night(start: lo, end: hi, core: core) : nil
+        }
+        return (around.compactMap { band($0.bedtime, $0.core, core: false) }
+                + around.compactMap { band($0.core, $0.wake, core: true) }).sorted { $0.start < $1.start }
+    }
+
+    /// A day's deadlines as the Mac's due row lists them (DueRow.tsx dayDues): late first (due before `now`), then by
+    /// when they're due, then by name; the first three shown, and how many more (17 Dec: its deadlines on the phone).
+    static func dayDues(_ dues: [Snapshot.Due], on date: String, now: String) -> (shown: [Snapshot.Due], all: [Snapshot.Due], more: Int) {
+        let all = dues.filter { $0.due.hasPrefix(date) }.sorted { a, b in
+            let (lateA, lateB) = (a.due < now, b.due < now)
+            if lateA != lateB { return lateA }
+            return a.due != b.due ? a.due < b.due : a.title < b.title
+        }
+        let shown = Array(all.prefix(3))
+        return (shown, all, all.count - shown.count)
+    }
+
+    /// When a deadline falls, as the Mac says it: "5pm", or "end of day" for its last minute.
+    static func dueAt(_ due: Snapshot.Due, _ words: Words) -> String {
+        due.due.hasSuffix("T23:59") ? "end of day" : words.clockTime(due.due)
+    }
+
+    /// Minutes from `date`'s midnight to `local`: the calendar's day, as the Mac draws it (17 Dec).
+    static func minutes(_ local: String, on date: String) -> Int? {
+        Words.minutes(from: "\(date)T00:00", to: local)
     }
 
     /// The day's blocks laid out as a calendar lays out events: side by side where they overlap, each cluster of
     /// overlapping blocks sharing the width, each block in the first column free and widened over the columns to its
     /// right that are free for its whole time (11 Dec: "some things are squished"); clipped to the day.
-    static func layout(_ blocks: [Snapshot.Block], on date: String, dayStart: String) -> [Placed] {
+    static func layout(_ blocks: [Snapshot.Block], on date: String) -> [Placed] {
         let spans = blocks.compactMap { b -> (block: Snapshot.Block, top: Int, end: Int)? in
-            guard let a = minutes(b.start, on: date, dayStart: dayStart),
-                  let z = minutes(b.end, on: date, dayStart: dayStart), z > 0, a < 1440 else { return nil }
+            guard let a = minutes(b.start, on: date),
+                  let z = minutes(b.end, on: date), z > 0, a < 1440 else { return nil }
             return (b, max(0, a), min(1440, max(z, a + 1)))
         }.sorted { ($0.top, $0.end, $0.block.key) < ($1.top, $1.end, $1.block.key) }
         var out: [Placed] = []
@@ -165,8 +291,27 @@ enum Day {
         case free(next: Snapshot.Block?)
     }
 
+    /// Whether the Now bar says the break instead (the Mac's Dock nowRow, 17 Dec): a break day has no planned times,
+    /// so only what you're timing or an event you're in has a row of its own.
+    static func breakRow(_ s: Snapshot, _ state: Now, today: String) -> Bool {
+        guard s.breakOn(today) != nil else { return false }
+        switch state {
+        case .timing: return false
+        case .on(let block): return !block.isFixed
+        case .free: return true
+        }
+    }
+
+    /// The shown days whose break band is drawn under the date (Calendar.swift BreakBand): each break day, but today
+    /// only while the Now bar isn't showing its list (20 Dec, the user: "two places to click todays list. that's pretty
+    /// clutterful. just keep the bottom one"). Timing something or in an event, the bar has its own row, so the band is
+    /// today's way in; another day's list is only ever its band.
+    static func bandDays(_ s: Snapshot, _ days: [String], _ state: Now, today: String) -> [String] {
+        days.filter { s.breakOn($0) != nil && !($0 == today && breakRow(s, state, today: today)) }
+    }
+
     static func now(_ s: Snapshot, at local: String) -> Now {
-        let today = s.day(s.words.planningDay(local))
+        let today = s.day(Words.calendarDay(local))
         let at = today.filter { $0.start <= local && local < $0.end }
         if let timer = s.timer, let item = timer.itemId {
             return .timing(itemId: item, title: timer.title ?? "", since: timer.started,
@@ -289,12 +434,25 @@ struct EventDraft: Equatable {
     var end: String
     var every = ""  // a repeat's rule, as the Mac's choices give it ("rrule:FREQ=DAILY"); "" doesn't repeat
     var calendar: String? = nil  // its calendar's id, "" only Friday; none: where new events go (Settings on the Mac)
+    var alert: Int? = 10  // minutes before it starts, none for no alert; a new one's 10 (21 Dec, as the Mac's)
+
+    /// A new event's alert: 10 minutes before; an all-day one, the day before at 9am (web/src/shell/alerts.ts).
+    static func firstAlert(allDay: Bool) -> Int { allDay ? 15 * 60 : 10 }
+
+    /// The Alert row's choices, as Calendar's: none, at its start, minutes to a week before (an all-day one's at 9am
+    /// some days before); and the one it has, if its calendar gave it another.
+    static func alertChoices(_ current: Int?, allDay: Bool) -> [Int?] {
+        let usual: [Int?] = allDay ? [nil, 900, 2340, 3780, 9540] : [nil, 0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080]
+        guard let current, !usual.contains(current) else { return usual }
+        return [nil] + (usual.compactMap { $0 } + [current]).sorted().map { Optional($0) }
+    }
 
     /// An event as it is, to change: its title, place, notes, times, calendar.
     static func of(_ e: Snapshot.Event, in s: Snapshot) -> EventDraft {
         var d = EventDraft(title: e.title, location: e.location ?? "", notes: e.notes ?? "", allDay: e.isAllDay,
                            start: e.start ?? "", end: e.end ?? "")
         d.calendar = s.calendarTargets?.first { $0.name == e.calendar }?.id ?? ""
+        d.alert = e.alertMin
         return d
     }
 
@@ -314,6 +472,7 @@ struct EventDraft: Equatable {
     var day: String { String(start.prefix(10)) }
 
     mutating func setAllDay(_ on: Bool) {
+        if alert == EventDraft.firstAlert(allDay: !on) { alert = EventDraft.firstAlert(allDay: on) }  // as the Mac's pane
         allDay = on
         start = on ? "\(day)T00:00" : "\(day)T09:00"
         end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"

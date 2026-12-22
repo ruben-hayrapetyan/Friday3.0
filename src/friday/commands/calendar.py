@@ -27,6 +27,20 @@ def calendar(ctx: Ctx, inp: CalendarInput) -> CalendarOut:
     except ValueError as error:  # said on the field, not a crash (audit, 12 Nov)
         raise FieldError("start", f"{inp.start!r} isn't a date like 2026-10-20") from error
     dates = [first + timedelta(days=n) for n in range(inp.days)]
+    days, start, end = calendar_days(ctx, dates)
+    return CalendarOut(
+        now=format_local(to_local(ctx.now_utc, ctx.tz)),
+        today=ctx.today.isoformat(),
+        axis_start_min=start,
+        axis_end_min=min(end, start + 1440),
+        days=days,
+        dues=dues(ctx, dates[0], dates[-1] + timedelta(1), windows=False),
+    )
+
+
+def calendar_days(ctx: Ctx, dates: list[date]) -> tuple[list[CalendarDay], int, int]:
+    """Each day's header, sleep and break, with the earliest wake and the latest start of core sleep (minutes after
+    local midnight): the calendar query's, and the phone's for the days it has (17 Dec)."""
     overrides = day_overrides(ctx.conn, ctx.user_id)
     periods = list(pace_periods(ctx.conn, ctx.user_id))
     paces, default = ctx.settings["paces"], ctx.settings["pace"].default
@@ -52,15 +66,7 @@ def calendar(ctx: Ctx, inp: CalendarInput) -> CalendarOut:
                 vacation=vacation_day_of(v, day, ctx) if (v := breaks.on(day, found)) else None,
             )
         )
-    start, end = min(wakes), max(bedtimes)
-    return CalendarOut(
-        now=format_local(to_local(ctx.now_utc, ctx.tz)),
-        today=ctx.today.isoformat(),
-        axis_start_min=start,
-        axis_end_min=min(end, start + 1440),
-        days=days,
-        dues=dues(ctx, dates[0], dates[-1] + timedelta(1), windows=False),
-    )
+    return days, min(wakes), max(bedtimes)
 
 
 def at(day: date, minutes: int) -> str:

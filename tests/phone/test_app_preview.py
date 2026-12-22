@@ -8,20 +8,69 @@ from pathlib import Path
 
 import pytest
 
-from tests.phone.app_preview import AUDIO_HZ, LONGEST, SHORTEST, SIZE, encode, marks, probe, span
+from tests.phone.app_preview import (
+    AUDIO_HZ,
+    LONGEST,
+    SHORTEST,
+    SIZE,
+    closed_at,
+    encode,
+    marks,
+    only_the_app,
+    probe,
+    span,
+)
 
 
 def test_the_tours_marks_are_read_from_its_log() -> None:
-    log = "Test Case started\nPREVIEW from 1765560000.25\n    t = 3.1s Tap\nPREVIEW to 1765560026.75\nok"
-    assert marks(log) == {"from": 1765560000.25, "to": 1765560026.75}
+    log = "Test Case started\nPREVIEW from 1765560000.25\n    t = 3.1s Tap\nPREVIEW to 1765560026.75\n"
+    log += "PREVIEW gone 1765560028.5\nok"
+    assert marks(log) == {"from": 1765560000.25, "to": 1765560026.75, "gone": 1765560028.5}
     assert marks("nothing marked") == {}
 
 
 def test_its_length_is_kept_to_apples_fifteen_to_thirty_seconds() -> None:
     assert span({"from": 110.0, "to": 136.5}, 100.0) == (10.0, 26.5)  # as toured
-    assert span({"from": 110.0, "to": 180.0}, 100.0) == (10.0, LONGEST) and LONGEST < 30  # too long: its first 29.5 s
+    assert span({"from": 110.0, "to": 110.0 + LONGEST}, 100.0) == (10.0, LONGEST) and LONGEST < 30  # the most
     assert span({"from": 110.0, "to": 115.0}, 100.0) == (10.0, SHORTEST)  # too short: 15 s
     assert span({"from": 99.0, "to": 120.0}, 100.0)[0] == 0.0  # never before the recording
+
+
+def test_a_tour_too_long_is_said_never_cut_short() -> None:
+    """22 Dec: a tour of over 30 seconds became its first 29.5 and said nothing, so the month never slid and the Inbox
+    never came."""
+    with pytest.raises(SystemExit, match=r"the tour ran 36\.0 s"):
+        span({"from": 110.0, "to": 146.0}, 100.0)
+
+
+def filmed(out: Path, app: float, home: float) -> Path:
+    """A recording: the app, its pages changing, for `app` seconds, then the still Home Screen for `home`."""
+    look = "size=220x478:rate=30"
+    parts = ["-f", "lavfi", "-i", f"testsrc={look}:duration={app}"]
+    if home:
+        parts += ["-f", "lavfi", "-i", f"color=c=0x201008:{look}:duration={home}", "-filter_complex", "concat=n=2:v=1"]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *parts, "-pix_fmt", "yuv420p", str(out)], check=True)
+    return out
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_cut_is_found_in_the_video_by_the_app_closing(tmp_path: Path) -> None:
+    """22 Dec: a simulator's recording begins seconds after it's asked for, so a cut counted from then missed the
+    tour's first six seconds and ended on six of the Home Screen, which Apple turns down. A frame is kept only when
+    something changes, so the still Home Screen can last a third of a second in the video."""
+    assert closed_at(filmed(tmp_path / "a.mp4", 9.0, 3.0)) == pytest.approx(9.0, abs=0.15)
+    assert closed_at(filmed(tmp_path / "b.mp4", 4.5, 0.35)) == pytest.approx(4.5, abs=0.15)
+    with pytest.raises(SystemExit, match="never saw the app close"):  # still on the app at its end
+        closed_at(filmed(tmp_path / "c.mp4", 6.0, 0))
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_cut_showing_the_home_screen_is_refused(tmp_path: Path) -> None:
+    raw = filmed(tmp_path / "raw.mp4", 9.0, 3.0)
+    only_the_app(raw, 2.0, 6.5)
+    for start, length in ((2.0, 8.0), (8.0, 1.5)):
+        with pytest.raises(SystemExit, match="Home Screen"):
+            only_the_app(raw, start, length)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")

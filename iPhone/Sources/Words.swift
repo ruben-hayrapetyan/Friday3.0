@@ -20,6 +20,26 @@ struct Words {
         return "\(twelve)\(minute == 0 ? "" : String(format: ":%02d", minute))\(hour % 24 < 12 ? "am" : "pm")"
     }
 
+    /// An event's alert, as the Mac's Alert row says it (web/src/shell/alerts.ts sayAlert, 21 Dec): "10 minutes
+    /// before"; an all-day one's, a day and a time ("The day before at 9am"); "None".
+    func alert(_ minutes: Int?, allDay: Bool) -> String {
+        guard let minutes else { return "None" }
+        let day = 24 * 60
+        if allDay {
+            let days = (minutes + day - 1) / day
+            let at = days * day - minutes
+            let time = clockTime(String(format: "%02d:%02d", at / 60, at % 60))
+            let before = days == 0 ? "On the day" : days == 1 ? "The day before" : days == 7 ? "1 week before" : "\(days) days before"
+            return "\(before) at \(time)"
+        }
+        if minutes == 0 { return "At its start" }
+        let count = { (n: Int, unit: String) in "\(n) \(unit)\(n == 1 ? "" : "s")" }
+        if minutes % (7 * day) == 0 { return "\(count(minutes / (7 * day), "week")) before" }
+        if minutes % day == 0 { return "\(count(minutes / day, "day")) before" }
+        let parts = [minutes / 60 > 0 ? count(minutes / 60, "hour") : "", minutes % 60 > 0 ? count(minutes % 60, "minute") : ""]
+        return "\(parts.filter { !$0.isEmpty }.joined(separator: " ")) before"
+    }
+
     /// "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off (US order, the user's choice 13 Dec); a
     /// bare date has no time. A time at your day start is the end of the day before.
     func when(_ local: String, today: String) -> String {
@@ -92,6 +112,22 @@ struct Words {
         return weekdays[calendar.component(.weekday, from: day) - 1]
     }
 
+    /// The calendar's date of a local time: its day runs midnight to midnight, as the Mac's Plan page draws days and
+    /// says today (17 Dec, a test user: the phone's day began at 4am). Friday's planning day (below) stays behind it.
+    static func calendarDay(_ local: String) -> String { String(local.prefix(10)) }
+
+    /// Whether something from `start` to `end` shows on `date`'s calendar day: any of it between that midnight and the
+    /// next (one ending at midnight is the day before's).
+    static func covers(_ start: String, _ end: String, on date: String) -> Bool { covering(date)(start, end) }
+
+    /// The same, asked of many: the day's midnights worked out once (22 Dec: again for each event and block, a full
+    /// calendar's month took 180 ms).
+    static func covering(_ date: String) -> (_ start: String, _ end: String) -> Bool {
+        guard let next = adding(1, to: date) else { return { _, _ in false } }
+        let from = "\(date)T00:00", to = "\(next)T00:00"
+        return { start, end in start < to && end > from && (end > start || start >= from) }
+    }
+
     /// The planning day a local time belongs to: before your day start it's still the day before.
     func planningDay(_ local: String) -> String {
         let date = String(local.prefix(10))
@@ -105,6 +141,15 @@ struct Words {
         format.locale = Locale(identifier: "en_US_POSIX")
         format.timeZone = TimeZone(identifier: timezone) ?? .current
         format.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return format.string(from: moment)
+    }
+
+    /// A moment as local time to the second, "2026-10-19T14:05:23": a tap's, as the Mac reads one (18 Dec).
+    static func localSeconds(_ timezone: String, at moment: Date = Date()) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: timezone) ?? .current
+        format.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         return format.string(from: moment)
     }
 

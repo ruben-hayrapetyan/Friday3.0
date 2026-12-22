@@ -9,6 +9,7 @@ import type { Schemas } from "@/api/client"
 import { Icon, Menu } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { runCommand, undoAll } from "@/hooks/useCommand"
+import { undoes } from "@/hooks/useKeys"
 import { useClock } from "@/hooks/useClock"
 import { clockTime, weekday } from "@/lib/format"
 import { addDays, fromMin } from "@/lib/time"
@@ -201,7 +202,7 @@ function Shoved({ done, onClose }: { done: Done; onClose: () => void }) {
       </span>
       <span style={{ fontWeight: 500, fontSize: 15 }}>Shoved</span>
       <span style={{ fontSize: 13, color: "var(--color-neutral-300)", textWrap: "pretty" }}>{done.message}</span>
-      <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>It’s yours now, striped on the calendar. ⌘Z undoes it.</span>
+      <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>It’s yours now, striped on the calendar. {undoes(client)}.</span>
       <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
         <button className="btn btn-secondary fr-press" onClick={show} style={{ padding: "4px 10px" }}>
           Show me

@@ -1,6 +1,6 @@
 """Black box: learn/beat_plan.py from what it promises (its docstring), not how it works. Work a plan showed late
-and you finished on time is read for where its time came from; what happens in three finishes is offered, never
-smaller than half a length, never past a four-hour margin, never shrinking a night.
+and you finished on time is read for where its time came from; three late nights offer later ones, never past a
+four-hour margin, never shrinking a night.
 
 The week: Monday 19 Oct 2026 in minutes from an arbitrary zero; nights run 00:30 (bedtime 11:30pm and its hour of
 margin) to 7:30."""
@@ -27,8 +27,8 @@ NIGHTS = [night(d) for d in range(-1, 8)]
 
 
 def essay(*worked: tuple[int, int], planned: int | None = 120, actual: int | None = None, kind: str = "Essay",
-          scalable: bool = True, item_id: int = 1) -> Finish:  # fmt: skip
-    return Finish(item_id, "essay", kind, planned, actual, worked, scalable)
+          item_id: int = 1) -> Finish:  # fmt: skip
+    return Finish(item_id, "essay", kind, planned, actual, worked)
 
 
 class TestOneFinish:
@@ -75,23 +75,15 @@ class TestPatterns:
     def test_two_late_nights_offer_nothing(self) -> None:
         assert summarize(late_nights(2), {}).nights is None
 
-    def test_reading_done_in_half_its_length_three_times_is_offered_at_half(self) -> None:
+    def test_work_done_in_half_its_length_is_counted_and_offers_nothing(self) -> None:
+        """The length you see is the length that's planned (22 Dec); it was offered at half."""
         hows = [read(essay(planned=60, actual=30, kind="Reading", item_id=n), NIGHTS, []) for n in range(3)]
-        (offer,) = summarize(hows, {}).speeds
-        assert (offer.kind, offer.share, offer.cases) == ("Reading", 0.5, 3)
-
-    def test_lengths_friday_estimated_itself_are_not_offered(self) -> None:
-        hows = [read(essay(planned=60, actual=30, scalable=False), NIGHTS, []) for _ in range(5)]
-        assert summarize(hows, {}).speeds == []
-
-    def test_kinds_are_judged_apart(self) -> None:
-        fast = [read(essay(planned=60, actual=30, kind="Reading"), NIGHTS, []) for _ in range(2)]
-        slow = [read(essay(planned=60, actual=30, kind="Essay"), NIGHTS, []) for _ in range(2)]
-        assert summarize(fast + slow, {}).speeds == []
+        found = summarize(hows, {})
+        assert (found.nights, dict(found.counts)) == (None, {"faster": 3})
 
     def test_nothing_finished_offers_nothing(self) -> None:
         found = summarize([], {})
-        assert (found.nights, found.speeds, dict(found.counts)) == (None, [], {})
+        assert (found.nights, dict(found.counts)) == (None, {})
 
 
 sittings = st.lists(
@@ -102,9 +94,8 @@ finishes = st.builds(
     planned=st.one_of(st.none(), st.integers(15, 600)),
     actual=st.one_of(st.none(), st.integers(1, 900)),
     kind=st.sampled_from(["Essay", "Reading"]),
-    scalable=st.booleans(),
 ).flatmap(lambda f: sittings.map(lambda w: Finish(f.item_id, f.title, f.kind, f.planned_min, f.actual_min,
-                                                  tuple(w), f.scalable)))  # fmt: skip
+                                                  tuple(w))))  # fmt: skip
 margins = st.dictionaries(st.sampled_from(WEEKDAYS), st.integers(0, 240))
 
 
@@ -117,9 +108,6 @@ class TestAlways:
             assert summary.nights.cases >= 3 and summary.nights.extra_min % 15 == 0
             for evening, margin in summary.nights.margins.items():
                 assert now.get(evening, 0) < margin <= 240
-        for speed in summary.speeds:
-            assert 0.5 <= speed.share < 0.85 and speed.cases >= 3
-            assert round(speed.share * 20, 6) == round(speed.share * 20)
 
     @settings(max_examples=150, deadline=None)
     @given(finishes)
@@ -134,5 +122,5 @@ class TestAlways:
     def test_the_order_of_finishes_doesnt_change_the_offers(self, found: list[Finish], now: dict[str, int]) -> None:
         hows = [read(f, NIGHTS, []) for f in found]
         forward, backward = summarize(hows, now), summarize(hows[::-1], now)
-        assert forward.nights == backward.nights and forward.speeds == backward.speeds
+        assert forward.nights == backward.nights
         assert dict(forward.counts) == dict(backward.counts)

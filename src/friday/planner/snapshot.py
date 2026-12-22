@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from friday.core import steps
+from friday.core import steps, zones
 from friday.core import vacations as breaks
 from friday.core.calendars import left_out
 from friday.core.db import one, rows
@@ -26,7 +26,7 @@ from friday.learn import guard
 from friday.learn.sleep import NAP_USUAL_MIN, Mark, evening_of, learn, nights_from, usual_nap
 from friday.learn.state import loadings
 from friday.planner.build import Spacing
-from friday.planner.cushion import SHARES, cushion, cushioned, shortened
+from friday.planner.cushion import cushion, cushioned
 from friday.planner.hidden import event_calendars, hidden_of, with_their_repeats
 from friday.planner.ongoing import carried_minutes, priorities, project_pacing
 from friday.planner.progress import progress_rows, recorded_minutes
@@ -263,17 +263,23 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
     if not tracking.on or settings["sleep"] is None or tz is None:
         return None
     since = format_utc(now_utc - LEARN_DAYS * 1440)
+    # each in the zone it was tapped in, as the Sleep page reads them (19 Dec: after a move far east the nights didn't
+    # group, and the planner lost the wind-down it had learned)
+    kept = zones.history(conn, user_id)
+    # on the clock each was written on (commands/registry.py zone_written)
+    zoned = lambda r, t: to_zoned(parse_utc(r[t]), zones.zone_at(kept, parse_utc(r.get("created_utc") or r[t]), tz))  # noqa: E731
     marks = [
-        Mark(r["id"], r["kind"], to_zoned(parse_utc(r["at_utc"]), tz))
+        Mark(r["id"], r["kind"], zoned(r, "at_utc"))
         for r in rows(conn, "SELECT * FROM sleep_marks WHERE user_id = ? AND at_utc >= ?", [user_id, since])
     ]
     timed = rows(
         conn,
-        "SELECT start_utc, end_utc FROM progress WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
+        "SELECT start_utc, end_utc, created_utc FROM progress "
+        "WHERE user_id = ? AND source = 'timer' AND start_utc >= ?",
         [user_id, since],
     )
-    starts = [to_zoned(parse_utc(r["start_utc"]), tz) for r in timed]
-    ends = [to_zoned(parse_utc(r["end_utc"]), tz) for r in timed if r["end_utc"]]
+    starts = [zoned(r, "start_utc") for r in timed]
+    ends = [zoned(r, "end_utc") for r in timed if r["end_utc"]]
     day_start = minutes_of(settings["time"].day_start)
     nights = nights_from(marks, starts, day_start, ends)
     morning = nights.get(to_local(now_utc, tz).date() - timedelta(days=1))
@@ -304,7 +310,7 @@ def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, A
     """Todo items, plus fixed items from a day ago to past the allocator's horizon (with a week to spare)."""
     days = settings["time"].allocator_weeks * 7 + 7
     calendars = {item_id: link.calendar for item_id, link in event_links(conn, user_id).items()}
-    areas, memo, shares = area_names(conn, user_id), {}, kv_get(conn, SHARES, {}, user_id) or {}
+    areas, memo = area_names(conn, user_id), {}
     found = rows(
         conn,
         "SELECT * FROM items WHERE user_id = ? AND status = 'todo' AND (when_kind != 'fixed' "
@@ -317,7 +323,7 @@ def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, A
         item = busy_as_you_count(item_from_row(r), settings, calendars, going)
         area = areas.get(item.area_id) if item.area_id is not None else None
         factor = cushion(conn, area, item.preset, now_utc, settings, user_id, memo) if item.when != "fixed" else 1.0
-        items[r["id"]] = shortened(cushioned(item, factor), shares.get(item.preset or "") if factor <= 1 else None)
+        items[r["id"]] = cushioned(item, factor)
     missing = {i.parent_id for i in items.values() if i.parent_id is not None} - set(items)
     while missing:
         parents = rows(conn, f"SELECT * FROM items WHERE id IN ({', '.join('?' * len(missing))})", list(missing))

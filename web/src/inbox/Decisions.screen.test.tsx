@@ -3,7 +3,7 @@
 // rules, which of two days, your meals and your sleep). Each answered sends its command and leaves the list.
 import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { friday, openFriday, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 
 type Decision = { key: string; kind: string; title: string; items?: { item_id: number; waiting?: { id: number; title: string; why?: string }[] }[] }
 const decisions = async () => ((await friday.q("status")) as { decisions: Decision[] }).decisions
@@ -147,7 +147,15 @@ describe("steps waiting for one that has no room", () => {
     await user.click(await findRow(/will be late/))
     expect(await screen.findByText("Write it up waits for it: it has no room before its due, so it isn't planned.")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Drop Cram the whole thing" })).toBeTruthy()
-    await user.click(screen.getByRole("button", { name: "Let it go on without it" }))
+    // at once, before Friday answers (20 Dec, goal 3: "every action shows at once")
+    const held = holdCommand("step_any_time")
+    try {
+      await user.click(screen.getByRole("button", { name: "Let it go on without it" }))
+      await waitFor(() => expect(screen.queryByText(/^Write it up waits for it/)).toBeNull(), { timeout: 1500 })
+    } finally {
+      held.release()
+      held.restore()
+    }
     expect((await waitForSent("step_any_time")).body).toEqual({ id: write, any_time: true })
     await friday.c("drop", { id: made.item.id })
   })

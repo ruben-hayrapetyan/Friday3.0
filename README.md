@@ -89,9 +89,9 @@ Settings and keys live beside each other: `friday.toml` (see [`friday.example.to
 
 | | |
 | --- | --- |
-| ⌃⌥Space | Friday, from any app; again to put it away |
-| ⌥Space | A new event, from any app |
-| ⌃Space | Ask Claude, from any app |
+| ⌃⌥⌘F | Friday, from any app; again to put it away |
+| ⌃⌥⌘N | A new event, from any app |
+| ⌃⌥⌘A | Ask Claude, from any app |
 | ⌘N, ⇧⌘N | A new event, a new to-do |
 | ⌘F | Search |
 | ⌘1, ⌘2, ⌘3 | Day, week, month |
@@ -101,7 +101,9 @@ Settings and keys live beside each other: `friday.toml` (see [`friday.example.to
 | ⌥⌘, | Friday's settings |
 | ⌘J | Ask Claude |
 
-The global shortcuts can be turned off in Friday → Settings.
+The three from any app and every key inside Friday are changed, or the three switched off, in Friday's Settings →
+Shortcuts. Friday never takes keys your Mac's own shortcuts use (System Settings → Keyboard → Keyboard Shortcuts): it
+says so there instead.
 
 ## Tests
 

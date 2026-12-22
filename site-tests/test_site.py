@@ -90,12 +90,17 @@ def test_every_page_answers_with_a_title_and_description(site: str, page: str) -
     assert status == 200 and "<title>" in text and 'name="description"' in text
 
 
+# The only places a page's links lead off the site: Friday's own address (H166), its iPhone app and its code
+OUTSIDE = (f"mailto:{SUPPORT}", "https://apps.apple.com/app/id6846520990",
+           "https://github.com/ruben-hayrapetyan/Friday3.0")  # fmt: skip
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_every_link_and_picture_on_a_page_is_on_the_site(site: str, page: str) -> None:
     parts = parsed(site, page)
     for ref in parts.links + parts.scripts + [str(i.get("src")) for i in parts.images]:
-        if ref == f"mailto:{SUPPORT}":
-            continue  # Friday's own address (H166): a link to write, nothing loaded
+        if ref in OUTSIDE and ref in parts.links and ref not in parts.scripts:
+            continue  # a link to follow, nothing loaded
         where = urlsplit(ref)
         assert not where.scheme and not where.netloc, f"{page} loads {ref} from elsewhere"
         if where.path.startswith(("/downloads/", "/get/")):
@@ -491,10 +496,12 @@ def test_the_walk_is_described_by_the_questions_it_asks() -> None:
         assert "when you eat" not in text and "how long you can focus" in text, page
 
 
-def test_the_faq_asks_about_a_mobile_version_not_only_the_iphone() -> None:
-    """H212 (15 Nov, a client: "iphone" → "mobile", phones in general, not Apple's alone)."""
+def test_the_faq_asks_about_the_iphone_app_and_the_other_systems() -> None:
+    """H212 (15 Nov, a client: "iphone" → "mobile", phones in general, not Apple's alone), until there was an app for
+    one phone and not the other (22 Dec: the app for everyone)."""
     home = (SITE / "index.html").read_text()
-    assert "<summary>Is there a Windows, Linux or mobile version?</summary>" in home and "iPhone version" not in home
+    assert "<summary>Is there an iPhone app?</summary><p>Yes." in home
+    assert re.search(r"<summary>Is there a Windows,? (Linux )?or Android version\?</summary>", home)
 
 
 # 23 Nov: Google showed Friday's icon small and blurry inside a white ring (Canva's filled its circle): the icons were

@@ -18,21 +18,11 @@ enum Paint {
         }
     }
 
-    static func paper(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(UIColor { trait in
-            let hex = trait.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-                           blue: CGFloat(hex & 0xff) / 255, alpha: 1)
-        })
-    }
+    static func paper(_ light: UInt32, _ dark: UInt32) -> Color { Look.paper(light, dark) }
 
     static func color(_ id: String) -> Color {
         let pair = pigments[id] ?? pigments["graphite"]!
-        return Color(UIColor { trait in
-            let hex = trait.userInterfaceStyle == .dark ? pair.dark : pair.light
-            return UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-                           blue: CGFloat(hex & 0xff) / 255, alpha: 1)
-        })
+        return Look.paper(pair.light, pair.dark)
     }
 
     static func of(_ block: Snapshot.Block, in s: Snapshot) -> Color { color(s.shade(of: block)) }

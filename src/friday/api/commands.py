@@ -150,6 +150,9 @@ class ProgressInput(Model):
 class StartInput(Model):
     id: int
     alongside: bool = False  # keep what's being timed going too: two things at once (2 Nov)
+    # when you tapped Start (the phone's, local, to the second when said): a minute or more before the command came (a
+    # Mac asleep, iCloud slow), it counts from then; else from now (18 Dec)
+    at: str | None = None
 
 
 class StuckInput(Model):
@@ -160,7 +163,9 @@ class StuckInput(Model):
 class StopInput(Model):
     id: int | None = None  # which of the things being timed; the one started last when not said
     done: bool = False
-    at: str | None = None  # when you stopped, if it was earlier than now (you forgot the timer): local time
+    # when you stopped, if earlier than now (you forgot the timer): local time; to the second, a phone's tap, from then
+    # when it came a minute or more later (18 Dec)
+    at: str | None = None
 
 
 class StartedAtInput(Model):
@@ -1102,6 +1107,7 @@ class MacEvent(Model):
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
     location: str = ""  # where it is, as Calendar has it
+    alert_min: int | None = Field(None, ge=0)  # its first alarm, minutes before it starts; none: no alarm (21 Dec)
 
 
 class MacWrittenInput(Model):
@@ -1291,6 +1297,18 @@ class MacList(Model):
 
 
 MacKind = Literal["reminders", "things"]
+
+
+class TakenKey(Model):
+    key: str  # the keys it tried, as Settings keeps them ("ctrl+Space")
+    why: str
+
+
+class ShortcutsReport(Model):
+    """The keys from any app the Mac app couldn't take, by action ("ask_claude"): which keys, and why in its words
+    (your Mac uses them, and for what; or another app does). None: all taken."""
+
+    taken: dict[Literal["open", "new_event", "ask_claude"], TakenKey] = {}
 
 
 class PhoneLinkReport(Model):

@@ -75,7 +75,9 @@ class Sample:
 
 def term(today: date) -> Sample:
     monday = today - timedelta(days=today.weekday())
-    google = FakeGoogle({cid: [] for cid in CALENDARS}, primary="projects@g", names=CALENDARS)
+    # each calendar's default reminder, as a new Google calendar's: 10 minutes before (the sample's events show alerts)
+    google = FakeGoogle({cid: [] for cid in CALENDARS}, primary="projects@g", names=CALENDARS,
+                        reminders=dict.fromkeys(CALENDARS, 10))  # fmt: skip
     add = google.calendars_by_id
     for key, (title, days, start, end) in COURSES.items():
         add["school@g"] += weekly(monday, key, title, days, start, end)

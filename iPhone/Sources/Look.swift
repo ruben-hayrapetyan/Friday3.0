@@ -1,4 +1,14 @@
+import CoreText
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+typealias PlatformColor = UIColor
+typealias PlatformFont = UIFont
+#else
+import AppKit  // the Mac's widget wears the same look (21 Dec)
+typealias PlatformColor = NSColor
+typealias PlatformFont = NSFont
+#endif
 
 /// Friday's look, as the Mac's pages have it (web/src/theme/look.ts): paper and ink, a cool desk with pages on it,
 /// color spent on content and never on chrome; an iron-gall navy ink for what you tap; one red kept for now and
@@ -8,41 +18,110 @@ enum Look {
     static let desk = paper(0xeceee9, 0x0f1113)  // the page behind
     static let leaf = paper(0xfbfbf8, 0x1a1d20)  // a page on it: the day, a list's rows
     static let ink = paper(0x1a1d1c, 0xe8ebe7)
-    static let accent = paper(0x1b395e, 0x91b4e1)  // Friday's navy ink (oklch 0.34/0.76, 0.075, 255)
+    /// The Mac's look as the phone wears it (17 Dec, the user: "does the app copy over display settings from the real
+    /// friday or not. if not it should"): from the snapshot shown, set as the app draws (RootView); the Mac's defaults
+    /// until one says otherwise.
+    static private(set) var worn = Snapshot.LookOut.standard
+    /// Friday's ink, in the Mac's hue: its navy by default (oklch 0.34/0.76, 0.075, 255)
+    static var accent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.accentHex(worn.accentHue, light: false)) }
+    /// The theme: dark, light, or the phone's own.
+    static var scheme: ColorScheme? { Ink.dark(worn.theme).map { $0 ? .dark : .light } }
+    /// Words on a solid block: the page's ink (the Mac's --fr-ink).
+    static let onSolid = paper(0xfbfbf8, 0x0f1113)
+
+    /// Wear `look` (none: the Mac's defaults); true, so a view can say `let _ = Look.wear(...)` as it draws.
+    @discardableResult static func wear(_ look: Snapshot.LookOut?) -> Bool {
+        let look = look ?? .standard
+        if worn != look {
+            worn = look
+            #if canImport(UIKit)
+            titles()  // the navigation bars made from here on head in its face
+            #endif
+        }
+        return true
+    }
+
+    /// The Mac's heading faces, from the app's Resources/Fonts (Archivo and Inter, SIL OFL): once, at launch.
+    static func registerFaces() {
+        let urls = (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [])
+            + (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [])
+        CTFontManagerRegisterFontURLs(urls as CFArray, .process, true, nil)
+    }
+
+    private static let weights: [(Font.Weight, Int)] = [(.ultraLight, 100), (.thin, 200), (.light, 300),
+        (.regular, 400), (.medium, 500), (.semibold, 600), (.bold, 700), (.heavy, 800), (.black, 900)]
+    private static func number(_ weight: Font.Weight) -> Int { weights.first { $0.0 == weight }?.1 ?? 600 }
+    private static func weight(_ number: Int) -> Font.Weight { weights.first { $0.1 == number }?.0 ?? .semibold }
+
+    private static func uiStyle(_ style: Font.TextStyle) -> PlatformFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
+    }
     static let now = paper(0xc7332a, 0xee6a5e)  // now and overdue, nothing else
     static let mark = paper(0xb08423, 0xd8a94a)  // what needs you
+    static let breakInk = paper(0x2c6a61, 0x86c7bd)  // a break's days (the Mac's --fr-break): a soft teal, never a status
     /// Words on the navy ink: paper white on the light page's navy, the night's ink on the dark page's pale navy
     /// (13 Dec, the review: white on the pale navy read at 2 to 1).
     static let onAccent = paper(0xffffff, 0x0f1113)
     /// The navy behind white words the system draws (a row's swipe buttons): deep enough for them in the dark too.
-    static let deepAccent = paper(0x1b395e, 0x2c5282)
+    static var deepAccent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.deepHex(worn.accentHue)) }
 
+    /// What you're looking at: in the Mac's Heading face and weight (17 Dec), sized with the text style.
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
-        .system(style, design: .serif).weight(weight)
+        if let face = Ink.face(worn.headFont, worn.headWeight, number(weight)) {
+            return .custom(face, size: PlatformFont.preferredFont(forTextStyle: uiStyle(style)).pointSize, relativeTo: style)
+        }
+        return .system(style, design: .serif).weight(Self.weight(Ink.serifWeight(worn.headWeight, number(weight))))
     }
 
     static func printed(_ style: Font.TextStyle, _ weight: Font.Weight = .regular) -> Font {
         .system(style, design: .monospaced).weight(weight)
     }
 
+    /// One color in the light and one in the dark, as the device (or Friday's Theme) is.
     static func paper(_ light: UInt32, _ dark: UInt32) -> Color {
+        #if canImport(UIKit)
         Color(UIColor { trait in rgb(trait.userInterfaceStyle == .dark ? dark : light) })
+        #else
+        Color(NSColor(name: nil) { look in rgb(look.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light) })
+        #endif
     }
 
-    static func rgb(_ hex: UInt32) -> UIColor {
-        UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-                blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+    static func rgb(_ hex: UInt32) -> PlatformColor {
+        let (r, g, b) = (CGFloat((hex >> 16) & 0xff) / 255, CGFloat((hex >> 8) & 0xff) / 255, CGFloat(hex & 0xff) / 255)
+        #if canImport(UIKit)
+        return UIColor(red: r, green: g, blue: b, alpha: 1)
+        #else
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        #endif
     }
 
+    #if canImport(UIKit)
     /// Navigation titles in Friday's serif, as its pages head each place.
     static func titles() {
-        func serif(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
-            let base = UIFont.systemFont(ofSize: size, weight: weight)
+        func serif(_ size: CGFloat, _ weight: Int) -> UIFont {
+            if let face = Ink.face(worn.headFont, worn.headWeight, weight), let font = UIFont(name: face, size: size) {
+                return font  // the Mac's Heading face (17 Dec)
+            }
+            let w = Ink.serifWeight(worn.headWeight, weight)
+            let base = UIFont.systemFont(ofSize: size, weight: w >= 800 ? .heavy : w >= 700 ? .bold : .semibold)
             return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
         }
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, .bold)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, .semibold)]
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, 700)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, 600)]
     }
+    #endif
 }
 
 /// Friday's mark: the ring of the Mac's icon (Mac/Shared/FridayIcon.swift), filling clockwise from twelve as the week
@@ -73,7 +152,59 @@ extension View {
 
     /// A list on Friday's desk, its top edge solid, so what scrolls under the search field or the bar is hidden
     /// there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
+    #if canImport(UIKit)
     func onPaper() -> some View {
         scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
     }
+    #endif
 }
+
+/// A press said the moment it lands (17 Dec, the owner: "you know how the shading instantaneously shifts for a little to
+/// indicate a click"): in a scrolling page iOS holds a button's pressed look back on a quick tap, so a plain button
+/// showed nothing until its answer did. This one dims while pressed, holds that a beat after a quick tap, and ticks.
+struct Pressable: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Pressed(configuration: configuration) }
+
+    private struct Pressed: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var held = false
+
+        var body: some View {
+            let down = configuration.isPressed || held
+            configuration.label
+                .opacity(down ? 0.55 : 1)
+                .scaleEffect(down ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.1), value: down)
+                .onChange(of: configuration.isPressed) { _, pressed in
+                    guard !pressed else { return }
+                    held = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { held = false }
+                }
+                .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, now in now }
+        }
+    }
+}
+
+extension View {
+    /// A bordered or filled button's press, said at once: a quick dip and a tick as the tap lands (Pressable's, for
+    /// iOS's own styles, which a style of Friday's can't wrap).
+    func tapFeedback() -> some View { modifier(TapFeedback()) }
+}
+
+private struct TapFeedback: ViewModifier {
+    @State private var taps = 0
+    @State private var dip = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(dip ? 0.55 : 1)
+            .scaleEffect(dip ? 0.97 : 1)
+            .simultaneousGesture(TapGesture().onEnded {
+                taps += 1
+                withAnimation(.easeOut(duration: 0.06)) { dip = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { withAnimation(.easeOut(duration: 0.18)) { dip = false } }
+            })
+            .sensoryFeedback(.impact(weight: .light), trigger: taps)
+    }
+}
+

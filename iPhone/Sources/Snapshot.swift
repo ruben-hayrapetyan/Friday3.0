@@ -8,6 +8,8 @@ struct Snapshot: Decodable, Equatable {
 
     var version: Int
     var made: String
+    var alerts: Bool? = nil  // the Mac keeps events' alerts (21 Dec): an event's Alert row shows only then
+    var notifications: Telling.Said? = nil  // what the phone tells you, as the Mac does (21 Dec)
     var generation: Int
     var provisional: Bool? = nil  // the Mac's quick placement while it plans again: not its plan yet
     var timezone: String
@@ -36,6 +38,88 @@ struct Snapshot: Decodable, Equatable {
     // Past the week (11 Dec: "events far into the future don't show up"): Friday's plan to the end of its weeks, then
     // your calendars a year ahead as they are; taken into `plan` as it's read (taking(later:)), so every view has them
     var later: Plan? = nil
+    // Before today (17 Dec, the owner: "swipe to see prev dates", "4 weeks back"): the Plan page's answer for the days
+    // from `pastFrom` to today's start, taken into `plan` as it's read; none from a Mac that doesn't send it
+    var past: Plan? = nil
+    var pastFrom: String? = nil
+    // How the Mac looks (17 Dec, the user: "does the app copy over display settings from the real friday or not. if
+    // not it should"), and the week's first day; none from a Mac that doesn't send them: the phone's own
+    var look: LookOut? = nil
+    var weekStart: String? = nil
+    // Each day's sleep and break, from pastFrom to the end of the plan's weeks, and the deadlines a year ahead, as the
+    // Mac's calendar says them (17 Dec: its breaks, deadlines and sleep bands on the phone); none from an older Mac
+    var days: [CalendarDay]? = nil
+    var dues: [Due]? = nil
+    var breakDays: [BreakDay]? = nil  // each break day's list (vacation_day), to tick off (17 Dec: "Show + tick off")
+    var rules: [String: String]? = nil  // each rule's sentence by its name (the Rules page's): Try elsewhere's costs
+
+    /// A break day's list (VacationDayOut): what to get done that day, ticked off or not.
+    struct BreakDay: Codable, Equatable {
+        var date: String
+        var vacation: Break? = nil
+        var items: [BreakThing]
+    }
+
+    /// One thing on a break day's list (VacationThing): a task by name, no times.
+    struct BreakThing: Codable, Equatable {
+        var itemId: Int
+        var title: String
+        var area: String? = nil
+        var preset: String? = nil
+        var ticked: Bool
+        var done: Bool
+        var timedMin: Int
+    }
+
+    /// The break `date` is on, if any.
+    func breakOn(_ date: String) -> Break? { days?.first { $0.date == date }?.vacation }
+
+    /// A day as the Mac's calendar heads it (CalendarDay): its limit, its night (wind-down from `bedtime` to `core`,
+    /// the core night to the next morning's `wake`) and the break it's on.
+    struct CalendarDay: Codable, Equatable {
+        var date: String
+        var capHours: Double
+        var pace: String? = nil
+        var bedtime: String
+        var core: String
+        var wake: String
+        var vacation: Break? = nil
+    }
+
+    /// The break a day is on (VacationDay): Off or Light (about workMin of work), which of its days, its list so far.
+    struct Break: Codable, Equatable {
+        var id: Int
+        var name: String
+        var mode: String
+        var dayN: Int
+        var days: Int
+        var workMin: Int
+        var keepSleep: Bool? = nil
+        var things: Int? = nil
+        var ticked: Int? = nil
+    }
+
+    /// A deadline, as the Mac's calendar marks it (DueMarker).
+    struct Due: Codable, Equatable {
+        var itemId: Int
+        var title: String
+        var due: String
+    }
+
+    /// The Mac's Settings → Appearance, as its settings keep it (`look`, src/friday/core/settings.py Look).
+    struct LookOut: Codable, Equatable, Hashable {
+        var theme: String
+        var accentHue: Int
+        var blocks: String
+        var headFont: String
+        var headWeight: String
+        var hours: String
+        var deadlines: String
+        var todoRows: String
+
+        static let standard = LookOut(theme: "Match system", accentHue: 255, blocks: "Soft", headFont: "Serif",
+                                      headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact")
+    }
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
     static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)
@@ -46,7 +130,7 @@ struct Snapshot: Decodable, Equatable {
     /// its event, so it's itself.
     func live(_ b: Block) -> Block {
         if b.isFixed {  // an event as it is now: edited, its title and times (13 Dec, the review: the card kept the old)
-            let date = words.planningDay(b.start)
+            let date = Words.calendarDay(b.start)
             let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId && !$0.isAllDay }
                 .compactMap(Self.block(of:))
             return now.first { $0.key == b.key } ?? now.first ?? b
@@ -117,7 +201,7 @@ struct Snapshot: Decodable, Equatable {
         var id: String { name }
     }
 
-    struct Block: Decodable, Equatable, Identifiable {
+    struct Block: Codable, Equatable, Identifiable {  // Codable: a picked way's, kept with what's unanswered
         var key: String  // "T42@2026-10-20T14:00"
         var itemId: Int
         var title: String
@@ -169,6 +253,7 @@ struct Snapshot: Decodable, Equatable {
         var savesToCalendar: Bool? = nil  // changes made here are saved back to its calendar
         var location: String? = nil
         var notes: String? = nil
+        var alertMin: Int? = nil  // its alert, minutes before it starts; none: no alert (21 Dec)
         var ahead: Bool? = nil  // on your calendar past Friday's weeks: shown as it is, not Friday's yet
         var calendarRepeat: Bool? = nil  // one of a calendar's own repeats: Delete asks whether it goes there too
         var paint: String? { color ?? chromaColor ?? categoryColor ?? calendarColor }
@@ -260,6 +345,7 @@ struct Snapshot: Decodable, Equatable {
         var days: [MealDay]? = nil
         var next: String? = nil  // the meal it's time for, as the Mac's Now bar offers it ("Lunch?")
         var again: String? = nil  // the last one today, offered again ("Another dinner")
+        var routines: [String: Int]? = nil  // today's routine for each meal, by item id: started, that meal eaten (18 Dec)
 
         struct Meal: Decodable, Equatable {
             var id: Int
@@ -332,8 +418,16 @@ struct Snapshot: Decodable, Equatable {
             s.plan.blocks += later.blocks.filter { !keys.contains($0.key) }
             s.plan.fixed += later.fixed.filter { !ids.contains($0.id) }
         }
+        if let past {  // before the week: the days the Mac sent, each once
+            let keys = Set(s.plan.blocks.map(\.key)), ids = Set(s.plan.fixed.map(\.id))
+            s.plan.blocks = past.blocks.filter { !keys.contains($0.key) } + s.plan.blocks
+            s.plan.fixed = past.fixed.filter { !ids.contains($0.id) } + s.plan.fixed
+            let sat = Set((s.plan.sessions ?? []).map(\.key))
+            s.plan.sessions = (past.sessions ?? []).filter { !sat.contains($0.key) } + (s.plan.sessions ?? [])
+        }
         s.plan.fixed += ahead ?? []
         s.later = nil
+        s.past = nil
         s.ahead = nil
         return s
     }
@@ -379,9 +473,19 @@ struct Snapshot: Decodable, Equatable {
         let pastPlan = showing.pastPlan ?? showPastPlan ?? true
         let meals = eaten(now: now)
         let ate = Set(meals.map(\.itemId).filter { $0 > 0 })  // the routines a meal stands for: they give way
-        let on = { (b: Block) in w.planningDay(b.start) <= date && date <= w.planningDay(b.end) }
+        // the calendar's day, midnight to midnight, as the Mac's Plan page draws it (17 Dec): what runs over midnight
+        // shows on both days
+        // which are on this day, by their times read in place: an event is two dozen strings, and copying a calendar's
+        // year of them to look at two was most of the time a month took (22 Dec)
+        let covers = Words.covering(date)
+        let (blocks, fixed) = (plan.blocks, plan.fixed)
+        let todays = blocks.indices.filter { covers(blocks[$0].start, blocks[$0].end) }.map { blocks[$0] }
+        let dated = fixed.indices.filter { covers(fixed[$0].start ?? "", fixed[$0].end ?? "") }.map { fixed[$0] }
+        let on = { (b: Block) in covers(b.start, b.end) }
+        // a break day has a list, not times (17 Dec, as the Mac's Grid.tsx): its planned blocks aren't drawn
+        let away = Set((days ?? []).filter { $0.vacation != nil }.map(\.date))
         let work = showing.plan
-            ? plan.blocks.filter { w.planningDay($0.start) == date && (pastPlan || $0.state == nil)
+            ? todays.filter { (pastPlan || $0.state == nil) && !away.contains(Words.calendarDay($0.start))
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
         let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
             var b = sitting
@@ -390,10 +494,9 @@ struct Snapshot: Decodable, Equatable {
         }
         let did = sittings + meals.filter(on) + timing(now: now).filter(on)
         var seen = Set<String>()
-        let events = (plan.fixed + repeating(around: date)).compactMap { e -> Block? in
+        let events = (dated + repeating(around: date)).compactMap { e -> Block? in
             // on each day it covers (13 Dec, the review: a timed event past midnight, or over days, showed on its first)
-            guard let start = e.start, let end = e.end, !e.isAllDay, w.planningDay(start) <= date,
-                  date <= w.planningDay(Words.shifted(end, by: -1)),
+            guard let start = e.start, let end = e.end, covers(start, end), !e.isAllDay,
                   showing.shows(e), seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
             return Self.block(of: e)
         }
@@ -405,7 +508,7 @@ struct Snapshot: Decodable, Equatable {
     func event(of block: Block) -> Event? {
         guard block.isFixed else { return nil }
         return plan.fixed.first { $0.id == block.itemId }
-            ?? repeating(around: words.planningDay(block.start)).first { $0.id == block.itemId }
+            ?? repeating(around: Words.calendarDay(block.start)).first { $0.id == block.itemId }
     }
 
     /// An event at a time, as the calendar draws it.
@@ -425,11 +528,14 @@ struct Snapshot: Decodable, Equatable {
         var seen = Set<Int>()
         var out: [Block] = []
         for m in (meals.days ?? []).flatMap({ $0.meals ?? [] }) + (meals.eating.map { [$0] } ?? []) {
+            // one being eaten shows a minute at least, so it's there the moment it starts, as a timer is (17 Dec)
             guard !(m.skipped ?? false), let start = m.start, seen.insert(m.id).inserted,
-                  let end = m.end ?? now, end > start else { continue }
+                  let end = m.end ?? now.map({ max($0, Words.shifted(start, by: 1)) }), end > start else { continue }
             let of = m.itemId.flatMap { routine[$0] }
             let title = (m.nth ?? 1) > 1 ? Snapshot.mealLabel(m.kind, nth: m.nth ?? 1) : of?.title ?? Snapshot.mealLabel(m.kind)
-            out.append(Block(key: "M\(m.id)", itemId: m.itemId ?? -m.id, title: title, preset: of?.preset ?? "Routine",
+            // a meal of no routine stands for no to-do: its own id, never positive (one started here has the phone's
+            // negative id, and -id hid the to-do with that number until the Mac answered: 17 Dec)
+            out.append(Block(key: "M\(m.id)", itemId: m.itemId ?? -abs(m.id), title: title, preset: of?.preset ?? "Routine",
                              start: start, end: end, state: m.end == nil ? nil : "done", area: of?.area,
                              look: m.end == nil ? "eating" : "meal"))
         }
@@ -468,10 +574,12 @@ struct Snapshot: Decodable, Equatable {
 
     func allDay(_ date: String, showing: Showing = Showing()) -> [Event] {
         var seen = Set<String>()
-        return (plan.fixed + repeating(around: date)).filter { e in
-            guard e.isAllDay, let start = e.start, let end = e.end, showing.shows(e) else { return false }
-            return String(start.prefix(10)) <= date && date < String(end.prefix(10))
-                && seen.insert("\(e.title)\u{0}\(start)").inserted
+        let fixed = plan.fixed  // read in place, as `day` does
+        let dated = fixed.indices.filter { (fixed[$0].start ?? "~").prefix(10) <= date && date < (fixed[$0].end ?? "").prefix(10) }
+        return (dated.map { fixed[$0] } + repeating(around: date)).filter { e in
+            guard let start = e.start, let end = e.end, e.isAllDay, start.prefix(10) <= date, date < end.prefix(10),
+                  showing.shows(e) else { return false }
+            return seen.insert("\(e.title)\u{0}\(start)").inserted
         }
     }
 
@@ -532,7 +640,7 @@ struct Showing: Codable, Equatable {
 
 /// What a block or a dot is painted with: a pigment, a hue (an older tag's), the neutral gray, or Friday's ink
 /// (Paint.color draws each).
-enum Shade: Equatable {
+enum Shade: Codable, Hashable {  // Codable: carried to the glances (Glance.swift), which have no snapshot
     case pigment(String)
     case hue(Int)
     case neutral

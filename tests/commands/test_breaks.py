@@ -326,15 +326,12 @@ class TestLearning:
         return item
 
     def test_lengths_arent_learned_from_a_break(self, october: App) -> None:
-        from friday.commands.learned import learn_nightly
-        from friday.planner.store import kv_get
-
         october.do("vacation_add", name="Fall break", start="2026-10-01", end="2026-10-10")
         for n in range(8):
             self.finish(october, f"problem set {n + 1}", 400, n + 1)
         october.at("2026-10-12T09:00")
-        learn_nightly(october.conn, october.now_utc)
-        assert kv_get(october.conn, "learned_durations") is None
+        assert october.do("learning")["durations"] is None
+        assert october.do("add", text="problem set 9 #CS")["item"]["estimate"]["method"] == "usual"
 
     def test_insights_leave_break_days_out(self, october: App) -> None:
         october.do("vacation_add", name="Fall break", start="2026-10-01", end="2026-10-03")

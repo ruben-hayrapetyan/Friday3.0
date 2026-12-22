@@ -34,7 +34,28 @@ final class FridayPhoneReviewTour: XCTestCase {
         pause(4)  // the day: classes, work, meals; the timer docked over the tabs
         app.staticTexts["now.title"].tap()
         XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
-        pause(3)  // what's on now, opened
+        pause(3)  // what's on now, opened: a slice of the day, the time on the now line
+        app.swipeDown(velocity: .fast)
+        pause()
+        // 1.0.1 (16 Dec): something else timed alongside, from its card: two timers as equals, each its own Pause and
+        // Done
+        let paper = block("Research paper")
+        XCTAssert(paper.waitForExistence(timeout: 5))
+        paper.tap()
+        let along = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Alongside")).firstMatch
+        XCTAssert(along.waitForExistence(timeout: 5))
+        pause()
+        along.tap()
+        pause()
+        app.swipeDown(velocity: .fast)
+        let part = app.buttons.matching(identifier: "now.part").firstMatch
+        XCTAssert(part.waitForExistence(timeout: 5), "the Now bar in halves")
+        pause(2)
+        part.tap()
+        XCTAssert(app.staticTexts["now.sheet.title"].waitForExistence(timeout: 5))
+        pause(3)
+        app.buttons["Pause the timer on Research paper"].tap()  // one paused from its own column; the other goes on
+        pause(2)
         app.swipeDown(velocity: .fast)
         pause()
         // hold a block and drag it: pinned where it's let go, the Mac told

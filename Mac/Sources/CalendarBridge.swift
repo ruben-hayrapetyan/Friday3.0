@@ -304,7 +304,8 @@ enum MacWriter {
         return (String(occurrence[..<at]), Date(timeIntervalSince1970: TimeInterval(seconds)))
     }
 
-    /// Puts the job's times, and its title and place if it sends them, on the event; whether that changed anything.
+    /// Puts the job's times, and its title, place and alert if it sends them, on the event; whether that changed
+    /// anything.
     static func change(_ e: EKEvent, to job: [String: Any], calendar: Calendar = .current) -> Bool {
         var changed = false
         if let title = job["title"] as? String, e.title != title {
@@ -313,6 +314,16 @@ enum MacWriter {
         }
         if let location = job["location"] as? String, (e.location ?? "") != location {
             e.location = location.isEmpty ? nil : location  // "" takes the place off
+            changed = true
+        }
+        // its alert, sent when you changed it in Friday (21 Dec): its nearest alarm; ones farther out kept, so it stays
+        // the nearest; [] none at all
+        if let alerts = job["alerts"] as? [Int], MacPayload.alertMinutes(e) != alerts.first {
+            e.alarms = alerts.first.map { alert in
+                let farther = (e.alarms ?? []).filter { (MacPayload.minutes($0, before: e.startDate) ?? 0) > alert }
+                let nearest = (e.alarms ?? []).filter { MacPayload.minutes($0, before: e.startDate) == MacPayload.alertMinutes(e) }
+                return [EKAlarm(relativeOffset: TimeInterval(-alert * 60))] + farther.filter { !nearest.contains($0) }
+            }
             changed = true
         }
         let allDay = job["all_day"] as? Bool ?? false
@@ -396,6 +407,22 @@ enum MacPayload {
         return out
     }
 
+    /// Its alert (21 Dec): its alarm nearest it, minutes before it starts (EventKit keeps no order of them); nil for
+    /// none.
+    static func alertMinutes(_ e: EKEvent) -> Int? {
+        (e.alarms ?? []).compactMap { minutes($0, before: e.startDate) }.min()
+    }
+
+    /// An alarm's minutes before the start: one at a moment counts from it; an all-day event's from its midnight, as
+    /// Calendar sets them.
+    static func minutes(_ alarm: EKAlarm, before start: Date?) -> Int? {
+        if let at = alarm.absoluteDate {
+            guard let start else { return nil }
+            return max(0, Int((start.timeIntervalSince(at) / 60).rounded()))
+        }
+        return max(0, Int((-alarm.relativeOffset / 60).rounded()))
+    }
+
     static func event(_ e: EKEvent, seriesStart: Date? = nil) -> [String: Any]? {
         guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate else { return nil }
         let identifier = e.eventIdentifier ?? e.calendarItemIdentifier
@@ -410,6 +437,7 @@ enum MacPayload {
         if let location = e.location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty {
             out["location"] = location
         }
+        out["alert_min"] = alertMinutes(e).map { $0 as Any } ?? NSNull()  // none said: Friday gives it no alert
         if e.isAllDay {
             out["start"] = day(start)
             out["end"] = day(allDayEnd(start: start, end: end))

@@ -82,6 +82,7 @@ final class PhoneLinkService {
             let store = CloudStore(zoneName: PhoneLinkService.zone(isTest: TestUser.isTest))
             cloud = store
             link = PhoneLink(store: store, api: LocalFriday(base: Server.base), mac: PhoneLinkService.macID())
+            link?.made = { snapshot in Task { @MainActor in GlanceWriter.shared.take(snapshot) } }  // asked once, both
         }
         guard let link else { return }
         await link.round()

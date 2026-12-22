@@ -44,13 +44,53 @@ enum Lists {
         return "\(Words.weekday(day)) \(Int(day.suffix(2)) ?? 0)"
     }
 
-    /// Why a day has nothing listed: before today; past the year your calendars are read; nothing on your calendar
-    /// (past the week, where Friday's own work thins out); or nothing planned.
-    static func empty(_ day: String, today: String) -> String {
+    /// Why a day has nothing listed: before the days the Mac sent (today, from a Mac that sends no past; 17 Dec, the
+    /// four weeks before it); past the year your calendars are read; nothing on your calendar (past the week, where
+    /// Friday's own work thins out); or nothing planned.
+    static func empty(_ day: String, today: String, pastFrom: String? = nil) -> String {
         guard let gap = Words.days(from: today, to: day) else { return "Nothing planned." }
-        if gap < 0 { return "Before today: Friday on your Mac has the past." }
+        if gap < 0 {
+            guard let pastFrom else { return "Before today: Friday on your Mac has the past." }
+            if day < pastFrom { return "Before \(Words.dayLabel(pastFrom)): Friday on your Mac has the past." }
+            return "Nothing planned."
+        }
         if gap > 365 { return "Friday reads your calendars a year ahead." }
         return gap >= 7 ? "Nothing on your calendar." : "Nothing planned."
+    }
+
+    /// How far a to-do has come, in the Mac's words (todo/groups.ts progress): the share done and "45m of 2h", for the
+    /// two-line rows (17 Dec: the Mac's Rows, Two lines).
+    static func progress(_ t: Snapshot.Todo) -> (Double, String) {
+        if t.amount == "open" { return (0, "Fills free time") }
+        let done = t.doneMin ?? 0, total = done + (t.remainingMin ?? 0)
+        if total == 0 { return (0, "No length yet") }
+        if done == 0 { return (0, "\(Words.dur(total)) to do") }
+        return (Double(done) / Double(total), "\(Words.dur(done)) of \(Words.dur(total))")
+    }
+
+    /// "1 thing", "2 things" (breaks/words.ts things).
+    static func things(_ n: Int) -> String { "\(n) thing\(n == 1 ? "" : "s")" }
+
+    /// A break's note on its band (BreakRow.tsx): "Off", or "Light · about 2h a day".
+    static func breakNote(_ v: Snapshot.Break) -> String {
+        v.mode == "off" ? "Off" : "Light · about \(Words.dur(v.workMin)) a day"
+    }
+
+    /// A break day's line (BreakRow.tsx lineWords): "Off", "Nothing to do", "2 things to do" or "All done".
+    static func breakLine(_ v: Snapshot.Break) -> String {
+        if v.mode == "off" { return "Off" }
+        let all = v.things ?? 0
+        if all == 0 { return "Nothing to do" }
+        let left = all - (v.ticked ?? 0)
+        return left > 0 ? "\(things(left)) to do" : "All done"
+    }
+
+    /// Today's list in the Now bar's words (Dock.tsx BreakTap): "2 things to do today", "today's list is done", or
+    /// "nothing to do today".
+    static func breakToday(_ day: Snapshot.BreakDay) -> String {
+        if day.vacation?.mode == "off" || day.items.isEmpty { return "nothing to do today" }
+        let left = day.items.filter { !$0.ticked }.count
+        return left > 0 ? "\(things(left)) to do today" : "today's list is done"
     }
 
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
@@ -160,18 +200,81 @@ extension Snapshot {
     }
 }
 
+/// What the month's grid says of each day: how many things are on it, and up to three of their shades, one each. Kept
+/// while the snapshot and your switches stay as they are, so a page sliding by isn't worked out again (22 Dec).
+final class MonthMarks {
+    struct Mark: Equatable {
+        var things: Int
+        var shades: [Shade]
+    }
+
+    private var from: (s: Snapshot, showing: Showing)?
+    private var kept: [String: Mark] = [:]
+    private(set) var drawing = 0  // one more with each change of what's marked
+
+    /// The marks of this snapshot, shown with these switches: asked for once a drawing.
+    func of(_ s: Snapshot, _ showing: Showing) -> MonthMarks {
+        if from?.s != s || from?.showing != showing { (kept, drawing) = ([:], drawing + 1) }
+        from = (s, showing)
+        return self
+    }
+
+    func day(_ day: String) -> Mark {
+        if let mark = kept[day] { return mark }
+        guard let (s, showing) = from else { return Mark(things: 0, shades: []) }
+        let things = s.day(day, showing: showing)
+        var seen = Set<Shade>()
+        let shades = s.allDay(day, showing: showing).map { Shade.pigment($0.paint ?? "graphite") }
+            + things.filter { $0.held != "off" }.map(s.shade(of:))  // one you're not going to: no dot
+        let mark = Mark(things: things.count, shades: Array(shades.filter { seen.insert($0).inserted }.prefix(3)))
+        kept[day] = mark
+        return mark
+    }
+}
+
 /// A month's days in weeks from Sunday, as Calendar lays them out; and the first day of the months before and after.
 struct MonthGrid: Equatable {
     var weeks: [[String?]] = []
     var before: String?
     var after: String?
 
-    init(of day: String) {
+    /// The most weeks a month needs: every page of the month is this tall, so the day's list under it keeps its place.
+    static let rows = 6
+
+    /// The months the phone pages through, one a page: today's, and twenty years of them either way.
+    static let pages = 481
+
+    /// The 1st of the month on page `index`; none past either end.
+    static func month(at index: Int, around today: String) -> String? {
+        guard (0..<pages).contains(index), let parts = Words.ymd(today) else { return nil }
+        let months = parts.year * 12 + parts.month - 1 + index - pages / 2
+        return String(format: "%04d-%02d-01", months / 12, months % 12 + 1)
+    }
+
+    /// The page `day`'s month is on.
+    static func index(of day: String, around today: String) -> Int? {
+        guard let there = Words.ymd(day), let here = Words.ymd(today) else { return nil }
+        let index = (there.year - here.year) * 12 + there.month - here.month + pages / 2
+        return (0..<pages).contains(index) ? index : nil
+    }
+
+    /// The week's days as the Mac names them (settings `time.week_start`), Sunday first.
+    static let days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+
+    /// The letters over the grid, from `weekStart`.
+    static func letters(_ weekStart: String) -> [String] {
+        let all = ["S", "M", "T", "W", "T", "F", "S"], from = days.firstIndex(of: weekStart) ?? 1
+        return (0..<7).map { all[(from + $0) % 7] }
+    }
+
+    /// `day`'s month in weeks from `weekStart` (17 Dec: the Mac's, as its month draws them; Monday unless it says).
+    init(of day: String, weekStart: String = "mon") {
         guard let parts = Words.ymd(day), let first = Words.utcDate((parts.year, parts.month, 1)) else { return }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let length = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
-        let lead = calendar.component(.weekday, from: first) - 1  // Sunday first
+        let from = Self.days.firstIndex(of: weekStart) ?? 1
+        let lead = (calendar.component(.weekday, from: first) - 1 - from + 7) % 7
         let days: [String?] = Array(repeating: nil, count: lead)
             + (1...length).map { String(format: "%04d-%02d-%02d", parts.year, parts.month, $0) }
         weeks = stride(from: 0, to: days.count, by: 7).map { i in

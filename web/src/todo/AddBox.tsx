@@ -18,6 +18,7 @@ import { dur, when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { DuePicker, LengthPicker, ListPicker, type Repeat, RepeatPicker, repeatLabel } from "./Pickers"
+import type { AddHint } from "@/now/instant"
 
 type Field = "preset" | "area" | "due" | "length" | "repeat"
 interface Manual {
@@ -67,7 +68,8 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   // What the AI read, when you asked it, stands in for the grammar's reading until the line changes.
   const parsed = readFields(ai.fields ?? reading?.fields ?? {})
   const unread = !!reading && !reading.spans.length && text.trim().split(/\s+/).length > 2 && !ai.fields
-  const add = useAdd()
+  const hint = useRef<AddHint>({}) // what was read of the line being sent: its stand-in's title and due
+  const add = useAdd(() => hint.current)
   const presets = usePresets()
   const areas = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
   // In a section, its kind stands over Friday's guess from the words; a tag you typed (#psych) stands over its tag.
@@ -118,9 +120,14 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     reset()
     line.current?.focus()
     sending.current = false
+    hint.current = {}
     if (!anyway && !("due" in manual) && !manual.repeat && !longTerm) {
       // The line as read now, not the reading of a moment ago: "pset due today" and a quick Enter has a due.
-      const read = fields ? readFields(fields) : await query("parse", { text: sent }).then((p) => readFields(p.fields ?? {}), () => parsed)
+      let title: string | null = null
+      const read = fields
+        ? readFields(fields)
+        : await query("parse", { text: sent }).then((p) => ((title = typeof p.fields?.title === "string" ? p.fields.title : null), readFields(p.fields ?? {})), () => parsed)
+      hint.current = { title, due: read.due }
       // No due: back in the box to ask, unless you've gone on to the next line (it's added as it is, not lost)
       if (!read.due && !read.every && !(line.current?.value ?? "").trim()) {
         setText(sent)

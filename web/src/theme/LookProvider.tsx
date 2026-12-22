@@ -1,9 +1,10 @@
 // The look in effect, for every component: change it from Settings, read area colors anywhere.
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useAreas, useSettings } from "@/hooks/queries"
+import { useCommand } from "@/hooks/useCommand"
 import { PIGMENTS, pigment } from "@/lib/pigments"
-import { applyLook, areaHex, isLight, loadLook, type Look, saveLook } from "./look"
+import { applyLook, areaHex, DEFAULT_LOOK, isLight, keptHere, loadLook, type Look, saveLook, type SharedLook, sharedOf, wearing } from "./look"
 import { type Kind, type Skin, skin } from "./skin"
 
 interface LookContext {
@@ -31,13 +32,18 @@ export function LookProvider({ children }: { children: ReactNode }) {
     media.addEventListener("change", follow)
     return () => media.removeEventListener("change", follow)
   }, [look])
-  const setLook = useCallback((change: Partial<Look> | null) => {
-    setState((old) => {
-      const next = change === null ? loadDefault() : { ...old, ...change }
-      saveLook(next)
-      return next
-    })
-  }, [])
+  const keep = useKeptLook(look, setState)
+  const setLook = useCallback(
+    (change: Partial<Look> | null) => {
+      setState((old) => {
+        const next = change === null ? loadDefault() : { ...old, ...change }
+        saveLook(next)
+        return next
+      })
+      keep(change)
+    },
+    [keep],
+  )
   const hues = useAreaHues()
   const taken = useEventPaints()
   const value = useMemo<LookContext>(() => {
@@ -54,6 +60,42 @@ export function LookProvider({ children }: { children: ReactNode }) {
     return { look, light, setLook, color, skinOf: (kind, area, x, preset) => skin(kind, paint(kind, area, preset), look, light, x) }
   }, [look, light, setLook, hues, taken])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+/** The look kept with your settings (`look`), worn here once they've come, and kept there as it changes here; saved
+ * quietly, as a view is (no toast, the plan isn't asked to change). A look this window kept before moves there once,
+ * when they have none. Returns: keep a change made here. */
+function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (change: Partial<Look> | null) => void {
+  const settings = useSettings().data as { look?: SharedLook | null } | undefined
+  const save = useCommand("settings_set", {
+    quiet: true,
+    optimistic: (client, input) => client.setQueryData(["settings"], (was: Record<string, unknown> | undefined) => (was ? { ...was, [input.key]: input.value } : was)),
+  })
+  const current = useRef(look)
+  current.current = look
+  const kept = settings?.look
+  const loaded = !!settings
+  useEffect(() => {
+    if (!loaded) return
+    if (kept) {
+      setState((old) => {
+        const worn = wearing(old, kept)
+        if (JSON.stringify(worn) === JSON.stringify(old)) return old
+        saveLook(worn)
+        return worn
+      })
+    } else if (kept === null && keptHere()) {
+      save({ key: "look", value: sharedOf(current.current) })
+    }
+  }, [loaded, JSON.stringify(kept)]) // eslint-disable-line react-hooks/exhaustive-deps
+  return useCallback(
+    (change: Partial<Look> | null) => {
+      const next = change === null ? DEFAULT_LOOK : { ...current.current, ...change } // reset: the default, everywhere
+      const shared = sharedOf(next)
+      if (JSON.stringify(shared) !== JSON.stringify(sharedOf(current.current)) || change === null) save({ key: "look", value: shared })
+    },
+    [save],
+  )
 }
 
 function loadDefault(): Look {

@@ -12,6 +12,7 @@ import { Dropdown } from "@/components/fr/Dropdown"
 import { Chip, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { rememberTogether, runCommand, undoAll } from "@/hooks/useCommand"
+import { undoes } from "@/hooks/useKeys"
 import { useAreas } from "@/hooks/queries"
 import { dur } from "@/lib/format"
 import { aboveDock } from "@/now/dockRoom"
@@ -53,7 +54,7 @@ export function useGroup(items: Item[], onClear: () => void): Group {
     }
     setBusy(null)
     rememberTogether(ids) // ⌘Z takes back all of them, after the toast has gone too
-    if (ids.length) toast({ message: `${said}. ⌘Z undoes it`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+    if (ids.length) toast({ message: `${said}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
     if (clear) onClear()
   }
   const each: Group["each"] = (what, said, run, clear) => together(what, said, items.map((i) => () => run(i)), clear)

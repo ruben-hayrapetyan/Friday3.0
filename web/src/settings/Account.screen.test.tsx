@@ -175,9 +175,10 @@ describe("Phone", () => {
 })
 
 type Status = Record<string, unknown>
-const version = (v: string, notes: Partial<Record<"new" | "changed" | "fixed", string[]>> = {}) => ({ version: v, released: "2026-11-10", summary: `Friday ${v} plans around your shifts.`, new: [], changed: [], fixed: [], ...notes })
+/** A version as the server sends it: its whole number, and as people see it (16 Dec: never the last number). */
+const version = (v: string, notes: Partial<Record<"new" | "changed" | "fixed", string[]>> = {}, shown = v) => ({ version: v, shown, released: "2026-11-10", summary: `Friday ${shown} plans around your shifts.`, new: [], changed: [], fixed: [], ...notes })
 /** Up to date, looked 5 minutes ago by the page's clock: read when a test runs, after setup has set that clock. */
-const idle = (): Status => ({ checks: true, have: "0.3.3", last_checked: new Date(Date.now() - 5 * 60_000).toISOString(), state: "idle", progress: 0, message: null, versions: [], popup: false, whats_new: [], restart: "now", staged: null })
+const idle = (): Status => ({ checks: true, have: "0.3.3", have_shown: "0.3.3", last_checked: new Date(Date.now() - 5 * 60_000).toISOString(), state: "idle", progress: 0, message: null, versions: [], popup: false, whats_new: [], restart: "now", staged: null })
 
 describe("Updates", () => {
   it("says this copy doesn't look for updates, and when an update goes in", async () => {
@@ -353,6 +354,42 @@ describe("Updates", () => {
     await openFriday("/settings/updates")
     await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "install", app: "/Users/alex/Library/Caches/Friday/Friday.app" }))
     expect(await screen.findByText("Friday is restarting into it…")).toBeTruthy()
+  })
+
+  // 16 Dec, the owner: everyone's versions end in .0 and test users' in .1, and nobody sees that last number
+  it("shows everyone's versions without their last number", async () => {
+    const mine = { ...idle(), have: "0.8.0.0", have_shown: "0.8.0", versions: [version("0.8.2.0", {}, "0.8.2"), version("0.8.1.0", {}, "0.8.1")] }
+    undo.push(answer("update_status", () => ({ json: mine })))
+    const { user } = await openFriday("/settings/updates")
+    expect(await screen.findByText("Friday 0.8.2 is out")).toBeTruthy()
+    expect(screen.getByText("You have 0.8.0 · Looked 5 minutes ago")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "See what's new" }))
+    const popup = await screen.findByRole("dialog")
+    expect(within(popup).getByText("Friday 0.8.2 is ready")).toBeTruthy()
+    expect(within(popup).getByText("You have 0.8.0")).toBeTruthy()
+    expect(within(popup).getByText("Friday 0.8.1")).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/0\.8\.[0-2]\.0/)
+  })
+
+  it("shows a test users' version as theirs, without its last number", async () => {
+    const mine = { ...idle(), have: "0.9.0.1", have_shown: "0.9.0 (test)", versions: [{ ...version("0.9.1.1", {}, "0.9.1 (test)"), test: true }] }
+    undo.push(answer("update_status", () => ({ json: mine })))
+    const { user } = await openFriday("/settings/updates")
+    expect(await screen.findByText("Friday 0.9.1 (test) is out")).toBeTruthy()
+    expect(screen.getByText("You have 0.9.0 (test) · Looked 5 minutes ago")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "See what's new" }))
+    const popup = await screen.findByRole("dialog")
+    expect(within(popup).getByText("Friday 0.9.1 (test) is ready")).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/0\.9\.[01]\.1/)
+  })
+
+  it("says what changed in a version just opened as people see its number", async () => {
+    const status: Status = { ...idle(), have: "0.8.0.0", have_shown: "0.8.0", whats_new: [version("0.8.0.0", { changed: ["Timers side by side"] }, "0.8.0")] }
+    undo.push(answer("update_status", () => ({ json: status })))
+    await openFriday("/")
+    const popup = await screen.findByRole("dialog")
+    expect(within(popup).getByText("What's new in Friday 0.8.0")).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/0\.8\.0\.0/)
   })
 
   it("says what changed in the version that just opened, once", async () => {

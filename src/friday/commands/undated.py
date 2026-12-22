@@ -21,17 +21,20 @@ def sittings(ctx: Ctx) -> list[tuple]:
     had any tasks that had no due date"; the steps of a project left to Friday to time had been asked about)."""
     found = rows(
         ctx.conn,
-        "SELECT p.start_utc, p.end_utc FROM progress p JOIN items i ON i.id = p.item_id AND i.user_id = p.user_id "
+        "SELECT p.start_utc, p.end_utc, p.created_utc FROM progress p "
+        "JOIN items i ON i.id = p.item_id AND i.user_id = p.user_id "
         "LEFT JOIN items par ON par.id = i.parent_id "
         f"WHERE p.user_id = ? AND p.source IN ({', '.join('?' * len(SOURCES))}) AND p.start_utc IS NOT NULL "
         "AND p.end_utc IS NOT NULL AND p.start_utc >= ? AND COALESCE(i.due_utc, par.due_utc) IS NULL "
         "AND i.when_kind != 'fixed'",
         [ctx.user_id, *SOURCES, format_utc(ctx.now_utc - WINDOW_DAYS * 1440)],
     )
+    # each on the clock it was worked by (19 Dec: read in the zone now, after a move 2-4pm was asked about as 11am-1pm)
+    zone = lambda r: ctx.zone_written(r, r["start_utc"])  # noqa: E731
     return [
         (
-            to_local(parse_utc(r["start_utc"]), ctx.tz).replace(tzinfo=None),
-            to_local(parse_utc(r["end_utc"]), ctx.tz).replace(tzinfo=None),
+            to_local(parse_utc(r["start_utc"]), zone(r)).replace(tzinfo=None),
+            to_local(parse_utc(r["end_utc"]), zone(r)).replace(tzinfo=None),
         )
         for r in found
     ]

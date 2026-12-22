@@ -1,10 +1,11 @@
-"""Learned durations and the learned energy map through the registry (DESIGN §21.7)."""
+"""What Friday's lengths learn from (DESIGN §6.6; the rule itself: tests/estimate, tests/commands/test_friday_decides)
+and the learned energy map (§21.7), through the registry."""
 
 from pathlib import Path
 
 import pytest
 
-from friday.commands.learned import learn_lengths_soon, learn_nightly
+from friday.commands.learned import learn_nightly
 from friday.core.db import connect
 from friday.planner.service import replan
 from friday.planner.snapshot import take_snapshot
@@ -29,19 +30,8 @@ def finish(app: App, title: str, minutes: int, day: int) -> None:
     app.do("done", id=item)
 
 
-def test_new_items_use_learned_lengths_once_approved(app: App) -> None:
-    for n in range(8):
-        finish(app, f"problem set {n + 1}", 180, n + 1)
-    app.at("2026-10-12T09:00")
-    learn_nightly(app.conn, app.now_utc)
-    assert kv_get(app.conn, "learned_durations")["model"]["n"] == 8
-    before = app.do("add", text="problem set 9 #CS")["item"]["estimate"]["method"]
-    assert before != "learned"  # suggest mode: waits for approval
-    app.do("learn_module", module="durations", use=True)
-    flexible = app.do("add", text="problem set 10 #CS")["item"]
-    hard = app.do("add", text="problem set 11 #CS due fri 17:00")["item"]
-    assert flexible["estimate"]["method"] == "learned" and abs(flexible["duration_min"] - 180) <= 30
-    assert hard["duration_min"] > flexible["duration_min"]  # the cautious p80 for hard work
+def new_length(app: App, title: str = "problem set 9") -> dict:
+    return app.do("add", text=f"{title} #CS")["item"]["estimate"]
 
 
 def test_a_break_teaches_nothing(app: App) -> None:
@@ -50,8 +40,7 @@ def test_a_break_teaches_nothing(app: App) -> None:
     for n in range(8):
         finish(app, f"problem set {n + 1}", 400, n + 1)
     app.at("2026-10-12T09:00")
-    learn_nightly(app.conn, app.now_utc)
-    assert kv_get(app.conn, "learned_durations") is None
+    assert new_length(app) == {"method": "usual", "like": 0}
 
 
 def test_push_and_easy_days_teach_lengths_too(app: App) -> None:
@@ -63,8 +52,7 @@ def test_push_and_easy_days_teach_lengths_too(app: App) -> None:
     for n in range(8):
         finish(app, f"problem set {n + 1}", 180, n + 1)
     app.at("2026-10-12T09:00")
-    learn_nightly(app.conn, app.now_utc)
-    assert kv_get(app.conn, "learned_durations")["model"]["n"] == 8
+    assert new_length(app)["range_min"] == [180, 180] and new_length(app)["like"] == 5
 
 
 def test_hours_where_planned_work_keeps_slipping_get_a_price_once_approved(app: App) -> None:
@@ -91,48 +79,49 @@ def test_hours_where_planned_work_keeps_slipping_get_a_price_once_approved(app: 
     assert take_snapshot(app.conn, app.now_utc).settings["energy_map"][weekday][cell] > 0
 
 
-def test_a_reset_forgets_both(app: App) -> None:
+def test_a_reset_forgets_the_lengths_timed_before_it(app: App) -> None:
     for n in range(8):
         finish(app, f"problem set {n + 1}", 180, n + 1)
     app.at("2026-10-12T09:00")
-    learn_nightly(app.conn, app.now_utc)
+    assert new_length(app)["method"] == "similar"
     app.do("learn_reset", module="durations")
-    assert kv_get(app.conn, "learned_durations") is None
+    assert new_length(app)["method"] == "usual"
 
 
 def test_the_learning_query_says_how_many_timed_things_lengths_wait_for(app: App) -> None:
-    """Insights' "So far" (27 Oct): lengths are learned from five finished things you timed; done without a time
-    teaches nothing."""
-    assert app.do("learning")["progress"]["lengths"] == {"have": 0, "need": 5, "aside": 0}
+    """Insights' "So far" (27 Oct): lengths are learned from finished things you timed, from the first one (22 Dec;
+    five before); done without a time teaches nothing."""
+    assert app.do("learning")["progress"]["lengths"] == {"have": 0, "need": 1, "aside": 0}
     for n in range(3):
         finish(app, f"problem set {n + 1}", 90, n + 1)
     untimed = app.do("add", text="essay #CS ~1h")["item"]["id"]
     app.do("done", id=untimed)
-    assert app.do("learning")["progress"]["lengths"] == {"have": 3, "need": 5, "aside": 0}
+    assert app.do("learning")["progress"]["lengths"] == {"have": 3, "need": 1, "aside": 0}
     assert app.do("learning")["progress"]["order"] == {"have": 0, "need": 4}
 
 
-def test_in_auto_mode_lengths_wait_until_they_predict_better_and_hours_are_used_at_once(app: App) -> None:
-    for n in range(8):
-        finish(app, f"problem set {n + 1}", 180, n + 1)
-    app.at("2026-10-12T09:00")
-    learn_nightly(app.conn, app.now_utc)
+def test_in_auto_mode_hours_are_used_at_once(app: App) -> None:
     prices = [[0.0] * 48 for _ in range(7)]
     prices[0][40] = 2.0  # Monday 8pm
     kv_set(app.conn, "learned_energy", {"prices": prices, "observations": 5})
-    app.do("settings_set", key="learn", value={"durations": "auto", "energy": "auto"})
-    kv_set(app.conn, "learned_durations", kv_get(app.conn, "learned_durations") | {"better": False})
+    app.do("settings_set", key="learn", value={"energy": "auto"})
     learned = app.do("learning")
-    assert learned["durations"]["in_use"] is False and learned["energy"]["in_use"] is True
+    assert learned["energy"]["in_use"] is True
     assert learned["energy"]["worst"] == [{"day": "Mon", "time": "20:00", "price": 2.0}]
-    kv_set(app.conn, "learned_durations", kv_get(app.conn, "learned_durations") | {"better": True})
-    assert app.do("learning")["durations"]["in_use"] is True
+
+
+def test_lengths_set_to_off_in_settings_are_each_kinds_usual_one(app: App) -> None:
+    for n in range(8):
+        finish(app, f"problem set {n + 1}", 180, n + 1)
+    app.do("settings_set", key="learn", value={"durations": "off"})
+    assert new_length(app)["method"] == "usual"
+    assert app.do("learning")["durations"] == {"in_use": False, "n": 8}
 
 
 def test_nothing_is_learned_before_friday_knows_your_timezone(tmp_path: Path) -> None:
     conn = connect(tmp_path / "fresh.db")
     learn_nightly(conn, 0)
-    assert kv_get(conn, "learned_durations") is None and kv_get(conn, "learned_energy") is None
+    assert kv_get(conn, "learned_energy") is None
 
 
 def test_using_what_isnt_learned_yet_says_so(app: App) -> None:
@@ -145,18 +134,18 @@ def test_using_what_isnt_learned_yet_says_so(app: App) -> None:
 # Friday replanned anyway. A change that writes nothing, or only how new items are estimated, asks for no new plan.
 def test_the_switch_with_nothing_learned_doesnt_replan(app: App) -> None:
     out = app.full("learn_module", payload={"module": "durations", "use": True}, provisional=False)
-    assert out.result["message"] == "On: Friday adjusts new estimates once it has learned how long things take"
+    assert out.result["message"] == "New lengths come from what you timed"
     assert out.generation is None and out._placing is None
 
 
-def test_learned_lengths_change_new_items_only_so_no_replan(app: App) -> None:
+def test_the_switch_changes_new_items_only_so_no_replan(app: App) -> None:
     for n in range(8):
         finish(app, f"problem set {n + 1}", 180, n + 1)
     app.at("2026-10-12T09:00")
-    learn_nightly(app.conn, app.now_utc)
-    out = app.full("learn_module", payload={"module": "durations", "use": True}, provisional=False)
-    assert out.result["message"] == "Using learned durations" and out.generation is None
-    assert kv_get(app.conn, "learned_durations")["approved"]  # still kept: new items use them
+    made = app.do("add", text="problem set 9 #CS")["item"]
+    out = app.full("learn_module", payload={"module": "durations", "use": False}, provisional=False)
+    assert out.result["message"] == "New lengths are each kind's usual one" and out.generation is None
+    assert app.do("item", id=made["id"])["item"]["duration_min"] == made["duration_min"]  # it keeps its length
 
 
 def test_learned_hours_do_replan(app: App) -> None:
@@ -166,16 +155,15 @@ def test_learned_hours_do_replan(app: App) -> None:
 
 
 # 22 Nov: a tester with 14 timed things was told Friday needed a few more. The count read every timed thing, the
-# learner only those on usual-pace days (not a break, not another pace), and it learned only overnight.
+# learner only those on usual-pace days (not a break, not another pace).
 def test_the_count_is_what_the_learner_learns_from(app: App) -> None:
     # a break sets timed work aside; any pace counts (23 Nov, "Count every day")
     app.at("2026-09-30T09:00").do("vacation_add", name="Sick", start="2026-10-01", end="2026-10-14", mode="light")
     for n in range(8):
         finish(app, f"problem set {n + 1}", 400, n + 1)
     app.at("2026-10-12T09:00")
-    assert app.do("learning")["progress"]["lengths"] == {"have": 0, "need": 5, "aside": 8}
-    learn_nightly(app.conn, app.now_utc)
-    assert kv_get(app.conn, "learned_durations") is None  # what it said: nothing to learn from
+    assert app.do("learning")["progress"]["lengths"] == {"have": 0, "need": 1, "aside": 8}
+    assert app.do("learning")["durations"] is None  # what it said: nothing to learn from
 
 
 def test_easy_days_count_in_insights_as_in_the_learner(app: App) -> None:
@@ -185,16 +173,33 @@ def test_easy_days_count_in_insights_as_in_the_learner(app: App) -> None:
     for n in range(8):
         finish(app, f"problem set {n + 1}", 180, n + 1)
     app.at("2026-10-12T09:00")
-    assert app.do("learning")["progress"]["lengths"] == {"have": 8, "need": 5, "aside": 0}
+    assert app.do("learning")["progress"]["lengths"] == {"have": 8, "need": 1, "aside": 0}
 
 
-def test_enough_timed_is_learned_at_once_not_overnight(app: App) -> None:
-    for n in range(4):
-        finish(app, f"problem set {n + 1}", 180, n + 1)
-    learn_lengths_soon(app.conn, app.now_utc)
-    assert kv_get(app.conn, "learned_durations") is None  # four: not yet
-    finish(app, "problem set 5", 180, 5)
-    assert app.do("learning")["progress"]["lengths"] == {"have": 5, "need": 5, "aside": 0}
-    learn_lengths_soon(app.conn, app.now_utc)
-    assert kv_get(app.conn, "learned_durations")["model"]["n"] == 5
-    assert app.do("learning")["durations"]["n"] == 5 and not app.do("learning")["durations"]["in_use"]  # still asks
+def test_what_you_timed_is_learned_at_once_not_overnight(app: App) -> None:
+    assert new_length(app)["method"] == "usual"
+    finish(app, "problem set 1", 180, 1)
+    assert new_length(app)["like"] == 1
+    assert app.do("learning")["durations"] == {"in_use": True, "n": 1}
+
+
+def test_slipping_hours_learned_before_a_move_stay_their_hours(app: App) -> None:
+    """19 Dec, the timezone audit: the map read each past half hour in Friday's zone now; after New York -> Los
+    Angeles, Monday's 3pm that never happens was learned as noon. Each half hour is read where it was planned."""
+    for day in (5, 12, 19, 26):
+        app.at(f"2026-10-{day:02d}T08:00")
+        late = app.do("add", text="deep work @deep ~1h")["item"]["id"]
+        early = app.do("add", text="morning work @deep ~1h")["item"]["id"]
+        app.do("pin", id=late, start=f"2026-10-{day:02d}T15:00", kind="locked")
+        app.do("pin", id=early, start=f"2026-10-{day:02d}T10:00", kind="locked")
+        replan(app.conn, app.now_utc)
+        app.at(f"2026-10-{day:02d}T18:00").do("review_submit", entries=[
+            {"block_key": f"T{late}@2026-10-{day:02d}T15:00", "status": "not_done"},
+            {"block_key": f"T{early}@2026-10-{day:02d}T10:00", "status": "done"},
+        ])  # fmt: skip
+        app.do("drop", id=late)
+        app.do("done", id=early)
+    app.at("2026-10-28T09:00")
+    app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 3})
+    learn_nightly(app.conn, app.now_utc)
+    assert app.do("learning")["energy"]["worst"][0]["time"] in ("15:00", "15:30")

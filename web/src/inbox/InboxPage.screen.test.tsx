@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { fromMin, toMin } from "@/lib/time"
-import { friday, openFriday, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 
 type Suggestion = { id: number; command: string; input: Record<string, unknown> }
 type Inbox = { suggestions: Suggestion[]; set_aside: { id: number; title: string }[] }
@@ -181,7 +181,15 @@ describe("the Inbox", () => {
       expect(screen.getByText(s.why)).toBeTruthy()
     }
     expect(set_aside[0].why).toMatch(/^(You have|Done:) /)
-    await user.click(screen.getAllByRole("button", { name: "Add anyway" })[0])
+    // out of what's set aside at once, before Friday answers (20 Dec, goal 3: "every action shows at once")
+    const held = holdCommand("suggestion_restore")
+    try {
+      await user.click(screen.getAllByRole("button", { name: "Add anyway" })[0])
+      await waitFor(() => expect(screen.queryByRole("button", { name: `Set aside: ${set_aside.length} you have already` })).toBeNull(), { timeout: 1500 })
+    } finally {
+      held.release()
+      held.restore()
+    }
     expect((await waitForSent("suggestion_restore")).body).toEqual({ id: set_aside[0].id })
     await waitFor(async () => expect((await friday.q<Inbox>("inbox")).suggestions.some((s) => s.id === set_aside[0].id)).toBe(true))
   })
@@ -335,7 +343,15 @@ describe("work archived when its due passed", () => {
     const box = await screen.findByRole("region", { name: "Archived at its due" }, { timeout: 10_000 })
     const one = within(box).getByRole("group", { name: "CHEM 2090 brain dump study" })
     expect(within(one).getByText("Its exam is over")).toBeTruthy()
-    await user.click(within(one).getByRole("button", { name: "Bring back" }))
+    // out of the archived list at once, before Friday answers (20 Dec, goal 3), as OK's is
+    const held = holdCommand("archived_restore")
+    try {
+      await user.click(within(one).getByRole("button", { name: "Bring back" }))
+      await waitFor(() => expect(within(box).queryByRole("group", { name: "CHEM 2090 brain dump study" })).toBeNull(), { timeout: 1500 })
+    } finally {
+      held.release()
+      held.restore()
+    }
     expect((await waitForSent("archived_restore")).body).toEqual({ id: kept })
     await waitFor(async () => expect((await friday.q<{ item: { status: string; expires: boolean | null } }>("item", { id: String(kept) })).item).toMatchObject({ status: "todo", expires: false }))
     const other = await within(box).findByRole("group", { name: "CHEM 2090 formula sheet" })

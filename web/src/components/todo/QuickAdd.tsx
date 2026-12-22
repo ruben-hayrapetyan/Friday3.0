@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react"
 import { command, errorWords, query, type Schemas } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
+import { type AddHint, addedStandIn } from "@/now/instant"
 
 type Parsed = Schemas["ParseOutput"]
 
@@ -24,9 +25,11 @@ export function useParsed(text: string): Parsed | null {
   return parsed
 }
 
-export function useAdd() {
+/** Add, shown in the lists at once (now/instant.ts addedStandIn); `hint`, what the box read of the line just before. */
+export function useAdd(hint: () => AddHint = () => ({})) {
   return useCommand("add", {
     label: (out) => `Added ${out.result.item?.title ?? ""}${out.result.occurrences ? ` (${out.result.occurrences})` : ""}`,
+    optimistic: (client, input) => addedStandIn(client, input as Record<string, unknown>, hint()),
   })
 }
 

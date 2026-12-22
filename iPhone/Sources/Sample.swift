@@ -18,7 +18,7 @@ final class SampleStore: RecordStore {
         "reopen": "Open again", "skip": "Skipped", "drop": "Deleted", "pin": "Pinned", "unpin": "Unpinned",
         "edit": "Saved", "event_choice": "Saved", "event_calendar": "Moved", "resolve": "Answered",
         "late_accept": "Left late", "meal_start": "Eating", "meal_end": "Eaten", "meal_skip": "Skipped",
-        "sleep_mark": "Saved", "nap_start": "Napping", "nap_end": "Saved",
+        "sleep_mark": "Saved", "nap_start": "Napping", "nap_end": "Saved", "vacation_tick": "Ticked off",
     ]
 
     init?(json: Data) {
@@ -33,8 +33,30 @@ final class SampleStore: RecordStore {
 
     /// The sample the app carries.
     static func bundled() -> SampleStore? {
-        Bundle.main.url(forResource: "SampleWeek", withExtension: "json")
-            .flatMap { try? Data(contentsOf: $0) }.flatMap(SampleStore.init(json:))
+        guard var json = Bundle.main.url(forResource: "SampleWeek", withExtension: "json")
+            .flatMap({ try? Data(contentsOf: $0) }) else { return nil }
+        // the screen tests' look (FRIDAY_SAMPLE_LOOK: the Mac's, as its settings keep it): the sample dressed in it
+        if let look = ProcessInfo.processInfo.environment["FRIDAY_SAMPLE_LOOK"],
+           let worn = try? JSONSerialization.jsonObject(with: Data(look.utf8)),
+           var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] {
+            object["look"] = worn
+            json = (try? JSONSerialization.data(withJSONObject: object)) ?? json
+        }
+        // the screen tests' break (FRIDAY_SAMPLE_BREAK: a break day's list, as the Mac's vacation_day says it): its
+        // day put on it, its list beside
+        if let given = ProcessInfo.processInfo.environment["FRIDAY_SAMPLE_BREAK"],
+           let day = (try? JSONSerialization.jsonObject(with: Data(given.utf8))) as? [String: Any],
+           let date = day["date"] as? String,
+           var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] {
+            object["days"] = ((object["days"] as? [[String: Any]]) ?? []).map { d in
+                var d = d
+                if d["date"] as? String == date { d["vacation"] = day["vacation"] }
+                return d
+            }
+            object["break_days"] = [day]
+            json = (try? JSONSerialization.data(withJSONObject: object)) ?? json
+        }
+        return SampleStore(json: json)
     }
 
     /// Minutes from `now` to the sample's moment: the phone's clock while it's open, so it's that Thursday at 2pm.
@@ -48,6 +70,12 @@ final class SampleStore: RecordStore {
     func save(_ record: LinkRecord) async throws {
         guard record.type == "Command" else { return }
         let name = record.fields["name"] ?? ""
+        if ["why_not", "other_way"].contains(name) {  // a question the Mac's planner answers: the sample has none
+            records.append(LinkRecord(type: "Result", name: "result/\(LinkZone.id(of: record.name))",
+                                      fields: ["ok": "false", "command": name,
+                                               "message": "Friday on your Mac looks for this; the sample week can't."]))
+            return
+        }
         records.append(LinkRecord(type: "Result", name: "result/\(LinkZone.id(of: record.name))",
                                   fields: ["ok": "true", "message": Self.words[name] ?? "Done", "command": name]))
     }
@@ -71,11 +99,15 @@ final class SampleSwitch: ObservableObject {
     func open(_ sample: SampleStore? = SampleStore.bundled()) {
         guard let store = sample else { return }
         Clock.shift = store.shift()
+        // the App Store's pictures (FRIDAY_HOLD_CLOCK, iPhone/store-shots.sh): held at the sample's minute, the one
+        // their status bar shows (16 Dec: a tour past the minute read 2:09 over a 2:10pm now line)
+        if ProcessInfo.processInfo.environment["FRIDAY_HOLD_CLOCK"] != nil { Clock.hold(Words.date(store.made, in: store.timezone)) }
         phone = Phone(store: store, sample: true)
     }
 
     func close() {
         Clock.shift = Clock.given
+        Clock.hold(nil)
         phone = nil
     }
 }

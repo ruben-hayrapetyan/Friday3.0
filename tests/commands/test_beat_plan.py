@@ -11,10 +11,9 @@ from pathlib import Path
 import pytest
 
 from friday.core.items import FieldError
-from friday.planner.cushion import SHARES
 from friday.planner.planned_late import planned_late
 from friday.planner.snapshot import take_snapshot
-from friday.planner.store import kv_get, load_settings
+from friday.planner.store import load_settings
 from tests.commands.helpers import App, new_app
 
 
@@ -75,6 +74,17 @@ class TestLaterNights:
         assert [(o["id"], o["recommended"]) for o in found["options"]] == [("later", True), ("keep", False)]
         assert found["options"][0]["label"] == "Plan up to 2h 30m later on those nights"
 
+    def test_late_nights_before_a_move_are_still_late_nights_after_it(self, app: App) -> None:
+        """19 Dec, the timezone audit: each sitting and its night were read in Friday's zone now; after New York ->
+        Los Angeles, 12:30am to 3am in New York was 9:30pm to midnight there, before bedtime, and taught nothing."""
+        three_late_nights(app)
+        app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
+        found = asked(app)["learned:beat:nights"]
+        assert (
+            "about 2h 30m past where Friday stops planning at night (Mondays, Tuesdays and Wednesdays)"
+            in found["detail"]
+        )
+
     def test_yes_grows_those_evenings_margins_and_late_work_then_fits(self, app: App) -> None:
         three_late_nights(app)
         message = answer(app, "learned:beat:nights", "later")
@@ -129,32 +139,22 @@ class TestFaster:
         app.do("done", id=item)  # 1 h of the 3 planned, inside the margin
         return item
 
-    def test_a_kind_finished_in_a_third_of_its_length_is_offered_at_half(self, app: App) -> None:
+    def test_a_kind_finished_in_a_third_of_its_length_is_said_not_asked_about(self, app: App) -> None:
+        """Until 22 Dec Friday asked to plan it at half its length, and then said so nowhere on the work."""
         for day in (19, 20, 21):
             self.finish_fast(app, day)
-        found = asked(app)["learned:beat:speed:Reading"]
-        assert found["title"] == "Reading takes you about 50% of the time Friday plans for it"
-        assert [o["id"] for o in found["options"]] == ["shorten", "keep"]
         assert app.do("beat_plan")["counts"] == {"faster": 3}
+        assert not [key for key in asked(app) if "speed" in key]
 
-    def test_yes_plans_that_kind_shorter_and_leaves_other_kinds_alone(self, app: App) -> None:
+    def test_what_you_give_is_planned_whole_and_what_friday_decides_is_what_you_take(self, app: App) -> None:
         for day in (19, 20, 21):
             self.finish_fast(app, day)
-        assert answer(app, "learned:beat:speed:Reading", "shorten") == "Planning Reading at 50% of its length"
-        assert kv_get(app.conn, SHARES) == {"Reading": 0.5}
         app.at("2026-10-26T09:00")
-        reading, essay = due_tomorrow(app, 26, "Reading", hours=2), due_tomorrow(app, 26, "Assignment", hours=2)
+        mine = due_tomorrow(app, 26, "Reading", hours=2)
+        left = app.do("add", title="Reading 27", preset="Reading")["item"]
         planned = {i.id: i.duration_units for i in take_snapshot(app.conn, app.now_utc).items}
-        assert (planned[reading], planned[essay]) == (4, 8)  # 2 h → 1 h; the essay keeps its 2 h
-        assert app.do("item", id=reading)["item"]["duration_min"] == 120  # what you said is kept as said
-        assert "learned:beat:speed:Reading" not in asked(app)
-
-    def test_no_keeps_planning_that_kind_at_full_length(self, app: App) -> None:
-        for day in (19, 20, 21):
-            self.finish_fast(app, day)
-        assert answer(app, "learned:beat:speed:Reading", "keep") == "Planning Reading at full length"
-        assert not kv_get(app.conn, SHARES)
-        assert "learned:beat:speed:Reading" not in asked(app)
+        assert planned[mine] == 8
+        assert planned[left["id"]] == left["duration_min"] / 15 == 4  # the hour it took you, not a Reading's usual
 
 
 class TestTheQuery:

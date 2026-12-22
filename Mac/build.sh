@@ -38,6 +38,9 @@ EXECUTABLE="Friday"
 # Its own id, so it runs beside the Swift app until the switch without sharing its settings or login item.
 BUNDLE_ID="com.rubenhayrapetyan.friday.web"
 VERSION="$(tr -d '[:space:]' < ../VERSION)"  # set by scripts/prepare-release.sh
+# macOS's version fields (what Finder and About show) take three numbers; Friday's whole number, whose last says whose
+# line it is (16 Dec: .0 everyone's, .1 test users'), is its own key, FridayVersion, which the updater compares
+MAC_VERSION="$(echo "$VERSION" | cut -d. -f1-3)"
 TEST_PLIST="" RIBBON=() FEED_PLIST="" SCHEME="friday"
 # Every build but Friday Test looks at the site's feed (H169). Friday Test never does: the site's update is the regular
 # Friday, which would open on your data.
@@ -59,7 +62,8 @@ fi
 BUILD_DIR="build"
 APP="$BUILD_DIR/$APP_NAME.app"
 SHARED="Shared"  # the hotkeys and the live Dock icon, from the Swift app Friday grew out of
-SOURCES=(Sources/*.swift "$SHARED/GlobalHotKey.swift" "$SHARED/FridayIcon.swift" "$SHARED/FridayCountdown.swift")
+SOURCES=(Sources/*.swift "$SHARED/GlobalHotKey.swift" "$SHARED/FridayIcon.swift" "$SHARED/FridayCountdown.swift"
+         "$SHARED/Telling.swift" "$SHARED/TellingCenter.swift" "$SHARED/GlanceGroup.swift")
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 TARGET="$(uname -m)-apple-macos14.0"
 SWIFTC=(xcrun swiftc)
@@ -70,6 +74,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 echo "==> Compiling"
 "${SWIFTC[@]}" -O -wmo -module-name Friday -swift-version 5 -target "$TARGET" -sdk "$SDK" \
   -framework WebKit -framework Carbon -framework EventKit -framework UserNotifications -framework ServiceManagement \
+  -framework WidgetKit \
   "${SOURCES[@]}" -o "$APP/Contents/MacOS/$EXECUTABLE"
 
 echo "==> Rendering app icon"
@@ -92,8 +97,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key>        <string>$BUNDLE_ID</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key>           <string>$VERSION</string>
+    <key>CFBundleShortVersionString</key><string>$MAC_VERSION</string>
+    <key>CFBundleVersion</key>           <string>$MAC_VERSION</string>
+    <key>FridayVersion</key>             <string>$VERSION</string>
     <key>FridayBuild</key>               <string>$(date -u +%Y%m%dT%H%M%SZ)-$$</string>
     <key>LSMinimumSystemVersion</key>    <string>14.0</string>
     <key>LSApplicationCategoryType</key> <string>public.app-category.productivity</string>
@@ -119,6 +125,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
+
+# Friday's widgets (21 Dec, approved: UI/goals-4-2/index.html): a WidgetKit extension in PlugIns, built with Xcode
+# (Mac/Glances), named after this app (Friday's or Friday Test's) and opening its links; signed below, and by sign.sh
+# for a release, with the app group the two share.
+echo "==> Building the widgets"
+GLANCES="$APP/Contents/PlugIns/FridayGlances.appex"
+(cd Glances && mkdir -p build && DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" xcodegen generate --quiet \
+  && DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" xcodebuild build -project FridayMacGlances.xcodeproj \
+    -scheme FridayMacGlances -configuration Release -destination "generic/platform=macOS" -derivedDataPath build/dd -quiet \
+    PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID.glances" MARKETING_VERSION="$MAC_VERSION" CURRENT_PROJECT_VERSION="$VERSION" >/dev/null) \
+  || { echo "the widgets didn't build" >&2; exit 1; }
+mkdir -p "$APP/Contents/PlugIns"
+cp -R Glances/build/dd/Build/Products/Release/FridayGlances.appex "$GLANCES"
+/usr/libexec/PlistBuddy -c "Add :FridayLinkScheme string $SCHEME" "$GLANCES/Contents/Info.plist"
 
 echo "==> Building the website"
 (cd ../web && npx --yes pnpm@10.12.1 build >/dev/null)
@@ -146,9 +166,30 @@ if [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
 fi
 if [ -n "$LOCAL_IDENTITY" ] && [ "$LOCAL_IDENTITY" != "-" ]; then
   echo "==> Signing ($LOCAL_IDENTITY)${LINKED[0]+, with iCloud for your iPhone}"
-  codesign --force --sign "$LOCAL_IDENTITY" ${LINKED[@]+"${LINKED[@]}"} --timestamp=none "$APP"
+  # the widgets and the app share an app group, "<team>.<bundle id>" (the team from the certificate)
+  TEAM="$(security find-certificate -c "$LOCAL_IDENTITY" -p 2>/dev/null | openssl x509 -noout -subject -nameopt multiline 2>/dev/null \
+    | sed -n 's/^ *organizationalUnitName *= *//p' | head -1)"
+  APP_ENTS="$BUILD_DIR/app.entitlements" GLANCE_ENTS="$BUILD_DIR/glances.entitlements"
+  if [ -n "${LINKED[1]:-}" ]; then cp "${LINKED[1]}" "$APP_ENTS"; else printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+    '<plist version="1.0"><dict/></plist>' > "$APP_ENTS"; fi
+  printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+    '<plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>' > "$GLANCE_ENTS"
+  if [ -n "$TEAM" ]; then
+    for plist in "$APP/Contents/Info.plist" "$GLANCES/Contents/Info.plist"; do
+      /usr/libexec/PlistBuddy -c "Add :FridayGlanceGroup string $TEAM.$BUNDLE_ID" "$plist"
+    done
+    for ents in "$APP_ENTS" "$GLANCE_ENTS"; do
+      /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+        -c "Add :com.apple.security.application-groups:0 string $TEAM.$BUNDLE_ID" "$ents"
+    done
+  fi
+  codesign --force --sign "$LOCAL_IDENTITY" --entitlements "$GLANCE_ENTS" --timestamp=none "$GLANCES"
+  codesign --force --sign "$LOCAL_IDENTITY" --entitlements "$APP_ENTS" --timestamp=none "$APP"
 else
   echo "==> Signing (ad-hoc): no Apple Development certificate in the keychain"
+  codesign --force --sign - --timestamp=none "$GLANCES"
   codesign --force --sign - --timestamp=none "$APP"
 fi
 touch "$APP"

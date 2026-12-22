@@ -141,6 +141,315 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
     }
 
+    /// The screen's pixels as drawn, read at points: red, green and blue, 0 to 1.
+    struct Pixels {
+        let data: [UInt8], width: Int, height: Int, scale: CGFloat
+
+        init() {
+            let image = XCUIScreen.main.screenshot().image
+            let cg = image.cgImage!
+            (width, height, scale) = (cg.width, cg.height, image.scale)
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+            data = bytes
+        }
+
+        func at(_ x: CGFloat, _ y: CGFloat) -> (r: Double, g: Double, b: Double) {
+            let i = (Int(y * scale) * width + Int(x * scale)) * 4
+            return (Double(data[i]) / 255, Double(data[i + 1]) / 255, Double(data[i + 2]) / 255)
+        }
+
+        static func luminance(_ c: (r: Double, g: Double, b: Double)) -> Double { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+        /// The ink drawn in `frame`: the average of its pixels that stand out from its corner (a glyph on its ground).
+        func ink(in frame: CGRect) -> (r: Double, g: Double, b: Double) {
+            let ground = at(frame.minX + 1, frame.minY + 1)
+            var sum = (r: 0.0, g: 0.0, b: 0.0), n = 0.0
+            for y in stride(from: frame.minY, to: frame.maxY, by: 1) {
+                for x in stride(from: frame.minX, to: frame.maxX, by: 1) {
+                    let c = at(x, y)
+                    if abs(c.r - ground.r) + abs(c.g - ground.g) + abs(c.b - ground.b) > 0.4 {
+                        sum = (sum.r + c.r, sum.g + c.g, sum.b + c.b)
+                        n += 1
+                    }
+                }
+            }
+            return n > 0 ? (sum.r / n, sum.g / n, sum.b / n) : ground
+        }
+    }
+
+    func testThePhoneWearsTheMacsLook() {
+        // 17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should": the
+        // Mac's look in dark, a red-brown ink (hue 30) and solid blocks, on the sample
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"}"#
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        let paper = block("Research paper")
+        XCTAssert(paper.waitForExistence(timeout: 10))
+        sleep(1)
+        shot("look-dark-solid")
+        let screen = Pixels()
+        let desk = screen.at(6, app.staticTexts["calendar.day"].frame.midY)
+        XCTAssert(Pixels.luminance(desk) < 0.1, "dark (the night desk, #0f1113): \(desk)")
+        let fill = screen.at(paper.frame.maxX - 40, paper.frame.maxY - 5)  // its fill, past its words and ring
+        XCTAssert(Pixels.luminance(fill) > 0.15, "solid: filled with its paint, \(fill)")
+        let ink = screen.ink(in: app.buttons["Show"].frame)
+        XCTAssert(ink.r > ink.b + 0.1, "the Mac's red-brown ink, not Friday's navy: \(ink)")
+    }
+
+    func testHeadingsWearTheMacsFace() {
+        // 17 Dec: the Mac's Heading face and weight; the day's heading, as wide as its face makes it
+        let day = app.staticTexts["calendar.day"]
+        let serif = day.frame.width
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Archivo", "head_weight": "Black", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"}"#
+        app.launch()
+        XCTAssert(day.waitForExistence(timeout: 30))
+        sleep(1)
+        shot("look-archivo")
+        XCTAssertEqual(day.label, "Thursday, Nov 12")
+        XCTAssert(abs(day.frame.width - serif) > 4, "Archivo Black, not the serif: \(day.frame.width) against \(serif)")
+    }
+
+    func testTheMonthStartsOnTheMacsFirstWeekday() {
+        // 17 Dec: the Mac's week start (Monday unless it says), as its month starts each row; Sunday the 1st of
+        // November 2026 ends the first row
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        let cell = { (day: String) in
+            self.app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", day, day + ",")).firstMatch
+        }
+        let sunday = cell("Sunday, Nov 1"), monday = cell("Monday, Nov 2")
+        XCTAssert(sunday.waitForExistence(timeout: 5) && monday.exists)
+        XCTAssert(sunday.frame.minX > monday.frame.minX, "Monday first: \(sunday.frame.minX) against \(monday.frame.minX)")
+        XCTAssert(sunday.frame.minY < monday.frame.minY, "the 1st on the row above")
+        shot("month-monday-first")
+    }
+
+    func testAnEmptyDayBeforeTodaySaysWhyAsItIs() {
+        // 17 Dec: the phone has the four weeks before today (the sample's from Thu, Oct 15): a day there with nothing
+        // in it had nothing; before them, the Mac has it ("Before today: ..." was said of every day gone)
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        app.buttons["The month before"].tap()
+        let cell = { (day: String) in
+            self.app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", day, day + ",")).firstMatch
+        }
+        cell("Friday, Oct 16").tap()
+        XCTAssert(app.staticTexts["Nothing planned."].waitForExistence(timeout: 5), "a day it has, with nothing in it")
+        cell("Wednesday, Oct 14").tap()
+        XCTAssert(app.staticTexts["Before Thu, Oct 15: Friday on your Mac has the past."].waitForExistence(timeout: 5),
+                  "before the days it has")
+    }
+
+    func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
+        // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
+        let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")
+        app.tabBars.buttons["To-do"].tap()
+        let paper = row("Research paper")
+        XCTAssert(paper.waitForExistence(timeout: 10))
+        XCTAssertFalse(progress.evaluate(with: paper), "one line: \(paper.value ?? "")")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Detailed"}"#
+        app.launch()
+        XCTAssert(app.tabBars.buttons["To-do"].waitForExistence(timeout: 30))
+        app.tabBars.buttons["To-do"].tap()
+        XCTAssert(paper.waitForExistence(timeout: 10))
+        XCTAssert(progress.evaluate(with: paper), "two lines: \(paper.value ?? "")")
+        shot("todo-two-lines")
+    }
+
+    func testTheDayShowsTheMacsHoursAndItsNights() {
+        // 17 Dec: the Mac's Hours shown and its sleep and wind-down bands. Waking (its default): the sample's Thursday
+        // from its 7:30 wake, the evening's wind-down from 11:30pm marked "only if due"; All day: midnight to midnight
+        let scroller = app.scrollViews.firstMatch
+        XCTAssert(app.staticTexts["7am"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["6am"].exists || app.staticTexts["3am"].exists, "waking: nothing before 7am")
+        for _ in 0..<4 { scroller.swipeUp() }
+        XCTAssert(app.staticTexts["only if due"].waitForExistence(timeout: 5), "the wind-down band")
+        shot("hours-waking")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "All day", "deadlines": "Chips", "todo_rows": "Compact"}"#
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        for _ in 0..<4 { app.scrollViews.firstMatch.swipeDown() }
+        XCTAssert(app.staticTexts["3am"].waitForExistence(timeout: 5), "all day: the small hours too")
+        shot("hours-all-day")
+    }
+
+    func testTheDaysDeadlinesAsTheMacMarksThem() {
+        // 17 Dec, the user chose the Mac's deadlines for the phone. Count on top (its default): a red "1 due" under the
+        // sample's Thursday that lists them and opens one; Due row: the day's under its date, ticked off or opened there
+        let count = app.buttons["due.count"]
+        XCTAssert(count.waitForExistence(timeout: 5))
+        XCTAssertEqual(count.label, "1 due: Research paper")
+        count.tap()
+        let paper = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Research paper")).firstMatch
+        XCTAssert(paper.waitForExistence(timeout: 5), "listed")
+        shot("due-count")
+        paper.tap()
+        let title = app.descendants(matching: .any)["todo.title"]
+        XCTAssert(title.waitForExistence(timeout: 5), "its card")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking", "deadlines": "Lanes", "todo_rows": "Compact"}"#
+        app.launch()
+        let row = app.descendants(matching: .any)["due.row"]
+        XCTAssert(row.waitForExistence(timeout: 30), "the due row")
+        XCTAssertFalse(app.buttons["due.count"].exists, "not both")
+        XCTAssert(app.buttons["Mark Research paper done"].exists, "ticked off there")
+        shot("due-row")
+        app.buttons.matching(NSPredicate(format: "identifier == 'due.open' AND label BEGINSWITH %@", "Research paper")).firstMatch.tap()
+        XCTAssert(title.waitForExistence(timeout: 5), "opened there")
+    }
+
+    func testABreakShowsAsTheMacsWithItsListToTickOff() {
+        // 17 Dec, the user on breaks: "Show + tick off": the sample's Thursday a Light break day; its band, no planned
+        // times (its events stay), its list opened from the band, ticked off at once
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_BREAK"] = #"{"date": "2026-11-12", "vacation": {"id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120, "keep_sleep": false, "things": 2, "ticked": 1}, "items": [{"item_id": 669, "title": "Research paper", "area": null, "preset": "Assignment", "ticked": false, "done": false, "timed_min": 0}, {"item_id": 7, "title": "Gym", "area": null, "preset": "Habit", "ticked": true, "done": false, "timed_min": 30}]}"#
+        app.launch()
+        let band = app.buttons["break.band"]
+        XCTAssert(band.waitForExistence(timeout: 30))
+        XCTAssertEqual(band.label, "Long weekend, Light · about 2h a day: 1 thing to do")
+        XCTAssertFalse(block("Research paper").exists, "no planned times on a break day")
+        XCTAssert(block("Chemistry Lab").exists, "its events stay")
+        shot("break-day")
+        band.tap()
+        let tick = app.buttons["Tick Research paper off"]
+        XCTAssert(tick.waitForExistence(timeout: 5), "the day's list")
+        tick.tap()
+        XCTAssert(app.buttons["Put Research paper back on the list"].waitForExistence(timeout: 2), "ticked at once")
+        shot("break-list")
+        app.swipeDown(velocity: .fast)
+        XCTAssertEqual(band.label, "Long weekend, Light · about 2h a day: All done", "the band's count with it")
+        // nothing timed, but at 2:09pm you're in Chemistry Lab: the Mac's bar keeps the event's row (Dock.tsx nowRow);
+        // free of it, the bar says the break (iPhone/Tests: Day.breakRow)
+        app.buttons["Pause the timer"].firstMatch.tap()
+        let title = app.staticTexts["now.title"]
+        let inLab = NSPredicate { _, _ in title.exists && title.label == "Chemistry Lab" }
+        wait(for: [XCTNSPredicateExpectation(predicate: inLab, object: nil)], timeout: 5)
+        XCTAssertFalse(app.staticTexts["now.break"].exists, "an event you're in keeps its row")
+        // today's list in one place (20 Dec: "just keep the bottom one"): while the bar is busy, the band is its way in
+        XCTAssert(band.exists, "in an event, the band opens today's list")
+    }
+
+    func testTheGlancesWearFridaysAppearance() {
+        // 20 Dec, approved (UI/goals-4-2): the live timer's one line, the Dynamic Island, the widgets, drawn in the app
+        // from the sample's 2:09pm (timing Research paper); each in Friday's theme, not only the phone's (the user:
+        // "correspond with the color settings chosen in friday")
+        let looks = [("light", "Light"), ("dark", "Dark")]
+        for (name, theme) in looks {
+            app.terminate()
+            app.launchEnvironment["FRIDAY_GLANCES"] = "1"
+            app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = "{\"theme\": \"\(theme)\", \"accent_hue\": 255, \"blocks\": \"Soft\", \"head_font\": \"Serif\", \"head_weight\": \"Bold\", \"hours\": \"Waking\", \"deadlines\": \"Chips\", \"todo_rows\": \"Compact\"}"
+            app.launch()
+            let lock = app.descendants(matching: .any)["glance.lock"]
+            XCTAssert(lock.waitForExistence(timeout: 30), "the live timer's line, while the sample times something")
+            XCTAssert(lock.label.hasPrefix("Timing "), "what it's timing: \(lock.label)")
+            XCTAssert(app.descendants(matching: .any)["glance.island"].exists, "the Dynamic Island's expanded one")
+            XCTAssert(app.buttons["Pause"].exists && app.buttons["Done"].exists, "Pause and Done there")
+            XCTAssert(app.descendants(matching: .any)["glance.home"].exists, "the Home Screen's widgets")
+            XCTAssert(app.descendants(matching: .any)["glance.accessories"].exists, "the Lock Screen's two")
+            // the test simulator's own iCloud sign-in can ask for its password over the app: not Friday's, set aside
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            if springboard.buttons["Not Now"].waitForExistence(timeout: 2) { springboard.buttons["Not Now"].tap() }
+            shot("glances-\(name)")
+        }
+        app.launchEnvironment["FRIDAY_GLANCES"] = nil
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = nil
+    }
+
+    func testAnEventsAlertIsOnItsDetails() {
+        // 21 Dec, approved: UI/goals-4-2/notifications.html, "the same row on the phone": the event's Alert, set on it
+        let lab = block("Chemistry Lab")
+        XCTAssert(lab.waitForExistence(timeout: 30))
+        lab.tap()
+        XCTAssert(app.buttons["event.edit"].waitForExistence(timeout: 5))
+        app.buttons["event.edit"].tap()
+        XCTAssert(app.navigationBars["Edit event"].waitForExistence(timeout: 5))
+        let alert = app.buttons["event.alert"]
+        XCTAssert(alert.waitForExistence(timeout: 5), "its Alert row")
+        XCTAssert(alert.label.contains("10 minutes before"), "its calendar's: \(alert.label)")
+        shot("event-alert")
+        alert.tap()
+        XCTAssert(app.buttons["1 hour before"].waitForExistence(timeout: 5), "the choices, as Calendar's")
+        app.buttons["1 hour before"].tap()
+        XCTAssert(app.buttons["event.alert"].label.contains("1 hour before"), "chosen: \(app.buttons["event.alert"].label)")
+    }
+
+    func testTryElsewhereOnTheSampleSaysItCant() {
+        // 17 Dec: Try elsewhere is the Mac's planner's to answer; the sample week, with no Mac, says so
+        let paper = block("Research paper")
+        XCTAssert(paper.waitForExistence(timeout: 10))
+        paper.tap()
+        let ask = app.buttons["elsewhere"]
+        XCTAssert(ask.waitForExistence(timeout: 5), "Try elsewhere, on planned work")
+        ask.tap()
+        XCTAssert(app.staticTexts["Friday on your Mac looks for this; the sample week can't."].waitForExistence(timeout: 5))
+        app.swipeDown(velocity: .fast)
+        block("Chemistry Lab").tap()
+        XCTAssert(app.descendants(matching: .any)["detail.title"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["elsewhere"].exists, "not on an event")
+    }
+
+    func testOtherWaysOnTheSampleSaysItCant() {
+        // 17 Dec: other ways are the Mac's planner's to find; the sample week, with no Mac, says so
+        app.buttons["View"].tap()
+        app.buttons["Other ways…"].tap()
+        XCTAssert(app.staticTexts["Other ways"].waitForExistence(timeout: 5), "the sheet")
+        XCTAssert(app.staticTexts["Friday on your Mac looks for this; the sample week can't."].waitForExistence(timeout: 10))
+    }
+
+    func testABlockDraggedPastTheDaysEndStaysOnTheDay() {
+        // 18 Dec, task 15: a block dragged past midnight went to the next morning, off the day, pinned in the night. As
+        // the Mac's column keeps a drag, the phone stops it at the day's end: the sample's last work, dragged far down
+        let math = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "8", "Math homework 9")).firstMatch
+        XCTAssert(math.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !math.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        let from = math.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 260)))
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned", "Math homework 9")).firstMatch
+        XCTAssert(pinned.waitForExistence(timeout: 5), "still on the day, pinned")
+        XCTAssert(pinned.label.contains("–12am"), "to the day's end, no further: \(pinned.label)")
+        shot("drag-day-end")
+    }
+
+    func testPausingShowsWhatWasTimedAtOnce() {
+        // 18 Dec, the audit for "every action instant": a pause left a hole on the day until the Mac's sitting came; the
+        // sample's timer on Math homework 9, paused: its sitting on the day at once (the sample has no Mac to answer)
+        let timed = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block.sitting' AND label BEGINSWITH %@", "Timed Math homework 9")).firstMatch
+        XCTAssertFalse(timed.exists, "timing it: no sitting yet")
+        app.buttons["Pause the timer"].firstMatch.tap()
+        XCTAssert(timed.waitForExistence(timeout: 2), "what was timed, at once")
+        shot("paused-sitting")
+    }
+
+    func testTheWeekStripSlidesBackFourWeeksAndOnAgain() {
+        // 17 Dec, the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future
+        // dates", "4 weeks back", sliding "rathern then new dates just popping up": the sample's Thursday, Nov 12, its
+        // Mac's past from Oct 15
+        let strip = app.descendants(matching: .any)["calendar.strip"]
+        XCTAssert(strip.waitForExistence(timeout: 10))
+        let day = app.staticTexts["calendar.day"]
+        XCTAssertEqual(day.label, "Thursday, Nov 12")
+        XCTAssert(strip.frame.height < 120, "a strip, as it was, not a page: \(strip.frame)")  // 17 Dec: it swelled
+        strip.swipeRight()
+        let back = NSPredicate { _, _ in day.label == "Thursday, Nov 5" }
+        wait(for: [XCTNSPredicateExpectation(predicate: back, object: nil)], timeout: 5)
+        XCTAssert(app.buttons["Thursday, Nov 5"].isHittable, "the strip slid to that week")
+        for _ in 0..<5 { strip.swipeRight() }  // past the first day sent: no further
+        let first = NSPredicate { _, _ in day.label == "Thursday, Oct 15" }
+        wait(for: [XCTNSPredicateExpectation(predicate: first, object: nil)], timeout: 8)
+        shot("strip-past")
+        strip.swipeLeft()
+        let on = NSPredicate { _, _ in day.label == "Thursday, Oct 22" }
+        wait(for: [XCTNSPredicateExpectation(predicate: on, object: nil)], timeout: 5)
+    }
+
     func testLeavingTheSampleLeavesItsDayBehind() {
         // left on the sample's next day, then opened again: that day, not the sample's today
         let today = app.staticTexts["calendar.day"].label

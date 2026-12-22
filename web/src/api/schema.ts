@@ -863,7 +863,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Use, or stop using, learned durations or the learned energy map (your approval in suggest mode). */
+        /** Use, or stop using, what you timed for new lengths, or the learned energy map (your approval in suggest mode). */
         post: operations["learn_module"];
         delete?: never;
         options?: never;
@@ -2140,6 +2140,23 @@ export interface paths {
         put?: never;
         /** Your answers to Setup's questions: sleep, load, focus, free time, finishing early, calendars and the brief. */
         post: operations["setup_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/shortcuts_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Which keys from any app the Mac app couldn't take, and why: your Mac uses it or another app holds it. */
+        post: operations["shortcuts_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3628,6 +3645,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the */
+        get: operations["notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/now": {
         parameters: {
             query?: never;
@@ -4070,6 +4104,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/shortcuts_taken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of */
+        get: operations["shortcuts_taken"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/sleep": {
         parameters: {
             query?: never;
@@ -4455,6 +4506,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -5874,6 +5927,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -5963,6 +6018,28 @@ export interface components {
         };
         /** Empty */
         Empty: Record<string, never>;
+        /**
+         * EventAlert
+         * @description An event kept only in Friday, alerting as its Alert says (21 Dec): one on a calendar alerts from that
+         *     calendar's own app.
+         */
+        EventAlert: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Start */
+            start: string;
+            /** At */
+            at: string;
+            /**
+             * All Day
+             * @default false
+             */
+            all_day?: boolean;
+            /** Location */
+            location?: string | null;
+        };
         /**
          * EventCalendarInput
          * @description An event to another calendar, as Apple Calendar's Calendar row: `calendar` is its id (as new events name it),
@@ -6641,6 +6718,18 @@ export interface components {
             /** Account */
             account: string;
         };
+        /**
+         * GuessOut
+         * @description How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`).
+         */
+        GuessOut: {
+            /** Minutes */
+            minutes: number;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6759,6 +6848,16 @@ export interface components {
              * @default []
              */
             archived?: components["schemas"]["ArchivedOut"][];
+        };
+        /**
+         * InboxWaiting
+         * @description One thing waiting in the Inbox, for the devices to tell of once.
+         */
+        InboxWaiting: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
         };
         /** InsightsOut */
         InsightsOut: {
@@ -6912,6 +7011,7 @@ export interface components {
         /** ItemDetail */
         ItemDetail: {
             item: components["schemas"]["ItemOut"];
+            guess?: components["schemas"]["GuessOut"] | null;
             /** Blocks */
             blocks: components["schemas"]["BlockOut"][];
             /** Progress */
@@ -7073,12 +7173,16 @@ export interface components {
             } | null;
             /** Guess Min */
             guess_min?: number | null;
+            /** Length By */
+            length_by?: ("you" | "friday") | null;
             /** Buffer Before Min */
             buffer_before_min?: number | null;
             /** Buffer After Min */
             buffer_after_min?: number | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /**
              * Waiting On
              * @default []
@@ -7372,7 +7476,7 @@ export interface components {
             } | null;
             /**
              * Durations Wanted
-             * @default false
+             * @default true
              */
             durations_wanted?: boolean;
             /** Energy */
@@ -7611,6 +7715,62 @@ export interface components {
             generation?: number | null;
         };
         /**
+         * Look
+         * @description How Friday looks wherever you open it (Settings → Appearance): the theme, the accent's hue, soft or solid
+         *     blocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your
+         *     settings, not in one window, so the iPhone app looks the same (17 Dec, the user: "does the app copy over display
+         *     settings from the real friday or not. if not it should"). Each window's chrome, glow and Now bar stay its own.
+         */
+        Look: {
+            /**
+             * Theme
+             * @default Match system
+             * @enum {string}
+             */
+            theme?: "Dark" | "Light" | "Match system";
+            /**
+             * Accent Hue
+             * @default 255
+             */
+            accent_hue?: number;
+            /**
+             * Blocks
+             * @default Soft
+             * @enum {string}
+             */
+            blocks?: "Soft" | "Solid";
+            /**
+             * Head Font
+             * @default Serif
+             * @enum {string}
+             */
+            head_font?: "Serif" | "Archivo" | "Inter";
+            /**
+             * Head Weight
+             * @default Bold
+             * @enum {string}
+             */
+            head_weight?: "Bold" | "Black";
+            /**
+             * Hours
+             * @default Waking
+             * @enum {string}
+             */
+            hours?: "Waking" | "All day";
+            /**
+             * Deadlines
+             * @default Chips
+             * @enum {string}
+             */
+            deadlines?: "Chips" | "Lanes";
+            /**
+             * Todo Rows
+             * @default Compact
+             * @enum {string}
+             */
+            todo_rows?: "Compact" | "Detailed";
+        };
+        /**
          * MacCalendar
          * @description One of the Mac's calendars, as EventKit lists it.
          */
@@ -7683,6 +7843,8 @@ export interface components {
              * @default
              */
             location?: string;
+            /** Alert Min */
+            alert_min?: number | null;
         };
         /**
          * MacList
@@ -7841,6 +8003,8 @@ export interface components {
             notes?: string | null;
             /** Rule */
             rule?: string | null;
+            /** Alerts */
+            alerts?: number[] | null;
         };
         /**
          * MacWrittenInput
@@ -8186,6 +8350,8 @@ export interface components {
              * @default 1
              */
             nth?: number;
+            /** Zone */
+            zone?: string | null;
         };
         /** MealPlanInput */
         MealPlanInput: {
@@ -8426,6 +8592,13 @@ export interface components {
              * @default []
              */
             decided?: string[];
+            /**
+             * Routines
+             * @default {}
+             */
+            routines?: {
+                [key: string]: number;
+            };
         };
         /** MergeGroup */
         MergeGroup: {
@@ -8560,6 +8733,8 @@ export interface components {
             end?: string | null;
             /** Minutes */
             minutes?: number | null;
+            /** Zone */
+            zone?: string | null;
         };
         /** NapRef */
         NapRef: {
@@ -8633,6 +8808,31 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /**
+         * NotificationsOut
+         * @description What the Mac and each iPhone tell you (21 Dec, approved: UI/goals-4-2/notifications.html): Friday's own events
+         *     at their alerts, nearest first, for two weeks; and what's waiting in the Inbox, said even with its switch off, so
+         *     a device keeps it as seen and tells only what's new once it's on.
+         */
+        NotificationsOut: {
+            /** Inbox */
+            inbox: boolean;
+            /**
+             * Clock
+             * @default 12h
+             */
+            clock?: string;
+            /**
+             * Events
+             * @default []
+             */
+            events?: components["schemas"]["EventAlert"][];
+            /**
+             * Waiting
+             * @default []
+             */
+            waiting?: components["schemas"]["InboxWaiting"][];
         };
         /** NowOut */
         NowOut: {
@@ -9315,6 +9515,12 @@ export interface components {
             version: number;
             /** Made */
             made: string;
+            /**
+             * Alerts
+             * @default true
+             */
+            alerts?: boolean;
+            notifications?: components["schemas"]["NotificationsOut"] | null;
             /** Generation */
             generation: number;
             /**
@@ -9366,6 +9572,13 @@ export interface components {
             meals?: components["schemas"]["MealsOut"] | null;
             paints?: components["schemas"]["PhonePaints"] | null;
             todo_view?: components["schemas"]["TodoView"] | null;
+            look?: components["schemas"]["Look"] | null;
+            /**
+             * Week Start
+             * @default mon
+             * @enum {string}
+             */
+            week_start?: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
             /**
              * Next
              * @default {}
@@ -9391,6 +9604,31 @@ export interface components {
             /** New Events To */
             new_events_to?: string | null;
             later?: components["schemas"]["PlanOut"] | null;
+            past?: components["schemas"]["PlanOut"] | null;
+            /** Past From */
+            past_from?: string | null;
+            /**
+             * Days
+             * @default []
+             */
+            days?: components["schemas"]["CalendarDay"][];
+            /**
+             * Dues
+             * @default []
+             */
+            dues?: components["schemas"]["DueMarker"][];
+            /**
+             * Break Days
+             * @default []
+             */
+            break_days?: components["schemas"]["VacationDayOut"][];
+            /**
+             * Rules
+             * @default {}
+             */
+            rules?: {
+                [key: string]: string;
+            };
             /**
              * Ahead
              * @default []
@@ -10918,6 +11156,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -11075,6 +11315,8 @@ export interface components {
             energy?: ("deep" | "light" | "physical" | "social") | null;
             /** Location */
             location?: string | null;
+            /** Alert Min */
+            alert_min?: number | null;
             /** Color */
             color?: string | null;
             /** Certainty */
@@ -11470,6 +11712,41 @@ export interface components {
             generation?: number | null;
         };
         /**
+         * ShortcutsReport
+         * @description The keys from any app the Mac app couldn't take, by action ("ask_claude"): which keys, and why in its words
+         *     (your Mac uses them, and for what; or another app does). None: all taken.
+         */
+        ShortcutsReport: {
+            /**
+             * Taken
+             * @default {}
+             */
+            taken?: {
+                [key: string]: components["schemas"]["TakenKey"];
+            };
+        };
+        /** ShortcutsReportResult */
+        ShortcutsReportResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
+        /**
          * ShoveInput
          * @description `30m`, `1h`, `12:00-13:30` (today, or `12:00-13:30 wed`), `rest`, `day fri` (or several days).
          */
@@ -11789,6 +12066,8 @@ export interface components {
              * @default false
              */
             left_out?: boolean;
+            /** Zone */
+            zone?: string | null;
             /** Wind Down Min */
             wind_down_min?: number | null;
         };
@@ -12033,6 +12312,8 @@ export interface components {
              * @default false
              */
             alongside?: boolean;
+            /** At */
+            at?: string | null;
         };
         /** StartResult */
         StartResult: {
@@ -12435,6 +12716,13 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /** TakenKey */
+        TakenKey: {
+            /** Key */
+            key: string;
+            /** Why */
+            why: string;
         };
         /**
          * TemplateApplyInput
@@ -13070,6 +13358,8 @@ export interface components {
             checks: boolean;
             /** Have */
             have: string | null;
+            /** Have Shown */
+            have_shown?: string | null;
             /** Last Checked */
             last_checked?: string | null;
             /**
@@ -13200,6 +13490,11 @@ export interface components {
         UpdateVersionOut: {
             /** Version */
             version: string;
+            /**
+             * Shown
+             * @default
+             */
+            shown?: string;
             /** Released */
             released: string;
             /** Summary */
@@ -18524,6 +18819,43 @@ export interface operations {
             };
         };
     };
+    shortcuts_report: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ShortcutsReport"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortcutsReportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     shove: {
         parameters: {
             query?: {
@@ -21268,6 +21600,26 @@ export interface operations {
             };
         };
     };
+    notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsOut"];
+                };
+            };
+        };
+    };
     now: {
         parameters: {
             query?: never;
@@ -21915,6 +22267,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupOut"];
+                };
+            };
+        };
+    };
+    shortcuts_taken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };

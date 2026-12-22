@@ -9,8 +9,9 @@ your own computer.
   push to `main` directly.)
 - **Run the checks yourself first:** `scripts/check.sh` (setting up Python, `uv` and `pnpm` is in the README's
   "Building it yourself").
-- **Tests come with every change**: tests written from what it should do, tests of how it works inside, and, where it
-  crosses the server, a test through the whole system.
+- **Tests come first, with every change**: tests written from what it should do, tests of how it works inside, and,
+  where it crosses the server, a test through the whole system, written and seen to fail before the code; then the
+  code; then the tests green. `TESTING.md` has the steps for a bug fix and for a feature or change.
 - **After a change to how something looks**, look at it at a laptop's width and a phone's, and run the layout check:
   `cd web && npx vite build && node scripts/overflow-check.mjs` (add `--shots <folder>` for a picture of each page it
   finds something on). It serves the lived-in sample, opens every page, panel and dialog in headless Chrome at 1440 and

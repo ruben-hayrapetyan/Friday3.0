@@ -38,6 +38,7 @@ xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
 # the minute the sample was made, as its Now line starts there (tests/phone/review_video.py sample_moment)
 MOMENT="$(cd .. && python3 -c 'from tests.phone.review_video import sample_moment; print(sample_moment())')"
+MINUTE="$(cd .. && python3 -c 'from tests.phone.review_video import sample_minute; print(sample_minute())')"
 xcrun simctl status_bar "$UDID" override --time "$MOMENT" --batteryState charged --batteryLevel 100 \
   --cellularMode active --cellularBars 4 --wifiBars 3
 SHOTS_RAW="$(mktemp -d)"
@@ -49,7 +50,7 @@ finish() {  # the simulator put back and shut down, whatever came of the run
 }
 trap finish EXIT
 status=0
-TEST_RUNNER_SHOTS="$SHOTS_RAW" xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$UDID" \
+TEST_RUNNER_SHOTS="$SHOTS_RAW" TEST_RUNNER_MINUTE="$MINUTE" xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$UDID" \
   -only-testing:FridayPhoneUITests/FridayPhoneStoreShots > "$SHOTS_RAW/run.txt" 2>&1 || status=$?
 grep -E "error: -\[" "$SHOTS_RAW/run.txt" | sed 's/.*UITests\///' >&2 || true
 for shot in "$SHOTS_RAW"/*.png; do

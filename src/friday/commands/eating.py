@@ -12,6 +12,7 @@ no longer planned when you mostly skip it. A rule can say yes ahead for some mea
 `meal_learned`): each night `decide` applies what's offered for them, as the job.
 """
 
+import json
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -34,7 +35,8 @@ from friday.api.commands import (
 from friday.api.views import MealChangeOut, MealDayOut, MealLearnedOut, MealOut, MealPlanOut, MealsOut, MealTimeOut
 from friday.commands.items import edit_from, set_status
 from friday.commands.registry import Ctx, command, query, run
-from friday.commands.series import create_series, edit_series_from, load_series, series_stop
+from friday.commands.series import create_series, edit_series_from, ends_of, follow_you, load_series, series_stop
+from friday.commands.timer import chosen, moment_in, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.settings import minutes_of
@@ -69,10 +71,7 @@ def tracking(ctx: Ctx) -> None:
 
 
 def moment_of(ctx: Ctx, local: str | None, field: str = "at") -> int:
-    moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
-    if moment > ctx.now_utc + 5:
-        raise FieldError(field, "that's later than now")
-    return moment
+    return moment_said(ctx, local, field)  # a phone's tap, a time you chose, or now (18 Dec)
 
 
 def day_of(ctx: Ctx, moment: int) -> date:
@@ -176,7 +175,7 @@ def meal_end(ctx: Ctx, inp: MealEndInput) -> Changed:
         raise FieldError("at", "you aren't eating")
     end = moment_of(ctx, inp.at)
     start = parse_utc(meal["start_utc"])
-    if inp.at is None and end - start > FORGOT_MIN:
+    if not chosen(inp.at) and end - start > FORGOT_MIN:  # tapped hours on, now or as the tap said
         # Done eating tapped hours later: you finished long ago, so it's the meal's usual length, not four hours.
         usual = usual_length(ctx, meal["kind"])
         finish(ctx, meal, start + usual)
@@ -257,14 +256,18 @@ def meal_edit(ctx: Ctx, inp: MealEditInput) -> Changed:
     meal = meal_row(ctx, inp.id)
     if meal["skipped"]:
         raise FieldError("id", "a skipped meal has no times")
-    start = moment_of(ctx, inp.start, "start") if inp.start else parse_utc(meal["start_utc"])
-    end = moment_of(ctx, inp.end, "end") if inp.end else (parse_utc(meal["end_utc"]) if meal["end_utc"] else None)
+    # on the clock it was eaten by, as it's shown (19 Dec): a New York lunch edited from Los Angeles
+    zone = ctx.zone_written(meal, meal["start_utc"])
+    start = moment_in(ctx, inp.start, zone, "start") if inp.start else parse_utc(meal["start_utc"])
+    kept_end = parse_utc(meal["end_utc"]) if meal["end_utc"] else None
+    end = moment_in(ctx, inp.end, zone, "end") if inp.end else kept_end
     if end is not None and not start < end <= start + LONGEST_MIN:
         raise FieldError("end", "a meal ends after it starts, within four hours")
-    changes = {"start_utc": format_utc(start), "date": day_of(ctx, start).isoformat()}
+    changes = {"start_utc": format_utc(start), "date": planning_date(start, zone, ctx.day_start).isoformat()}
     ctx.db.update("meals", {"id": inp.id}, changes | ({"end_utc": format_utc(end)} if end is not None else {}))
-    until = f" to {said(ctx, end)}" if end is not None else ""
-    return Changed(message=f"{meal['kind'].capitalize()} now {said(ctx, start)}{until}")
+    on = lambda moment: clock_time(to_local(moment, zone))  # noqa: E731
+    until = f" to {on(end)}" if end is not None else ""
+    return Changed(message=f"{meal['kind'].capitalize()} now {on(start)}{until}")
 
 
 @command("meal_remove", affects_plan=True)
@@ -308,6 +311,20 @@ def planned_routines(ctx: Ctx) -> dict[str, tuple]:
     return out
 
 
+def meals_follow_you(ctx: Ctx, old_zone: str, zone: str) -> None:
+    """A move keeps your meals at their times on your clock (20 Dec, the user's choice "Meals follow me": lunch at
+    12:30pm is 12:30pm in Vienna too, not 6:30pm, and Insights doesn't ask to move it). Your meals' routines are found
+    as planned_routines finds them (a routine named for a meal); one that ended before today is left as it was."""
+    ids = []
+    for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? AND external_id IS NULL", [ctx.user_id]):
+        template = json.loads(row["template"])
+        ended = ends_of(row)
+        named = any(kind in str(template.get("title", "")).lower() for kind in PLANNED)
+        if template.get("preset") == "Routine" and named and (ended is None or ended >= ctx.today):
+            ids.append(row["id"])
+    follow_you(ctx, ids, old_zone, zone)
+
+
 def recorded(ctx: Ctx, days: int) -> list[Meal]:
     since = (ctx.today - timedelta(days=days)).isoformat()
     found = rows(
@@ -315,12 +332,17 @@ def recorded(ctx: Ctx, days: int) -> list[Meal]:
         "SELECT * FROM meals WHERE user_id = ? AND date >= ? ORDER BY date, start_utc, id",
         [ctx.user_id, since],
     )
-    local = lambda t: to_zoned(parse_utc(t), ctx.tz) if t else None  # noqa: E731  (zoned: real lengths, 12 Nov)
-    return [
-        Meal(r["id"], r["kind"], date.fromisoformat(r["date"]), local(r["start_utc"]), local(r["end_utc"]),
-             bool(r["skipped"]), r["item_id"])
-        for r in found
-    ]  # fmt: skip
+    meals = []
+    for r in found:
+        # in the zone it was eaten in, start and end alike: lunch at noon in New York was at noon, though Friday has
+        # moved since (19 Dec: read in the zone now, usual lunch and the day's popups shifted with every move);
+        # zoned, so its length is real across a change of the clocks (12 Nov)
+        zone = ctx.zone_written(r, r["start_utc"] or r["end_utc"])
+        local = lambda t, z=zone: to_zoned(parse_utc(t), z) if t else None  # noqa: E731
+        elsewhere = None if zone == ctx.tz else zone
+        meals.append(Meal(r["id"], r["kind"], date.fromisoformat(r["date"]), local(r["start_utc"]),
+                          local(r["end_utc"]), bool(r["skipped"]), r["item_id"], elsewhere))  # fmt: skip
+    return meals
 
 
 def learned(ctx: Ctx) -> list[Learned]:
@@ -428,7 +450,9 @@ def meal_use_time(ctx: Ctx, inp: MealLengthInput) -> Changed:
     lo += 1440 if lo < ctx.day_start else 0
     width = day_minutes(item.due_utc, ctx, ctx.day_start) - day_minutes(item.release_utc, ctx, ctx.day_start)
     offsets = {"release_offset_min": lo - base, "due_offset_min": lo - base + width}
-    edit_series_from(ctx, item.series_id, ctx.today.isoformat(), {}, offsets=offsets)
+    # the time you eat is a time on your clock where you are, so the routine is on it from today (20 Dec: in Vienna,
+    # "11am" went into the New York routine as 11am New York, 5pm there, and the offer came back after every answer)
+    edit_series_from(ctx, item.series_id, ctx.today.isoformat(), {}, offsets=offsets, zone=ctx.tz)
     return Changed(
         message=f"{inp.kind.capitalize()} is planned {clock_time(offer.new_start)} to {clock_time(offer.new_end)} "
         "from today"
@@ -530,15 +554,16 @@ def meals_today(ctx: Ctx) -> MealsOut:
     shown = [linked(ctx, m) for m in lately if m.date >= ctx.today]
     days, eating, now = as_days(shown)
     offered = None if now or no_meals_today(ctx) else offer(ctx, {m.kind for m in shown})
+    routines = {kind: int(r["id"]) for kind in PLANNED if (r := routine_of(ctx, kind, ctx.today)) is not None}
     return MealsOut(on=True, eating=eating, next=offered, again=None if now else again(ctx, shown), days=days,
-                    min_days=settings.min_days)  # fmt: skip
+                    min_days=settings.min_days, routines=routines)  # fmt: skip
 
 
 def meal_out(m: Meal, nth: int = 1) -> MealOut:
     local = lambda t: format_local(t) if t else None  # noqa: E731
     return MealOut(
         id=m.id, kind=m.kind, date=m.date.isoformat(), start=local(m.start), end=local(m.end), minutes=m.minutes,
-        skipped=m.skipped, item_id=m.item_id, nth=nth,
+        skipped=m.skipped, item_id=m.item_id, nth=nth, zone=m.zone,
     )  # fmt: skip
 
 

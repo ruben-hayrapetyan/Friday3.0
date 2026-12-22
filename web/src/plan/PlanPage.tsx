@@ -8,10 +8,11 @@ import { useNavigate } from "react-router"
 import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
-import { useKeys } from "@/hooks/useKeys"
+import { useKeymap, useKeys } from "@/hooks/useKeys"
 import { followServer, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { pigment } from "@/lib/pigments"
+import { said } from "@/lib/shortcuts"
 import { useLook } from "@/theme/LookProvider"
 import { dayLabel, lateBy, monthDay, weekday, when } from "@/lib/format"
 import { addDays, dayRange, fromMin, pageStart, toMin } from "@/lib/time"
@@ -32,6 +33,7 @@ import { WhatIfBar } from "@/whatif/WhatIfPanel"
 import { BreaksButton } from "@/breaks/BreaksButton"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
+import { BreakLane } from "@/breaks/BreakLane"
 
 export type { View }
 
@@ -44,7 +46,7 @@ const VIEWS = [
 ]
 
 export function PlanPage() {
-  const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver, breakDay } = useShell()
+  const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver } = useShell()
   const today = useDate() // the calendar's pages center on its date, which turns at midnight (15 Nov)
   const view: View = place.view === 7 && !layout.weekFits ? 1 : place.view // a week too narrow to read shows its day
   const first = place.first
@@ -81,7 +83,7 @@ export function PlanPage() {
   return (
     <>
       <Header view={view} first={shown} onView={setView} onStep={step} onToday={() => setFirst(null)} />
-      {view === "month" ? <MonthView first={shown} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || !!breakDay || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
+      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
     </>
   )
 }
@@ -113,18 +115,23 @@ function useNudge(): (by: number) => void {
 function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; drawer: number; aside: boolean }) {
   const calendar = useCalendar(addDays(first, -1), view + 1).data
   const plan = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`).data
+  const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
   useEffect(() => {
     if (calendar) followServer(calendar.now)
   }, [calendar])
   const w = useWhatIf()
   const trying = w.on
   if (!calendar || !plan) return <div className="fr-panel" />
-  const margin = drawer ? drawer + 24 : view === 1 && aside ? 364 : 12
+  // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
+  // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
+  const away = view === 1 ? calendar.days.find((d) => d.date === first)?.vacation : undefined
+  const lane = !!away && away.mode !== "off" && !drawer && !trying
+  const margin = drawer ? drawer + 24 : lane ? laneAt + 24 : view === 1 && aside ? 364 : 12
   return (
     <>
       <Grid dates={dayRange(first, view)} calendar={calendar} plan={plan} marginRight={margin} />
       <PickBar plan={plan} />
-      {view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
+      {lane ? <BreakLane date={first} onWidth={setLaneAt} /> : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
     </>
   )
 }
@@ -132,6 +139,7 @@ function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; 
 function Header(props: { view: View; first: string; onView: (v: View) => void; onStep: (by: number) => void; onToday: () => void }) {
   const { view, first, onView, onStep, onToday } = props
   const { setDialog, drawer, setDrawer, layout } = useShell()
+  const keys = useKeymap()
   const today = useDate()
   const days = view === "month" ? 1 : view
   const views = layout.weekFits ? VIEWS : VIEWS.filter((v) => v.value !== 7)
@@ -174,14 +182,14 @@ function Header(props: { view: View; first: string; onView: (v: View) => void; o
         {!below && <WhatIfBar tight={layout.tight || layout.main < WHAT_IF_FULL} />}
         <ShowMenu />
         <PlanMenu views={folded ? { options: views, value: view, onPick: onView, onToday } : undefined} breaks={layout.main < BREAKS_BUTTON_MIN} search={layout.main < SEARCH_BUTTON_MIN} today={!layout.tight && layout.main < BREAKS_WORD_MIN ? onToday : undefined} />
-        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label="Search (⌘K)" onClick={() => setDialog("search")} />}
+        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label={`Search (${said(keys.palette)})`} onClick={() => setDialog("search")} />}
         {layout.main >= BREAKS_BUTTON_MIN && <BreaksButton square={layout.main < BREAKS_WORD_MIN} />}
         <button
           className="btn btn-icon btn-secondary"
           data-tour="drawer"
           onClick={() => setDrawer(!drawer)}
           aria-label="To-do list"
-          title="To-do list (T)"
+          title={`To-do list (${said(keys.drawer)})`}
           style={{ flex: "none", color: drawer ? "var(--color-accent-200)" : undefined, background: drawer ? "color-mix(in srgb, var(--color-accent) 14%, transparent)" : undefined }}
         >
           <Icon name="list-checks" size={16} />

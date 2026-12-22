@@ -1,19 +1,16 @@
-"""Glass box: learn/beat_plan.py, planner/planned_late.py and planner/cushion.py's `shortened`, tested against how
-they work inside (the merge of sittings, the night's midpoint split, the reach from the night's start, the rounding,
-the record's backfill and pruning). Times are plain minutes; a night here runs 1000–1600, its midpoint 1300."""
+"""Glass box: learn/beat_plan.py and planner/planned_late.py, tested against how they work inside (the merge of
+sittings, the night's midpoint split, the reach from the night's start, the rounding, the record's backfill and
+pruning). Times are plain minutes; a night here runs 1000–1600, its midpoint 1300."""
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from friday.core.items import Item
 from friday.core.time import format_utc
 from friday.learn import beat_plan as bp
-from friday.learn.beat_plan import Event, Finish, How, Night, later_nights, merged, overlap, read, speeds
+from friday.learn.beat_plan import Event, Finish, How, Night, later_nights, merged, overlap, read
 from friday.planner import planned_late as pl
-from friday.planner.cushion import shortened
 from friday.planner.store import kv_get, kv_set
 from tests.commands.helpers import App, new_app
 
@@ -21,7 +18,7 @@ NIGHT = Night("mon", 1000, 1600)
 
 
 def finish(*worked: tuple[int, int], planned: int | None = 60, actual: int | None = None, **kw) -> Finish:
-    return Finish(1, "essay", kw.pop("kind", "Assignment"), planned, actual, tuple(worked), kw.pop("scalable", True))
+    return Finish(1, "essay", kw.pop("kind", "Assignment"), planned, actual, tuple(worked))
 
 
 class TestMerged:
@@ -124,35 +121,6 @@ class TestLaterNights:
         assert later_nights([night_how({"mon": 30})] * 2, {}) is None
 
 
-def speed_how(speed: float, kind: str = "Reading", scalable: bool = True) -> How:
-    return How(finish(kind=kind, scalable=scalable), speed, 0, 0, 0)
-
-
-class TestSpeeds:
-    def test_the_median_share_rounded_up_to_a_twentieth(self) -> None:
-        (found,) = speeds([speed_how(0.61), speed_how(0.62), speed_how(0.9)])
-        assert (found.kind, found.share, found.cases) == ("Reading", 0.65, 3)
-
-    def test_a_share_already_on_a_twentieth_stays(self) -> None:
-        (found,) = speeds([speed_how(0.65)] * 3)
-        assert found.share == 0.65  # 0.65 × 20 is 13.000000000000002 in floats
-
-    def test_never_under_half(self) -> None:
-        (found,) = speeds([speed_how(0.2)] * 3)
-        assert found.share == bp.SHARE_FLOOR
-
-    def test_a_median_at_the_threshold_is_not_faster(self) -> None:
-        assert speeds([speed_how(bp.FASTER)] * 3) == []
-
-    def test_lengths_friday_estimated_or_unknown_kinds_are_left_out(self) -> None:
-        assert speeds([speed_how(0.5, scalable=False)] * 3) == []
-        assert speeds([speed_how(0.5, kind=None)] * 3) == []  # type: ignore[arg-type]
-
-    def test_the_kind_with_most_finishes_comes_first(self) -> None:
-        found = speeds([speed_how(0.5, "Reading")] * 3 + [speed_how(0.5, "Assignment")] * 4)
-        assert [s.kind for s in found] == ["Assignment", "Reading"]
-
-
 @pytest.fixture
 def app(tmp_path: Path) -> App:
     return new_app(tmp_path)
@@ -194,45 +162,3 @@ class TestPlannedLate:
         kv_set(app.conn, pl.KEY, {"7": {"hours": 1.0, "last": "2020-01-01T00:00Z"}})
         pl.remember(app.conn, 1, {}, app.now_utc)
         assert pl.planned_late(app.conn, 1) == {7: 1.0}  # not pruned: nothing was written
-
-
-ITEM = Item(title="read ch. 3", amount="fixed", duration_units=8, duration_source="you", min_chunk_units=4)
-
-
-class TestShortened:
-    def test_your_length_is_planned_at_the_share_rounded_up_to_a_quarter_hour(self) -> None:
-        out = shortened(ITEM, 0.55)
-        assert out.duration_units == 5 and out.min_chunk_units == 4
-
-    def test_the_kind_s_default_length_too(self) -> None:
-        assert shortened(replace(ITEM, duration_source="preset"), 0.5).duration_units == 4
-
-    def test_a_sitting_never_needs_more_than_the_whole(self) -> None:
-        out = shortened(replace(ITEM, duration_units=4), 0.5)
-        assert (out.duration_units, out.min_chunk_units) == (2, 2)
-
-    def test_friday_s_estimates_events_and_open_amounts_are_left_alone(self) -> None:
-        for item in (
-            replace(ITEM, duration_source="estimate"),
-            replace(ITEM, when="fixed"),
-            replace(ITEM, amount="open"),
-            replace(ITEM, duration_units=None),
-        ):
-            assert shortened(item, 0.5) == item
-
-    def test_no_share_or_a_whole_one_changes_nothing(self) -> None:
-        assert shortened(ITEM, None) == ITEM and shortened(ITEM, 1.0) == ITEM and shortened(ITEM, 0) == ITEM
-
-    def test_never_under_a_quarter_hour(self) -> None:
-        assert shortened(replace(ITEM, duration_units=1, min_chunk_units=1), 0.5).duration_units == 1
-
-
-def test_a_shortened_item_is_its_full_length_again_once_its_work_reaches_the_shortened_one() -> None:
-    from friday.planner.cushion import past_shortened
-
-    short = shortened(replace(ITEM, duration_units=28), 0.75)
-    assert (short.duration_units, short.full_units) == (21, 28)
-    assert past_shortened(short, 20).duration_units == 21  # still within the shortened length
-    back = past_shortened(short, 22)  # past it, still open: the rest of the full length is planned
-    assert (back.duration_units, back.full_units) == (28, None)
-    assert past_shortened(replace(ITEM, duration_units=8), 9) == replace(ITEM, duration_units=8)  # never shortened

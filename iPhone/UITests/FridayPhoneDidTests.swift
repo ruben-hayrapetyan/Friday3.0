@@ -196,14 +196,39 @@ final class FridayPhoneDidTests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssert(containing("Day Hall 360").waitForExistence(timeout: 5), "its place, at once")
         app.swipeDown(velocity: .fast)
-        // a work block held and dragged an hour later: pinned there, its time said as it moves
-        let paper = block("Seminar paper")
+        // read in one picture of the screen: asked one by one, a plan landing between two took the next away (22 Dec)
+        let papers = { () -> [String] in
+            func blocks(_ e: XCUIElementSnapshot) -> [String] {
+                (e.identifier == "block" && e.label.hasSuffix("Seminar paper") ? ["\(e.label) \(e.frame)"] : []) + e.children.flatMap(blocks)
+            }
+            return (try? self.app.snapshot()).map(blocks) ?? []
+        }
+        // the Mac's plan settled: the paper's blocks the same for 20 seconds. Its last plan lands about 16 seconds after a
+        // move, after 11 with nothing new (22 Dec: three still seconds were taken for settled, and the block held was let
+        // go as that plan landed)
+        let settled = {
+            var last = papers(), since = Date()
+            let start = since
+            while Date().timeIntervalSince(since) < 20 && Date().timeIntervalSince(start) < 120 {
+                sleep(1)
+                let now = papers()
+                if now != last { (last, since) = (now, Date()) }
+            }
+        }
+        // a work block held and dragged an hour later: pinned there, its time said as it moves (18 Dec, task 15: the
+        // paper at 11–11:30pm went past midnight, off the day, and wasn't seen pinned: a drag now stops at the day's end)
+        // its earliest block, mid-evening: the day's end is a test of its own (testABlockDraggedPastTheDaysEndStaysOnTheDay),
+        // and a pin late in the wind-down is the Mac's planner's to move again (18 Dec)
+        XCTAssert(block("Seminar paper").waitForExistence(timeout: 10))
+        let earliest = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", Seminar paper"))
+            .allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }?.label ?? ""
+        let paper = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label == %@", earliest)).firstMatch
         XCTAssert(paper.waitForExistence(timeout: 10) && scrolled(to: paper))
         let was = paper.label
         let from = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
         from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))
         let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned", "Seminar paper")).firstMatch
-        XCTAssert(pinned.waitForExistence(timeout: 5), "moved, pinned there: \(was)")
+        XCTAssert(pinned.waitForExistence(timeout: 5), "moved, pinned there: \(was); now \(papers())")
         shot("11-moved")
         // the Mac's answer, in Friday's words (never its log's "2026-11-12T18:15"), then its plan made again with it
         let answered = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Pinned Seminar paper: [0-9:]+(am|pm)?–[0-9:]+(am|pm)")).firstMatch  // where it was let go (a drag's length varies a little)
@@ -214,16 +239,10 @@ final class FridayPhoneDidTests: XCTestCase {
         _ = replanned.waitForExistence(timeout: 15)
         // the Mac's plan settled: it can pass through another before its last (13 Dec: "Pinned 4:45–7:15pm", then the
         // final one), and a hold whose block a new plan rearranges is let go, never moved to another block
-        let papers = { self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", "Seminar paper")).allElementsBoundByIndex.map { "\($0.label) \($0.frame)" } }
-        var last = papers(), still = 0
-        for _ in 0..<30 where still < 3 {
-            sleep(1)
-            let now = papers()
-            still = now == last ? still + 1 : 0
-            last = now
-        }
+        settled()
         // held and let go: its edges to drag, on that block (13 Dec: on another, and the wrong one was pinned and
         // locked); its start, half an hour later (near its top: the toast is below)
+        XCTAssert(pinned.waitForExistence(timeout: 5), "still pinned once the Mac's plan settled: \(papers())")
         let heldFrame = pinned.frame
         pinned.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.08)).press(forDuration: 0.8)
         let top = app.descendants(matching: .any)["handle.top"]
@@ -249,10 +268,13 @@ final class FridayPhoneDidTests: XCTestCase {
         // an empty time held: a new event there
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday, Nov 13")).firstMatch.tap()
         for _ in 0..<4 { app.swipeDown() }
-        let fourAM = app.staticTexts["4am"]
-        XCTAssert(fourAM.waitForExistence(timeout: 5))
-        fourAM.tap()  // the swipes' scroll stopped first, as a finger does: a touch on a moving list only stops it
-        fourAM.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 200, dy: 20)).press(forDuration: 0.9)
+        // the day's first hour, empty: 4am once; since 17 Dec the Mac's Waking hours start the day at its wake
+        let first = ["12am", "1am", "2am", "3am", "4am", "5am", "6am", "7am", "8am", "9am"].lazy
+            .map { self.app.staticTexts[$0] }.first { $0.waitForExistence(timeout: 1) }
+        XCTAssert(first != nil, "the day's first hour")
+        guard let early = first else { return }
+        early.tap()  // the swipes' scroll stopped first, as a finger does: a touch on a moving list only stops it
+        early.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 200, dy: 20)).press(forDuration: 0.9)
         let made = app.navigationBars["New event"].waitForExistence(timeout: 5)
         shot("11-new-at")
         XCTAssert(made, "New event, where it was held")

@@ -1,3 +1,4 @@
+import CoreText
 import Combine
 import Foundation
 
@@ -65,6 +66,17 @@ final class MemoryZone: RecordStore {
         records["snapshot/\(mac)"] = (LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: fields), change)
     }
 
+    /// The Mac answering a question, as PhoneLink.answer does: its answer packed in the Result's message, the
+    /// question gone.
+    func macAnswers(_ question: LinkRecord, answer: [String: Any]) {
+        let key = LinkZone.id(of: question.name)
+        let packed = LinkZone.packed(try! JSONSerialization.data(withJSONObject: answer))!
+        change += 1
+        records["result/\(key)"] = (LinkRecord(type: "Result", name: "result/\(key)",
+            fields: ["ok": "true", "message": packed, "command": question.fields["name"] ?? ""]), change)
+        records[question.name] = nil
+    }
+
     /// The Mac answering a command, as PhoneLink.run does: a Result, the command gone.
     func macAnswers(_ command: LinkRecord, ok: Bool, message: String, id: Int? = nil, generation: Int? = nil) {
         let key = LinkZone.id(of: command.name)
@@ -86,6 +98,13 @@ func changed(_ edit: (inout [String: Any]) -> Void) -> [String: Any] {
     var copy = fixture
     edit(&copy)
     return copy
+}
+
+/// The phone's clock at the fixture's moment (it was made at 9am on Monday 19 October): what's after it is ahead, as
+/// it was for the Mac (18 Dec: done keeps what's behind you of it, so a test of done needs its now). Put back after.
+func atFixture() {
+    let made = fixture["made"] as! String, zone = fixture["timezone"] as! String
+    Clock.hold(Words.date(made, in: zone))
 }
 
 @MainActor
@@ -162,12 +181,13 @@ await test("snapshot: what isn't a snapshot this phone reads is none") {
     check(Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: more))!) != nil, "more is fine")
 }
 
-await test("snapshot: a day is your planning day's work and events, in order; the week is seven days") {
+await test("snapshot: a day is the calendar's day's work and events, in order; the week is seven days") {
+    // 17 Dec: days run midnight to midnight, as the Mac's Plan page draws them (they followed the 4am planning day)
     let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
     let monday = s.day("2026-10-19")
-    check(monday.map(\.title) == ["History essay", "Call the bank", "Chem lab", "Late show"], "\(monday.map(\.title))")
-    check(monday.last?.isFixed == true, "the 12:30am show is Monday's night, an event")
-    check(s.day("2026-10-20").allSatisfy { $0.title != "Late show" }, "not Tuesday's")
+    check(monday.map(\.title) == ["History essay", "Call the bank", "Chem lab"], "\(monday.map(\.title))")
+    let show = s.day("2026-10-20").first { $0.title == "Late show" }
+    check(show?.isFixed == true, "the 12:30am show is Tuesday's, an event")
     check(s.week.count == 7 && s.week.first == "2026-10-19" && s.week.last == "2026-10-25", "the week")
 }
 
@@ -233,7 +253,7 @@ await test("day: what you timed, ate and are timing, each beside the rest of its
     check(!drawn.contains { $0.key == "T7@\(day)T08:30" }, "the planned block a sitting covered gives way to it")
     let laundry = drawn.first { $0.title == "Laundry" }!
     check((laundry.start, laundry.end) == ("\(day)T08:00", now), "from when it began to now")
-    let placed = Day.layout(drawn, on: day, dayStart: s.dayStart)
+    let placed = Day.layout(drawn, on: day)
     let at = { (b: Snapshot.Block) in placed.first { $0.block.key == b.key }! }
     for other in placed where other.block.key != laundry.key && other.block.start < now && other.block.end > laundry.start {
         check(at(laundry).column != other.column && at(laundry).columns > 1, "\(other.block.title) beside Laundry, not under it")
@@ -282,7 +302,8 @@ await test("phone: Stop and Done for what's timed alongside show at once; the ma
     let done = Phone.apply(.stopped(itemId: 5, done: true), to: s, local: -1)
     check(done.alongside?.isEmpty == true && !done.todos.contains { $0.id == 5 } && done.timer?.itemId == 1, "done: gone")
     let main = Phone.apply(.stopped(itemId: nil, done: false), to: s, local: -1)
-    check(main.timer == nil && main.alongside?.count == 1, "the main stopped: the one alongside goes on")
+    check(main.timer?.itemId == 5 && main.alongside?.isEmpty == true,
+          "the main stopped: the one alongside goes on as the main one, as the Mac's (18 Dec)")
     check(Phone.apply(.done(itemId: 5), to: s, local: -1).alongside?.isEmpty == true, "marked done: its timer goes")
 }
 
@@ -322,16 +343,103 @@ await test("to-do: grouped and sorted as the Mac lists it, every grouping and so
           "a search: within the groups")
 }
 
-await test("month: its days in weeks from Sunday, the months either side; why a day lists nothing") {
-    let november = MonthGrid(of: "2026-11-12")  // 1 November 2026 is a Sunday
+await test("month: pages, one a month, twenty years either way of today's, each in six rows or fewer (22 Dec)") {
+    let today = "2026-11-12"
+    let at = MonthGrid.index(of: today, around: today) ?? -1
+    check(MonthGrid.month(at: at, around: today) == "2026-11-01", "today's month: \(at)")
+    check(MonthGrid.index(of: "2026-11-30", around: today) == at && MonthGrid.index(of: "2026-12-01", around: today) == at + 1
+          && MonthGrid.index(of: "2026-10-31", around: today) == at - 1, "a day's page is its month's")
+    check(MonthGrid.month(at: at + 1, around: today) == "2026-12-01" && MonthGrid.month(at: at + 2, around: today) == "2027-01-01"
+          && MonthGrid.month(at: at - 11, around: today) == "2025-12-01", "over the years' ends")
+    check(MonthGrid.month(at: 0, around: today) == "2006-11-01" && MonthGrid.month(at: MonthGrid.pages - 1, around: today) == "2046-11-01",
+          "the first and the last")
+    check(MonthGrid.month(at: -1, around: today) == nil && MonthGrid.month(at: MonthGrid.pages, around: today) == nil
+          && MonthGrid.index(of: "2046-12-01", around: today) == nil && MonthGrid.index(of: "2006-10-31", around: today) == nil, "none past them")
+    for i in 0..<MonthGrid.pages {
+        guard let first = MonthGrid.month(at: i, around: today) else { check(false, "no month at \(i)"); break }
+        let there = MonthGrid.index(of: first, around: today)
+        if there != i { check(false, "\(first) is page \(i), found at \(there ?? -1)") }
+        for start in ["sun", "mon", "sat"] where MonthGrid(of: first, weekStart: start).weeks.count > MonthGrid.rows {
+            check(false, "\(first) from \(start) needs more than \(MonthGrid.rows) rows")
+        }
+    }
+}
+
+await test("month: its dots are each day's own, kept while nothing changes, and quick on a full calendar (22 Dec)") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let (event, block) = (s.plan.fixed.first { !$0.isAllDay }!, s.plan.blocks[0])
+    s.plan.fixed = []
+    s.plan.blocks = []
+    let paints = ["sage", "ochre", "plum", "teal", "brick"]
+    for i in 0..<365 {  // a year of three events a day, one of them past midnight, and sixteen weeks of six blocks
+        let day = Words.adding(i, to: "2026-10-15")!, next = Words.adding(i + 1, to: "2026-10-15")!
+        for (n, times) in [("\(day)T09:00", "\(day)T10:00"), ("\(day)T13:00", "\(day)T14:30"), ("\(day)T23:00", "\(next)T01:00")].enumerated() {
+            var e = event
+            (e.id, e.title, e.start, e.end, e.chromaColor) = (90_000 + i * 10 + n, "Event \(i) \(n)", times.0, times.1, paints[(i + n) % 5])
+            s.plan.fixed.append(e)
+        }
+        for n in 0..<(i < 112 ? 6 : 0) {
+            var b = block
+            (b.key, b.itemId, b.start, b.end) = ("B\(i)-\(n)", 80_000 + n, "\(day)T\(10 + n):00", "\(day)T\(10 + n):45")
+            s.plan.blocks.append(b)
+        }
+    }
+    s.repeats = (0..<12).map { n in
+        Repeat(title: "Club \(n)", calendar: "Personal", start: "2026-09-01T19:00", minutes: 60, after: "2026-09-01T00:00",
+               rule: .init(freq: "WEEKLY", interval: 1, byDay: ["TU", "TH"], byMonthDay: [], byMonth: [], until: nil, wkst: "MO"))
+    }
+    let days = MonthGrid(of: "2026-11-12").weeks.flatMap { $0 }.compactMap { $0 }
+    let marks = MonthMarks()
+    for day in days {
+        let things = s.day(day, showing: Showing())
+        var seen = Set<Shade>()
+        let shades = (s.allDay(day).map { Shade.pigment($0.paint ?? "graphite") } + things.map(s.shade(of:))).filter { seen.insert($0).inserted }
+        let mark = marks.of(s, Showing()).day(day)
+        if mark != MonthMarks.Mark(things: things.count, shades: Array(shades.prefix(3))) { check(false, "\(day): \(mark)") }
+    }
+    check(marks.of(s, Showing()).day("2026-11-10").things > marks.of(s, Showing()).day("2026-11-11").things, "Tuesday has its clubs")
+    let before = marks.of(s, Showing()).day("2026-11-11").things
+    s.plan.fixed.removeAll { $0.start == "2026-11-11T09:00" }
+    check(marks.of(s, Showing()).day("2026-11-11").things == before - 1, "a change on the calendar shows")
+    var none = Showing()
+    none.plan = false
+    check(marks.of(s, none).day("2026-11-11").things < before - 1, "and what Show hides")
+    let drawing = marks.of(s, none).drawing
+    check(marks.of(s, none).drawing == drawing && marks.of(s, Showing()).drawing != drawing, "a drawing's number changes with it")
+    // it was 360 ms here (75 now), and every page asked for it twice
+    let took = (0..<5).map { _ -> Double in
+        let began = Date(), fresh = MonthMarks().of(s, Showing())
+        for day in days { _ = fresh.day(day) }
+        return Date().timeIntervalSince(began) * 1000
+    }.min()!
+    print(String(format: "  a full month's dots: %.0f ms", took))
+    check(took < 180, "a month's dots took \(Int(took)) ms")
+}
+
+await test("month: its days in weeks from the Mac's first weekday, the months either side; why a day lists nothing") {
+    // 17 Dec: the Mac's week start (Settings → Schedule), as its month starts its rows (MonthView.tsx); Monday if unsaid
+    let november = MonthGrid(of: "2026-11-12", weekStart: "sun")  // 1 November 2026 is a Sunday
     check(november.weeks.first?.first == "2026-11-01" && november.weeks.count == 5, "\(november.weeks.first ?? [])")
     check(november.weeks.last == ["2026-11-29", "2026-11-30", nil, nil, nil, nil, nil], "the last week, filled out")
     check(november.weeks.allSatisfy { $0.count == 7 } && november.weeks.flatMap { $0 }.compactMap { $0 }.count == 30, "30 days")
     check((november.before, november.after) == ("2026-10-01", "2026-12-01"), "\(november.before ?? "") \(november.after ?? "")")
-    let february = MonthGrid(of: "2027-02-14")  // a Monday first; 28 days
+    let february = MonthGrid(of: "2027-02-14", weekStart: "sun")  // a Monday first; 28 days
     check(february.weeks.first == [nil, "2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06"], "Monday the 1st")
     check(february.after == "2027-03-01" && MonthGrid(of: "2027-01-31").before == "2026-12-01", "across a year")
+    let mondays = MonthGrid(of: "2026-11-12")  // the Mac's own default
+    check(mondays.weeks.first == [nil, nil, nil, nil, nil, nil, "2026-11-01"] && mondays.weeks.count == 6,
+          "Monday first: Sunday the 1st, last: \(mondays.weeks.first ?? [])")
+    check(MonthGrid(of: "2027-02-14", weekStart: "mon").weeks.first?.first == "2027-02-01", "Monday the 1st, first")
+    check(MonthGrid(of: "2026-11-12", weekStart: "sat").weeks.first?.prefix(2) == [nil, "2026-11-01"], "Saturday first")
+    check(MonthGrid.letters("mon") == ["M", "T", "W", "T", "F", "S", "S"] && MonthGrid.letters("sun").first == "S"
+          && MonthGrid.letters("wed") == ["W", "T", "F", "S", "S", "M", "T"], "the letters over it")
     check(Lists.empty("2026-11-11", today: "2026-11-12") == "Before today: Friday on your Mac has the past.", "before")
+    // 17 Dec: the phone has the four weeks before today (past_from): a day there with nothing in it had nothing, and
+    // only what's before them is the Mac's alone
+    check(Lists.empty("2026-11-11", today: "2026-11-12", pastFrom: "2026-10-15") == "Nothing planned.", "a day it has")
+    check(Lists.empty("2026-10-15", today: "2026-11-12", pastFrom: "2026-10-15") == "Nothing planned.", "its first day")
+    check(Lists.empty("2026-10-14", today: "2026-11-12", pastFrom: "2026-10-15")
+          == "Before Thu, Oct 15: Friday on your Mac has the past.", "further back")
     check(Lists.empty("2026-11-19", today: "2026-11-12") == "Nothing on your calendar.", "past the week: the calendar's")
     check(Lists.empty("2027-11-13", today: "2026-11-12") == "Friday reads your calendars a year ahead.", "past the year")
     check(Lists.empty("2027-11-12", today: "2026-11-12") == "Nothing on your calendar.", "a year on: still read")
@@ -413,27 +521,29 @@ await test("snapshot: To-do lists a repeat once, at its next, in the order work 
     check(s.todoList.map(\.id) == [-1, 2, 1, 5, 4], "\(s.todoList.map(\.id)): by the Mac's next starts, a repeat once at its next")
 }
 
-await test("day: blocks on the timeline from your day start, side by side where they overlap") {
+await test("day: blocks on the timeline from midnight, as the Mac's Plan page draws a day, side by side where they overlap") {
+    // 17 Dec, a test user: the phone's day began at 4am (Friday's planning day), the Mac's at midnight
     let b = { (key: String, start: String, end: String) in
         Snapshot.Block(key: key, itemId: 1, title: key, start: "2026-10-19T\(start)", end: "2026-10-19T\(end)")
     }
     let placed = Day.layout([b("lab", "13:00", "15:00"), b("meeting", "14:00", "14:30"), b("call", "14:15", "14:45"),
-                             b("dinner", "18:00", "19:00"), b("early", "02:00", "03:00")], on: "2026-10-19",
-                            dayStart: "04:00")
+                             b("dinner", "18:00", "19:00"), b("early", "02:00", "03:00")], on: "2026-10-19")
     let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.block.key, $0) })
-    check(by["lab"]?.top == 540 && by["lab"]?.length == 120, "1pm is 9 hours after 4am")
+    check(by["lab"]?.top == 780 && by["lab"]?.length == 120, "1pm is 13 hours after midnight")
     check(by["lab"]?.column == 0 && by["meeting"]?.column == 1 && by["call"]?.column == 2, "three across")
     check([by["lab"], by["meeting"], by["call"]].allSatisfy { $0?.columns == 3 }, "the cluster shares the width")
     check(by["dinner"]?.columns == 1 && by["dinner"]?.column == 0, "alone again after")
-    check(by["early"] == nil, "2am that morning was the day before's")
-    let night = Day.layout([Snapshot.Block(key: "show", itemId: 2, title: "", start: "2026-10-20T00:30",
-                                           end: "2026-10-20T02:00")], on: "2026-10-19", dayStart: "04:00")
-    check(night.first?.top == 1230 && night.first?.length == 90, "12:30am is still Monday's, near its end")
-    let late = Day.layout([Snapshot.Block(key: "late", itemId: 3, title: "", start: "2026-10-20T03:30",
-                                          end: "2026-10-20T05:00")], on: "2026-10-19", dayStart: "04:00")
-    check(late.first?.length == 30, "clipped at the day's end: \(late.first?.length ?? -1)")
-    let lone = Day.layout([b("a", "09:00", "10:00"), b("b", "10:00", "11:00")], on: "2026-10-19", dayStart: "04:00")
+    check(by["early"]?.top == 120 && by["early"]?.length == 60, "2am that morning is that day's, as on the Mac")
+    let show = [Snapshot.Block(key: "show", itemId: 2, title: "", start: "2026-10-20T00:30", end: "2026-10-20T02:00")]
+    check(Day.layout(show, on: "2026-10-19").isEmpty, "12:30am Tuesday is Tuesday's, not Monday's")
+    check(Day.layout(show, on: "2026-10-20").first.map { $0.top == 30 && $0.length == 90 } == true, "Tuesday's, near its start")
+    let over = [Snapshot.Block(key: "late", itemId: 3, title: "", start: "2026-10-19T23:30", end: "2026-10-20T01:00")]
+    check(Day.layout(over, on: "2026-10-19").first.map { $0.top == 1410 && $0.length == 30 } == true, "clipped at midnight")
+    check(Day.layout(over, on: "2026-10-20").first.map { $0.top == 0 && $0.length == 60 } == true, "and its rest the next day")
+    let lone = Day.layout([b("a", "09:00", "10:00"), b("b", "10:00", "11:00")], on: "2026-10-19")
     check(lone.allSatisfy { $0.columns == 1 }, "one after another isn't overlapping")
+    check(Day.minutes("2026-10-20T01:30", on: "2026-10-20") == 90, "the now line at 1:30am: 90 minutes down")
+    check(Words.calendarDay("2026-10-20T01:30") == "2026-10-20", "the calendar's today turns at midnight, as the Mac's")
 }
 
 await test("day: a block widens over the columns to its right that are free for its whole time (11 Dec: squished)") {
@@ -444,7 +554,7 @@ await test("day: a block widens over the columns to its right that are free for 
     // free and column 1 free for its whole time; the seminar at 10:15 has a call beside it in column 1
     let placed = Day.layout([b("timer", "09:00", "11:00"), b("sitting", "09:00", "09:30"), b("lunch", "09:00", "09:20"),
                              b("lab", "09:40", "10:10"), b("seminar", "10:15", "10:50"), b("call", "10:20", "10:40")],
-                            on: "2026-10-19", dayStart: "04:00")
+                            on: "2026-10-19")
     let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.block.key, $0) })
     check(placed.allSatisfy { $0.columns == 3 }, "one cluster, three across: \(placed.map(\.columns))")
     check([by["lunch"]?.column, by["sitting"]?.column, by["timer"]?.column] == [0, 1, 2], "shortest first")
@@ -484,10 +594,11 @@ await test("day: the week strip shows the week from today that holds the day; a 
     check(Day.weekOf("2026-11-18", today: "2026-11-12").first == "2026-11-12", "its last day: still this week")
     check(Day.weekOf("2026-11-19", today: "2026-11-12").first == "2026-11-19", "a day on: the next week")
     check(Day.weekOf("2027-04-16", today: "2026-11-12").contains("2027-04-16"), "April: its own week")
-    check(Day.weekOf("2026-11-01", today: "2026-11-12").first == "2026-11-12", "before today: this week")
+    check(Day.weekOf("2026-11-01", today: "2026-11-12").first == "2026-10-29", "before today: its own week (17 Dec)")
     check(Day.stepped("2026-11-18", by: 1, today: "2026-11-12") == "2026-11-19", "past the week: on")
     check(Day.stepped("2027-11-12", by: 1, today: "2026-11-12") == nil, "past the year: no further")
-    check(Day.stepped("2026-11-12", by: -1, today: "2026-11-12") == "2026-11-12", "before today: today")
+    check(Day.stepped("2026-11-12", by: -1, today: "2026-11-12") == nil, "a Mac that sends no past: no further than today")
+    check(Day.stepped("2026-11-14", by: -7, today: "2026-11-12") == "2026-11-12", "a week back from near today: today")
     check(Day.stepped("2026-11-15", by: -7, today: "2026-11-12") == "2026-11-12", "a week back from early on: today")
 }
 
@@ -647,6 +758,8 @@ await test("phone: a block moved here stays moved until a snapshot whose plan ha
 await test("phone: a change kept for the plan's sake never undoes a later one: done, then open again (12 Dec)") {
     // the to-do card's Open again went back to done: Done, kept until the plan had it, was made again over a snapshot
     // that had the to-do open
+    atFixture()
+    defer { Clock.hold(nil) }
     let (phone, zone) = await linked()
     let before = fixture["generation"] as! Int
     let block = phone.shown!.plan.blocks.first { !$0.isFixed && $0.itemId > 0 }!
@@ -705,6 +818,8 @@ await test("phone: what's kept shows on the next launch, offline too, and what w
     await first.refresh()
     let block = first.shown!.plan.blocks.first { !$0.isFixed }!
     zone.offline = true
+    atFixture()
+    defer { Clock.hold(nil) }
     await first.done(block.itemId)
     check(first.unsent != nil && first.sent.count == 1 && !first.sent[0].saved, "offline: kept, not sent")
     let again = Phone(store: zone, keep: keep)  // iOS closed the app; it opens offline
@@ -803,6 +918,8 @@ await test("phone: a snapshot made after the Mac's clock went back is the newer 
 
 await test("phone: answers read are taken out of the zone; a change undone shows so at once (13 Dec)") {
     // the review: every launch read every answer ever made; Undo changed nothing until the Mac's next snapshot
+    atFixture()
+    defer { Clock.hold(nil) }
     let (phone, zone) = await linked()
     let block = phone.shown!.plan.blocks.first { !$0.isFixed }!
     await phone.done(block.itemId)
@@ -837,13 +954,16 @@ await test("events: a timed event over midnight or over days shows on each day i
     s.plan.fixed.append(Snapshot.Event(id: 71, title: "Night shift", start: "2026-10-19T22:00", end: "2026-10-20T07:00"))
     s.plan.fixed.append(Snapshot.Event(id: 72, title: "Conference", start: "2026-10-20T09:00", end: "2026-10-22T17:00"))
     s.plan.fixed.append(Snapshot.Event(id: 73, title: "Late call", start: "2026-10-19T23:00", end: "2026-10-20T04:00"))
+    s.plan.fixed.append(Snapshot.Event(id: 74, title: "Evening", start: "2026-10-19T20:00", end: "2026-10-20T00:00"))
     let on = { (d: String) in s.day(d).filter { $0.isFixed && $0.itemId >= 71 }.map(\.title) }
-    check(on("2026-10-19") == ["Night shift", "Late call"], "its first night: \(on("2026-10-19"))")
-    check(on("2026-10-20") == ["Night shift", "Conference"], "the morning after (past the 4am day start), and the first day")
+    check(on("2026-10-19") == ["Evening", "Night shift", "Late call"], "its first night: \(on("2026-10-19"))")
+    // days run midnight to midnight, as on the Mac (17 Dec): the late call's small hours are Tuesday's; one ending at
+    // midnight isn't
+    check(on("2026-10-20") == ["Night shift", "Late call", "Conference"], "the morning after: \(on("2026-10-20"))")
     check(on("2026-10-21") == ["Conference"] && on("2026-10-22") == ["Conference"], "each day of it")
     check(on("2026-10-23").isEmpty, "not after")
     // laid out on each day as the hours it covers there
-    let tuesday = Day.layout(s.day("2026-10-21").filter { $0.itemId == 72 }, on: "2026-10-21", dayStart: "04:00")
+    let tuesday = Day.layout(s.day("2026-10-21").filter { $0.itemId == 72 }, on: "2026-10-21")
     check(tuesday.count == 1 && tuesday[0].top == 0 && tuesday[0].length == 1440, "a whole day of it: \(tuesday)")
 }
 
@@ -1190,6 +1310,129 @@ await test("phone: an event added shows on the calendar at once, and is sent as 
     check(phone.said == Said(message: "Added Study group", ok: true, undo: 51), "as the Mac's pane says it")
 }
 
+await test("an event's alert (21 Dec): in the Mac's words, its choices, a new one's, and an all-day one's") {
+    let w = Words()
+    check(w.alert(nil, allDay: false) == "None", "none")
+    check(w.alert(0, allDay: false) == "At its start", "at its start")
+    check(w.alert(10, allDay: false) == "10 minutes before", "10 minutes")
+    check(w.alert(1, allDay: false) == "1 minute before", "one minute")
+    check(w.alert(90, allDay: false) == "1 hour 30 minutes before", "an hour and a half")
+    check(w.alert(2880, allDay: false) == "2 days before", "two days")
+    check(w.alert(10080, allDay: false) == "1 week before", "a week")
+    check(w.alert(900, allDay: true) == "The day before at 9am", "all day: the day before at 9am")
+    check(w.alert(2340, allDay: true) == "2 days before at 9am", "two days before at 9am")
+    check(w.alert(0, allDay: true) == "On the day at 12am", "at its midnight")
+    check(EventDraft.alertChoices(10, allDay: false) == [nil, 0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080], "as Calendar's")
+    check(EventDraft.alertChoices(45, allDay: false).contains(45), "a calendar's own among them")
+    check(EventDraft.alertChoices(900, allDay: true) == [nil, 900, 2340, 3780, 9540], "an all-day one's")
+
+    var draft = EventDraft.on("2026-11-12", now: "2026-11-12T14:20")
+    check(draft.alert == 10, "a new one: 10 minutes before")
+    draft.setAllDay(true)
+    check(draft.alert == 900, "made all day: the day before at 9am")
+    draft.setAllDay(false)
+    check(draft.alert == 10, "and back")
+    draft.alert = 30
+    draft.setAllDay(true)
+    check(draft.alert == 30, "one you chose stays")
+
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(s.alerts == true, "this Mac keeps alerts")
+    let lab = s.plan.fixed.first { $0.title == "Chem lab" }!
+    check(lab.alertMin == 10, "an event's, from the Mac")
+    check(EventDraft.of(lab, in: s).alert == 10, "opened: its alert")
+}
+
+await test("phone: an event's alert is sent with a new one, and when changed, shown at once") {
+    let (phone, zone) = await linked()
+    var draft = EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00")
+    draft.title = "Study group"
+    draft.alert = nil
+    await phone.addEvent(draft)
+    check(input(zone.commands[0]).keys.contains("alert_min") && input(zone.commands[0])["alert_min"] is NSNull,
+          "a new one's, none said: \(input(zone.commands[0]))")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added", id: 51)
+    await phone.refresh()
+
+    let (p, z) = await linked()
+    let lab = p.shown!.plan.fixed.first { $0.title == "Chem lab" }!
+    await p.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                      notes: "Goggles", alert: lab.alertMin)
+    check(!input(z.commands[0]).keys.contains("alert_min"), "untouched: not sent")
+    z.macAnswers(z.commands[0], ok: true, message: "Saved", id: 52)
+    await p.refresh()
+    await p.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                      notes: "Goggles", alert: 30)
+    check(input(z.commands.last!)["alert_min"] as? Int == 30, "changed: sent")
+    check(p.shown!.plan.fixed.first { $0.id == lab.id }?.alertMin == 30, "shown at once")
+    z.macAnswers(z.commands.last!, ok: true, message: "Saved", id: 53)
+    await p.refresh()
+    await p.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                      notes: "Goggles", alert: nil)
+    check(input(z.commands.last!)["alert_min"] is NSNull, "none: sent as none")
+}
+
+await test("phone: a Mac that doesn't keep alerts is sent none (it would refuse one it doesn't know)") {
+    let zone = MemoryZone()
+    zone.macSaves(changed { $0.removeValue(forKey: "alerts") })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    check(phone.shown?.alerts != true, "an older Mac's snapshot doesn't say")
+    var draft = EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00")
+    draft.title = "Study group"
+    await phone.addEvent(draft)
+    check(!input(zone.commands[0]).keys.contains("alert_min"), "a new one: none sent")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added", id: 51)
+    await phone.refresh()
+    let lab = phone.shown!.plan.fixed.first { $0.title == "Chem lab" }!
+    await phone.editEvent(lab, title: lab.title, start: lab.start ?? "", end: lab.end ?? "", location: "", notes: "x",
+                          alert: 30)
+    check(!input(zone.commands.last!).keys.contains("alert_min"), "an edit: none sent")
+}
+
+await test("telling (21 Dec): the Inbox's new things once, and nothing on a first look or with the switch off") {
+    let w = { (keys: [String]) in keys.map { Telling.Waiting(key: $0, title: "About \($0)") } }
+    let on = { (keys: [String]) in Telling.Said(inbox: true, events: [], waiting: w(keys)) }
+    var (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4"]), seen: nil)
+    check(tell.isEmpty && seen == ["decision:late", "suggestion:4"], "a first look: what's there isn't new")
+    (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4", "suggestion:9"]), seen: seen)
+    check(tell.map(\.key) == ["suggestion:9"], "a new one, told")
+    (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4", "suggestion:9"]), seen: seen)
+    check(tell.isEmpty, "told already: not again")
+    (tell, seen) = Telling.inbox(on(["decision:late"]), seen: seen)
+    check(tell.isEmpty && seen == ["decision:late"], "answered: forgotten")
+    (tell, seen) = Telling.inbox(on(["decision:late", "suggestion:4"]), seen: seen)
+    check(tell.map(\.key) == ["suggestion:4"], "back again: new again")
+    let off = Telling.Said(inbox: false, events: [], waiting: w(["decision:late", "suggestion:4", "suggestion:12"]))
+    (tell, seen) = Telling.inbox(off, seen: seen)
+    check(tell.isEmpty && seen.contains("suggestion:12"), "switched off: seen, not told")
+    (tell, _) = Telling.inbox(on(["decision:late", "suggestion:4", "suggestion:12"]), seen: seen)
+    check(tell.isEmpty, "switched on again: not what came while it was off")
+
+    check(Telling.banner(w(["suggestion:9"]))! == ("New in your Inbox", "About suggestion:9"), "one: what it is")
+    check(Telling.banner(w(["a", "b", "c"]))! == ("New in your Inbox", "3 new things"), "several at once: counted")
+    check(Telling.banner([]) == nil, "none: no banner")
+}
+
+await test("telling: an event's banner, and the id its alert goes by") {
+    let lab = Telling.Event(id: 7, title: "Chem lab", start: "2026-10-19T13:00", at: "2026-10-19T12:50:00-04:00",
+                            allDay: false, location: "Baker 200")
+    check(Telling.banner(lab, clock: "12h") == ("Chem lab", "1pm · Baker 200"), "\(Telling.banner(lab, clock: "12h"))")
+    check(Telling.banner(lab, clock: "24h").body == "13:00 · Baker 200", "on a 24-hour clock")
+    let day = Telling.Event(id: 8, title: "Remy's Birthday", start: "2026-10-22T00:00", at: "2026-10-21T09:00:00-04:00",
+                            allDay: true, location: nil)
+    check(Telling.banner(day, clock: "12h") == ("Remy's Birthday", "Thu, all day"), "\(Telling.banner(day, clock: "12h"))")
+    check(Telling.id(lab) == "friday.event.7.2026-10-19T12:50:00-04:00", "its id: the event and its moment")
+    check(Telling.moment(lab) == ISO8601DateFormatter().date(from: "2026-10-19T16:50:00Z"), "the moment, as it says")
+    let moved = Telling.Event(id: 7, title: "Chem lab", start: "2026-10-19T14:00", at: "2026-10-19T13:50:00-04:00",
+                              allDay: false, location: nil)
+    let (remove, add) = Telling.reschedule([moved, day], waiting: [Telling.id(lab), Telling.id(day), "someone.else"])
+    check(remove == [Telling.id(lab)], "moved: the old one taken away, nothing not Friday's: \(remove)")
+    check(add == [moved], "the new time added, the waiting one left: \(add.map(\.title))")
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(s.notifications?.inbox == true, "the snapshot says what to tell: \(String(describing: s.notifications))")
+}
+
 await test("Friday's ring: as far round the week as the Mac's icon, closed on Friday") {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "America/New_York")!
@@ -1362,7 +1605,8 @@ await test("phone: a block's card does what the Mac's does, each shown at once (
     await phone.settle(essay, done: true)
     check(phone.shown!.plan.blocks.first { $0.key == essay.key }?.state == "done", "did it after all")
     await phone.settle(bank, done: false)
-    check(!phone.shown!.plan.blocks.contains { $0.key == bank.key }, "not done: planned again, where the Mac says")
+    // missed, as the Mac's plan draws it (18 Dec: the phone took it off, the Mac keeps it dashed, "planned again")
+    check(phone.shown!.plan.blocks.first { $0.key == bank.key }?.state == "missed", "not done: missed, planned again")
     let lab = phone.shown!.plan.fixed.first { $0.title == "Chem lab" }!
     await phone.choose(lab, "skip")
     check(phone.shown!.plan.fixed.first { $0.id == lab.id }?.leftOut == "skipped", "skipping it")
@@ -1638,6 +1882,675 @@ await test("timed: Wrong start time? and Forgot to stop? go to the Mac for that 
     check(byId("started_at", 5)?["at"] as? String == "2026-10-19T09:10", "the one beside it")
     let stopped = byId("stop", 4)
     check(stopped?["at"] as? String == "2026-10-19T09:30" && stopped?["done"] == nil, "stopped as of 9:30, not done: \(String(describing: stopped))")
+}
+
+await test("the App Store's pictures hold the clock at the sample's minute, the status bar's (16 Dec: it read 2:09, the now line 2:10pm)") {
+    guard let store = SampleStore(json: try Data(contentsOf: URL(fileURLWithPath: "Resources/SampleWeek.json")))
+    else { return check(false, "the sample") }
+    let at = Words.date(store.made, in: store.timezone)!
+    Clock.hold(at)
+    check(Clock.now(Date()) == at && Clock.now(Date().addingTimeInterval(95)) == at, "held, however long the tour takes")
+    Clock.hold(nil)
+    check(Clock.now(at) == at.addingTimeInterval(Clock.shift * 60), "let go: running again")
+}
+
+await test("day: work running past midnight shows on both days; Now at 1am is that night's, the calendar's today the new date (17 Dec)") {
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.timer = nil
+    s.plan.blocks.append(Snapshot.Block(key: "T1@2026-10-19T23:30", itemId: 1, title: "History essay",
+                                        start: "2026-10-19T23:30", end: "2026-10-20T00:30"))
+    let essay = { (d: String) in s.day(d).filter { $0.key == "T1@2026-10-19T23:30" }.count }
+    check(essay("2026-10-19") == 1 && essay("2026-10-20") == 1, "on Monday to midnight and on Tuesday after it")
+    check(Day.now(s, at: "2026-10-20T00:10") == .on(s.plan.blocks.first { $0.key == "T1@2026-10-19T23:30" }!),
+          "on now at 12:10am: \(Day.now(s, at: "2026-10-20T00:10"))")
+}
+
+await test("meals: one started on the phone never hides another's blocks, and shows the moment it starts (17 Dec)") {
+    // the audit: a meal started here has the phone's own (negative) id, which its block turned into a positive item
+    // id: the to-do with that number had its blocks hidden as if the meal stood for it, until the Mac answered; and the
+    // eating block was drawn only once a minute had passed
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.timer = nil
+    s.plan.blocks.append(Snapshot.Block(key: "T1@2026-10-19T15:00", itemId: 1, title: "History essay",
+                                        start: "2026-10-19T15:00", end: "2026-10-19T16:00"))
+    s.meals = Snapshot.Meals(on: true, eating: Snapshot.Meals.Meal(id: -1, kind: "lunch", date: "2026-10-19",
+                                                                     start: "2026-10-19T12:00", end: nil))
+    let later = s.day("2026-10-19", showing: Showing(), now: "2026-10-19T12:05")
+    check(later.contains { $0.key == "T1@2026-10-19T15:00" }, "the essay's block stays: \(later.map(\.title))")
+    let first = s.day("2026-10-19", showing: Showing(), now: "2026-10-19T12:00")
+    check(first.contains { $0.look == "eating" && $0.start == "2026-10-19T12:00" }, "lunch shows the minute it starts")
+}
+
+await test("past: the Mac's four weeks before today are drawn, and the calendar goes back to their first day, no further (17 Dec)") {
+    // the owner: "the top dates in the app should be scrollable ... swipe to see prev dates and future dates", "4 weeks back"
+    let sent = changed { json in
+        let plan = json["plan"] as! [String: Any]
+        let event = (plan["fixed"] as! [[String: Any]])[0]
+        let block = (plan["blocks"] as! [[String: Any]])[0]
+        let gone = event.merging(["id": 9100, "title": "Ten days ago", "start": "2026-10-09T10:00",
+                                  "end": "2026-10-09T11:00"]) { $1 }
+        let did = block.merging(["key": "T1@2026-10-09T13:00", "start": "2026-10-09T13:00", "end": "2026-10-09T14:00",
+                                 "state": "done"]) { $1 }
+        json["past"] = ["blocks": [did], "fixed": [gone], "sessions": [], "day_hours": [:], "generation": 1]
+        json["past_from"] = "2026-09-21"
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    let tenDaysAgo = s.day("2026-10-09")
+    check(tenDaysAgo.contains { $0.title == "Ten days ago" } && tenDaysAgo.contains { $0.key == "T1@2026-10-09T13:00" },
+          "its event and the plan's done block: \(tenDaysAgo.map(\.title))")
+    check(s.past == nil && s.pastFrom == "2026-09-21", "taken into the plan as it's read; from when kept")
+    check(s.day("2026-10-19").map(\.title).first == "History essay", "today as it was")
+    // how far back: the first day sent, no further; a Mac that sends none, today
+    check(Day.stepped("2026-10-19", by: -7, today: "2026-10-19", earliest: "2026-09-21") == "2026-10-12", "a week back")
+    check(Day.stepped("2026-09-23", by: -7, today: "2026-10-19", earliest: "2026-09-21") == "2026-09-21", "to its first day")
+    check(Day.stepped("2026-09-21", by: -1, today: "2026-10-19", earliest: "2026-09-21") == nil, "no further")
+    // the strip's weeks, each from today a week on or back: the four before it, this one, the year after
+    let weeks = Day.weeks(today: "2026-10-19", earliest: "2026-09-21")
+    check(weeks.first == "2026-09-21" && weeks[4] == "2026-10-19" && weeks.last.map { $0 >= "2027-10-12" } == true,
+          "four back, this one, a year on: \(weeks.prefix(5)) … \(weeks.last ?? "")")
+    check(Day.weekIndex("2026-10-15", today: "2026-10-19", earliest: "2026-09-21") == 3, "Oct 15 is in the week before")
+    check(Day.weeks(today: "2026-10-19", earliest: nil).first == "2026-10-19", "no past: this week first")
+}
+
+await test("a drag a block's hold took isn't a swipe to another day, either way it drifts (17 Dec)") {
+    // 17 Dec, the gate: a block held and moved with the finger drifting 70 points right turned the day back, once the
+    // phone could go back past today (it couldn't before, which hid it); a drift left turned it on
+    let start = Date(timeIntervalSince1970: 1_000_000)
+    check(!Day.turns(held: true, heldEnded: nil, at: start), "held now: not a swipe")
+    check(!Day.turns(held: false, heldEnded: start, at: start.addingTimeInterval(0.2)), "let go just now: not a swipe")
+    check(Day.turns(held: false, heldEnded: start, at: start.addingTimeInterval(1)), "a swipe a moment later turns it")
+    check(Day.turns(held: false, heldEnded: nil, at: start), "no hold: a swipe turns it")
+}
+
+await test("the phone wears the Mac's look: its theme, its ink and solid blocks (17 Dec)") {
+    // the user: "does the app copy over display settings from the real friday or not. if not it should"
+    let sent = changed { json in
+        json["look"] = ["theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo",
+                        "head_weight": "Black", "hours": "All day", "deadlines": "Lanes", "todo_rows": "Detailed"]
+        json["week_start"] = "sun"
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    check(s.look?.theme == "Dark" && s.look?.accentHue == 30 && s.look?.blocks == "Solid" && s.weekStart == "sun",
+          "read: \(String(describing: s.look))")
+    let older = changed { json in json.removeValue(forKey: "look"); json.removeValue(forKey: "week_start") }
+    let none = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: older))!)!
+    check(none.look == nil && none.weekStart == nil, "a Mac that sends none (an older one): the phone's own")
+    check(Snapshot.LookOut.standard == Snapshot.LookOut(theme: "Match system", accentHue: 255, blocks: "Soft",
+          headFont: "Serif", headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact"),
+          "the Mac's defaults (settings.Look)")
+    // the Mac's own inks, hue by hue (web/src/theme/look.ts accentHex)
+    for (hue, light, dark) in [(255, 0x1b395e, 0x91b4e1), (30, 0x582720, 0xdda095), (140, 0x21411a, 0x98bd90)] as [(Int, UInt32, UInt32)] {
+        check(Ink.accentHex(hue, light: true) == light && Ink.accentHex(hue, light: false) == dark,
+              "hue \(hue): \(String(Ink.accentHex(hue, light: true), radix: 16)) \(String(Ink.accentHex(hue, light: false), radix: 16))")
+    }
+    for hue in stride(from: 0, to: 360, by: 15) {  // words on the ink stay readable whatever the hue (13 Dec's 2 to 1)
+        check(Ink.contrast(0xffffff, Ink.accentHex(hue, light: true)) >= 4.5, "white on the ink, hue \(hue)")
+        check(Ink.contrast(0x0f1113, Ink.accentHex(hue, light: false)) >= 4.5, "the night on the pale ink, hue \(hue)")
+        check(Ink.contrast(0xffffff, Ink.deepHex(hue)) >= 4.5, "white on the deep ink, hue \(hue)")
+    }
+    check(Ink.dark("Dark") == true && Ink.dark("Light") == false && Ink.dark("Match system") == nil, "theme")
+    // solid: work filled with its paint, as the Mac's skin; events, meals, maybes and what's done keep the wash
+    let work = s.plan.blocks.first { $0.isWork && !$0.isFixed && $0.preset != "Routine" && $0.tentative != true }!
+    check(Day.tileLook(work, solid: true).solid && !Day.tileLook(work, solid: true).stripe, "work, solid")
+    check(!Day.tileLook(work, solid: false).solid, "work, soft")
+    let event = s.day("2026-10-19").first { $0.isFixed }!  // an event, as the day draws it
+    check(!Day.tileLook(event, solid: true).solid, "an event keeps its wash")
+    var meal = work
+    meal.preset = "Routine"
+    check(!Day.tileLook(meal, solid: true).solid, "a meal keeps its wash")
+    var maybe = work
+    maybe.tentative = true
+    check(!Day.tileLook(maybe, solid: true).solid, "could fit here: as it was")
+}
+
+await test("the phone heads things in the Mac's face and weight, each face it may ask for bundled (17 Dec)") {
+    // the Mac's Heading face (Serif, Archivo, Inter) and weight (Bold, Black), as look.ts weighs them: Archivo 700/900,
+    // Inter 700/800, the serif 600/700; a heading drawn semibold is the heading weight, regular stays regular
+    check(Ink.face("Serif", "Bold", 600) == nil && Ink.face("Serif", "Black", 600) == nil, "the serif: the system's")
+    check(Ink.serifWeight("Bold", 600) == 600 && Ink.serifWeight("Black", 600) == 700 && Ink.serifWeight("Black", 900) == 900,
+          "the serif, a step heavier in Black")
+    check(Ink.face("Archivo", "Bold", 600) == "ArchivoSemiBold-Bold", "Archivo, Bold: \(Ink.face("Archivo", "Bold", 600) ?? "-")")
+    check(Ink.face("Archivo", "Black", 600) == "ArchivoSemiBold-Black", "Archivo, Black")
+    check(Ink.face("Inter", "Bold", 600) == "Inter-Bold" && Ink.face("Inter", "Black", 600) == "Inter-ExtraBold", "Inter")
+    check(Ink.face("Inter", "Black", 400) == "Inter-Regular" && Ink.face("Archivo", "Bold", 500) == "ArchivoSemiBold-SemiBold",
+          "lighter words stay lighter")
+    check(Ink.face("Archivo", "Bold", 700) == "ArchivoSemiBold-ExtraBold", "a bold heading, heavier than the heading weight")
+    // every face it may ask for is in the app (Resources/Fonts), by the name it asks
+    var bundled = Set<String>()
+    for file in (try? FileManager.default.contentsOfDirectory(atPath: "Resources/Fonts")) ?? [] where file.hasSuffix(".ttf") {
+        let url = URL(fileURLWithPath: "Resources/Fonts/\(file)") as CFURL
+        for d in (CTFontManagerCreateFontDescriptorsFromURL(url) as? [CTFontDescriptor]) ?? [] {
+            if let name = CTFontDescriptorCopyAttribute(d, kCTFontNameAttribute) as? String { bundled.insert(name) }
+        }
+    }
+    var asked = Set<String>()
+    for face in ["Archivo", "Inter"] { for weight in ["Bold", "Black"] { for w in stride(from: 100, through: 900, by: 100) {
+        if let name = Ink.face(face, weight, w) { asked.insert(name) }
+    } } }
+    check(!asked.isEmpty && asked.isSubset(of: bundled), "missing: \(asked.subtracting(bundled).sorted())")
+}
+
+await test("a to-do's progress in the Mac's words, for the two-line rows (17 Dec)") {
+    // the Mac's View options → Rows → Two lines (look todo_rows "Detailed"): a bar and its words (todo/groups.ts progress)
+    var t = Snapshot.Todo(id: 1, title: "Essay", preset: "Assignment", when: nil, due: nil)
+    t.doneMin = 45; t.remainingMin = 75
+    check(Lists.progress(t) == (0.375, "45m of 2h"), "\(Lists.progress(t))")
+    t.doneMin = 0; t.remainingMin = 90
+    check(Lists.progress(t) == (0, "1h 30m to do"), "nothing done")
+    t.doneMin = nil; t.remainingMin = nil
+    check(Lists.progress(t) == (0, "No length yet"), "no length")
+    t.amount = "open"
+    check(Lists.progress(t) == (0, "Fills free time"), "ongoing")
+}
+
+await test("the day's hours and its nights, as the Mac's grid shows them (17 Dec)") {
+    // the user chose the Mac's sleep and wind-down bands and Hours shown for the phone (Grid.tsx: fitAxis, Nights)
+    func night(_ date: String, _ next: String) -> [String: Any] {
+        ["date": date, "cap_hours": 10.0, "bedtime": "\(date)T22:00", "core": "\(date)T23:00", "wake": "\(next)T07:30"]
+    }
+    var off = night("2026-10-20", "2026-10-21")
+    off["vacation"] = ["id": 1, "name": "Long weekend", "mode": "off", "day_n": 1, "days": 3, "work_min": 0,
+                       "keep_sleep": false, "things": 2, "ticked": 1] as [String: Any]
+    let nights3: [[String: Any]] = [night("2026-10-18", "2026-10-19"), night("2026-10-19", "2026-10-20"), off]
+    let sent = changed { json in json["days"] = nights3 }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    check(s.days?.count == 3 && s.days?[2].vacation?.name == "Long weekend" && s.days?[2].vacation?.keepSleep == false,
+          "read: \(String(describing: s.days?.last))")
+    let days = s.days ?? []
+    let nine = [("2026-10-19T09:00", "2026-10-19T10:00")]
+    check(Day.axis(waking: false, on: ["2026-10-19"], days: days, things: nine, dayStart: 240) == Day.Axis(start: 0, end: 1440),
+          "all day: midnight to midnight")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine, dayStart: 240) == Day.Axis(start: 420, end: 1380),
+          "waking: from the morning's wake (7:30, its hour) to the core night's start (11pm)")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T01:00", "2026-10-19T01:30")],
+                   dayStart: 240).start == 0, "something in the small hours: from midnight")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T05:15", "2026-10-19T06:00")],
+                   dayStart: 240).start == 300, "something before waking: from its hour")
+    check(Day.axis(waking: true, on: ["2026-10-19"], days: days, things: nine + [("2026-10-19T22:30", "2026-10-19T23:40")],
+                   dayStart: 240).end == 1440, "something past the night's start: to its hour")
+    check(Day.axis(waking: true, on: ["2026-11-30"], days: days, things: [], dayStart: 240) == Day.Axis(start: 0, end: 1440),
+          "a day the Mac sent no sleep for: all of it")
+    // the nights: the one before (its core to the wake) and this one's wind-down, then its core; never on a break that
+    // drops your sleep schedule
+    let allDay = Day.Axis(start: 0, end: 1440)
+    let nights = Day.nights(on: "2026-10-19", days: days, axis: allDay)
+    check(nights == [Day.Night(start: 0, end: 450, core: true), Day.Night(start: 1320, end: 1380, core: false),
+                     Day.Night(start: 1380, end: 1440, core: true)], "\(nights)")
+    check(Day.nights(on: "2026-10-19", days: days, axis: Day.Axis(start: 420, end: 1380))
+          == [Day.Night(start: 420, end: 450, core: true), Day.Night(start: 1320, end: 1380, core: false)], "within the hours shown")
+    check(Day.nights(on: "2026-10-20", days: days, axis: allDay).isEmpty, "a break off your sleep schedule: none")
+}
+
+await test("a day's deadlines as the Mac's due row lists them: late first, three, and how many more (17 Dec)") {
+    // the user chose the Mac's deadlines for the phone (DueRow.tsx dayDues, dueAt)
+    let dues = [Snapshot.Due(itemId: 1, title: "Lab report", due: "2026-10-19T23:59"),
+                Snapshot.Due(itemId: 2, title: "Reading quiz", due: "2026-10-19T09:00"),  // late at noon
+                Snapshot.Due(itemId: 3, title: "Essay", due: "2026-10-19T17:00"),
+                Snapshot.Due(itemId: 4, title: "Problem set", due: "2026-10-19T17:00"),
+                Snapshot.Due(itemId: 5, title: "Next week's", due: "2026-10-26T09:00")]
+    let day = Day.dayDues(dues, on: "2026-10-19", now: "2026-10-19T12:00")
+    check(day.all.map(\.itemId) == [2, 3, 4, 1], "late first, then by when, then by name: \(day.all.map(\.title))")
+    check(day.shown.map(\.itemId) == [2, 3, 4] && day.more == 1, "three, and one more")
+    check(Day.dayDues(dues, on: "2026-10-26", now: "2026-10-19T12:00").more == 0, "a day with one: no more")
+    let words = Words(clock: "12h")
+    check(Day.dueAt(dues[0], words) == "end of day" && Day.dueAt(dues[2], words) == "5pm", "when")
+}
+
+await test("a break on the phone, as the Mac shows one: its words, its day's list, no planned times (17 Dec)") {
+    // the user on breaks: "Show + tick off" (breaks/BreakRow.tsx lineWords, now/Dock.tsx BreakTap)
+    let away: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120,
+                               "keep_sleep": false, "things": 2, "ticked": 1]
+    let things: [[String: Any]] = [
+        ["item_id": 1, "title": "History essay", "area": NSNull(), "preset": "Assignment", "ticked": true, "done": false,
+         "timed_min": 30],
+        ["item_id": 2, "title": "Reading", "area": NSNull(), "preset": "Reading", "ticked": false, "done": false,
+         "timed_min": 0]]
+    let day: [String: Any] = ["date": "2026-10-19", "cap_hours": 10.0, "bedtime": "2026-10-19T22:00",
+                              "core": "2026-10-19T23:00", "wake": "2026-10-20T07:30", "vacation": away]
+    let sent = changed { json in
+        json["days"] = [day]
+        json["break_days"] = [["date": "2026-10-19", "vacation": away, "items": things] as [String: Any]]
+    }
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: sent))!)!
+    let list = s.breakDays?.first
+    check(list?.items.map(\.title) == ["History essay", "Reading"] && list?.items.first?.ticked == true, "read")
+    check(s.breakOn("2026-10-19")?.name == "Long weekend" && s.breakOn("2026-10-20") == nil, "the day it's on")
+    var v = s.breakOn("2026-10-19")!
+    check(Lists.breakNote(v) == "Light · about 2h a day" && Lists.breakLine(v) == "1 thing to do", "a light day")
+    v.ticked = 2
+    check(Lists.breakLine(v) == "All done", "all done")
+    v.things = 0
+    check(Lists.breakLine(v) == "Nothing to do", "nothing on it")
+    v.mode = "off"
+    check(Lists.breakNote(v) == "Off" && Lists.breakLine(v) == "Off", "an off day")
+    check(Lists.breakToday(list!) == "1 thing to do today", "the Now bar's: \(Lists.breakToday(list!))")
+    var done = list!
+    done.items = done.items.map { var t = $0; t.ticked = true; return t }
+    check(Lists.breakToday(done) == "today's list is done", "all ticked")
+    done.vacation?.mode = "off"
+    check(Lists.breakToday(done) == "nothing to do today", "off")
+    // its planned times aren't drawn (Grid.tsx: a break day has a list, not times); its events are
+    let plain = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    check(plain.day("2026-10-19").contains { !$0.isFixed && $0.look == nil }, "planned work, without the break")
+    check(!s.day("2026-10-19").contains { !$0.isFixed && $0.look == nil }, "none on the break")
+    check(s.day("2026-10-19").filter(\.isFixed).count == plain.day("2026-10-19").filter(\.isFixed).count, "its events, all")
+    // the Now bar on a break day (Dock.tsx nowRow): the break's line, unless you're timing or in an event
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    check(Day.breakRow(s, .free(next: nil), today: "2026-10-19"), "free: the break's line")
+    check(!Day.breakRow(s, .timing(itemId: 1, title: "History essay", since: nil, block: nil), today: "2026-10-19"), "timing")
+    check(!Day.breakRow(s, .on(event), today: "2026-10-19"), "in an event")
+    check(!Day.breakRow(s, .free(next: nil), today: "2026-10-20"), "a day not on a break")
+    // today's list in one place (20 Dec, the user: "two places to click todays list. that's pretty clutterful. just
+    // keep the bottom one"): the Now bar's; the band under the date only while the bar is busy, and on other days
+    let shown = ["2026-10-19", "2026-10-20"]
+    check(Day.bandDays(s, shown, .free(next: nil), today: "2026-10-19") == [], "free: the Now bar's alone")
+    check(Day.bandDays(s, shown, .timing(itemId: 1, title: "History essay", since: nil, block: nil), today: "2026-10-19")
+          == ["2026-10-19"], "timing: the band, the list's way in")
+    check(Day.bandDays(s, shown, .on(event), today: "2026-10-19") == ["2026-10-19"], "in an event: the band")
+    check(Day.bandDays(s, shown, .free(next: nil), today: "2026-10-18") == ["2026-10-19"], "another day's: its band")
+    // ticked off on the phone: shown at once, the day's count with it, until the Mac's answer says so too
+    let ticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 2, ticked: true), to: s, local: -1)
+    check(ticked.breakDays?.first?.items.allSatisfy(\.ticked) == true, "ticked at once")
+    check(ticked.breakOn("2026-10-19")?.ticked == 2 && ticked.breakDays?.first?.vacation?.ticked == 2, "the count with it")
+    let unticked = Phone.apply(.ticked(date: "2026-10-19", itemId: 1, ticked: false), to: ticked, local: -1)
+    check(unticked.breakDays?.first?.items.filter(\.ticked).map(\.itemId) == [2] && unticked.breakOn("2026-10-19")?.ticked == 1,
+          "and back")
+}
+
+await test("a question asked of the Mac: its answer comes back, or why not, or nothing in time (17 Dec)") {
+    // the user chose the Mac's Try elsewhere and Other ways for the phone: each a question the Mac's planner answers
+    let (phone, zone) = await linked()
+    func asked(_ name: String) async -> LinkRecord {
+        while !zone.commands.contains(where: { $0.fields["name"] == name }) { try? await Task.sleep(nanoseconds: 5_000_000) }
+        return zone.commands.first { $0.fields["name"] == name }!
+    }
+    async let elsewhere = phone.ask("why_not", ["key": "T1@2026-10-19T09:00"], within: 5)
+    let question = await asked("why_not")
+    check(question.fields["input"]?.contains("T1@2026-10-19T09:00") == true, "asked with its input: \(question.fields)")
+    zone.macAnswers(question, answer: ["to_start": "2026-10-19T14:00", "to_end": "2026-10-19T16:00", "total": 12])
+    await phone.refresh()
+    if case .answer(let data) = await elsewhere,
+       let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        check(said["to_start"] as? String == "2026-10-19T14:00" && said["total"] as? Int == 12, "its answer: \(said)")
+    } else {
+        check(false, "answered")
+    }
+    check(phone.sent.isEmpty && phone.said == nil, "a question, not a change: nothing to undo, no toast")
+    async let refused = phone.ask("other_way", ["seed": 1], within: 5)
+    zone.macAnswers(await asked("other_way"), ok: false, message: "Friday on your Mac couldn't find another way")
+    await phone.refresh()
+    if case .refused(let words) = await refused {
+        check(words == "Friday on your Mac couldn't find another way", words)
+    } else {
+        check(false, "refused, in words")
+    }
+    let unheard = await phone.ask("why_not", ["key": "T1@2026-10-19T09:00"], within: 0.05)
+    check(unheard == .unanswered, "nothing in time: \(unheard)")
+}
+
+await test("Try elsewhere, as the Mac's: which blocks offer it, its answer in the Mac's words (17 Dec)") {
+    // the user chose the Mac's Try elsewhere for the phone (web/src/plan/Elsewhere.tsx, BlockPopover.tsx)
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: changed { json in
+        json["rules"] = ["wind_down": "Wind down before bed", "spread": "Spread work over the week"]
+    }))!)!
+    var work = s.plan.blocks.first { $0.isWork && !$0.isFixed && $0.state == nil }!
+    check(Elsewhere.offered(work), "planned work")
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    check(!Elsewhere.offered(event), "not an event")
+    work.look = "sitting"
+    check(!Elsewhere.offered(work), "not what you timed")
+    work.look = nil; work.state = "missed"
+    check(!Elsewhere.offered(work), "not a block missed")
+    let json = #"{"key": "T1@2026-10-19T09:00", "to_start": "2026-10-20T14:00", "to_end": null, "wall": null, "difference": {"wind_down": 120, "spread": -30, "focus": 0}, "total": 90, "note": null}"#
+    let found = try JSONDecoder.snake.decode(Elsewhere.Found.self, from: Data(json.utf8))
+    check(Elsewhere.cost(found, s.words, today: "2026-10-19") == "Tue 2pm costs 0.9 points more:", Elsewhere.cost(found, s.words, today: "2026-10-19"))
+    check(Elsewhere.lines(found, rules: s.rules ?? [:]).map { "\($0.0) \($0.1)" } == ["Wind down before bed +1.2", "Spread work over the week -0.3"],
+          "by each rule's sentence, the biggest first: \(Elsewhere.lines(found, rules: s.rules ?? [:]))")
+    check(Elsewhere.movedEnd(found, length: 120) == "2026-10-20T16:00", "where it would end: its length on")
+    var free = found
+    free.total = 0
+    check(Elsewhere.cost(free, s.words, today: "2026-10-19") == "Tue 2pm costs no more.", "no more")
+    var none = found
+    none.toStart = nil; none.wall = "its deadline"
+    check(Elsewhere.nowhere(none) == "Nowhere else it can go (its deadline).", "a wall")
+    none.wall = nil
+    check(Elsewhere.nowhere(none) == "Nowhere else is better.", "nowhere better")
+    none.note = "It's under way: nothing left to move."
+    check(Elsewhere.nowhere(none) == "It's under way: nothing left to move.", "the server's note")
+    check(Elsewhere.lines(found, rules: [:]).first?.0 == "wind down", "a rule it has no sentence for: its name in words")
+}
+
+await test("other ways, found one at a time as the Mac finds them, said in its words (17 Dec)") {
+    // the user chose the Mac's Other ways for the phone (web/src/plan/finding.ts, OtherWays.tsx)
+    let json = #"{"way": {"weights": {"spread": 1.5}, "seed": 1, "summary": "Mornings kept for schoolwork", "blocks": [], "hours": 12.5, "sessions": 9, "late": {"Essay": 1.5}, "rule_totals": {"spread": 40}, "signature": "a"}, "tries": 6, "wanted": 2}"#
+    let one = try JSONDecoder.snake.decode(OtherWays.OneWay.self, from: Data(json.utf8))
+    check(one.way?.summary == "Mornings kept for schoolwork" && one.way?.ruleTotals["spread"] == 40 && one.tries == 6, "read")
+    let way = one.way!
+    check(OtherWays.tags(way) == ["12.5 h", "9 sittings", "1 late"], "\(OtherWays.tags(way))")
+    var calm = way; calm.late = [:]
+    check(OtherWays.tags(calm).last == "nothing late", "nothing late")
+    let t0 = Date(timeIntervalSince1970: 0)
+    var f = OtherWays.Finding(began: t0)
+    check(OtherWays.heading(f, now: t0) == ("Planning your week two more ways. Each shows here as it's ready.", nil), "at first")
+    check(OtherWays.slots(f, now: t0.addingTimeInterval(12)).map(\.line) == ["Planning way 1… 12s", "Next"], "the first planning")
+    f = f.found(way, tries: 6, wanted: 2, now: t0.addingTimeInterval(30))
+    check(f.ways.count == 1 && f.tried == 1 && f.state == .planning && f.lastSeconds == 30, "one found: \(f)")
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(31)).0 == "Planning your week two more ways, about 30s each. 1 of 2 ready.",
+          OtherWays.heading(f, now: t0.addingTimeInterval(31)).0)
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(31)).1 == "You can close this: the ways keep coming while it's closed.", "the note")
+    f = f.found(way, tries: 6, wanted: 2, now: t0.addingTimeInterval(60))  // the same way again: not kept
+    check(f.ways.count == 1 && f.tried == 2, "the same way again: not kept")
+    check(OtherWays.slots(f, now: t0.addingTimeInterval(65)).last?.line == "Planning way 2… 5s, another try: the last came out like yours",
+          "\(OtherWays.slots(f, now: t0.addingTimeInterval(65)).map(\.line))")
+    var other = way; other.signature = "b"
+    f = f.found(other, tries: 6, wanted: 2, now: t0.addingTimeInterval(90))
+    check(f.ways.count == 2 && f.state == .done, "two: done")
+    check(OtherWays.heading(f, now: t0.addingTimeInterval(91)).0 == "Two other ways to plan your week.", "done")
+    var none = OtherWays.Finding(began: t0)
+    for n in 1...6 { none = none.found(nil, tries: 6, wanted: 2, now: t0.addingTimeInterval(Double(n) * 30)) }
+    check(none.state == .done && OtherWays.heading(none, now: t0).0 == "No other way would change much.", "none")
+    check(OtherWays.Finding(began: t0).stopped().state == .stopped, "stopped")
+}
+
+await test("a block dragged on the phone stays within the day's hours, as the Mac's column keeps it (18 Dec)") {
+    // task 15: the paper at 11–11:30pm dragged an hour later went to 12am the next morning, off the day, pinned in sleep
+    let day = Day.Axis(start: 420, end: 1440)  // 7am to midnight
+    check(Day.clamped(60, start: 1380, end: 1410, axis: day) == 30, "an hour later from 11pm: to the day's end, 11:30")
+    check(Day.clamped(60, start: 1020, end: 1080, axis: day) == 60, "room for it: as dragged")
+    check(Day.clamped(-120, start: 480, end: 540, axis: day) == -60, "earlier than the day's first hour: to it")
+    check(Day.clamped(-30, start: 420, end: 480, axis: day) == 0, "at its start already: stays")
+    // an edge: the start no later than a quarter hour before the end, the end within the day
+    check(Day.clamped(90, edge: .top, start: 1380, end: 1410, axis: day) == 15, "its start: a quarter hour short of its end")
+    check(Day.clamped(60, edge: .bottom, start: 1380, end: 1410, axis: day) == 30, "its end: the day's end")
+    check(Day.clamped(-60, edge: .bottom, start: 1380, end: 1410, axis: day) == -15, "its end: a quarter hour after its start")
+}
+
+await test("every tap goes with its time: a Start, Stop, meal, nap or sleep tap the Mac gets late counts from it (18 Dec)") {
+    // the audit for "every action instant": the phone never sent when you tapped, so a late command counted from when
+    // the Mac got it. Its time, to the second, in Friday's zone (the snapshot's), as the Mac reads a tap (moment_said)
+    let (phone, zone) = await linked()
+    let tz = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!.timezone
+    let tap = Date(timeIntervalSince1970: 1_792_421_123)  // a moment, to the second
+    let local = Words.localSeconds(tz, at: tap)
+    check(local.count == 19 && local.hasSuffix(":23"), "to the second: \(local)")
+    Clock.hold(tap)
+    defer { Clock.hold(nil) }
+    @MainActor func sent(_ name: String) -> [String: Any] {  // the latest of its name, in the order sent (the zone's is by id)
+        let input = phone.sent.last { $0.name == name }?.input ?? "{}"
+        return (try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any]) ?? [:]
+    }
+    await phone.start(1, "History essay")
+    check(sent("start")["at"] as? String == local, "Start: \(sent("start"))")
+    await phone.startAlongside(2, "Reading")
+    check(zone.commands.filter { $0.fields["name"] == "start" }.allSatisfy { $0.fields["input"]?.contains(local) == true }, "Alongside")
+    await phone.stop(done: false)
+    check(sent("stop")["at"] as? String == local, "Stop: \(sent("stop"))")
+    await phone.stop(done: false, at: "2026-10-19T09:15")
+    check(sent("stop")["at"] as? String == "2026-10-19T09:15", "Forgot to stop?: the time you chose, to the minute")
+    for (name, tapIt) in [("meal_start", { await phone.mealStart("lunch") }), ("meal_end", { await phone.mealEnd() }),
+                          ("sleep_mark", { await phone.sleepMark("done") }), ("nap_start", { await phone.napStart() }),
+                          ("nap_end", { await phone.napEnd() })] as [(String, () async -> Void)] {
+        await tapIt()
+        check(sent(name)["at"] as? String == local, "\(name): \(sent(name))")
+    }
+}
+
+await test("Pause and Switch on the phone leave no hole: what was timed shows as timed, at once (18 Dec)") {
+    // the audit for "every action instant": a pause left a hole until the Mac's sitting came; Switch left the timers
+    // alongside running until the Mac's answer. As the Mac's Start stops the rest (progress.py start)
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!  // History essay since 9
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
+    func sitting(_ t: Snapshot, _ item: Int) -> Snapshot.Block? {
+        t.day("2026-10-19").first { $0.look == "sitting" && $0.itemId == item }
+    }
+    let paused = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(paused.timer?.itemId == 5 && paused.alongside?.isEmpty == true,
+          "the main timer stopped; the one alongside goes on as the main one, as the Mac's Now bar has it")
+    check(sitting(paused, 1).map { "\($0.start)–\($0.end)" } == "2026-10-19T09:00–2026-10-19T09:40",
+          "its sitting at once: \(String(describing: sitting(paused, 1)))")
+    let one = Phone.apply(.stopped(itemId: 5, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(one.timer?.itemId == 1 && sitting(one, 5)?.start == "2026-10-19T09:10", "one alongside: its own sitting")
+    let switched = Phone.apply(.started(itemId: 4, title: "Huge report", at: "2026-10-19T09:50"), to: s, local: -1)
+    check(switched.timer?.itemId == 4 && (switched.alongside ?? []).isEmpty, "Switch: the rest stop at once")
+    check(sitting(switched, 1)?.end == "2026-10-19T09:50" && sitting(switched, 5)?.end == "2026-10-19T09:50",
+          "each a sitting, to the switch")
+    let again = Phone.apply(.stopped(itemId: nil, done: false, at: nil), to: s, local: -1)
+    check(again.timer?.itemId == 5 && sitting(again, 1) == nil, "no time said (an older send): no sitting guessed")
+}
+
+await test("a meal's routine started on the phone is that meal eaten, at once, as the Mac takes it (18 Dec)") {
+    // the audit: Start on Lunch timed "Lunch" until the Mac answered that it's lunch eaten (progress.py meal_of)
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        json["meals"] = ["on": true, "days": [], "routines": ["lunch": 5]] as [String: Any]
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    let timer = phone.shown?.timer?.itemId
+    await phone.start(5, "Call the bank")  // today's lunch routine, as the Mac says (its item 5 here)
+    check(phone.shown?.meals?.eating?.kind == "lunch", "eating lunch at once: \(String(describing: phone.shown?.meals?.eating))")
+    check(phone.shown?.timer?.itemId == timer, "no timer on it: \(String(describing: phone.shown?.timer))")
+    check(zone.commands.contains { $0.fields["name"] == "start" }, "sent as a Start, which the Mac makes a meal")
+    await phone.start(4, "Huge report")  // not a meal's: a timer, as before
+    check(phone.shown?.timer?.itemId == 4, "other work: timed")
+}
+
+await test("deleting what you time stops its timer, and skipping an event's time takes it off, at once (18 Dec)") {
+    // the audit for "every action instant": a delete left its timer running until the Mac answered; a skipped event
+    // time stayed on the calendar (the skip took blocks by key, an event's time isn't one)
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!  // History essay timed
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
+    let gone = Phone.apply(.dropped(itemId: 1), to: s, local: -1)
+    check(gone.timer == nil && gone.alongside?.map(\.itemId) == [5], "its timer stopped, the other goes on")
+    check(Phone.apply(.dropped(itemId: 5), to: s, local: -1).alongside?.isEmpty == true, "one alongside, stopped")
+    let event = s.day("2026-10-19").first { $0.isFixed }!
+    let skipped = Phone.apply(.skipped(key: event.key, itemId: event.itemId), to: s, local: -1)
+    check(!skipped.day("2026-10-19").contains { $0.itemId == event.itemId }, "the event's time off at once: \(event.title)")
+    check(skipped.day("2026-10-19").count == s.day("2026-10-19").count - 1, "only that")
+}
+
+await test("done on the phone keeps what's behind you of it, as the Mac's plan does (18 Dec)") {
+    // the audit for "every action instant": Done took every block of it off at once, this morning's too, until the
+    // Mac's plan put the past back
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let essay = s.plan.blocks.filter { $0.itemId == 1 }.sorted { $0.start < $1.start }
+    guard let first = essay.first else { return check(false, "the fixture's essay blocks") }
+    let at = Words.shifted(first.start, by: 30)  // half an hour into its first block
+    let done = Phone.apply(.done(itemId: 1, at: at), to: s, local: -1)
+    let kept = done.plan.blocks.filter { $0.itemId == 1 }
+    check(kept.map(\.key) == [first.key], "the block begun before it was done stays; later ones go: \(kept.map(\.key))")
+    check(!done.todos.contains { $0.id == 1 }, "off the list")
+    check(Phone.apply(.done(itemId: 1), to: s, local: -1).plan.blocks.allSatisfy { $0.itemId != 1 }, "no time said: as before")
+}
+
+await test("timers on the phone as on the Mac: the one alongside goes on as the main one, and no more than three (18 Dec)") {
+    // the audit for "every action instant": with only a timer alongside left, the phone's Now bar showed nothing of it
+    // (the Mac's makes the last alongside the main timer, now/instant.ts stopped); a fourth timer showed, then the Mac
+    // refused it ("3 things are being timed already; stop one first")
+    var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0),
+                   Snapshot.Timer(itemId: 4, title: "Huge report", started: "2026-10-19T09:20", minutes: 0)]
+    let paused = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1)
+    check(paused.timer?.itemId == 4 && paused.alongside?.map(\.itemId) == [5], "the last alongside: the main one now")
+    check(Day.now(paused, at: "2026-10-19T09:41") == .timing(itemId: 4, title: "Huge report", since: "2026-10-19T09:20",
+          block: nil) || { if case .timing(4, _, _, _) = Day.now(paused, at: "2026-10-19T09:41") { return true }; return false }(),
+          "the Now bar times it")
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        json["alongside"] = [["item_id": 5, "title": "Call the bank", "started": "2026-10-19T09:10", "minutes": 0],
+                             ["item_id": 4, "title": "Huge report", "started": "2026-10-19T09:20", "minutes": 0]]
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    await phone.startAlongside(6, "Laundry")
+    check(!zone.commands.contains { $0.fields["name"] == "start" }, "a fourth: not sent")
+    check(phone.said?.message == "3 things are being timed already; stop one first" && phone.said?.ok == false,
+          "said at once, in the Mac's words: \(String(describing: phone.said))")
+    check(phone.shown?.alongside?.count == 2, "nothing more timed")
+}
+
+await test("another way picked on the phone shows at once, before the Mac's plan comes (18 Dec)") {
+    // the audit for "every action instant": Pick this changed nothing on the phone until the Mac's next snapshot; the
+    // Mac's shows the way's blocks at once (OtherWays.tsx usePick, setGhosts)
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    var block = s.plan.blocks.first { $0.itemId == 1 }!
+    block.key = "T1@2026-10-19T14:00"; block.start = "2026-10-19T14:00"; block.end = "2026-10-19T16:00"
+    let picked = Phone.apply(.pickedWay(seed: 2, blocks: [block]), to: s, local: -1)
+    check(picked.plan.blocks.contains { $0.key == "T1@2026-10-19T14:00" }, "the way's block, at once")
+    check(!picked.plan.blocks.contains { $0.key != block.key && $0.start >= "2026-10-19T14:00" && $0.start < "2026-10-19T16:00" },
+          "in its place, not beside the plan's")
+    check(picked.plan.blocks.filter { $0.start < "2026-10-19T14:00" } == s.plan.blocks.filter { $0.start < "2026-10-19T14:00" },
+          "what's before it, as it was")
+    check(Change.pickedWay(seed: 2, blocks: [block]).showsOnPlan, "kept until the Mac's plan with it comes")
+    let kept = try JSONDecoder().decode(Change.self, from: JSONEncoder().encode(Change.pickedWay(seed: 2, blocks: [block])))
+    check(kept == .pickedWay(seed: 2, blocks: [block]), "kept with what wasn't answered yet, across a launch")
+}
+
+// MARK: - glances: the Lock Screen's live timer and the widgets (20 Dec, approved: UI/goals-4-2/index.html)
+
+let nine = Words.date("2026-10-19T09:00", in: ny)!
+
+await test("glance: timing, its count from this sitting, the ring toward its estimate, what's next (20 Dec)") {
+    let g = Glance.of(snapshotOf(fixture), at: at93947)
+    check(g.kind == .timing && g.itemId == 1 && g.title == "History essay" && g.preset == "Assignment", "timing: \(g)")
+    check(g.sittingFrom == nine && g.ringFrom == nine && g.ringTo == nine.addingTimeInterval(2 * 3600), "9am to 11am: \(g)")
+    check(abs((g.fraction(at: at93947) ?? 0) - 2387.0 / 7200) < 0.0001, "39:47 of 2h: \(String(describing: g.fraction(at: at93947)))")
+    check(g.more == 0, "one timer")
+    check(g.then.map(\.title) == ["Call the bank", "Chem lab", "Late show"] && g.then.map(\.at) ==
+          ["2026-10-19T11:00", "2026-10-19T13:00", "2026-10-20T00:30"], "the next three: \(g.then)")
+    check(g.then.map(\.isEvent) == [false, true, true], "the lab and the show are events")
+}
+
+await test("glance: the newest of several timers, \"+2\", and past its estimate the ring goes on (20 Dec)") {
+    let g = Glance.of(snapshotOf(threeTimed), at: at93947)
+    check(g.kind == .timing && g.itemId == 5 && g.more == 2, "the newest, two more: \(g)")
+    check((g.fraction(at: at93947) ?? 0) > 1.3, "19:47 of 15m, past it: \(String(describing: g.fraction(at: at93947)))")
+    check(!g.then.contains { [1, 4, 5].contains($0.title == "Call the bank" ? 5 : 0) }, "what's timed isn't next")
+}
+
+await test("glance: what was done before this sitting counts toward the ring; no length, no ring (20 Dec)") {
+    let before = Glance.of(snapshotOf(changed { json in
+        json["todos"] = (json["todos"] as! [[String: Any]]).map { t in
+            var t = t; if t["id"] as? Int == 1 { t["done_min"] = 30; t["remaining_min"] = 90 }; return t
+        }
+    }), at: at93947)
+    check(before.sittingFrom == nine && before.ringFrom == nine.addingTimeInterval(-1800), "the ring from 8:30: \(before)")
+    check(abs((before.fraction(at: at93947) ?? 0) - (1800 + 2387.0) / 7200) < 0.0001, "1:09:47 of 2h")
+    let open = Glance.of(snapshotOf(changed { json in
+        json["todos"] = (json["todos"] as! [[String: Any]]).map { t in var t = t; if t["id"] as? Int == 1 { t["amount"] = "open" }; return t }
+    }), at: at93947)
+    check(open.kind == .timing && open.ringTo == nil && open.fraction(at: at93947) == nil, "no length to fill: \(open)")
+}
+
+await test("glance: not timing, what's on until when; free, what's next; nothing ahead, nothing (20 Dec)") {
+    let still = snapshotOf(changed { $0["timer"] = NSNull() })
+    let on = Glance.of(still, at: at93947)
+    check(on.kind == .on && on.title == "History essay" && on.at == "2026-10-19T11:00", "on until 11am: \(on)")
+    check(on.then.first?.title == "Call the bank", "then the bank")
+    let free = Glance.of(still, at: Words.date("2026-10-19T11:30", in: ny)!)
+    check(free.kind == .next && free.title == "Chem lab" && free.at == "2026-10-19T13:00" && free.isEvent, "next: \(free)")
+    check(free.atDate == Words.date("2026-10-19T13:00", in: ny) && on.atDate == Words.date("2026-10-19T11:00", in: ny), "its moment")
+    check(free.then.map(\.title) == ["Late show"], "then the show: \(free.then)")
+    let late = Glance.of(still, at: Words.date("2026-10-20T03:00", in: ny)!)
+    check(late.kind == .nothing && late.title.isEmpty && late.then.isEmpty, "nothing ahead: \(late)")
+}
+
+await test("glance: a break day says its list, as the Now bar does (20 Dec)") {
+    let away: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120,
+                               "keep_sleep": false, "things": 2, "ticked": 1]
+    let things: [[String: Any]] = [
+        ["item_id": 1, "title": "History essay", "area": NSNull(), "preset": "Assignment", "ticked": true, "done": false, "timed_min": 30],
+        ["item_id": 2, "title": "Reading", "area": NSNull(), "preset": "Reading", "ticked": false, "done": false, "timed_min": 0]]
+    let day: [String: Any] = ["date": "2026-10-19", "cap_hours": 10.0, "bedtime": "2026-10-19T22:00",
+                              "core": "2026-10-19T23:00", "wake": "2026-10-20T07:30", "vacation": away]
+    let s = snapshotOf(changed { json in
+        json["timer"] = NSNull()
+        json["days"] = [day]
+        json["break_days"] = [["date": "2026-10-19", "vacation": away, "items": things] as [String: Any]]
+    })
+    let g = Glance.of(s, at: at93947)
+    check(g.kind == .breakDay && g.title == "Long weekend" && g.line == "1 thing to do today", "the day's list: \(g)")
+}
+
+await test("glance: it wears Friday's theme, not only the phone's (20 Dec, the user)") {
+    let look = { (theme: String) -> [String: Any] in
+        ["theme": theme, "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking",
+         "deadlines": "Chips", "todo_rows": "Compact"]
+    }
+    check(Glance.dark(snapshotOf(changed { $0["look"] = look("Dark") })) == true, "Dark")
+    check(Glance.dark(snapshotOf(changed { $0["look"] = look("Light") })) == false, "Light")
+    check(Glance.dark(snapshotOf(changed { $0["look"] = look("Match system") })) == nil, "as the phone is")
+    check(Glance.dark(snapshotOf(fixture)) == nil, "no look said: as the phone is")
+}
+
+await test("glance: what's timed, what's on and what's next wear their paint, an event its own (20 Dec)") {
+    let s = snapshotOf(fixture)
+    let g = Glance.of(s, at: at93947)
+    check(g.shade == s.shade(area: nil, preset: "Assignment"), "the essay's kind's paint: \(g.shade)")
+    check(g.then.map(\.shade) == [s.shade(area: nil, preset: "Errand"), .pigment("graphite"), .pigment("graphite")]
+          || g.then[1].shade == s.shade(of: s.plan.fixed.compactMap(Snapshot.block(of:)).first { $0.title == "Chem lab" }!),
+          "the bank its kind's, the lab its own: \(g.then.map(\.shade))")
+}
+
+await test("live timer: what it carries, from what's timed; nothing when nothing is (20 Dec)") {
+    let s = snapshotOf(fixture)
+    let t = TimerState.of(s, at: at93947)
+    check(t?.itemId == 1 && t?.title == "History essay" && t?.shade == s.shade(area: nil, preset: "Assignment"), "what: \(String(describing: t))")
+    check(t?.sittingFrom == nine && t?.ringFrom == nine && t?.ringTo == nine.addingTimeInterval(7200) && t?.more == 0, "when")
+    check(t?.nextTitle == "Call the bank" && t?.nextAt == "2026-10-19T11:00", "then the bank at 11am")
+    check(t?.look == .standard && t?.look.theme == "Match system" && t?.look.accentHue == 255, "no look said: as the phone is, Friday's navy")
+    let dark = TimerState.of(snapshotOf(changed { $0["look"] = ["theme": "Dark", "accent_hue": 30, "blocks": "Soft", "head_font": "Serif",
+        "head_weight": "Bold", "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"] }), at: at93947)
+    check(dark?.look.theme == "Dark" && dark?.look.accentHue == 30 && dark?.look.headFont == "Serif", "Friday's Dark, accent, face: \(String(describing: dark))")
+    check(TimerState.of(snapshotOf(changed { $0["timer"] = NSNull() }), at: at93947) == nil, "nothing timed: no live timer")
+    let three = TimerState.of(snapshotOf(threeTimed), at: at93947)
+    check(three?.itemId == 5 && three?.more == 2, "the newest, +2")
+}
+
+await test("widgets' timeline: now, and each moment what they show changes (20 Dec)") {
+    let s = snapshotOf(changed { $0["timer"] = NSNull() })
+    let feed = GlanceFeed.make(s, from: at93947, hours: 6)
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    check(feed.entries.first?.date == at93947, "from now: \(String(describing: feed.entries.first?.date))")
+    check(feed.entries.map(\.date) == feed.entries.map(\.date).sorted() && Set(feed.entries.map(\.date)).count == feed.entries.count,
+          "in order, each moment once")
+    for moment in ["2026-10-19T11:00", "2026-10-19T11:15", "2026-10-19T13:00", "2026-10-19T15:00"] {
+        check(feed.entries.contains { $0.date == at(moment) }, "a change at \(moment)")
+    }
+    check(!feed.entries.contains { $0.date > at93947.addingTimeInterval(6 * 3600) }, "within its hours")
+    for entry in feed.entries { check(entry.glance == Glance.of(s, at: entry.date), "as Glance says at \(entry.date)") }
+    check(feed.entries.first { $0.date == at("2026-10-19T11:15") }?.glance.title == "Chem lab", "free at 11:15: the lab next")
+    let timing = GlanceFeed.make(snapshotOf(fixture), from: at93947, hours: 6)
+    check(timing.entries.contains { $0.date == at("2026-10-19T11:00") }, "the estimate runs out at 11am")
+    check(timing.entries.contains { $0.date > at("2026-10-19T11:00") && $0.date <= at("2026-10-19T11:15") } , "past it, it goes on")
+    check(timing.look == .standard, "its Appearance")
+}
+
+await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
+    let s = snapshotOf(changed { $0["timer"] = NSNull() })
+    let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment
+    let shown = MacGlanceFeed.entries(s, from: later)
+    check(shown.first?.date == later, "what's showing now, from now: \(String(describing: shown.first?.date))")
+    check(shown.first?.glance == Glance.of(s, at: later), "as Glance says now")
+    check(shown.dropFirst().allSatisfy { $0.date > later }, "then each moment after")
+    check(shown.dropFirst().map(\.date) == GlanceFeed.make(s, from: later).entries.map(\.date).filter { $0 > later }, "the phone's own")
+    let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("friday-mac-glances-\(UUID().uuidString)")
+    try? LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!.write(to: file, atomically: true, encoding: .utf8)
+    check(MacGlanceFeed.snapshot(at: file)?.today == "2026-10-19", "read as Friday on the Mac left it")
+    check(MacGlanceFeed.snapshot(at: file.appendingPathExtension("none")) == nil, "none left yet: nothing")
+    try? FileManager.default.removeItem(at: file)
+}
+
+await test("live timer: started only while Friday is open, kept as what's timed changes, ended when nothing is (20 Dec)") {
+    let s = snapshotOf(fixture)
+    let essay = TimerState.of(s, at: at93947)!
+    let bank = TimerState.of(snapshotOf(threeTimed), at: at93947)!
+    check(LiveTimerStep.of(running: nil, wanted: essay, open: true) == .start(essay), "open: started")
+    check(LiveTimerStep.of(running: nil, wanted: essay, open: false) == .none, "in the background iOS doesn't let it start")
+    check(LiveTimerStep.of(running: essay, wanted: essay, open: false) == .none, "the same: left as it is")
+    check(LiveTimerStep.of(running: essay, wanted: bank, open: false) == .update(bank), "switched: kept, in the background too")
+    check(LiveTimerStep.of(running: essay, wanted: nil, open: false) == .end, "nothing timed: ended")
+    check(LiveTimerStep.of(running: nil, wanted: nil, open: true) == .none, "nothing either way")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

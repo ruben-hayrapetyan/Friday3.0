@@ -161,6 +161,23 @@ describe("the add line", () => {
     expect(sent.body).toMatchObject({ text: "stretch due tomorrow", duration_min: 30 })
   })
 
+  it("Friday decides in the add box: added with a length of Friday's, not with none", async () => {
+    const { user } = await todo()
+    await user.type(screen.getByLabelText("Add anything else…"), "varnish the canoe due tomorrow")
+    await user.click(chip("How long it takes"))
+    const lengths = panel("How long it takes")
+    await user.click(within(lengths).getByRole("button", { name: "2h" }))
+    await user.click(within(lengths).getByRole("button", { name: "Friday decides" }))
+    within(lengths).getByRole("textbox", { name: "Length" }).focus()
+    await user.keyboard("{Shift>}{Enter}{/Shift}")
+    await waitForSent("add")
+    await waitFor(async () => {
+      const made = (await friday.q<{ title: string; duration_min: number | null; length_by: string }[]>("items", { status: "all" })).find((i) => i.title.toLowerCase() === "varnish the canoe")
+      expect(made?.duration_min).toBeGreaterThan(0)
+      expect(made?.length_by).toBe("friday")
+    })
+  })
+
   it("sets how often it comes back: quick picks, chosen days, times a week, and when it ends", async () => {
     const { user } = await todo()
     const line = screen.getByLabelText("Add anything else…")

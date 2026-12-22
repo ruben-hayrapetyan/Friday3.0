@@ -81,7 +81,7 @@ def test_01_nothing_is_learned_at_first(friday: Friday) -> None:
     out = friday.q("learning")
     assert (out["mode"], out["version"], out["multipliers"], out["suggested"]) == ("suggest", 0, {}, None)
     assert (out["comparisons"], out["drags"], out["digest"], out["order"]) == (0, 0, [], None)
-    assert {k: counted(v) for k, v in out["progress"].items()} == {"lengths": {"have": 0, "need": 5},
+    assert {k: counted(v) for k, v in out["progress"].items()} == {"lengths": {"have": 0, "need": 1},
                                                                        "order": {"have": 0, "need": 4}}  # fmt: skip
     assert out["proposals"] == {"pending": None, "accepted": [], "refused": []}
 
@@ -258,7 +258,7 @@ def test_20_lengths_learn_from_what_you_timed_and_finished(friday: Friday) -> No
         start = (NOW - timedelta(days=1 + n)).replace(hour=14, minute=0)
         friday.c("log", id=task, start=local(start), end=local(start + timedelta(minutes=50)))
         friday.c("done", id=task)
-    assert counted(friday.q("learning")["progress"]["lengths"]) == {"have": 2, "need": 5}
+    assert counted(friday.q("learning")["progress"]["lengths"]) == {"have": 2, "need": 1}
     untimed = friday.c("add", title="Email the TA", duration_min=15, due=local(TOMORROW + timedelta(hours=12)))
     friday.c("done", id=untimed["item"]["id"])  # done without a time: nothing to learn a length from
     assert friday.q("learning")["progress"]["lengths"]["have"] == 2

@@ -1,5 +1,6 @@
-// What Insights says of learning how long things take before it has (22 Nov: a tester with 14 timed things was told
-// Friday needed a few more; the learner counts only what's timed on a usual day, not on a break or at another pace).
+// What Insights says of lengths read from what you timed: in use from the first one, until you switch it off (22 Dec;
+// five were needed before, and a yes in the Inbox). Only what's timed on a break doesn't count (23 Nov, "Count every
+// day"), and it says so (22 Nov: a tester with 14 timed was told Friday needed a few more).
 
 export interface LengthsSoFar {
   have?: number
@@ -7,18 +8,21 @@ export interface LengthsSoFar {
   aside?: number
 }
 
-// on a break only: every pace counts (23 Nov, "Count every day": Push and Easy days were said not to count)
+/** The server's: whether they're used, and how many were timed; none with nothing timed. */
+export type LengthsLearned = { in_use: boolean; n: number } | null | undefined
+
+const things = (n: number) => `${n} finished ${n === 1 ? "thing" : "things"}`
 const aside = (n: number) => (n ? ` ${n} timed on a break ${n === 1 ? "doesn't" : "don't"} count.` : "")
 
 /** Insights' "So far" row. */
-export function soFarWords({ have = 0, need = 5, aside: off = 0 }: LengthsSoFar): string {
-  if (have >= need) return `${have} finished things timed: Friday is learning from them now.`
-  return `${have} of ${need} finished things timed. Use Start on a task to time it.${aside(off)}`
+export function soFarWords(learned: LengthsLearned, { aside: off = 0 }: LengthsSoFar): string {
+  if (!learned) return `Nothing timed yet. Use Start on a task to time it.${aside(off)}`
+  return learned.in_use ? `In use from ${things(learned.n)} you timed` : `Off: ${things(learned.n)} timed, not used`
 }
 
-/** Under "Adjust new estimates automatically", before anything is learned. */
-export function switchWords({ have = 0, need = 5, aside: off = 0 }: LengthsSoFar): string {
-  if (have >= need) return "Friday is learning from what you timed now."
-  const more = need - have
-  return `Friday needs ${more} more timed ${more === 1 ? "thing" : "things"} before it can.${aside(off)}`
+/** Under the switch: what a new length comes from. */
+export function switchWords(on: boolean, learned: LengthsLearned): string {
+  if (!on) return "Off: each kind’s usual length."
+  if (!learned) return "Each kind’s usual length until you've timed something."
+  return `From the ${things(learned.n)} you timed, those most like it first.`
 }

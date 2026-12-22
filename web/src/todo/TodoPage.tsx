@@ -14,6 +14,7 @@ import { type Item, query } from "@/api/client"
 import { Check, Chip, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { rememberTogether, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
+import { undoes } from "@/hooks/useKeys"
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
 import { useClock } from "@/hooks/useClock"
@@ -82,7 +83,7 @@ export function TodoPage() {
       if (out?.command_id != null) done.push(out.command_id)
     }
     rememberTogether(done)
-    if (done.length) toast({ message: `Moved ${tasks(done.length)} to ${where}. ⌘Z undoes it`, action: { label: "Undo", run: () => undoAll(client, toast, done) } })
+    if (done.length) toast({ message: `Moved ${tasks(done.length)} to ${where}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, done) } })
   }
   const [over, setOver] = useState<string | null>(null) // the section a task is being dragged over
   const [view, setView] = useTodoView() // kept with your settings: the iPhone app follows it
@@ -105,14 +106,15 @@ export function TodoPage() {
   const always = by === "Kind" ? (list === "Short term" ? [...KINDS_FIRST.filter((k) => k !== "Exam prep"), OTHER] : [OTHER]) : by === "Tag" ? ["No tag"] : []
   const groups = grouped(items, blocks, today, by, sort, list === "Due" ? [] : always, all)
   const compact = look.todoRows === "Compact"
-  const RowOf = compact ? CompactRow : Row
+  const RowOf = compact ? CompactOrSending : RowOrSending
   const added = (id: number) => setFresh((was) => [...was, id])
   const select = (id: number | null) => setParams({ ...(id ? { item: String(id) } : {}), ...(list !== "Short term" ? { list } : {}) }, { replace: true })
   const pickList = (next: List) => setParams(next === "Short term" ? {} : { list: next }, { replace: true })
   // Several at once: ⌘ (or Ctrl) adds one, Shift a run, ⌘A all shown; a plain click goes back to one task's detail.
   const [picked, setPicked] = useState<number[]>([])
   const [anchor, setAnchor] = useState<number | null>(null)
-  const order = list === "Due" ? [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string)).map((i) => i.id) : groups.flatMap((g) => g.items.map((i) => i.id))
+  // what ⌘A and Shift pick from: not a to-do still being added (its id below 0)
+  const order = (list === "Due" ? [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string)).map((i) => i.id) : groups.flatMap((g) => g.items.map((i) => i.id))).filter((id) => id > 0)
   const pickedItems = items.filter((i) => picked.includes(i.id))
   const choose = (id: number, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     const toggle = e.metaKey || e.ctrlKey
@@ -314,6 +316,21 @@ function SectionRule({ name, items }: { name: string; items: Item[] }) {
 }
 
 /** One line, as personal's notebook drew a task, with what Friday made of it on the right. */
+/** A to-do added a moment ago, shown at once until Friday has read it (18 Dec, "every action instant"; now/instant.ts
+ * addedStandIn): as the box read it, being added. It can't be opened, ticked or dragged until it's real; then the
+ * row Friday made takes its place. */
+function SendingRow({ item }: { item: Item }) {
+  return (
+    <div data-todo-row={item.id} aria-disabled="true" className="fr-todo-line" style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) auto", alignItems: "center", gap: 8, minHeight: 28, padding: "0 4px", opacity: 0.6, cursor: "default" }}>
+      <span />
+      <span style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.title}</span>
+      <span style={{ fontSize: 11, color: "var(--color-neutral-500)", whiteSpace: "nowrap" }}>Adding…</span>
+    </div>
+  )
+}
+const CompactOrSending = (p: RowProps) => (p.item.id < 0 ? <SendingRow item={p.item} /> : <CompactRow {...p} />)
+const RowOrSending = (p: RowProps) => (p.item.id < 0 ? <SendingRow item={p.item} /> : <Row {...p} />)
+
 function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, headed }: RowProps) {
   const inherited = useProjectOf(item)?.project.due ?? null
   const { today } = useShell()

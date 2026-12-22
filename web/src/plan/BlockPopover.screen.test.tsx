@@ -6,7 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { addDays } from "@/lib/time"
-import { asCalendarRepeat, friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { asCalendarRepeat, friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 
 type Plan = Schemas["PlanOut"]
 type Block = Schemas["BlockOut"]
@@ -224,6 +224,42 @@ describe("a planned block's card", () => {
   })
 })
 
+describe("the card's changes, at once", () => {
+  // 17 Dec, the user: every action shows at once, "even if there is actually something being done in the backend";
+  // the audit: the card's Skip and Unpin waited for the plan to be read again
+
+  it("takes a skipped time off the calendar before Friday answers", async () => {
+    const meal = await blockOf((b) => b.title === "Lunch", 2)
+    const { user } = await openCard(meal)
+    await inCard().findByRole("button", { name: "Skip this one" })
+    const held = holdCommand("skip")
+    try {
+      await user.click(inCard().getByRole("button", { name: "Skip this one" }))
+      await waitFor(() => expect(box(meal.key)).toBeNull(), { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("skip")).body).toEqual({ id: meal.item_id })
+  })
+
+  it("lets Friday decide again before it answers", async () => {
+    const block = await blockOf(assignment, 2)
+    await friday.c("pin", { id: block.item_id, start: block.start, end: block.end, kind: "preferred", from_start: block.start, from_end: block.end })
+    const pinned = await blockOf((b) => b.item_id === block.item_id && b.pinned === "preferred")
+    const { user } = await openCard(pinned)
+    const held = holdCommand("unpin")
+    try {
+      await user.click(inCard().getByRole("button", { name: "Unpin" }))
+      await inCard().findByRole("button", { name: "Pin here" }, { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("unpin")).body).toEqual({ id: block.item_id })
+  })
+})
+
 describe("a repeating block's card", () => {
   it("skips one occurrence, and asks which when it's deleted", async () => {
     const meal = await blockOf((b) => b.title === "Lunch")
@@ -394,6 +430,24 @@ describe("an event's card", () => {
     expect(inCard().getByRole("radio", { name: /^Work through it/ }).getAttribute("aria-checked")).toBe("false")
   })
 
+  it("is crossed out on the calendar the moment you skip it, before Friday answers (18 Dec)", async () => {
+    // the audit for "every action instant": the card said Skip it at once, the calendar only once the plan came
+    const event = await seminar("Reading group")
+    const { user } = await openCard(ofEvent(event))
+    const held = holdCommand("event_choice")
+    try {
+      await user.click(await inCard().findByRole("radio", { name: /^Skip it/ }, { timeout: 5000 }))
+      await waitFor(() => expect(box(`F${event.id}`)?.querySelector('[title*="not counted as busy"]')).not.toBeNull(), { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("event_choice")).body).toEqual({ id: event.id, choice: "skip" })
+    await user.click(inCard().getByRole("radio", { name: /^I'm going/ }))
+    await waitFor(() => expect(box(`F${event.id}`)?.querySelector('[title*="not counted as busy"]')).toBeNull(), { timeout: 1000 })
+    await waitForSent("event_choice")
+  })
+
   it("goes back to what it was when Friday refuses the choice", async () => {
     // the audit, 12 Nov: Skip it stayed chosen on the card after the server said no, though nothing had changed
     const event = await lecture("ENGL 1170 Seminar", 2)
@@ -527,6 +581,24 @@ describe("the past's cards", () => {
       }
     }
     expect(counted ?? finished).toBeTruthy()
+  })
+
+  it("shows work you didn't do as missed the moment you say so, before Friday answers (18 Dec)", async () => {
+    // the audit for "every action instant": "Didn't do it? Plan it again" waited for the plan to be read again
+    const plan = await thisWeek()
+    const items = await friday.q<Item[]>("items", { status: "all" })
+    const counted = plan.blocks.filter((b) => b.state === "done" && long(b) && items.find((i) => i.id === b.item_id)?.status !== "done")
+    const block = (counted[1] ?? counted[0]) as Block
+    const { user } = await open(block.key)
+    const held = holdCommand("settle")
+    try {
+      await user.click(await inCard().findByRole("button", { name: "Didn’t do it? Plan it again" }))
+      await waitFor(() => expect(box(block.key)?.title).toMatch(/not done, so Friday planned it again/), { timeout: 1000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("settle")).body).toEqual({ block_key: block.key, status: "not_done", until: block.end })
   })
 
   it("lets go of the card on another page, and on a press elsewhere", async () => {

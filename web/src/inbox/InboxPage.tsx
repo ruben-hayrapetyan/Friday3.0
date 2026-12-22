@@ -7,7 +7,7 @@
 // words it came from, and the source with those words highlighted; nothing reaches the plan until you accept it (A),
 // edit it (E) or reject it (R).
 
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { Chip, H, Icon, Menu } from "@/components/fr/controls"
@@ -15,7 +15,9 @@ import { DateTimeInput } from "@/components/fr/TimeInput"
 import { useToast } from "@/components/Toasts"
 import { useAreas } from "@/hooks/queries"
 import { undoAll, useCommand } from "@/hooks/useCommand"
+import { useKeymap } from "@/hooks/useKeys"
 import { clock, dur, lateBy, when } from "@/lib/format"
+import { pressed, said } from "@/lib/shortcuts"
 import { useNotes } from "@/settings/AboutYou"
 import { useShell } from "@/shell/ShellContext"
 import { useLook } from "@/theme/LookProvider"
@@ -287,11 +289,10 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
 /** Work Friday archived when its due passed, pointless after it (20 Nov, a user's notes: an exam's prep "2h late" after
  * the exam; your answer: "Archive it, say so"): each with why, to bring back (still worth doing, then) or let go. */
 function Archived({ items }: { items: { id: number; title: string; why: string }[] }) {
-  const restore = useCommand("archived_restore", { label: (o) => o.result.message ?? "Brought back" })
-  const ok = useCommand("archived_ok", {
-    label: () => "OK",
-    optimistic: (client, input) => client.setQueryData<Schemas["InboxOut"]>(["inbox"], (x) => x && { ...x, archived: (x.archived ?? []).filter((a) => a.id !== input.id) }),
-  })
+  // either answer takes it off the list at once (20 Dec, goal 3: Bring back waited for Friday's answer, OK didn't)
+  const off = (client: QueryClient, input: { id: number }) => client.setQueryData<Schemas["InboxOut"]>(["inbox"], (x) => x && { ...x, archived: (x.archived ?? []).filter((a) => a.id !== input.id) })
+  const restore = useCommand("archived_restore", { label: (o) => o.result.message ?? "Brought back", optimistic: off })
+  const ok = useCommand("archived_ok", { label: () => "OK", optimistic: off })
   return (
     <section aria-label="Archived at its due" className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 2, padding: "8px 6px", marginBottom: 8 }}>
       <span className="fr-kicker" style={{ padding: "0 4px 2px" }}>
@@ -321,7 +322,11 @@ function Archived({ items }: { items: { id: number; title: string; why: string }
  * me"), folded under the list: each with why, and a way to ask it after all. */
 function SetAside({ items }: { items: { id: number; title: string; why: string }[] }) {
   const [open, setOpen] = useState(false)
-  const restore = useCommand("suggestion_restore", { label: (o) => o.result.message ?? "Back in your inbox" })
+  // out of what's set aside at once; Friday's answer lists it waiting (20 Dec, goal 3)
+  const restore = useCommand("suggestion_restore", {
+    label: (o) => o.result.message ?? "Back in your inbox",
+    optimistic: (client, input) => client.setQueryData<Schemas["InboxOut"]>(["inbox"], (x) => x && { ...x, set_aside: (x.set_aside ?? []).filter((a) => a.id !== input.id) }),
+  })
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 10 }}>
       <button className="fr-plain fr-hover" onClick={() => setOpen(!open)} style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", borderRadius: "var(--radius-sm)", fontSize: 12, color: "var(--color-neutral-400)" }} aria-expanded={open}>
@@ -382,25 +387,34 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
   }
   const doAccept = () => answer(true, () => accept({ id: s.id, edits: edits as Record<string, never> }))
   const doReject = () => answer(false, () => reject({ id: s.id }))
-  /** Everything still waiting from this source, accepted as it is: a document's in one go, the rest one by one. */
+  /** Everything still waiting from this source, accepted as it is: a document's in one go, the rest one by one. Each is
+   * answered at once, as one Accept is, and back if Friday refuses it (20 Dec, goal 3: each was shown answered only as
+   * Friday answered it, one after another). */
   const acceptAll = async () => {
+    onResolved(waiting.map((x) => ({ s: x, accepted: true, commandId: null })))
     const batches = [...new Set(waiting.map((x) => x.batch).filter((b): b is string => !!b))]
     for (const b of batches) {
+      const these = waiting.filter((x) => x.batch === b)
       const out = await batch({ batch: b })
-      if (out) onResolved(waiting.filter((x) => x.batch === b).map((x) => ({ s: x, accepted: true, commandId: out.command_id })))
+      if (out) onResolved(these.map((x) => ({ s: x, accepted: true, commandId: out.command_id })), false)
+      else these.forEach((x) => unanswer(x.id))
     }
     for (const x of waiting.filter((x) => !x.batch)) {
       const out = await accept({ id: x.id, edits: {} })
-      if (out) onResolved([{ s: x, accepted: true, commandId: out.command_id }])
+      if (out) onResolved([{ s: x, accepted: true, commandId: out.command_id }], false)
+      else unanswer(x.id)
     }
   }
+  // Accept, edit, reject: A, E and R unless you changed them (Settings → Shortcuts, 21 Dec)
+  const keys = useKeymap()
   useEffect(() => {
     if (resolved) return
     const press = (e: KeyboardEvent) => {
-      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === "a") doAccept()
-      if (e.key === "r") doReject()
-      if (e.key === "e") setEditing((x) => !x)
+      if (typing(e)) return
+      const key = pressed(e)
+      if (key === keys.inboxAccept) doAccept()
+      if (key === keys.inboxReject) doReject()
+      if (key === keys.inboxEdit) setEditing((x) => !x)
     }
     window.addEventListener("keydown", press)
     return () => window.removeEventListener("keydown", press)
@@ -486,17 +500,17 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
               <button className="btn btn-primary" onClick={doAccept}>
                 <Icon name="check" />
                 {actionLabel}
-                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.7 }}>A</kbd>
+                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.7 }}>{said(keys.inboxAccept)}</kbd>
               </button>
               <button className="btn btn-secondary" onClick={() => setEditing(!editing)}>
                 <Icon name="pencil-simple" />
                 {editing ? "Done editing" : "Edit"}
-                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>E</kbd>
+                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>{said(keys.inboxEdit)}</kbd>
               </button>
               <button className="btn btn-secondary" onClick={doReject}>
                 <Icon name="x" />
                 Reject
-                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>R</kbd>
+                <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>{said(keys.inboxReject)}</kbd>
               </button>
             </div>
             <span className="fr-kicker">{s.command === "drop" ? "Dropping takes it off your plan; Undo brings it back." : "Accepting adds it and Friday plans it. You can undo it from the plan."}</span>

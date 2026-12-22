@@ -18,8 +18,7 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.api.views import LearningOut, OrderOut, Question, QuestionsOut
-from friday.commands.estimates import in_use
-from friday.commands.learned import MIN_DONE, timed_to_learn
+from friday.commands.estimates import in_use, learns_lengths, timed_to_learn
 from friday.commands.refit import EMPTY_PROFILE, answered, profile
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
@@ -224,7 +223,7 @@ def learning(ctx: Ctx, inp: Empty) -> LearningOut:
         proposals=(last or {}).get("proposals") or EMPTY_PROFILE["proposals"],
         digest=digest + module_digest(ctx),
         durations=durations_view(ctx),
-        durations_wanted=bool(kv_get(ctx.conn, "learned_durations_wanted", False, ctx.user_id)),
+        durations_wanted=learns_lengths(ctx.conn, ctx.settings, ctx.user_id),
         energy=energy_view(ctx),
         order=order_view(ctx),
         progress=progress(ctx),
@@ -232,13 +231,14 @@ def learning(ctx: Ctx, inp: Empty) -> LearningOut:
 
 
 def progress(ctx: Ctx) -> dict[str, dict[str, int]]:
-    """How far each learner has got: the finished things you timed (lengths are learned from `MIN_DONE`), and the times
+    """How far each learner has got: the finished things you timed (a length is read from
+    the first one like it), and the times
     you started one kind of work before another kind planned first (an order is offered after `MIN_CHOICES`)."""
     found, aside = timed_to_learn(ctx.conn, ctx.settings, ctx.now_utc, ctx.user_id)  # what the learner counts (22 Nov)
     kept = kv_get(ctx.conn, "order_choices", [], ctx.user_id) or []
     across = sum(1 for c in kept if c.get("chose_kind") and c.get("over_kind") and c["chose_kind"] != c["over_kind"])
     return {
-        "lengths": {"have": len(found), "need": MIN_DONE, "aside": aside},
+        "lengths": {"have": len(found), "need": 1, "aside": aside},
         "order": {"have": across, "need": MIN_CHOICES},
     }
 
@@ -267,16 +267,9 @@ DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 def durations_view(ctx: Ctx) -> dict[str, Any] | None:
-    kept = kv_get(ctx.conn, "learned_durations", None, ctx.user_id)
-    if not kept:
-        return None
-    return {
-        "in_use": in_use(ctx.settings, kept, "durations"),
-        "n": kept["model"]["n"],
-        "better": kept.get("better"),
-        "error": kept.get("error"),
-        "error_before": kept.get("error_before"),
-    }
+    """Whether Friday's lengths come from what you timed, and from how many; None with none timed yet."""
+    n = len(timed_to_learn(ctx.conn, ctx.settings, ctx.now_utc, ctx.user_id)[0])
+    return {"in_use": learns_lengths(ctx.conn, ctx.settings, ctx.user_id), "n": n} if n else None
 
 
 def energy_view(ctx: Ctx) -> dict[str, Any] | None:
@@ -293,14 +286,9 @@ def energy_view(ctx: Ctx) -> dict[str, Any] | None:
 
 
 def module_digest(ctx: Ctx) -> list[str]:
-    """Plain lines for the weekly review about what the two modules would change."""
+    """Plain lines for the weekly review about what the learned hours would change."""
     out = []
-    durations, energy = durations_view(ctx), energy_view(ctx)
-    if durations and durations["better"] and not durations["in_use"]:
-        out.append(
-            f"Learned lengths are typically {round(100 * durations['error'])}% off, against "
-            f"{round(100 * durations['error_before'])}% now. Use them?"
-        )
+    energy = energy_view(ctx)
     if energy and energy["worst"] and not energy["in_use"]:
         when = ", ".join(f"{w['day']} {w['time']}" for w in energy["worst"][:3])
         out.append(f"Planned work often slips around {when}. Plan less deep work there?")

@@ -35,7 +35,7 @@ struct TodoView: View {
     var body: some View {
         NavigationStack {
             let now = Words.localNow(s.timezone, at: Clock.now())
-            let today = s.words.planningDay(now)
+            let today = Words.calendarDay(now)
             let view = lists.view.effective(s.todoView)
             let sections = s.todoGroups(view, today: today, now: now, query: query)
             List {
@@ -141,7 +141,7 @@ struct TodoRow: View {
                     .foregroundStyle(checked ? Paint.of(todo, in: s) : Color.secondary)
                     .frame(minWidth: 44, minHeight: 44)  // a thumb's room
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressable())
             .disabled(sending)
             .accessibilityLabel(isDone ? "Reopen \(todo.title)" : "Mark \(todo.title) done")
             VStack(alignment: .leading, spacing: 3) {
@@ -155,6 +155,20 @@ struct TodoRow: View {
                 let dot = sending ? Text("") : Text("\(mark)  ")
                 let words = Text(caption).font(.caption).foregroundColor(overdue ? Look.now : .secondary)
                 Text("\(dot)\(words)")
+                if detailed {  // the Mac's two-line rows: how far it has come (17 Dec)
+                    let (share, said) = Lists.progress(todo)
+                    HStack(spacing: 8) {
+                        Capsule().fill(Look.ink.opacity(0.08))
+                            .overlay(alignment: .leading) {
+                                GeometryReader { box in
+                                    Capsule().fill(Paint.of(todo, in: s)).frame(width: box.size.width * share)
+                                }
+                            }
+                            .frame(width: 80, height: 4)
+                        Text(said).font(Look.printed(.caption2)).foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 2)
+                }
             }
             Spacer(minLength: 0)
             if let left = todo.remainingMin, !sending {
@@ -168,7 +182,8 @@ struct TodoRow: View {
         // was read as "Mark Essay draft done", and opened its card)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(todo.title)
-        .accessibilityValue(isDone ? "Done" : [caption, todo.remainingMin.map { "\(Words.dur($0)) left" } ?? ""]
+        .accessibilityValue(isDone ? "Done" : [caption, detailed ? Lists.progress(todo).1 : "",
+                                                todo.remainingMin.map { "\(Words.dur($0)) left" } ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens it")
@@ -195,6 +210,9 @@ struct TodoRow: View {
     }
 
     private var overdue: Bool { todo.due.map { $0 < now } ?? false }
+
+    /// The Mac's Rows: Two lines (look todo_rows "Detailed"), with how far each has come.
+    private var detailed: Bool { Look.worn.todoRows == "Detailed" && !Phone.isSending(todo) && !isDone }
 
     private var caption: String {
         if Phone.isSending(todo) { return phone.sendingWords.long }

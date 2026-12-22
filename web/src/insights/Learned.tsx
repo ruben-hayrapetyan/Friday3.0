@@ -52,10 +52,7 @@ function SoFar({ learning }: { learning?: Schemas["LearningOut"] }) {
     {
       icon: "timer",
       name: "How long things take",
-      ...(durations ? {} : { have: progress.lengths?.have ?? 0, need: progress.lengths?.need ?? 5 }),
-      text: durations
-        ? `${durations.in_use ? "In use" : "Learned"} from ${many(durations.n, "finished thing")} you timed`
-        : soFarWords(progress.lengths ?? {}),
+      text: soFarWords(durations, progress.lengths ?? {}),
     },
     {
       icon: "sort-ascending",

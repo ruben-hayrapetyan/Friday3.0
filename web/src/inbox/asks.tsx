@@ -135,19 +135,6 @@ function useAllAsks(): Ask[] {
       learned: true,
     })
   }
-  const durations = learning?.durations as { in_use: boolean; n: number; better: boolean | null; error: number; error_before: number } | null | undefined
-  if (durations?.better && !durations.in_use) {
-    out.push({
-      key: "durations",
-      evidence: String(durations.n),
-      icon: "timer",
-      kicker: learnedKicker,
-      title: "Use the lengths Friday learned",
-      why: `From ${many(durations.n, "thing")} you timed. They're typically ${Math.round(durations.error * 100)}% off, against ${Math.round(durations.error_before * 100)}% for the estimates now.`,
-      yes: { label: "Use them", run: () => use({ module: "durations", use: true }) },
-      learned: true,
-    })
-  }
   const energy = learning?.energy as { in_use: boolean; observations: number; worst: { day: string; time: string }[] } | null | undefined
   if (energy?.worst.length && !energy.in_use) {
     out.push({

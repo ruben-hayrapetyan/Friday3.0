@@ -8,7 +8,7 @@ import pytest
 
 from friday.commands.learned import learn_nightly
 from friday.core.items import FieldError
-from friday.planner.store import kv_get, kv_set
+from friday.planner.store import kv_get
 from tests.commands.helpers import App, new_app
 from tests.commands.test_learned import finish
 
@@ -46,14 +46,12 @@ def test_a_kind_order_turned_down_is_kept_as_refused(app: App) -> None:
     assert kv_get(app.conn, "order_refused") == [["Reading", "Assignment"], ["Chore", "Errand"]]
 
 
-def test_the_review_offers_learned_lengths_that_would_do_better(tmp_path: Path) -> None:
+def test_nothing_asks_to_use_what_you_timed(tmp_path: Path) -> None:
+    """New lengths come from it already (22 Dec); it was offered in the Inbox and the review, "typically 12% off"."""
     app = new_app(tmp_path, now="2026-10-01T09:00", horizon_days=3)
     app.do("area_add", name="CS")
     for n in range(8):
         finish(app, f"problem set {n + 1}", 180, n + 1)
     app.at("2026-10-12T09:00")
     learn_nightly(app.conn, app.now_utc)
-    scored = {"better": True, "error": 0.12, "error_before": 0.4}  # as the held-out check scores them
-    kv_set(app.conn, "learned_durations", kv_get(app.conn, "learned_durations") | scored)
-    (said,) = [line for line in app.do("learning")["digest"] if line.startswith("Learned lengths")]
-    assert said == "Learned lengths are typically 12% off, against 40% now. Use them?"
+    assert not [line for line in app.do("learning")["digest"] if "lengths" in line]

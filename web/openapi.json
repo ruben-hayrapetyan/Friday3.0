@@ -3606,7 +3606,7 @@
   },
   "/api/c/learn_module": {
    "post": {
-    "summary": "Use, or stop using, learned durations or the learned energy map (your approval in suggest mode).",
+    "summary": "Use, or stop using, what you timed for new lengths, or the learned energy map (your approval in suggest mode).",
     "operationId": "learn_module",
     "parameters": [
      {
@@ -9098,6 +9098,84 @@
     }
    }
   },
+  "/api/c/shortcuts_report": {
+   "post": {
+    "summary": "Which keys from any app the Mac app couldn't take, and why: your Mac uses it or another app holds it.",
+    "operationId": "shortcuts_report",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ShortcutsReport"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Inp"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ShortcutsReportResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/shove": {
    "post": {
     "summary": "Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`. Nothing is made later without your say.",
@@ -13792,6 +13870,24 @@
     }
    }
   },
+  "/api/q/notifications": {
+   "get": {
+    "summary": "What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the",
+    "operationId": "notifications",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationsOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/now": {
    "get": {
     "summary": "What's on now, what's next, what else is safe to do, and deadlines needing attention.",
@@ -14604,6 +14700,28 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/SetupOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/shortcuts_taken": {
+   "get": {
+    "summary": "The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of",
+    "operationId": "shortcuts_taken",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object",
+         "title": "Response Shortcuts Taken"
         }
        }
       }
@@ -15518,6 +15636,18 @@
        }
       ],
       "title": "Location"
+     },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
      },
      "color": {
       "anyOf": [
@@ -19748,6 +19878,18 @@
       ],
       "title": "Location"
      },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
+     },
      "color": {
       "anyOf": [
        {
@@ -20054,6 +20196,52 @@
     "additionalProperties": false,
     "type": "object",
     "title": "Empty"
+   },
+   "EventAlert": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "start": {
+      "type": "string",
+      "title": "Start"
+     },
+     "at": {
+      "type": "string",
+      "title": "At"
+     },
+     "all_day": {
+      "type": "boolean",
+      "title": "All Day",
+      "default": false
+     },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "start",
+     "at"
+    ],
+    "title": "EventAlert",
+    "description": "An event kept only in Friday, alerting as its Alert says (21 Dec): one on a calendar alerts from that\ncalendar's own app."
    },
    "EventCalendarInput": {
     "properties": {
@@ -21955,6 +22143,27 @@
     ],
     "title": "GoogleTasksInput"
    },
+   "GuessOut": {
+    "properties": {
+     "minutes": {
+      "type": "integer",
+      "title": "Minutes"
+     },
+     "detail": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Detail"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "minutes",
+     "detail"
+    ],
+    "title": "GuessOut",
+    "description": "How long Friday would say a to-do takes now, and where that comes from (estimate/durations.py `Guess`)."
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -22283,6 +22492,26 @@
      "llm"
     ],
     "title": "InboxOut"
+   },
+   "InboxWaiting": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "title"
+    ],
+    "title": "InboxWaiting",
+    "description": "One thing waiting in the Inbox, for the devices to tell of once."
    },
    "InsightsOut": {
     "properties": {
@@ -22735,6 +22964,16 @@
     "properties": {
      "item": {
       "$ref": "#/components/schemas/ItemOut"
+     },
+     "guess": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GuessOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "blocks": {
       "items": {
@@ -23234,6 +23473,21 @@
       ],
       "title": "Guess Min"
      },
+     "length_by": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "you",
+         "friday"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length By"
+     },
      "buffer_before_min": {
       "anyOf": [
        {
@@ -23266,6 +23520,17 @@
        }
       ],
       "title": "Location"
+     },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
      },
      "waiting_on": {
       "items": {
@@ -24167,7 +24432,7 @@
      "durations_wanted": {
       "type": "boolean",
       "title": "Durations Wanted",
-      "default": false
+      "default": true
      },
      "energy": {
       "anyOf": [
@@ -24858,6 +25123,86 @@
     ],
     "title": "LogResult"
    },
+   "Look": {
+    "properties": {
+     "theme": {
+      "type": "string",
+      "enum": [
+       "Dark",
+       "Light",
+       "Match system"
+      ],
+      "title": "Theme",
+      "default": "Match system"
+     },
+     "accent_hue": {
+      "type": "integer",
+      "maximum": 360.0,
+      "minimum": 0.0,
+      "title": "Accent Hue",
+      "default": 255
+     },
+     "blocks": {
+      "type": "string",
+      "enum": [
+       "Soft",
+       "Solid"
+      ],
+      "title": "Blocks",
+      "default": "Soft"
+     },
+     "head_font": {
+      "type": "string",
+      "enum": [
+       "Serif",
+       "Archivo",
+       "Inter"
+      ],
+      "title": "Head Font",
+      "default": "Serif"
+     },
+     "head_weight": {
+      "type": "string",
+      "enum": [
+       "Bold",
+       "Black"
+      ],
+      "title": "Head Weight",
+      "default": "Bold"
+     },
+     "hours": {
+      "type": "string",
+      "enum": [
+       "Waking",
+       "All day"
+      ],
+      "title": "Hours",
+      "default": "Waking"
+     },
+     "deadlines": {
+      "type": "string",
+      "enum": [
+       "Chips",
+       "Lanes"
+      ],
+      "title": "Deadlines",
+      "default": "Chips"
+     },
+     "todo_rows": {
+      "type": "string",
+      "enum": [
+       "Compact",
+       "Detailed"
+      ],
+      "title": "Todo Rows",
+      "default": "Compact"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "Look",
+    "description": "How Friday looks wherever you open it (Settings \u2192 Appearance): the theme, the accent's hue, soft or solid\nblocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your\nsettings, not in one window, so the iPhone app looks the same (17 Dec, the user: \"does the app copy over display\nsettings from the real friday or not. if not it should\"). Each window's chrome, glow and Now bar stay its own."
+   },
    "MacCalendar": {
     "properties": {
      "id": {
@@ -24987,6 +25332,18 @@
       "type": "string",
       "title": "Location",
       "default": ""
+     },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
      }
     },
     "additionalProperties": false,
@@ -25385,6 +25742,20 @@
        }
       ],
       "title": "Rule"
+     },
+     "alerts": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alerts"
      }
     },
     "additionalProperties": false,
@@ -26436,6 +26807,17 @@
       "type": "integer",
       "title": "Nth",
       "default": 1
+     },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
      }
     },
     "additionalProperties": false,
@@ -27148,6 +27530,14 @@
       "type": "array",
       "title": "Decided",
       "default": []
+     },
+     "routines": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Routines",
+      "default": {}
      }
     },
     "additionalProperties": false,
@@ -27573,6 +27963,17 @@
        }
       ],
       "title": "Minutes"
+     },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
      }
     },
     "additionalProperties": false,
@@ -27825,6 +28226,42 @@
      "result"
     ],
     "title": "NotDuplicatesResult"
+   },
+   "NotificationsOut": {
+    "properties": {
+     "inbox": {
+      "type": "boolean",
+      "title": "Inbox"
+     },
+     "clock": {
+      "type": "string",
+      "title": "Clock",
+      "default": "12h"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/EventAlert"
+      },
+      "type": "array",
+      "title": "Events",
+      "default": []
+     },
+     "waiting": {
+      "items": {
+       "$ref": "#/components/schemas/InboxWaiting"
+      },
+      "type": "array",
+      "title": "Waiting",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "inbox"
+    ],
+    "title": "NotificationsOut",
+    "description": "What the Mac and each iPhone tell you (21 Dec, approved: UI/goals-4-2/notifications.html): Friday's own events\nat their alerts, nearest first, for two weeks; and what's waiting in the Inbox, said even with its switch off, so\na device keeps it as seen and tells only what's new once it's on."
    },
    "NowOut": {
     "properties": {
@@ -29871,6 +30308,21 @@
       "type": "string",
       "title": "Made"
      },
+     "alerts": {
+      "type": "boolean",
+      "title": "Alerts",
+      "default": true
+     },
+     "notifications": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/NotificationsOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "generation": {
       "type": "integer",
       "title": "Generation"
@@ -30011,6 +30463,30 @@
        }
       ]
      },
+     "look": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Look"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "week_start": {
+      "type": "string",
+      "enum": [
+       "mon",
+       "tue",
+       "wed",
+       "thu",
+       "fri",
+       "sat",
+       "sun"
+      ],
+      "title": "Week Start",
+      "default": "mon"
+     },
      "next": {
       "additionalProperties": {
        "type": "string"
@@ -30063,6 +30539,59 @@
         "type": "null"
        }
       ]
+     },
+     "past": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlanOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "past_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Past From"
+     },
+     "days": {
+      "items": {
+       "$ref": "#/components/schemas/CalendarDay"
+      },
+      "type": "array",
+      "title": "Days",
+      "default": []
+     },
+     "dues": {
+      "items": {
+       "$ref": "#/components/schemas/DueMarker"
+      },
+      "type": "array",
+      "title": "Dues",
+      "default": []
+     },
+     "break_days": {
+      "items": {
+       "$ref": "#/components/schemas/VacationDayOut"
+      },
+      "type": "array",
+      "title": "Break Days",
+      "default": []
+     },
+     "rules": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Rules",
+      "default": {}
      },
      "ahead": {
       "items": {
@@ -34446,6 +34975,18 @@
       ],
       "title": "Location"
      },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
+     },
      "color": {
       "anyOf": [
        {
@@ -35147,6 +35688,18 @@
        }
       ],
       "title": "Location"
+     },
+     "alert_min": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alert Min"
      },
      "color": {
       "anyOf": [
@@ -36349,6 +36902,99 @@
     ],
     "title": "SetupSaveResult"
    },
+   "ShortcutsReport": {
+    "properties": {
+     "taken": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/TakenKey"
+      },
+      "propertyNames": {
+       "enum": [
+        "open",
+        "new_event",
+        "ask_claude"
+       ]
+      },
+      "type": "object",
+      "title": "Taken",
+      "default": {}
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "ShortcutsReport",
+    "description": "The keys from any app the Mac app couldn't take, by action (\"ask_claude\"): which keys, and why in its words\n(your Mac uses them, and for what; or another app does). None: all taken."
+   },
+   "ShortcutsReportResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "ShortcutsReportResult"
+   },
    "ShoveInput": {
     "properties": {
      "range": {
@@ -37296,6 +37942,17 @@
       "title": "Left Out",
       "default": false
      },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
+     },
      "wind_down_min": {
       "anyOf": [
        {
@@ -38001,6 +38658,17 @@
       "type": "boolean",
       "title": "Alongside",
       "default": false
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
      }
     },
     "additionalProperties": false,
@@ -39194,6 +39862,25 @@
      "result"
     ],
     "title": "SyncNowResult"
+   },
+   "TakenKey": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "why": {
+      "type": "string",
+      "title": "Why"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "why"
+    ],
+    "title": "TakenKey"
    },
    "TemplateApplyInput": {
     "properties": {
@@ -41040,6 +41727,17 @@
       ],
       "title": "Have"
      },
+     "have_shown": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Have Shown"
+     },
      "last_checked": {
       "anyOf": [
        {
@@ -41425,6 +42123,11 @@
      "version": {
       "type": "string",
       "title": "Version"
+     },
+     "shown": {
+      "type": "string",
+      "title": "Shown",
+      "default": ""
      },
      "released": {
       "type": "string",

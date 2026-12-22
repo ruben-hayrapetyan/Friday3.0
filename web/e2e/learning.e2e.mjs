@@ -86,7 +86,7 @@ export default [
     async run({ open, click, has, q, c, expect }) {
       const learn = (await q("settings")).learn
       await open("/settings/advanced")
-      await has("Learned lengths")
+      await has("Lengths from what I timed")
       await click("Missing rules…")
       await click(learn.proposals === "ask" ? "Don't propose" : "Propose, I decide")
       const want = learn.proposals === "ask" ? "off" : "ask"

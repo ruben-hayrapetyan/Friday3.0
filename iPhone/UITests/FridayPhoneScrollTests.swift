@@ -12,6 +12,9 @@ final class FridayPhoneScrollTests: XCTestCase {
         app.launchEnvironment["FRIDAY_STANDIN"] = ""
         app.launchEnvironment["FRIDAY_SAMPLE"] = "quiet"
         app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"
+        // all 24 hours, the room these were written with (17 Dec: the Mac's Waking hours, the phone's default since,
+        // end the sample's day at midnight, too near 2pm for a flick's 120 points)
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = #"{"theme": "Light", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "All day", "deadlines": "Chips", "todo_rows": "Compact"}"#
         app.launch()
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
         sleep(1)
@@ -87,6 +90,13 @@ final class FridayPhoneScrollTests: XCTestCase {
         XCTAssertEqual(dayShown(), before, "moving a block never changes the day")
     }
 
+    func testABlockMovedWithAFingerDriftingLeftStaysOnItsDay() {
+        // 17 Dec, the gate: drifting right turned the day back once the phone could go back; the other way, on
+        let before = dayShown()
+        drag(from: blockStart("Gym"), dx: -70, dy: 20, hold: 0.8)
+        XCTAssertEqual(dayShown(), before, "moving a block never changes the day")
+    }
+
     func testADiagonalScrollStaysOnItsDay() {
         let before = dayShown()
         drag(from: CGVector(dx: 0.3, dy: 0.7), dx: 80, dy: -60, velocity: 1500)  // a quick flick, more across than up
@@ -121,5 +131,122 @@ final class FridayPhoneScrollTests: XCTestCase {
         sleep(2)
         print("DAY after a drifting edge drag: \(dayShown())")
         XCTAssertEqual(dayShown(), before, "lengthening a block never changes the day")
+    }
+
+    func testDraggingABlocksEdgeWithAFingerDriftingLeftStaysOnItsDay() {
+        // 17 Dec: either way the finger drifts, as a moved block's
+        let before = dayShown()
+        let start = blockStart("Gym")
+        app.coordinate(withNormalizedOffset: start).press(forDuration: 0.8)
+        let bottom = app.descendants(matching: .any)["handle.bottom"]
+        XCTAssert(bottom.waitForExistence(timeout: 5))
+        let from = bottom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -55, dy: 25)), withVelocity: 300,
+                   thenHoldForDuration: 0.1)
+        sleep(2)
+        XCTAssertEqual(dayShown(), before, "lengthening a block never changes the day")
+    }
+
+    // 22 Dec, the user: "the scrolling on the months, on the friday app is really bad": a finger up or down the month
+    // did nothing, and a swipe across swapped it with nothing in between.
+
+    func showMonth() {
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        XCTAssert(app.staticTexts["month.title"].waitForExistence(timeout: 5))
+        sleep(1)
+    }
+
+    var month: String { app.staticTexts["month.title"].label }
+
+    func monthDay(_ day: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", day, day + ",")).firstMatch
+    }
+
+    func testTheMonthOpensOnTheDaysOwnMonth() {
+        showMonth()
+        XCTAssertEqual(month, "November  2026")
+        XCTAssertEqual(dayShown(), "Thursday, Nov 12")
+        XCTAssert(monthDay("Thursday, Nov 12").isHittable && monthDay("Monday, Nov 30").isHittable, "its days on the page")
+    }
+
+    func testAFingerUpTheMonthSlidesToTheNextAndDownToTheOneBefore() {
+        showMonth()
+        drag(from: CGVector(dx: 0.5, dy: 0.42), dx: 0, dy: -190)
+        XCTAssertEqual(month, "December  2026", "up: the next")
+        XCTAssertEqual(dayShown(), "Tuesday, Dec 1", "its first day listed, as the arrow does")
+        XCTAssert(monthDay("Friday, Dec 25").isHittable, "its days on the page")
+        drag(from: CGVector(dx: 0.5, dy: 0.24), dx: 0, dy: 190)
+        XCTAssertEqual(month, "November  2026", "down: the one before")
+        XCTAssert(monthDay("Thursday, Nov 12").isHittable)
+        drag(from: CGVector(dx: 0.5, dy: 0.24), dx: 0, dy: 190)
+        XCTAssertEqual(month, "October  2026", "and on, before today")
+    }
+
+    func testAHardFlickMovesOneMonth() {
+        showMonth()
+        drag(from: CGVector(dx: 0.5, dy: 0.44), dx: 0, dy: -230, velocity: 4000)
+        XCTAssertEqual(month, "December  2026", "one flick, one month")
+    }
+
+    func testANudgeUpTheMonthSettlesBackOnItsDay() {
+        showMonth()
+        drag(from: CGVector(dx: 0.5, dy: 0.36), dx: 0, dy: -40, velocity: 200)
+        XCTAssertEqual(month, "November  2026")
+        XCTAssertEqual(dayShown(), "Thursday, Nov 12", "the chosen day kept")
+        XCTAssert(monthDay("Monday, Nov 2").isHittable, "settled on the month, not between two")
+    }
+
+    func testASwipeAcrossTheMonthStillTurnsIt() {
+        showMonth()
+        drag(from: CGVector(dx: 0.85, dy: 0.34), dx: -260, dy: 6, velocity: 1500)
+        XCTAssertEqual(month, "December  2026", "left: the next")
+        drag(from: CGVector(dx: 0.15, dy: 0.34), dx: 260, dy: 6, velocity: 1500)
+        XCTAssertEqual(month, "November  2026", "right: the one before")
+    }
+
+    func testTheArrowPressedFastCountsEachPress() {
+        showMonth()
+        app.buttons["The month after"].tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        sleep(2)
+        XCTAssertEqual(month, "February  2027", "three presses, three months")
+        XCTAssertEqual(dayShown(), "Monday, Feb 1")
+        XCTAssert(monthDay("Sunday, Feb 14").isHittable, "its days on the page")
+        app.buttons["Today"].tap()
+        sleep(1)
+        XCTAssertEqual(month, "November  2026", "Today: back")
+        XCTAssertEqual(dayShown(), "Thursday, Nov 12")
+        XCTAssert(monthDay("Thursday, Nov 12").isHittable)
+    }
+
+    func testTheDaysListKeepsItsPlaceFromMonthToMonth() {
+        // November 2026 has six rows from Monday, February 2027 four: the list under them jumped up and down
+        showMonth()
+        let place = app.staticTexts["calendar.day"].frame.minY
+        for _ in 0..<3 {
+            app.buttons["The month after"].tap()
+            sleep(1)
+            XCTAssertEqual(app.staticTexts["calendar.day"].frame.minY, place, accuracy: 1, month)
+        }
+    }
+
+    func testAMonthsRowsAreEvenlySpacedHoweverManyItHas() {
+        // a month of five rows or four: a row with blank days in it stretched into the room left
+        showMonth()
+        let tuesdays = [("November", ["Tuesday, Nov 3", "Tuesday, Nov 10", "Tuesday, Nov 17", "Tuesday, Nov 24"]),
+                        ("December", ["Tuesday, Dec 1", "Tuesday, Dec 8", "Tuesday, Dec 15", "Tuesday, Dec 22", "Tuesday, Dec 29"])]
+        for (n, (name, days)) in tuesdays.enumerated() {
+            if n > 0 { app.buttons["The month after"].tap() }
+            sleep(1)
+            let tops = days.map { monthDay($0).frame.midY }
+            for (one, next) in zip(tops, tops.dropFirst()) { XCTAssertEqual(next - one, 46, accuracy: 1, "\(name): \(tops)") }
+        }
+    }
+
+    func testScrollingTheDaysListLeavesTheMonth() {
+        showMonth()
+        drag(from: CGVector(dx: 0.5, dy: 0.8), dx: 0, dy: -150)
+        XCTAssertEqual(month, "November  2026")
+        XCTAssertEqual(dayShown(), "Thursday, Nov 12")
     }
 }
