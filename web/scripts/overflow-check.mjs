@@ -137,7 +137,7 @@ const STATES = [
   { name: "plan break week", path: (base) => onBreak(base), keys: ["3"] },
   // 22 Nov, the user's screenshot: the week, a break and the To-do list open: the band wrapped over five lines
   { name: "plan break week with to-do", path: (base) => onBreak(base), keys: ["w"], click: ["To-do list"] },
-  { name: "break day list", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-line", most: 2 },
+  { name: "break day list", path: (base) => onBreak(base), keys: ["d"] }, // beside its hours since 20 Dec (breaks/BreakLane)
   { name: "break popup", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1 },
   { name: "break popup pauses", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1, after: "Every repeating event" },
   { name: "take a break", path: "/", click: ["Plan…", "Pace", "Take a break"] },
@@ -197,11 +197,10 @@ let spring = false
 async function onBreak(base) {
   if (!breakMade) {
     const c = async (name, body) => (await fetch(`${base}/api/c/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json()
-    // local dates: in the evening, UTC's is already tomorrow, and the break fell past the 3-day view
-    const day = (n) => {
-      const d = new Date(Date.now() + n * 86_400_000)
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-    }
+    // the sample's own days, not this computer's or UTC's: past midnight here it can still be yesterday there, and the
+    // break began on the last day in view (22 Dec, 2am: ten notes "cut", two pages with no list)
+    const { today } = await (await fetch(`${base}/api/q/calendar?start=2026-01-01&days=1`)).json()
+    const day = (n) => new Date(Date.parse(`${today}T00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
     const made = await c("vacation_add", { name: "Thanksgiving break at my grandparents' house in Vermont", start: day(0), end: day(4) })
     if (!spring) await c("add", { title: "Spring break", when: "fixed", start: `${day(20)}T00:00`, end: `${day(27)}T00:00` })
     spring = true

@@ -46,8 +46,10 @@
     }
     return null
   }
-  // whether a line crosses the box's edge, rather than lying wholly inside or out
-  const straddles = (r, box) => (r.left < box.left - SLACK && r.right > box.left + SLACK) || (r.right > box.right + SLACK && r.left < box.right - SLACK) || (r.top < box.top - SLACK && r.bottom > box.top + SLACK) || (r.bottom > box.bottom + SLACK && r.top < box.bottom - SLACK)
+  // whether a line crosses the box's edge, rather than lying wholly inside or out; one out of sight past any side is out,
+  // however far it runs the other way (a note below its band, 22 Dec)
+  const inSight = (r, box) => r.right > box.left + SLACK && r.left < box.right - SLACK && r.bottom > box.top + SLACK && r.top < box.bottom - SLACK
+  const straddles = (r, box) => inSight(r, box) && ((r.left < box.left - SLACK && r.right > box.left + SLACK) || (r.right > box.right + SLACK && r.left < box.right - SLACK) || (r.top < box.top - SLACK && r.bottom > box.top + SLACK) || (r.bottom > box.bottom + SLACK && r.top < box.bottom - SLACK))
   const ellipsized = (el, box) => {
     for (let e = el; e; e = e.parentElement) {
       if (css(e).textOverflow === "ellipsis" || (css(e).webkitLineClamp && css(e).webkitLineClamp !== "none")) return true
