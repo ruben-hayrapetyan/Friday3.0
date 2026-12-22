@@ -24,6 +24,9 @@ wanted() {  # newer than theirs, unless it didn't start here and was put back (s
     && [ "$(cat "$ROOT/failed" 2>/dev/null)" != "$(cat "$HERE/VERSION")" ]
 }
 if ! whole || wanted; then
+  # taking the package off takes the Friday it put in, not one from the terminal (removing)
+  OURS=false
+  if [ ! -e "$ROOT/uninstall.sh" ] || [ -e "$ROOT/from-package" ]; then OURS=true; fi
   tell "Getting Friday ready for you. This takes about half a minute, once."
   WORK="$(mktemp -d "$CACHE/friday-setup.XXXXXX")" || exit 1
   trap 'rm -r "$WORK"' EXIT
@@ -32,6 +35,7 @@ if ! whole || wanted; then
     tell "$(tail -1 "$WORK/said.txt" 2>/dev/null || echo "Friday couldn't be unpacked: is the disk full?")"
     whole || exit 1  # else the one they had opens
   fi
+  if $OURS && [ -d "$ROOT" ]; then : > "$ROOT/from-package"; fi
   rm -r "$WORK"
   trap - EXIT
 fi

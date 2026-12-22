@@ -69,7 +69,7 @@ fi
 OLD="$(readlink "$ROOT/current" 2>/dev/null || true)"
 if [ -n "$OLD" ] && [ "$OLD" != "versions/$VERSION" ] && [ -d "$ROOT/$OLD" ]; then repoint previous "$OLD"; fi
 repoint current "versions/$VERSION"
-rm -f "$ROOT/trying" "$ROOT/pending" "$ROOT/failed"
+rm -f "$ROOT/trying" "$ROOT/pending" "$ROOT/failed" "$ROOT/from-package"  # package/open says so again when it's its
 # put back if it doesn't come up, as an update is (start.sh)
 if [ -n "$OLD" ] && [ "$OLD" != "versions/$VERSION" ] && [ -x "$ROOT/$OLD/run.sh" ]; then echo 0 > "$ROOT/trying"; fi
 for script in start.sh friday-open uninstall.sh; do

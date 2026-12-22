@@ -378,6 +378,51 @@ def test_the_same_version_installed_again_has_nothing_to_go_back_to(tmp_path: Pa
     assert not (root / "trying").exists()
 
 
+def removed(tmp_path: Path, *people: tuple[str, int]) -> list[str]:
+    """The package taken off, as root does it, with these people on the computer: whose Friday went."""
+    tools = tmp_path / "tools"
+    tools.mkdir(exist_ok=True)
+    known = "".join(f"{name}:x:{uid}:{uid}::{tmp_path / name}:/bin/bash\n" for name, uid in people)
+    (tools / "getent").write_text(f"#!/bin/sh\nprintf '{known}'\n")
+    (tools / "runuser").write_text(f'#!/bin/sh\necho "$2" >> {tmp_path}/went.txt\n')
+    (tools / "apparmor_parser").write_text("#!/bin/sh\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "FRIDAY_PROFILE": str(tmp_path / "profile")}
+    subprocess.run(["sh", str(LINUX / "package" / "removing")], env=env, check=True, timeout=20)
+    went = tmp_path / "went.txt"
+    return went.read_text().split() if went.exists() else []
+
+
+def test_taking_off_the_package_takes_only_the_fridays_it_put_in(tmp_path: Path) -> None:
+    """22 Dec, the review: someone who had installed Friday from the terminal, then tried the package, lost both."""
+    (tmp_path / "profile").write_text("")
+    for name, marked in (("ana", True), ("ben", False), ("daemon", True)):
+        root = tmp_path / name / ".local" / "share" / "friday-app"
+        root.mkdir(parents=True)
+        (root / "uninstall.sh").write_text("#!/bin/sh\n")
+        (root / "uninstall.sh").chmod(0o755)
+        (root / "from-package").write_text("") if marked else None
+    assert removed(tmp_path, ("ana", 1000), ("ben", 1001), ("daemon", 2), ("cy", 1002)) == ["ana"]
+    assert (tmp_path / "profile").exists(), "Ben's window still needs it"
+    (tmp_path / "went.txt").unlink()
+    assert removed(tmp_path, ("ana", 1000)) == ["ana"]
+    assert not (tmp_path / "profile").exists()
+
+
+def test_whose_a_friday_is_who_put_it_in_first(tmp_path: Path) -> None:
+    opt, root = package(tmp_path, "0.9.3.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
+    line = tmp_path / "making" / "friday-0.9.3.1" / "setup.sh"
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert (root / "from-package").exists()
+    subprocess.run([package(tmp_path, "0.9.4.1", files=5) / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert (root / "from-package").exists(), "a newer package's, still the package's"
+    subprocess.run([line, "--no-open"], env=person(tmp_path), check=True, timeout=60, capture_output=True)
+    assert not (root / "from-package").exists(), "the install line, run by hand: yours"
+    subprocess.run([package(tmp_path, "0.9.5.1", files=5) / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert not (root / "from-package").exists(), "a newer package puts its version in, and it's still yours"
+
+
 @pytest.mark.parametrize("bad", ["short", "has space here and more", "semi;colon-1234567890", '"quote"1234567890123'])
 def test_setup_takes_only_a_pass_as_the_page_gives_it(tmp_path: Path, bad: str) -> None:
     root = tmp_path / "app" / "friday-app"
