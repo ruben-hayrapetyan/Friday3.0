@@ -23,10 +23,11 @@ export function estimate(item) {
 /** How far along: what was done before and this sitting, over the estimate; past 1, over it. */
 export const fraction = (before, seconds, length) => (length ? (before * 60 + Math.max(0, seconds)) / (length * 60) : null)
 
-/** The menu's first line: what you're timing, else what's next (`today` is the local date). */
-export function firstLine({ timing, next, clock = "12h", today = "", off = false }) {
+/** The menu's first line: what you're timing, else what's on now, else what's next (`today` is the local date). */
+export function firstLine({ timing, now, next, clock = "12h", today = "", off = false }) {
   if (off) return "Friday isn't running"
   if (timing) return `${short(timing.title)} · ${long(timing.seconds)}`
+  if (now) return `Now: ${short(now.title)} · until ${time(now.end, clock)}`
   if (!next) return "Nothing planned next"
   const day = next.start.slice(0, 10) === today ? "" : `${weekday(next.start)} `
   return `Next: ${short(next.title)} · ${day}${time(next.start, clock)}`

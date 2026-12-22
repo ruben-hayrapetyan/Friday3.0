@@ -25,12 +25,20 @@ test("how far along your estimate", () => {
   assert.equal(fraction(30, 60, null), null)
 })
 
-test("the menu's first line: what's timed and for how long, else what's next", () => {
+test("the menu's first line: what's timed and for how long, else what's on now, else what's next", () => {
   assert.equal(firstLine({ timing: { title: "Essay", seconds: 62 } }), "Essay · 1m")
   assert.equal(firstLine({ next: { title: "Chem 2090 Lec", start: "2026-12-22T13:00" }, clock: "12h", today: "2026-12-22" }), "Next: Chem 2090 Lec · 1pm")
   assert.equal(firstLine({ next: { title: "Chem 2090 Lec", start: "2026-12-22T13:00" }, clock: "24h", today: "2026-12-22" }), "Next: Chem 2090 Lec · 13:00")
   assert.equal(firstLine({ next: { title: "Essay", start: "2026-12-23T09:30" }, clock: "12h", today: "2026-12-22" }), "Next: Essay · Wed 9:30am")
   assert.equal(firstLine({}), "Nothing planned next")
+  // 22 Dec, on a real Ubuntu: "Nothing planned next", over a plan that said Now: Essay draft, 3pm–5pm
+  const now = { title: "Essay draft", start: "2026-12-22T15:00", end: "2026-12-22T17:00" }
+  const next = { title: "Dinner", start: "2026-12-22T18:00" }
+  assert.equal(firstLine({ now, clock: "12h", today: "2026-12-22" }), "Now: Essay draft · until 5pm")
+  assert.equal(firstLine({ now, next, clock: "24h", today: "2026-12-22" }), "Now: Essay draft · until 17:00")
+  assert.equal(firstLine({ now: { ...now, end: "2026-12-23T01:30" }, clock: "12h", today: "2026-12-22" }), "Now: Essay draft · until 1:30am")
+  assert.equal(firstLine({ now, timing: { title: "Essay", seconds: 62 } }), "Essay · 1m")
+  assert.equal(firstLine({ now, off: true }), "Friday isn't running")
   assert.equal(firstLine({ off: true }), "Friday isn't running")
 })
 

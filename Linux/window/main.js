@@ -239,13 +239,14 @@ async function look() {
     part: timer ? fraction(item?.done_min ?? 0, timer.elapsed_s, estimate(item)) ?? 0 : 0,
     count: waitingCount(status),
     timing: timer ? { title: item?.title ?? "Timing", seconds: timer.elapsed_s } : null,
+    now: now?.current ?? null,
     next: now?.next ?? null,
     off: !status,
   })
   if (status) renewed(status)
 }
 
-async function drawTray({ part, count, timing, next, off }) {
+async function drawTray({ part, count, timing, now, next, off }) {
   const clock = off ? "12h" : ((await server.get("notifications"))?.clock ?? "12h")
   // nothing to wait for from here on: the icon comes with its menu. GNOME reads the menu as the icon comes, and one
   // that was empty then stayed so, with no way to quit (22 Dec, on a real Ubuntu's first start)
@@ -270,7 +271,7 @@ async function drawTray({ part, count, timing, next, off }) {
   }
   const day = new Date()
   const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
-  const first = firstLine({ timing, next, clock, today, off })
+  const first = firstLine({ timing, now, next, clock, today, off })
   const inbox = count ? `Inbox (${count})` : ""
   const menu = JSON.stringify([first, !!timing, inbox])
   if (menu === shownMenu) return // rebuilt only when it says something else: that closes it under your pointer

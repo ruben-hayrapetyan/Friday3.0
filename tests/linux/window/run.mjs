@@ -164,6 +164,11 @@ await check("bar", "the icon in the top bar, and what's next in its menu", async
   friday.slow = 0
   await until("the menu", async () => (await ask("menu")).menu.length > 0)
   assert.deepEqual((await ask("menu")).menu, ["Next: Problem set & reading · 1pm (off)", "—", "Open Friday", "New to-do…", "—", "Quit Friday"])
+  const { now } = friday.answers
+  friday.answers.now = { ...now, current: { title: "Lecture", start: `${today}T10:00`, end: `${today}T11:15` } }
+  await until("what's on now", async () => (await ask("menu")).menu[0] === "Now: Lecture · until 11:15am (off)")
+  friday.answers.now = now
+  await until("what's next again", async () => (await ask("menu")).menu[0].startsWith("Next:"))
 })
 
 await check("bar", "timing: the ring fills, the menu says it and has Pause and Done; past the estimate the extra is red", async () => {
