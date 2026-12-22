@@ -227,7 +227,13 @@ if $LINUX; then
   LINUX_FILES=("tar.gz Linux/build/Friday-$VERSION-linux-x86_64.tar.gz")
   [ "${VERSION##*.}" = 1 ] \
     || LINUX_FILES+=("deb Linux/build/friday_${VERSION}_amd64.deb" "rpm Linux/build/friday-$VERSION.x86_64.rpm")
-  for each in "${LINUX_FILES[@]}"; do [ -f "${each#* }" ] || die "debian built no ${each#* }"; done
+  for each in "${LINUX_FILES[@]}"; do
+    made="${each#* }"
+    [ -f "$made" ] || die "debian built no $made"
+    # against the sum debian took as it made it: remote-run only warns when what it brings back stopped halfway
+    (cd "$(dirname "$made")" && shasum -a 256 -c "$(basename "$made").sha256" >/dev/null 2>&1) \
+      || die "$made isn't the file debian made: it was cut short on its way back. Run this again."
+  done
 fi
 
 python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" ${LINUX_FILES[@]+"${LINUX_FILES[@]}"} \

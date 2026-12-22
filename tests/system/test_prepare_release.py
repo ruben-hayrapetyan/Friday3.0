@@ -88,6 +88,11 @@ case "$*" in *--keep-packages*)
   printf 'the .deb' > "Linux/build/friday_${{v}}_amd64.deb"
   [ -f "{tmp_path}/no-rpm" ] || printf 'the .rpm' > "Linux/build/friday-$v.x86_64.rpm" ;;
 esac
+for f in Linux/build/*; do (cd Linux/build && shasum -a 256 "$(basename "$f")" > "$(basename "$f").sha256"); done
+cut="$(cat "{tmp_path}/cut-short" 2>/dev/null)"  # on its way back, one arrived with its end missing
+[ -z "$cut" ] || for f in Linux/build/*."$cut"; do printf 'F' > "$f"; done
+[ -f "{tmp_path}/no-sums" ] && rm Linux/build/*.sha256
+true
 echo "OK every system" > tests/linux/results/fresh.txt
 """)
     for tool in ("ssh", "scp", "security", "codesign", "spctl", "xcrun", "remote-run"):
@@ -456,6 +461,22 @@ def test_no_linux_leaves_it_out_and_never_asks_debian(setup: dict[str, Path]) ->
     assert sorted(p.name for p in folder.iterdir()) == ["Friday-0.2.0-test.dmg", "candidate.json"]
     assert "linux" not in json.loads((folder / "candidate.json").read_text())
     assert not (setup["tmp"] / "debian.txt").exists()
+
+
+@pytest.mark.parametrize("cut", ["tar.gz", "deb", "rpm"])
+def test_a_linux_download_cut_short_on_its_way_back_is_never_released(setup: dict[str, Path], cut: str) -> None:
+    """22 Dec, the review: remote-run only warns when what it brings back stops halfway, and the hub was told the short
+    one's own sum, so every computer would have found it right and then broken."""
+    (setup["tmp"] / "cut-short").write_text(cut)
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "isn't the file debian made" in done.stderr and cut in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0" / "candidate.json").exists()
+
+
+def test_a_linux_download_with_no_sum_from_debian_is_never_released(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "no-sums").write_text("")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "isn't the file debian made" in done.stderr
 
 
 def test_a_linux_build_that_fails_its_systems_stops_the_release_with_nothing_uploaded(setup: dict[str, Path]) -> None:
