@@ -3,7 +3,9 @@ in the site's header and footer, except one marked `wrap: no` (the home page, a 
 
 The current version (releases/released.json, written by the hub's Release and Roll back) fills
 {{version}}, {{dmg}} and {{size}} in every page, and {{versions}} becomes What's new: every offered version's
-notes, newest first (H142). Run after editing a page; the hub runs it at every Release."""
+notes, newest first (H142). When it has a Linux download (22 Dec), {{deb}}, {{rpm}} and {{linux_size}} are its own, and
+what's between {{#linux}} and {{/linux}} stays; when it hasn't, what's between {{^linux}} and {{/linux}} does. Run after
+editing a page; the hub runs it at every Release."""
 
 import html
 import json
@@ -191,8 +193,18 @@ def terms_html(markdown: str) -> str:
     return "\n".join(out)
 
 
+WHERE_LINUX = re.compile(r"[ ]*\{\{([#^])linux\}\}\n?(.*?)[ ]*\{\{/linux\}\}\n?", re.DOTALL)
+ONLY_LINUX_KNOWS = re.compile(r'(<script src="/download\.js")(></script>)')
+
+
 def fill(body: str, record: dict, root: Path = HERE) -> str:
     live = next(v for v in record["versions"] if v["version"] == record["current"])
+    linux = live.get("linux")
+    body = WHERE_LINUX.sub(lambda m: m[2] if (m[1] == "#") == bool(linux) else "", body)
+    if linux:
+        name = f"/get/Friday-{seen(live['version'])}-linux-x86_64"
+        body = (body.replace("{{deb}}", f"{name}.deb").replace("{{rpm}}", f"{name}.rpm")
+                .replace("{{linux_size}}", notes_.megabytes(linux["bytes"])))  # fmt: skip
     if "{{terms}}" in body:
         body = body.replace("{{terms}}", terms_html((root / TERMS).read_text()))
     return (body.replace("{{versions}}", versions(record))
@@ -206,6 +218,7 @@ def fill(body: str, record: dict, root: Path = HERE) -> str:
 
 def build(root: Path = HERE) -> list[str]:
     record = json.loads((root / "releases" / "released.json").read_text())
+    linux = next(v for v in record["versions"] if v["version"] == record["current"]).get("linux")
     written: list[str] = []
     listed: list[str] = []
     for source in sorted((root / "pages").glob("*.html")):
@@ -214,6 +227,8 @@ def build(root: Path = HERE) -> list[str]:
         body = fill(body, record, root)
         text = (body if meta.get("wrap") == "no" else
                 page(source.name, meta["title"], meta["description"], body, meta.get("robots")))  # fmt: skip
+        if linux:  # download.js then offers a visitor on Linux Friday for Linux
+            text = ONLY_LINUX_KNOWS.sub(r"\1 data-linux\2", text)
         (root / "site" / source.name).write_text(text)
         written.append(source.name)
         if "noindex" not in meta.get("robots", ""):

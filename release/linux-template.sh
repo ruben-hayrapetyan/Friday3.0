@@ -1,0 +1,39 @@
+#!/bin/bash
+# Installs Friday on this Linux computer, for you alone (22 Dec): run as
+#   curl -fsSL @SITE@/linux.sh | bash          or, with no curl:   wget -qO- @SITE@/linux.sh | bash
+# The download is checked against its checksum before anything is unpacked; its own setup.sh then installs it in your
+# home folder and opens it, and Friday updates itself from there. Written by release/make-install.sh for each version.
+set -euo pipefail
+
+VERSION="@VERSION@"
+SHA256="@LINUX_SHA256@"
+URL="@SITE@/get/Friday-$VERSION-linux-x86_64.tar.gz?via=terminal"
+
+fail() {
+  printf '\nFriday wasn'"'"'t installed: %s\n' "$1" >&2
+  exit 1
+}
+
+install_friday() {
+  [ -n "$SHA256" ] || fail "Friday for Linux isn't out right now. Look again at @SITE@."
+  [ "$(uname -s)" = Linux ] || fail "This line is for Linux. On a Mac, download Friday from @SITE@."
+  [ "$(uname -m)" = x86_64 ] || fail "Friday for Linux needs a 64-bit Intel or AMD computer; this one is $(uname -m)."
+
+  work="$(mktemp -d "${TMPDIR:-/tmp}/friday.XXXXXX")"
+  trap 'rm -rf "$work"' EXIT
+  printf 'Downloading Friday %s for Linux (about @LINUX_SIZE@ MB)...\n' "$VERSION"
+  if command -v curl >/dev/null; then
+    curl -fL --progress-bar -o "$work/friday.tar.gz" "$URL" || fail "the download didn't finish. Try again."
+  elif command -v wget >/dev/null; then
+    wget -q --show-progress -O "$work/friday.tar.gz" "$URL" || fail "the download didn't finish. Try again."
+  else
+    fail "this computer has neither curl nor wget to download it with."
+  fi
+  found="$(sha256sum "$work/friday.tar.gz" | cut -d' ' -f1)"
+  [ "$found" = "$SHA256" ] || fail "the download isn't the one published (its checksum differs). Try again."
+  tar -xzf "$work/friday.tar.gz" -C "$work" || fail "it couldn't be unpacked. Is the disk full?"
+  "$work"/friday-*/setup.sh </dev/null
+}
+
+# Everything runs only once the whole script has arrived: a download cut short runs nothing.
+install_friday
