@@ -11,7 +11,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 BUILDS = ("Linux/build.sh", "Linux/packages.sh")
-TRIES = ("fresh-systems", "systemd", "window", "packages")
+TRIES = ("fresh-systems", "systemd", "window", "packages", "calendars")
 NAME = "Friday-9.9.9.1-linux-x86_64.tar.gz"
 
 
@@ -64,7 +64,7 @@ def test_any_part_failing_fails_it_and_is_named_last(tree: Path, bad: str) -> No
     assert done.returncode == 1, done.stdout
     assert f"FAIL of tests/linux/{bad}.sh" in done.stdout, done.stdout
     assert done.stdout.strip().splitlines()[-1] == f"Friday for Linux failed: {bad}"
-    assert len((tree / "ran.txt").read_text().splitlines()) == 6  # the others are still tried, and said
+    assert len((tree / "ran.txt").read_text().splitlines()) == 2 + len(TRIES)  # the others are still tried, and said
 
 
 @pytest.mark.parametrize("bad", ["build", "packages"])
