@@ -31,7 +31,8 @@ UNITS_AHEAD |= dict.fromkeys(("d", "day", "days"), "d") | dict.fromkeys(("w", "w
 JOINED_AHEAD = re.compile(r"^(\d+(?:\.\d+)?)([a-z]+)$")  # 3d, 2wks, 1.5h
 MONTH_DAY = re.compile(r"^(\d{1,2})-(\d{1,2})$")
 SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")  # 10/30, 10/30/26
-TIME_RANGE = re.compile(r"^(\d{1,2}(?::\d{2})?(?:am|pm)?)-(\d{1,2}(?::\d{2})?(?:am|pm)?)$")  # 3-4pm, 10:10-11:25
+CLOCK = r"noon|midnight|\d{1,2}(?::\d{2})?(?:am|pm)?"
+TIME_RANGE = re.compile(rf"^({CLOCK})-({CLOCK})$")  # 3-4pm, 10:10-11:25, noon-1pm
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -86,7 +87,9 @@ def parse_time_range(text: str) -> tuple[int, int] | None:
     first, last = match.groups()
     end = parse_time(last)
     suffix = last[-2:] if last.endswith(("am", "pm")) else ""
-    start = parse_time(first if first.endswith(("am", "pm")) or not suffix else first + suffix)
+    if first.isdecimal() and ":" in last and not suffix:
+        first += ":00"  # 3-4:30 is 3:00-4:30
+    start = parse_time(first if not suffix or first in TIME_WORDS or first.endswith(("am", "pm")) else first + suffix)
     if start is not None and end is not None and start >= end and suffix == "pm" and not first.endswith("pm"):
         start = parse_time(first + "am")  # 11-1pm is 11am to 1pm
     if start is not None and end is not None and start >= end and not suffix and end < 12 * 60:
@@ -94,10 +97,21 @@ def parse_time_range(text: str) -> tuple[int, int] | None:
     return (start, end) if start is not None and end is not None and start < end else None
 
 
+def clock_span(text: str) -> tuple[int, int] | None:
+    """A time range, or one past midnight, its end counted from the first day: `11pm-1am` is 23:00 to 25:00."""
+    if found := parse_time_range(text):
+        return found
+    match = TIME_RANGE.match(text)
+    if not match or not match[1].endswith("pm") or not match[2].endswith("am"):
+        return None
+    start, end = parse_time(match[1]), parse_time(match[2])
+    return (start, end + 24 * 60) if start is not None and end is not None else None
+
+
 def time_start(text: str) -> int | None:
     """A time, or the start of a time range."""
     found = parse_time(text)
-    if found is None and (span := parse_time_range(text)):
+    if found is None and (span := clock_span(text)):
         return span[0]
     return found
 

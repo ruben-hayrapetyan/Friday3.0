@@ -423,11 +423,12 @@ A **series** creates items. It stores:
 | --- | --- | --- |
 | `mon` | `FREQ=WEEKLY;BYDAY=MO` | Every Monday |
 | `mon,wed,fri` | `FREQ=WEEKLY;BYDAY=MO,WE,FR` | Every Mon, Wed and Fri |
-| `weekdays` | `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` | Every weekday |
+| `weekdays`, `mon-fri` | `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` | Every weekday |
 | `day` | `FREQ=DAILY` | Every day |
 | `week` | `FREQ=WEEKLY` (on the start's weekday) | Every week |
 | `2w thu` | `FREQ=WEEKLY;INTERVAL=2;BYDAY=TH` | Every other Thursday |
-| `month 15` | `FREQ=MONTHLY;BYMONTHDAY=15` | Monthly on the 15th |
+| `month 15`, `month on the 15th`, `15th` | `FREQ=MONTHLY;BYMONTHDAY=15` | Monthly on the 15th |
+| `month on the last friday` | `FREQ=MONTHLY;BYDAY=-1FR` | Monthly on the last Friday |
 | `… until 12-11` | `…;UNTIL=<that date, 23:59:59 local>` | … until Dec 11 |
 | `rrule:…` | as written | as `describe` renders it |
 
@@ -649,7 +650,7 @@ One line becomes an `add` input. Tokens may appear in any order, and what remain
 | --- | --- | --- |
 | `#name` | area (a new name is shown as "new area") | `#cs1110` |
 | `+tag` | tag | `+reading` |
-| `due D` / `by D` | due date (no time = 11:59pm) | `due tue 5pm` |
+| `due D` / `by D` | due date (no time = 11:59pm); the day and the time in either order; with `every R`, each time's due | `due tue 5pm`, `due 5pm tue`, `due every fri 5pm` |
 | a bare `D` with no time | due that day, as an errand | `groceries sat` |
 | `from D` | release | `from mon` |
 | `at D` [`for DUR`] | fixed time; a date with a time needs no `at`, and a bare length after it needs no `for` | `at fri 3pm for 1h`, `sat 3pm 30m` |
@@ -670,7 +671,8 @@ Forms (`core/dates.py`, parsed on the server against its own clock and timezone;
 | --- | --- | --- |
 | Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d` / `in 3 days` / `in a week` / `in 2w`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day. `in` counts days or weeks in digits or words up to twelve (`in two weeks`); after `due`/`by` also hours and minutes from now (`due in 2 hours`, `by in 30 min`), as the due picker reads them |
 | Time | `15:00`, `3pm`, `9:30am`, `noon`, `midnight` (11:59pm) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
-| Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1) |
+| Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25`, `3pm to 4pm`, `from 3 until 4pm`, `between 3 and 4pm`, `9am to noon` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1), and an end before the start is the next day's (`11pm to 1am`) |
+| Not sure | a second time, a number that counts something (`read 10-14 pages`), `to` between other words | Stays in the title: nothing typed is dropped |
 | Due with no time | — | 11:59pm local |
 | Length | `30m`, `90m`, `1h`, `1.5h`, `1h30m` | Flexible items round up to 15 min; fixed items are exact |
 | Repeat | the shorthand in 6.3 | |
