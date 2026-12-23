@@ -702,7 +702,7 @@ def test_undo_is_refused_when_a_later_command_changed_the_rows(app: App) -> None
     item_id = essay(app)
     first = app.full("edit", payload={"id": item_id, "title": "draft"}, provisional=False)
     later = app.full("edit", payload={"id": item_id, "title": "final"}, provisional=False)
-    with pytest.raises(FieldError, match=f"undo C{later.command_id} \\(edit\\) first"):
+    with pytest.raises(FieldError, match=r"final was edited since\. Undo that first$"):  # its number: test_writer.py
         app.do("undo", command_id=first.command_id)
     app.do("undo", command_id=later.command_id)
     app.do("undo", command_id=first.command_id)
@@ -741,6 +741,7 @@ def test_unlogged_commands_are_only_those_with_no_undo_or_a_secret_result() -> N
         "mail_app_set",  # a mailbox's app password: never logged (C99)
         "reminders_sync",  # the Mac app's reading of your reminders, like mac_sync (C100)
         "reminder_written",  # the Mac app saying a change reached Reminders (C100)
+        "mac_plan_report",  # the Mac app saying why the plan's calendar isn't there: a reading (23 Dec)
         "phone_link_report",  # the Mac app saying how its iPhone link is going, every minute: a reading (C145)
         "shortcuts_report",  # the Mac app saying which keys it couldn't take: a reading (22 Dec)
         "mail_app_forget",

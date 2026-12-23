@@ -271,10 +271,16 @@ def test_only_you_can_join_or_leave_never_an_assistants_token(app: App, site: Si
     never signs you up for test versions or takes you off them."""
     from friday.commands.registry import YOURS_ONLY
 
-    assert {"update_test_join", "update_test_leave"} <= YOURS_ONLY
+    assert {"update_test_join", "update_test_leave", "update_test_invite"} <= YOURS_ONLY
     launch(app)
     app.actor = "mcp:claude"
-    for name, payload in (("update_test_join", {"code": CODE}), ("update_test_leave", {})):
+    # 23 Dec, the audit: the invite, the newer way in, was left out: an assistant that came across one could use it
+    asked = (
+        ("update_test_join", {"code": CODE}),
+        ("update_test_leave", {}),
+        ("update_test_invite", {"invite": INVITE}),
+    )
+    for name, payload in asked:
         with pytest.raises(FieldError, match="Only you can do that"):
             app.do(name, **payload)
 

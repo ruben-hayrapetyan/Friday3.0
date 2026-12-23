@@ -127,3 +127,50 @@ def test_a_free_event_shows_when_nothing_else_is_on_and_doesnt_end_your_free_tim
     now = app.do("now")
     assert now["current"]["item_id"] == free
     assert now["next"]["item_id"] == busy and later != busy  # the free one at 1pm isn't what ends your free time
+
+
+# An optional event (gym). 23 Dec, the audit: its card sent two changes for one press, "I'm going" and "keep it", so ⌘Z
+# took back only the last: still kept, on its old choice.
+
+
+def gym(app: App) -> int:
+    app.do("event_optional", title="Gym", mode="optional")
+    return app.do("add", title="Gym", when="fixed", start="2026-10-20T18:00", end="2026-10-20T19:00")["item"]["id"]
+
+
+def kept(app: App) -> list[int]:
+    return kv_get(app.conn, "events_kept", []) or []
+
+
+def in_plan(app: App, item_id: int) -> tuple:
+    event = next(f for f in app.do("plan")["fixed"] if f["id"] == item_id)
+    return event["optional"], event["going"], event["left_out"]
+
+
+def test_going_to_an_optional_event_keeps_it_in_the_same_change(app: App) -> None:
+    event = gym(app)
+    assert in_plan(app, event) == (True, False, None)
+    made = app.full("event_choice", payload={"id": event, "choice": "going"})
+    assert in_plan(app, event) == (True, True, None) and kept(app) == [event]
+    app.do("undo", command_id=made.command_id)
+    assert in_plan(app, event) == (True, False, None) and kept(app) == []
+
+
+@pytest.mark.parametrize(("choice", "left_out"), [("through", "through"), ("skip", "skipped")])
+def test_not_going_after_all_lets_go_of_it_and_one_undo_has_it_back(app: App, choice: str, left_out: str) -> None:
+    event = gym(app)
+    app.do("event_choice", id=event, choice="going")
+    made = app.full("event_choice", payload={"id": event, "choice": choice})
+    assert kept(app) == [] and facts(app, event)["left_out"] == left_out
+    app.do("undo", command_id=made.command_id)
+    assert in_plan(app, event) == (True, True, None)
+
+
+def test_an_app_that_still_sends_both_ends_the_same(app: App) -> None:
+    event = gym(app)
+    app.do("event_keep", id=event, going=True)
+    app.do("event_choice", id=event, choice="going")
+    assert kept(app) == [event]
+    app.do("event_choice", id=event, choice="skip")
+    app.do("event_keep", id=event, going=False)
+    assert kept(app) == []

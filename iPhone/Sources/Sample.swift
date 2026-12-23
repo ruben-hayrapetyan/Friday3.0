@@ -83,6 +83,7 @@ final class SampleStore: RecordStore {
         }
         object["plan"] = plan
         object["made"] = Repeat.later(made, by: 1)
+        object["made_utc"] = nil  // the local time says it
         guard let body = (try? JSONSerialization.data(withJSONObject: object)).flatMap(LinkZone.packed) else { return }
         var fields = records[0].fields
         (fields["made"], fields["body"]) = (Repeat.later(made, by: 1), body)

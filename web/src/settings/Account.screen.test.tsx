@@ -169,8 +169,30 @@ describe("Phone", () => {
     await shown({ state: "unlinked", said: "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses.", at: "2026-11-12T14:00", synced: null },
                 "Not linked. Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses.")
     await shown({ state: "stopped", said: null, at: "2026-11-12T13:58", synced: "2026-11-12T13:58" }, "Hasn't synced since 1:58pm.")
-    await shown({ state: "stopped", said: "This Mac isn't online.", at: "2026-11-12T13:58", synced: null }, "Not linked.")
     await shown(link, "Linked through iCloud · last synced 1:58pm")
+  })
+
+  it("still says where to get the app when iCloud wasn't ready once, and never a bare Not linked (23 Dec, the audit)", async () => {
+    // one word from the Mac app that iCloud wasn't ready, before any phone, took the offer away for good: all the page
+    // said from then on was "Not linked."
+    const app = { url: "https://apps.apple.com/app/id6745123456", svg: '<svg viewBox="0 0 198 198" class="segno"></svg>' }
+    const why = "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses."
+    const said = { state: "unlinked", said: why, at: "2026-11-12T13:58", synced: null }
+    let state: Record<string, unknown> = { ...off, iphone_app: app, iphone: said }
+    undo.push(answer("phone_status", () => ({ json: state })))
+    const { client } = await openFriday("/settings/phone")
+    const get = () => screen.queryByRole("link", { name: "Get it on the App Store" })
+    await waitFor(() => expect(get()).toBeTruthy())
+    expect(screen.getByText(`Not linked. ${why}`)).toBeTruthy() // what to do about it, beside the offer
+    expect(screen.getAllByText("iPhone app")).toHaveLength(1)
+    state = { ...off, iphone_app: app, iphone: { ...said, state: "stopped" } } // the Mac app has said nothing since
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    await waitFor(() => expect(screen.queryByText(/^Not linked/)).toBeNull())
+    expect(get()).toBeTruthy()
+    state = { ...off, iphone: { ...said, state: "stopped" } } // not offered it: nothing to say about it
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    await waitFor(() => expect(screen.queryByText("iPhone app")).toBeNull())
+    expect(screen.queryByText(/^Not linked/)).toBeNull()
   })
 })
 
@@ -355,6 +377,42 @@ describe("Updates", () => {
     await openFriday("/settings/updates")
     await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "install", app: "/Users/alex/Library/Caches/Friday/Friday.app" }))
     expect(await screen.findByText("Friday is restarting into it…")).toBeTruthy()
+  })
+
+  // 23 Dec, the audit: the test version went in on quitting, after "You keep the version you have"
+  it("tells the Mac app to drop a test version waiting for you to quit, once you stop being a test user", async () => {
+    const post = vi.fn()
+    Object.assign(window, { webkit: { messageHandlers: { friday: { postMessage: post } } } })
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
+    undo.push(() => delete (window as { webkit?: unknown }).webkit)
+    const app = "/Users/alex/Library/Caches/Friday/Friday.app"
+    const waiting: Status = { ...idle(), state: "ready", staged: app, restart: "quit", versions: [version("0.4.0")], test_user: { code: "K7QF-29XM", name: "Ana", known: true } }
+    let status = waiting
+    undo.push(answer("update_status", () => ({ json: status })))
+    undo.push(answer("update_test_leave", () => ((status = idle()), { json: { command_id: null, result: status } })))
+    undo.push(answer("update_test_join", () => ((status = waiting), { json: { command_id: null, result: status } })))
+    const { user } = await openFriday("/settings/updates")
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "atQuit", app }))
+    await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith({ update: "none" }))
+    await user.click(await screen.findByRole("button", { name: "Undo" })) // back: the same version waits again
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith({ update: "atQuit", app }))
+  })
+
+  it("leaves everyone's version waiting when you stop being a test user", async () => {
+    const post = vi.fn()
+    Object.assign(window, { webkit: { messageHandlers: { friday: { postMessage: post } } } })
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
+    undo.push(() => delete (window as { webkit?: unknown }).webkit)
+    const app = "/Users/alex/Library/Caches/Friday/Friday.app"
+    let status: Status = { ...idle(), state: "ready", staged: app, restart: "quit", versions: [version("0.4.0")], test_user: { code: "K7QF-29XM", name: "Ana", known: true } }
+    undo.push(answer("update_status", () => ({ json: status })))
+    undo.push(answer("update_test_leave", () => ((status = { ...status, test_user: null }), { json: { command_id: null, result: status } })))
+    const { user } = await openFriday("/settings/updates")
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "atQuit", app }))
+    await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
+    expect(await screen.findByText("You're no longer a test user. This version stays until you update.")).toBeTruthy()
+    expect(post).not.toHaveBeenCalledWith({ update: "none" })
   })
 
   // 16 Dec, the owner: everyone's versions end in .0 and test users' in .1, and nobody sees that last number

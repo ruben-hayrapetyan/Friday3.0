@@ -239,26 +239,34 @@ def download(
 
 def unpack(image: Path, folder: Path, run: Callable[..., Any] = subprocess.run) -> Path:
     """Friday.app copied out of the disk image into `folder`, file times kept (the compiled planner is checked
-    against them); the image is let go of afterwards."""
+    against them); the image is let go of afterwards. Copied beside its place and put there by a rename, so what's
+    there is always a whole Friday or none (23 Dec, the audit: one already waiting for you to quit was deleted and
+    copied afresh in place, and quitting meanwhile swapped half an app in)."""
     staged = folder / "Friday.app"
-    if staged.exists():
-        shutil.rmtree(staged)
+    partial, before = folder / "unpacking.app", folder / "replaced.app"
+    for left in (partial, before):  # by one that was interrupted
+        shutil.rmtree(left, ignore_errors=True)
     mount = Path(tempfile.mkdtemp(prefix="friday-update-"))
     try:
         run(["hdiutil", "attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(image)],
             check=True, capture_output=True, timeout=120)  # fmt: skip
         try:
-            run(["ditto", str(mount / "Friday.app"), str(staged)], check=True, capture_output=True, timeout=600)
+            run(["ditto", str(mount / "Friday.app"), str(partial)], check=True, capture_output=True, timeout=600)
         finally:
             run(["hdiutil", "detach", "-quiet", str(mount)], capture_output=True, timeout=60)
     except (subprocess.SubprocessError, OSError) as wrong:
         log.info("update disk image %s: %s", image, wrong)
-        shutil.rmtree(staged, ignore_errors=True)  # half of it copied
+        shutil.rmtree(partial, ignore_errors=True)
         if full(wrong):
             raise UpdateError(FULL) from wrong
         raise UpdateError("couldn't open the new version's disk image; press Update to try again") from wrong
     finally:
         shutil.rmtree(mount, ignore_errors=True)
-    if not (staged / "Contents" / "MacOS").is_dir():
+    if not (partial / "Contents" / "MacOS").is_dir():
+        shutil.rmtree(partial, ignore_errors=True)
         raise UpdateError("the disk image didn't hold Friday")
+    if staged.exists():
+        staged.rename(before)
+    partial.rename(staged)
+    shutil.rmtree(before, ignore_errors=True)
     return staged

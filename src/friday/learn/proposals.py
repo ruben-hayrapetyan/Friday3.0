@@ -30,9 +30,15 @@ WINDOWS = {
 }
 SCOPES = ("any", "deep")
 DAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-DAY_WORDS = {"weekdays": "weekdays", "weekend": "weekends", "fri_sat": "Friday and Saturday", "all": "any day"}
+# "no work on Monday mornings", and every day "no work in the morning" (23 Dec, the audit: "on Mon mornings", "on any
+# day late evenings" and "on weekdays early mornings" read as broken sentences)
+DAY_WORDS = {"weekdays": "weekday", "weekend": "weekend", "fri_sat": "Friday and Saturday", "mon": "Monday",
+             "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday",
+             "sun": "Sunday"}  # fmt: skip
 WINDOW_WORDS = {"early": "early mornings", "morning": "mornings", "afternoon": "afternoons", "evening": "evenings",
                 "late": "late evenings", "night": "nights"}  # fmt: skip
+EVERY_DAY = {"early": "early in the morning", "morning": "in the morning", "afternoon": "in the afternoon",
+             "evening": "in the evening", "late": "late in the evening", "night": "at night"}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -56,7 +62,8 @@ class Template:
     def sentence(self) -> str:
         days, window, scope = self.name.split(":")
         what = "deep work" if scope == "deep" else "work"
-        return f"You seem to prefer no {what} on {DAY_WORDS.get(days, days.capitalize())} {WINDOW_WORDS[window]}."
+        when = EVERY_DAY[window] if days == "all" else f"on {DAY_WORDS[days]} {WINDOW_WORDS[window]}"
+        return f"You seem to prefer no {what} {when}."
 
 
 TEMPLATES = [

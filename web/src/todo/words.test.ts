@@ -28,6 +28,9 @@ describe("a repeat in words", () => {
     expect(repeatSummary(r("mon,thu"))).toBe("Every Mon, Thu.")
     expect(repeatSummary(r("rrule:FREQ=WEEKLY;BYDAY=TU,SA;COUNT=20"))).toBe("Every Tue, Sat, 20 times.")
     expect(repeatSummary(r("week", 3))).toBe("3 times a week. Friday picks the days.")
+    // one of them is "1 time" (23 Dec, the audit: "1 times")
+    expect(repeatSummary(r("week", 1))).toBe("1 time a week. Friday picks the days.")
+    expect(repeatSummary(r("rrule:FREQ=DAILY;COUNT=1"))).toBe("Every day, 1 time.")
     expect(repeatSummary(r("rrule:FREQ=WEEKLY;COUNT=5", 2))).toBe("2 times a week, 5 times. Friday picks the days.")
   })
 

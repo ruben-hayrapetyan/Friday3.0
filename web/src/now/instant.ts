@@ -249,7 +249,8 @@ export function eventChosen(_client: QueryClient, input: { id?: number; choice?:
   const choosable = new Set(["skipped", "through", "free"])
   pending.add((plan) => ({
     ...plan,
-    fixed: plan.fixed.map((f) => (f.id === id && (said || !f.left_out || choosable.has(f.left_out)) ? { ...f, left_out: said } : f)),
+    // an optional event (gym) is kept or let go by the same choice, and no longer asks "Skip?" (23 Dec, the audit)
+    fixed: plan.fixed.map((f) => (f.id === id && (said || !f.left_out || choosable.has(f.left_out)) ? { ...f, left_out: said, ...(f.optional ? { going: !said, gives_way_to: null } : {}) } : f)),
   }))
 }
 

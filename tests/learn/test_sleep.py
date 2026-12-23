@@ -116,3 +116,54 @@ def test_a_night_across_the_clocks_going_back_is_timed_in_real_minutes() -> None
     assert night.wind_down_min == 174 and night.slept_min == 337
     early = nights_from([Mark(2, "bed", bed_early), Mark(3, "up", up)], [], 4 * 60)[date(2026, 10, 31)]
     assert early.slept_min == 9 * 60  # 1:30 EDT to 9:30 EST: nine hours, not eight
+
+
+# 23 Dec, the audit: back up in the night, the last "Going to bed" was kept with the day's first "I'm up", which came
+# before it: a night with no sleep in it, "I'm up" offered all day and "Ready to work" never.
+
+
+def night_with(*taps: tuple[str, str], starts: tuple[str, ...] = (), day_start: int = DAY_START) -> Night:
+    """The night of Monday 19 Oct from its taps, each "HH:MM", of Tuesday but for those after noon."""
+
+    def at(time: str) -> str:
+        return f"2026-10-{19 if time >= '12:00' else 20}T{time}"
+
+    marks = [mark(kind, at(time)) for kind, time in taps]
+    return nights_from(marks, [datetime.fromisoformat(at(s)) for s in starts], day_start)[date(2026, 10, 19)]
+
+
+def times(night: Night) -> tuple[str | None, str | None, str | None]:
+    return tuple(m.at.strftime("%H:%M") if m else None for m in (night.bed, night.up, night.ready))  # type: ignore
+
+
+def test_back_to_bed_the_morning_is_the_first_up_after_it() -> None:
+    for up, bed in (("03:00", "04:10"), ("00:30", "01:30"), ("00:30", "01:00")):
+        night = night_with(("bed", "23:00"), ("up", up), ("bed", bed), ("up", "08:00"), ("up", "08:05"))
+        assert times(night) == (bed, "08:00", None) and night.slept_min is not None
+
+
+def test_up_in_the_night_without_a_second_bed_tap_the_morning_is_the_mornings_up() -> None:
+    night = night_with(("bed", "23:00"), ("up", "00:30"), ("up", "08:00"))
+    assert times(night) == ("23:00", "08:00", None) and night.slept_min == 9 * 60  # it was 90 minutes
+
+
+def test_up_before_the_day_starts_and_not_tapped_again_is_the_morning() -> None:
+    assert times(night_with(("bed", "21:00"), ("up", "03:40"))) == ("21:00", "03:40", None)  # an early flight
+    assert times(night_with(("bed", "23:00"), ("up", "06:00"), ("up", "08:00"))) == ("23:00", "06:00", None)
+
+
+def test_asleep_again_there_is_no_morning_yet() -> None:
+    night = night_with(("bed", "23:00"), ("up", "03:00"), ("ready", "03:10"), ("bed", "04:10"))
+    assert times(night) == ("04:10", None, None) and night.slept_min is None
+
+
+def test_ready_is_the_first_after_that_up() -> None:
+    taps = (("bed", "23:00"), ("up", "03:00"), ("ready", "03:15"), ("bed", "04:10"), ("up", "08:00"))
+    assert night_with(*taps).routine_min is None  # not five hours before it
+    assert night_with(*taps, ("ready", "08:40")).routine_min == 40
+    assert night_with(*taps, starts=("03:20", "09:00")).routine_min == 60
+
+
+def test_a_ready_tapped_before_the_only_up_still_shows() -> None:
+    """Taps corrected out of order: seen in Insights, where the times can be put right."""
+    assert times(night_with(("bed", "23:00"), ("ready", "07:50"), ("up", "08:00"))) == ("23:00", "08:00", "07:50")

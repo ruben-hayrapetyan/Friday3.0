@@ -16,6 +16,10 @@ os.environ["FRIDAY_CHAINS"] = "3"
 # A mailbox a test writes down is read by the servers too, within the minute: never at a real mail server (23 Dec: with
 # "Read my Gmail" no longer holding the others back, a made-up iCloud address was tried at Apple's).
 os.environ["FRIDAY_IMAP"] = "127.0.0.1"
+# The search for a week with too much in it stops after a set amount of work, not after some seconds, as in the screen
+# tests (13 Nov): on a busy computer it found less in its seconds, so a test failed now and then with nothing wrong
+# (23 Dec). A test about the seconds themselves takes this away.
+os.environ["FRIDAY_FIXED_EFFORT"] = "1"
 
 
 def no_google_page(*args: Any, **kwargs: Any) -> Any:

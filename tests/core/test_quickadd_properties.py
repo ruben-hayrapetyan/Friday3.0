@@ -242,10 +242,12 @@ def test_twenty_four_hour_and_twelve_hour_times_agree(hour: int, minute: int) ->
     st.integers(1, 12), st.sampled_from(["", ":15", ":30", ":45"]), st.sampled_from(["", "am", "pm"]),
     st.integers(1, 12), st.sampled_from(["", ":10", ":30"]), st.sampled_from(["", "am", "pm"]),
 )  # fmt: skip
-def test_a_time_range_always_runs_forward_within_the_day(h1: int, m1: str, s1: str, h2: int, m2: str, s2: str) -> None:
+def test_a_time_range_always_runs_forward_under_a_day(h1: int, m1: str, s1: str, h2: int, m2: str, s2: str) -> None:
     span = parse_time_range(f"{h1}{m1}{s1}-{h2}{m2}{s2}")
     if span is not None:
-        assert 0 <= span[0] < span[1] <= 24 * 60
+        assert 0 <= span[0] < 24 * 60 and span[0] < span[1] < span[0] + 24 * 60
+        if span[1] >= 24 * 60:  # on after midnight only when it says so: 10pm-1am, 10-2am (23 Dec, the audit)
+            assert span[0] >= 12 * 60 and s1 != "am" and s2 == "am"
 
 
 @settings(max_examples=200, deadline=None)

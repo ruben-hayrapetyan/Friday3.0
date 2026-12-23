@@ -52,6 +52,13 @@ final class CloudStore: RecordStore {
 
     func passing(_ error: Error) -> Bool { CloudStore.passing(error) }
 
+    func gone(_ error: Error) -> Bool { CloudStore.gone(error) }
+
+    /// Whether iCloud says the zone isn't there: Friday's data deleted in iCloud's settings.
+    static func gone(_ error: Error) -> Bool {
+        [.zoneNotFound, .userDeletedZone].contains((error as? CKError)?.code)
+    }
+
     /// What passes by itself, so the same is asked again next round: offline, signed out, iCloud busy or full (as
     /// `words` tells them apart). Anything else from iCloud (a change token refused: changeTokenExpired) isn't.
     static func passing(_ error: Error) -> Bool {
@@ -78,8 +85,9 @@ final class CloudStore: RecordStore {
 
     /// Saved whole, as the zone keeps records: CloudKit keeps a field the new version leaves out, so the one it has
     /// is read first and what it had and this hasn't is cleared (found by the contract against iCloud, 10 Dec).
-    func save(_ record: LinkRecord) async throws {
-        try await makeZone()
+    func save(_ record: LinkRecord) async throws { try await inZone { try await self.put(record) } }
+
+    private func put(_ record: LinkRecord) async throws {
         let id = CKRecord.ID(recordName: record.name, zoneID: zone)
         var kept: CKRecord?
         do { kept = try await database.record(for: id) } catch let error as CKError where error.code == .unknownItem {}
@@ -94,8 +102,9 @@ final class CloudStore: RecordStore {
         for (_, result) in saved.saveResults { _ = try result.get() }
     }
 
-    func delete(_ name: String) async throws {
-        try await makeZone()
+    func delete(_ name: String) async throws { try await inZone { try await self.take(name) } }
+
+    private func take(_ name: String) async throws {
         let id = CKRecord.ID(recordName: name, zoneID: zone)
         let done = try await database.modifyRecords(saving: [], deleting: [id])
         for (_, result) in done.deleteResults {
@@ -104,7 +113,10 @@ final class CloudStore: RecordStore {
     }
 
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
-        try await makeZone()
+        try await inZone { try await self.read(since: token) }
+    }
+
+    private func read(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         var since = token.flatMap(CloudStore.unpack)
         var found: [CKRecord] = []
         var deleted: [String] = []
@@ -147,6 +159,19 @@ final class CloudStore: RecordStore {
         made = false
     }
 
+    /// Work in the zone, made first when it isn't there; one found gone is made again by the next work that needs it (23
+    /// Dec, the audit: with Friday's data deleted in iCloud's settings, both sides said iCloud couldn't be reached until
+    /// Friday was started again). The Mac asks nothing of it until a phone has (PhoneLink.phoneShowedUp).
+    private func inZone<T>(_ work: () async throws -> T) async throws -> T {
+        try await makeZone()
+        do {
+            return try await work()
+        } catch {
+            if CloudStore.gone(error) { made = false }
+            throw error
+        }
+    }
+
     private func makeZone() async throws {
         guard !made else { return }
         _ = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: [])
@@ -164,7 +189,8 @@ final class CloudStore: RecordStore {
     static func link(_ record: CKRecord) -> LinkRecord {
         var fields: [String: String] = [:]
         for key in record.allKeys() { if let value = record[key] as? String { fields[key] = value } }
-        return LinkRecord(type: record.recordType, name: record.recordID.recordName, fields: fields)
+        return LinkRecord(type: record.recordType, name: record.recordID.recordName, fields: fields,
+                          at: record.modificationDate)
     }
 
     /// A change token as text, for RecordStore's string tokens.

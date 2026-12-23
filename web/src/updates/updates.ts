@@ -167,15 +167,25 @@ export function macMessage(status: UpdateStatus): { update: "install" | "atQuit"
 
 type Bridge = { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }
 
+const tellMac = (message: unknown) => (window as unknown as Bridge).webkit?.messageHandlers?.friday?.postMessage(message)
+let dropped = 0 // so the same version, wanted again after all, is handed over again
+
+/** The version the Mac app was to swap in when you quit isn't wanted any more: you stopped being a test user, and it
+ * was the test users' (23 Dec, the audit: it still went in, after "You keep the version you have"). */
+export function dropSwap(): void {
+  dropped++
+  if (inMacApp()) tellMac({ update: "none" })
+}
+
 /** In the Mac app, a ready update is handed over once: it restarts into it now, or swaps it in when you quit. */
 export function useSwapWhenReady(status: UpdateStatus | undefined): void {
   const told = useRef<string | null>(null)
   useEffect(() => {
     const message = status && macMessage(status)
     if (!message || !inMacApp()) return
-    const said = `${message.update} ${message.app}`
+    const said = `${dropped} ${message.update} ${message.app}`
     if (told.current === said) return
     told.current = said
-    ;(window as unknown as Bridge).webkit?.messageHandlers?.friday?.postMessage(message)
+    tellMac(message)
   }, [status])
 }

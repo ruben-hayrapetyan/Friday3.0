@@ -93,6 +93,25 @@ enum Lists {
         return left > 0 ? "\(things(left)) to do today" : "today's list is done"
     }
 
+    /// An empty list's words: what it says, more under it, and whether what's hidden can be shown from there.
+    struct Empty: Equatable {
+        let title: String
+        var words: String? = nil
+        var showsOverdue = false
+    }
+
+    /// A break day's list with nothing on it, as the Mac's (BreakDay.tsx): any day's, not only today's (23 Dec, the audit).
+    static func breakEmpty(_ v: Snapshot.Break) -> String { v.mode == "off" ? "Off: nothing to do." : "Nothing to do." }
+
+    /// Add a to-do's text as it changes from `was` to `now`: what the field says then, and whether it's added. Return is
+    /// one new line and nothing else; lines pasted become one, and wait to be looked at (23 Dec, the audit: "Buy milk" and
+    /// "Call mom" were added as "Buy milkCall mom").
+    static func typed(_ was: String, _ now: String) -> (text: String, adds: Bool) {
+        guard now.contains(where: \.isNewline) else { return (now, false) }
+        if now.filter(\.isNewline).count == 1, now.filter({ !$0.isNewline }) == was { return (was, true) }
+        return (now.split(whereSeparator: \.isNewline).joined(separator: " "), false)
+    }
+
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
     static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
 
@@ -126,6 +145,14 @@ enum Lists {
 }
 
 extension Snapshot {
+    /// Why the days shown have nothing on them, by the phone's own day (the Mac may not have been heard for days); nil when
+    /// they have something, an all-day event too (23 Dec, the audit).
+    func nothingOn(_ days: [String], showing: Showing, now: String) -> String? {
+        guard days.allSatisfy({ listed($0, showing: showing, now: now).isEmpty }) else { return nil }
+        let today = Words.calendarDay(now)
+        return Lists.empty(days.last ?? today, today: today, pastFrom: pastFrom)
+    }
+
     /// The Meals & sleep tab's name: what you track of the two; none, no tab.
     var mealsSleepTab: String? {
         switch (meals?.on == true, sleep?.on == true) {
@@ -134,6 +161,80 @@ extension Snapshot {
         case (false, true): return "Sleep"
         default: return nil
         }
+    }
+
+    /// What's eaten or skipped so far today: the day you're living, as the Mac files a meal (23 Dec, the audit: at
+    /// midnight dinner left the list, and a snack after it went as the Mac answered).
+    func mealsToday(at now: String) -> [Meals.Meal] {
+        meals?.days?.first { $0.date == words.planningDay(now) }?.meals ?? []
+    }
+
+    /// Whether the plan is from a while ago, as the banner says it: the Mac sends one every ten minutes while it's awake.
+    func isOld(at now: String) -> Bool { Words.minutes(from: made, to: now).map { $0 >= 15 } ?? false }
+
+    /// The sleep tap that fits `now`: the Mac's own while its plan is new. Once that's old (the Mac sleeps soon after you
+    /// do) it's worked out here, by the Mac's rules (src/friday/commands/sleeping.py offer), from the last nights it sent
+    /// and the taps since (23 Dec, the audit: closed at 4pm, the phone offered nothing that evening nor the next morning).
+    func sleepTap(at now: String) -> String? {
+        guard let sleep, sleep.on else { return nil }
+        guard isOld(at: now) else { return sleep.next }
+        let today = String(now.prefix(10)), evening = words.planningDay(now)
+        if breakOn(evening)?.keepSleep == false { return nil }  // a break that doesn't keep your sleep
+        let nights = sleep.nights ?? []
+        let beds = nights.compactMap(\.bed).filter { $0 <= now }
+        let ups = nights.compactMap(\.up) + [sleep.up].compactMap { $0 }
+        let since = { (time: String) in Words.minutes(from: time, to: now) ?? 0 }
+        let bedtime = { (date: String?) in days?.first { $0.date == date }?.bedtime }
+        // in bed, and not up since: asked from an hour after, for 20 hours (a tap forgotten isn't asked for ever)
+        let inBed = beds.max().flatMap { bed in ups.contains { $0 > bed } ? nil : bed }
+        if let inBed, since(inBed) < 60 { return nil }
+        if let inBed, since(inBed) < 20 * 60 { return "up" }
+        if let done = sleep.done, since(done) < 8 * 60, !beds.contains(where: { $0 >= done }) { return "bed" }
+        let up = ups.filter { $0.hasPrefix(today) }.max()
+        if up == nil, inBed == nil, now < "\(today)T15:00" {  // no bed tapped: an hour past your bedtime, or as the day starts
+            let late = bedtime(Words.adding(-1, to: today)).map { Words.shifted($0, by: 60) } ?? ""
+            if now >= max("\(today)T\(dayStart)", late) { return "up" }
+        }
+        if let up, sleep.ready?.hasPrefix(today) != true, since(up) < 4 * 60 { return "ready" }
+        if inBedTonight(evening) || timer != nil { return nil }  // timing something: not done with work yet
+        // done with work: from four hours before your bedtime, or 6pm if that's first
+        let from = min("\(evening)T18:00", bedtime(evening).map { Words.shifted($0, by: -4 * 60) } ?? "~")
+        return now >= from ? "done" : nil
+    }
+
+    private func inBedTonight(_ evening: String) -> Bool {
+        sleep?.nights?.contains { $0.date == evening && $0.bed != nil } ?? false
+    }
+
+    /// What the card says with no tap to offer: when Friday asks next.
+    func sleepQuiet(at now: String) -> String {
+        "Nothing to mark now. Friday asks \(inBedTonight(words.planningDay(now)) ? "in the morning" : "again this evening")."
+    }
+
+    /// What the Inbox says under your questions: the suggestions waiting on the Mac, where they're answered (23 Dec, the
+    /// audit: the phone told you of a new one, then said "Nothing waiting.").
+    var inboxWords: String? {
+        switch suggestions ?? 0 {
+        case 0: return decisions.isEmpty ? "Nothing waiting." : nil
+        case 1: return "1 suggestion waits in Friday's Inbox on your Mac."
+        case let n: return "\(n) suggestions wait in Friday's Inbox on your Mac."
+        }
+    }
+
+    /// What To-do says with nothing in it: what the view leaves out, when that's why (23 Dec, the audit: "Nothing to do"
+    /// over a list of undated or hidden overdue work). Due's words are the Mac's (Drawer.tsx).
+    func todoEmpty(_ view: ListView, today: String, now: String) -> Lists.Empty {
+        var all = view
+        all.hideOverdue = false
+        if view.hideOverdue, !todoGroups(all, today: today, now: now).isEmpty {
+            let others = !todoGroups(ListView(hideOverdue: true), today: today, now: now).isEmpty  // Due's: due later, or never
+            return Lists.Empty(title: others ? "Nothing due in the next week, and what's overdue is hidden"
+                                             : "Only overdue to-dos, and they're hidden", showsOverdue: true)
+        }
+        if view.group == "Due", !todoList.isEmpty {
+            return Lists.Empty(title: "Nothing due in the next week, and nothing overdue that still matters.")
+        }
+        return Lists.Empty(title: "Nothing to do", words: "Add a to-do with +, as you would on your Mac.")
     }
 
     var mealsSleepIcon: String { sleep?.on == true ? (meals?.on == true ? "sun.horizon" : "bed.double") : "fork.knife" }
@@ -222,11 +323,11 @@ final class MonthMarks {
     func day(_ day: String) -> Mark {
         if let mark = kept[day] { return mark }
         guard let (s, showing) = from else { return Mark(things: 0, shades: []) }
-        let things = s.day(day, showing: showing)
+        // all of a day, but what you're not going to: no dot, and not counted (23 Dec, the audit: a birthday's day had a
+        // dot and said "0 things")
+        let things = s.listed(day, showing: showing).filter { $0.held != "off" }
         var seen = Set<Shade>()
-        let shades = s.allDay(day, showing: showing).map { Shade.pigment($0.paint ?? "graphite") }
-            + things.filter { $0.held != "off" }.map(s.shade(of:))  // one you're not going to: no dot
-        let mark = Mark(things: things.count, shades: Array(shades.filter { seen.insert($0).inserted }.prefix(3)))
+        let mark = Mark(things: things.count, shades: Array(things.map(s.shade(of:)).filter { seen.insert($0).inserted }.prefix(3)))
         kept[day] = mark
         return mark
     }

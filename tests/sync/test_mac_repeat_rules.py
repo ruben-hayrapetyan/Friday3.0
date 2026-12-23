@@ -94,7 +94,7 @@ KINDS = [
     ("Stand-up", False, "FREQ=DAILY", "Every day"),
     ("Book club", False, "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU", "Every other Tuesday"),
     ("Chem lecture", False, "FREQ=WEEKLY;BYDAY=TU,TH", "Tue"),
-    ("Practice", False, "FREQ=WEEKLY;BYDAY=TU;UNTIL=20261215T000000Z", "until Dec 15"),
+    ("Practice", False, "FREQ=WEEKLY;BYDAY=TU;UNTIL=20261215T000000Z", "until Dec 14"),  # 7pm in New York
 ]
 
 

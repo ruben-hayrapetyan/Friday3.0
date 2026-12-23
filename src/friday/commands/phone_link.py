@@ -101,6 +101,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
     return PhoneSnapshot(
         version=VERSION,
         made=format_local(to_local(ctx.now_utc, ctx.tz)),
+        made_utc=ctx.now_text,
         notifications=notifications_of(ctx),  # what the phone tells you, as the Mac does (21 Dec)
         generation=week.generation,  # its plan's: a change of the phone's shows as made once this reaches its answer's
         provisional=week.provisional,  # and once it's a plan made again, not the quick placement meanwhile

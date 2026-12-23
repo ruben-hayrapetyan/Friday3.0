@@ -1512,7 +1512,7 @@
   },
   "/api/c/done": {
    "post": {
-    "summary": "Complete an item, optionally with the time it really took.",
+    "summary": "Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone.",
     "operationId": "done",
     "parameters": [
      {
@@ -4169,6 +4169,84 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/LogResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/c/mac_plan_report": {
+   "post": {
+    "summary": "Why the Mac app can't keep the \"Friday\" calendar, or that it can: Settings \u2192 Integrations says it by the switch",
+    "operationId": "mac_plan_report",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/MacPlanReport"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Inp"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MacPlanReportResult"
         }
        }
       }
@@ -15641,7 +15719,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -15773,6 +15851,17 @@
        }
       ],
       "title": "Text"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
      },
      "after": {
       "items": {
@@ -19244,6 +19333,17 @@
        }
       ],
       "title": "Actual Min"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
      }
     },
     "additionalProperties": false,
@@ -19882,7 +19982,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -25337,7 +25437,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -25445,6 +25545,17 @@
       "type": "array",
       "title": "Blocks",
       "default": []
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
      }
     },
     "additionalProperties": false,
@@ -25454,6 +25565,96 @@
     ],
     "title": "MacPlanOut",
     "description": "The plan for the Mac app's \"Friday\" calendar (C113): whether it's wanted, which plan, and its blocks."
+   },
+   "MacPlanReport": {
+    "properties": {
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 300
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "MacPlanReport",
+    "description": "From Friday's Mac app: why it can't keep the \"Friday\" calendar (macOS said no, no account takes one), in words;\nnone once it can."
+   },
+   "MacPlanReportResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "MacPlanReportResult"
    },
    "MacReminder": {
     "properties": {
@@ -30330,6 +30531,15 @@
       "type": "string",
       "title": "Made"
      },
+     "made_utc": {
+      "type": "string",
+      "title": "Made Utc"
+     },
+     "taps": {
+      "type": "boolean",
+      "title": "Taps",
+      "default": true
+     },
      "alerts": {
       "type": "boolean",
       "title": "Alerts",
@@ -30647,6 +30857,7 @@
     "required": [
      "version",
      "made",
+     "made_utc",
      "generation",
      "plan_id",
      "timezone",
@@ -31989,12 +32200,17 @@
       "type": "boolean",
       "title": "Missing",
       "default": false
+     },
+     "failed": {
+      "type": "boolean",
+      "title": "Failed",
+      "default": false
      }
     },
     "additionalProperties": false,
     "type": "object",
     "title": "RemindersSyncInput",
-    "description": "Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS\ndidn't let it read them, `missing` when the app isn't on this Mac."
+    "description": "Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS\ndidn't let it read them, `missing` when the app isn't on this Mac, `failed` when it didn't answer."
    },
    "RemindersSyncResult": {
     "properties": {
@@ -35001,7 +35217,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -35715,7 +35931,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -43400,6 +43616,14 @@
       },
       "type": "object",
       "title": "Note",
+      "default": {}
+     },
+     "last_note": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Last Note",
       "default": {}
      }
     },

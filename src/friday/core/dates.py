@@ -13,9 +13,11 @@ WEEKDAY_NAMES = (
 )
 TOMORROW = {"tomorrow", "tmrw", "tmr", "tmw"}
 TIME_WORDS = {"noon": 12 * 60, "midnight": 23 * 60 + 59}  # midnight as a due is the end of that day
-MONTH_NAMES = {name.lower(): i for i, name in enumerate(calendar.month_abbr) if name} | {
-    name.lower(): i for i, name in enumerate(calendar.month_name) if name
-}
+MONTH_NAMES = (
+    {name.lower(): i for i, name in enumerate(calendar.month_abbr) if name}
+    | {name.lower(): i for i, name in enumerate(calendar.month_name) if name}
+    | {"sept": 9}
+)
 
 DURATION = re.compile(r"^(?:(\d+(?:\.\d+)?)h)?(?:(\d+)m)?$")
 TIME_24H = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -31,11 +33,18 @@ UNITS_AHEAD |= dict.fromkeys(("d", "day", "days"), "d") | dict.fromkeys(("w", "w
 JOINED_AHEAD = re.compile(r"^(\d+(?:\.\d+)?)([a-z]+)$")  # 3d, 2wks, 1.5h
 MONTH_DAY = re.compile(r"^(\d{1,2})-(\d{1,2})$")
 SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")  # 10/30, 10/30/26
-TIME_RANGE = re.compile(r"^(\d{1,2}(?::\d{2})?(?:am|pm)?)-(\d{1,2}(?::\d{2})?(?:am|pm)?)$")  # 3-4pm, 10:10-11:25
+ONE_END = r"(noon|midnight|\d{1,2}(?::\d{2})?(?:am|pm)?)"
+TIME_RANGE = re.compile(rf"^{ONE_END}[-–]{ONE_END}$")  # 3-4pm, 10:10-11:25, noon-1pm, and with Friday's own dash
+DAY_NUMBER = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?$")  # 5, 5th
+# "3 PM", "3 p.m.", "3 - 4 pm": one time, as `word_said` writes it ("3pm", "3-4pm"); never "13 pm" (23 Dec, the audit:
+# "call mom fri 3 PM" was a to-do due at midnight, "3 PM" left in its title)
+CLOCK_HOUR = r"(?:0?[1-9]|1[0-2])(?::[0-5]\d)?"
+AM_PM = r"[ap](?:m|\.m\.?)"
+SPOKEN_TIME = rf"(?:{CLOCK_HOUR}(?:\s?{AM_PM})?\s?[-–]\s?)?{CLOCK_HOUR}\s?{AM_PM}[,.;!]*(?!\S)"
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # Days named somewhere in a sentence (names_the_day)
-_MONTH = rf"\b({'|'.join(sorted([*MONTH_NAMES, 'sept'], key=len, reverse=True))})\b\.?"
+_MONTH = rf"\b({'|'.join(sorted(MONTH_NAMES, key=len, reverse=True))})\b\.?"
 _CLOCK = r"\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\b\.?)"
 CLOCK_TIMES = re.compile(
     rf"\d{{1,2}}(?::\d{{2}})?\s*-\s*{_CLOCK}|{_CLOCK}|\d{{1,2}}:\d{{2}}(?::\d{{2}})?|\bat\s+\d{{1,2}}\b(?!\s*/)"
@@ -63,6 +72,15 @@ def day_words(day: date) -> str:
 def moment_words(moment: datetime) -> str:
     """A day and its time on your clock: "Fri, Nov 6, 5pm"."""
     return f"{day_words(moment)}, {clock_time(moment)}"
+
+
+def word_said(text: str) -> str:
+    """A typed word as the readers here take it: lowercase, without the comma or full stop after it, and a time without
+    the spaces and dots in it ("3 P.M.," is "3pm")."""
+    word = text.lower()
+    if re.fullmatch(SPOKEN_TIME, word):
+        return re.sub(r"[\s.,;!]", "", word)
+    return word.rstrip(",.;!") or word
 
 
 def parse_duration(text: str) -> int | None:
@@ -93,19 +111,32 @@ def parse_time(text: str) -> int | None:
 
 
 def parse_time_range(text: str) -> tuple[int, int] | None:
-    """Start and end minutes in `3-4pm` (the start takes the end's am or pm), `7:30pm-9pm` or `10:10-11:25`."""
+    """Start and end minutes in `3-4pm` (the start takes the end's am or pm), `7:30pm-9pm` or `10:10-11:25`. One that
+    goes on after midnight ends past 1440: 10pm-1am, 22:00-06:00, 10-2am (23 Dec, the audit: "party 10pm-1am" was a
+    to-do due that night); only when that's plain, so 5pm-3pm isn't 22 hours."""
     match = TIME_RANGE.match(text)
     if not match:
         return None
     first, last = match.groups()
-    end = parse_time(last)
-    suffix = last[-2:] if last.endswith(("am", "pm")) else ""
-    start = parse_time(first if first.endswith(("am", "pm")) or not suffix else first + suffix)
-    if start is not None and end is not None and start >= end and suffix == "pm" and not first.endswith("pm"):
-        start = parse_time(first + "am")  # 11-1pm is 11am to 1pm
-    if start is not None and end is not None and start >= end and not suffix and end < 12 * 60:
+    suffix = {"noon": "am", "midnight": "pm"}.get(last) or (last[-2:] if last.endswith(("am", "pm")) else "")
+    said = first.endswith(("am", "pm")) or first in TIME_WORDS  # which half of the day the start is in
+    start = 0 if first == "midnight" else parse_time(first if said or not suffix else first + suffix)
+    end = 24 * 60 if last == "midnight" else parse_time(last)
+    if start is None or end is None:
+        return None
+    if start >= end and suffix == "pm" and not said:
+        start -= 12 * 60  # 11-1pm is 11am to 1pm
+    if start >= end and not suffix and end < 12 * 60:
         end += 12 * 60  # 6:15-7:30 is 6:15pm to 7:30pm: the end follows the start
-    return (start, end) if start is not None and end is not None and start < end else None
+    if start >= end and suffix == "am" and last != "noon":
+        if not said and start > end:
+            start += 12 * 60  # 10-2am is 10pm to 2am
+        if start >= 12 * 60:
+            end += 24 * 60
+    if start >= end and not suffix and ":" in first and int(first.split(":")[0]) > 12:
+        hour, _, minute = last.partition(":")  # 22:00-6:00: on a 24-hour clock, as its start is
+        end = (int(hour) + 24) * 60 + int(minute or 0)
+    return (start, end) if start < end else None
 
 
 def time_start(text: str) -> int | None:
@@ -128,9 +159,9 @@ def names_the_day(words: str, day: date) -> bool | None:
         year = int(y) + (2000 if len(y) == 2 else 0) if y else None
         dates |= {(year, int(a), int(b)), (year, int(b), int(a))}  # 10/2, or 2/10 where the day comes first
     for month, days, y in MONTH_FIRST.findall(said):
-        dates |= {(int(y) if y else None, month_number(month), d) for d in days_listed(days)}
+        dates |= {(int(y) if y else None, MONTH_NAMES[month], d) for d in days_listed(days)}
     for d, month, y in DAY_FIRST.findall(said):
-        dates.add((int(y) if y else None, month_number(month), int(d)))
+        dates.add((int(y) if y else None, MONTH_NAMES[month], int(d)))
     weekdays = {
         WEEKDAY_NAMES[name] for word in re.findall(r"[a-z]+", said) for name in (word, word[:-1])
         if name in WEEKDAY_NAMES and (name == word or word.endswith("s"))
@@ -139,10 +170,6 @@ def names_the_day(words: str, day: date) -> bool | None:
         return None
     dated = not dates or any((y in (None, day.year)) and (m, d) == (day.month, day.day) for y, m, d in dates)
     return dated and (not weekdays or day.weekday() in weekdays)
-
-
-def month_number(name: str) -> int:
-    return MONTH_NAMES[name[:3]]
 
 
 def days_listed(listed: str) -> set[int]:
@@ -162,7 +189,9 @@ def next_month_day(today: date, month: int, day: int) -> date | None:
     for year in (today.year, today.year + 1):
         try:
             candidate = date(year, month, day)
-        except (ValueError, OverflowError):  # `oct 99999999999999999999` is no day
+        except ValueError:  # feb 29 this year: next year may have it (23 Dec, the audit); `oct 32`: neither does
+            continue
+        except OverflowError:  # `oct 99999999999999999999` is no day
             return None
         if candidate >= today:
             return candidate
@@ -174,16 +203,26 @@ def read_date(words: list[str], i: int, today: date) -> tuple[date, int] | None:
     word = words[i]
     following = words[i + 1] if i + 1 < len(words) else ""
     if word == "in" and (ahead := read_ahead(words[i + 1 : i + 3])) and ahead[1] in "dw" and ahead[0].is_integer():
-        return today + timedelta(days=int(ahead[0]) * (7 if ahead[1] == "w" else 1)), 1 + ahead[2]
+        found = days_on(today, int(ahead[0]) * (7 if ahead[1] == "w" else 1))
+        return (found, 1 + ahead[2]) if found else None
+    if word == "this" and following in WEEKDAY_NAMES:  # "due this friday" (23 Dec, the audit: "this" stayed behind)
+        return next_weekday(today, WEEKDAY_NAMES[following]), 2
     if word == "next" and following == "week":
         return today + timedelta(days=7 - today.weekday()), 2
     if word == "next" and following in WEEKDAY_NAMES:  # that day of next week
         return today + timedelta(days=7 - today.weekday() + WEEKDAY_NAMES[following]), 2
-    if word in MONTH_NAMES and following.isdecimal():
-        found = next_month_day(today, MONTH_NAMES[word], int(following))
+    if word in MONTH_NAMES and (numbered := DAY_NUMBER.match(following)):  # nov 3, nov 3rd
+        found = next_month_day(today, MONTH_NAMES[word], int(numbered[1]))
         return (found, 2) if found else None
     single = parse_date_word(word, today)
     return (single, 1) if single else None
+
+
+def days_on(today: date, days: int) -> date | None:
+    try:
+        return today + timedelta(days=days)
+    except OverflowError:  # "in 9999999 days" is past the last date there is (23 Dec, the audit: it broke the add box)
+        return None
 
 
 def read_ahead(words: list[str]) -> tuple[float, str, int] | None:
@@ -200,7 +239,7 @@ def read_ahead(words: list[str]) -> tuple[float, str, int] | None:
 
 
 def parse_date_word(word: str, today: date) -> date | None:
-    if word in ("today", "tonight"):
+    if word in ("today", "tonight", "eod"):
         return today
     if word in TOMORROW:
         return today + timedelta(days=1)
@@ -211,7 +250,7 @@ def parse_date_word(word: str, today: date) -> date | None:
     if word == "eom":
         return date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
     if word.startswith("+") and (match := OFFSET_DAYS.match(word)):
-        return today + timedelta(days=int(match[1]))
+        return days_on(today, int(match[1]))
     if match := MONTH_DAY.match(word):
         return next_month_day(today, int(match[1]), int(match[2]))
     if match := SLASH_DATE.match(word):

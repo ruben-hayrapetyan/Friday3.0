@@ -10,7 +10,7 @@ import { useToast } from "@/components/Toasts"
 import { useClock } from "@/hooks/useClock"
 import { runCommand } from "@/hooks/useCommand"
 import { clock } from "@/lib/format"
-import { useOnScreen } from "@/lib/onScreen"
+import { useMenuPlace } from "@/lib/menuPlace"
 import { toMin } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
 import { dueBlock } from "./DueCount"
@@ -52,7 +52,9 @@ export function DueRow({ dues, dates, cols }: { dues: Due[]; dates: string[]; co
 function DueDay({ date, shown, all, more, now }: { date: string; shown: Due[]; all: Due[]; more: number; now: number }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
-  const list = useOnScreen<HTMLDivElement>(open)
+  const button = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  useMenuPlace(open, button, list) // on the window: the calendar's edge, with a panel open beside it, cut it off (23 Dec)
   useEffect(() => {
     if (!open) return
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
@@ -67,12 +69,12 @@ function DueDay({ date, shown, all, more, now }: { date: string; shown: Due[]; a
         <DueLine key={d.item_id} due={d} late={toMin(d.due) < now} />
       ))}
       {more > 0 && (
-        <button className="fr-plain fr-link" aria-expanded={open} onClick={() => setOpen(!open)} style={{ alignSelf: "flex-start", fontSize: 11.5, padding: "1px 4px" }}>
+        <button ref={button} className="fr-plain fr-link" aria-expanded={open} onClick={() => setOpen(!open)} style={{ alignSelf: "flex-start", fontSize: 11.5, padding: "1px 4px" }}>
           +{more} more
         </button>
       )}
       {open && (
-        <div ref={list} role="dialog" aria-label={`Everything due ${date}`} className="fr-float" style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, zIndex: 20, width: "min(280px, calc(100vw - 24px))", maxHeight: "min(420px, 60vh)", overflowY: "auto", padding: 6, display: "flex", flexDirection: "column", gap: 1 }}>
+        <div ref={list} role="dialog" aria-label={`Everything due ${date}`} className="fr-float" style={{ position: "fixed", zIndex: 20, width: "min(280px, calc(100vw - 24px))", padding: 6, display: "flex", flexDirection: "column", gap: 1 }}>
           <span className="fr-eyebrow" style={{ padding: "2px 6px 6px" }}>
             {all.length} due
           </span>

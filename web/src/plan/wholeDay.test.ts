@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { bars, folded, isOnDay, isWholeDay } from "./wholeDay"
+import { setDayStart } from "@/lib/dayStart"
+import { bars, folded, isOnDay, isWholeDay, timeOnDay } from "./wholeDay"
 
 const WEEK = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08"]
 const ev = (title: string, start: string, end: string) => ({ title, start: `${start}T00:00`, end: `${end}T00:00` })
@@ -110,5 +111,28 @@ describe("which days an event is on (the month view)", () => {
   it("a timed event is on the day it starts", () => {
     const late = { start: "2026-11-02T23:00", end: "2026-11-03T01:00" }
     expect([isOnDay(late, "2026-11-02"), isOnDay(late, "2026-11-03")]).toEqual([true, false])
+  })
+
+  // 23 Dec, the audit: a trip from Friday 5pm to Sunday 2pm was on Friday alone in the month, the sidebar and the day's
+  // panel, beside a day column it filled
+  it("one that runs on past the next day's start is on each day it covers, a night out only on its own", () => {
+    setDayStart("04:00")
+    const trip = { start: "2026-11-06T17:00", end: "2026-11-08T14:00" }
+    expect(["2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09"].map((d) => isOnDay(trip, d))).toEqual([false, true, true, true, false])
+    const until = (end: string) => isOnDay({ start: "2026-11-06T23:00", end }, "2026-11-07")
+    expect([until("2026-11-07T00:00"), until("2026-11-07T04:00"), until("2026-11-07T04:15")]).toEqual([false, false, true])
+    setDayStart("06:00") // your own day start, not 4am's
+    expect(until("2026-11-07T04:15")).toBe(false)
+    setDayStart("04:00")
+    expect(isOnDay({ start: null, end: null }, "2026-11-07")).toBe(false)
+    expect(isOnDay({ start: "2026-11-06T17:00", end: null }, "2026-11-07")).toBe(false)
+  })
+
+  it("says its time there: from its start, all day, until its end", () => {
+    const trip = { start: "2026-11-06T17:00", end: "2026-11-08T14:00" }
+    expect(["2026-11-06", "2026-11-07", "2026-11-08"].map((d) => timeOnDay(trip, d))).toEqual(["5pm", "all day", "until 2pm"])
+    expect(timeOnDay({ start: "2026-11-06T00:00", end: "2026-11-07T00:00" }, "2026-11-06")).toBe("all day")
+    expect(timeOnDay({ start: "2026-11-06T17:00", end: "2026-11-08T00:00" }, "2026-11-07"), "to midnight").toBe("all day")
+    expect(timeOnDay({ start: "2026-11-06T09:00", end: "2026-11-06T10:00" }, "2026-11-06")).toBe("9am")
   })
 })
