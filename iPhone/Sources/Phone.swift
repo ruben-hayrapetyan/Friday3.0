@@ -928,7 +928,8 @@ final class Phone: ObservableObject {
             break
         case .mealStarted(let kind, let at):
             // each its own id, never another's (13 Dec, the review: two at -1, and the second meal drew nothing)
-            s.meals?.eating = Snapshot.Meals.Meal(id: local, kind: kind, date: String(at.prefix(10)), start: at, end: nil)
+            let day = s.words.planningDay(at)  // as the Mac files it: a snack at 12:30am is still the day before's
+            s.meals?.eating = Snapshot.Meals.Meal(id: local, kind: kind, date: day, start: at, end: nil)
             s.meals?.next = nil
         case .mealEnded(let at):
             if var meal = s.meals?.eating {  // eaten: on today's list at once

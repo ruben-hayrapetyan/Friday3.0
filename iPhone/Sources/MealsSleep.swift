@@ -68,8 +68,7 @@ struct MealsSleepView: View {
     // MARK: meals
 
     private func mealsCard(_ meals: Snapshot.Meals, now: String) -> some View {
-        let today = String(now.prefix(10))
-        let eaten = meals.days?.first { $0.date == today }?.meals ?? []
+        let eaten = s.mealsToday(at: now)
         return Card(icon: "fork.knife", title: "Meals") {
             if let meal = meals.eating, let start = meal.start {
                 Status(words: "Eating \(Snapshot.mealLabel(meal.kind, nth: meal.nth ?? 1).lowercased()) since \(s.words.clockTime(start))",

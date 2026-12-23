@@ -3679,6 +3679,20 @@ await test("a time picked for a timer is the last such time gone by, over midnig
     check(start == ("Yesterday, 9pm", true), "when you started: any time gone by, \(start)")
 }
 
+await test("a meal after midnight stays on the day you're living (23 Dec, the audit)") {
+    // at 12:30am dinner left Today's list, and a snack eaten then went as the Mac answered
+    var s = snapshotOf(fixture)
+    let dinner = Snapshot.Meals.Meal(id: 1, kind: "dinner", date: "2026-10-19", start: "2026-10-19T18:00", end: "2026-10-19T18:40")
+    s.meals = Snapshot.Meals(on: true, eating: nil, days: [.init(date: "2026-10-19", meals: [dinner])], next: nil)
+    check(s.mealsToday(at: "2026-10-19T19:00") == [dinner] && s.mealsToday(at: "2026-10-20T00:30") == [dinner], "dinner, past midnight")
+    check(s.mealsToday(at: "2026-10-20T04:00").isEmpty, "a new day from 4am")
+    var night = Phone.apply(.mealStarted(kind: "snack", at: "2026-10-20T00:30"), to: s, local: -1)
+    night = Phone.apply(.mealEnded(at: "2026-10-20T00:40"), to: night, local: -2)
+    check(night.mealsToday(at: "2026-10-20T00:45").map(\.kind) == ["dinner", "snack"], "\(night.meals?.days ?? [])")
+    let noon = Phone.apply(.mealStarted(kind: "lunch", at: "2026-10-20T12:30"), to: s, local: -1)
+    check(noon.meals?.eating?.date == "2026-10-20", "by day, its own")
+}
+
 await test("a widget with no plan yet says to open Friday, never a made-up next thing (23 Dec, the audit)") {
     let none = Glance.noPlan
     check(none.kind == .nothing && none.nothingWords == "Open Friday to see your day", "\(none.kind) \(none.title)")
