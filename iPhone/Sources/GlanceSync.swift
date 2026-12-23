@@ -74,8 +74,7 @@ struct GlancePreview: View {
                                 .frame(width: 26, height: 26)
                             Text(state.title).font(Look.head(.headline)).lineLimit(1)
                             Spacer()
-                            Text(state.sittingFrom, style: .timer).font(.system(size: 24, weight: .medium, design: .monospaced))
-                                .monospacedDigit().foregroundStyle(Paint.color(state.shade))
+                            TimerCount(from: state.sittingFrom, color: Paint.color(state.shade))
                         }
                         TimerMore(state: state)
                     }

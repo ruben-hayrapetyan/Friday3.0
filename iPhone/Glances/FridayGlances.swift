@@ -110,9 +110,7 @@ struct LiveTimerWidget: Widget {
                     Text(state.title).font(Look.head(.headline)).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(state.sittingFrom, style: .timer)
-                        .font(.system(size: 24, weight: .medium, design: .monospaced)).monospacedDigit()
-                        .foregroundStyle(context.isStale ? Look.now : color).frame(width: 96, alignment: .trailing)
+                    TimerCount(from: state.sittingFrom, color: context.isStale ? Look.now : color)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     TimerMore(state: state)
@@ -121,8 +119,8 @@ struct LiveTimerWidget: Widget {
                 LiveRing(from: state.ringFrom, to: state.ringTo, color: color, width: 3, past: context.isStale)
                     .frame(width: 20, height: 20)
             } compactTrailing: {
-                Text(state.sittingFrom, style: .timer).font(.system(.callout, design: .monospaced).weight(.semibold))
-                    .monospacedDigit().foregroundStyle(context.isStale ? Look.now : color).frame(width: 58)
+                TimerCount(from: state.sittingFrom, font: .system(.callout, design: .monospaced).weight(.semibold), width: 58,
+                           color: context.isStale ? Look.now : color)
             } minimal: {
                 LiveRing(from: state.ringFrom, to: state.ringTo, color: color, width: 3, past: context.isStale)
                     .frame(width: 20, height: 20)

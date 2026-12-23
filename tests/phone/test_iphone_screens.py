@@ -20,6 +20,11 @@ def piece(name: str, start: str, end: str = "\n}\n") -> str:
     return text[text.index(start) :].split(end)[0]
 
 
+def after(text: str, start: str) -> str:
+    assert start in text, f"no {start}"
+    return text[text.index(start) :]
+
+
 def test_the_calendars_day_is_set_one_way_so_today_stays_today() -> None:
     """Chosen in Month, by "Show on the calendar" or by a widget, today was kept as its date: yesterday, by morning."""
     for file in sorted((IPHONE / "Sources").glob("*.swift")):
@@ -55,8 +60,8 @@ def test_a_time_beside_the_hours_is_never_cut() -> None:
     assert source("Sources/Calendar.swift").count("DayTimeline.gutter - 10") == 1, "a label there by a way of its own"
     ruler = piece("Sources/NowSheet.swift", "ForEach(slice.marks", "\n        .frame(height: height)")
     for time in ("words.clockTime(mark)", "words.clockTime(now)"):
-        after = ruler[ruler.index(time) :][:260]
-        assert "lineLimit(1).minimumScaleFactor(" in after, f"{time} can run over the dot"
+        label = after(ruler, time)[:260]
+        assert "lineLimit(1).minimumScaleFactor(" in label, f"{time} can run over the dot"
     assert "frame(width: 74" not in source("Sources/TodoDetail.swift"), "a larger “Tomorrow” is wider than 74"
 
 
@@ -79,3 +84,17 @@ def test_a_headings_own_face_grows_once() -> None:
     """Its size was read at the phone's text size already, and `relativeTo` grew it again."""
     head = piece("Sources/Look.swift", "static func head(", "\n    }\n")
     assert "UITraitCollection(preferredContentSizeCategory: .large)" in head
+
+
+def test_the_live_timers_count_is_whole_past_an_hour() -> None:
+    """The Dynamic Island gave "1:23:45" the room of "59:59". One count draws it everywhere, and shrinks to fit."""
+    count = piece("Glances/Shared/GlanceViews.swift", "struct TimerCount: View")
+    assert ".lineLimit(1).minimumScaleFactor(0.7)" in count and "alignment: .trailing" in count
+    for name in ("Glances/FridayGlances.swift", "Glances/Shared/GlanceViews.swift", "Sources/GlanceSync.swift"):
+        assert "Text(state.sittingFrom, style: .timer)" not in source(name), (
+            f"{name}: a count of its own; use TimerCount"
+        )
+    assert source("Glances/FridayGlances.swift").count("TimerCount(") == 2, "the island, small and held open"
+    assert "TimerCount(" in piece("Sources/GlanceSync.swift", "struct GlancePreview: View"), (
+        "and as the app previews it"
+    )

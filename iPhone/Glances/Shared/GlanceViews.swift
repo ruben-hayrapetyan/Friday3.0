@@ -84,6 +84,21 @@ enum GlanceTheme {
 
 // MARK: - the live timer
 
+/// The count, which runs by itself, on one line and whole: past an hour it's wider, and shrinks to its room (23 Dec, the
+/// audit: the Dynamic Island cut "1:23:45" off).
+struct TimerCount: View {
+    let from: Date
+    var font = Font.system(size: 24, weight: .medium, design: .monospaced)
+    var width: CGFloat = 108
+    let color: Color
+
+    var body: some View {
+        Text(from, style: .timer).font(font).monospacedDigit().foregroundStyle(color)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .multilineTextAlignment(.trailing).frame(width: width, alignment: .trailing)
+    }
+}
+
 /// The Lock Screen's live timer, the minimal one the user chose (20 Dec): one line, the ring, what you're timing, "+1"
 /// or "+2" for the rest, and the count, which runs by itself; past the estimate the count is red.
 struct TimerLine: View {
@@ -100,10 +115,7 @@ struct TimerLine: View {
                     .foregroundStyle(.secondary).padding(.horizontal, 5).padding(.vertical, 3)
                     .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
             }
-            Text(state.sittingFrom, style: .timer)
-                .font(.system(size: 24, weight: .medium, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(past ? Look.now : Look.ink).lineLimit(1).minimumScaleFactor(0.7)
-                .multilineTextAlignment(.trailing).frame(width: 108, alignment: .trailing)
+            TimerCount(from: state.sittingFrom, color: past ? Look.now : Look.ink)
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .accessibilityElement(children: .combine)
