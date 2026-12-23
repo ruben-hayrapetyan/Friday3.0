@@ -77,7 +77,8 @@ final class Server: ObservableObject {
             if let build = app.build { settings["FRIDAY_APP_BUILD"] = build }
             if let feed = app.feed { settings["FRIDAY_UPDATE_FEED"] = feed }
         }
-        return Launcher(executable: python, prefix: ["-m", "friday.server.main"],
+        // -P: it's started in your home folder, whose random.py or calendar.py would be taken for Python's (23 Dec)
+        return Launcher(executable: python, prefix: ["-P", "-m", "friday.server.main"],
                         settings: settings.merging(dataPlace(home: home, exists: exists)) { a, _ in a }, bundled: true)
     }
 

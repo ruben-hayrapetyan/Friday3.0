@@ -83,7 +83,7 @@ test("the server inside the app: chosen in Settings first, then the app's own, t
     check(Server.bundledPython(resources: resources, isExecutable: { _ in false }) == nil, "an app built without one")
     let everything: (String) -> Bool = { _ in true }
     let own = Server.launcher(chosen: nil, bundled: bundled, home: home, isExecutable: everything, exists: { _ in false })
-    check(own?.executable.path == python && own?.prefix == ["-m", "friday.server.main"] && own?.bundled == true,
+    check(own?.executable.path == python && own?.prefix == ["-P", "-m", "friday.server.main"] && own?.bundled == true,
           "nothing chosen: the app's own, run as a module")
     let chosen = Server.launcher(chosen: "/opt/fridayd", bundled: bundled, home: home, isExecutable: everything,
                                  exists: { _ in false })
@@ -107,10 +107,11 @@ test("the app's own server: the shipped planner as it is, nothing written into t
     check(env["PYTHONPATH"] == nil && env["PYTHONHOME"] == nil && env["PATH"] == "/usr/bin", "a shell's Python left out")
     let process = Process()
     Server.prepare(process, own, ["serve"], user: nil, base: ["PATH": "/usr/bin"])
-    check(process.arguments == ["-m", "friday.server.main", "serve"], "\(process.arguments ?? [])")
+    // -P: started in your home folder, whose random.py or calendar.py was run in place of Python's (23 Dec, an audit)
+    check(process.arguments == ["-P", "-m", "friday.server.main", "serve"], "\(process.arguments ?? [])")
     let test = Process()
     Server.prepare(test, own, ["serve"], user: TestUser(folder: "/tmp/f", port: 8770, claude: true), base: [:])
-    check(test.arguments == ["-m", "friday.server.main", "--data-dir", "/tmp/f/data", "serve", "--port", "8770"],
+    check(test.arguments == ["-P", "-m", "friday.server.main", "--data-dir", "/tmp/f/data", "serve", "--port", "8770"],
           "Friday Test on the app's own Python, in its folder: \(test.arguments ?? [])")
     check(test.environment?["FRIDAY_DATA_DIR"] == "/tmp/f/data", "its folder wins over the new user's place")
 }
@@ -1180,7 +1181,7 @@ test("who holds a port, from lsof: each process once, whatever else lsof says") 
 }
 
 test("a Friday server is told by its program; nothing else is ever taken for one") {
-    check(PortChoice.isFriday(arguments: "/Applications/Friday.app/Contents/Resources/friday/python/bin/python3.12 -m friday.server.main serve"), "the app's own, as it really runs")
+    check(PortChoice.isFriday(arguments: "/Applications/Friday.app/Contents/Resources/friday/python/bin/python3.12 -P -m friday.server.main serve"), "the app's own, as it really runs")
     check(PortChoice.isFriday(arguments: "/Users/a/.local/bin/fridayd serve --port 8765"), "started by hand")
     check(PortChoice.isFriday(arguments: "/Users/a/code/.venv/bin/python /Users/a/code/.venv/bin/fridayd demo --port 8799"), "under uv, a demo")
     check(!PortChoice.isFriday(arguments: "/usr/bin/python3 -m http.server 8765"), "someone's web server")
