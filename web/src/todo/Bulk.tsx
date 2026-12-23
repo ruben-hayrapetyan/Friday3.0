@@ -11,7 +11,7 @@ import type { Item } from "@/api/client"
 import { Dropdown } from "@/components/fr/Dropdown"
 import { Chip, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
-import { rememberTogether, runCommand, undoAll } from "@/hooks/useCommand"
+import { asOne, runCommand, undoAll } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
 import { useAreas } from "@/hooks/queries"
 import { dur } from "@/lib/format"
@@ -49,20 +49,23 @@ export function useGroup(items: Item[], onClear: () => void): Group {
   // One change for every picked task, then one toast that undoes all of it.
   const together: Group["together"] = async (what, said, steps, clear = false) => {
     setBusy(what)
-    const ids: number[] = []
-    for (const step of steps) {
-      const out = await step()
-      if (out?.command_id != null) ids.push(out.command_id)
-    }
+    // one change to ⌘Z, also in the middle of it and after the toast has gone
+    const ids = await asOne(async () => {
+      const made: number[] = []
+      for (const step of steps) {
+        const out = await step()
+        if (out?.command_id != null) made.push(out.command_id)
+      }
+      return made
+    })
     setBusy(null)
-    rememberTogether(ids) // ⌘Z takes back all of them, after the toast has gone too
     if (ids.length) toast({ message: `${said(ids.length)}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
     if (clear) onClear()
   }
   const each: Group["each"] = (what, said, run, clear) => together(what, said, items.map((i) => () => run(i)), clear)
   const run: Group["run"] = (name, input) => (i) => {
     const given = input(i)
-    return given ? (runCommand(client, toast, name as "edit", given as never, { quiet: true }) as Promise<Ran>) : null
+    return given ? (runCommand(client, toast, name as "edit", given as never, { part: true }) as Promise<Ran>) : null
   }
   const edit: Group["edit"] = (fields) => run("edit", (i) => {
     const given = typeof fields === "function" ? fields(i) : fields
