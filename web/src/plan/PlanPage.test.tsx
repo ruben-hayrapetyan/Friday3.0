@@ -103,3 +103,33 @@ describe("the Show menu", () => {
     expect(kept()).toEqual(["Calendar 1", "Calendar 11"])
   })
 })
+
+describe("the arrow keys on a selected block", () => {
+  const block = (from: string, to: string, extra: Partial<Block> = {}) => ({ key: `T5@${TODAY}T${from}`, item_id: 5, title: "Essay", start: `${TODAY}T${from}`, end: `${TODAY}T${to}`, cost: {}, ...extra }) as Block
+  const press = async (selected: Block, key: string) => {
+    const page = await open({ blocks: [selected] })
+    act(() => page.shell().select(selected))
+    const kept = fireEvent.keyDown(document.body, { key }) // false when the page took the key for itself
+    await act(() => new Promise((r) => setTimeout(r, 10)))
+    return { ...page, kept, pins: page.asked.filter((a) => a.name === "pin") }
+  }
+  it("move one still to come", async () => {
+    const { pins, kept } = await press(block("16:00", "17:00"), "ArrowDown")
+    expect(pins.map((p) => p.body)).toMatchObject([{ id: 5, start: `${TODAY}T16:15`, end: `${TODAY}T17:15` }])
+    expect(kept).toBe(false)
+  })
+  it("leave one that's over where it was, and the page scrolls as ever", async () => {
+    for (const over of [block("09:00", "10:00", { state: "missed" }), block("09:00", "10:00", { state: "done" }), block("14:00", "15:00")]) {
+      for (const key of ["ArrowDown", "ArrowUp"]) {
+        const { pins, kept, shell } = await press(over, key)
+        expect(pins).toEqual([])
+        expect(kept).toBe(true)
+        expect(shell().selected?.key).toBe(over.key)
+        cleanup()
+      }
+    }
+  })
+  it("the one you're in still moves", async () => {
+    expect((await press(block("14:30", "15:30"), "ArrowUp")).pins).toHaveLength(1)
+  })
+})

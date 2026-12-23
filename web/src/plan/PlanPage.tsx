@@ -6,11 +6,12 @@ import { useShownPlan } from "@/plan/shown"
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router"
+import type { Block } from "@/api/client"
 import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
 import { useKeymap, useKeys } from "@/hooks/useKeys"
-import { followServer, useDate } from "@/hooks/useClock"
+import { followServer, nowMin, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { pigment } from "@/lib/pigments"
 import { said } from "@/lib/shortcuts"
@@ -62,9 +63,13 @@ export function PlanPage() {
   // Only with a block selected, or several picked, do the arrows move them, not the page. Both hooks every render:
   // `selected || usePicks()` skipped the second when a block was selected, and React, finding a hook fewer than the
   // render before, threw and left the window black (27 Oct, "f.getSnapshot").
-  const selectedBlock = !!useShell().selected?.key.startsWith("T")
+  const { selected } = useShell()
+  const selectedBlock = !!selected?.key.startsWith("T")
   const picking = usePicks().length > 0
   const block = selectedBlock || picking
+  // A block that's over stays where it was, and the arrows scroll as ever (23 Dec, the audit: a missed one was pinned at
+  // a time already gone, and the toast said "Moved later").
+  const movable = picking || (selectedBlock && !isOver(selected as Block))
   useKeys({
     day: () => setView(1),
     three: () => setView(3),
@@ -72,8 +77,8 @@ export function PlanPage() {
     month: () => setView("month"),
     previous: () => step(-1),
     next: () => step(1),
-    earlier: block ? () => nudge(-15) : undefined,
-    later: block ? () => nudge(15) : undefined,
+    earlier: movable ? () => nudge(-15) : undefined,
+    later: movable ? () => nudge(15) : undefined,
     open: block ? () => nudge(0) : undefined,
   })
   const { on: whatIfOn, panel: whatIfPanel } = useWhatIf()
@@ -89,6 +94,9 @@ export function PlanPage() {
   )
 }
 
+/** Whether a block's time has gone: Friday says what became of it, or it ended by now. */
+const isOver = (b: Block) => !!b.state || toMin(b.end) <= nowMin()
+
 /** ↑ and ↓ move the selected block 15 minutes, pinned there, or all those picked; Enter opens its item. */
 function useNudge(): (by: number) => void {
   const { selected, select } = useShell()
@@ -99,6 +107,7 @@ function useNudge(): (by: number) => void {
     if (picks.get().length) return void (by && moveGroup(client, toast, picks.get(), by))
     if (!selected || !selected.key.startsWith("T")) return
     if (by === 0) return navigate(`/todo?item=${selected.item_id}`)
+    if (isOver(selected)) return // since the keys were given it
     const start = fromMin(toMin(selected.start) + by)
     const end = fromMin(toMin(selected.end) + by)
     const key = selected.key
