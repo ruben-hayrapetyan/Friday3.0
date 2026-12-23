@@ -169,20 +169,35 @@ def paired(conn: sqlite3.Connection, user_id: int, code: str, device: str, now_u
 
 
 def known(conn: sqlite3.Connection, user_id: int, session: str, now_utc: int) -> bool:
-    """A paired phone's sign-in, noting when it was last used (at most once a minute)."""
-    with alone(conn):
-        return noted(conn, user_id, session, now_utc)
+    """A paired phone's sign-in, noting when it was last used (at most once a minute). Read first, as a token is
+    (commands/tokens.py `agent`): only the note takes the database, and it's left for the next request when something
+    else has it (23 Dec, the audit: each request, reads too, waited behind whatever Friday was saving, and failed after
+    5 seconds of it)."""
+    seen = matching(stored(conn, user_id, "phones"), session)
+    if seen is None or seen["last_used"] == format_utc(now_utc):
+        return seen is not None
+    patience = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    conn.execute("PRAGMA busy_timeout = 0")
+    try:
+        with alone(conn):
+            return noted(conn, user_id, session, now_utc)
+    except sqlite3.OperationalError:  # something else is writing
+        return True
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {patience}")
 
 
 def noted(conn: sqlite3.Connection, user_id: int, session: str, now_utc: int) -> bool:
     phones = stored(conn, user_id, "phones")
-    for p in phones.values():
-        if secrets.compare_digest(p["hash"], digest(session)):
-            if p["last_used"] != format_utc(now_utc):
-                p["last_used"] = format_utc(now_utc)
-                store(conn, user_id, "phones", phones)
-            return True
-    return False
+    found = matching(phones, session)
+    if found is not None:
+        found["last_used"] = format_utc(now_utc)
+        store(conn, user_id, "phones", phones)
+    return found is not None
+
+
+def matching(phones: dict[str, Any], session: str) -> dict[str, Any] | None:
+    return next((p for p in phones.values() if secrets.compare_digest(p["hash"], digest(session))), None)
 
 
 @command("phone_forget")
