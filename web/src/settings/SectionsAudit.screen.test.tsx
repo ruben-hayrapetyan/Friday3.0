@@ -437,6 +437,49 @@ describe("Shortcuts", () => {
   })
 })
 
+describe("the settings page", () => {
+  it("in a narrow window, brings the open section's name into the row", async () => {
+    const scrolled: { text: string | null; how: unknown }[] = []
+    const real = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element, how?: unknown) {
+      scrolled.push({ text: this.textContent, how })
+    }
+    const page = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM
+    const size = { width: window.innerWidth, height: window.innerHeight }
+    const resize = (to: typeof size) => act(() => (page.setViewport(to), void window.dispatchEvent(new Event("resize"))))
+    undo.push(() => {
+      Element.prototype.scrollIntoView = real
+      resize(size)
+    })
+    const { user } = await openFriday("/settings/updates")
+    scrolled.length = 0
+    resize({ width: 390, height: 900 }) // once it's open: the sidebar and its Settings aren't there when it's this narrow
+    const into = { inline: "center", block: "nearest" }
+    await waitFor(() => expect(scrolled).toContainEqual({ text: "Updates", how: into }))
+    scrolled.length = 0
+    await user.click(screen.getByRole("link", { name: "Appearance" }))
+    await waitFor(() => expect(scrolled).toContainEqual({ text: "Appearance", how: into }))
+  })
+
+  it("in a short window, its list of sections scrolls, and the Setup menu does and closes on Escape", async () => {
+    // the grid's one row grew with the list, and cut off Updates and Advanced
+    const { user } = await openFriday("/settings/shortcuts")
+    const nav = document.querySelector('[data-tour="settings-nav"]') as HTMLElement
+    expect(nav.style.overflowY).toBe("auto")
+    expect(parseInt(nav.style.minHeight)).toBe(0)
+    expect((nav.parentElement as HTMLElement).style.gridTemplateRows).toBe("minmax(0,1fr)")
+    const button = screen.getByRole("button", { name: "Change a Setup answer" })
+    await user.click(button)
+    const menu = screen.getByRole("menu")
+    expect(menu.style.overflowY).toBe("auto")
+    expect(menu.style.maxHeight).not.toBe("")
+    act(() => button.focus())
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(window.location.hash).toBe("#/settings/shortcuts")
+  })
+})
+
 describe("Calendars", () => {
   const group = (name: string) => screen.findByRole("group", { name: `${name} on your calendar` })
 

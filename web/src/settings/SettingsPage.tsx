@@ -4,9 +4,9 @@
 // sets are read-only here and say so.
 
 import { useShell } from "@/shell/ShellContext"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Navigate, NavLink, useNavigate, useParams } from "react-router"
-import { H, Icon } from "@/components/fr/controls"
+import { H, Icon, useMenuClose } from "@/components/fr/controls"
 import { useStatus } from "@/hooks/queries"
 import { AdvancedSection } from "./Advanced"
 import { Appearance } from "./Appearance"
@@ -69,6 +69,11 @@ export function SettingsPage() {
       // storage blocked: settings just open at the first section next time
     }
   }, [known])
+  // the open section brought into its list, a row scrolled sideways when narrow (23 Dec, the audit)
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: "center", block: "nearest" })
+  }, [section, tight])
   if (!known) return <Navigate to={`/settings/${remembered()}`} replace />
   const Page = known.page
   return (
@@ -83,13 +88,14 @@ export function SettingsPage() {
           <span className="fr-head-note">Back to plan</span>
         </button>
       </div>
-      <div className="fr-panel" style={{ display: "grid", ...(tight ? { gridTemplateRows: "auto minmax(0,1fr)" } : { gridTemplateColumns: "208px minmax(0,1fr)" }), overflow: "hidden" }}>
+      <div className="fr-panel" style={{ display: "grid", ...(tight ? { gridTemplateRows: "auto minmax(0,1fr)" } : { gridTemplateColumns: "208px minmax(0,1fr)", gridTemplateRows: "minmax(0,1fr)" }), overflow: "hidden" }}>
         <nav
+          ref={nav}
           data-tour="settings-nav"
           style={
             tight
               ? { padding: "10px 12px", display: "flex", gap: 4, overflowX: "auto", boxShadow: "inset 0 -1px 0 color-mix(in srgb, var(--color-text) 8%, transparent)" }
-              : { padding: "14px 10px", display: "flex", flexDirection: "column", gap: 1, boxShadow: "inset -1px 0 0 color-mix(in srgb, var(--color-text) 8%, transparent)" }
+              : { padding: "14px 10px", display: "flex", flexDirection: "column", gap: 1, overflowY: "auto", minHeight: 0, boxShadow: "inset -1px 0 0 color-mix(in srgb, var(--color-text) 8%, transparent)" }
           }
         >
           {SECTIONS.map((s) => (
@@ -181,9 +187,12 @@ const ANSWERS: [string, string][] = [
 function SetupAnswers({ onAll }: { onAll: () => void }) {
   const { openSetup } = useShell()
   const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const escape = useMenuClose(open, setOpen, box, opener)
   return (
-    <span style={{ position: "relative" }}>
-      <button className="btn btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open} title="Your day, load, free time and calendars">
+    <span ref={box} onKeyDown={escape} style={{ position: "relative" }}>
+      <button ref={opener} className="btn btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open} title="Your day, load, free time and calendars">
         <Icon name="sliders-horizontal" size={15} />
         <span className="fr-head-note">Change a Setup answer</span>
         <Icon name="caret-down" size={12} />
@@ -191,7 +200,7 @@ function SetupAnswers({ onAll }: { onAll: () => void }) {
       {open && (
         <>
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 20 }} />
-          <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 21, display: "flex", flexDirection: "column", minWidth: 240, padding: 6, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "var(--shadow-lg, 0 8px 24px rgb(0 0 0 / 18%))" }}>
+          <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 21, display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 90px)", overflowY: "auto", minWidth: 240, padding: 6, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "var(--shadow-lg, 0 8px 24px rgb(0 0 0 / 18%))" }}>
             {ANSWERS.map(([step, label]) => (
               <button key={step} role="menuitem" className="fr-plain fr-hover" onClick={() => (setOpen(false), openSetup(step))} style={{ textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)" }}>
                 {label}
