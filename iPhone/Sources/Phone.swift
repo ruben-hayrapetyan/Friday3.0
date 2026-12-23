@@ -704,17 +704,19 @@ final class Phone: ObservableObject {
                 if b.itemId == itemId && (key == nil || b.key == key) { b.pinned = how }
                 return b
             }
-        case .moved(let key, _, let start, let end, let how):
-            s.plan.blocks = s.plan.blocks.map { b in
-                var b = b
-                if b.key == key {  // its key names its start: a new one where it was let go
-                    b.key = "\(key.split(separator: "@").first ?? "T")@\(start)"
-                    b.start = start
-                    b.end = end
-                    b.pinned = how
-                }
-                return b
-            }
+        case .moved(let key, let itemId, let start, let end, let how):
+            // the block held; when a new plan came while it was (23 Dec), the item's block that starts where it was let go
+            // (the Mac's pin, or the plan's own), else its nearest to where it was that isn't pinned, timed or done
+            let mine = s.plan.blocks.indices.filter { s.plan.blocks[$0].itemId == itemId && !s.plan.blocks[$0].isFixed }
+            let free = mine.filter { let b = s.plan.blocks[$0]; return b.pinned == nil && b.look == nil && b.state == nil }
+            let was = key.split(separator: "@").last.map(String.init) ?? start
+            let away = { (at: Int) in abs(Words.minutes(from: was, to: s.plan.blocks[at].start) ?? .max) }
+            guard let at = s.plan.blocks.firstIndex(where: { $0.key == key })
+                ?? mine.first(where: { s.plan.blocks[$0].start == start }) ?? free.min(by: { away($0) < away($1) }) else { break }
+            s.plan.blocks[at].key = "\(key.split(separator: "@").first ?? "T")@\(start)"  // it names its start
+            s.plan.blocks[at].start = start
+            s.plan.blocks[at].end = end
+            s.plan.blocks[at].pinned = how
         case .eventEdited(let id, let title, let start, let end, let location, let notes, let alert):
             s.plan.fixed = s.plan.fixed.map { e in
                 var e = e

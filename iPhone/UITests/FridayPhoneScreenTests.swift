@@ -459,6 +459,33 @@ final class FridayPhoneScreenTests: XCTestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: turned, object: nil)], timeout: 5)
     }
 
+    func testAPlanThatComesWhileABlockIsHeldWaitsForTheFinger() {
+        opened(whileHeld: "plan 1")
+        let block = math, was = block.label
+        let from = block.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        from.press(forDuration: 3, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))
+        running("a new plan came while a block was held")
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned: 9", "Math homework 9")).firstMatch
+        XCTAssert(pinned.waitForExistence(timeout: 5), "an hour later, where it was let go: \(was), now \(said("Math homework 9"))")
+        XCTAssertEqual(said("Math homework 9").filter { $0.hasPrefix("Pinned") }.count, 1, "once: \(said("Math homework 9"))")
+        shot("held-plan")
+        turnsTheDay()
+    }
+
+    func testAPlanThatComesWhileAnEdgeIsHeldWaitsForTheFinger() {
+        opened(whileHeld: "plan 2")  // the first hold shows the edges; the second is the edge's
+        let block = math, was = block.label
+        block.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.8)
+        let top = app.descendants(matching: .any)["handle.top"]
+        XCTAssert(top.waitForExistence(timeout: 5))
+        let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 3, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 30)))
+        running("a new plan came while a block's edge was held")
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned: 8:30–9:30", "Math homework 9")).firstMatch
+        XCTAssert(pinned.waitForExistence(timeout: 5), "its start half an hour later: \(was), now \(said("Math homework 9"))")
+        turnsTheDay()
+    }
+
     func testABlockTakenAwayWhileHeldLeavesFridayRunning() {
         opened(whileHeld: "day 1")
         let day = app.staticTexts["calendar.day"]

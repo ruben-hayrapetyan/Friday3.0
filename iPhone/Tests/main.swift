@@ -2043,6 +2043,78 @@ await test("while a block is held, what you change shows, and what you had chang
     check(phone.shown!.todos.filter { $0.title.hasPrefix("Call Kim") }.count == 1, "once, let go")
 }
 
+await test("a block let go shows where it was put, though a new plan had moved it meanwhile (23 Dec)") {
+    // looked for by the time it had, it wasn't found, and nothing showed of the move until the Mac answered
+    for second in [false, true] {
+        let (phone, zone) = await linked()
+        let held = phone.shown!.plan.blocks.first { $0.itemId == 1 }!
+        phone.hold(true)
+        zone.macSaves(replanned(second: second))
+        await phone.refresh()
+        phone.hold(false)
+        await phone.move(held, to: "2026-10-19T10:00", "2026-10-19T12:00")
+        let essay = { phone.shown!.plan.blocks.filter { $0.itemId == 1 }.map { "\($0.start.suffix(5)) \($0.pinned ?? "")" }.sorted() }
+        check(essay() == (second ? ["10:00 preferred", "16:00 "] : ["10:00 preferred"]),
+              "there at once, the one nearest to where it was: \(essay())")
+        check(input(zone.commands[0])["from_start"] as? String == "2026-10-19T09:00", "the Mac told which was held")
+        // the Mac's plan has it there, its answer still to come: once, and no other block of it moved onto it
+        zone.macSaves(replanned(second: second) { json in
+            json["made"] = "2026-10-19T09:06"
+            var plan = json["plan"] as! [String: Any], blocks = plan["blocks"] as! [[String: Any]]
+            let at = blocks.firstIndex { $0["key"] as? String == "T1@2026-10-19T13:00" }!
+            blocks[at]["key"] = "T1@2026-10-19T10:00"
+            (blocks[at]["start"], blocks[at]["end"], blocks[at]["pinned"]) = ("2026-10-19T10:00", "2026-10-19T12:00", "preferred")
+            plan["blocks"] = blocks
+            json["plan"] = plan
+        })
+        await phone.refresh()
+        check(essay() == (second ? ["10:00 preferred", "16:00 "] : ["10:00 preferred"]), "once: \(essay())")
+    }
+}
+
+await test("a block let go just where the new plan starts it: pinned, with the length you gave it (23 Dec)") {
+    // the start alone was taken for the Mac having it already: an edge dragged showed the plan's end, and no pin
+    for second in [false, true] {
+        let (phone, zone) = await linked()
+        let held = phone.shown!.plan.blocks.first { $0.itemId == 1 }!
+        phone.hold(true)
+        zone.macSaves(replanned(second: second))
+        await phone.refresh()
+        phone.hold(false)
+        await phone.move(held, to: "2026-10-19T13:00", "2026-10-19T14:00")  // the plan's is 1–3pm
+        let essay = phone.shown!.plan.blocks.filter { $0.itemId == 1 }.map { "\($0.start.suffix(5))–\($0.end.suffix(5)) \($0.pinned ?? "")" }.sorted()
+        check(essay == (second ? ["13:00–14:00 preferred", "16:00–17:00 "] : ["13:00–14:00 preferred"]), "as you put it: \(essay)")
+    }
+}
+
+await test("a block of a to-do done meanwhile, let go: nothing in its place, and nothing else moved (23 Dec)") {
+    let (phone, zone) = await linked()
+    let held = phone.shown!.plan.blocks.first { $0.itemId == 1 }!
+    zone.macSaves(replanned { json in
+        var plan = json["plan"] as! [String: Any]
+        plan["blocks"] = (plan["blocks"] as! [[String: Any]]).filter { $0["item_id"] as? Int != 1 }
+        json["plan"] = plan
+    })
+    await phone.refresh()
+    let before = phone.shown!.plan.blocks
+    await phone.move(held, to: "2026-10-19T10:00", "2026-10-19T12:00")
+    check(phone.shown!.plan.blocks == before, "the Mac says what came of it")
+    // nor one of it you pinned or locked elsewhere, or that's behind you: only the plan's own to move
+    for (field, value) in [("pinned", "locked"), ("pinned", "preferred"), ("state", "done")] {
+        let (phone, zone) = await linked()
+        zone.macSaves(replanned { json in
+            var plan = json["plan"] as! [String: Any], blocks = plan["blocks"] as! [[String: Any]]
+            for at in blocks.indices where blocks[at]["item_id"] as? Int == 1 { blocks[at][field] = value }
+            plan["blocks"] = blocks
+            json["plan"] = plan
+        })
+        await phone.refresh()
+        let before = phone.shown!.plan.blocks
+        await phone.move(held, to: "2026-10-19T10:00", "2026-10-19T12:00")
+        check(phone.shown!.plan.blocks == before, "\(value): stays where it is")
+    }
+}
+
 await test("the phone wears the Mac's look: its theme, its ink and solid blocks (17 Dec)") {
     // the user: "does the app copy over display settings from the real friday or not. if not it should"
     let sent = changed { json in
