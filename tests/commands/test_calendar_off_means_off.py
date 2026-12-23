@@ -4,15 +4,18 @@ nothing to bring back. Switching a calendar off takes it off Show (the Mac's tit
 switching it back on brings its Hide back. Black box: Monday 19 Oct 2026, 9am in New York.
 """
 
+import json
 import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from friday.commands import fetching
 from friday.commands.fetching import read_mac
 from friday.core.db import MIGRATIONS, connect, rows
 from friday.planner.store import load_settings
+from friday.sim.fakes import FakeGoogle, event
 from tests.commands.helpers import App, new_app
 
 FAMILY = {"id": "fam", "name": "Family", "account": "iCloud", "type": "caldav", "color": "#3a5a8c", "writable": True}
@@ -108,8 +111,6 @@ def test_a_friday_already_hidden_and_off_is_put_right(tmp_path: Path) -> None:
     )
     old.close()
     conn = connect(path)
-    import json  # noqa: PLC0415
-
     (look,) = rows(conn, "SELECT value, version FROM settings WHERE key = 'calendar_look'")
     value = json.loads(look["value"])
     assert value["toolbar"] == ["Library Rooms", "Work"], "the off ones leave; a read one and a read namesake stay"
@@ -185,6 +186,39 @@ def test_one_whose_link_or_account_was_removed_while_hidden_stays_hidden(app: Ap
     )
     for day in (19, 22):
         assert set(titles(app, f"2026-10-{day}")) == {f"Home dinner {day}"}
+
+
+@pytest.mark.parametrize("hidden", [True, False])
+@pytest.mark.parametrize("renamed", [True, False])
+def test_a_google_calendar_back_with_its_account_is_as_you_left_it(app: App, hidden: bool, renamed: bool) -> None:
+    """23 Dec, an audit: one hidden, its account removed before migration 053 and then added again, was read again by
+    itself and stood on the calendar, no longer hidden and with no Show button."""
+    google = FakeGoogle({"fam@group": [event("d", "Dinner", "2026-10-21T18:00", "2026-10-21T19:00")]}, primary="none")
+    google.names = {"fam@group": "Family"}
+
+    def read() -> None:
+        app.conn.execute("INSERT OR REPLACE INTO kv (user_id, key, value) VALUES (1, 'sync_now', '1')")
+        fetching.sync(app.conn, app.now_utc, google=google)
+
+    read()
+    app.do("calendar_set", id="fam@group", on=True)
+    look = app.do("settings")["calendar_look"]
+    app.do("settings_set", key="calendar_look", value={**look, "toolbar": ["Home"], "show_past_plan": False})
+    config = {"calendar": "fam@group", "account_removed": True} | ({"hidden": True} if hidden else {})
+    app.conn.execute("UPDATE sources SET enabled = 0, config = ? WHERE kind = 'gcal'", [json.dumps(config)])
+    if renamed:
+        google.names = {"fam@group": "Family (ours)"}
+    read()
+    name = "Family (ours)" if renamed else "Family"
+    assert toolbar(app) == (["Home", name] if hidden else ["Home"])
+    assert app.do("settings")["calendar_look"]["show_past_plan"] is False
+    (source,) = rows(app.conn, "SELECT enabled, config FROM sources WHERE kind = 'gcal'")
+    assert source["enabled"] == 1 and json.loads(source["config"]) == {"calendar": "fam@group"}
+    read()
+    assert toolbar(app) == (["Home", name] if hidden else ["Home"]), "once"
+    app.do("calendar_set", id="fam@group", on=False)
+    app.do("calendar_set", id="fam@group", on=True)
+    assert (name in toolbar(app)) is hidden
 
 
 def test_one_shown_when_it_went_off_keeps_its_past_on_the_calendar(app: App) -> None:
