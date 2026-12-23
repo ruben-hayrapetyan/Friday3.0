@@ -24,6 +24,11 @@ describe("starting", () => {
   it("never shows one thing twice", () => {
     expect(ids(started(status(2, [1]), 1, true))).toEqual({ timer: 1, alongside: [2] })
   })
+  it("in place of one of several: only that one stops (23 Dec, the audit: they all did)", () => {
+    expect(ids(started(status(2, [1]), 3, false, null, 2))).toEqual({ timer: 3, alongside: [1] })
+    expect(ids(started(status(2, [1]), 3, false, null, 1))).toEqual({ timer: 3, alongside: [2] })
+    expect(ids(started(status(2, [1]), 1, false, null, 2))).toEqual({ timer: 1, alongside: [] }) // one already going beside it
+  })
   it("from nothing, alongside is just a start", () => {
     expect(ids(started(status(null), 4, true))).toEqual({ timer: 4, alongside: [] })
   })
@@ -91,6 +96,13 @@ describe("the Now bar the moment you start", () => {
     other.setQueryData(["item", 9], { item: { id: 9, title: "Math read 17.5", status: "todo", remaining_min: 50, duration_min: 90 } })
     timerStarted(other, { id: 9 })
     expect(now(other)?.current?.end).toBe(fromMin(nowMin() + 50))
+  })
+
+  it("in place of one of several, as the page sends it", () => {
+    const client = planned()
+    client.setQueryData(["status"], status(7, [5]))
+    timerStarted(client, { id: 9, replaces: 7 })
+    expect(ids(client.getQueryData<Status>(["status"]) as Status)).toEqual({ timer: 9, alongside: [5] })
   })
 
   it("keeps what's on when it's the one started", () => {

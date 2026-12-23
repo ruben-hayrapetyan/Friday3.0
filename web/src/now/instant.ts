@@ -34,8 +34,9 @@ function setSleep(client: QueryClient, change: (s: Sleep) => Sleep): void {
   client.setQueriesData<Sleep>({ queryKey: ["sleep"] }, (s) => s && change(s))
 }
 
-/** Started: the timer at once; `alongside`, what was being timed goes on beside it (2 Nov). */
-export function timerStarted(client: QueryClient, input: { id?: number; alongside?: boolean } | null): void {
+/** Started: the timer at once; `alongside`, what was being timed goes on beside it (2 Nov); `replaces`, all but that
+ * one goes on. */
+export function timerStarted(client: QueryClient, input: { id?: number; alongside?: boolean; replaces?: number } | null): void {
   const id = input?.id
   if (typeof id !== "number") return
   // a meal's routine started is that meal eaten, as the server records it (25 Nov, the user: Start on Dinner timed it
@@ -43,7 +44,7 @@ export function timerStarted(client: QueryClient, input: { id?: number; alongsid
   const meal = mealRoutine(client, id)
   if (meal) return mealStarted(client, { kind: meal })
   const it = known(client, id)
-  client.setQueryData<Status>(["status"], (s) => s && started(s, id, !!input?.alongside, it?.title ?? null))
+  client.setQueryData<Status>(["status"], (s) => s && started(s, id, !!input?.alongside, it?.title ?? null, input?.replaces ?? null))
   // The bar's main row is the Now query's current: the started one, not what was planned, before the server answers
   // (22 Nov: Resume on "Math read 17.5" showed Math 1920 HW 11, planned then, for the seconds a busy Mac took).
   client.setQueryData<Now>(["now"], (n) => {
@@ -92,10 +93,10 @@ export function known(client: QueryClient, id: number): Known | null {
   return found
 }
 
-export function started(s: Status, id: number, alongside: boolean, title: string | null = null): Status {
+export function started(s: Status, id: number, alongside: boolean, title: string | null = null, replaces: number | null = null): Status {
   const timer: Timer = { item_id: id, title, started: fromMin(nowMin()), minutes: 0, elapsed_s: 0 }
-  const others = [...(s.alongside ?? []), ...(s.timer ? [s.timer] : [])].filter((t) => t.item_id !== id)
-  return { ...s, timer, alongside: alongside ? others : [] }
+  const others = [...(s.alongside ?? []), ...(s.timer ? [s.timer] : [])].filter((t) => t.item_id !== id && t.item_id !== replaces)
+  return { ...s, timer, alongside: alongside || replaces !== null ? others : [] }
 }
 
 /** Stopped: that one goes (`id`, else the timer), and the one started last of the rest is the timer. */

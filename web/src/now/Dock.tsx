@@ -126,7 +126,7 @@ export function Dock() {
           ) : (
             <Free {...freeLine(now)} gap={now.gap_minutes} fits={now.fits} today={today} onFold={fold} />
           )}
-          {(work || sideBySide) && menu === "swap" && <Swaps options={now.swaps} timing={!!timer} onClose={() => setMenu(null)} />}
+          {(work || sideBySide) && menu === "swap" && <Swaps options={now.swaps} timing={!!timer} from={sideBySide ? timers.find((t) => t.item_id === menuFor) : undefined} onClose={() => setMenu(null)} />}
         </>
       )}
     </div>
@@ -879,9 +879,11 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
 }
 
 /** Other things to do now, safe for every deadline, best first; starting one moves the timer, not the plan, and
- * while you time something, + starts one alongside it instead. */
-function Swaps({ options, timing, onClose }: { options: Fit[]; timing: boolean; onClose: () => void }) {
+ * while you time something, + starts one alongside it instead. `from`: timing several, the one whose card it was asked
+ * on, whose place it takes (23 Dec, the audit: a switch asked on one card stopped every timer). */
+function Swaps({ options, timing, from, onClose }: { options: Fit[]; timing: boolean; from?: Schemas["TimerOut"]; onClose: () => void }) {
   const start = useCommand("start", { label: (o) => o.result.message ?? "Switched" })
+  const replaces = from?.item_id != null ? { replaces: from.item_id } : {}
   return (
     <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "0 14px 12px 18px", flexWrap: "wrap" }}>
       <span style={{ fontSize: 12, color: "var(--color-neutral-400)", marginRight: 4 }}>
@@ -892,8 +894,8 @@ function Swaps({ options, timing, onClose }: { options: Fit[]; timing: boolean; 
         <span key={s.item_id} style={{ display: "inline-flex", borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--color-text) 6%, transparent)", overflow: "hidden" }}>
           <button
             className="fr-plain fr-hover-accent"
-            onClick={() => (start({ id: s.item_id }), onClose())}
-            title={timing ? "Switch to it: what you're on stops" : undefined}
+            onClick={() => (start({ id: s.item_id, ...replaces }), onClose())}
+            title={timing ? `Switch to it: ${from?.title ?? "what you're on"} stops` : undefined}
             style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 10px" }}
           >
             {s.title}

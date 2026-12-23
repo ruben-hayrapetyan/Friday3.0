@@ -38659,6 +38659,17 @@
       "title": "Alongside",
       "default": false
      },
+     "replaces": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Replaces"
+     },
      "at": {
       "anyOf": [
        {

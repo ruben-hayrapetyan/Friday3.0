@@ -7,6 +7,8 @@ import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router"
 import { vi } from "vitest"
 import { Toasts } from "@/components/Toasts"
+import { clearLanes } from "@/hooks/useCommand"
+import { pending } from "@/plan/pending"
 import { ShellProvider, useShell } from "@/shell/ShellContext"
 import { LookProvider } from "@/theme/LookProvider"
 
@@ -22,18 +24,20 @@ const waiting: (() => void)[] = []
 /** An answer still on its way. */
 export const never = () => new Promise<Response>((go) => waiting.push(() => go(refused("gone", 404))))
 
-/** The page: `answers` by the question's or the command's name; `today` its planning day. `shell()` reads what's
- * selected, open and shown; `asked` is every question and command, oldest first. */
+/** The page: `answers` by the question's or the command's name, "*" every other's; `today` its planning day. `shell()`
+ * reads what's selected, open and shown; `asked` is every question and command, oldest first. */
 export function onePage(today: string, children: ReactNode, answers: Record<string, unknown | Answer> = {}) {
   for (const go of waiting.splice(0)) go()
+  pending.clear() // nor does a change made in the test before draw on this page
+  clearLanes()
   const asked: Asked[] = []
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://friday.test")
     const name = url.pathname.split("/").pop() as string
     const body = init?.body ? JSON.parse(String(init.body)) : {}
     asked.push({ name, params: url.searchParams, body })
-    if (!(name in answers)) return refused(`${name} isn't given in this test`, 404)
-    const given = answers[name]
+    if (!(name in answers || "*" in answers)) return refused(`${name} isn't given in this test`, 404)
+    const given = answers[name in answers ? name : "*"]
     const out = await (typeof given === "function" ? (given as Answer)({ params: url.searchParams, body }) : given)
     return out instanceof Response ? out : new Response(JSON.stringify(out), { headers: { "content-type": "application/json" } })
   })

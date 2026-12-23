@@ -84,7 +84,8 @@ def progress(ctx: Ctx, inp: ProgressInput) -> ItemResult:
 @command("start")  # no replan: the timer is an overlay on the plan, and a replan on every Start split it into pieces
 def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     """Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2).
-    What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full."""
+    What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full. Of
+    several being timed, started in place of one (`replaces`), only that one stops."""
     item = require_item(ctx, inp.id)
     if item.status != "todo" or item.when == "fixed":
         raise FieldError("id", f"T{inp.id} isn't something to work on now")
@@ -95,12 +96,13 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
 
         return TimerOut(item_id=None, started=None, message=meal_start(ctx, MealStartInput(kind=kind)).message)
     others = [t for t in all_running(ctx) if t["item_id"] != inp.id]
-    if inp.alongside and len(others) >= MAX_AT_ONCE:
+    beside = others if inp.alongside else [t for t in others if inp.replaces not in (None, t["item_id"])]
+    if len(beside) >= MAX_AT_ONCE:
         raise FieldError("alongside", f"{MAX_AT_ONCE} things are being timed already; stop one first")
     if running(ctx, inp.id) is not None:  # started again: its session so far is kept, and it's the timer now
         stop_timer(ctx, item_id=inp.id)
-    if not inp.alongside:
-        for other in others:
+    for other in others:
+        if other not in beside:
             stop_timer(ctx, item_id=other["item_id"])
     if item.certainty == "tentative":
         ctx.db.update("items", {"id": inp.id}, {"certainty": "planned", "updated_utc": ctx.now_text})
