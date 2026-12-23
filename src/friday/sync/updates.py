@@ -7,6 +7,7 @@ in. Every Mac build but Friday Test reads the site's feed (Mac/build.sh). Friday
 invites; a Friday that still has only a code sends it in `X-Friday-Test-User`): the site then answers with the test
 users' feed and lets their version be downloaded."""
 
+import errno
 import hashlib
 import json
 import logging
@@ -169,6 +170,13 @@ def newer(feed: dict, have: str, test_user: bool | None = None) -> list[dict]:
     return newest_first([v for v in on_line if version_key(v["version"]) > version_key(have)])
 
 
+FULL = "this computer's disk is full; free some space and press Update again"
+
+
+def full(wrong: BaseException) -> bool:
+    return isinstance(wrong, OSError) and wrong.errno in (errno.ENOSPC, errno.EDQUOT)
+
+
 def download(
     entry: dict,
     folder: Path,
@@ -203,6 +211,8 @@ def download(
     except OSError as wrong:
         partial.unlink(missing_ok=True)
         log.info("update download %s: %s", entry["url"], wrong)
+        if full(wrong):
+            raise UpdateError(FULL) from wrong
         raise UpdateError("the download didn't finish; check the connection and press Update again") from wrong
     except UpdateError:
         partial.unlink(missing_ok=True)
