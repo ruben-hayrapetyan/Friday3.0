@@ -93,6 +93,13 @@ enum Lists {
         return left > 0 ? "\(things(left)) to do today" : "today's list is done"
     }
 
+    /// An empty list's words: what it says, more under it, and whether what's hidden can be shown from there.
+    struct Empty: Equatable {
+        let title: String
+        var words: String? = nil
+        var showsOverdue = false
+    }
+
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
     static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
 
@@ -190,6 +197,32 @@ extension Snapshot {
     /// What the card says with no tap to offer: when Friday asks next.
     func sleepQuiet(at now: String) -> String {
         "Nothing to mark now. Friday asks \(inBedTonight(words.planningDay(now)) ? "in the morning" : "again this evening")."
+    }
+
+    /// What the Inbox says under your questions: the suggestions waiting on the Mac, where they're answered (23 Dec, the
+    /// audit: the phone told you of a new one, then said "Nothing waiting.").
+    var inboxWords: String? {
+        switch suggestions ?? 0 {
+        case 0: return decisions.isEmpty ? "Nothing waiting." : nil
+        case 1: return "1 suggestion waits in Friday's Inbox on your Mac."
+        case let n: return "\(n) suggestions wait in Friday's Inbox on your Mac."
+        }
+    }
+
+    /// What To-do says with nothing in it: what the view leaves out, when that's why (23 Dec, the audit: "Nothing to do"
+    /// over a list of undated or hidden overdue work). Due's words are the Mac's (Drawer.tsx).
+    func todoEmpty(_ view: ListView, today: String, now: String) -> Lists.Empty {
+        var all = view
+        all.hideOverdue = false
+        if view.hideOverdue, !todoGroups(all, today: today, now: now).isEmpty {
+            let others = !todoGroups(ListView(hideOverdue: true), today: today, now: now).isEmpty  // Due's: due later, or never
+            return Lists.Empty(title: others ? "Nothing due in the next week, and what's overdue is hidden"
+                                             : "Only overdue to-dos, and they're hidden", showsOverdue: true)
+        }
+        if view.group == "Due", !todoList.isEmpty {
+            return Lists.Empty(title: "Nothing due in the next week, and nothing overdue that still matters.")
+        }
+        return Lists.Empty(title: "Nothing to do", words: "Add a to-do with +, as you would on your Mac.")
     }
 
     var mealsSleepIcon: String { sleep?.on == true ? (meals?.on == true ? "sun.horizon" : "bed.double") : "fork.knife" }

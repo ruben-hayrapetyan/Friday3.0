@@ -3679,6 +3679,49 @@ await test("a time picked for a timer is the last such time gone by, over midnig
     check(start == ("Yesterday, 9pm", true), "when you started: any time gone by, \(start)")
 }
 
+await test("the Inbox says what waits in the Mac's, as its alert did (23 Dec, the audit)") {
+    // "New in your Inbox" for a suggestion, then the phone's Inbox: "Nothing waiting."
+    let inbox = { (asked: Bool, n: Int?) -> String? in
+        snapshotOf(changed { json in
+            if !asked { json["decisions"] = [] }
+            json["suggestions"] = n.map { $0 as Any } ?? NSNull()
+        }).inboxWords
+    }
+    check(inbox(false, 0) == "Nothing waiting." && inbox(false, nil) == "Nothing waiting.", "none")
+    check(inbox(false, 1) == "1 suggestion waits in Friday's Inbox on your Mac.", "\(inbox(false, 1) ?? "-")")
+    check(inbox(false, 3) == "3 suggestions wait in Friday's Inbox on your Mac.", "\(inbox(false, 3) ?? "-")")
+    check(inbox(true, 2) == "2 suggestions wait in Friday's Inbox on your Mac.", "under your questions too")
+    check(inbox(true, 0) == nil, "questions alone")
+}
+
+await test("an empty To-do says what the view leaves out (23 Dec, the audit)") {
+    // grouped by Due with nothing due this week, or everything left overdue and hidden: "Nothing to do", with a tick
+    let now = "2026-10-19T09:00", today = "2026-10-19"
+    let list = { (todos: [[String: Any]]) in snapshotOf(changed { $0["todos"] = todos; $0["next"] = [String: Any]() }) }
+    let essay: [String: Any] = ["id": 1, "title": "Essay", "preset": "Assignment"]
+    let late = essay.merging(["due": "2026-10-18T12:00", "firmness": "hard"]) { $1 }
+    let far = essay.merging(["due": "2026-11-30T12:00"]) { $1 }
+    let words = { (s: Snapshot, view: ListView) -> Lists.Empty? in
+        s.todoGroups(view, today: today, now: now).isEmpty ? s.todoEmpty(view, today: today, now: now) : nil
+    }
+    let due = ListView(group: "Due"), when = ListView()
+    var hiding = when, both = due
+    hiding.hideOverdue = true
+    both.hideOverdue = true
+    let nothing = Lists.Empty(title: "Nothing to do", words: "Add a to-do with +, as you would on your Mac.")
+    check(words(list([]), when) == nothing && words(list([]), due) == nothing && words(list([]), hiding) == nothing, "none at all")
+    for todo in [essay, far] {
+        let said = words(list([todo]), due)
+        check(said == Lists.Empty(title: "Nothing due in the next week, and nothing overdue that still matters."), "\(String(describing: said))")
+    }
+    let hidden = Lists.Empty(title: "Only overdue to-dos, and they're hidden", showsOverdue: true)
+    check(words(list([late]), hiding) == hidden, "\(String(describing: words(list([late]), hiding)))")
+    check(words(list([late]), both) == hidden, "in Due too")
+    let mixed = words(list([late, far.merging(["id": 2]) { $1 }]), both)
+    check(mixed == Lists.Empty(title: "Nothing due in the next week, and what's overdue is hidden", showsOverdue: true), "\(String(describing: mixed))")
+    check(words(list([late]), when) == nil && words(list([late]), due) == nil, "shown: nothing to say")
+}
+
 await test("a meal after midnight stays on the day you're living (23 Dec, the audit)") {
     // at 12:30am dinner left Today's list, and a snack eaten then went as the Mac answered
     var s = snapshotOf(fixture)

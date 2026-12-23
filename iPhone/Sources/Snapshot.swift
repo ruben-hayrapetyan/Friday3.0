@@ -194,6 +194,7 @@ struct Snapshot: Decodable, Equatable {
         /// The tap after one, as a night goes: done with work, to bed, up, ready to work.
         static let after = ["done": "bed", "bed": "up", "up": "ready"]
     }
+    var suggestions: Int? = nil  // how many suggestions wait in the Mac's Inbox: they're answered there
     var newEventsTo: String? = nil  // where a new event goes: a calendar's id, "" only Friday, none: only Friday
 
     /// A calendar an event can be on: its id, name, the account it's in, its paint.

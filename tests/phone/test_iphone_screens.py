@@ -130,6 +130,20 @@ def test_a_timers_time_wheel_reads_the_plans_clock_and_has_no_range() -> None:
     assert "Words.lately(" in fix and "pickedWords(at," in fix and ".disabled(!said.ok)" in fix
 
 
+def test_to_do_and_the_inbox_go_by_the_clock() -> None:
+    """Left open overnight with the Mac asleep, "Tomorrow" was today and nothing newly late was red."""
+    for name, view in (
+        ("Sources/Todo.swift", "struct TodoView: View"),
+        ("Sources/Screens.swift", "struct InboxView: View"),
+    ):
+        listed = piece(name, view)
+        assert "TimelineView(.periodic(from: .now, by: 30)) { context in" in listed, view
+        assert "Clock.now(context.date)" in listed, view
+    assert "Clock.now(" not in piece("Sources/Screens.swift", "struct DecisionCard: View"), (
+        "its day comes from the list"
+    )
+
+
 def test_the_other_meals_wrap_when_they_dont_fit() -> None:
     meals = piece("Sources/MealsSleep.swift", "private func mealsCard(")
     wraps = after(meals, "ViewThatFits(in: .horizontal)")

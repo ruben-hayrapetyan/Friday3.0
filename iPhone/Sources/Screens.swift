@@ -12,6 +12,8 @@ final class Place: ObservableObject {
     @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
     @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
 
+    @Published var todo: Snapshot.Todo?  // the to-do whose card is open (TodoDetail)
+
     /// The calendar on `day`: the one way every screen and glance sets it, so today stays today (Day.keeping).
     func show(_ day: String, today: String) { self.day = Day.keeping(day, today: today) }
 
@@ -145,16 +147,19 @@ struct InboxView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if s.decisions.isEmpty { Text("Nothing waiting.").foregroundStyle(.secondary) }
-                ForEach(s.decisions) { decision in
-                    Section { DecisionCard(decision: decision, s: s) }
+            TimelineView(.periodic(from: .now, by: 30)) { context in  // its days, and how old the plan is, by the clock
+                let now = Words.localNow(s.timezone, at: Clock.now(context.date))
+                List {
+                    ForEach(s.decisions) { decision in
+                        Section { DecisionCard(decision: decision, s: s, today: Words.calendarDay(now)) }
+                    }
+                    if let words = s.inboxWords {
+                        Section { Text(words).foregroundStyle(.secondary) }
+                    }
+                    Section {} footer: { PrivacyLink() }  // what the app keeps and sends, a tap away when linked too
                 }
-                Section {} footer: { PrivacyLink() }  // what the app keeps and sends, a tap away when linked too
-            }
-            .onPaper()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Banners(s: s, now: Words.localNow(s.timezone, at: Clock.now()))
+                .onPaper()
+                .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }
             }
             .navigationTitle("Inbox")
         }
@@ -167,9 +172,9 @@ struct DecisionCard: View {
     @EnvironmentObject var phone: Phone
     let decision: Snapshot.Decision
     let s: Snapshot
+    let today: String
 
     var body: some View {
-        let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         VStack(alignment: .leading, spacing: 10) {
             Text(decision.title).font(Look.head(.headline))
             ForEach(decision.late, id: \.itemId) { item in

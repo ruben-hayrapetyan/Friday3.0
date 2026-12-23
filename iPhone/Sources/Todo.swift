@@ -34,38 +34,13 @@ struct TodoView: View {
 
     var body: some View {
         NavigationStack {
-            let now = Words.localNow(s.timezone, at: Clock.now())
-            let today = Words.calendarDay(now)
             let view = lists.view.effective(s.todoView)
-            let sections = s.todoGroups(view, today: today, now: now, query: query)
-            List {
-                ForEach(sections, id: \.name) { section in
-                    Section {
-                        ForEach(section.todos) { todo in
-                            TodoRow(todo: todo, s: s, today: today, now: now) { opened = todo }
-                        }
-                    } header: {
-                        if !section.name.isEmpty {
-                            Text(section.name).font(Look.head(.subheadline)).textCase(nil)
-                                .foregroundStyle(section.red ? Look.now : .secondary)  // red: overdue, as the Mac's
-                        }
-                    }
-                    .listRowBackground(Look.leaf)
-                }
+            // by the clock, as the other tabs (23 Dec, the audit: left open overnight, "Tomorrow" was today)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                list(view, now: Words.localNow(s.timezone, at: Clock.now(context.date)))
             }
-            .listStyle(.insetGrouped)
-            .onPaper()
-            .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }  // the sample's, iCloud's: on each tab
-            .sheet(item: $opened) { todo in TodoDetail(id: todo.id, s: phone.shown ?? s, now: now).toasted() }
-            .overlay {
-                if sections.isEmpty {
-                    if query.isEmpty {
-                        ContentUnavailableView("Nothing to do", systemImage: "checkmark.circle",
-                                               description: Text("Add a to-do with +, as you would on your Mac."))
-                    } else {
-                        ContentUnavailableView.search(text: query)
-                    }
-                }
+            .sheet(item: $place.todo) { todo in
+                TodoDetail(id: todo.id, s: phone.shown ?? s, now: Words.localNow(s.timezone, at: Clock.now())).toasted()
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search to-dos")
             .navigationTitle("To-do")
@@ -81,6 +56,47 @@ struct TodoView: View {
 }
 
 extension TodoView {
+    private func list(_ view: ListView, now: String) -> some View {
+        let today = Words.calendarDay(now)
+        let sections = s.todoGroups(view, today: today, now: now, query: query)
+        return List {
+            ForEach(sections, id: \.name) { section in
+                Section {
+                    ForEach(section.todos) { todo in
+                        TodoRow(todo: todo, s: s, today: today, now: now) { place.todo = todo }
+                    }
+                } header: {
+                    if !section.name.isEmpty {
+                        Text(section.name).font(Look.head(.subheadline)).textCase(nil)
+                            .foregroundStyle(section.red ? Look.now : .secondary)  // red: overdue, as the Mac's
+                    }
+                }
+                .listRowBackground(Look.leaf)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .onPaper()
+        .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }  // the sample's, iCloud's: on each tab
+        .overlay {
+            if sections.isEmpty {
+                if query.isEmpty {
+                    let empty = s.todoEmpty(view, today: today, now: now)
+                    ContentUnavailableView {
+                        Label(empty.title, systemImage: "checkmark.circle")
+                    } description: {
+                        if let words = empty.words { Text(words) }
+                    } actions: {
+                        if empty.showsOverdue {
+                            Button("Show overdue") { lists.view.hideOverdue = false }.buttonStyle(.bordered).tapFeedback()
+                        }
+                    }
+                } else {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+        }
+    }
+
     /// How the list is grouped and sorted, in your Mac's To-do words; the same as your Mac's until you pick your own.
     @ViewBuilder func viewMenu(_ view: ListView) -> some View {
         Menu {
