@@ -245,20 +245,28 @@
   }
   $("accept").addEventListener("click", accept);
 
-  // Join this Mac: Friday opens with a pass for this device; if it doesn't, the steps say what to do
+  // Join this Mac: Friday opens with a pass for this device; if it doesn't, the steps say what to do. They're the way on
+  // too once there have been too many passes, which the link itself doesn't need (23 Dec: it spoke of install lines)
   $("join-mac").addEventListener("click", function (e) {
     e.target.disabled = true;
+    unsay($("get-mac"));
     passFor(function (pass, state) {
       e.target.disabled = false;
+      if (state === "limited") {
+        main.classList.add("joined");
+        return say($("get-mac"), "Too many tries at once. Copy your invite link and paste it in Friday: Settings → Updates.");
+      }
       if (!pass) return say($("get-mac"), refused(state));
       main.classList.add("joined");
       launch("friday://join?invite=" + encodeURIComponent(pass));
     });
   });
 
-  // Friday for Linux: a line for the terminal, with a pass for one computer in it (wget, or curl where there's no wget)
+  // Friday for Linux: a line for the terminal, with a pass for one computer in it (wget, or curl where there's no wget);
+  // the button stays, to make one for another computer (23 Dec, the audit: it took opening the link again)
   $("linux-line").addEventListener("click", function (e) {
     e.target.disabled = true;
+    unsay($("get-linux"));
     passFor(function (pass, state) {
       e.target.disabled = false;
       if (!pass) return say($("get-linux"), refused(state));
@@ -266,7 +274,8 @@
       $("linux-wget").textContent = "wget -qO- --header \"X-Friday-Pass: " + pass + "\" " + script + " | bash";
       $("linux-curl").textContent = "curl -fsSL -H \"X-Friday-Pass: " + pass + "\" " + script + " | bash";
       $("linux-box").hidden = false;
-      $("linux-ask").hidden = true;
+      e.target.textContent = "Make another line";
+      $("copy-wget").textContent = $("copy-curl").textContent = "Copy";
     });
   });
   function say(card, words) {
@@ -274,13 +283,20 @@
     line.textContent = words;
     line.hidden = false;
   }
-  ["wget", "curl"].forEach(function (tool) {
-    $("copy-" + tool).addEventListener("click", function (e) {
-      navigator.clipboard.writeText($("linux-" + tool).textContent).then(function () { e.target.textContent = "Copied"; });
+  // tried again: what went wrong the last time isn't so any more (23 Dec, the audit: it stayed, under what had worked)
+  function unsay(card) {
+    var line = card.querySelector(".said");
+    if (line) line.hidden = true;
+  }
+  // Copy, said for a moment, as site.js does
+  function copies(id, words, text) {
+    $(id).addEventListener("click", function (e) {
+      navigator.clipboard.writeText(text()).then(function () {
+        e.target.textContent = "Copied";
+        at(1600, function () { e.target.textContent = words; });
+      });
     });
-  });
-
-  document.getElementById("copy").addEventListener("click", function (e) {
-    navigator.clipboard.writeText(location.href).then(function () { e.target.textContent = "Copied"; });
-  });
+  }
+  ["wget", "curl"].forEach(function (tool) { copies("copy-" + tool, "Copy", function () { return $("linux-" + tool).textContent; }); });
+  ["copy"].forEach(function (id) { copies(id, "Copy link", function () { return location.href; }); });
 })();

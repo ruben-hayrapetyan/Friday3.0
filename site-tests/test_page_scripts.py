@@ -1,0 +1,91 @@
+"""The site's own scripts, run on its pages in a made-up browser (browser.cjs): the invite page, the contact form and
+the home page's week (23 Dec, the audit). What only a stylesheet hides or shows is read from the stylesheet."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = ROOT / "site"
+MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15"
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Mobile Safari"
+LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"
+OK = {"body": {"state": "ok", "name": "Ana", "hours": 23, "serial": "7F3A"}}
+YOURS = {"body": {"state": "yours", "name": "Ana", "downloads": {"mac": "0.9.1", "linux": "0.9.1"}}}
+
+
+def run(tmp_path: Path, page: str, scripts: list[str], steps: list[dict], **scene: object) -> list:
+    if not shutil.which("node"):
+        pytest.skip("node isn't installed")
+    asked = {"page": str(SITE / page), "scripts": [str(SITE / s) for s in scripts], "steps": steps, **scene}
+    (tmp_path / "scene.json").write_text(json.dumps(asked))
+    ran = subprocess.run(["node", str(ROOT / "site-tests" / "browser.cjs"), str(tmp_path / "scene.json")],
+                         capture_output=True, text=True)  # fmt: skip
+    assert ran.returncode == 0, ran.stderr
+    return json.loads(ran.stdout.strip().splitlines()[-1])
+
+
+def invite(tmp_path: Path, steps: list[dict], answers: dict, **scene: object) -> list:
+    """The invite page with a link's invite in the address, on a Mac unless said."""
+    scene = {"url": "https://friday-scheduler.com/join#abc", "agent": MAC, "platform": "MacIntel"} | scene
+    return run(tmp_path, "join.html", ["join.js"], steps, answers=answers, **scene)
+
+
+OPENED = {"wait": 8000}  # the reveal has played
+
+
+def css_rules(name: str) -> list[tuple[str, str]]:
+    text = re.sub(r"/\*.*?\*/", "", (SITE / name).read_text(), flags=re.S)
+    return [(s.strip(), body) for one, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text) for s in one.split(",")]
+
+
+# The invite page
+
+
+def test_too_many_passes_says_what_to_do_on_a_mac_and_shows_how(tmp_path: Path) -> None:
+    """It spoke of install lines, which only Linux has."""
+    limited = {"status": 429, "body": {"state": "limited"}}
+    steps = [OPENED, {"click": "#join-mac", "wait": 10},
+             {"see": "[words($('#get-mac .said')), $('main').classList.contains('joined'), seen.went]"},
+             {"click": "#linux-line", "wait": 10}, {"see": "words($('#get-linux .said'))"}]  # fmt: skip
+    mac, linux = invite(tmp_path, steps, {"/test/invite": [YOURS], "/test/pass": [limited]})
+    assert "line" not in mac[0] and "Settings → Updates" in mac[0] and mac[1:] == [True, []]
+    assert "lines" in linux
+
+
+@pytest.mark.parametrize(("button", "card"), [("#join-mac", "#get-mac"), ("#linux-line", "#get-linux")])
+def test_what_went_wrong_goes_when_its_tried_again(tmp_path: Path, button: str, card: str) -> None:
+    passes = ["offline", {"body": {"pass": "p" * 24}, "after": 500}]
+    see = {"see": f"$$('{card} .said').filter(shows).map(words)"}
+    steps = [OPENED, {"click": button, "wait": 10}, see, {"click": button}, see, {"wait": 600}, see]
+    first, during, after = invite(tmp_path, steps, {"/test/invite": [YOURS], "/test/pass": passes})
+    assert first == ["Friday's site didn't answer: check your connection and try again."]
+    assert during == after == []
+
+
+def test_another_install_line_can_be_made_for_another_computer(tmp_path: Path) -> None:
+    """The button went with the first line, and that one works once."""
+    passes = [{"body": {"pass": "first-pass"}}, {"body": {"pass": "second-pass"}}]
+    see = {"see": "[shows($('#linux-line')), words($('#linux-line')), shows($('#linux-box')), words($('#linux-wget')), "
+                  "words($('#linux-curl')), words($('#copy-wget'))]"}  # fmt: skip
+    ask = {"click": "#linux-line", "wait": 10}
+    steps = [OPENED, ask, see, {"click": "#copy-wget"}, see, ask, see]
+    seen = invite(tmp_path, steps, {"/test/invite": [YOURS], "/test/pass": passes}, agent=LINUX)
+    for n, given in ((0, "first-pass"), (2, "second-pass")):
+        assert seen[n][:3] == [True, "Make another line", True] and seen[n][5] == "Copy"
+        assert given in seen[n][3] and given in seen[n][4]
+    assert seen[1][5] == "Copied"
+
+
+@pytest.mark.parametrize(("button", "words"), [("#copy-wget", "Copy"), ("#copy-curl", "Copy"), ("#copy", "Copy link")])  # fmt: skip
+def test_copied_is_said_for_a_moment(tmp_path: Path, button: str, words: str) -> None:
+    see = {"see": f"words($('{button}'))"}
+    steps = [OPENED, {"click": "#linux-line", "wait": 10}, {"click": button}, see, {"click": button, "wait": 1700}, see,
+             {"see": "seen.copied.length"}]  # fmt: skip
+    passes = [{"body": {"pass": "first-pass"}}]
+    assert invite(tmp_path, steps, {"/test/invite": [YOURS], "/test/pass": passes}) == ["Copied", words, 2]
