@@ -20,6 +20,7 @@ import typer
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
+from friday.api.nearby import on_this_computer
 from friday.api.types import Verb
 from friday.api.verbs import VERBS
 from friday.cli import render
@@ -50,14 +51,21 @@ def server() -> str:
     return DEFAULT_SERVER
 
 
+def away(url: str) -> bool:
+    """Whether to ask it as the network says to, through its proxy: only a Friday on another computer."""
+    return not on_this_computer(url)
+
+
 def call(verb: Verb, payload: dict[str, Any], preview: bool = False) -> Any:
     url, headers = server() + verb.path, {"x-friday-client": "cli"}
     try:
         if verb.method == "GET":
-            response = httpx.get(url, params=payload, headers=headers, timeout=TIMEOUT)
+            response = httpx.get(url, params=payload, headers=headers, timeout=TIMEOUT, trust_env=away(url))
         else:
             params = {"preview": "true"} if preview else None
-            response = httpx.post(url, json=payload, params=params, headers=headers, timeout=TIMEOUT)
+            response = httpx.post(
+                url, json=payload, params=params, headers=headers, timeout=TIMEOUT, trust_env=away(url)
+            )
     except httpx.TransportError as error:
         raise Failure(2, f"can't reach Friday at {server()} ({type(error).__name__}); is fridayd running?") from error
     if response.status_code >= 500:
@@ -70,9 +78,8 @@ def call(verb: Verb, payload: dict[str, Any], preview: bool = False) -> Any:
 def clock_setting() -> Clock:
     """Your clock (Settings → Appearance → Clock), from the server's settings; the 12-hour clock when it can't say."""
     try:
-        response = httpx.get(
-            server() + "/api/q/settings", params=None, headers={"x-friday-client": "cli"}, timeout=TIMEOUT
-        )
+        url, headers = server() + "/api/q/settings", {"x-friday-client": "cli"}
+        response = httpx.get(url, params=None, headers=headers, timeout=TIMEOUT, trust_env=away(url))
         said = response.json().get("clock") if response.status_code == 200 else None
     except (httpx.HTTPError, ValueError, AttributeError):
         said = None
