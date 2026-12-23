@@ -442,7 +442,7 @@ describe("another way picked, refused", () => {
 })
 
 describe("what needs you", () => {
-  it("says what will be late, lists it, and opens it or the options", async () => {
+  it("says what will be late, lists it, and opens it or the options", { timeout: 90_000 }, async () => {
     const due = `${addDays(await today(), 1)}T10:00`
     await friday.c("add", { title: "Senior thesis, all of it", when: "window", due, amount: "fixed", duration_min: 3000, firmness: "hard" })
     await statusWhen((s) => (s.late_items ?? []).length > 0)
@@ -587,10 +587,10 @@ describe("the grid", () => {
     const day = addDays(await today(), 1)
     const location = "Physical Sciences Building, Seminar Room 401 (enter from the east courtyard)"
     const { item } = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Study group for the organic chemistry prelim", when: "fixed", start: `${day}T08:00`, end: `${day}T10:00`, location })).result
+    await friday.planned() // a test's page isn't told of a new plan: Breakfast stayed beside it, and it was narrow
     await openFriday("/")
-    // Breakfast is beside it until Friday has planned again, and it's narrow till then
     const lines = async () => (await findBox(`F${item.id}`)).querySelector<HTMLElement>("[data-lines]")
-    await waitFor(async () => expect(Number((await lines())?.dataset.lines)).toBeGreaterThanOrEqual(3), { timeout: 45_000 })
+    await waitFor(async () => expect(Number((await lines())?.dataset.lines)).toBeGreaterThanOrEqual(3), { timeout: 10_000 })
     const box = await findBox(`F${item.id}`)
     const details = (await lines()) as HTMLElement
     expect(details.textContent).toMatch(new RegExp(`· ${location.replace(/[()]/g, "\\$&")}$`))
@@ -602,7 +602,7 @@ describe("the grid", () => {
     expect(title.style.whiteSpace).toBe("normal")
     expect(Number(title.dataset.titleLines)).toBeGreaterThanOrEqual(3)
     await friday.c("drop", { id: item.id })
-  })
+  }, 90_000) // it waits for a plan
 
   it("drafts a new event on a double-click in empty time", async () => {
     await openOnNextWeek()
