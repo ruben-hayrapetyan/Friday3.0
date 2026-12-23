@@ -40,6 +40,21 @@ struct Words {
         return "\(parts.filter { !$0.isEmpty }.joined(separator: " ")) before"
     }
 
+    /// When something starts, for a glance (23 Dec): "2pm" today, "Tue 2pm" within the week, "Nov 6, 2pm" further off.
+    /// Never "end of day", as `when` says a due at your day's start.
+    func at(_ local: String, today: String?) -> String {
+        guard let day = Words.otherDay(local, today: today) else { return clockTime(local) }
+        return "\(day)\(day.contains(" ") ? "," : "") \(clockTime(local))"
+    }
+
+    /// Its day, unless it's today's: "Tue", or "Nov 6" from a week off, when a weekday would read as a nearer one.
+    static func otherDay(_ local: String, today: String?) -> String? {
+        let date = calendarDay(local)
+        guard let today, date != today, let parts = ymd(date) else { return nil }
+        let off = days(from: today, to: date) ?? 7
+        return (1..<7).contains(off) ? weekday(date) : "\(months[parts.month - 1]) \(parts.day)"
+    }
+
     /// "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off (US order, the user's choice 13 Dec); a
     /// bare date has no time. A time at your day start is the end of the day before.
     func when(_ local: String, today: String) -> String {

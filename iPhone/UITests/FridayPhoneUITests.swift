@@ -319,8 +319,8 @@ final class FridayPhoneUITests: XCTestCase {
         day.tap()  // the chosen day again: its hours, as Calendar opens a day
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Apr 16", "its hours")
-        XCTAssert(app.buttons["Friday, Apr 16"].exists, "the strip shows its own week")
-        XCTAssert(block("Flight to Denver").exists, "on its hours")
+        XCTAssert(app.buttons["Friday, Apr 16"].waitForExistence(timeout: 5), "the strip shows its own week")
+        XCTAssert(block("Flight to Denver").waitForExistence(timeout: 5), "on its hours")
         app.buttons["View"].tap()
         app.buttons["Day"].tap()  // as the next test expects it
         app.buttons["Today"].tap()
