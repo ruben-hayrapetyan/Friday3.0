@@ -19,13 +19,14 @@ const LINE = "color-mix(in srgb, var(--color-text) 7%, transparent)"
 // The row's columns: what it is, and the six weeks. Narrow windows give the name less room, never the weeks none.
 const COLUMNS = "minmax(150px, 260px) minmax(0,1fr)"
 
-export function Deadlines({ rows, today, opened, early, onOpen }: { rows: Row[]; today: string; opened: { kind: string; id: number } | null; early: Record<number, number>; onOpen: (r: Row) => void }) {
+/** `ready`: both projects and exams have come; until then nothing is counted or said to be missing. */
+export function Deadlines({ rows, ready, today, opened, early, onOpen }: { rows: Row[]; ready: boolean; today: string; opened: { kind: string; id: number } | null; early: Record<number, number>; onOpen: (r: Row) => void }) {
   const weeks = weekStarts(today)
   return (
     <section aria-label="With a deadline" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", paddingBottom: 6 }}>
         <H size={20}>With a deadline</H>
-        <span className="fr-kicker">{rows.length} · soonest first</span>
+        <span className="fr-kicker">{ready && `${rows.length} · soonest first`}</span>
       </div>
       <div aria-hidden style={{ display: "grid", gridTemplateColumns: COLUMNS, fontSize: 11, color: "var(--color-neutral-400)", paddingBottom: 4 }}>
         <span />
@@ -40,7 +41,7 @@ export function Deadlines({ rows, today, opened, early, onOpen }: { rows: Row[];
       {rows.map((r) => (
         <DeadlineRow key={`${r.kind}${r.id}`} r={r} today={today} early={r.kind === "project" ? (early[r.id] ?? 0) : 0} lit={opened?.kind === r.kind && opened.id === r.id} onOpen={() => onOpen(r)} />
       ))}
-      {!rows.length && (
+      {ready && !rows.length && (
         <span className="fr-kicker" style={{ textWrap: "pretty" }}>
           Nothing with a deadline. A project is something with steps, like an essay or a presentation; exams come in from your class calendar. Add one with New project or New exam.
         </span>

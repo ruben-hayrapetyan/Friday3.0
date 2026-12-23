@@ -48,7 +48,7 @@ export function Days({ touched, today, tint }: { touched: string[]; today: strin
   )
 }
 
-export function OngoingShelf({ ongoing, today, opened, onOpen }: { ongoing: Ongoing[]; today: string; opened: number | null; onOpen: (id: number) => void }) {
+export function OngoingShelf({ ongoing, ready, today, opened, onOpen }: { ongoing: Ongoing[]; ready: boolean; today: string; opened: number | null; onOpen: (id: number) => void }) {
   const { color } = useLook()
   return (
     <section aria-label="Ongoing" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -93,7 +93,7 @@ export function OngoingShelf({ ongoing, today, opened, onOpen }: { ongoing: Ongo
           )
         })}
       </div>
-      {!ongoing.length && <span className="fr-kicker">No ongoing projects. New ongoing adds one: hours a week for something with no deadline, like an instrument.</span>}
+      {ready && !ongoing.length && <span className="fr-kicker">No ongoing projects. New ongoing adds one: hours a week for something with no deadline, like an instrument.</span>}
     </section>
   )
 }

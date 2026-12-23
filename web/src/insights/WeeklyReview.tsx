@@ -7,6 +7,7 @@ import { useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import { query, type Schemas } from "@/api/client"
 import { H, Icon, Seg } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useCommand } from "@/hooks/useCommand"
 import { usePaces } from "@/hooks/queries"
 import { monthDay, weekday, when } from "@/lib/format"
@@ -20,8 +21,9 @@ type Carry = "Keep" | "Next week" | "Drop"
 
 export function WeeklyReview() {
   const { today } = useShell()
-  const week = useQuery({ queryKey: ["week_review", today], queryFn: () => query("week_review", { date: today }) }).data
-  if (!week) return <div className="fr-panel" />
+  const read = useQuery({ queryKey: ["week_review", today], queryFn: () => query("week_review", { date: today }) })
+  const week = read.data
+  if (!week) return <div className="fr-panel" style={{ padding: "28px 40px" }}>{read.isError && <Unread of="the week's review" error={read.error} />}</div>
   const full: Full = { ...week, finished: week.finished ?? [], carried: week.carried ?? [], coming: week.coming ?? [], note: week.note ?? {} }
   return <Week key={week.start} week={full} />
 }

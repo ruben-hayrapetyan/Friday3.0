@@ -11,6 +11,7 @@ import { useSearchParams } from "react-router"
 import { BodyTab } from "@/body/BodyPage"
 import { query } from "@/api/client"
 import { H, Icon, Seg, Switch } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useCommand } from "@/hooks/useCommand"
 import { useLoad, useStatus } from "@/hooks/queries"
 import { clockTime, dur, weekday } from "@/lib/format"
@@ -51,7 +52,8 @@ export function InsightsPage() {
   const tab: Tab = TABS.some((t) => t.value === asked) ? (asked as Tab) : lastDay ? "week" : "trends"
   const setTab = (next: Tab) => setParams({ tab: next }, { replace: true })
   const [weeks, setWeeks] = useState(4)
-  const data = useQuery({ queryKey: ["insights", weeks], queryFn: () => query("insights", { weeks }) }).data
+  const read = useQuery({ queryKey: ["insights", weeks], queryFn: () => query("insights", { weeks }) })
+  const data = read.data
   return (
     <>
       <div className="fr-page-head">
@@ -75,6 +77,7 @@ export function InsightsPage() {
         <BodyTab tab={tab} weeks={weeks} />
       ) : (
       <div className="fr-panel" style={{ overflowY: "auto" }}>
+        {!data && read.isError && <div className="fr-gutter" style={{ padding: "28px 40px" }}><Unread of="your insights" error={read.error} /></div>}
         {data && (
           <div className="fr-gutter" style={{ maxWidth: 1080, padding: `28px 40px ${dockRoom(120)}`, display: "flex", flexDirection: "column", gap: 28 }}>
             <div data-tour="insights" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 28 }}>

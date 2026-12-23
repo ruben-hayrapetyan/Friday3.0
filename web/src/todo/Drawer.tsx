@@ -9,6 +9,7 @@ import type { Item } from "@/api/client"
 import { useDragging } from "@/components/calendar/useDrag"
 import { DueLabel } from "@/components/DueLabel"
 import { Check, Icon, Seg } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
 import { before, notAdded, readFields, useAdd, useParsed } from "@/components/todo/QuickAdd"
 import { useCommand } from "@/hooks/useCommand"
@@ -71,7 +72,8 @@ export function Drawer() {
   const [by, setByState] = useState<View>(() => (VIEWS as readonly string[]).includes(localStorage.getItem(VIEW_KEY) ?? "") ? (localStorage.getItem(VIEW_KEY) as View) : "Due")
   const setBy = (v: View) => (setByState(v), localStorage.setItem(VIEW_KEY, v))
   const [sort, setSort] = useState<SortBy>("Next up")
-  const items = withoutStepProjects(useItems().data ?? []) // a project made of steps isn't a to-do (proposal (h))
+  const read = useItems()
+  const items = withoutStepProjects(read.data ?? []) // a project made of steps isn't a to-do (proposal (h))
   const blocks = useHorizon().data?.blocks ?? []
   const status = useStatus().data
   const now = useClock()
@@ -103,7 +105,7 @@ export function Drawer() {
           To-do
         </span>
         {/* a repeat once, as the To-do page counts it (23 Dec, the audit: every coming time of each, in the hundreds) */}
-        <span className="tnum fr-kicker">{nextOccurrences(items, new Map()).length}</span>
+        <span className="tnum fr-kicker">{read.data && nextOccurrences(items, new Map()).length}</span>
         <div style={{ flex: 1 }} />
         <button className="btn btn-icon btn-ghost" onClick={() => navigate("/todo")} aria-label="Open full to-do" title="Open full to-do" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
           <Icon name="arrows-out-simple" />
@@ -134,7 +136,8 @@ export function Drawer() {
       </div>
       {/* it scrolls rather than squeezing its rows (20 Nov: a long list's rows shrank; the layout check found it) */}
       <div className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, flex: 1, display: "flex", flexDirection: "column", gap: 14, paddingBottom: 24 }}>
-        {by === "Due" && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>Nothing due in the next week, and nothing overdue that still matters.</span>}
+        {!read.data && read.isError && <Unread of="your to-dos" error={read.error} />}
+        {by === "Due" && read.data && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>Nothing due in the next week, and nothing overdue that still matters.</span>}
         {groups.map((g) => (
           <div key={g.name} style={{ display: "flex", flexDirection: "column", ...(g.red ? { borderLeft: "2px solid var(--fr-now)", paddingLeft: 4 } : {}) }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 4px" }}>

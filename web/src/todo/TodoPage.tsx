@@ -7,11 +7,12 @@
 // View options keep v22's grouping by when or tag, sorting, done items and the two-line rows with progress bars.
 
 import { Dropdown } from "@/components/fr/Dropdown"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { NavLink, useSearchParams } from "react-router"
 import { type Item, query } from "@/api/client"
 import { Check, Chip, Icon, Seg } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
 import { rememberTogether, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
@@ -62,8 +63,9 @@ function dragPicture(e: React.DragEvent, n: number): void {
   setTimeout(() => tag.remove(), 0)
 }
 
+// the rows there are stay while the list with what's done is read (23 Dec, the audit: they all went, "0 open")
 export const useAllItems = (done: boolean) =>
-  useQuery({ queryKey: ["items", done ? "all" : "todo"], queryFn: () => query("items", { status: done ? "all" : "todo" }) })
+  useQuery({ queryKey: ["items", done ? "all" : "todo"], queryFn: () => query("items", { status: done ? "all" : "todo" }), placeholderData: keepPreviousData })
 
 const LISTS = ["Short term", "Long term", "Due"] as const
 type List = (typeof LISTS)[number]
@@ -98,7 +100,9 @@ export function TodoPage() {
   const found = params.get("found") === "1"
   const list: List = (LISTS as readonly string[]).includes(params.get("list") ?? "") ? (params.get("list") as List) : "Short term"
   // Show done adds what's done, never what you deleted or a repeat's skipped time (11 Dec: deleted ones were listed)
-  const all = (useAllItems(showDone).data ?? []).filter((i) => i.status === "todo" || (showDone && i.status === "done"))
+  const read = useAllItems(showDone)
+  const loaded = !!read.data // nothing is counted, or said to be empty, before it has come
+  const all = (read.data ?? []).filter((i) => i.status === "todo" || (showDone && i.status === "done"))
   const listed = withoutStepProjects(all) // a project made of steps isn't a to-do: its steps are (proposal (h))
   const blocks = useHorizon().data?.blocks ?? []
   // a repeat once on Due too, as the header counts it (23 Dec, the audit: a daily one was over a hundred rows there)
@@ -160,7 +164,7 @@ export function TodoPage() {
           <Seg options={LISTS} value={list} onPick={pickList} label="List" />
         </span>
         <span className="tnum fr-head-note" style={{ color: "var(--color-neutral-500)" }}>
-          {summary(items)}
+          {loaded && summary(items)}
         </span>
         {copies > 0 && (
           <NavLink to="/inbox" className="fr-pill fr-hover" style={{ fontSize: 12, color: "var(--fr-warn)", textDecoration: "none" }} title="The same task more than once: a message each in your Inbox">
@@ -208,7 +212,7 @@ export function TodoPage() {
           <div data-tour="todo-list" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             {(by === "When" || list === "Due") && <AddBox compact onAdded={added} longTerm={list === "Long term"} placeholder="Add a to-do…" />}
             {list === "Due" ? (
-              <DueList items={items} fresh={fresh} selected={selected} picked={picked} onSelect={choose} Row={RowOf} />
+              <DueList items={loaded ? items : null} fresh={fresh} selected={selected} picked={picked} onSelect={choose} Row={RowOf} />
             ) : (
               groups.map((g) => {
                 const fill = fillFor(by, g.name)
@@ -226,7 +230,7 @@ export function TodoPage() {
                     }}
                     style={{ display: "flex", flexDirection: "column", borderRadius: 6, outline: over === g.name ? "1.5px dashed var(--color-accent)" : undefined, outlineOffset: 4 }}
                   >
-                    <SectionRule name={by === "Kind" && g.name !== "Done" ? plural(g.name) : g.name} items={g.items} />
+                    <SectionRule name={by === "Kind" && g.name !== "Done" ? plural(g.name) : g.name} items={loaded ? g.items : null} />
                     {g.items.map((i, n) => (
                       <div key={i.id} style={{ display: "contents" }}>
                         {i.parent_id != null && g.items[n - 1]?.parent_id !== i.parent_id && <StepsHeading step={i} />}
@@ -238,7 +242,8 @@ export function TodoPage() {
                 )
               })
             )}
-            {!groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
+            {!loaded && read.isError && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}><Unread of="your to-dos" error={read.error} /></div>}
+            {loaded && !groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
             <span className="fr-mono" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
               Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; ⌘-click or Shift-click to pick several{dragWords(list === "Due" ? "Due" : by)}.
             </span>
@@ -272,9 +277,9 @@ export function ExpiresMark() {
 }
 
 /** Every dated task, soonest first, with the now line after the ones already past (personal's Due page). */
-function DueList({ items, fresh, selected, picked, onSelect, Row }: { items: Item[]; fresh: number[]; selected: number | null; picked: number[]; onSelect: (id: number, e: React.MouseEvent | React.KeyboardEvent) => void; Row: (p: RowProps) => React.ReactNode }) {
+function DueList({ items, fresh, selected, picked, onSelect, Row }: { items: Item[] | null; fresh: number[]; selected: number | null; picked: number[]; onSelect: (id: number, e: React.MouseEvent | React.KeyboardEvent) => void; Row: (p: RowProps) => React.ReactNode }) {
   const now = useClock()
-  const sorted = [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string))
+  const sorted = [...(items ?? [])].sort((a, b) => (a.due as string).localeCompare(b.due as string))
   const past = sorted.filter((i) => toMin(i.due as string) < now).length
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
@@ -284,7 +289,7 @@ function DueList({ items, fresh, selected, picked, onSelect, Row }: { items: Ite
           <Row item={i} by="Due" fresh={fresh.includes(i.id)} selected={i.id === selected} picked={picked.includes(i.id)} onSelect={(e) => onSelect(i.id, e)} />
         </div>
       ))}
-      {!sorted.length && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing has a due date.</div>}
+      {items && !sorted.length && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing has a due date.</div>}
     </div>
   )
 }
@@ -310,9 +315,9 @@ function dragFrom(dragging: number[] | undefined, id: number) {
   }
 }
 
-/** A section's head, as personal ruled it: its name, a rule to the edge, how many and how long. */
-function SectionRule({ name, items }: { name: string; items: Item[] }) {
-  const left = items.reduce((s, i) => s + (i.status === "todo" ? (i.remaining_min ?? 0) : 0), 0)
+/** A section's head, as personal ruled it: its name, a rule to the edge, how many and how long (null: not read yet). */
+function SectionRule({ name, items }: { name: string; items: Item[] | null }) {
+  const left = (items ?? []).reduce((s, i) => s + (i.status === "todo" ? (i.remaining_min ?? 0) : 0), 0)
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 9, paddingBottom: 6 }}>
       <span className="fr-mono" style={{ fontSize: 11.5, letterSpacing: "0.16em", textTransform: "uppercase", color: "var(--color-neutral-400)" }}>
@@ -320,7 +325,7 @@ function SectionRule({ name, items }: { name: string; items: Item[] }) {
       </span>
       <span style={{ flex: 1, height: 1, background: "var(--fr-rule)" }} />
       <span className="fr-mono tnum" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
-        {items.length ? `${items.length}${left ? ` · ${dur(left)}` : ""}` : "nothing yet"}
+        {items && (items.length ? `${items.length}${left ? ` · ${dur(left)}` : ""}` : "nothing yet")}
       </span>
     </div>
   )
