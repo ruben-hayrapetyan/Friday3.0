@@ -32,6 +32,11 @@ export function ListPicker<T>({ options, value, onPick }: { options: PickOption<
   )
 }
 
+/** The end of the day a due "today" means, and tonight's: Friday's day, or once that's over (after midnight, before your
+ * day start) the day that's begun, as the add line reads it (core/quickadd.py; 23 Dec, the audit: it was 11:59pm of the
+ * day before, already past). */
+const endToday = (today: string, now: string): string => (`${today}T23:59` < now ? `${now.slice(0, 10)}T23:59` : `${today}T23:59`)
+
 const dowOf = (date: string) => (new Date(toMin(date) * 60000).getUTCDay() + 6) % 7 // Monday is 0
 
 // A day's names as typed, Monday first: read here, at once, the way the server reads them (its next one, today
@@ -41,13 +46,17 @@ const DAY_NAMES = [/^mon(day)?$/, /^tue(s|sday)?$/, /^wed(s|nesday)?$/, /^thu(r|
 
 /** "in 3 days", "in 2 hours", "eod", and the plain days ("today", "tomorrow", "fri", "this fri"), each at the end of
  * the day: what's read without asking the server. Null otherwise. `today` is Friday's day, which starts at your day
- * start: before then, "today" is the day the Today button means (12 Nov: at 00:30 the two named different days). */
+ * start: before then, "today" is the day the Today button means (12 Nov: at 00:30 the two named different days), and
+ * never one already past (`endToday`); a weekday gone by is next week's. */
 export function readRelative(text: string, now: string, today = now.slice(0, 10)): string | null {
   const t = text.trim().toLowerCase().replace(/\s+/g, " ")
-  if (/^(eod|end of (the )?day|tonight|midnight|today|tod)$/.test(t)) return `${today}T23:59`
+  if (/^(eod|end of (the )?day|tonight|midnight|today|tod)$/.test(t)) return endToday(today, now)
   if (/^(tomorrow|tmrw|tmr|tom|tmw)$/.test(t)) return `${addDays(today, 1)}T23:59`
   const day = DAY_NAMES.findIndex((name) => name.test(t.replace(/^this /, "")))
-  if (day >= 0) return `${addDays(today, (day - dowOf(today) + 7) % 7)}T23:59`
+  if (day >= 0) {
+    const due = `${addDays(today, (day - dowOf(today) + 7) % 7)}T23:59`
+    return due < now ? `${addDays(due.slice(0, 10), 7)}T23:59` : due
+  }
   const m = /^in\s+(\d+(?:\.\d+)?|an?|one)\s*(m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?)$/.exec(t)
   if (!m) return null
   const n = /^\d/.test(m[1]) ? Number(m[1]) : 1
@@ -83,6 +92,32 @@ export function useDueReading(text: string, now: string, today?: string): { due:
   return read.for === t ? { due: read.due, reading: false } : { due: undefined, reading: true }
 }
 
+/** The due picker's quick picks for a due of `value`, none already past. Each keeps the due's time of day while that's
+ * still to come (23 Dec, the audit: due yesterday at 2pm, Today pressed at 4pm was today at 2pm, late still). After
+ * midnight, before your day start, today's end is over: the day that's begun is offered as Tomorrow, as the rest of
+ * the page says it. */
+export function quickDues(value: string | null, today: string, now: string, inherited = false): [string, string | null][] {
+  const friday = addDays(today, (4 - dowOf(today) + 7) % 7 || 7)
+  const on = (day: string) => {
+    const kept = `${day}T${value?.slice(11, 16) || "23:59"}`
+    return kept > now ? kept : `${day}T23:59`
+  }
+  return [
+    ...(endToday(today, now).startsWith(today) ? [["Today", on(today)] as [string, string]] : []),
+    ["Tomorrow", on(addDays(today, 1))],
+    [`${weekday(friday)} ${Number(friday.slice(8, 10))}`, on(friday)],
+    ["In a week", on(addDays(today, 7))],
+    [inherited ? "With its project" : "No due date", null],
+  ]
+}
+
+/** What's typed in a due box and not entered yet: read, still being read, or not a day (`due` undefined). */
+export interface DueTyped {
+  text: string
+  due: string | null | undefined
+  reading: boolean
+}
+
 /** A due date typed the way you'd say it ("fri 5pm", "tomorrow", "oct 30", "in 3 days", "none"), read as you type and
  * set on Enter; quick picks for the usual ones. personal's DuePicker, in place of a month grid and a time box.
  * `value` is local `YYYY-MM-DDTHH:MM` or null. */
@@ -97,8 +132,10 @@ export function DuePicker(props: {
   onSend?: (due: string | null | undefined) => void // Shift-Enter: the due typed, if it reads, and send what it's for
   placeholder?: string
   inherited?: string | null // a step's project's due, which it has while it has none of its own
+  onTyped?: (typed: DueTyped | null) => void // what's typed and not entered, for a form whose own button uses it
+  mixed?: boolean // for several to-dos, whose dues differ: no one due to say or light
 }) {
-  const { value, today, onPick, onDone, autoFocus = true, onEnterEmpty, onSend, placeholder, inherited } = props
+  const { value, today, onPick, onDone, autoFocus = true, onEnterEmpty, onSend, placeholder, inherited, onTyped, mixed } = props
   const now = fromMin(useClock())
   const [text, setText] = useState("")
   const { due, reading } = useDueReading(text, now, today)
@@ -110,14 +147,8 @@ export function DuePicker(props: {
     if (waiting === "send") onSend?.(due)
     else if (due !== undefined) set(due)
   })
-  const friday = addDays(today, (4 - dowOf(today) + 7) % 7 || 7)
-  const quick: [string, string | null][] = [
-    ["Today", `${today}T23:59`],
-    ["Tomorrow", `${addDays(today, 1)}T23:59`],
-    [`${weekday(friday)} ${Number(friday.slice(8, 10))}`, `${friday}T23:59`],
-    ["In a week", `${addDays(today, 7)}T23:59`],
-    [inherited ? "With its project" : "No due date", null],
-  ]
+  const typed = text.trim()
+  useEffect(() => onTyped?.(typed ? { text: typed, due, reading } : null), [typed, due, reading, onTyped])
   const set = (v: string | null) => {
     onPick(v)
     setText("")
@@ -143,7 +174,8 @@ export function DuePicker(props: {
             else if (readable) set(due ?? null)
             else if (reading) setWaiting("enter")
           }
-          if (e.key === "Escape") (e.stopPropagation(), text ? setText("") : onDone?.())
+          // the words first; the box empty, it closes, or what it's in does (23 Dec, the audit: it swallowed the key)
+          if (e.key === "Escape" && (text || onDone)) (e.stopPropagation(), text ? setText("") : onDone?.())
         }}
         placeholder={placeholder ?? "fri 5pm, tomorrow, oct 30, in 3 days…"}
         aria-label="Due"
@@ -155,11 +187,11 @@ export function DuePicker(props: {
       <span data-due-reading style={{ fontSize: 12, color: text.trim() && !readable && !reading ? "var(--fr-due)" : "var(--color-neutral-400)" }}>
         {/* a step with none of its own is due with its project (27 Nov, a user's notes: "Mon 14 Dec 23:59, with its
             project" above "No due date yet.", the same due read two ways, reported in 0.6.4 too) */}
-        {!text.trim() ? (value ? dueSummary(value, today) : inherited ? `${dueSummary(inherited, today)}, with its project. A date here gives it its own.` : "No due date yet.") : reading ? "Reading…" : readable ? `→ ${dueSummary(due ?? null, today)} · Enter to set` : "Can’t read that. Try “fri 5pm” or “oct 30”."}
+        {!text.trim() ? (mixed ? "Each its own." : value ? dueSummary(value, today) : inherited ? `${dueSummary(inherited, today)}, with its project. A date here gives it its own.` : "No due date yet.") : reading ? "Reading…" : readable ? `→ ${dueSummary(due ?? null, today)} · Enter to set` : "Can’t read that. Try “fri 5pm” or “oct 30”."}
       </span>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {quick.map(([label, v]) => (
-          <Chip key={label} on={v === null ? value === null : value?.slice(0, 10) === v.slice(0, 10)} onClick={() => set(v === null || !value ? v : `${v.slice(0, 10)}T${value.slice(11, 16)}`)}>
+        {quickDues(value, today, now, !!inherited).map(([label, v]) => (
+          <Chip key={label} on={!mixed && (v === null ? value === null : value?.slice(0, 10) === v.slice(0, 10))} onClick={() => set(v)}>
             {label}
           </Chip>
         ))}

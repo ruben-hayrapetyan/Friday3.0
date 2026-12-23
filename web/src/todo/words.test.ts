@@ -112,9 +112,11 @@ describe("the list's words and order", () => {
 })
 
 describe("the day typed before Friday's day starts", () => {
-  it("is the day the Today button means", () => {
-    // 00:30 on the 12th, Friday's day still the 11th (it starts at 4am)
-    expect(readRelative("today", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-11T23:59")
+  it("is never a day already over, and tomorrow is the day the Tomorrow button means", () => {
+    // 00:30 on the 12th, Friday's day still the 11th (it starts at 4am). Today was the 11th here, 31 minutes past (23
+    // Dec, the audit): it's the day that's begun, as the add line reads it, and no Today button stands beside it then
+    expect(readRelative("today", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-12T23:59")
+    expect(readRelative("today", "2026-11-11T23:30", "2026-11-11")).toBe("2026-11-11T23:59")
     expect(readRelative("tomorrow", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-12T23:59")
     expect(readRelative("in 3 days", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-14T23:59")
     expect(readRelative("in 2 hours", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-12T02:30")
