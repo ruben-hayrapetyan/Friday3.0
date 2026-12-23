@@ -245,6 +245,25 @@ describe("Diagnose", () => {
   })
 })
 
+describe("Shortcuts", () => {
+  it("Friday's put back take an open question with them, whose words can be read", async () => {
+    const { user } = await openFriday("/settings/shortcuts")
+    await user.click(await screen.findByRole("button", { name: "Change 3 days" }))
+    await user.keyboard("w")
+    const question = screen.getByText("W is Week already: swap them, or pick another.")
+    expect(question.style.color).toBe("var(--fr-warn)") // --fr-mark is for fills: too faint as words in the light
+    await user.click(screen.getByRole("button", { name: "Put back Friday’s shortcuts" }))
+    await waitForSent("settings_set")
+    expect(screen.queryByText(/is Week already/)).toBeNull()
+    const row = document.querySelector('[data-shortcut="three"]') as HTMLElement
+    expect([...row.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual(["3"])
+    // and one waiting for its keys stops waiting
+    await user.click(screen.getByRole("button", { name: "Change 3 days" }))
+    await user.click(screen.getByRole("button", { name: "Put back Friday’s shortcuts" }))
+    expect(screen.queryByText(/Press the new keys/)).toBeNull()
+  })
+})
+
 describe("Calendars", () => {
   const group = (name: string) => screen.findByRole("group", { name: `${name} on your calendar` })
 
