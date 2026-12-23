@@ -3740,6 +3740,23 @@ await test("an empty To-do says what the view leaves out (23 Dec, the audit)") {
     check(words(list([late]), when) == nil && words(list([late]), due) == nil, "shown: nothing to say")
 }
 
+await test("why iCloud can't be reached is said with a plan on the phone too, and once (23 Dec, the audit)") {
+    // signed out, the banner said "goes when it's back", and nothing said to sign in; the first screen said it twice
+    let sign = "Sign in to iCloud in Settings on this iPhone, with the Apple ID your Mac uses."
+    let offline = "This iPhone isn't online.", busy = "iCloud is busy. Friday tries again by itself."
+    let banner = { Phone.cloudWords(iCloud: $0, failed: $1, reachable: $2) }
+    check(banner(nil, nil, true) == nil && banner(sign, nil, true) == nil, "reached: nothing")
+    check(banner(sign, "iCloud can't be reached right now.", false) == "\(sign) What you change waits here.", "\(banner(sign, nil, false) ?? "-")")
+    check(banner(nil, offline, false) == "\(offline) What you change waits here.", "\(banner(nil, offline, false) ?? "-")")
+    check(banner(nil, nil, false) == "Can't reach iCloud. What you change waits here and goes when it's back.", "no reason known")
+    let first = { Phone.firstWords(iCloud: $0, failed: $1) }
+    check(first(nil, nil) == nil && first(sign, offline) == sign, "the account first")
+    check(first(nil, "iCloud can't be reached right now.") == "iCloud can't be reached right now. Friday keeps trying.",
+          first(nil, "iCloud can't be reached right now.") ?? "-")
+    check(first(nil, busy) == busy, first(nil, busy) ?? "-")
+    check(first(nil, offline) == "Can't reach iCloud right now: \(offline) Friday keeps trying.", first(nil, offline) ?? "-")
+}
+
 await test("a meal after midnight stays on the day you're living (23 Dec, the audit)") {
     // at 12:30am dinner left Today's list, and a snack eaten then went as the Mac answered
     var s = snapshotOf(fixture)

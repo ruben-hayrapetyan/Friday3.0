@@ -110,7 +110,7 @@ struct RootView: View {
                       next: "Update it from the App Store, then open it again. Until then, the sample week shows how it works.")
         } else if phone.looked || !linked || phone.iCloud != nil || phone.failed != nil {
             // nothing read: why, when something's wrong (13 Dec, the review: a first read that failed looked forever)
-            NoMacView(said: phone.iCloud ?? phone.failed.map { "Can't reach iCloud right now: \($0) Friday keeps trying." })
+            NoMacView(said: Phone.firstWords(iCloud: phone.iCloud, failed: phone.failed))
         } else {
             LookingView()
         }
@@ -317,6 +317,16 @@ struct NoMacView: View {
     var next = "Friday for Mac is free at"
 
     var body: some View {
+        GeometryReader { screen in
+            ScrollView {  // large type is taller than the screen (23 Dec, the audit); when it fits, as it was
+                all.frame(minHeight: screen.size.height, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Look.desk)
+    }
+
+    private var all: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 FridayRing(size: 26)
@@ -348,7 +358,6 @@ struct NoMacView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Look.desk)
     }
 }
 
@@ -378,7 +387,9 @@ struct Banners: View {
             }
         } else if !phone.reachable || phone.newerMac || old || phone.unsent != nil {
             VStack(alignment: .leading, spacing: 4) {
-                if !phone.reachable { Text("Can't reach iCloud. What you change waits here and goes when it's back.") }
+                if let words = Phone.cloudWords(iCloud: phone.iCloud, failed: phone.failed, reachable: phone.reachable) {
+                    Text(words).accessibilityIdentifier("unreachable")
+                }
                 if phone.reachable, let unsent = phone.unsent {  // the zone reads, but a change won't save (full, say)
                     Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
                 }

@@ -151,6 +151,12 @@ def test_a_toast_ends_only_itself() -> None:
     assert "do { try await Task.sleep(nanoseconds: 6_000_000_000) } catch { return }" in toast
 
 
+def test_the_first_screen_scrolls_when_its_words_are_large() -> None:
+    first = piece("Sources/Screens.swift", "struct NoMacView: View")
+    assert "ScrollView {" in first and "minHeight: screen.size.height" in first
+    assert ".scrollBounceBehavior(.basedOnSize)" in first, "still, when it all fits"
+
+
 def test_the_other_meals_wrap_when_they_dont_fit() -> None:
     meals = piece("Sources/MealsSleep.swift", "private func mealsCard(")
     wraps = after(meals, "ViewThatFits(in: .horizontal)")
