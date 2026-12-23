@@ -62,7 +62,8 @@ export function EndsChoice(props: { end: End; today: string; left?: number | nul
         value={end.last || end.times ? "now" : "never"}
         onPick={(v) => {
           setAsking(v === "date" || v === "times" ? v : null)
-          if (v === "never") onPick({ last: null, times: null })
+          // picked where it's so already, nothing changes (23 Dec, the audit: sent, it took off an end the calendar had)
+          if (v === "never" && (end.last || end.times)) onPick({ last: null, times: null })
           if (v === "month") onPick({ last: month, times: null })
           if (v === "break" && next) onPick({ last: addDays(next.start, -1), times: null })
         }}

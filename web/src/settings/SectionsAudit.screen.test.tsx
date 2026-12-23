@@ -175,6 +175,25 @@ describe("Schedule", () => {
   })
 })
 
+describe("Repeating", () => {
+  const found = [
+    { batch: "b1", title: "Bio study group", pattern: "Every Tuesday, 6pm", calendar: "Personal", count: 8, kind: "Event", tag: "BIO 1010" },
+    { batch: "b2", title: "Run club", pattern: "Every Saturday, 9am", calendar: "Clubs", count: 5, kind: "Event", tag: null },
+  ]
+
+  it("Never picked for one that has no end sends nothing", async () => {
+    // it was sent, and on a calendar Friday writes to it took off the end the calendar had
+    const { user } = await openFriday("/settings/repeating")
+    const ends = await screen.findByRole("button", { name: "Ends, CHEM 2090 Lab" })
+    expect(ends.textContent).toContain("Never")
+    sent.length = 0
+    await user.click(ends)
+    await user.click(screen.getByRole("option", { name: "Never" }))
+    expect(screen.queryByRole("option", { name: "Never" })).toBeNull()
+    expect(sentAs("series_end")).toEqual([])
+  })
+})
+
 describe("Calendars", () => {
   const group = (name: string) => screen.findByRole("group", { name: `${name} on your calendar` })
 
