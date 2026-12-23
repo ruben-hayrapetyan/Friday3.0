@@ -23,12 +23,13 @@ export function signInAgain(account: GoogleAccount, calendars: GoogleCalendar[])
   return null
 }
 
-/** The accounts; the demo's stand-in Google can't be removed or signed in again. */
-export function AccountList({ accounts, calendars, demo = false }: { accounts: GoogleAccount[]; calendars: GoogleCalendar[]; demo?: boolean }) {
+/** The accounts; the demo's stand-in Google can't be removed or signed in again. `justNow`: a sign-in here has just
+ * finished, so what Google said before it isn't asked again until the next reading (23 Dec, the audit). */
+export function AccountList({ accounts, calendars, demo = false, justNow = false }: { accounts: GoogleAccount[]; calendars: GoogleCalendar[]; demo?: boolean; justNow?: boolean }) {
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       {accounts.map((a) => (
-        <Account key={a.email} account={a} calendars={calendars.filter((c) => inAccount(c, a.email))} why={demo ? null : signInAgain(a, calendars)} removable={!demo} />
+        <Account key={a.email} account={a} calendars={calendars.filter((c) => inAccount(c, a.email))} why={demo || justNow ? null : signInAgain(a, calendars)} removable={!demo} />
       ))}
     </div>
   )

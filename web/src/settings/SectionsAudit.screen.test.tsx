@@ -602,4 +602,22 @@ describe("Google's own connection", () => {
     const words = await within(dialog).findByText(/^Google's calendars appear after the first sync/)
     expect(words.textContent).toContain("(Settings → Integrations → Google Calendar)")
   })
+
+  it("signed in again, the account stops asking for it as its card does, until its calendars are read again", async () => {
+    // the card said Connected and the account's row still "Google stopped letting Friday into this account"
+    await yourOwn()
+    const calendars = await friday.q<Settings[]>("google_calendars")
+    undo.push(answer("google_calendars", () => ({ json: calendars.map((c) => (c.name === "Canvas" ? { ...c, error: "RefreshError: invalid_grant" } : c)) })))
+    let state = "idle"
+    undo.push(answer("google_connect_status", () => ({ json: { ...access, state } })))
+    const { client, dialog } = await openIntegration(/^Google Calendar/, "Google Calendar")
+    const stopped = /^Google stopped letting Friday into this account/
+    expect(await within(dialog).findByText(stopped)).toBeTruthy()
+    state = "waiting"
+    await client.invalidateQueries()
+    expect(within(dialog).getByText(stopped)).toBeTruthy() // not before it's done
+    state = "connected"
+    await client.invalidateQueries()
+    await waitFor(() => expect(within(dialog).queryByText(stopped)).toBeNull())
+  })
 })

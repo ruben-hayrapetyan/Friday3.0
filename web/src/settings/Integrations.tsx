@@ -475,7 +475,7 @@ function Google() {
           Most people don't need this: add your Google account to this Mac for its calendars (Calendars on this Mac, at the top), and connect Gmail with an app password (the Gmail card). This is only for someone with a Google Cloud project of their own.
         </span>
       )}
-      {connected && <AccountList accounts={accounts} calendars={calendars} demo={!!status?.demo} />}
+      {connected && <AccountList accounts={accounts} calendars={calendars} demo={!!status?.demo} justNow={access?.justNow} />}
       {access && !status?.demo && <ConnectGoogle why={connected ? another : undefined} done="Switch on the calendars Friday should read below." />}
       {connected && <Calendars />}
       {connected && gcal && (
