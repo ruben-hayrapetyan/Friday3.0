@@ -130,9 +130,22 @@ struct GlanceFeed: Codable, Equatable {
     var look: Snapshot.LookOut = .standard
     var entries: [Entry] = []
 
-    /// Now, each start and end of what's planned within `hours`, and when a timer's estimate runs out, then every 15
-    /// minutes past it for two hours, as its ring goes on into red.
-    static func make(_ s: Snapshot, from moment: Date, hours: Double = 12) -> GlanceFeed {
+    /// What a widget draws from `now`: what's showing now (the last moment before it), then a day of what's after, and
+    /// when to ask for more: at the last of those, an hour away at least. 23 Dec, the last audit: with nothing ahead it
+    /// asked again at once, over and over, and iOS stops answering a widget that asks too often.
+    func timeline(from now: Date) -> (entries: [Entry], again: Date) {
+        let day = now.addingTimeInterval(24 * 3600)
+        let before = entries.last { $0.date <= now }
+        let shown = (before.map { [Entry(date: now, glance: $0.glance)] } ?? [])
+            + entries.filter { $0.date > now && $0.date < day }
+        let more = entries.contains { $0.date >= day } ? day.addingTimeInterval(-3600) : shown.last?.date ?? now
+        return (shown, max(more, now.addingTimeInterval(3600)))
+    }
+
+    /// Now, each start and end of what's planned within `hours` (the snapshot's whole week, so a widget is right with the
+    /// Mac out of reach: 23 Dec, the last audit, it kept showing what was on 12 hours in), and when a timer's estimate
+    /// runs out, then every 15 minutes past it for two hours, as its ring goes on into red.
+    static func make(_ s: Snapshot, from moment: Date, hours: Double = 7 * 24) -> GlanceFeed {
         let until = moment.addingTimeInterval(hours * 3600)
         var moments: Set<Date> = [moment]
         for block in s.plan.blocks + s.eventsOn {

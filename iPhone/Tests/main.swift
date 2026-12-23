@@ -2587,14 +2587,37 @@ await test("next: an event on two calendars is said once (23 Dec, the last audit
     check(([g.title] + g.then.map(\.title)).filter { $0 == "Chem lab" }.count == 1, "once: \(g)")
 }
 
+await test("widgets: right for the week without the Mac, a day given at a time (23 Dec, the last audit)") {
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    let lab = ((fixture["plan"] as! [String: Any])["fixed"] as! [[String: Any]]).first { $0["title"] as? String == "Chem lab" }!
+    let talk = lab.merging(["id": 9002, "title": "Talk", "start": "2026-10-22T10:00", "end": "2026-10-22T11:00"]) { $1 }
+    let feed = GlanceFeed.make(withLab({ _ in }, also: [talk]), from: at93947)
+    check(feed.entries.contains { $0.date == at("2026-10-22T10:00") } && feed.entries.contains { $0.date == at("2026-10-22T11:00") },
+          "Thursday's talk, left on Monday")
+    let monday = feed.timeline(from: at93947)
+    check(monday.entries.first?.date == at93947 && monday.entries.allSatisfy { $0.date < at93947.addingTimeInterval(86_400) },
+          "a day of it at a time: \(monday.entries.map(\.date))")
+    check(monday.again >= at93947.addingTimeInterval(3600) && monday.again <= at93947.addingTimeInterval(86_400), "asked again within the day")
+    let wednesday = feed.timeline(from: at("2026-10-21T20:00"))
+    check(wednesday.entries.first?.glance.title == "Talk" && wednesday.entries.first?.date == at("2026-10-21T20:00"),
+          "Wednesday night, the phone off the network since Monday: \(wednesday.entries.map(\.glance.title))")
+    check(wednesday.entries.contains { $0.glance.kind == .on && $0.glance.title == "Talk" && $0.date == at("2026-10-22T10:00") }, "on at 10am")
+    let after = feed.timeline(from: at("2026-10-23T09:00"))
+    check(after.entries.map(\.glance.kind) == [.nothing], "nothing left: \(after.entries.map(\.glance.kind))")
+    check(after.again == at("2026-10-23T10:00"), "asked in an hour, never at once over and over: \(after.again)")
+    let soon = feed.timeline(from: at("2026-10-22T10:55"))
+    check(soon.again == at("2026-10-22T11:55"), "its last moment 5 minutes off: still an hour")
+    check(GlanceFeed().timeline(from: at93947).entries.isEmpty, "none left by the app: none")
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment
-    let shown = MacGlanceFeed.entries(s, from: later)
+    let shown = MacGlanceFeed.timeline(s, from: later).entries
     check(shown.first?.date == later, "what's showing now, from now: \(String(describing: shown.first?.date))")
     check(shown.first?.glance == Glance.of(s, at: later), "as Glance says now")
     check(shown.dropFirst().allSatisfy { $0.date > later }, "then each moment after")
-    check(shown.dropFirst().map(\.date) == GlanceFeed.make(s, from: later).entries.map(\.date).filter { $0 > later }, "the phone's own")
+    check(shown == GlanceFeed.make(s, from: later).timeline(from: later).entries, "the phone's own")
     let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("friday-mac-glances-\(UUID().uuidString)")
     try? LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!.write(to: file, atomically: true, encoding: .utf8)
     check(MacGlanceFeed.snapshot(at: file)?.today == "2026-10-19", "read as Friday on the Mac left it")
