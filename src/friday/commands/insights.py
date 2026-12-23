@@ -128,11 +128,13 @@ def heatmap(ctx: Ctx, since: str) -> tuple[list[list[int]], list[int]]:
 
 
 def best_hours(grid: list[list[int]], hours: list[int]) -> str | None:
-    """The busiest weekday and its best two hours, as a sentence; `hours`, each column's hour."""
+    """The two hours on the map with the most work in them, as a sentence; `hours`, each column's hour. The map's, not
+    the busiest day's (24 Dec: a day with more in all, spread out, was named above a darker Tuesday afternoon)."""
     total = sum(map(sum, grid))
     if total < 120:
         return None
-    day = max(range(7), key=lambda d: sum(grid[d]))
-    hour = hours[max(range(len(grid[day]) - 1), key=lambda h: grid[day][h] + grid[day][h + 1])]
+    twos = ((grid[d][i] + grid[d][i + 1], d, i) for d in range(7) for i in range(len(hours) - 1))
+    _, day, at = max(twos, key=lambda two: two[0])
+    hour = hours[at]
     start, end = clock_time(f"{hour:02d}:00"), clock_time(f"{(hour + 2) % 24:02d}:00")
     return f"You get the most done on {DAYS[day]}, {start} to {end}."
