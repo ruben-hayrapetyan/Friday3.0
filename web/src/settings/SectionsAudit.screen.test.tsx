@@ -205,6 +205,46 @@ describe("a note about you", () => {
   })
 })
 
+describe("Diagnose", () => {
+  const problem = (n: number) => ({ at: `2026-11-0${n}T09:00`, where: "Reminders", what: `Trouble ${n}`, detail: `detail of ${n}` })
+
+  it("a problem opened stays the one open when a newer one comes", async () => {
+    let problems = [problem(2), problem(1), problem(1)] // two alike: each its own
+    undo.push(answer("problems", () => ({ json: problems })))
+    const { user, client } = await openFriday("/settings/advanced")
+    const list = await screen.findByRole("list", { name: "What went wrong" })
+    await user.click(await within(list).findByRole("button", { name: /Trouble 2/ }))
+    expect(within(list).getByText("detail of 2")).toBeTruthy()
+    problems = [problem(3), ...problems]
+    await client.invalidateQueries({ queryKey: ["problems"] })
+    await within(list).findByRole("button", { name: /Trouble 3/ })
+    expect(within(list).getByText("detail of 2")).toBeTruthy()
+    expect(within(list).queryByText("detail of 3")).toBeNull()
+    await user.click(within(list).getAllByRole("button", { name: /Trouble 1/ })[1])
+    expect(within(list).getAllByText("detail of 1")).toHaveLength(1)
+  })
+
+  it("says why the report couldn't be copied, and shows it to copy by hand", async () => {
+    // the button did nothing and said nothing
+    undo.push(answer("problems", () => ({ json: [problem(1)] })))
+    undo.push(answer("diagnose", () => ({ status: 500, json: { message: "Friday's log can't be read" } })))
+    const { user } = await openFriday("/settings/advanced")
+    const copy = (await screen.findByRole("button", { name: "Copy for a bug report" })) as HTMLButtonElement
+    await user.click(copy)
+    expect(await screen.findByText("Friday's log can't be read")).toBeTruthy()
+    expect(screen.queryByText("Copied: paste it into your report")).toBeNull()
+    await waitFor(() => expect(copy.disabled).toBe(false))
+    undo.pop()!()
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("no", "NotAllowedError"))
+    undo.push(() => write.mockRestore())
+    await user.click(copy)
+    const box = (await screen.findByRole("textbox", { name: "The report" })) as HTMLTextAreaElement
+    expect(box.value).toContain("Reminders: Trouble 1")
+    expect(box.readOnly).toBe(true)
+    expect(screen.getByText("Friday couldn't copy it here: copy it from this box.")).toBeTruthy()
+  })
+})
+
 describe("Calendars", () => {
   const group = (name: string) => screen.findByRole("group", { name: `${name} on your calendar` })
 
