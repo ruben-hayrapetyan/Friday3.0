@@ -68,7 +68,8 @@ class Anthropic:
     [
         (lambda: command(ended(out=json.dumps({"is_error": True, "result": LIMIT}))), LIMIT),
         (lambda: command(ended(1, err="Invalid API key. Please run /login")), "sign in; then ask again"),
-        (lambda: command(subprocess.TimeoutExpired("claude", 180)), "The AI didn't answer in time"),
+        (lambda: command(subprocess.TimeoutExpired("claude", 180)),
+         "The claude command didn't answer within 3 minutes. Try again in a moment."),
         (lambda: service(httpx.Response(401, json={"error": {"message": "Incorrect API key provided"}})),
          "Incorrect API key provided"),
         (lambda: service(httpx.Response(402, json={"error": {"message": "Insufficient credits"}})),

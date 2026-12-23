@@ -166,19 +166,24 @@ describe("what changed", () => {
 // each with nothing else running, and in a full run the dialog hadn't answered in the 20 s they gave it (both
 // failed). They wait for the plan first, as a page does (friday.planned), then this long for the dialog's answer.
 const ANSWERED = 60_000
+/** Waits until it has said what gives: what's late, what's past a due that can slip, or neither. In the dialog itself:
+ * the Plan page under it says what's past its due in the same words. */
+async function told() {
+  const dialog = await screen.findByRole("dialog", { name: "What gives when it can't all fit" })
+  await waitFor(() => expect(within(dialog).queryByText(/^(Working|Couldn’t work) out what could give$/)).toBeNull(), { timeout: ANSWERED })
+}
 
 describe("what gives when it can't all fit", () => {
   it("says everything fits when nothing is late", async () => {
-    const triage = await friday.q<{ late: Record<string, number> }>("triage")
-    const { user } = await openFriday("/?triage")
-    expect(await screen.findByRole("dialog", { name: "What gives when it can't all fit" })).toBeTruthy()
-    if (Object.keys(triage.late).length) return
-    expect(await screen.findByText("Everything fits", {}, { timeout: 15_000 })).toBeTruthy()
+    const { user, client } = await openFriday("/?triage")
+    await told()
+    client.setQueryData(["triage"], { late: {}, late_ids: [], late_items: [], slipping: [], options: [], events: [] }) // at whatever hour it runs
+    expect(await screen.findByText("Everything fits")).toBeTruthy()
     expect(screen.getByText("Nothing is going late.")).toBeTruthy()
     expect(screen.getByRole("button", { name: /^Apply/ }).hasAttribute("disabled")).toBe(true)
     await user.click(screen.getByRole("button", { name: "Close" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-  })
+  }, 90_000)
 
   it("with work going late, offers options best first, and applies the one you pick with an Undo", async () => {
     // a long piece of work, in as many sittings as it takes, due in two days: too much to fit, at any hour the test runs
@@ -224,10 +229,11 @@ describe("what gives when it can't all fit", () => {
     const club = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Club meeting", when: "fixed", start: `${dayOn(1)}T07:00`, end: `${dayOn(1)}T08:00` })).result.item.id
     await friday.planned()
     const { user, client } = await openFriday("/?triage")
-    await screen.findByText(/ won’t make it$|Everything fits/, {}, { timeout: ANSWERED })
+    await told()
     client.setQueryData(["triage"], {
       late: { "Late report": 2 },
       late_ids: [report],
+      late_items: [{ item_id: report, title: "Late report", hours: 2, due: `${dayOn(1)}T09:00`, planned: true, waiting: [], waits_for: null }],
       options: [{ action: "Work through Club meeting (Tue 7am)", steps: [{ command: "event_choice", input: { id: club, choice: "through" } }], late_hours_saved: 1, side_effects: ["You've worked through it before"], skip_title: "Club meeting" }],
       events: [{ id: club, title: "Club meeting", start: `${dayOn(1)}T07:00`, end: `${dayOn(1)}T08:00` }],
     })
@@ -246,8 +252,8 @@ describe("what gives when it can't all fit", () => {
   it("says so when nothing it tried would help, and where to go from there", async () => {
     await friday.planned()
     const { client } = await openFriday("/?triage")
-    await screen.findByText(/ won’t make it$|Everything fits/, {}, { timeout: ANSWERED })
-    client.setQueryData(["triage"], { late: { "brain dump study": 2 }, options: [] }) // the answer the notes saw
+    await told()
+    client.setQueryData(["triage"], { late: { "brain dump study": 2 }, late_items: [{ item_id: 1, title: "brain dump study", hours: 2, due: null, planned: true, waiting: [], waits_for: null }], options: [] }) // the answer the notes saw
     expect(await screen.findByText("brain dump study won’t make it")).toBeTruthy()
     expect(screen.queryByText("Pick what gives")).toBeNull()
     expect(screen.getByText("Nothing to pick")).toBeTruthy()
