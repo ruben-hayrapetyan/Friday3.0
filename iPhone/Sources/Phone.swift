@@ -350,7 +350,10 @@ final class Phone: ObservableObject {
     }
 
     func mealSkip(_ kind: String) async {
-        await send("meal_skip", ["kind": kind], shows: .mealSkipped(kind: kind, day: String(localNow.prefix(10))))
+        // its day too (23 Dec, the audit: the Mac took it for the day it got it, and skipped the next day's), the one you're
+        // living: at 1am still the day before's, as the Mac says it
+        let day = (snapshot?.words ?? Words()).planningDay(localNow)
+        await send("meal_skip", ["kind": kind, "date": day], shows: .mealSkipped(kind: kind, day: day))
     }
 
     /// Done with work, going to bed, up, ready to work: the Mac's sleep taps.

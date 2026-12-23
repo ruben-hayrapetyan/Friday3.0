@@ -2931,6 +2931,18 @@ await test("a time you worked opens its own card, not the planned block it cover
     check(s.live(planned, now: "2026-10-19T09:31") == planned, "a planned one: as before")
 }
 
+await test("a meal skipped on the phone is that day's, however late the Mac gets it (23 Dec, the audit)") {
+    // only its kind was sent: Monday's dinner skipped at 9pm, the Mac opened on Tuesday, and Tuesday's was skipped
+    defer { Clock.hold(nil) }
+    for (now, day) in [("2026-10-19T21:00", "2026-10-19"), ("2026-10-20T01:30", "2026-10-19"), ("2026-10-20T04:00", "2026-10-20")] {
+        let (phone, zone) = await linked()
+        Clock.hold(Words.date(now, in: ny))
+        await phone.mealSkip("dinner")
+        check(input(zone.commands[0])["date"] as? String == day, "\(now): \(input(zone.commands[0]))")
+        check(phone.shown?.meals?.days?.first?.date == day, "\(now): shown on the same day: \(phone.shown?.meals?.days ?? [])")
+    }
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment
