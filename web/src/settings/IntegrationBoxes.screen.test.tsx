@@ -145,3 +145,24 @@ describe("the AI's check", () => {
     await friday.c("settings_set", { key: "llm", value: { model: "claude-sonnet-5-5" } })
   })
 })
+
+describe("pressed twice, once", () => {
+  // 23 Dec, the audit: "Apple Reminders" and "Apple Reminders 2", and a school link refused although it was added
+  it("connects what the Mac app reads one time", async () => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
+    undo.push(answer("integration_connect", () => done({ message: "Connected", source: null })))
+    const held = holdCommand("integration_connect")
+    try {
+      const { user, dialog } = await openBox("Things")
+      sent.length = 0
+      const connect = within(dialog).getByRole("button", { name: "Connect" }) as HTMLButtonElement
+      await user.dblClick(connect)
+      expect(connect.disabled).toBe(true)
+      held.release()
+      await waitFor(() => expect(connect.disabled).toBe(false))
+      expect(sends("integration_connect")).toHaveLength(1)
+    } finally {
+      held.restore()
+    }
+  })
+})

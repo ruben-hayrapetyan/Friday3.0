@@ -370,6 +370,7 @@ function ScriptConnect({ entry }: { entry: Entry }) {
 /** One read by the Mac app itself (Apple Reminders): its steps and Connect; macOS asks the rest. */
 function MacConnect({ entry }: { entry: Entry }) {
   const connect = useCommand("integration_connect", { label: (o) => o.result.message })
+  const [busy, once] = useOnce() // pressed twice, a second of the same (23 Dec, the audit: "Apple Reminders 2")
   const here = inMacApp()
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -378,7 +379,7 @@ function MacConnect({ entry }: { entry: Entry }) {
           <li key={s}>{s}</li>
         ))}
       </ol>
-      <button className="btn btn-primary" onClick={() => connect({ kind: entry.id, token: "" })} disabled={!here} style={{ fontSize: 12, alignSelf: "flex-start" }}>
+      <button className="btn btn-primary" onClick={() => once(() => connect({ kind: entry.id, token: "" }))} disabled={!here || busy} style={{ fontSize: 12, alignSelf: "flex-start" }}>
         Connect
       </button>
       <span className="fr-kicker">

@@ -74,3 +74,14 @@ def test_the_mac_app_is_asked_for_things_only_while_things_is_connected(w: World
     w.connect()
     assert w.app.do("reminder_writes", kind="things")["wanted"] is True
     assert w.app.do("reminder_writes")["wanted"] is False  # Reminders' own ask is apart: not connected
+
+
+def test_connected_again_its_one_box_stays_the_one(w: World) -> None:
+    """23 Dec, the audit: Connect pressed twice made "Things 2" beside it, each reading and ticking the same to-dos."""
+    first = w.connect()
+    again = w.app.do("integration_connect", kind="things", token="")
+    assert again["source"]["id"] == first and again["message"] == "Things is connected"
+    assert [c["name"] for c in w.app.do("integrations")] == ["Things"]
+    w.app.do("integration_disconnect", id=first, keep=True)
+    assert w.app.do("integration_connect", kind="things", token="")["message"].startswith("Things connected:")
+    assert len(w.app.do("integrations")) == 1
