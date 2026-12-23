@@ -6,11 +6,11 @@ import { query } from "@/api/client"
 import { Chip, Icon, Seg, useMenuClose } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useSteps } from "@/hooks/useSteps"
-import { clockTime, dayLabel, dur, parseLength, weekday } from "@/lib/format"
+import { clockTime, dayLabel, dur, monthDay, parseLength, weekday } from "@/lib/format"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { addDays, fromMin, toMin } from "@/lib/time"
 import { fitHint } from "@/lib/fitHint"
-import { timesSaid } from "@/shell/repeats"
+import { splitCount, timesSaid } from "@/shell/repeats"
 
 const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -230,6 +230,7 @@ export function LengthInput({ value, onPick, width = 110, label = "Length", plac
     const takes = text !== null && typed !== null && !short && !over.current
     over.current = true
     setText(null)
+    if (takes) onPick(typed)
   }
   return (
     <span style={{ display: "inline-flex", flexDirection: "column", gap: 2, flex: "none", maxWidth: "100%", width: fill ? "100%" : undefined }}>
@@ -324,19 +325,15 @@ export interface Repeat {
 
 const RRULE_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 const NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 /** How often it comes back: a few quick picks, chosen days, or a number of times a week. */
 export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Repeat) => void }) {
   const [mode, setMode] = useState<"days" | "times">(value.perWindow ? "times" : "days")
-  const [ends, setEnds] = useState<number | null>(countOf(value.every))
-  const days = daysOf(value.every)
+  const [ends, setEnds] = useState<string>(repeatEnd(value.every))
+  const days = repeatDays(value.every)
   const times = value.perWindow ?? 3
-  const withEnd = (every: string | null, count: number | null): string | null => {
-    if (!every || !count) return every
-    const rule = toRrule(every)
-    return rule ? `rrule:${rule};COUNT=${count}` : every
-  }
-  const setDays = (next: number[]) => onPick({ every: next.length ? withEnd(next.map((d) => NAMES[d]).join(","), ends) : null, perWindow: null })
+  const setDays = (next: number[]) => onPick({ every: onDaysToo(value.every, next, ends), perWindow: null })
   const quick: [string, Repeat][] = [
     ["Once", { every: null, perWindow: null }],
     ["Every day", { every: "day", perWindow: null }],
@@ -350,7 +347,7 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {quick.map(([label, r]) => (
-          <Chip key={label} on={r.every === stripCount(value.every) && r.perWindow === value.perWindow} onClick={() => onPick({ ...r, every: withEnd(r.every, ends) })}>
+          <Chip key={label} on={r.every === stripEnd(value.every) && r.perWindow === value.perWindow} onClick={() => onPick({ ...r, every: withEnd(r.every, ends) })}>
             {label}
           </Chip>
         ))}
@@ -371,6 +368,8 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
             return (
               <button
                 key={d}
+                aria-label={DAYS[i]}
+                aria-pressed={on}
                 onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i].sort())}
                 style={{ width: 32, height: 32, border: 0, borderRadius: "50%", background: on ? "var(--color-accent)" : "transparent", color: on ? "var(--fr-ink)" : "var(--color-text)", boxShadow: on ? "none" : "inset 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent)", font: "inherit", fontSize: 12, cursor: "pointer" }}
               >
@@ -396,10 +395,11 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
         {[null, 5, 10, 20].map((n) => (
           <Chip
             key={String(n)}
-            on={ends === n}
+            on={ends === (n ? `;COUNT=${n}` : "")}
             onClick={() => {
-              setEnds(n)
-              onPick({ every: withEnd(stripCount(value.every), n), perWindow: value.perWindow })
+              const end = n ? `;COUNT=${n}` : ""
+              setEnds(end)
+              onPick({ every: withEnd(stripEnd(value.every), end), perWindow: value.perWindow })
             }}
           >
             {n ? `After ${n} times` : "Never"}
@@ -411,14 +411,35 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
   )
 }
 
-function stripCount(every: string | null): string | null {
+/** A repeat's end as its rule says it: ";COUNT=5", ";UNTIL=20261230T235959", or "" for never. */
+export const repeatEnd = (every: string | null): string => /;(COUNT|UNTIL)=[^;]+/.exec(every ?? "")?.[0] ?? ""
+
+/** `every` with that end. */
+function withEnd(every: string | null, end: string): string | null {
+  const rule = every && end ? toRrule(every) : null
+  return rule ? `rrule:${rule}${end}` : every
+}
+
+/** A repeat without its end, in the add line's own words where it has them ("day", "weekdays", "mon,wed"). */
+function stripEnd(every: string | null): string | null {
   if (!every?.startsWith("rrule:")) return every
-  const rule = every.slice(6).replace(/;COUNT=\d+/, "")
+  const rule = every.slice(6).replace(/;(COUNT|UNTIL)=[^;]+/, "")
   const days = /^FREQ=WEEKLY;BYDAY=([A-Z,]+)$/.exec(rule)
   if (rule === "FREQ=DAILY") return "day"
   if (rule === "FREQ=WEEKLY") return "week"
   if (days) return days[1] === "MO,TU,WE,TH,FR" ? "weekdays" : days[1].split(",").map((d) => NAMES[RRULE_DAYS.indexOf(d)]).join(",")
   return `rrule:${rule}`
+}
+
+/** How many weeks apart a repeat's weeks are: 1 for every week, and for any that isn't by the week. */
+const weeksApart = (every: string | null): number => Number(/^rrule:FREQ=WEEKLY;INTERVAL=(\d+)/.exec(every ?? "")?.[1] ?? 1)
+
+/** The repeat on `days` (Monday 0) instead, as many weeks apart as it was and with `end`; none with no days. */
+export function onDaysToo(every: string | null, days: number[], end: string): string | null {
+  if (!days.length) return null
+  const apart = weeksApart(every)
+  if (apart === 1) return withEnd(days.map((d) => NAMES[d]).join(","), end)
+  return `rrule:FREQ=WEEKLY;INTERVAL=${apart};BYDAY=${days.map((d) => RRULE_DAYS[d]).join(",")}${end}`
 }
 
 function toRrule(every: string): string | null {
@@ -430,32 +451,30 @@ function toRrule(every: string): string | null {
   return every.startsWith("rrule:") ? every.slice(6) : null
 }
 
-function countOf(every: string | null): number | null {
-  const m = every ? /COUNT=(\d+)/.exec(every) : null
-  return m ? Number(m[1]) : null
-}
-
-function daysOf(every: string | null): number[] {
-  const plain = stripCount(every)
+/** The days of the week a repeat falls on, Monday 0. */
+export function repeatDays(every: string | null): number[] {
+  const plain = stripEnd(every)
   if (plain === "weekdays") return [0, 1, 2, 3, 4]
   if (plain === "day") return [0, 1, 2, 3, 4, 5, 6]
-  return (plain ?? "")
-    .split(",")
-    .map((n) => NAMES.indexOf(n))
-    .filter((i) => i >= 0)
+  const apart = /^rrule:FREQ=WEEKLY;INTERVAL=\d+;BYDAY=([A-Z,]+)$/.exec(plain ?? "")
+  return (apart ? apart[1].split(",").map((d) => RRULE_DAYS.indexOf(d)) : (plain ?? "").split(",").map((n) => NAMES.indexOf(n))).filter((i) => i >= 0)
 }
 
+/** A repeat in words. One every few weeks says its day and one with a last day says that (23 Dec, the audit: "read ch 4
+ * every other tue" and "gym every fri until dec 30" were only "Repeats", with "Never" lit under Ends). */
 export function repeatSummary(r: Repeat): string {
   if (!r.every) return "Once."
-  const count = countOf(r.every)
-  const end = count ? `, ${timesSaid(count)}` : ""
+  const { count, until } = splitCount(r.every)
+  const end = count ? `, ${timesSaid(count)}` : until ? `, until ${monthDay(until)}` : ""
   if (r.perWindow) return `${timesSaid(r.perWindow)} a week${end}. Friday picks the days.`
-  const plain = stripCount(r.every)
+  const plain = stripEnd(r.every)
   if (plain === "day") return `Every day${end}.`
   if (plain === "week") return `Every week${end}.`
   if (plain === "weekdays") return `Every weekday${end}.`
-  const days = daysOf(r.every)
-  if (days.length) return `Every ${days.map((d) => DOWS[d]).join(", ")}${end}.`
+  const days = repeatDays(r.every).map((d) => DOWS[d])
+  const apart = weeksApart(r.every)
+  if (days.length && apart === 1) return `Every ${days.join(", ")}${end}.`
+  if (days.length) return `${apart === 2 ? (days.length === 1 ? "Every other" : "Every other week on") : `Every ${apart} weeks on`} ${days.join(", ")}${end}.`
   return `${everyN(plain ?? "") ?? "Repeats"}${end}.`
 }
 
