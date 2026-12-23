@@ -236,8 +236,15 @@ def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None) -> None:
         return
     to = job["calendar_id"] or ""
     if to in mac_calendar_ids(ctx.conn, ctx.user_id) and event is not None:
-        relink(ctx.conn, link, to, "mac", google_shape(event)["id"], ctx.user_id)
+        shaped = google_shape(event)
+        relink(ctx.conn, link, to, "mac", shaped["id"], ctx.user_id)
         settle(ctx, job, event)
+        # and in the last reading the Mac posted, as for a new one (`adopt`): read before the next came, that one, from
+        # before the move, said it was gone from where it is now, and dropped it (23 Dec, the audit)
+        posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
+        if link.calendar_id in posted:
+            posted[link.calendar_id] = [e for e in posted[link.calendar_id] if e.get("id") != link.event_id]
+        put(ctx, "mac_events", with_event(posted, to, shaped))
     else:
         land(ctx.conn, job["item_id"], link, to, ctx.now_utc, ctx.user_id)
 
@@ -274,12 +281,16 @@ def adopt(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> Item | None:
     remember(ctx.conn, source["id"], shaped, ctx.now_utc, ctx.user_id, made)
     # and the last reading the Mac posted has it, as `settle` does for a changed one: read by the sync job before the
     # next reading came, that one (from before it was made) said it was gone, and dropped it (6 Dec, a birthday)
-    posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
-    mine = posted.get(job["calendar_id"])
+    put(ctx, "mac_events", with_event(kv_get(ctx.conn, "mac_events", {}, ctx.user_id), job["calendar_id"], shaped))
+    return made
+
+
+def with_event(posted: dict[str, list[dict[str, Any]]], calendar: str, shaped: dict[str, Any]) -> dict[str, Any]:
+    """The Mac's last reading with an event on `calendar` too, made or moved there since."""
+    mine = posted.get(calendar)
     if mine is not None and all(e.get("id") != shaped["id"] for e in mine):
         mine.append(shaped)
-        put(ctx, "mac_events", posted)
-    return made
+    return posted
 
 
 def settle(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:

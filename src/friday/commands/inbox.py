@@ -25,9 +25,11 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.api.views import DocumentOut, InboxOut, SetAsideOut, SourceOut, SuggestionOut
-from friday.commands.duplicates import RESTORED, set_aside_waiting
+from friday.commands import copies
+from friday.commands.duplicates import RESTORED, returning, set_aside_waiting
 from friday.commands.fields import require_item
 from friday.commands.items import add, drop, edit, find_item, guessed_minutes
+from friday.commands.lastread import last_read
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import attach_to_series, imported_fields, load_series, series_stop
 from friday.core.dates import day_words, moment_words
@@ -305,6 +307,9 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
             series_stop(ctx, SeriesRef(id=item.series_id))
             return item.id if one(ctx.conn, "SELECT 1 FROM items WHERE id = ?", [item.id]) else None
         return drop(ctx, ItemRef(id=fields["id"])).item.id
+    back = came_back(ctx, suggestion, fields) if calendar in CALENDARS and suggestion["command"] == "add" else None
+    if back is not None:  # on a calendar again: the same event, as that calendar has it now
+        suggestion, fields = suggestion | {"command": "edit"}, fields | {"id": back}
     if suggestion["command"] == "edit" or suggestion["duplicate_of"]:
         target = fields.pop("id", None) or suggestion["duplicate_of"]
         # What a reading says again; an event's place too (27 Oct), when it's an event that changed.
@@ -319,11 +324,14 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
             keep["free"] = bool(fields.get("free", False))
         item = require_item(ctx, target)
         typed = keep.get("title") != json.loads(suggestion["input"]).get("title")  # a name you typed is yours
-        if "title" in keep and not typed and not source_named_it(ctx, suggestion, item.title):
+        if "title" in keep and not typed and not source_named_it(ctx, suggestion, item.title, target):
             del keep["title"]  # your name for it stays (9 Nov: "Chem 2090 Problem Set 11" became the mail's "PS11")
         if whole and item.series_id is not None and item.occurrence_date and suggestion["command"] == "edit":
             keep["from_date"] = item.occurrence_date
-        return edit(ctx, EditInput(id=target, **keep)).item.id
+        changed = edit(ctx, EditInput(id=target, **keep)).item.id
+        if back is not None or (suggestion["batch"] or "").startswith("repeat:"):  # one time of another repeat now
+            copies.join_repeat(ctx, changed, suggestion["batch"])
+        return changed
     if before:
         exam = find_item(ctx, before)
         fields["before"] = [exam] if exam else []
@@ -348,10 +356,23 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
     return made.item.id if made.item else None
 
 
+def came_back(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int | None:
+    """The event a calendar has again after it left with one (commands/copies.py), open again and read from there."""
+    raw_id = suggestion["raw_input_id"]
+    item_id = returning(ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, raw_id, fields)
+    if item_id is None:
+        return None
+    copies.come_back(ctx, item_id, raw_id)
+    alert = fields.get("alert_min")
+    if "alert_min" in fields and (last_read(ctx.conn, item_id) or {}).get("alert_min", -1) != alert:
+        ctx.db.update("items", {"id": item_id}, {"alert_min": alert})  # changed there meanwhile
+    return item_id
+
+
 CALENDARS = ("ics", "gcal", "mac")
 
 
-def source_named_it(ctx: Ctx, suggestion: dict[str, Any], title: str) -> bool:
+def source_named_it(ctx: Ctx, suggestion: dict[str, Any], title: str, item_id: int | None = None) -> bool:
     """The item still has the name its source gave it, so a new reading may rename it: an event a calendar renamed is
     renamed here. One you named, or renamed since, keeps your name: a match to something you already have (an email's
     "PS11" for your "Chem 2090 Problem Set 11") never renames it."""
@@ -359,8 +380,9 @@ def source_named_it(ctx: Ctx, suggestion: dict[str, Any], title: str) -> bool:
         return False
     earlier = one(
         ctx.conn,
-        "SELECT input FROM suggestions WHERE raw_input_id = ? AND id != ? AND status = 'accepted' ORDER BY id DESC",
-        [suggestion["raw_input_id"], suggestion["id"]],
+        "SELECT input FROM suggestions WHERE raw_input_id = ? AND id != ? AND status = 'accepted' "
+        "AND (? IS NULL OR item_id = ?) ORDER BY id DESC",  # an exam's own, not its prep's
+        [suggestion["raw_input_id"], suggestion["id"], item_id, item_id],
     )
     return earlier is not None and json.loads(earlier["input"]).get("title") == title
 
@@ -525,7 +547,7 @@ def set_aside_of(ctx: Ctx) -> list[SetAsideOut]:
         [ctx.user_id, since],
     )
     out = []
-    away = ctx.hidden.suggestions
+    away, left = ctx.hidden.suggestions, copies.leavers(ctx.conn, ctx.user_id)
     for r in found:
         if r["duplicate_of"] is None and str(r["id"]) not in twins:
             continue  # set aside by a newer reading of the same mail or feed, not as a duplicate
@@ -538,6 +560,10 @@ def set_aside_of(ctx: Ctx) -> list[SetAsideOut]:
             if r["of_status"] == "todo"
             else f"Done: {r['of_title']}"
             if r["of_status"] == "done"
+            else f"You skipped {r['of_title']}"
+            if r["of_status"] == "skipped"
+            else f"It left your calendar: {r['of_title']}"
+            if r["duplicate_of"] in left
             else f"You deleted {r['of_title']}"
         )
         title = json.loads(r["input"] or "{}").get("title") or ""

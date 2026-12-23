@@ -204,7 +204,6 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
     """The Mac's calendars you switched on, from what the Mac app last posted (`mac_sync`): read as Google's are, in
     the window it posted, so an event gone from it is suggested dropped."""
     listed = {c["id"] for c in kv_get(conn, "mac_calendars", [], user_id)}
-    events = kv_get(conn, "mac_events", {}, user_id)
     window = kv_get(conn, "mac_window", None, user_id)
     if window is None:
         return 0
@@ -216,7 +215,8 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
         def read(calendar_id: str | None = config.get("calendar"), way: ics.Reading = way) -> list[Found]:
             if calendar_id not in listed:
                 raise LookupError("no longer on your Mac")
-            mine = events.get(calendar_id, [])
+            # as it is now, not as the sync began: what the Mac app made or moved since is in it (23 Dec, the audit)
+            mine = kv_get(conn, "mac_events", {}, user_id).get(calendar_id, [])
             rules = {
                 e["recurringEventId"]: e["recurrence"]
                 for e in mine
@@ -502,6 +502,22 @@ def gone_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bo
             if calendar and calendar not in listed:
                 gone.append((calendar, kind == "mac"))
     return gone
+
+
+def returned_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bool]]:
+    """The calendars Friday stopped reading by itself (`gone_calendars`) that their account lists again (id, whether
+    the Mac's): read again by itself (23 Dec, the audit: signed out of iCloud and in again, or missing from one of the
+    Mac's lists, they stayed off without a word). One you switched off yourself stays off (`went_away` is only for
+    Friday's own stop)."""
+    back = []
+    for kind, key in (("mac", "mac_calendars"), ("gcal", "google_calendars")):
+        listed = {c["id"] for c in kv_get(conn, key, [], user_id)}
+        for source in rows(conn, "SELECT config FROM sources WHERE user_id = ? AND kind = ? AND enabled = 0",
+                           [user_id, kind]):  # fmt: skip
+            config = json.loads(source["config"])
+            if config.get("went_away") and config.get("calendar") in listed:
+                back.append((config["calendar"], kind == "mac"))
+    return back
 
 
 def failing_sources(conn: sqlite3.Connection, user_id: int) -> list[str]:
