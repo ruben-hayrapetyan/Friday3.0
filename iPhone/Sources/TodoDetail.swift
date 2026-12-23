@@ -115,7 +115,7 @@ struct TodoDetail: View {
                     dismiss()
                 } label: {
                     HStack(spacing: 12) {
-                        Text(Lists.dueDay(day, today: today)).frame(width: 74, alignment: .leading)
+                        Text(Lists.dueDay(day, today: today)).lineLimit(1).frame(minWidth: 74, alignment: .leading)
                         Text(s.words.span(block.start, block.end))
                         Spacer(minLength: 8)
                         Text(Words.dur(Words.minutes(from: block.start, to: block.end) ?? 0)).foregroundStyle(.secondary)

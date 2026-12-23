@@ -48,6 +48,25 @@ def test_every_all_day_event_opens_its_card() -> None:
         assert "Button { opened = block }" in listed, view
 
 
+def test_a_time_beside_the_hours_is_never_cut() -> None:
+    """One text size up, the red "12:45pm" read "12:4…" in its fixed column."""
+    gutter = piece("Sources/Calendar.swift", "func inGutter()", "\n    }\n")
+    assert "lineLimit(1).minimumScaleFactor(" in gutter
+    assert source("Sources/Calendar.swift").count("DayTimeline.gutter - 10") == 1, "a label there by a way of its own"
+    ruler = piece("Sources/NowSheet.swift", "ForEach(slice.marks", "\n        .frame(height: height)")
+    for time in ("words.clockTime(mark)", "words.clockTime(now)"):
+        after = ruler[ruler.index(time) :][:260]
+        assert "lineLimit(1).minimumScaleFactor(" in after, f"{time} can run over the dot"
+    assert "frame(width: 74" not in source("Sources/TodoDetail.swift"), "a larger “Tomorrow” is wider than 74"
+
+
+def test_a_tiles_words_follow_the_phones_text_size() -> None:
+    tile = piece("Sources/Calendar.swift", "struct BlockTile: View")
+    assert "@ScaledMetric" in tile and "Day.tileText(" in tile and "text.title" in tile and "text.time" in tile
+    button = piece("Sources/Calendar.swift", "struct BigButton: View")
+    assert ".minimumScaleFactor(" in button and ".lineLimit(1).fixedSize()" not in button
+
+
 def test_an_empty_days_words_are_where_you_look() -> None:
     """They were under the last hour, a screen or two down."""
     day = piece("Sources/Calendar.swift", "struct DayTimeline: View", "\n    /// The day's empty time")

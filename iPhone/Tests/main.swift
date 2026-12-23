@@ -3559,6 +3559,27 @@ await test("a day with nothing on it says so by today's date, and not when it ha
     check(words(["2026-10-17"], "2026-10-26T09:00")?.hasPrefix("Before Mon, Oct 19") == true, "past what it has: \(words(["2026-10-17"], "2026-10-26T09:00") ?? "-")")
 }
 
+await test("a tile's words grow with the phone's text size, as far as the tile has room (23 Dec, the audit)") {
+    // at any text size they stayed 11 to 13 points
+    let usual: [(Double, Double, Day.TileText)] = [(60, 300, .init(title: 13, time: 11, lines: 2)), (120, 300, .init(title: 13, time: 11, lines: 5)),
+        (30, 300, .init(title: 13, time: 11, lines: 1)), (15, 300, .init(title: 11.5, time: 11, lines: 1)), (60, 70, .init(title: 11.5, time: 11, lines: 2)),
+        (44, 300, .init(title: 13, time: 11, lines: 2))]
+    for (height, width, was) in usual {
+        check(Day.tileText(height: height, width: width, grown: 1) == was, "\(height)×\(width) at the usual size: as it was: \(Day.tileText(height: height, width: width, grown: 1))")
+        check(Day.tileText(height: height, width: width, grown: 0.85) == was, "a smaller text size: never smaller than that")
+        for grown in stride(from: 1.1, through: 3.5, by: 0.2) {
+            let t = Day.tileText(height: height, width: width, grown: grown)
+            check(t.title >= was.title && t.time >= was.time && t.lines >= 1, "\(grown): never smaller: \(t)")
+            let words = Double(t.lines) * t.title * 1.2 + (height >= 44 ? t.time * 1.2 : 0)
+            if t.title > was.title { check(words <= max(height - 2, 18) - (height < 30 ? 2 : 8), "\(height)×\(width) at \(grown): within the tile: \(t) is \(words)") }
+        }
+    }
+    check(Day.tileText(height: 120, width: 300, grown: 1.5) == .init(title: 19.5, time: 16.5, lines: 3), "two hours at half as large again: \(Day.tileText(height: 120, width: 300, grown: 1.5))")
+    check(Day.tileText(height: 60, width: 300, grown: 1.3).title > 16, "an hour, two steps up: \(Day.tileText(height: 60, width: 300, grown: 1.3))")
+    check(Day.tileText(height: 240, width: 70, grown: 2).title < 13, "a narrow one: a word still fits: \(Day.tileText(height: 240, width: 70, grown: 2))")
+    check(Day.tileText(height: 300, width: 340, grown: 3.5).title <= 24, "never past what a tile reads at")
+}
+
 await test("a running timer's card offers no Pin, Lock or Might not happen (23 Dec, the audit)") {
     // pinned, it said so and nothing changed: its stretch is what has happened, not a planned time
     let kind = { (edit: (inout Snapshot.Block) -> Void) -> String in

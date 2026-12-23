@@ -154,6 +154,25 @@ enum Day {
         return t
     }
 
+    /// A tile's words: its title's and its time's size, and the lines its title may take. They grow with the phone's text
+    /// size (`grown`: 1 at its usual one) as far as the tile has room: its height is the hours it covers, so its words
+    /// can't be as large as you like (23 Dec, the audit: they never grew). Room: the title's line, and the time's under it
+    /// from 44 points; across, eight letters.
+    struct TileText: Equatable {
+        var title: Double
+        var time: Double
+        var lines: Int
+    }
+
+    static func tileText(height: Double, width: Double, grown: Double) -> TileText {
+        let title = height < 30 || width < 84 ? 11.5 : 13.0, time = 11.0, line = 1.2  // a line's height, of its size
+        let room = max(height - 2, 18) - (height < 30 ? 2 : 8)
+        let by = min(grown, room / ((height < 44 ? title : title + time) * line), (width - 16) / (8 * 0.55 * title), 1.8)
+        guard by > 1 else { return TileText(title: title, time: time, lines: height < 44 ? 1 : max(2, Int((height - 26) / 16))) }
+        let lines = height < 44 ? 1 : max(1, Int((room - time * by * line) / (title * by * line)))
+        return TileText(title: title * by, time: time * by, lines: lines)
+    }
+
     /// The hours a day shows, minutes after its midnight, whole hours.
     struct Axis: Equatable {
         var start: Int

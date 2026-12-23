@@ -97,7 +97,7 @@ struct CalendarView: View {
                         HStack(spacing: 7) {
                             if mode != "Month" {
                                 FridayRing(size: 11)
-                                Text(Words.monthTitle(chosen, today: today)).font(Look.head(.headline))
+                                Text(Words.monthTitle(listed ? today : chosen, today: today)).font(Look.head(.headline))
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -128,7 +128,8 @@ struct CalendarView: View {
                         }
                         .accessibilityLabel("View")
                         .accessibilityValue(mode)
-                        Button { place.adding = .event(day: chosen) } label: { Image(systemName: "plus") }
+                        // the list is this week's, whatever day you chose before (23 Dec, the audit)
+                        Button { place.adding = .event(day: listed ? today : chosen) } label: { Image(systemName: "plus") }
                             .accessibilityLabel("New event")
                     }
                 }
@@ -559,6 +560,14 @@ struct HoldGesture: UIGestureRecognizerRepresentable {
     }
 }
 
+extension View {
+    /// A label in the hours' column: one line, smaller where the text size makes it wider than the column (23 Dec, the
+    /// audit: one step up, the red time read "12:4…").
+    func inGutter() -> some View {
+        lineLimit(1).minimumScaleFactor(0.25).frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+    }
+}
+
 struct HourLine: View {
     let label: String
     var hideLabel = false
@@ -568,7 +577,7 @@ struct HourLine: View {
             Text(label)
                 .font(Look.printed(.caption2))
                 .foregroundStyle(.secondary)
-                .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                .inGutter()
                 .offset(y: -7)
                 .opacity(hideLabel ? 0 : 1)
             Rectangle().fill(Color(.separator)).frame(height: 0.5)
@@ -585,7 +594,7 @@ struct NowLine: View {
             Text(label)
                 .font(Look.printed(.caption2, .semibold))
                 .foregroundStyle(Look.now)
-                .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                .inGutter()
                 .padding(.trailing, 2)
             Circle().fill(Look.now).frame(width: 8, height: 8)
             Rectangle().fill(Look.now).frame(height: 1.5)
@@ -629,6 +638,7 @@ struct BlockTile: View {
     var past = false
     var height: CGFloat = 60
     var width: CGFloat = 200
+    @ScaledMetric(relativeTo: .footnote) private var hundred: CGFloat = 100  // the phone's text size, as Day.tileText takes it
 
     /// What you're timing or eating now: drawn in Friday's ink, as the Mac's Plan page draws a running timer.
     private var live: Bool { block.look == "running" || block.look == "eating" }
@@ -637,6 +647,7 @@ struct BlockTile: View {
         let paint = live ? Look.accent : Paint.of(block, in: s)
         let t = live || block.look != nil ? Day.TileLook() : Day.tileLook(block, solid: Look.worn.blocks == "Solid")  // as the Mac draws its kind
         let words = t.solid ? Look.onSolid : Look.ink
+        let text = Day.tileText(height: Double(height), width: Double(width), grown: Double(hundred) / 100)
         HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(t.stripe ? paint : .clear).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
@@ -649,14 +660,14 @@ struct BlockTile: View {
                     }
                     // the title takes the lines the tile has, the line under it one (11 Dec: "squished")
                     Text(block.title)
-                        .font(.system(size: height < 30 || width < 84 ? 11.5 : 13, weight: .semibold))
+                        .font(.system(size: text.title, weight: .semibold))
                         .strikethrough(t.struck)
                         .foregroundStyle(t.faded ? Color.secondary : words)
-                        .lineLimit(height < 44 ? 1 : max(2, Int((height - 26) / 16)))
+                        .lineLimit(text.lines)
                         .minimumScaleFactor(width < 84 ? 0.85 : 1)
                 }
                 .layoutPriority(1)
-                if height >= 44 { second.foregroundStyle(t.solid ? AnyShapeStyle(Look.onSolid.opacity(0.72)) : AnyShapeStyle(.secondary)) }
+                if height >= 44 { second(text.time).foregroundStyle(t.solid ? AnyShapeStyle(Look.onSolid.opacity(0.72)) : AnyShapeStyle(.secondary)) }
             }
             .padding(.horizontal, 5)
             .padding(.vertical, height < 30 ? 1 : 4)
@@ -704,7 +715,7 @@ struct BlockTile: View {
 
     /// The line under the title: its times; a sitting's with its length, as the Mac's; a timer counting up. One line
     /// always: where the whole doesn't fit, its shorter form ("1:05:32" for "Timing · 1:05:32", the start for 1–4pm).
-    @ViewBuilder private var second: some View {
+    private func second(_ size: Double) -> some View {
         Group {
             if block.look == "running", let since = Words.date(block.start, in: s.timezone) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in  // by the app's clock (a test's is shifted)
@@ -722,7 +733,7 @@ struct BlockTile: View {
                 fitted([s.words.span(block.start, block.end), s.words.clockTime(block.start)])
             }
         }
-        .font(.system(size: 11, design: .monospaced))
+        .font(.system(size: size, design: .monospaced))
     }
 
     /// The first of `forms` that fits on one line, else nothing.
@@ -1013,7 +1024,8 @@ struct BigButton: View {
 
     var body: some View {
         let content = VStack(spacing: 3) {
-            Label(label, systemImage: icon).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+            // one line, smaller where it doesn't fit (23 Dec, the audit: at large text sizes it ran past the edge)
+            Label(label, systemImage: icon).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
             Text(note).font(.caption2).multilineTextAlignment(.center).opacity(0.8).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1170,7 +1182,7 @@ struct DueMarks: View {
     private func row(_ marked: [(shown: [Snapshot.Due], all: [Snapshot.Due], more: Int)]) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text("Due").font(Look.printed(.caption2)).foregroundStyle(.secondary)
-                .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                .inGutter()
                 .padding(.top, 4)
             ForEach(Array(marked.enumerated()), id: \.offset) { _, due in
                 VStack(alignment: .leading, spacing: 2) {
@@ -1233,7 +1245,7 @@ struct AllDayRow: View {
         if !events.isEmpty {
             HStack(alignment: .top, spacing: 6) {
                 Text("all-day").font(Look.printed(.caption2)).foregroundStyle(.secondary)
-                    .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                    .inGutter()
                 VStack(spacing: 3) {
                     ForEach(events) { event in
                         let paint = Paint.of(event, in: s), title = s.allDayTitle(event, among: days)

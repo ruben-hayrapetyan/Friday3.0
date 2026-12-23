@@ -426,6 +426,7 @@ struct SliceView: View {
                         .offset(x: ruler - 6, y: y(mark))
                     if slice.hours.contains(mark) && abs(y(mark) - yNow) >= 15 {
                         Text(words.clockTime(mark)).font(Look.printed(.caption2)).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.25).frame(width: 40, alignment: .leading)
                             .offset(x: 12, y: y(mark) - 7)
                     }
                 }
@@ -435,8 +436,10 @@ struct SliceView: View {
                 }
                 Rectangle().fill(Look.now).frame(width: width - ruler - edge + 8, height: 2).offset(x: ruler - 8, y: yNow - 1)
                 Circle().fill(Look.now).frame(width: 8, height: 8).offset(x: ruler - 10, y: yNow - 4)
+                // up to the dot, never over it, at any text size (23 Dec, the audit: "12:45pm" ran over it)
                 Text(words.clockTime(now)).font(Look.printed(.caption2, .semibold)).foregroundStyle(Look.now)
-                    .offset(x: 12, y: yNow - 7)
+                    .lineLimit(1).minimumScaleFactor(0.25).frame(width: 48, alignment: .trailing)
+                    .offset(x: 3, y: yNow - 7)
             }
         }
         .frame(height: height)
