@@ -16,8 +16,9 @@ const REFRESH: Record<string, string[]> = {
   "plan.changed": ["plan", "lighten", "now", "items", "item", "calendar", "vacation_day", "status", "why", "review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "load", "triage", "brief", "week", "rule_clashes", "changes", "whatif"], // a try too: something done while trying (23 Dec, the audit: it stayed drawn, unfinished)
   // the night's questions: comparisons, and which of two clashing rules should win (server/jobs.py)
   "status.changed": ["status", "questions", "rule_clashes"],
-  // A change's quick placement, made after it answered (server/placer.py): the calendar draws it.
-  "plan.provisional": ["plan"],
+  // A change's quick placement, made after it answered (server/placer.py): the calendar, the Now bar and an item's own
+  // details show it (23 Dec, the audit: two times for one to-do until the replan landed).
+  "plan.provisional": ["plan", "now", "item"],
   // A downloaded Friday looked for a newer version (commands/updates.py): the popup and Settings → Updates.
   "updates.changed": ["updates"],
 }

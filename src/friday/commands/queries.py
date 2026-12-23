@@ -135,9 +135,14 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     # A break day is a list, not times (core/vacations.py): its planned blocks aren't "on now" or "next" (18 Nov,
     # Siri said a break day in times); what you time, and events, still are.
     away = breaks_on(snapshot)
+    # A change's quick placement until its replan lands, as the calendar draws it (23 Dec, the audit: a to-do just moved
+    # had its new time there and its old one here)
+    begun = [b for b in snapshot.plan_blocks if b.start_utc < ctx.now_utc]
+    going = [(b.item_id, b.start_utc, b.end_utc) for b in begun if b.end_utc > ctx.now_utc]
+    coming = to_come(ctx, current_plan(ctx.conn, ctx.user_id), going)
     planned = [
         b
-        for b in snapshot.plan_blocks
+        for b in (snapshot.plan_blocks if coming is None else [*begun, *coming])
         if key_of(b.item_id) in state.problem.items and b.end_utc > ctx.now_utc and not away(b.start_utc)
     ]
     covering = next((b for b in planned if b.start_utc <= ctx.now_utc), None)
@@ -271,7 +276,7 @@ def plan(ctx: Ctx, inp: RangeInput) -> PlanOut:
     hi = parse_utc(ctx.utc(inp.end, "end")) if inp.end else lo + ctx.settings["time"].horizon_days * 1440
     saved = current_plan(ctx.conn, ctx.user_id)
     placed = ahead(ctx.conn, ctx.user_id, saved)
-    seen, coming = placed if placed is not None else (saved["generation"] if saved else 0, None)
+    seen = placed[0] if placed is not None else saved["generation"] if saved else 0
     pins = rows(ctx.conn, "SELECT * FROM pins WHERE user_id = ? ORDER BY created_utc DESC", [ctx.user_id])
     blocks = []
     going: list[tuple[int, int, int]] = []  # the saved plan's blocks under way now: item, start, end
@@ -284,7 +289,7 @@ def plan(ctx: Ctx, inp: RangeInput) -> PlanOut:
             [saved["id"], format_utc(lo), format_utc(hi), format_utc(ctx.now_utc)],
         ):
             start, end = parse_utc(r["start_utc"]), parse_utc(r["end_utc"])
-            if coming is not None and start >= ctx.now_utc:
+            if placed is not None and start >= ctx.now_utc:
                 continue  # what's ahead is the quick placement's until the replan lands
             if start < ctx.now_utc < end:
                 going.append((r["item_id"], start, end))
@@ -302,8 +307,13 @@ def plan(ctx: Ctx, inp: RangeInput) -> PlanOut:
                     pinned=pin_kind(pins, r),
                 )
             )
-    if coming is not None:
-        blocks = sorted(blocks + placed_ahead(ctx, coming, max(lo, ctx.now_utc), hi, going), key=lambda b: b.start)
+    if (coming := to_come(ctx, saved, going)) is not None:
+        placement = [
+            block_out(ctx, b.item_id, b.start_utc, b.end_utc, running=True, tentative=b.tentative, pinned=b.pinned)
+            for b in coming
+            if b.end_utc > lo and b.start_utc < hi
+        ]
+        blocks = sorted(blocks + placement, key=lambda b: b.start)
     blocks = coalesced(past_states(ctx, blocks))  # pieces join only with pieces that went the same way
     blocks = later_start_only(ctx, blocks)
     fixed_rows = rows(
@@ -387,24 +397,22 @@ def optional_marked(ctx: Ctx, fixed: list[ItemOut], blocks: list[BlockOut]) -> l
     return out
 
 
-def placed_ahead(
-    ctx: Ctx, coming: list[PlannedBlock], lo: int, hi: int, going: list[tuple[int, int, int]]
-) -> list[BlockOut]:
-    """The quick placement's blocks in [lo, hi) of what's still to do, as the plan view shows them while the replan
-    is coming; a block under way stays as the saved plan has it."""
+def to_come(ctx: Ctx, saved: dict | None, going: list[tuple[int, int, int]]) -> list[PlannedBlock] | None:
+    """The quick placement's blocks still ahead, of what's still to do, while a replan is coming; None when the saved
+    plan is as new. A block under way (`going`: item, start, end) stays as the saved plan has it."""
+    placed = ahead(ctx.conn, ctx.user_id, saved)
+    if placed is None:
+        return None
     todo = {
         r["id"] for r in rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND status = 'todo'", [ctx.user_id])
     }
-    out = []
-    for b in coming:
-        if b.end_utc <= lo or b.start_utc >= hi or b.item_id not in todo:
-            continue
-        if any(i == b.item_id and s < b.end_utc and b.start_utc < e for i, s, e in going):
-            continue
-        out.append(
-            block_out(ctx, b.item_id, b.start_utc, b.end_utc, running=True, tentative=b.tentative, pinned=b.pinned)
-        )
-    return out
+    return [
+        b
+        for b in placed[1]
+        if b.end_utc > ctx.now_utc
+        and b.item_id in todo
+        and not any(i == b.item_id and s < b.end_utc and b.start_utc < e for i, s, e in going)
+    ]
 
 
 def sittings(ctx: Ctx, lo: int, hi: int) -> list[BlockOut]:
@@ -620,6 +628,15 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
             [saved["id"] if saved else -1, *ids],
         )
     ]
+    # What's ahead is the quick placement's until the replan lands, as on the calendar and in `now`
+    begun = [r for r in blocks if r.start < (ctx.local(ctx.now_text) or "")]
+    going = [(b.item_id, parse_utc(ctx.utc(b.start)), parse_utc(ctx.utc(b.end))) for b in begun]
+    if (coming := to_come(ctx, saved, going)) is not None:
+        blocks = begun + [
+            block_out(ctx, b.item_id, b.start_utc, b.end_utc, b.cost, whose=False, pinned=b.pinned)
+            for b in sorted(coming, key=lambda b: b.start_utc)
+            if b.item_id in ids
+        ]
     # What became of each that's over, as the calendar says it, and why nothing is ahead from those still ahead (23
     # Dec, the audit: a session gone by read "Planned", and hid "No room before its due")
     now_local = ctx.local(ctx.now_text) or ""

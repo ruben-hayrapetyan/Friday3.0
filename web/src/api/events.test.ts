@@ -8,7 +8,7 @@ describe("server events", () => {
     expect(refreshFor("plan.changed")).toContain("whatif") // 23 Dec, the audit: Done while trying left the finished block drawn
     expect(refreshFor("plan.changed")).toEqual(expect.arrayContaining(["plan", "now", "items", "status"]))
     expect(refreshFor("plan.changed")).toContain("changes") // 23 Dec, the audit: What changed, open while a plan landed, kept the one before
-    expect(refreshFor("plan.provisional")).toEqual(["plan"])
+    expect(refreshFor("plan.provisional")).toEqual(["plan", "now", "item"])
     expect(refreshFor("updates.changed")).toEqual(["updates"])
   })
 

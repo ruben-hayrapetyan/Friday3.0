@@ -49,6 +49,61 @@ def test_changes_since_the_saved_plan_are_placed_together(tmp_path: Path) -> Non
     assert heard.events == [("plan.provisional", {"generation": pinned.generation})]
 
 
+def test_now_and_the_details_say_the_time_the_calendar_shows(tmp_path: Path) -> None:
+    """23 Dec, the audit: until the replan landed, a to-do just moved had its new time on the calendar and its old one
+    in the Now bar and in its own details."""
+    app = new_app(tmp_path, horizon_days=3)
+    essay = app.do("add", text="essay due wed ~2h")["item"]["id"]
+    replan(app.conn, app.now_utc)
+    (start, end), *_ = blocks_of(app, essay)
+    placer = Placer(tmp_path / "friday.db", Heard(), lambda: app.now_utc)  # type: ignore[arg-type]
+
+    def everywhere(item_id: int) -> tuple[list, list, tuple | None]:
+        now = app.do("now")
+        details = [(b["start"], b["end"], b["pinned"]) for b in app.do("item", id=item_id)["blocks"]]
+        plan = [(b["start"], b["end"], b["pinned"]) for b in app.do("plan")["blocks"] if b["item_id"] == item_id]
+        first = now["current"] or now["next"]  # on now, or what comes
+        return plan, details, (first["item_id"], first["start"]) if first else None
+
+    moved = change(app, "pin", id=essay, start="2026-10-20T15:00", end="2026-10-20T17:00", kind="preferred",
+                   from_start=start, from_end=end)  # fmt: skip
+    placer.request(1, moved._placing)  # type: ignore[arg-type]
+    placer.place(app.conn, 1)
+    plan, details, coming = everywhere(essay)
+    assert plan == details == [("2026-10-20T15:00", "2026-10-20T17:00", "preferred")]
+    assert coming == (essay, "2026-10-20T15:00")
+
+    added = change(app, "add", text="laundry due today 9pm ~1h")  # new, and before it
+    placer.request(1, added._placing)  # type: ignore[arg-type]
+    placer.place(app.conn, 1)
+    laundry = added.result["item"]["id"]
+    plan, details, coming = everywhere(laundry)
+    assert plan == details and coming == (laundry, plan[0][0])
+    change(app, "drop", id=laundry)  # deleted, its replan still to come: gone from both at once
+    assert app.do("item", id=laundry)["blocks"] == [] and app.do("now")["next"]["item_id"] == essay
+
+    replan(app.conn, app.now_utc)  # and once planned, the plan's own
+    plan, details, coming = everywhere(essay)
+    assert plan == details and coming == (essay, plan[0][0])
+
+
+def test_what_is_under_way_stays_while_the_replan_comes(tmp_path: Path) -> None:
+    """The placement begins at the next quarter hour: what you're in the middle of keeps its own start."""
+    app = new_app(tmp_path, horizon_days=3)
+    essay = app.do("add", text="essay due wed ~2h")["item"]["id"]
+    replan(app.conn, app.now_utc)
+    (start, end), *_ = blocks_of(app, essay)
+    app.at(f"{start[:14]}{int(start[14:]) + 5:02d}")
+    placer = Placer(tmp_path / "friday.db", Heard(), lambda: app.now_utc)  # type: ignore[arg-type]
+    added = change(app, "add", text="laundry ~1h")
+    placer.request(1, added._placing)  # type: ignore[arg-type]
+    placer.place(app.conn, 1)
+    assert app.do("plan")["provisional"]
+    now = app.do("now")
+    assert (now["current"]["item_id"], now["current"]["start"]) == (essay, start)
+    assert [b["start"] for b in app.do("item", id=essay)["blocks"]][0] == start
+
+
 def test_changes_a_saved_plan_has_seen_are_let_go(tmp_path: Path) -> None:
     app = new_app(tmp_path, horizon_days=3)
     placer = Placer(tmp_path / "friday.db", Heard(), lambda: app.now_utc)  # type: ignore[arg-type]
