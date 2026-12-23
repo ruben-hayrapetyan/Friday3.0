@@ -545,7 +545,7 @@ describe("Calendars", () => {
   })
 
   it("says beside Save what keeps it from saving, and marks where", async () => {
-    // greyed out, with nothing marked for an empty name or the filter's pattern
+    // grayed out, with nothing marked for an empty name or the filter's pattern
     const { user } = await openFriday("/settings/calendars")
     await waitFor(() => expect(screen.getAllByRole("textbox", { name: "Category name" }).length).toBeGreaterThan(3))
     const save = () => screen.getByRole("button", { name: "Save categories" }) as HTMLButtonElement
