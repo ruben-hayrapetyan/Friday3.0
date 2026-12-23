@@ -9,7 +9,7 @@ Friday's own repeats move this time and the later ones, and new times follow."""
 import json
 import re
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Literal
 
 from friday.api.commands import Changed, EventCalendarInput
 from friday.api.types import Empty
@@ -31,8 +31,8 @@ SUFFIX = re.compile(r"\s*\((?:Google|iCloud|Exchange|On My Mac|Other|CalDAV|Loca
 
 def calendar_targets(ctx: Ctx) -> list[CalendarTarget]:
     """The calendars an event can be on, each once, as the Mac's event editor lists them (web/src/lib/calendars.ts
-    newEventTargets): the writable ones; of two by one name, the one Friday reads, else Google's (your Gmail calendar
-    comes in through the Mac, so it's the Mac's there)."""
+    newEventTargets): the writable ones; of one seen through Google and the Mac, the way Friday reads it, else Google's
+    (your Gmail calendar comes in through the Mac, so it's the Mac's there)."""
     from friday.commands.mac import mac_calendars  # noqa: PLC0415 (mac imports the write queue, as this does)
 
     chosen = ctx.settings["calendar_look"].colors  # the color you gave it in Settings, as its events wear it
@@ -41,17 +41,30 @@ def calendar_targets(ctx: Ctx) -> list[CalendarTarget]:
 
 
 def targets_of(google: Iterable[Any], mac: Iterable[Any]) -> list[CalendarTarget]:
-    chosen: dict[str, tuple[CalendarTarget, bool]] = {}
-    for via, listed in (("google", google), ("mac", mac)):
-        for c in listed:
-            if not c.writable:
-                continue
-            key = SUFFIX.sub("", c.name).strip().lower()  # pragma: no mutate (upper case matches the same)
-            had = chosen.get(key)
-            if had is not None and (had[1] or not c.on):
-                continue
-            chosen[key] = (CalendarTarget(id=c.id, name=c.name, via=via, account=c.account, color=c.color), c.on)
-    return [target for target, _ in chosen.values()]
+    """A calendar seen through both is one; two that only share a name are two, each with its account (23 Dec, the
+    audit: of "Calendar" in iCloud and in Exchange only the first was listed)."""
+    google = list(google)
+    addresses = {c.account.lower() for c in google if c.account}
+    listed = [(c, _target(c, "google")) for c in google if c.writable]
+    waiting = {_bare(c.name): n for n, (c, _) in enumerate(listed)}  # Google's not yet found on the Mac, by name
+    for c in mac:
+        if not c.writable:
+            continue
+        googles = not c.account or c.account.lower() in addresses | {"google"}  # in a Google account, or may be
+        n = waiting.pop(_bare(c.name), None) if googles else None
+        if n is None:
+            listed.append((c, _target(c, "mac")))
+        elif c.on and not listed[n][0].on:  # the one Friday reads; with neither read, Google's needs no Mac app
+            listed[n] = (listed[n][0], _target(c, "mac"))
+    return [target for _, target in listed]
+
+
+def _bare(name: str) -> str:
+    return SUFFIX.sub("", name).strip().lower()  # pragma: no mutate (upper case matches the same)
+
+
+def _target(c: Any, via: Literal["google", "mac"]) -> CalendarTarget:
+    return CalendarTarget(id=c.id, name=c.name, via=via, account=c.account, color=c.color)
 
 
 @command("event_calendar", affects_plan=True)
