@@ -130,3 +130,26 @@ describe("a sitting's times put right", () => {
     expect(edits()).toHaveLength(1)
   })
 })
+
+describe("a to-do's card while it's timed", () => {
+  const left = () => screen.getByTestId("estimate-text").textContent
+  const timer = (item_id: number, minutes: number) => ({ item_id, title: `${item_id}`, elapsed_s: minutes * 60, started: `${DAY}T14:00` }) as unknown as Schemas["TimerOut"]
+  it("counts its own timer, alongside another or not, and nobody else's", async () => {
+    await openCard({ timer: timer(9, 60), alongside: [timer(5, 30)] })
+    expect(left()).toBe("2h expected · 1h 30m left")
+    cleanup()
+    await openCard({ timer: timer(5, 45) })
+    expect(left()).toBe("2h expected · 1h 15m left")
+    cleanup()
+    await openCard({ timer: timer(9, 60) })
+    expect(left()).toBe("2h expected · 2h left")
+  })
+  it("goes on counting while the card is open, as the Now bar does", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    vi.setSystemTime(new Date(2026, 11, 22, 15, 0))
+    await openCard({ timer: timer(5, 30) })
+    expect(left()).toBe("2h expected · 1h 30m left")
+    await act(async () => void vi.advanceTimersByTime(10 * 60_000))
+    expect(left()).toBe("2h expected · 1h 20m left")
+  })
+})

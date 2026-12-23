@@ -11,6 +11,7 @@ import type { Item, Schemas } from "@/api/client"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { Icon, Menu } from "@/components/fr/controls"
+import { useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
@@ -232,7 +233,7 @@ export function BlockPopover() {
             <span>{FIRM[!item.due && project?.due ? project.firmness : item.firmness] ?? "—"}</span>
             <span style={{ color: "var(--color-neutral-500)" }}>{item.amount === "fixed" && item.duration_min != null ? "Expected" : "Remaining"}</span>
             {item.amount === "fixed" && item.duration_min != null ? (
-              <EstimateNudge itemId={item.id} runningMin={timing?.item_id === item.id ? (timing.elapsed_s ?? 0) / 60 : 0} />
+              <Expected itemId={item.id} />
             ) : (
               <span>{item.remaining_min != null ? `${dur(item.remaining_min)} left${item.duration_min ? ` of ${dur(item.duration_min)}` : ""}` : "—"}</span>
             )}
@@ -363,6 +364,16 @@ export function BlockPopover() {
   )
 }
 
+/** How long it's expected to take and what's left, its own timer counting whether it's the one on top or alongside
+ * another, second by second as the Now bar does (23 Dec, the audit: the card said "1h left" for as long as it stayed
+ * open, and more than the Now bar beside it). */
+function Expected({ itemId }: { itemId: number }) {
+  const status = useStatus().data
+  const timer = [status?.timer, ...(status?.alongside ?? [])].find((t) => t?.item_id === itemId)
+  const running = useElapsed(timer?.elapsed_s)
+  return <EstimateNudge itemId={itemId} runningMin={timer ? running / 60 : 0} />
+}
+
 /** A sitting's times as typed, on the dates that leave them where it was: the start on the date that puts it inside
  * the sitting, else the nearest to the old start, and the end after it (23 Dec, the audit: a sitting from 11:30pm to
  * 1am, its start put right to 12:10am, was moved to the night before, a day early). */
@@ -372,10 +383,6 @@ export function sittingSpan(start: string, end: string, from: string, to: string
   return spanOn((inside ?? nearestAt(start, from)).slice(0, 10), from, to)
 }
 
-/** An event's calendar, color and notes, as the drawer has them. */
-/** What an event's time is for (planner/holds.py): a task you'll do in it ("A4dd" is when you write "CS A4 Design
- * Doc"), or nothing, as for any event. The task is planned there, and other work keeps off it. When a task's title is
- * clearly in the event's, Friday asks about that one; any other is a search away. */
 /** A timed sitting's times, to put right (28 Oct: "what if i forgot to turn the timer off"): when you really started
  * and stopped, or take it away. The time counted as done, and what Friday learns of how long it takes, follow. */
 function SittingTimes({ itemId, start, end, onDone }: { itemId: number; start: string; end: string; onDone: () => void }) {
