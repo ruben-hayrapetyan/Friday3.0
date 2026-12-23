@@ -39,6 +39,12 @@ DAY_NUMBER = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?$")  # 5, 5th
 DASHES = re.compile("[–—]")  # Friday's own dash, "3–4pm"
 AM_PM = re.compile(r"^([\d:-]*[ap])\.m\.?$")  # p.m., 3p.m., 3-4p.m
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+A_MONTH, NTH = "|".join(MONTH_NAMES), r"\d{1,2}(?:st|nd|rd|th)"
+# "jan 5", "jan the 5th 2028", "the 5th", "5th of jan", "the 5th of the month"
+NUMBERED_DAY = re.compile(
+    rf"(?:(?P<month>{A_MONTH}) (?:the )?(?P<day>\d{{1,2}})(?:st|nd|rd|th)?"
+    rf"|(?:the )?(?P<nth>{NTH})(?: (?:of )?(?P<of>{A_MONTH})| of (?:the |this |next )?month)?)(?P<year> 20\d\d)?(?!\S)"
+)
 
 
 # Dates written for you are in US order, every sentence through these (13 Dec, the user chose "Thursday, Nov 12").
@@ -136,37 +142,86 @@ def next_weekday(today: date, weekday: int) -> date:
     return today + timedelta(days=(weekday - today.weekday()) % 7)
 
 
-def next_month_day(today: date, month: int, day: int) -> date | None:
-    for year in (today.year, today.year + 1):
+def next_numbered(today: date, day: int, month: int | None = None, weekday: int | None = None) -> date | None:
+    """The next such day of `month`, or of any month, this one's if it's still ahead; on `weekday` when that's said
+    too. One without that day is passed over: the next Feb 29 may be years away (23 Dec, the audit: "party feb 29 7pm"
+    was today). None when there is none (`oct 32`)."""
+    for ahead in range(8 * 12 + 1):  # eight years: 2100 has no Feb 29
+        year, at = divmod(today.year * 12 + today.month - 1 + ahead, 12)
         try:
-            candidate = date(year, month, day)
-        except ValueError:  # feb 29 this year: next year may have it (23 Dec, the audit); `oct 32`: neither does
+            found = date(year, at + 1, day)
+        except (ValueError, OverflowError):
             continue
-        except OverflowError:  # `oct 99999999999999999999` is no day
-            return None
-        if candidate >= today:
-            return candidate
+        if found >= today and month in (None, at + 1):
+            if weekday in (None, found.weekday()):
+                return found
+            if month:  # "thu jan 8", a Friday: no other year's is meant
+                return None
     return None
 
 
 def read_date(words: list[str], i: int, today: date) -> tuple[date, int] | None:
     """The date starting at words[i] and how many words it used."""
+    found = read_day(words, i, today)
+    return (found[0], found[1]) if found and found[0] else None
+
+
+def read_day(words: list[str], i: int, today: date) -> tuple[date | None, int] | None:
+    """The day said from words[i] on, and how many words say it. The day is None when there isn't one: "feb 30",
+    "thu jan 8" when that's a Friday (23 Dec, after the audit: such a day was left out, and its time made today's)."""
     word = words[i]
     following = words[i + 1] if i + 1 < len(words) else ""
     if word == "in" and (ahead := read_ahead(words[i + 1 : i + 3])) and ahead[1] in "dw" and ahead[0].is_integer():
-        found = days_on(today, int(ahead[0]) * (7 if ahead[1] == "w" else 1))
-        return (found, 1 + ahead[2]) if found else None
+        return days_on(today, int(ahead[0]) * (7 if ahead[1] == "w" else 1)), 1 + ahead[2]
     if word == "this" and following in WEEKDAY_NAMES:  # "due this friday" (23 Dec, the audit: "this" stayed behind)
         return next_weekday(today, WEEKDAY_NAMES[following]), 2
     if word == "next" and following == "week":
         return today + timedelta(days=7 - today.weekday()), 2
     if word == "next" and following in WEEKDAY_NAMES:  # that day of next week
         return today + timedelta(days=7 - today.weekday() + WEEKDAY_NAMES[following]), 2
-    if word in MONTH_NAMES and (numbered := DAY_NUMBER.match(following)):  # nov 3, nov 3rd
-        found = next_month_day(today, MONTH_NAMES[word], int(numbered[1]))
-        return (found, 2) if found else None
+    if word in WEEKDAY_NAMES and (dated := read_numbered(words, i + 1, today, WEEKDAY_NAMES[word])):
+        return dated[0], 1 + dated[1]  # "fri jan 8" is one day
+    if dated := read_numbered(words, i, today):
+        return dated
     single = parse_date_word(word, today)
-    return (single, 1) if single else None
+    return (single, 1) if single or written_as_a_date(word) else None
+
+
+def read_numbered(words: list[str], i: int, today: date, weekday: int | None = None) -> tuple[date | None, int] | None:
+    """A day said by its number, as `read_day` gives it: "jan 5th", "the 5th", "the 5th of jan 2028"; and after its
+    weekday also "1/8", or "1-8" with a time ("fri 2-4" alone is two to four)."""
+    if i >= len(words):
+        return None
+    timed = i + 1 < len(words) and time_start(words[i + 1]) is not None
+    dashed = timed and MONTH_DAY.match(words[i])
+    if weekday is not None and (dashed or ISO_DATE.match(words[i]) or SLASH_DATE.match(words[i])):
+        day = parse_date_word(words[i], today)
+        return (day if day and day.weekday() == weekday else None), 1
+    match = NUMBERED_DAY.match(" ".join(words[i : i + 6]))
+    if not match:
+        return None
+    said, name = match[0], match["month"] or match["of"]
+    year = int(match["year"] or 0) if name else 0
+    if match["year"] and abs(year - today.year) > 10:  # "the 5th 2000 words"
+        said, year = said.removesuffix(match["year"]), 0
+    used, number = said.count(" ") + 1, int(re.sub(r"\D", "", match["day"] or match["nth"]))
+    after = words[i + used : i + used + 2]
+    if number > 31 and after and after[0] != "at" and time_start(after[0]) is None:
+        return None  # "march 50 miles": a count
+    if year:
+        day = parse_date_word(f"{MONTH_NAMES[name]}/{number}/{year}", today)
+        return (day if day and weekday in (None, day.weekday()) else None), used
+    if said.endswith("next month"):
+        today = next_numbered(today + timedelta(days=1), 1) or today
+    return next_numbered(today, number, MONTH_NAMES[name] if name else None, weekday), used
+
+
+def written_as_a_date(word: str) -> bool:
+    """Whether a word that is no day is written as one: 2/30, 30/12, 2026-02-30, +9999999d."""
+    if pair := SLASH_DATE.match(word) or MONTH_DAY.match(word):
+        low, high = sorted((int(pair[1]), int(pair[2])))
+        return 1 <= low <= 12 and high <= 31 and word != "24/7"
+    return bool(ISO_DATE.match(word) or (word.startswith("+") and OFFSET_DAYS.match(word)))
 
 
 def days_on(today: date, days: int) -> date | None:
@@ -203,14 +258,14 @@ def parse_date_word(word: str, today: date) -> date | None:
     if word.startswith("+") and (match := OFFSET_DAYS.match(word)):
         return days_on(today, int(match[1]))
     if match := MONTH_DAY.match(word):
-        return next_month_day(today, int(match[1]), int(match[2]))
+        return next_numbered(today, int(match[2]), int(match[1]))
     if match := SLASH_DATE.match(word):
         if match[3]:
             try:
                 return date(int(match[3]) + (2000 if len(match[3]) == 2 else 0), int(match[1]), int(match[2]))
             except ValueError:
                 return None
-        return next_month_day(today, int(match[1]), int(match[2]))
+        return next_numbered(today, int(match[2]), int(match[1]))
     if ISO_DATE.match(word):
         try:
             return date.fromisoformat(word)

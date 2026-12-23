@@ -249,6 +249,10 @@ describe("the add line", () => {
     await user.type(line, "essay due flurbday 5pm")
     expect(await screen.findByText("“flurbday” isn't a day Friday knows, so it has no due")).toBeTruthy()
     await user.clear(line)
+    // 23 Dec, after the audit: this was an event today at 7pm
+    await user.type(line, "party feb 30 7pm")
+    expect(await screen.findByText("“feb 30” isn't a day Friday knows, so it's left in the title")).toBeTruthy()
+    await user.clear(line)
     await user.type(line, "essay due friday, 2h")
     await waitFor(() => expect(chip("When it's due").textContent).toMatch(/^Due /))
     expect(screen.queryByText(/Friday knows/)).toBeNull()

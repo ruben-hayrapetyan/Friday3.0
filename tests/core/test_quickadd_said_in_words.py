@@ -80,6 +80,12 @@ def test_a_second_time_stays_in_the_title_and_never_replaces_the_first(text: str
     assert times(text)[:2] == (title, start)
 
 
+@pytest.mark.parametrize("day", ["tomorrow", "fri", "12/30"])
+def test_a_time_with_its_own_day_keeps_it(day: str) -> None:
+    """23 Dec: the day said before took it: the party was tomorrow, and "sat" gone without a word."""
+    assert times(f"flowers {day} for the party sat 3pm")[:2] == (f"flowers {day} for the party", "2026-12-26T15:00")
+
+
 @pytest.mark.parametrize("text", ["read 3 to 4 chapters", "work 9 to 5", "road to nowhere", "ratio 2 to 1"])
 def test_to_between_other_words_is_only_a_word(text: str) -> None:
     fields = quick(text)
@@ -436,3 +442,162 @@ def test_a_due_whose_repeat_isnt_read_is_no_event(text: str) -> None:
 def test_every_so_many_things_is_no_day_of_the_month(text: str) -> None:
     fields = quick(text)
     assert fields["title"] == text and "rrule" not in fields
+
+
+# 23 Dec, after the audit: "pay rent on the 1st 9 AM" was today at 9, "on the 1st" left in the title.
+@pytest.mark.parametrize(
+    ("text", "title", "start"),
+    [
+        ("pay rent on the 1st 9 AM", "pay rent", "2027-01-01T09:00"),
+        ("dentist on the 5th 3pm", "dentist", "2027-01-05T15:00"),
+        ("the 5th at 3pm dentist", "dentist", "2027-01-05T15:00"),
+        ("dentist the 5th at 3pm", "dentist", "2027-01-05T15:00"),
+        ("dentist 5th 3pm", "dentist", "2027-01-05T15:00"),
+        ("dentist 3pm on the 5th", "dentist", "2027-01-05T15:00"),
+        ("Dentist 3 PM The 5th", "Dentist", "2027-01-05T15:00"),
+        ("dentist on the 5th, 3 p.m.", "dentist", "2027-01-05T15:00"),
+        ("dentist on the 5th from 3 to 4pm", "dentist", "2027-01-05T15:00"),
+        ("lunch on the 5th with Sam 1pm", "lunch with Sam", "2027-01-05T13:00"),
+        ("party on the 5th, Sam's place, 7pm", "party Sam's place,", "2027-01-05T19:00"),
+        ("party on the 31st 9pm", "party", "2026-12-31T21:00"),  # this month's, still ahead
+        ("call mom on the 23rd 5pm", "call mom", "2026-12-23T17:00"),  # today's, still ahead
+        ("call mom on the 23rd 9am", "call mom", "2027-01-23T09:00"),  # today's is over
+        ("rent on the first 9am", "rent", "2027-01-01T09:00"),
+        ("rent on the 1st of the month 9am", "rent", "2027-01-01T09:00"),
+        ("party the 5th of jan 7pm", "party", "2027-01-05T19:00"),
+        ("party 5th January 7pm", "party", "2027-01-05T19:00"),
+        ("party jan the 5th 7pm", "party", "2027-01-05T19:00"),
+        ("party feb 29 7pm", "party", "2028-02-29T19:00"),
+        ("party 2/29 7pm", "party", "2028-02-29T19:00"),
+        ("party the 29th of february 7pm", "party", "2028-02-29T19:00"),
+        ("party feb 29 2032 7pm", "party", "2032-02-29T19:00"),
+        ("exam jan 8, 2028 3pm", "exam", "2028-01-08T15:00"),
+        # a weekday and its date are one day: this was Dec 25, "jan 8" gone without a word
+        ("exam fri jan 8 3pm", "exam", "2027-01-08T15:00"),
+        ("exam Friday, January 8th, 3pm", "exam", "2027-01-08T15:00"),
+        ("exam fri 1/8 3pm", "exam", "2027-01-08T15:00"),
+        ("exam 3pm fri jan 8", "exam", "2027-01-08T15:00"),
+        ("exam Fri 1-8 3pm", "exam", "2027-01-08T15:00"),
+        ("rent the 1st of next month 9am", "rent", "2027-01-01T09:00"),
+        ("party on the 5th (bring cake) 7pm", "party (bring cake)", "2027-01-05T19:00"),
+        ("party fri the 8th 7pm", "party", "2027-01-08T19:00"),
+        ("party friday the 13th 8pm", "party", "2027-08-13T20:00"),  # the next 13th that is a Friday
+    ],
+)
+def test_a_day_said_by_its_number(text: str, title: str, start: str) -> None:
+    fields = quick(text)
+    assert (fields["title"], fields.get("start_local")) == (title, start) and "due_local" not in fields
+
+
+@pytest.mark.parametrize(
+    ("text", "read"),
+    [
+        ("essay due on the 15th", "2027-01-15T23:59"),
+        ("essay due the 15th", "2027-01-15T23:59"),
+        ("essay due 15th", "2027-01-15T23:59"),
+        ("essay due by the 15th 5pm", "2027-01-15T17:00"),
+        ("essay due 5pm on the 15th", "2027-01-15T17:00"),
+        ("essay by the 15th", "2027-01-15T23:59"),
+        ("essay on the 15th", "2027-01-15T23:59"),  # as "groceries on sat"
+        ("essay due on the 15th for class", "2027-01-15T23:59"),
+        ("essay due the 23rd 2pm", "2027-01-23T14:00"),
+        ("essay due feb 29", "2028-02-29T23:59"),
+        ("essay due fri jan 8", "2027-01-08T23:59"),
+        ("essay due fri 1/8 5pm", "2027-01-08T17:00"),
+        ("essay due thursday the 24th", "2026-12-24T23:59"),
+    ],
+)
+def test_a_due_said_by_its_number(text: str, read: str) -> None:
+    said = due(text)
+    assert (said[0].removesuffix(" for class"), said[1]) == ("essay", read)
+
+
+@pytest.mark.parametrize(
+    ("now", "read"),
+    [
+        (datetime(2027, 1, 31, 20, 0), "2027-03-31T09:00"),  # today's is over; February has none
+        (datetime(2027, 2, 10, 9, 0), "2027-03-31T09:00"),
+        (datetime(2027, 4, 1, 9, 0), "2027-05-31T09:00"),
+    ],
+)
+def test_a_month_without_that_day_is_passed_over(now: datetime, read: str) -> None:
+    assert times("pay rent on the 31st 9am", now)[:2] == ("pay rent", read)
+
+
+# which one it is, not a day
+@pytest.mark.parametrize(
+    "text",
+    ["read chapter on the 1st floor", "read 3rd edition", "finish the 2nd lab", "write 2nd draft", "walk to 5th ave",
+     "meet on the 2nd floor", "report on the 5th grade", "book by the 3rd author", "clean on the 1st floor lounge",
+     "finish the 2nd and 3rd labs", "Sam's 21st", "mom's 50th birthday", "study for 5th period"],
+)  # fmt: skip
+def test_which_one_it_is_stays_in_the_title(text: str) -> None:
+    alone, timed, on_a_day = quick(text), times(f"{text} 5pm"), times(f"{text} fri 5pm")
+    assert alone["title"] == text and "due_local" not in alone
+    assert timed == (text, "2026-12-23T17:00", "2026-12-23T18:00")
+    assert on_a_day == (text, "2026-12-25T17:00", "2026-12-25T18:00")
+
+
+# 23 Dec, after the audit: a day that isn't one made the time beside it today's
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("party feb 30 7pm", "feb 30"),
+        ("Party Feb 30, 7 PM", "Feb 30"),
+        ("party 7pm feb 30", "feb 30"),
+        ("party 7pm-9pm on feb 30", "feb 30"),
+        ("party feb 30 with Sam from 7 to 9pm", "feb 30"),
+        ("party feb 30 7pm 2h", "feb 30"),
+        ("party feb 30", "feb 30"),
+        ("party the 31st of june 7pm", "the 31st of june"),
+        ("party oct 32 7pm", "oct 32"),
+        ("party 2/30 7pm", "2/30"),
+        ("party 2/29/27 7pm", "2/29/27"),
+        ("party 30/12 7pm", "30/12"),
+        ("party 2-30 7pm", "2-30"),
+        ("party 2027-02-29 7pm", "2027-02-29"),
+        ("party feb 29 2027 7pm", "feb 29 2027"),
+        ("party on the 32nd 7pm", "the 32nd"),
+        ("party in 9999999 days 7pm", "in 9999999 days"),
+        ("exam thu jan 8 3pm", "thu jan 8"),  # a Friday
+        ("pay rent on the 1st and 15th 9 AM", "the 1st and 15th"),  # two days, not one
+    ],
+)
+def test_a_day_there_isnt_is_no_other_day(text: str, said: str) -> None:
+    found = parse(text, WEDNESDAY, presets=DEFAULT_PRESETS)
+    assert found.fields["title"] == text
+    assert not {"start_local", "end_local", "due_local", "duration_units"} & set(found.fields)
+    assert found.warnings == [f"“{said}” isn't a day Friday knows, so it's left in the title"]
+    assert not found.spans
+
+
+@pytest.mark.parametrize(
+    "text", ["essay due feb 30", "essay due feb 30 5pm", "essay due 5pm feb 30", "essay by feb 30 5pm"]
+)
+def test_a_due_on_a_day_there_isnt(text: str) -> None:
+    found = parse(text, WEDNESDAY, presets=DEFAULT_PRESETS)
+    assert found.fields["title"] == text and not {"start_local", "due_local"} & set(found.fields)
+    assert found.warnings == ["“feb 30” isn't a day Friday knows, so it has no due"]
+
+
+def test_a_weekday_and_hours_is_no_date() -> None:
+    """Feb 5 is a Friday too: "fri 2-5" is two to five, unless a time comes after it."""
+    assert due("study fri 2-5") == ("study 2-5", "2026-12-25T23:59")
+    assert due("essay due fri 2-5 pages") == ("essay 2-5 pages", "2026-12-25T23:59")
+
+
+def test_a_day_there_isnt_beside_one_there_is() -> None:
+    """The time has a day of its own, or the repeat's: only the words are left in the title."""
+    assert times("party fri 7pm not feb 30")[1] == "2026-12-25T19:00"
+    repeat = parse("chess every wed 7pm-9pm until feb 30", WEDNESDAY, presets=DEFAULT_PRESETS)
+    assert repeat.fields["title"] == "chess until feb 30" and repeat.fields["start_local"] == "2026-12-23T19:00"
+    assert repeat.warnings == ["“feb 30” isn't a day Friday knows, so it's left in the title"]
+
+
+@pytest.mark.parametrize(
+    "text", ["on call 24/7", "march 50 miles", "solve problems 2-30", "write 2-30 pages", "may 40 people come"]
+)
+def test_numbers_that_are_no_day_keep_their_time(text: str) -> None:
+    found = parse(f"{text} 5pm", WEDNESDAY, presets=DEFAULT_PRESETS)
+    assert (found.fields["title"], found.fields.get("start_local")) == (text, "2026-12-23T17:00")
+    assert not [w for w in found.warnings if "Friday knows" in w]
