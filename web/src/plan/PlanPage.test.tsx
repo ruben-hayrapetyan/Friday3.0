@@ -150,3 +150,26 @@ describe("days that can't be read", () => {
     expect(screen.queryByText("Couldn’t read these days.")).toBeNull()
   })
 })
+
+describe("whose clock the page follows", () => {
+  it("Friday's, from an answer just given", async () => {
+    await open({ answers: { calendar: (a: Asked) => calendar(a, `${TODAY}T17:30`) } })
+    expect(nowMin()).toBe(toMin(`${TODAY}T17:30`))
+  })
+  it("not a kept copy's, from when it was read, with Friday away", async () => {
+    const kept = (body: unknown) => () => new Response(JSON.stringify(body), { headers: { "content-type": "application/json", "x-friday-offline": "1" } })
+    const plan = { plan_id: 1, blocks: [], fixed: [], sessions: [], day_hours: {} }
+    await open({ answers: { items: kept([]), calendar: (a: Asked) => kept(calendar(a, `${TODAY}T08:00`))(), plan: kept(plan), status: kept(status), settings: kept({}), meals: kept({ on: false }), "*": kept([]) } })
+    expect(document.querySelector('[data-tour="calendar"]')).not.toBeNull()
+    expect(nowMin()).toBe(toMin(NOW))
+  })
+  it("nor an answer remembered from earlier, coming back to the page", async () => {
+    const page = await open({ view: 1 })
+    act(() => page.shell().setPlace({ view: 7, first: null }))
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    vi.setSystemTime(new Date(2026, 11, 22, 16, 0)) // an hour on, the day read at 3pm shown again
+    act(() => page.shell().setPlace({ view: 1, first: null }))
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(nowMin()).toBe(toMin(`${TODAY}T16:00`))
+  })
+})
