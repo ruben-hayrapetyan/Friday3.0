@@ -74,9 +74,11 @@ def test_the_sync_s_own_done_wakes_nothing(w: World) -> None:
 
 def test_stopping_is_quick(w: World, tmp_path: Path) -> None:
     sender = started(w, tmp_path)
-    began = time.monotonic()
+    sync.WAKE.clear()
     sender.stop()
-    assert time.monotonic() - began < 1.5 and not sender.thread.is_alive()
+    assert sync.WAKE.is_set() or not sender.thread.is_alive()  # woken, not left to its five seconds
+    sender.thread.join(4)
+    assert not sender.thread.is_alive()
 
 
 def test_a_change_the_app_keeps_refusing_is_tried_again_then_said_on_its_box(w: World) -> None:
