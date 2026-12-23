@@ -20,8 +20,15 @@
   var at = function (ms, fn) { setTimeout(fn, ms); };
   var asked = local ? new URLSearchParams(location.search).get("state") : null;
   var $ = function (id) { return document.getElementById(id); };
-  // a Linux computer (not a phone): Friday for Linux first
-  if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) main.setAttribute("data-system", "linux");
+  // A phone or a tablet, told as download.js does: it can't join this Mac, nor use its download (23 Dec, the audit: the
+  // button opened Friday for iPhone on today, or nothing). A Linux computer: Friday for Linux first.
+  var platform = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
+  if (/iphone|ipad|android/i.test(navigator.userAgent) || (platform === "macintel" && navigator.maxTouchPoints > 1)) {
+    main.setAttribute("data-system", "phone");
+  } else if (/Linux|X11/.test(navigator.userAgent)) main.setAttribute("data-system", "linux");
+  // Another link opened in this tab: only what's after the # differs, so the browser keeps this page as it is, and it
+  // went on saying "No invite here" (23 Dec, the audit). Nothing here changes it, so this can't go round.
+  window.addEventListener("hashchange", function () { location.reload(); });
 
   // Friday's blocks: what a week holds, in its paints
   var CARDS = [
@@ -299,5 +306,5 @@
     });
   }
   ["wget", "curl"].forEach(function (tool) { copies("copy-" + tool, "Copy", function () { return $("linux-" + tool).textContent; }); });
-  ["copy"].forEach(function (id) { copies(id, "Copy link", function () { return location.href; }); });
+  ["copy", "copy-phone"].forEach(function (id) { copies(id, "Copy link", function () { return location.href; }); });
 })();

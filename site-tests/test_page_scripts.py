@@ -47,6 +47,18 @@ def css_rules(name: str) -> list[tuple[str, str]]:
 # The invite page
 
 
+def test_the_right_link_pasted_into_the_same_tab_is_looked_at(tmp_path: Path) -> None:
+    """Links differ only after the #, which a browser takes for a move within the page, so nothing was looked at."""
+    none = {"/test/invite": [{"body": {"state": "none"}}]}
+    steps = [
+        OPENED,
+        {"see": "[seen.reloads, $('main').getAttribute('data-state')]"},
+        {"hash": "#whole", "see": "seen.reloads"},
+    ]
+    for url in ("https://friday-scheduler.com/join", "https://friday-scheduler.com/join#cut"):
+        assert invite(tmp_path, steps, none, url=url) == [[0, "none"], 1]
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_the_torn_stub_is_gone_once_it_has_fallen(tmp_path: Path, width: int) -> None:
     """It stayed where it landed: under the page's end on a computer, over the cards and their buttons on a phone."""
@@ -59,6 +71,30 @@ def test_the_torn_stub_is_gone_once_it_has_fallen(tmp_path: Path, width: int) ->
     assert invite(tmp_path, steps, {"/test/invite": [OK], "/test/accept": [YOURS]}, width=width) == [True, False]
     drop = re.search(r"\.stub\.falling \{ animation: drop ([\d.]+)s", (SITE / "join.css").read_text())
     assert drop and float(drop[1]) <= 1.2  # it's hidden after the fall, not during it
+
+
+def shown_on(system: str | None, selector_class: str) -> bool:
+    """Whether the stylesheet shows .on-phone or .on-computer to this computer (`data-system`)."""
+    hidden = [s for s, body in css_rules("join.css") if selector_class in s and re.search(r"display:\s*none", body)]
+    assert hidden
+    phone = '[data-system="phone"]'
+    return not any((f":not({phone})" in s) != (system == "phone") for s in hidden if phone in s)
+
+
+@pytest.mark.parametrize(("agent", "platform", "touch", "system"), [
+    (IPHONE, "iPhone", 5, "phone"), (ANDROID, "Linux armv81", 5, "phone"), (MAC, "MacIntel", 5, "phone"),  # an iPad
+    (MAC, "MacIntel", 0, None), (LINUX, "Linux x86_64", 0, "linux"),
+])  # fmt: skip
+def test_a_phone_isnt_offered_to_join_this_mac(
+    tmp_path: Path, agent: str, platform: str, touch: int, system: str | None
+) -> None:
+    """It opened Friday for iPhone on today, or nothing, with a pass used up and the Mac not joined."""
+    steps = [OPENED, {"see": "[$('main').getAttribute('data-system'), !!$('#join-mac').closest('.on-computer'), "
+                             "!!$('#mac-form').closest('.on-computer'), words($('#get-mac .on-phone'))]"}]  # fmt: skip
+    seen = invite(tmp_path, steps, {"/test/invite": [YOURS]}, agent=agent, platform=platform, touch=touch)[0]
+    assert seen[:3] == [system, True, True] and "Open this link on your Mac" in seen[3]
+    assert shown_on(system, ".on-computer") is (system != "phone")
+    assert shown_on(system, ".on-phone") is (system == "phone")
 
 
 def test_what_is_hidden_is_hidden_whatever_its_layout() -> None:
@@ -74,6 +110,18 @@ def test_the_download_of_a_version_that_isnt_there_is_hidden(tmp_path: Path) -> 
     steps = [OPENED, {"see": "['#mac-form', '#mac-public', '#linux-ask', '#linux-none'].map((q) => shows($(q)))"}]
     assert invite(tmp_path, steps, {"/test/invite": [none]}) == [[False, True, False, True]]
     assert invite(tmp_path, steps, {"/test/invite": [YOURS]}) == [[True, False, True, False]]
+
+
+def test_nothing_is_said_of_an_invite_before_its_looked_at() -> None:
+    """With reduced motion there's no cover over the page: it said "You're invited", with Accept to press, of an invite
+    that had run out, until the site answered; and a late answer put an accepted one back."""
+    page = (SITE / "join.html").read_text()
+    assert 'data-state="checking"' in page and '<span class="checking">Checking your invite…</span>' in page
+    hides = [s for s, body in css_rules("join.css") if re.search(r"display:\s*none", body)]
+    for part in ("ok", "both"):
+        rules = [s for s in hides if s.endswith(f" .{part}")]
+        assert rules and all('"checking"' not in s for s in rules), part
+    assert '.invite:not([data-state="checking"]) .checking' in hides
 
 
 def test_too_many_passes_says_what_to_do_on_a_mac_and_shows_how(tmp_path: Path) -> None:
@@ -111,7 +159,8 @@ def test_another_install_line_can_be_made_for_another_computer(tmp_path: Path) -
     assert seen[1][5] == "Copied"
 
 
-@pytest.mark.parametrize(("button", "words"), [("#copy-wget", "Copy"), ("#copy-curl", "Copy"), ("#copy", "Copy link")])  # fmt: skip
+@pytest.mark.parametrize(("button", "words"), [("#copy-wget", "Copy"), ("#copy-curl", "Copy"), ("#copy", "Copy link"),
+                                               ("#copy-phone", "Copy link")])  # fmt: skip
 def test_copied_is_said_for_a_moment(tmp_path: Path, button: str, words: str) -> None:
     see = {"see": f"words($('{button}'))"}
     steps = [OPENED, {"click": "#linux-line", "wait": 10}, {"click": button}, see, {"click": button, "wait": 1700}, see,

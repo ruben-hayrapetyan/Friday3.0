@@ -4,11 +4,14 @@
 .join main.invite { max-width: 760px; padding: 28px 20px 64px; display: flex; flex-direction: column; gap: 28px; }
 
 /* which words show: the state the invite is in (checking, ok, used, gone, none), then "in" once accepted; "both" for
-   an invite you can accept or have */
-.invite:not([data-state="ok"]):not([data-state="checking"]) .ok,
+   an invite you can accept or have. Nothing of an invite while it's looked at (23 Dec, the audit: with reduced motion
+   there's no cover over the page, and a run-out one said "You're invited", with Accept, until the site answered). What
+   only a computer can do isn't shown on a phone (`data-system`, set by join.js), and the other way round. */
+.invite:not([data-state="checking"]) .checking, .invite:not([data-state="ok"]) .ok,
+.invite[data-system="phone"] .on-computer, .invite:not([data-system="phone"]) .on-phone,
 .invite:not([data-state="in"]) .in, .invite:not([data-state="yours"]) .yours,
 .invite:not([data-state="in"]):not([data-state="yours"]) .mine, .invite:not(.joined) .joining,
-.invite:not([data-state="ok"]):not([data-state="in"]):not([data-state="yours"]):not([data-state="checking"]) .both,
+.invite:not([data-state="ok"]):not([data-state="in"]):not([data-state="yours"]) .both,
 .invite:not([data-state="used"]) .used, .invite:not([data-state="gone"]) .gone, .invite:not([data-state="none"]) .none,
 .invite:not([data-state="limited"]) .limited, .invite:not([data-state="offline"]) .offline { display: none; }
 .invite .act { display: flex; }
