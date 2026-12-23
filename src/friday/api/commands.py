@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Field
 
-from friday.api.types import BlockOut, Empty, ItemFields, ItemOut, Model
+from friday.api.types import BlockOut, Empty, ItemFields, ItemOut, LateItem, Model
 
 
 def real_day(text: str | None) -> str | None:
@@ -784,6 +784,10 @@ class TriageOut(Model):
     late: dict[str, float]  # item title → late hours now
     options: list[TriageOption]
     late_ids: list[int] = []  # the late work, for "Leave it late" (late_accept)
+    late_items: list[LateItem] = []  # the same work, each with its id and due, as status has it
+    # Work the plan plans after its due or has no room for without calling it late (soft dues, and work steps wait
+    # behind): the Plan page and the Inbox send you here about it too, so it's named here, never "Everything fits".
+    slipping: list[LateItem] = []
     events: list[TriageEvent] = []  # events before its due that keep work off, soonest first
 
 

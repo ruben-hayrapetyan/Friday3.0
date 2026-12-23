@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections.abc import Collection
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -33,7 +34,7 @@ from friday.commands.decisions import decisions
 from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
-from friday.commands.owners import shown
+from friday.commands.owners import hours_by_name, shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
 from friday.commands.timer import timer_out as timing
@@ -686,12 +687,13 @@ def paces(ctx: Ctx, inp: Empty) -> PacesOut:
 NOT_SLIPPING = ("Routine", "Habit")  # a meal or a habit missed is missed, not late
 
 
-def slipping(ctx: Ctx, saved: dict | None, late: set[int]) -> list[LateItem]:
+def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[int] = ()) -> list[LateItem]:
     """Work with a due the plan finishes after it, or doesn't plan at all though it's due in the plan's range: soft
     deadlines (readings) and anything hard the report doesn't already call late. Soonest due first. A project is
     judged by its steps, as the planner plans them: the project itself never (it has no blocks of its own, so it read
     "not planned" though its steps were planned days before its due, 13 Nov), and a step with no due of its own is due
-    when its project is."""
+    when its project is. `no_room`: what the plan says it has no room for before its due, said whatever sessions it has
+    (23 Dec, the audit: with an hour of it this morning, the two hours that didn't fit were said nowhere)."""
     if saved is None:
         return []
     horizon_end = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
@@ -719,7 +721,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int]) -> list[LateItem]:
             hours = round((parse_utc(r["last"]) - due) / 60, 1)
             out.append(LateItem(item_id=r["id"], title=r["title"], due=ctx.local(r["due_utc"]), hours=hours))
         elif (
-            r["last"] is None
+            (r["last"] is None or r["id"] in no_room)
             and due <= horizon_end
             and (remaining_minutes(require_item(ctx, r["id"]), done.get(r["id"], 0)) or 0) > 0
         ):
@@ -727,15 +729,9 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int]) -> list[LateItem]:
     return sorted(out, key=lambda i: i.due or "9999")
 
 
-@query("status")
-def status(ctx: Ctx, inp: Empty) -> StatusOut:
-    """The plan generation, the current plan, the timer and whether Friday is set up."""
-    saved = current_plan(ctx.conn, ctx.user_id)
-    timer = running(ctx)
-    timer_out = timing(ctx, timer) if timer is not None else None
-    ready = ctx.settings["time"].timezone is not None and ctx.settings["sleep"] is not None
-    report = json.loads(saved["report"]) if saved else {}
-    notices = report.get("notices", [])
+def late_work(ctx: Ctx, saved: dict | None, report: dict[str, Any]) -> tuple[list[LateItem], list[LateItem]]:
+    """The hard work the plan finishes after its due, and the rest it plans past its due or not at all (`slipping`),
+    each soonest due first: what the Plan page's notes, To-do and What gives all name."""
     found = {  # a step with no due of its own is due when its project is, as the planner judged it late
         r["id"]: r
         for r in rows(
@@ -748,7 +744,6 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         )
     }
     late_hours = {int(k): hours for k, hours in report.get("late_hours", {}).items() if int(k) in found}
-    late = {found[k]["title"]: hours for k, hours in late_hours.items()}
     # what each waits for, when work with no room holds it up: said beside it on the Plan page (1 Dec: a step late
     # behind a soft step past its due, and nothing said why)
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items() if int(v) in found}
@@ -765,9 +760,9 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         ),
         key=lambda i: i.due or "9999",
     )
-    slipped = [
+    return late_items, [
         i.model_copy(update={"waits_for": found[behind[i.item_id]]["title"]}) if i.item_id in behind else i
-        for i in slipping(ctx, saved, set(late_hours))
+        for i in slipping(ctx, saved, set(late_hours), {int(k) for k in report.get("no_room") or []})
     ]
     return StatusOut(
         generation=generation(ctx.conn, ctx.user_id),
@@ -778,7 +773,7 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         settings_version=settings_version(ctx.conn, ctx.user_id),
         ready=ready,
         notices=notices,
-        late=late,
+        late=hours_by_name(ctx, {i.item_id: i.hours for i in late_items}),
         late_items=late_items,
         slipping=slipped,
         problems=list(kv_get(ctx.conn, "server_problems", {}, ctx.user_id).values()),
@@ -786,6 +781,18 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         config_keys=kv_get(ctx.conn, "config_keys", [], ctx.user_id),
         demo=bool(kv_get(ctx.conn, "demo", False, ctx.user_id)),
         server_pid=os.getpid(),
+
+
+@query("status")
+def status(ctx: Ctx, inp: Empty) -> StatusOut:
+    """The plan generation, the current plan, the timer and whether Friday is set up."""
+    saved = current_plan(ctx.conn, ctx.user_id)
+    timer = running(ctx)
+    timer_out = timing(ctx, timer) if timer is not None else None
+    ready = ctx.settings["time"].timezone is not None and ctx.settings["sleep"] is not None
+    report = json.loads(saved["report"]) if saved else {}
+    notices = report.get("notices", [])
+    late_items, slipped = late_work(ctx, saved, report)
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
         suggestions=waiting_count(ctx),

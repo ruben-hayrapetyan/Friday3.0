@@ -41126,6 +41126,22 @@
       "title": "Late Ids",
       "default": []
      },
+     "late_items": {
+      "items": {
+       "$ref": "#/components/schemas/LateItem"
+      },
+      "type": "array",
+      "title": "Late Items",
+      "default": []
+     },
+     "slipping": {
+      "items": {
+       "$ref": "#/components/schemas/LateItem"
+      },
+      "type": "array",
+      "title": "Slipping",
+      "default": []
+     },
      "events": {
       "items": {
        "$ref": "#/components/schemas/TriageEvent"

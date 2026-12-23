@@ -3,7 +3,7 @@
 from typing import Any, Literal
 
 from friday.api.commands import TimerOut
-from friday.api.types import BlockOut, ItemOut, Model
+from friday.api.types import BlockOut, ItemOut, LateItem, Model
 from friday.core.settings import Look, TodoView, Weekday
 
 
@@ -125,7 +125,7 @@ class Decision(Model):
     end: str | None = None  # a break: its last day
     name: str | None = None  # a break: what it would be called
     hours: float = 0  # how much later the work it's about is
-    items: list["LateItem"] = []  # late work: what will be late
+    items: list[LateItem] = []  # late work: what will be late
     # learned: what Friday learned against a rule of yours (commands/conflicts.py), its answers, and which side
     # Friday would change: the rule, or what it learned
     options: list["DecisionOption"] = []
@@ -166,10 +166,10 @@ class StatusOut(Model):
     config_keys: list[str] = []  # settings friday.toml sets: read-only in the app
     suggestions: int = 0  # waiting in the inbox (repeating calendar events wait in Settings → Repeating)
     late: dict[str, float] = {}  # hard work the plan finishes after its due: hours late, by title
-    late_items: list["LateItem"] = []  # the same, each with its id and due, soonest due first
+    late_items: list[LateItem] = []  # the same, each with its id and due, soonest due first
     # Work with a soft deadline the plan finishes after its due, and work due in the plan's range it doesn't plan at
     # all (27 Oct: readings ran days past their due and nothing said so). Soonest due first.
-    slipping: list["LateItem"] = []
+    slipping: list[LateItem] = []
 
 
 class EffectSpan(Model):
@@ -191,24 +191,6 @@ class EffectOut(Model):
     clashes: list[EffectSpan] = []  # events of yours at that time
     takes: list[EffectSpan] = []  # work planned in that time now, which moves
     later: list[EffectLate] = []  # work that would finish later for it
-
-
-class WaitingStep(Model):
-    id: int
-    title: str
-    # why it waits (planner/build.Dependency.why): "step", "yours", "part", "spacing", or "short_term" (your Short term
-    # before long term holding long-term work back: not a step of it, 4 Dec)
-    why: str = "step"
-
-
-class LateItem(Model):
-    item_id: int
-    title: str
-    due: str | None  # local
-    hours: float  # how late the plan finishes it (0 when it isn't planned)
-    planned: bool = True  # False: no time for it in the plan at all
-    waiting: list[WaitingStep] = []  # steps of its project that wait for it, unplanned while it has no room (19 Nov)
-    waits_for: str | None = None  # the work with no room it waits for, by name, when that's why it's late (1 Dec)
 
 
 class KindAccuracy(Model):

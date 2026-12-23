@@ -14,7 +14,8 @@ hour later; your choice "A day, then only if later"). It's kept until the work i
 import json
 
 from friday.api.commands import Changed, LateAcceptInput, LockKeepInput
-from friday.api.views import Decision, DecisionOption, EvidenceLine, LateItem, WaitingStep
+from friday.api.types import LateItem, WaitingStep
+from friday.api.views import Decision, DecisionOption, EvidenceLine
 from friday.commands.registry import Ctx, command
 from friday.core.db import rows
 from friday.core.items import FieldError
@@ -31,26 +32,7 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
     learned disagrees with what you said (commands/conflicts.py)."""
     out = []
     accepted = kv_get(ctx.conn, "late_accepted", {}, ctx.user_id) or {}
-    # A step waiting for one that has no room is asked about with it, not apart (19 Nov: "keep them waiting, both ask
-    # in inbox and also say why"); leaving that one late leaves them waiting, and stands a day as any late work does.
-    from friday.commands.horizon import waiting_behind, waiting_why  # noqa: PLC0415 (horizon reads the plan, as this does)
-
-    behind = waiting_behind(ctx)
-    reasons = waiting_why(ctx)
-    waits = {step for found in behind.values() for step, _ in found}
-    hours = {i.item_id: i.hours for i in late}
-    late = [
-        i.model_copy(
-            update={
-                "waiting": [
-                    WaitingStep(id=s, title=t, why=reasons.get(s, "step")) for s, t in behind.get(i.item_id, [])
-                ]
-            }
-        )
-        for i in late
-        if i.item_id not in waits
-    ] + holding_up(ctx, behind, {i.item_id for i in late}, hours, reasons)
-    asked = [i for i in late if not answered(accepted, i.item_id, i.hours, ctx.now_utc)]
+    asked = [i for i in asked_late(ctx, late) if not answered(accepted, i.item_id, i.hours, ctx.now_utc)]
     if asked:
         one = f"{asked[0].title} will be late" if asked[0].planned else f"{asked[0].title} isn't planned"
         out.append(
@@ -104,6 +86,30 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
 
 
 def holding_up(
+def asked_late(ctx: Ctx, late: list[LateItem]) -> list[LateItem]:
+    """The late work the Inbox asks about: each with the steps waiting behind it, and work with no room that holds
+    steps up though the plan doesn't call it late itself."""
+    # A step waiting for one that has no room is asked about with it, not apart (19 Nov: "keep them waiting, both ask
+    # in inbox and also say why"); leaving that one late leaves them waiting, and stands a day as any late work does.
+    from friday.commands.horizon import waiting_behind, waiting_why  # noqa: PLC0415 (horizon reads the plan, as this does)
+
+    behind = waiting_behind(ctx)
+    reasons = waiting_why(ctx)
+    waits = {step for found in behind.values() for step, _ in found}
+    hours = {i.item_id: i.hours for i in late}
+    return [
+        i.model_copy(
+            update={
+                "waiting": [
+                    WaitingStep(id=s, title=t, why=reasons.get(s, "step")) for s, t in behind.get(i.item_id, [])
+                ]
+            }
+        )
+        for i in late
+        if i.item_id not in waits
+    ] + holding_up(ctx, behind, {i.item_id for i in late}, hours, reasons)
+
+
     ctx: Ctx,
     behind: dict[int, list[tuple[int, str]]],
     late: set[int],
