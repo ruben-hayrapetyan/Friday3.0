@@ -16,6 +16,7 @@ from friday.core.time import UNIT_MIN, format_local, format_utc, parse_utc, to_l
 from friday.engine.construct import prepare_start
 from friday.engine.evaluate import evaluate
 from friday.engine.executor import provisional_plan
+from friday.engine.problem import Problem
 from friday.engine.repair import deadline_value, repair
 from friday.engine.scheduler import deadline_fallback
 from friday.planner.assemble import AssembledPlan, PlannedBlock, assemble, late_hours, planned_blocks
@@ -368,10 +369,26 @@ def placement(
     left = {
         key_of(i): {s for lo, hi in spans for s in slots_of(grid, lo, hi)} for i, spans in (moved_from or {}).items()
     }
+    first_sitting(problem, {key_of(i) for i in changed}, previous)
     plan = provisional_plan(problem, {k: tuple(v) for k, v in previous.items()}, {key_of(i) for i in changed}, left)
     blocks, _ = planned_blocks(problem, plan, priced=False)
     titles = {i.id: i.title for i in snapshot.items}
     return snapshot.generation, blocks, [block_out(snapshot.settings, b, titles.get(b.item_id, "")) for b in blocks]
+
+
+FIRST_SITTING = 8  # units, two hours: what's shown at first of work due after the plan's days
+
+
+def first_sitting(problem: Problem, changed: set[str], previous: dict[str, list[int]]) -> None:
+    """Work due after the plan's days shows as what it has already, or one sitting, until the solve gives each week its
+    share (23 Dec, the audit: 20 hours due in six weeks showed as three full days, then went)."""
+    grid = problem.grid
+    for key in sorted(changed & problem.items.keys()):
+        item = problem.items[key]
+        if item.amount != "fixed" or item.shape == "one_sitting" or (item.due_utc or 0) <= grid.horizon_end:
+            continue
+        has = sum(int(grid.units[s]) for s in {*previous.get(key, ()), *item.locked, *item.preferred, *item.held})
+        item.need = min(item.need, max(has, item.min_chunk, min(FIRST_SITTING, item.max_chunk or FIRST_SITTING)))
 
 
 def keep_provisional(conn: sqlite3.Connection, user_id: int, made_at: int, blocks: list[PlannedBlock]) -> None:

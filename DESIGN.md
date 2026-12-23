@@ -1149,7 +1149,7 @@ After a schedule-affecting command has answered, the placer process (`server/pla
 
 1. Take the current plan, removed items' blocks gone; changed items keep their blocks where still allowed.
 2. Apply pins.
-3. Place what the changed and new items are missing in EDF order into the earliest free, allowed slots, splitting at its minimum chunk. Nothing else is placed: placing every item's unplanned remainder painted next week's homework into today as ghosts on every command (M16). Open items wait for the solve.
+3. Place what the changed and new items are missing in EDF order into the earliest free, allowed slots, splitting at its minimum chunk. Work due after the plan's days shows as what it had, or one sitting, as its weekly share isn't known yet. Nothing else is placed: placing every item's unplanned remainder painted next week's homework into today as ghosts on every command (M16). Open items wait for the solve.
 
 This is construction (11.6) with the previous plan as its base, on the problem with its rules left out, since construction only checks walls. Elastic and target items are kept from the previous plan but not added. The result is flagged `provisional`, never saved as a plan, kept for the plan view and drawn there until the scheduler's plan replaces it, within seconds.
 
