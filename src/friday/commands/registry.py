@@ -57,6 +57,8 @@ class Ctx:
     solver: Callable[[str], int | None] | None = None
     # A change that can't move anything planned says so (learned lengths are for new items only): no replan for it.
     plan_unchanged: bool = False
+    # What the command's `work_out` found before the database was taken to write (Spec); None: work it out now.
+    worked: Any = None
 
     @property
     def tz(self) -> str:
@@ -141,17 +143,28 @@ class Spec:
     affects_plan: bool
     summary: str
     logged: bool = True  # False: runs outside the registry's transaction and log (replan writes plans itself)
+    # Its slow part (seconds of planning), run before the database is taken to write and found in `ctx.worked`, so
+    # other clicks don't wait for it (23 Dec, the audit: a tick made while Shove listed the must-dos on a full week
+    # failed after five seconds of waiting).
+    work_out: Callable[[Ctx, Any], Any] | None = None
 
 
 log = logging.getLogger("friday.commands")
 REGISTRY: dict[str, Spec] = {}
 
 
-def command(name: str, *, mutates: bool = True, affects_plan: bool = False, logged: bool = True) -> Callable:
+def command(
+    name: str,
+    *,
+    mutates: bool = True,
+    affects_plan: bool = False,
+    logged: bool = True,
+    work_out: Callable[[Ctx, Any], Any] | None = None,
+) -> Callable:
     def register(fn: Callable) -> Callable:
         hints = get_type_hints(fn)
         summary = (fn.__doc__ or name).strip().splitlines()[0]
-        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged)
+        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged, work_out)
         return fn
 
     return register
@@ -318,9 +331,26 @@ def dispatch(
             ).fetchone()
             if earlier:
                 return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True)
+        worked = worked_out(Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings), spec, inp)
         return run_in_transaction(
-            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional
+            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional, worked
         )
+
+
+WORK_OUT_TRIES = 3  # a plan that changes while it's worked out: again for the new one, then as it is
+
+
+def worked_out(ctx: Ctx, spec: Spec, inp: BaseModel) -> tuple[int, Any] | None:
+    """What a command works out before it writes, and the plan generation it's for: again when the plan changed
+    meanwhile."""
+    if spec.work_out is None:
+        return None
+    for _ in range(WORK_OUT_TRIES):
+        at = generation(ctx.conn, ctx.user_id)
+        found = spec.work_out(ctx, inp)
+        if generation(ctx.conn, ctx.user_id) == at:
+            break
+    return at, found
 
 
 def run_in_transaction(
@@ -334,6 +364,7 @@ def run_in_transaction(
     preview: bool | Literal["full"],
     idempotency_key: str | None,
     provisional: bool,
+    worked: tuple[int, Any] | None = None,
 ) -> CommandResult:
     begin_write(conn, spec.name)
     try:
@@ -348,6 +379,8 @@ def run_in_transaction(
         before = read_snapshot(conn, now_utc, user_id) if preview == "full" else None  # what it's compared with
         command_id = log_start(conn, spec, inp, now_utc, actor, user_id, None if preview else idempotency_key)
         ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id)
+        if worked is not None and worked[0] == generation(conn, user_id):  # else it's for a plan you no longer have
+            ctx.worked = worked[1]
         written = conn.total_changes
         result = dump(spec.fn(ctx, inp))
         made = None
