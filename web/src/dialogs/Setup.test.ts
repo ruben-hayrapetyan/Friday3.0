@@ -68,6 +68,7 @@ describe("setup", () => {
   it("reads days typed", () => {
     expect(["5", "5 days", "a day", "1 day"].map(readDays)).toEqual([5, 5, 1, 1])
     expect(readDays("soon")).toBeNull()
+    expect(["4 days early", "1 day early", "a day early", "4 early"].map(readDays)).toEqual([4, 1, 1, 4]) // as the box itself writes it (23 Dec, the audit)
   })
 
   it("moves a time on, round midnight", () => {

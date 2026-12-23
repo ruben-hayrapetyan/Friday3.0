@@ -25,6 +25,7 @@ import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useInbox } from "@/inbox/InboxPage"
 import { SLEEP_HOURS } from "@/lib/ampm"
+import { inAnotherDialog, keepTabInside } from "@/lib/focusTrap"
 import { clockTime, dur, parseLength } from "@/lib/format"
 import { AiConnect, useAi, useLocal } from "@/settings/AiConnect"
 import { CHOICES, choiceOf, fromChoice, saying } from "@/settings/calendarChoice"
@@ -36,6 +37,7 @@ import { Accounts, ACCOUNTS, PRIVACY, inMacApp } from "@/settings/MacAccounts"
 
 export { byAccount, inMacApp } from "@/settings/MacAccounts"
 import { Count } from "./onboard/Visuals"
+import { forget, keep, resumed } from "./setupKept"
 import { Choices, HourBar, Other, Source, TimeCard } from "./SetupParts"
 import { ALL_EVENING, ALL_WEEKEND, bedOf, freeOf, KEPT, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
 import { clockFace, STOPS } from "./walk/stops"
@@ -58,9 +60,9 @@ export function readHours(text: string): number | null {
   return minutes === null ? null : Math.round(minutes / 15) / 4
 }
 
-/** Whole days typed: "2", "2 days", "a day"; null otherwise. */
+/** Whole days typed: "2", "2 days", "a day", "4 days early" as the box itself says it; null otherwise. */
 export function readDays(text: string): number | null {
-  const m = /^\s*(\d+|a|one|an)\s*(days?)?\s*$/i.exec(text)
+  const m = /^\s*(\d+|a|one|an)\s*(days?)?\s*(early)?\s*$/i.exec(text)
   return m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : 1) : null
 }
 
@@ -133,15 +135,26 @@ export function numbersOf(a: Answers): { sleep: number; work: number; free: numb
   }
 }
 
+/** Whether the weekend has times of its own, or goes by the weekday's. */
+interface Own {
+  wake: boolean
+  bed: boolean
+}
+
 interface Ctx {
   events: Record<string, number>
   go: (id: string) => void
+  own: Own
+  setOwn: (change: Partial<Own>) => void
 }
 
 interface Step {
   title: (a: Answers) => string
   note?: (a: Answers) => string
   control?: (a: Answers, set: (change: Partial<Answers>) => void, ctx: Ctx) => ReactNode
+  /** The other answers this one bears on, put right once you leave it (never on the way to it: 23 Dec, the audit: a
+   * heavy day typed as "10.5h" passed through 1, and the normal day was left at 1 hour). */
+  leave?: (a: Answers) => Answers
   go?: string
   wide?: boolean // the answer needs the room
 }
@@ -171,18 +184,20 @@ function TimePick({ value, presets, label, glyph, expect, onPick }: { value: str
 }
 
 /** The weekend's time for one thing, getting up or going to bed, on its own (30 Oct: "one click shouldn't
- * encompass both sleep and wake up"): the same as weekdays, or another time, picked like the weekday one. */
-function WeekendTime({ label, glyph, other, value, weekday, later, expect, onPick }: { label: string; glyph: string; other: string; value: string; weekday: string; later: number; expect: { hours: readonly [string, string] }; onPick: (t: string) => void }) {
-  const same = value === weekday
+ * encompass both sleep and wake up"): the same as weekdays, or another time, picked like the weekday one. Which of
+ * the two is what you chose, not whether the times happen to be equal (23 Dec, the audit: a weekday time stepped
+ * through the weekend's took the weekend's along from there). */
+function WeekendTime({ label, glyph, other, value, weekday, later, expect, own, onOwn, onPick }: { label: string; glyph: string; other: string; value: string; weekday: string; later: number; expect: { hours: readonly [string, string] }; own: boolean; onOwn: (own: boolean) => void; onPick: (t: string) => void }) {
+  const same = !own
   return (
     <div className="wk-weekend">
       <div className="wk-weekend-row">
         <span className="st-label">Weekends</span>
         <span className="st-chips" role="radiogroup" aria-label={label}>
-          <button type="button" role="radio" aria-checked={same} className="st-chip" onClick={() => onPick(weekday)}>
+          <button type="button" role="radio" aria-checked={same} className="st-chip" onClick={() => (onOwn(false), onPick(weekday))}>
             Same
           </button>
-          <button type="button" role="radio" aria-checked={!same} className="st-chip" onClick={() => same && onPick(shift(weekday, later))}>
+          <button type="button" role="radio" aria-checked={!same} className="st-chip" onClick={() => same && (onOwn(true), onPick(shift(weekday, later)))}>
             {other}
           </button>
         </span>
@@ -200,40 +215,42 @@ const STEPS: Record<string, Step> = {
   },
   wake: {
     title: () => "When do you usually get up?",
-    control: (a, set) => (
+    control: (a, set, { own, setOwn }) => (
       <div className="st-group">
-        <TimePick value={a.wake} presets={WAKES} label="Up at" glyph="sun-horizon" expect={{ hours: SLEEP_HOURS.up }} onPick={(wake) => set(a.weekend_wake === a.wake ? { wake, weekend_wake: wake } : { wake })} />
-        <WeekendTime label="Up at on weekends" glyph="sun-horizon" other="Later" value={a.weekend_wake} weekday={a.wake} later={90} expect={{ hours: SLEEP_HOURS.up }} onPick={(weekend_wake) => set({ weekend_wake })} />
+        <TimePick value={a.wake} presets={WAKES} label="Up at" glyph="sun-horizon" expect={{ hours: SLEEP_HOURS.up }} onPick={(wake) => set(own.wake ? { wake } : { wake, weekend_wake: wake })} />
+        <WeekendTime label="Up at on weekends" glyph="sun-horizon" other="Later" value={a.weekend_wake} weekday={a.wake} later={90} expect={{ hours: SLEEP_HOURS.up }} own={own.wake} onOwn={(wake) => setOwn({ wake })} onPick={(weekend_wake) => set({ weekend_wake })} />
       </div>
     ),
   },
   bed: {
     title: () => "When do you go to bed?",
     note: () => "Friday never plans anything while you sleep.",
-    control: (a, set) => (
+    control: (a, set, { own, setOwn }) => (
       <div className="st-group">
-        <TimePick value={a.bedtime} presets={BEDS} label="Bed at" glyph="moon-stars" expect={{ hours: SLEEP_HOURS.bed }} onPick={(bedtime) => set(a.weekend_bedtime === a.bedtime ? { bedtime, weekend_bedtime: bedtime } : { bedtime })} />
-        <WeekendTime label="Bed at on weekends" glyph="moon-stars" other="Later" value={a.weekend_bedtime} weekday={a.bedtime} later={60} expect={{ hours: SLEEP_HOURS.bed }} onPick={(weekend_bedtime) => set({ weekend_bedtime })} />
+        <TimePick value={a.bedtime} presets={BEDS} label="Bed at" glyph="moon-stars" expect={{ hours: SLEEP_HOURS.bed }} onPick={(bedtime) => set(own.bed ? { bedtime } : { bedtime, weekend_bedtime: bedtime })} />
+        <WeekendTime label="Bed at on weekends" glyph="moon-stars" other="Later" value={a.weekend_bedtime} weekday={a.bedtime} later={60} expect={{ hours: SLEEP_HOURS.bed }} own={own.bed} onOwn={(bed) => setOwn({ bed })} onPick={(weekend_bedtime) => set({ weekend_bedtime })} />
       </div>
     ),
   },
   work: {
     title: () => "How much work fits in a normal day?",
     note: () => "Friday aims for this, and goes past it only when deadlines need it.",
+    leave: (a) => ({ ...a, most_hours: Math.max(a.most_hours, a.normal_hours) }),
     control: (a, set) => (
       <div className="st-group">
-        <HourBar label="On a normal day" value={a.normal_hours} min={1} segments={12} say={hoursLabel} onPick={(normal_hours) => set({ normal_hours, most_hours: Math.max(a.most_hours, normal_hours) })} />
-        <Other value={a.normal_hours} picked={Number.isInteger(a.normal_hours)} read={readHours} say={hoursLabel} min={1} max={16} example="6.5h or 90 min" ask="Type an amount" label="A normal day, typed" onPick={(normal_hours) => set({ normal_hours, most_hours: Math.max(a.most_hours, normal_hours) })} />
+        <HourBar label="On a normal day" value={a.normal_hours} min={1} segments={12} say={hoursLabel} onPick={(normal_hours) => set({ normal_hours })} />
+        <Other value={a.normal_hours} picked={Number.isInteger(a.normal_hours)} read={readHours} say={hoursLabel} min={1} max={16} example="6.5h or 90 min" ask="Type an amount" label="A normal day, typed" onPick={(normal_hours) => set({ normal_hours })} />
       </div>
     ),
   },
   heavy: {
     title: () => "And when deadlines pile up?",
     note: () => "The most work Friday will put in one day.",
+    leave: (a) => ({ ...a, normal_hours: Math.min(a.normal_hours, a.most_hours) }),
     control: (a, set) => (
       <div className="st-group">
-        <HourBar label="At most, on a heavy day" value={a.most_hours} min={1} segments={16} base={a.normal_hours} say={hoursLabel} onPick={(most_hours) => set({ most_hours, normal_hours: Math.min(a.normal_hours, most_hours) })} />
-        <Other value={a.most_hours} picked={Number.isInteger(a.most_hours)} read={readHours} say={hoursLabel} min={1} max={16} example="10.5h" ask="Type an amount" label="At most, typed" onPick={(most_hours) => set({ most_hours, normal_hours: Math.min(a.normal_hours, most_hours) })} />
+        <HourBar label="At most, on a heavy day" value={a.most_hours} min={1} segments={16} base={a.normal_hours} say={hoursLabel} onPick={(most_hours) => set({ most_hours })} />
+        <Other value={a.most_hours} picked={Number.isInteger(a.most_hours)} read={readHours} say={hoursLabel} min={1} max={16} example="10.5h" ask="Type an amount" label="At most, typed" onPick={(most_hours) => set({ most_hours })} />
       </div>
     ),
   },
@@ -350,6 +367,9 @@ export function whereOf(id: string, a: Answers): string | null {
   return [stop.day, clockFace(stop.at(a)), id === "hello" ? null : stop.title].filter(Boolean).join(" · ")
 }
 
+/** Whether two sets of answers say the same. */
+const sameAnswers = (a: Answers, b: Answers) => (Object.keys({ ...a, ...b }) as (keyof Answers)[]).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]))
+
 const still = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
 /** The town, drawn when its code has loaded; null until then, or for good where WebGL can't draw it. */
@@ -401,13 +421,29 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   const [pos, setPos] = useState({ id: only ?? "hello", n: 0 })
   const [back, setBack] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [own, setOwn] = useState<Own>({ wake: false, bed: false })
+  const [leaving, setLeaving] = useState(false) // closing, with answers changed: whether to save them
+  const opened = useRef<Answers | null>(null) // the answers it opened with
   const canvas = useRef<HTMLCanvasElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const go = useRef<HTMLButtonElement>(null)
   const { world, ready } = useWorld(canvas, stage)
   useEffect(() => {
     if (!setup) return
-    setDraft((d) => (d ? withCalendars(d, setup.answers.calendars as Calendar[]) : (setup.answers as unknown as Answers)))
+    const listed = setup.answers.calendars as Calendar[]
+    if (opened.current) {
+      opened.current = withCalendars(opened.current, listed)
+      return setDraft((d) => d && withCalendars(d, listed))
+    }
+    const now = setup.answers as unknown as Answers
+    opened.current = now
+    const kept = only || setup.done ? null : resumed(now)
+    const answers = kept?.answers ?? now
+    setDraft(answers)
+    setOwn({ wake: answers.weekend_wake !== answers.wake, bed: answers.weekend_bedtime !== answers.bedtime })
+    const n = kept ? storyFor(answers).indexOf(kept.id) : -1
+    if (kept && n > 0) setPos({ id: kept.id, n })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setup])
   useEffect(() => {
     if (jump && draft) setPos({ id: jump, n: Math.max(0, storyFor(draft).indexOf(jump)) })
@@ -419,6 +455,11 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   at.current = id
   const step = STEPS[id]
   const done = !!setup?.done
+  const first = !!setup && !done && !only
+  useEffect(() => {
+    if (first && draft && !saving) keep({ id, answers: draft })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first, id, draft])
   // the walk goes where the question is, and shows the answers as they change
   useEffect(() => {
     if (world && draft) world.go(id, draft, back)
@@ -431,7 +472,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   useEffect(() => {
     const now = document.activeElement
     if (!now || now === document.body || !now.isConnected) go.current?.focus({ preventScroll: true })
-  }, [id, !!draft])
+  }, [id, !!draft, leaving])
   // the AI you chose shows on the post office's screen; something being read, they take a letter from a box
   const ai = useAi()
   const llmKnown = !!useInbox().data?.llm
@@ -451,11 +492,13 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     world?.setExtra({ ai: llmKnown ? { provider: ai.provider, name: ai.name, ready: ai.ready, model: progress !== null && download ? download.name : ai.model, progress } : null, reading, brought })
   }, [world, llmKnown, ai.provider, ai.name, ai.ready, ai.model, local, reading, brought])
   const client = useQueryClient()
+  const settled = (a: Answers) => step.leave?.(a) ?? a
   const finish = async (answers: Answers) => {
     setSaving(true)
-    const out = await save(answers)
+    const out = await save(settled(answers))
     setSaving(false)
     if (!out) return
+    if (!only) forget()
     // done, before it closes: the shell opens setup again while it reads "not done" (setup comes back if anything
     // takes its place), and the setup it holds is read again only after
     client.setQueryData<Schemas["SetupOut"]>(["setup"], (was) => was && { ...was, done: true })
@@ -465,25 +508,36 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     const i = Math.max(0, Math.min(ids.length - 1, next))
     setBack(i < n)
     setPos({ id: ids[i], n: i })
+    if (draft) setDraft(settled(draft))
+  }
+  /** Close, or Escape: a Setup gone through again asks about what you changed first (23 Dec, the audit: it was all
+   * dropped without a word); the first time's Skip saves it, and one question has its own Cancel. */
+  const leave = () => {
+    if (only || !draft || !opened.current || sameAnswers(draft, opened.current)) return onClose()
+    setLeaving(true)
   }
   const next = () => (only && draft ? finish(draft) : id === "start" && draft ? finish(draft) : to(n + 1))
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
+      // Setup covers the page, so Tab stays in it
+      if (stage.current && !inAnotherDialog(stage.current)) keepTabInside(e, stage.current)
+      if (e.key === "Escape" && leaving) return setLeaving(false)
       // Escape in a box clears or leaves the box, not the whole setup
-      if (e.key === "Escape" && done && !target?.closest("input, textarea, select, [contenteditable]")) return onClose()
+      if (e.key === "Escape" && done && !target?.closest("input, textarea, select, [contenteditable]")) return leave()
       if (e.key !== "Enter" || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || saving) return
       if (target?.closest("input, textarea, select, button, a, [contenteditable]")) return // they answer Return themselves
       e.preventDefault()
-      next()
+      if (leaving && draft) finish(draft)
+      else next()
     }
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
   })
   const set = (change: Partial<Answers>) => draft && setDraft({ ...draft, ...change })
-  const ctx: Ctx = { events: setup?.events ?? {}, go: (s) => to(ids.indexOf(s)) }
-  const title = id === "hello" && done ? "Fit Friday to your week again." : step.title(draft ?? ({} as Answers))
-  const note = id === "hello" && done ? "Your answers are filled in: change what's different." : draft ? step.note?.(draft) : undefined
+  const ctx: Ctx = { events: setup?.events ?? {}, go: (s) => to(ids.indexOf(s)), own, setOwn: (change) => setOwn((o) => ({ ...o, ...change })) }
+  const title = leaving ? "Save what you changed?" : id === "hello" && done ? "Fit Friday to your week again." : step.title(draft ?? ({} as Answers))
+  const note = leaving ? undefined : id === "hello" && done ? "Your answers are filled in: change what's different." : draft ? step.note?.(draft) : undefined
   return (
     <div ref={stage} className="wk-stage" role="dialog" aria-modal="true" aria-labelledby="wk-title" data-screen={id} data-ready={ready || undefined}>
       <canvas ref={canvas} className="wk-world" aria-hidden />
@@ -496,20 +550,33 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
             ))}
           </ol>
         )}
-        <button type="button" className="wk-skip" onClick={() => (done ? onClose() : setup && finish(draft ?? (setup.answers as unknown as Answers)))} disabled={saving || !setup}>
+        <button type="button" className="wk-skip" onClick={() => (done ? leave() : setup && finish(draft ?? (setup.answers as unknown as Answers)))} disabled={saving || !setup || leaving}>
           {done ? "Close" : "Skip"}
         </button>
       </header>
       {draft && setup && (
-        <aside key={id} className="wk-card" data-back={back || undefined} data-wide={step.wide || undefined}>
-          {whereOf(id, draft) && <div className="wk-where">{whereOf(id, draft)}</div>}
-          <h1 id="wk-title" className="wk-title" data-big={id === "hello" || id === "start" || undefined}>
+        <aside key={leaving ? "leaving" : id} className="wk-card" data-back={back || undefined} data-wide={(!leaving && step.wide) || undefined}>
+          {!leaving && whereOf(id, draft) && <div className="wk-where">{whereOf(id, draft)}</div>}
+          <h1 id="wk-title" className="wk-title" data-big={(!leaving && (id === "hello" || id === "start")) || undefined}>
             <Typed text={title} />
           </h1>
           {note && <p className="wk-note">{note}</p>}
-          {step.control && <div className="wk-control">{step.control(draft, set, ctx)}</div>}
-          {id === "reveal" && <Reveal a={draft} go={ctx.go} />}
-          {only ? (
+          {!leaving && step.control && <div className="wk-control">{step.control(draft, set, ctx)}</div>}
+          {!leaving && id === "reveal" && <Reveal a={draft} go={ctx.go} />}
+          {leaving ? (
+            <footer className="wk-foot">
+              <button type="button" className="wk-back" onClick={() => setLeaving(false)} disabled={saving}>
+                Back
+              </button>
+              <button type="button" className="wk-skip-all" onClick={onClose} disabled={saving}>
+                Don't save
+              </button>
+              <button ref={go} type="button" className="wk-go" onClick={() => finish(draft)} disabled={saving}>
+                Save
+                <i aria-hidden />
+              </button>
+            </footer>
+          ) : only ? (
             <footer className="wk-foot">
               <button type="button" className="wk-back" onClick={onClose} disabled={saving}>
                 Cancel

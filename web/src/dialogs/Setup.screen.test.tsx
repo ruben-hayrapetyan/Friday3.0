@@ -89,7 +89,7 @@ describe("Setup, all of it again", () => {
     await user.type(typed, "30h")
     expect(screen.getByText("Between 1h and 16h")).toBeTruthy()
     await user.clear(typed)
-    await user.type(typed, "7h")
+    await user.type(typed, "7h{Enter}") // counts once it's finished (23 Dec, the audit)
     expect(screen.getByRole("slider", { name: "On a normal day" }).getAttribute("aria-valuenow")).toBe("7")
     await next(user)
 
