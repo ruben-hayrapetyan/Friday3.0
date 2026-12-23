@@ -1,7 +1,7 @@
 """API item fields ↔ stored items: local times to UTC, minutes to units, area names to ids, presets applied."""
 
 import math
-from collections.abc import Container, Mapping
+from collections.abc import Container, Iterable, Mapping
 from datetime import date, timedelta
 from typing import Any, Literal
 
@@ -104,19 +104,26 @@ def area_id(ctx: Ctx, name: str) -> int:
     return ctx.db.insert("areas", {"name": name})
 
 
-def inferred_preset(values: dict[str, Any], presets: Container[str] = (), school: bool = True) -> str:
+def inferred_preset(values: dict[str, Any], presets: Container[str] = (), school: bool = True,
+                    year: int | None = None, tags: Iterable[str] = ()) -> str:  # fmt: skip
     if values.get("start_utc"):
         return "Event"
     if values.get("certainty") == "tentative":
         return kind_there("Maybe", presets)
     if values.get("amount") == "open":
         return kind_there("Side project", presets)
-    return fallback_kind(str(values.get("title") or ""), bool(values.get("due_utc")), presets, school)
+    return fallback_kind(str(values.get("title") or ""), bool(values.get("due_utc")), presets, school, year, tags)
 
 
 def new_item(ctx: Ctx, values: dict[str, Any]) -> Item:
     """An item from given values over its preset's defaults, validated."""
-    preset = values.get("preset") or inferred_preset(values, ctx.settings["presets"], ctx.settings["school"])
+    preset = values.get("preset") or inferred_preset(
+        values,
+        ctx.settings["presets"],
+        ctx.settings["school"],
+        ctx.today.year,
+        area_names(ctx.conn, ctx.user_id).values(),
+    )
     defaults = ctx.settings["presets"][preset].model_dump(exclude_none=True)
     # "PS 3" with no due date yet is still a problem set, just not a deadline: guessed, or the kind of the section it
     # was added in (28 Oct: an assignment added with no due date was refused, "a hard deadline needs a due time").

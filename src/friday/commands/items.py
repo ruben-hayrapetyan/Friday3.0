@@ -158,7 +158,7 @@ def with_guesses(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
         if guessed:
             out["preset"] = guessed
     if not out.get("area"):
-        course = course_of(title)
+        course = course_of(title, ctx.today.year, area_names(ctx.conn, ctx.user_id).values())
         if course:
             out["area"] = course
     return out
@@ -298,7 +298,11 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
     given = with_guesses(ctx, {k: fields[k] for k in ("title", "preset", "area", "due") if fields.get(k)})
     presets = ctx.settings["presets"]
     title = str(given.get("title") or "")
-    typed = str(given.get("preset") or fallback_kind(title, bool(given.get("due")), presets, ctx.settings["school"]))
+    tags = area_names(ctx.conn, ctx.user_id).values()
+    typed = str(
+        given.get("preset")
+        or fallback_kind(title, bool(given.get("due")), presets, ctx.settings["school"], ctx.today.year, tags)
+    )
     preset = next((p for p in presets if p.lower() == typed.lower().replace("_", " ")), None)
     kind = presets.get(preset) if preset else None
     if kind is None or (kind.amount or "fixed") != "fixed":
