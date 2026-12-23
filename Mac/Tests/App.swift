@@ -168,6 +168,31 @@ func menuBarTests() {
         MenuBarTimer.look(on: true, status: status, item: item, was: was)
     }
 
+    test("the menu bar's timer stays while the server is slow to answer, and goes when nothing is timed (23 Dec)") {
+        check(look(nil, nil, was) == .keep, "no answer: as it is, its menu open or not")
+        check(look(["timer": NSNull()], nil, was) == .hide && look([:], nil, was) == .hide, "nothing timed")
+        check(MenuBarTimer.look(on: false, status: nil, item: nil, was: was) == .hide, "switched off in Settings, answer or none")
+        check(look(["timer": timer], essay, nil) == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120)), "shown")
+        check(look(["timer": timer], nil, was) == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120)),
+              "only its item slow: its title from the timer, its ring as it was")
+        check(look(["timer": timer.merging(["item_id": 8, "title": "Reading"]) { $1 }], nil, was)
+              == .show(.init(id: 8, title: "Reading", elapsed: 60)), "another item: not the last one's ring")
+    }
+
+    test("Pause and Done in the menu bar are for the timer it names (23 Dec)") {
+        // you switch to Reading on your phone; for five seconds the menu still says Essay, and Done marked Reading done
+        check(MenuBarTimer.stopping(was, done: true) as NSDictionary == ["id": 7, "done": true], "done")
+        check(MenuBarTimer.stopping(was, done: false) as NSDictionary == ["id": 7], "pause")
+        check(MenuBarTimer.stopping(nil, done: false).isEmpty, "none known: the last started, as before")
+    }
+
+    test("the menu bar says when more is timed beside it (23 Dec)") {
+        let two = look(["timer": timer, "alongside": [["item_id": 8], ["item_id": 9]]], essay, nil)
+        check(two == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120, more: 2)), "\(two)")
+        check(MenuBarTimer.label(title: "Essay", seconds: 62, more: 2) == "● Essay 1:02 +2", MenuBarTimer.label(title: "Essay", seconds: 62, more: 2))
+        check(MenuBarTimer.words(title: "Essay", seconds: 62, more: 1) == "Essay 1:02 +1", "beside the ring")
+        check(MenuBarTimer.label(title: "Essay", seconds: 62, more: 0) == "● Essay 1:02", "alone: as before")
+    }
 }
 
 func windowTests() {
