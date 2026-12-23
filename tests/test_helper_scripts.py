@@ -16,6 +16,7 @@ from friday.sync.updates import newer
 from tests.integrations.fake_asana import HARNESS as ASANA
 from tests.integrations.fake_asana import FakeAsana
 from tests.integrations.kit import serve
+from tests.system.test_prepare_release import git, prepare, setup  # noqa: F401  (setup: the fixture)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -248,3 +249,103 @@ def live_check(fake: FakeAsana) -> subprocess.CompletedProcess:
                               capture_output=True, text=True, timeout=120, cwd=REPO)  # fmt: skip
     finally:
         stop()
+
+
+# prepare-release.sh, with stand-ins for the Mac's own tools too, so it's tried on every computer (the disk image, the
+# signing and the notarizing are tried in tests/system/test_prepare_release.py, on a Mac)
+
+
+@pytest.fixture
+def anywhere(setup: dict[str, Path]) -> dict[str, Path]:  # noqa: F811
+    for name, does in (("ditto", 'cp -R "$1" "$2"'), ("hdiutil", 'echo image > "${!#}"'), ("stat", "echo 6"),
+                       ("shasum", 'echo "abc123  $3"')):  # fmt: skip
+        tool = setup["bin"] / name
+        tool.write_text(f"#!/bin/bash\n{does}\n")
+        tool.chmod(0o755)
+    (setup["repo"] / "Mac" / "sign.sh").write_text("#!/bin/bash\n")
+    git(setup["repo"], "commit", "-qam", "signing is a stand-in")
+    git(setup["repo"], "branch", "-M", "main")
+    return setup
+
+
+def waiting(setup: dict[str, Path], version: str) -> dict:  # noqa: F811
+    return json.loads((setup["laptop"] / "friday-releases/candidates" / version / "candidate.json").read_text())
+
+
+def add(repo: Path, name: str, says: str) -> None:
+    (repo / name).write_text(f"{says}\n")
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", says)
+
+
+def test_a_file_never_committed_stops_a_release_and_is_named(anywhere: dict[str, Path]) -> None:
+    """23 Dec, the audit: only changed files stopped it; a new one, forgotten in `git add`, went into the app while the
+    commit written down for the version didn't have it."""
+    repo = anywhere["repo"]
+    (repo / "src").mkdir()
+    (repo / "src" / "new_module.py").write_text("x = 1\n")
+    done = prepare(anywhere, "0.2.0.0")
+    assert done.returncode != 0 and "src/new_module.py" in done.stderr, done.stderr
+    assert git(repo, "log", "-1", "--format=%s") == "signing is a stand-in"
+    assert not (anywhere["laptop"] / "friday-releases").exists()
+
+
+def test_what_git_ignores_and_notes_of_your_own_dont_stop_a_release(anywhere: dict[str, Path]) -> None:
+    repo = anywhere["repo"]
+    (repo / ".gitignore").write_text((REPO / ".gitignore").read_text())
+    git(repo, "commit", "-qam", "what Friday's repo ignores")
+    for made in ("web/node_modules/react/index.js", "web/src/node_modules/.vite/results.json", "notes of mine.txt"):
+        (repo / made).parent.mkdir(parents=True, exist_ok=True)
+        (repo / made).write_text("{}")
+    done = prepare(anywhere, "0.2.0.0")
+    assert done.returncode == 0, done.stderr
+    assert waiting(anywhere, "0.2.0.0")["version"] == "0.2.0.0"
+
+
+def test_notes_named_from_the_folder_youre_in_are_found_to_the_end(
+    anywhere: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23 Dec, the audit: they were found at the start, then looked for in the repo at the very end, after the build and
+    Apple's check: a Python error, nothing sent, and the version already committed."""
+    monkeypatch.chdir(anywhere["notes"].parent)
+    done = prepare(anywhere, "0.2.0.0", notes=Path(anywhere["notes"].name))
+    assert done.returncode == 0, done.stderr
+    assert waiting(anywhere, "0.2.0.0")["notes"]["summary"] == "Friday updates itself."
+
+
+# 23 Dec, the audit: test users' version was called the same as everyone's when it held a later fix from main, so the
+# hub never asked to pass that fix on: it was held against main as it stands, not what everyone's was built from.
+def test_a_fix_made_after_everyones_was_prepared_isnt_the_same(anywhere: dict[str, Path]) -> None:
+    repo = anywhere["repo"]
+    assert prepare(anywhere, "0.2.1.0").returncode == 0
+    add(repo, "later.txt", "a fix after it")
+    git(repo, "checkout", "-qb", "next")
+    done = prepare(anywhere, "0.3.1.1", more=("--with", "0.2.1.0"))
+    assert done.returncode == 0, done.stderr
+    assert waiting(anywhere, "0.3.1.1")["with"] == "0.2.1.0" and "same_as_with" not in waiting(anywhere, "0.3.1.1")
+
+
+@pytest.mark.parametrize("released", [False, True])
+def test_everyones_prepared_and_nothing_since_is_the_same(anywhere: dict[str, Path], released: bool) -> None:
+    """Still so once it's released: the record and the site it leaves on main aren't part of Friday itself."""
+    repo = anywhere["repo"]
+    assert prepare(anywhere, "0.2.1.0").returncode == 0
+    if released:
+        shutil.rmtree(anywhere["laptop"] / "friday-releases/candidates/0.2.1.0")
+        record = {"versions": [{"version": "0.2.1.0", "commit": git(repo, "rev-parse", "HEAD")}]}
+        for folder in ("releases", "site"):
+            (repo / folder).mkdir()
+        add(repo, "releases/released.json", json.dumps(record))
+        add(repo, "site/index.html", "Friday 0.2.1")
+    git(repo, "checkout", "-qb", "next")
+    done = prepare(anywhere, "0.3.1.1", more=("--with", "0.2.1.0"))
+    assert done.returncode == 0, done.stderr
+    assert waiting(anywhere, "0.3.1.1")["same_as_with"] is True
+
+
+def test_a_hub_that_cant_be_asked_stops_a_version_that_goes_with_everyones(anywhere: dict[str, Path]) -> None:
+    git(anywhere["repo"], "checkout", "-qb", "next")
+    (anywhere["bin"] / "ssh").write_text("#!/bin/sh\nexit 255\n")
+    done = prepare(anywhere, "0.3.1.1", more=("--with", "0.2.1.0"))
+    assert done.returncode != 0 and "the hub couldn't be asked" in done.stderr
+    assert git(anywhere["repo"], "log", "-1", "--format=%s") == "signing is a stand-in"
