@@ -189,6 +189,42 @@ def test_changed_again_while_the_mac_app_makes_it(tmp_path: Path, field: str, ba
     same_everywhere(side, start, field, last)
 
 
+@pytest.mark.parametrize(
+    ("field", "first", "last"),
+    [("alert_min", 10, 60), ("alert_min", None, 60), ("alert_min", 60, None), ("location", None, "Olin 155"),
+     ("title", "Study group", "Study group (Olin)"), ("location", "Olin 155", None)],
+)  # fmt: skip
+def test_changed_while_the_mac_app_makes_a_new_one(tmp_path: Path, field: str, first: Any, last: Any) -> None:
+    side = Mac(new_app(tmp_path))
+    asked = {"title": "Study group", "alert_min": 10} | {field: first}
+    made = side.app.do("add", when="fixed", start="2026-10-21T15:00", end="2026-10-21T16:00", **asked)["item"]
+    (job,) = side.asked()
+    its = dict(side.make(job))
+    side.app.do("edit", id=made["id"], **{field: last})
+    side.say(job, its)
+    side.save()
+    for _ in range(2):
+        assert (side.has("Study group")[field] or None) == last, "on the calendar"
+        assert item(side, "Study group")[field] == last, "in Friday"
+        side.save()
+        side.read()
+
+
+@pytest.mark.parametrize("day", [False, True])
+def test_moved_while_the_mac_app_makes_a_new_one(tmp_path: Path, day: bool) -> None:
+    side = Mac(new_app(tmp_path))
+    was = ("2026-10-21T00:00", "2026-10-22T00:00") if day else ("2026-10-21T15:00", "2026-10-21T16:00")
+    made = side.app.do("add", title="Study group", when="fixed", start=was[0], end=was[1])["item"]
+    (job,) = side.asked()
+    its = dict(side.make(job))
+    side.app.do("edit", id=made["id"], start="2026-10-21T17:00", end="2026-10-21T18:00")
+    side.say(job, its)
+    side.save()
+    side.read()
+    assert side.app.do("item", id=made["id"])["item"]["start"] == "2026-10-21T17:00"
+    assert [e["start"] for e in side.held if e["title"] == "Study group"] == ["2026-10-21T21:00:00+00:00"]
+
+
 @pytest.mark.parametrize("day", [False, True])
 def test_one_left_alone_is_saved_once(side: Google | Mac, day: bool) -> None:
     was = ("2026-10-21T00:00", "2026-10-22T00:00") if day else ("2026-10-21T15:00", "2026-10-21T16:00")
@@ -199,6 +235,24 @@ def test_one_left_alone_is_saved_once(side: Google | Mac, day: bool) -> None:
     assert [w["done_utc"] is not None for w in side.app.table("event_writes")] == [True]
     side.read()
     assert len(side.app.table("event_writes")) == 1 and side.app.do("inbox")["suggestions"] == []
+
+
+@pytest.mark.parametrize("new", [True, False])
+def test_an_alert_the_calendar_didnt_take_isnt_promised_here(tmp_path: Path, new: bool) -> None:
+    """Some calendars keep no alerts: the event comes back without one, and Friday says so too."""
+    side = Mac(new_app(tmp_path))
+    if new:
+        side.app.do("add", title="Study group", when="fixed", start="2026-10-21T15:00", end="2026-10-21T16:00")
+    else:
+        side.app.do("edit", id=item(side, "Dentist")["id"], alert_min=60)
+    for _ in range(3):
+        for job in side.asked():
+            its = side.make(job)
+            its["alert_min"] = None
+            side.say(job, its)
+        side.read()
+    assert item(side, "Study group" if new else "Dentist")["alert_min"] is None
+    assert len(side.app.table("event_writes")) == (2 if new else 1) and side.asked() == []
 
 
 def test_a_mac_app_from_before_alerts_takes_none_off(tmp_path: Path) -> None:

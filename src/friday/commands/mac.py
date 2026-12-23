@@ -27,6 +27,7 @@ from friday.commands.calendars import editable, natural, source_of
 from friday.commands.eventwrites import (
     MAX_TRIES,
     alarms,
+    changed_meanwhile,
     deleted_meanwhile,
     event_body,
     land,
@@ -213,8 +214,9 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
         if job["item_id"] in event_links(ctx.conn, ctx.user_id):
             settle(ctx, job, inp.event)
         else:
-            adopt(ctx, job, inp.event)
-            deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc)  # deleted while the Mac made it
+            made = adopt(ctx, job, inp.event)
+            if not deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc) and made is not None:
+                changed_meanwhile(ctx.conn, made, ctx.tz, ctx.user_id, ctx.now_utc)  # while the Mac made it
     ctx.db.update("event_writes", {"id": inp.id}, {"done_utc": ctx.now_text, "error": None})
     said = {
         "save": "Saved to your calendar",

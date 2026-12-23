@@ -303,6 +303,23 @@ def deleted_meanwhile(conn: sqlite3.Connection, item_id: int, user_id: int, now_
     return True
 
 
+def changed_meanwhile(conn: sqlite3.Connection, made: Item, tz: str, user_id: int, now_utc: int) -> bool:
+    """A new event just made on its calendar as `made`, changed here while it was being made: a save of it, queued now
+    that there's an event to save to (23 Dec, found checking the last audit's: its change found no event yet and
+    queued nothing, so its new title, place, alert or time never reached the calendar). Whether it queued one."""
+    item = load_item(conn, made.id or 0, user_id)
+    if item is None or item.status != "todo" or not item.start_utc or not item.end_utc:
+        return False
+    before, now = (event_body(i, tz) | {"description": ""} for i in (made, item))  # a change never sends notes
+    if before == now:
+        return False
+    conn.execute(
+        "INSERT INTO event_writes (user_id, item_id, op, queued_utc) VALUES (?, ?, 'save', ?)",
+        [user_id, item.id, format_utc(now_utc)],
+    )
+    return True
+
+
 def on_mac(link: Any) -> bool:
     return link is not None and link.kind == "mac"
 
@@ -398,7 +415,8 @@ def send(
     # next change patches this event (instead of making another) and a delete finds it.
     source_id = source["id"] if source is not None else quiet_source(conn, calendar, user_id)
     remember(conn, source_id, made, now_utc, user_id, item)
-    deleted_meanwhile(conn, item.id or 0, user_id, now_utc)  # deleted here while Google made it: gone there too
+    if not deleted_meanwhile(conn, item.id or 0, user_id, now_utc):  # deleted here while Google made it: there too
+        changed_meanwhile(conn, item, tz, user_id, now_utc)
 
 
 def move_there(
