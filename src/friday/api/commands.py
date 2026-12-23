@@ -1195,6 +1195,14 @@ class MacPlanOut(Model):
     blocks: list[MacPlanBlock] = []
 
 
+    problem: str | None = None  # why the calendar isn't there, as the Mac app last said (23 Dec); none: nothing wrong
+
+
+class MacPlanReport(Model):
+    """From Friday's Mac app: why it can't keep the "Friday" calendar (macOS said no, no account takes one), in words;
+    none once it can."""
+
+    problem: str | None = Field(None, max_length=300)
 class SignInInput(Model):
     kind: str
     origin: str  # the page's own address (http://127.0.0.1:<port>), where the service sends your browser back

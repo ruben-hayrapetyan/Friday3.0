@@ -10,14 +10,18 @@ import EventKit
 @MainActor
 final class CalendarBridge {
     private let store = EKEventStore()
-    private var poll: Timer?
-    private var writes: Timer?
-    private var writing = false
     private var pending: Task<Void, Never>?
     private var lastSent: (body: Data, at: Date)?
     private var lastPlan: Int?  // the plan the "Friday" calendar holds (C113)
-    private var planning = false
+    private var sending = false  // this Mac's calendars go to Friday (read once, as Friday opens)
+    private var watching = false
+    private var asked = false  // macOS asked this launch: it answers once, from System Settings after that
+    private var refused = false
+    private let turns = InTurn()  // a reading, a change or the plan, one at a time
     static let weeks = 52  // a year: Friday makes its own weeks' events its own, and shows the rest (commands/ahead.py)
+    static let denied = "macOS didn't let Friday use your calendars: System Settings → Privacy & Security → Calendars → Friday"
+    static let noAccount = "None of this Mac's calendar accounts let Friday add a calendar: in System Settings, switch "
+        + "Calendars on for iCloud. Friday tries again by itself."
 
     /// Whether this Mac's calendars go to Friday: as you set it in Friday's settings, else yes in your Friday and no in
     /// Friday Test (23 Nov: Friday Test is a demo to show people, "i don't like how it automatically connects to my
@@ -26,58 +30,111 @@ final class CalendarBridge {
         stored as? Bool ?? !isTest
     }
 
+    /// macOS is asked for your calendars at once when they go to Friday, and for the plan's calendar once you switch
+    /// that on. Refused, what it says now is looked at again every twenty seconds and as you come back to Friday, so
+    /// calendars allowed later in System Settings come in then (23 Dec, the audit: only after opening Friday again).
     func start() {
-        guard CalendarBridge.sends(stored: UserDefaults.standard.object(forKey: "macCalendars")) else { return }
-        store.requestFullAccessToEvents { granted, _ in
-            guard granted else { return }
-            Task { @MainActor in self.watch() }
+        sending = CalendarBridge.sends(stored: UserDefaults.standard.object(forKey: "macCalendars"))
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { _ = Task { await self.look() } }
         }
-    }
-
-    private func watch() {
-        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
-            MainActor.assumeIsolated { self.soon() }
+        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+            _ = Task { @MainActor in await self.look() }
         }
-        poll = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { _ in
-            MainActor.assumeIsolated { self.soon() }
-        }
-        writes = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
-            _ = Task { @MainActor in await self.write() }
-        }
+        // the plan's calendar by itself: wanted, and taken away again, whether or not your calendars go to Friday (23
+        // Dec, the audit: with them off its switch said On and did nothing, and off left the calendar behind)
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
             _ = Task { @MainActor in await self.plan() }
         }
+        Task {
+            await look()
+            await plan()
+        }
+    }
+
+    /// Reads and writes your calendars once macOS lets it: from then on, every change of theirs and every ten minutes.
+    private func look() async {
+        guard sending, !watching, await allowed(), !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
+            MainActor.assumeIsolated { self.soon() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { _ in
+            MainActor.assumeIsolated { self.soon() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+            _ = Task { @MainActor in await self.write() }
+        }
         soon()
-        Task { await plan() }
+    }
+
+    /// Whether macOS lets Friday use your calendars now; asks, the first time.
+    private func allowed() async -> Bool {
+        switch CalendarAccess.step(EKEventStore.authorizationStatus(for: .event), asked) {
+        case .go:
+            if refused { store.reset() }  // it was opened without them: what it knows is nothing
+            refused = false
+            return true
+        case .wait:
+            return false
+        case .refused:
+            refused = true
+            return false
+        case .ask:
+            asked = true
+            let granted = await withCheckedContinuation { done in
+                store.requestFullAccessToEvents { granted, _ in done.resume(returning: granted) }
+            }
+            refused = !granted
+            return granted
+        }
     }
 
     /// Friday's waiting changes, one at a time; each answer goes back before the next (and before the change's own
     /// EKEventStoreChanged sends the calendars again), so the server knows the event's new id when it reads them.
     private func write() async {
-        guard !writing else { return }
-        writing = true
-        defer { writing = false }
-        guard let jobs = await Server.get("api/q/mac_writes") as? [[String: Any]] else { return }
-        for job in jobs {
-            let answer = TestUser.isTest ? TestCalendars.refuse(job) : MacWriter.apply(job, in: store)
-            if answer["id"] != nil { await Server.post("mac_written", answer) }
+        await turns.run {
+            guard let jobs = await Server.get("api/q/mac_writes") as? [[String: Any]] else { return }
+            for job in jobs {
+                let answer = TestUser.isTest ? TestCalendars.refuse(job) : MacWriter.apply(job, in: self.store)
+                if let id = answer["id"] as? Int, await Server.took("mac_written", answer) { Made.shared.forget(id) }
+            }
         }
     }
 
-    /// Your plan as the "Friday" calendar (C113), when you've switched it on: changed only when the plan has.
+    /// Your plan as the "Friday" calendar (C113), when you've switched it on: changed only when the plan has. Why it
+    /// isn't there is told to Friday, which says it by the switch.
     private func plan() async {
-        guard !planning, !TestUser.isTest else { return }  // Friday Test makes no calendar of yours
-        planning = true
-        defer { planning = false }
-        guard let said = await Server.get("api/q/mac_plan") as? [String: Any] else { return }
-        guard said["wanted"] as? Bool == true else {
-            if PlanCalendar.identifier != nil { PlanCalendar.remove(in: store) }
-            lastPlan = nil
-            return
+        guard !TestUser.isTest else { return }  // Friday Test makes no calendar of yours
+        await turns.run {
+            guard let said = await Server.get("api/q/mac_plan") as? [String: Any] else { return }
+            let wanted = said["wanted"] as? Bool == true
+            guard wanted || PlanCalendar.identifier != nil else { return }
+            guard await self.allowed() else {
+                if wanted, self.refused { await self.tell(Self.denied, known: said["problem"]) }
+                return
+            }
+            guard wanted else {
+                PlanCalendar.remove(in: self.store)
+                self.lastPlan = nil
+                return
+            }
+            guard let plan = said["plan"] as? Int, plan != self.lastPlan || said["problem"] is String else { return }
+            let name = said["name"] as? String ?? "Friday"
+            switch PlanCalendar.sync(said["blocks"] as? [[String: Any]] ?? [], name: name, in: self.store) {
+            case .held:
+                self.lastPlan = plan
+                await self.tell(nil, known: said["problem"])
+            case .noPlace: await self.tell(Self.noAccount, known: said["problem"])
+            case .failed: break  // tried again in a minute
+            }
         }
-        guard let plan = said["plan"] as? Int, plan != lastPlan else { return }
-        let name = said["name"] as? String ?? "Friday"
-        if PlanCalendar.sync(said["blocks"] as? [[String: Any]] ?? [], name: name, in: store) { lastPlan = plan }
+    }
+
+    /// Says why the plan's calendar isn't there, or that it is, when Friday doesn't have that already.
+    private func tell(_ problem: String?, known: Any?) async {
+        guard problem != known as? String else { return }
+        await Server.took("mac_plan_report", ["problem": problem.map { $0 as Any } ?? NSNull()])
     }
 
     /// A burst of changes (a calendar syncing) sends once, two seconds after the last.
@@ -85,7 +142,7 @@ final class CalendarBridge {
         pending?.cancel()
         pending = Task {
             try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { await send() }
+            if !Task.isCancelled { await turns.run { await self.send() } }
         }
     }
 
@@ -121,7 +178,53 @@ final class CalendarBridge {
         // same header here, so an event moved an hour counted as nothing changed (audit, 12 Nov).
         let sent = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
         if let lastSent, MacPayload.unchanged(sent, since: lastSent, now: now) { return }
-        if await Server.post("mac_sync", body) != nil { lastSent = (sent, now) }
+        if await Server.took("mac_sync", body) { lastSent = (sent, now) }
+    }
+}
+
+/// What to do about macOS's say over your calendars, asked for once a launch: a no can change in System Settings while
+/// Friday is open, so it's looked at again.
+enum CalendarAccess {
+    enum Step {
+        case go
+        case ask
+        case wait  // its question is up
+        case refused
+    }
+
+    static func step(_ status: EKAuthorizationStatus, _ asked: Bool) -> Step {
+        switch status {
+        case .fullAccess: return .go
+        case .notDetermined: return asked ? .wait : .ask
+        default: return .refused
+        }
+    }
+}
+
+/// Work done in turn, each once the one before has ended (23 Dec, the audit: a reading taken before Friday's new event
+/// was made could reach the server after it, which then took the event for deleted).
+@MainActor
+final class InTurn {
+    private var last: Task<Void, Never>?
+
+    func run(_ work: @escaping @MainActor () async -> Void) async {
+        let before = last
+        let mine = Task {
+            await before?.value
+            await work()
+        }
+        last = mine
+        await mine.value
+    }
+}
+
+extension Calendar {
+    /// The calendar Friday's days are written in, in this Mac's time zone: `current` follows Language & Region, and
+    /// says 2569 for 2026 on a Buddhist one (23 Dec, the audit).
+    static var gregorian: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
     }
 }
 

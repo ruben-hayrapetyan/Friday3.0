@@ -36,7 +36,7 @@ final class RemindersBridge {
         guard await allowed() else {
             // said on the box, again every ten minutes in case the box was cleared
             if lastDenied.map({ Date().timeIntervalSince($0) > 600 }) ?? true,
-               await Server.post("reminders_sync", ["denied": true]) != nil {
+               await Server.took("reminders_sync", ["denied": true]) {
                 lastDenied = Date()
             }
             return
@@ -96,7 +96,7 @@ final class RemindersBridge {
         // same header here, so an event moved an hour counted as nothing changed (audit, 12 Nov).
         let sent = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
         if let lastSent, MacPayload.unchanged(sent, since: lastSent, now: now) { return }
-        if await Server.post("reminders_sync", body) != nil { lastSent = (sent, now) }
+        if await Server.took("reminders_sync", body) { lastSent = (sent, now) }
     }
 }
 

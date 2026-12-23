@@ -380,15 +380,30 @@ final class Server: ObservableObject {
         return try? JSONSerialization.jsonObject(with: data)
     }
 
+    /// A command run, its answer read whatever it is: a refusal's words too.
     @discardableResult
     nonisolated static func post(_ command: String, _ body: [String: Any] = [:]) async -> Any? {
+        await send(command, body)?.said
+    }
+
+    /// Whether a command was taken: answered 200. A reading refused, or one the server failed on, answers too, and
+    /// counted as sent, so the change in it could be missing for an hour (23 Dec, the audit).
+    @discardableResult
+    nonisolated static func took(_ command: String, _ body: [String: Any] = [:], base: URL = base) async -> Bool {
+        await send(command, body, base: base)?.status == 200
+    }
+
+    /// `key`: the same for every try of one thing, so the server does it once.
+    nonisolated static func send(_ command: String, _ body: [String: Any], key: String? = nil,
+                                 base: URL = base) async -> (status: Int, said: Any?)? {
         var request = URLRequest(url: base.appendingPathComponent("api/c/\(command)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("mac", forHTTPHeaderField: "X-Friday-Client")
+        if let key { request.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         request.timeoutInterval = 10
-        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data)
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, try? JSONSerialization.jsonObject(with: data))
     }
 }

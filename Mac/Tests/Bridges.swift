@@ -81,6 +81,36 @@ func calendarTests() {
         check(MacWriter.again(5, made: made, find: { _, _ in nil }) == nil, "gone since: made afresh")
     }
 
+    test("the calendars allowed later, in System Settings, are read then (23 Dec)") {
+        let step = CalendarAccess.step
+        check(step(.fullAccess, false) == .go && step(.fullAccess, true) == .go, "allowed: read")
+        check(step(.notDetermined, false) == .ask, "never asked: asked")
+        check(step(.notDetermined, true) == .wait, "its question is up: waited for, not a refusal")
+        for status in [EKAuthorizationStatus.denied, .restricted, .writeOnly] {
+            check(step(status, false) == .refused && step(status, true) == .refused, "\(status.rawValue): refused, looked at again")
+        }
+    }
+
+    test("a reading and Friday's changes take turns (23 Dec)") {
+        onMain {
+            let turns = InTurn()
+            var log: [String] = []
+            let work = { (name: String) in
+                await turns.run {
+                    log.append("\(name) starts")
+                    try? await Task.sleep(for: .milliseconds(30))
+                    log.append("\(name) ends")
+                }
+            }
+            async let first: Void = work("write")
+            async let second: Void = work("read")
+            async let third: Void = work("write")
+            _ = await (first, second, third)
+            check(log.count == 6 && stride(from: 0, to: 6, by: 2).allSatisfy {
+                log[$0].hasSuffix("starts") && log[$0 + 1] == log[$0].replacingOccurrences(of: "starts", with: "ends")
+            }, "one ends before the next starts: \(log)")
+        }
+    }
 }
 
 func planCalendarTests() {
@@ -90,6 +120,32 @@ func planCalendarTests() {
     let exchange = Place(id: "e", title: "University", kind: .exchange, isDefault: false)
     let local = Place(id: "l", title: "On My Mac", kind: .local, isDefault: false)
 
+    test("the plan's calendar goes to iCloud, else where new ones go, else on this Mac (23 Dec)") {
+        check(PlanCalendar.order([local, exchange, google, icloud]) == ["i", "g", "l"], "in that order, and nowhere else")
+        check(PlanCalendar.order([google, local]) == ["g", "l"], "no iCloud")
+        check(PlanCalendar.order([Place(id: "i", title: "iCloud", kind: .calDAV, isDefault: true), local]) == ["i", "l"], "each once")
+        check(PlanCalendar.order([exchange]).isEmpty, "never an account you didn't choose for new events")
+    }
+
+    test("an account that takes no calendar from apps is passed over (23 Dec)") {
+        struct Refused: Error { let by: String }
+        var tried: [String] = []
+        let one = try? PlanCalendar.first(of: ["i", "g", "l"]) { place in
+            tried.append(place)
+            if place != "l" { throw Refused(by: place) }
+        }
+        check(one == "l" && tried == ["i", "g", "l"], "the first that takes it: \(tried)")
+        check((try? PlanCalendar.first(of: ["i"]) { _ in throw Refused(by: "i") }) == .none, "none does: it says so")
+        check((try? PlanCalendar.first(of: [String]()) { _ in }) == .some(nil), "no account at all")
+    }
+
+    test("the plan's calendar is forgotten only once it's gone (23 Dec)") {
+        let forgets = PlanCalendar.forgets(found:removed:accountThere:)
+        check(forgets(true, true, true), "removed")
+        check(!forgets(true, false, true), "its account wouldn't remove it: kept, to try again, and still never read back")
+        check(forgets(false, false, true), "you deleted it yourself")
+        check(!forgets(false, false, false), "its account isn't there for now: it may come back")
+    }
 }
 
 func reminderAndThingsTests() {

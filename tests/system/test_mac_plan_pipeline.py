@@ -107,10 +107,22 @@ def test_5_a_break_deleted_leaves_it(friday: Friday) -> None:
 
 def test_6_switched_off_again_it_asks_for_nothing(friday: Friday) -> None:
     friday.c("settings_set", key="mac_plan", value=False)
-    assert friday.q("mac_plan") == {"wanted": False, "name": "Friday", "plan": None, "blocks": []}
+    assert friday.q("mac_plan") == {"wanted": False, "name": "Friday", "plan": None, "blocks": [], "problem": None}
 
 
-def test_7_a_setting_that_isnt_a_switch_is_refused(friday: Friday) -> None:
+def test_7_the_mac_app_says_why_there_is_no_calendar(friday: Friday) -> None:
+    """23 Dec, the audit: the switch said On and nothing came, with no word why."""
+    friday.c("settings_set", key="mac_plan", value=True)
+    said = "macOS didn't let Friday use your calendars"
+    answer = friday.http.post("/api/c/mac_plan_report", json={"problem": said}, headers={"X-Friday-Client": "mac"})
+    assert answer.status_code == 200, answer.text
+    assert friday.q("mac_plan")["problem"] == said
+    friday.c("mac_plan_report", problem=None)
+    assert friday.q("mac_plan")["problem"] is None
+    friday.c("settings_set", key="mac_plan", value=False)
+
+
+def test_8_a_setting_that_isnt_a_switch_is_refused(friday: Friday) -> None:
     answer = friday.http.post("/api/c/settings_set", json={"key": "mac_plan", "value": "sometimes"})
     assert answer.status_code == 422, answer.text
     assert friday.q("settings")["mac_plan"] is False
