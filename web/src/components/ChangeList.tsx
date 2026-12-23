@@ -11,7 +11,7 @@ export function ChangeList({ changes, today, busy, notices = true }: { changes?:
     <div className={`space-y-1 text-sm ${busy ? "opacity-60" : ""}`}>
       <p className="font-medium">{summary(changes)}</p>
       {(notices ? changes.notices ?? [] : []).map((n) => (
-        <p key={n} className="text-amber-700 dark:text-amber-300">
+        <p key={n} style={{ color: "var(--fr-warn)" }}>
           {n}
         </p>
       ))}

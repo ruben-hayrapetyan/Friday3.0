@@ -184,6 +184,7 @@ export function applyLook(look: Look): void {
   document.body.style.background = bg
   root.background = bg
   root.colorScheme = light ? "light" : "dark"
+  document.documentElement.dataset.theme = light ? "light" : "dark" // what `dark:` in a class goes by (index.css)
   set("--fr-backdrop", "var(--color-bg)")
   applyChrome(look, light)
   applyGlowAndType(look, light)
