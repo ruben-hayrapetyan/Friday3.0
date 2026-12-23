@@ -43446,6 +43446,8 @@
        "add",
        "edit",
        "series_add",
+       "series_edit",
+       "series_delete",
        "shove",
        "rule_add",
        "pin",
@@ -43607,6 +43609,31 @@
     ],
     "title": "WhatIfKeepInput"
    },
+   "WhatIfKept": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "made": {
+      "items": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "type": "array",
+      "title": "Made"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message",
+     "made"
+    ],
+    "title": "WhatIfKept"
+   },
    "WhatIfOut": {
     "properties": {
      "plan": {
@@ -43723,7 +43750,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/WhatIfKept"
      },
      "provisional": {
       "anyOf": [

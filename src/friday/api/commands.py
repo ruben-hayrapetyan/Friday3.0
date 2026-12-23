@@ -290,8 +290,9 @@ class FitInput(Model):
 
 
 WhatIfCommand = Literal[
-    "add", "edit", "series_add", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat"
-]
+    "add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override",
+    "skip", "drop", "repeat",
+]  # fmt: skip
 
 
 class WhatIfChange(Model):
@@ -313,6 +314,10 @@ class WhatIfInput(Model):
 
 class WhatIfKeepInput(Model):
     changes: list[WhatIfChange]  # kept together: one Undo takes them all back
+
+
+class WhatIfKept(Changed):
+    made: list[list[int]]  # the items each change made, in order: what one tried meanwhile names them by
 
 
 class MealStartInput(Model):

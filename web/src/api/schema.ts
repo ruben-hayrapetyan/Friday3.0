@@ -13975,7 +13975,7 @@ export interface components {
              * Command
              * @enum {string}
              */
-            command: "add" | "edit" | "series_add" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat";
+            command: "add" | "edit" | "series_add" | "series_edit" | "series_delete" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat";
             /** Input */
             input: {
                 [key: string]: unknown;
@@ -14033,6 +14033,13 @@ export interface components {
         WhatIfKeepInput: {
             /** Changes */
             changes: components["schemas"]["WhatIfChange"][];
+        };
+        /** WhatIfKept */
+        WhatIfKept: {
+            /** Message */
+            message: string;
+            /** Made */
+            made: number[][];
         };
         /**
          * WhatIfOut
@@ -14097,7 +14104,7 @@ export interface components {
         WhatifKeepResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["Changed"];
+            result: components["schemas"]["WhatIfKept"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;
