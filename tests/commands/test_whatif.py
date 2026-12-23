@@ -239,3 +239,34 @@ def test_the_plan_without_the_changes_is_made_as_what_if_opens(app: App, monkeyp
     tried(app, coffee())
     assert len(solves) == 2 and next(iter(whatif.BEFORE.values())) is kept  # the try planned once, with the change
     assert app.do("whatif_ready") == {"planned": False}  # opened again: already made
+
+
+# 23 Dec, the audit: a shove staged in What if asks nothing there, so what asking does first (list the must-dos and
+# clear nothing) read as "Fits: nothing gets later", and Keep said "Kept 1 change" with no time cleared.
+@pytest.mark.parametrize("given", [{"decision": "ask"}, {}])
+def test_a_shove_tried_says_what_it_costs_and_kept_really_clears_the_time(app: App, given: dict) -> None:
+    essay_day(app)
+    shove = {"range": "14:00-17:00 +0d"} | given
+    assert app.do("shove", **shove)["must_do"]  # made for real, it asks
+    out = tried(app, ("shove", shove))
+    assert out["verdict"] == "late" and [x["title"] for x in out["later"]] == ["Essay"]
+    assert out["changes"][0]["late"] == ["Essay 2 h"] and len(out["changes"][0]["created"]) == 1
+    fit = app.do("fit", command="shove", input=shove)
+    assert fit["verdict"] == "late" and fit["said"] == "Would leave Essay 2 h short of its due"
+    app.do("whatif_keep", changes=[{"command": "shove", "input": shove}])
+    (made,) = [r for r in app.table("items") if r["title"] == "Shoved"]
+    assert (made["start_utc"], made["end_utc"]) == ("2026-10-19T18:00Z", "2026-10-19T21:00Z")
+
+
+# 23 Dec, the audit: a step takes its due from its project (planner/build.window), and What if looked only at a step's
+# own: "Fits, with work ending later on Monday and Tuesday" of a step it planned the morning after its project was due.
+@pytest.mark.parametrize("firmness", ["hard", "soft"])
+def test_a_step_late_for_its_projects_due_is_said_late_as_check_exactly_says_it(app: App, firmness: str) -> None:
+    busy(app, ("2026-10-19T09:00", "2026-10-19T14:00"), ("2026-10-19T17:00", "2026-10-19T23:30"))
+    project = app.do("add", title="Talk", preset="Project", due="2026-10-19T23:00", firmness=firmness)["item"]["id"]
+    app.do("add", text="Write chapter ~2h", parent_id=project)
+    replan(app.conn, app.now_utc)
+    out = tried(app, coffee())
+    exact = app.do("fit", command="add", input=coffee()[1], exact=True)
+    assert out["verdict"] == exact["verdict"] == "late" and "Write chapter" in out["said"]
+    assert out["said"] == exact["said"]

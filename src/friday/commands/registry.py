@@ -413,6 +413,14 @@ def run_in_transaction(
     return out
 
 
+def as_tried(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """A change's input as it's tried, or kept from What if. A shove there asks nothing: what it would make late is
+    what the try says, so it's made as "Shove anyway" (23 Dec, the audit: asking first, it cleared nothing, and that
+    read as "Fits: nothing gets later" and was kept as nothing)."""
+    asks = name == "shove" and payload.get("decision", "ask") == "ask"
+    return payload | {"decision": "shove_anyway"} if asks else payload
+
+
 def tried[T](
     conn: sqlite3.Connection,
     name: str,
@@ -427,7 +435,7 @@ def tried[T](
     spec = REGISTRY.get(name)
     if spec is None or not spec.mutates or not spec.logged:
         raise FieldError("command", f"{name!r} isn't a change Friday can try")
-    inp = spec.input_type.model_validate(payload)
+    inp = spec.input_type.model_validate(as_tried(name, payload))
     settings = load_settings(conn, user_id)
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -475,7 +483,8 @@ def tried_many[T, S](
             else:
                 conn.execute(f"SAVEPOINT tried_{n}")
                 try:
-                    inp = spec.input_type.model_validate(resolve(payload, done) if resolve else payload)
+                    given = as_tried(name, payload)
+                    inp = spec.input_type.model_validate(resolve(given, done) if resolve else given)
                     writer = Writer(conn, user_id)
                     command_id = log_start(conn, spec, inp, now_utc, "you", user_id, None)
                     spec.fn(Ctx(conn, writer, now_utc, "you", user_id, settings, command_id), inp)

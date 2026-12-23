@@ -35,8 +35,8 @@ def test_each_kind_of_change_is_said_in_words(app: App) -> None:
         "Plan Essay draft at Mon 2pm",
         "Let Friday place Essay draft",
         "Skip Lab, Mon 9am",
-        "Keep 30m free",
-        "Change 2026-10-20's limits",
+        "Keep today 9–9:30am free",  # 23 Dec, the audit: said as "Keep 30m free", "Keep 14:00-17:00 +0d free" and
+        "Change Tuesday's limits",  # "Change 2026-10-20's limits", beside "Mon 2pm" everywhere else in the list
         "Repeat",
     ]
 
@@ -69,3 +69,23 @@ def test_routines_are_left_out_of_when_the_days_work_ends(app: App) -> None:
     replan(app.conn, app.now_utc)
     out = tried(app, coffee("19:00", "20:00"))
     assert out["verdict"] == "fits" and out["later_days"] == []
+
+
+def test_a_shove_and_a_days_limits_are_said_in_your_words_however_theyre_sent(app: App) -> None:
+    out = tried(
+        app,
+        ("shove", {"range": "14:00-17:00 +0d", "decision": "ask"}),
+        ("shove", {"range": "14:00-17:00 2026-10-21"}),
+        ("shove", {"range": "day thu fri"}),
+        ("shove", {"range": "whenever"}),
+        ("day_override", {"date": "2026-10-19", "cap_hours": 4}),
+        ("day_override", {"date": "2026-11-05", "cap_hours": 4}),
+    )
+    assert [c["said"] for c in out["changes"]] == [
+        "Keep today 2–5pm free",
+        "Keep Wed, Oct 21, 2–5pm free",
+        "Keep all of Thu, Oct 22 and all of Fri, Oct 23 free",
+        "Keep that time free",
+        "Change today's limits",
+        "Change Thu, Nov 5's limits",
+    ]
