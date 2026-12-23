@@ -1777,6 +1777,22 @@ test("phone link: a snapshot packed and unpacked is the same, and smaller") {
     check(LinkZone.unpacked("not base64!") == nil, "not a packed one: nothing")
 }
 
+test("phone link: a new Mac set up from an old one has a name of its own in the zone (23 Dec, the audit)") {
+    // Migration Assistant copies Friday's settings: both Macs answered to one name, and each saved its plan over the other's
+    let defaults = UserDefaults(suiteName: "phone-link-test-\(UUID().uuidString)")!
+    let id = PhoneLinkService.macID(defaults, hardware: "A")
+    check(PhoneLinkService.macID(defaults, hardware: "A") == id, "this Mac's, kept")
+    let moved = PhoneLinkService.macID(defaults, hardware: "B")
+    check(moved != id && moved.hasPrefix("mac-") && moved.count == 12, "copied to another: its own")
+    check(PhoneLinkService.macID(defaults, hardware: "B") == moved, "kept from then on")
+    check(PhoneLinkService.macID(defaults, hardware: nil) == moved, "a Mac that doesn't say which it is: as it was")
+    let before = UserDefaults(suiteName: "phone-link-test-\(UUID().uuidString)")!
+    before.set("mac-0ld0ne00", forKey: "phoneLinkMac")  // from a Friday before this
+    check(PhoneLinkService.macID(before, hardware: "A") == "mac-0ld0ne00", "an older Friday's name stays: the phone knows it")
+    check(PhoneLinkService.macID(before, hardware: "B") != "mac-0ld0ne00", "and is this Mac's from then on")
+    check(PhoneLinkService.hardware()?.isEmpty == false, "a Mac says which it is")
+}
+
 test("what's asked before the page has loaded waits for it, in order, once (23 Dec)") {
     var asked = EarlyActions()
     check(asked.now(.go("/inbox")).isEmpty && asked.now(.newEvent).isEmpty, "a friday:// link that started Friday: nothing there to hear it")

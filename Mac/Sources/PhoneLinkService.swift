@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IOKit
 
 /// Friday on your iPhone, the Mac's side running in the app (C145, step 3): once Friday's server is up, the link
 /// (PhoneLink.swift) makes a round through your iCloud (CloudZone.swift) every 15 seconds and whenever iCloud's
@@ -39,11 +40,24 @@ final class PhoneLinkService {
     nonisolated static func zone(isTest: Bool) -> String { isTest ? testZone : CloudStore.zoneName }
 
     /// This Mac in the zone ("snapshot/<mac>"): an id of its own, kept, since names can be anything ("Ruben's MacBook").
-    nonisolated static func macID(_ defaults: UserDefaults = .standard) -> String {
-        if let kept = defaults.string(forKey: "phoneLinkMac") { return kept }
+    /// Kept with which Mac it's for: Migration Assistant copies Friday's settings to a new Mac, and both answered to one
+    /// name (23 Dec, the audit). One kept by an older Friday, which didn't say, is this Mac's.
+    nonisolated static func macID(_ defaults: UserDefaults = .standard, hardware: String? = PhoneLinkService.hardware()) -> String {
+        let of = defaults.string(forKey: "phoneLinkMacOf")
+        if let hardware, hardware != of { defaults.set(hardware, forKey: "phoneLinkMacOf") }
+        if let kept = defaults.string(forKey: "phoneLinkMac"), of == nil || hardware == nil || of == hardware { return kept }
         let made = "mac-" + UUID().uuidString.prefix(8).lowercased()
         defaults.set(made, forKey: "phoneLinkMac")
         return made
+    }
+
+    /// Which Mac this is, as its hardware says: the same through a restart, another on another Mac. Stays on this Mac.
+    nonisolated static func hardware() -> String? {
+        let mac = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard mac != 0 else { return nil }
+        defer { IOObjectRelease(mac) }
+        return IORegistryEntryCreateCFProperty(mac, kIOPlatformUUIDKey as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String
     }
 
     /// Whether the app carries its profile: Contents/embedded.provisionprofile, beside Info.plist (not a resource:
