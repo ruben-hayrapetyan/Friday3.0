@@ -31,9 +31,9 @@ from friday.core.time import (
     utc_minutes,
 )
 from friday.learn import guard
-from friday.learn.sleep import NAP_USUAL_MIN, Mark, evening_of, learn, nights_from, usual_nap
+from friday.learn.sleep import NAP_USUAL_MIN, Mark, Night, evening_of, learn, night_of, nights_from, usual_nap
 from friday.learn.state import loadings
-from friday.planner.build import Spacing
+from friday.planner.build import Spacing, night_times
 from friday.planner.cushion import cushion, cushioned
 from friday.planner.hidden import event_calendars, hidden_of, with_their_repeats
 from friday.planner.ongoing import carried_minutes, priorities, project_pacing
@@ -77,6 +77,7 @@ class SleepFacts:
     ready: bool = False  # this morning's "Ready to work", or a timer started since waking
     wind_down_min: dict[str, int] = field(default_factory=dict)  # done with work to bed, learned, by the evening
     done_utc: int | None = None  # tonight's first tap, "Done with work" or else "Going to bed": your evening's end
+    done_night: date | None = None  # the night it ends, by its evening
     napped_min: dict[date, int] = field(default_factory=dict)  # naps, by their planning day
     slept_utc: int | None = None  # this morning's night: when you went to bed
     ready_utc: int | None = None  # this morning's "Ready to work" (or the first timer since waking)
@@ -306,7 +307,9 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
     day_start = minutes_of(settings["time"].day_start)
     nights = nights_from(marks, starts, day_start, ends)
     morning = nights.get(to_local(now_utc, tz).date() - timedelta(days=1))
-    tonight = nights.get(evening_of(to_local(now_utc, tz), day_start))
+    tonight_of = night_now(nights, now_utc, settings, day_overrides(conn, user_id))
+    tonight = nights.get(tonight_of)
+    ended = (tonight.done or tonight.bed) if tonight else None
     learned = learn(nights.values(), tracking.min_nights)
     napped: dict[date, int] = {}
     for r in rows(conn, "SELECT * FROM naps WHERE user_id = ? AND end_utc IS NOT NULL AND start_utc >= ?",
@@ -319,7 +322,8 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
         # 14 Dec, the user: "when i hit going to bed, it then scheduled a task after i said i was going to be asleep":
         # "Done with work" was dropped once "Going to bed" was tapped, and the bed tap itself never read, so the evening
         # was open again until bedtime's margin. Either tap ends it; done comes first when both are there.
-        done_utc=utc_minutes(ended.at) if tonight and (ended := tonight.done or tonight.bed) else None,
+        done_utc=utc_minutes(ended.at) if ended else None,
+        done_night=tonight_of if ended else None,
         slept_min={d: n.slept_min for d, n in nights.items() if n.slept_min is not None},
         woke_utc=utc_minutes(morning.up.at) if morning and morning.up else None,
         ready=bool(morning and morning.ready_at),
@@ -327,6 +331,20 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
         slept_utc=utc_minutes(morning.bed.at) if morning and morning.bed else None,
         ready_utc=utc_minutes(morning.ready_at) if morning and morning.ready_at else None,
     )
+
+
+def night_now(nights: dict[date, Night], now_utc: int, settings: dict[str, Any], overrides: dict[date, Any]) -> date:
+    """The night you're in, by its evening: last night's until you're up or the time you wake has come, however far
+    past the day's start that is, else tonight's (23 Dec, the audit: it was the planning day's, so a "Going to bed" at
+    or after 4am, when the day starts, wasn't seen, and work was planned right after it)."""
+    tz, day_start = settings["time"].timezone, minutes_of(settings["time"].day_start)
+    at = to_local(now_utc, tz)
+    night = night_of(at, day_start)
+    here = nights.get(night)
+    up = here is not None and here.up is not None
+    if not up and now_utc < night_times(settings, overrides, night, tz, day_start)[1]:
+        return night
+    return evening_of(at, day_start)
 
 
 def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], user_id: int) -> tuple[Item, ...]:

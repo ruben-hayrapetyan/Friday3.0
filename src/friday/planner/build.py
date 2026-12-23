@@ -157,6 +157,7 @@ class BuildInput:
     ready_today: bool = False  # tracked sleep: ready to work this morning
     wind_down_min: Mapping[str, int] = field(default_factory=dict)  # tracked sleep: done with work to bed, by evening
     done_utc: int | None = None  # tracked sleep: tonight's "Done with work", or "Going to bed" without it
+    done_night: date | None = None  # the night that ended, by its evening (None: the first day's)
     end_utc: int | None = None  # truncates the grid (tests, brute force)
     going: frozenset[int] = frozenset()  # optional events you said you'd go to this time: they hold their time
     hidden: frozenset[int] = frozenset()  # events of calendars you hid (planner/hidden.py): not named in the notes
@@ -1001,7 +1002,9 @@ def nights(inp: BuildInput, spec: GridSpec, first: date, days: int) -> dict[date
             if early is not None:
                 wake = max(bedtime + margin, min(wake, early - (routine or 0)))
         wind_down = inp.wind_down_min.get(WEEKDAYS[day.weekday()])
-        done = inp.done_utc if offset == 0 else None  # tonight's: you said you're done with work, or going to bed
+        # You said you're done with work, or going to bed: that night's and no other's (23 Dec, the audit: tapped at
+        # 3:50am, the plan begins in the day starting at 4, and the whole of it was emptied, to the next morning).
+        done = inp.done_utc if day == (inp.done_night or first) else None
         out[day] = Night(bedtime, wake, margin, inp.debt_hours.get(day, 0.0), routine, wind_down, done)
     return out
 
