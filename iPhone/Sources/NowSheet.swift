@@ -335,7 +335,7 @@ struct NowSheet: View {
 
     private func showDay() {
         place.tab = .calendar
-        place.day = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
+        place.day = nil  // today, as the calendar keeps it (Day.keeping)
         dismiss()
     }
 

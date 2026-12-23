@@ -12,6 +12,9 @@ final class Place: ObservableObject {
     @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
     @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
 
+    /// The calendar on `day`: the one way every screen and glance sets it, so today stays today (Day.keeping).
+    func show(_ day: String, today: String) { self.day = Day.keeping(day, today: today) }
+
     /// A break day, by its date: its list's sheet.
     struct BreakOpen: Identifiable { let id: String }
     // A block or its edge held on the day, and when the last was let go: that drag isn't a swipe to another day
@@ -72,7 +75,7 @@ struct RootView: View {
             place.nowOpen = true
         case "day":
             place.tab = .calendar
-            place.day = url.lastPathComponent
+            place.show(url.lastPathComponent, today: Words.calendarDay(Words.localNow(phone.shown?.timezone ?? TimeZone.current.identifier, at: Clock.now())))
         default:
             place.tab = .calendar
             place.day = nil

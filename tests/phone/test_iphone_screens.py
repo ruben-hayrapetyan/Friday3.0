@@ -1,0 +1,30 @@
+"""What Friday for iPhone's screens have to keep, read from their source (23 Dec, the audit): they can't be drawn
+here without a simulator, and what decides is in plain functions the logic tests hold (iPhone/Tests/main.swift). Here,
+that the screens ask those functions, and what only a view can get wrong: a time cut at a larger text size, a row that
+opens nothing."""
+
+import re
+from pathlib import Path
+
+IPHONE = Path(__file__).resolve().parents[2] / "iPhone"
+
+
+def source(name: str) -> str:
+    return (IPHONE / name).read_text()
+
+
+def piece(name: str, start: str, end: str = "\n}\n") -> str:
+    """The part of a file from `start` to the next `end`: a struct, or a function of one."""
+    text = source(name)
+    assert start in text, f"{name} has no {start}"
+    return text[text.index(start) :].split(end)[0]
+
+
+def test_the_calendars_day_is_set_one_way_so_today_stays_today() -> None:
+    """Chosen in Month, by "Show on the calendar" or by a widget, today was kept as its date: yesterday, by morning."""
+    for file in sorted((IPHONE / "Sources").glob("*.swift")):
+        for set_to in re.findall(r"place\.day = (.+)", file.read_text()):
+            if file.name == "FridayPhoneApp.swift" and "samples.store?.made" in set_to:
+                continue  # the screen tests' own: a day on, while a finger holds a block
+            assert set_to.startswith("nil"), f"{file.name}: place.day = {set_to}; use place.show(day, today:)"
+    assert "self.day = Day.keeping(day, today: today)" in piece("Sources/Screens.swift", "final class Place")

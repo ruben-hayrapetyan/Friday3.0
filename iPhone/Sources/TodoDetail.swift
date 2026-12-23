@@ -111,7 +111,7 @@ struct TodoDetail: View {
                 let day = Words.calendarDay(block.start)
                 Button {
                     place.tab = .calendar
-                    place.day = day
+                    place.show(day, today: today)
                     dismiss()
                 } label: {
                     HStack(spacing: 12) {

@@ -19,12 +19,10 @@ struct CalendarView: View {
     static let modes = ["Day", "2 days", "Month", "List"]
 
     /// Another day, as a page turns: the next from the right, the one before from the left.
-    /// Today is kept as "today", so it follows the clock past midnight (13 Dec, the review: open overnight, the day
-    /// shown stayed yesterday).
     private func go(to day: String, from chosen: String) {
         forward = day >= chosen
         let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
-        withAnimation(.easeInOut(duration: 0.28)) { place.day = day == today ? nil : day }
+        withAnimation(.easeInOut(duration: 0.28)) { place.show(day, today: today) }
     }
 
     /// A drag on the day or the week as a swipe across, if it is one (Day.swiped).
@@ -45,7 +43,7 @@ struct CalendarView: View {
                     Banners(s: s, now: now)
                     if mode == "Month" {
                         MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $opened,
-                                  open: { day in place.day = day; mode = "Day" }) { place.day = $0 }
+                                  open: { day in place.show(day, today: today); mode = "Day" }) { place.show($0, today: today) }
                     } else {
                     if listed {
                         WeekStrip(days: Day.weekOf(today, today: today), today: today, chosen: nil) { day in

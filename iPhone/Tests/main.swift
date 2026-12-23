@@ -3369,5 +3369,12 @@ await test("an event under 15 minutes moves, its length kept; an edge still stop
     check(Day.saves(start: 0, end: 15, length: 25) && Day.saves(start: 15, end: 0, length: 15), "an edge, long enough")
 }
 
+await test("today chosen in the month or by a glance follows the clock past midnight (23 Dec, the audit)") {
+    // tapped in Month, or opened by "Show on the calendar", today was kept as its date: next morning it was yesterday
+    check(Day.keeping("2026-10-19", today: "2026-10-19") == nil, "today: whatever today is")
+    check(Day.keeping("2026-10-20", today: "2026-10-19") == "2026-10-20" && Day.keeping("2026-10-18", today: "2026-10-19") == "2026-10-18",
+          "another day: that one")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
