@@ -1126,8 +1126,9 @@ await test("sample week: Alex's Thursday at 2pm, every change answered at once a
     let samples = SampleSwitch()
     samples.open(SampleStore(json: json))
     check(samples.phone?.sample == true && abs(Clock.shift - store.shift()) < 2, "open: its own phone, its clock")
+    check(Clock.borrowed, "your own widgets and live timer wait meanwhile (23 Dec, the audit)")
     samples.close()
-    check(samples.phone == nil && Clock.shift == Clock.given, "left: as before")
+    check(samples.phone == nil && Clock.shift == Clock.given && !Clock.borrowed, "left: as before")
     samples.open(nil)
     check(samples.phone == nil && Clock.shift == Clock.given, "no sample in the app: nothing opens")
 }
