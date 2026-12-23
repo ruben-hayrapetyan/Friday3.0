@@ -34,6 +34,20 @@ SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")  # 10/30, 1
 TIME_RANGE = re.compile(r"^(\d{1,2}(?::\d{2})?(?:am|pm)?)-(\d{1,2}(?::\d{2})?(?:am|pm)?)$")  # 3-4pm, 10:10-11:25
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+# Days named somewhere in a sentence (names_the_day)
+_MONTH = rf"\b({'|'.join(sorted([*MONTH_NAMES, 'sept'], key=len, reverse=True))})\b\.?"
+_CLOCK = r"\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\b\.?)"
+CLOCK_TIMES = re.compile(
+    rf"\d{{1,2}}(?::\d{{2}})?\s*-\s*{_CLOCK}|{_CLOCK}|\d{{1,2}}:\d{{2}}(?::\d{{2}})?|\bat\s+\d{{1,2}}\b(?!\s*/)"
+)
+ORDINAL = re.compile(r"(\d)(?:st|nd|rd|th)\b")
+YEAR_FIRST = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})(?=\b|t)")
+SLASHED = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
+MONTH_FIRST = re.compile(
+    rf"{_MONTH}\s+(\d{{1,2}}\b(?:\s*(?:-|,|and|&|to|through)\s*\d{{1,2}}\b)*)(?:,?\s*(\d{{4}})\b)?"
+)
+DAY_FIRST = re.compile(rf"\b(\d{{1,2}})\s+(?:of\s+)?{_MONTH}(?!\s+\d{{1,2}}\b)(?:,?\s*(\d{{4}})\b)?")
+
 
 # Dates written for you are in US order, every sentence through these (13 Dec, the user chose "Thursday, Nov 12").
 def month_day(day: date) -> str:
@@ -100,6 +114,44 @@ def time_start(text: str) -> int | None:
     if found is None and (span := parse_time_range(text)):
         return span[0]
     return found
+
+
+def names_the_day(words: str, day: date) -> bool | None:
+    """Whether a sentence names this day: by its date (any it lists: "Oct 2, 9 and 16", "Oct 1-3"), and by its weekday
+    when it says one. None when it names none ("due in week 3", "tomorrow"). Times are left out first, so "Oct 12 at
+    2pm" doesn't name the 2nd."""
+    said = ORDINAL.sub(r"\1", re.sub(r"[‐-―]", "-", words.lower()))
+    said = CLOCK_TIMES.sub(" ", said)
+    dates: set[tuple[int | None, int, int]] = {(int(y), int(m), int(d)) for y, m, d in YEAR_FIRST.findall(said)}
+    said = YEAR_FIRST.sub(" ", said)
+    for a, b, y in SLASHED.findall(said):
+        year = int(y) + (2000 if len(y) == 2 else 0) if y else None
+        dates |= {(year, int(a), int(b)), (year, int(b), int(a))}  # 10/2, or 2/10 where the day comes first
+    for month, days, y in MONTH_FIRST.findall(said):
+        dates |= {(int(y) if y else None, month_number(month), d) for d in days_listed(days)}
+    for d, month, y in DAY_FIRST.findall(said):
+        dates.add((int(y) if y else None, month_number(month), int(d)))
+    weekdays = {
+        WEEKDAY_NAMES[name] for word in re.findall(r"[a-z]+", said) for name in (word, word[:-1])
+        if name in WEEKDAY_NAMES and (name == word or word.endswith("s"))
+    }  # fmt: skip
+    if not dates and not weekdays:
+        return None
+    dated = not dates or any((y in (None, day.year)) and (m, d) == (day.month, day.day) for y, m, d in dates)
+    return dated and (not weekdays or day.weekday() in weekdays)
+
+
+def month_number(name: str) -> int:
+    return MONTH_NAMES[name[:3]]
+
+
+def days_listed(listed: str) -> set[int]:
+    """The days of "2, 9 and 16", or of "2-4"."""
+    out: set[int] = set()
+    for part in re.split(r",|and|&", listed):
+        ends = [int(n) for n in re.findall(r"\d+", part)]
+        out |= set(range(ends[0], ends[-1] + 1)) if ends else set()
+    return out
 
 
 def next_weekday(today: date, weekday: int) -> date:
