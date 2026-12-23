@@ -451,7 +451,7 @@ describe("Repeating", () => {
     const sentEnd = (await waitForSent("series_end")).body as { id: number; last: string; times: null }
     const id = (await friday.q<{ id: number; title: string }[]>("series_list")).find((r) => r.title === "CHEM 2090 Lab")?.id
     expect(sentEnd).toEqual({ id, last: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), times: null })
-    await waitFor(() => expect(within(line("CHEM 2090 Lab")).getByRole("button", { name: "Ends, CHEM 2090 Lab" }).textContent).toMatch(/more times|the last|none left/))
+    await waitFor(() => expect(within(line("CHEM 2090 Lab")).getByRole("button", { name: "Ends, CHEM 2090 Lab" }).textContent).toMatch(/more times|the last|none left/), { timeout: 15_000 }) // read again from the server: half a second alone, over one in a full run (23 Dec)
     await user.click(within(line("CHEM 2090 Lab")).getByRole("button", { name: "Ends, CHEM 2090 Lab" }))
     await user.click(screen.getByRole("option", { name: "Never" }))
     expect((await waitForSent("series_end")).body).toEqual({ id, last: null, times: null })
