@@ -118,3 +118,18 @@ describe("the month with the keyboard", () => {
     expect(onDay).not.toHaveBeenCalled()
   })
 })
+
+describe("what's due on a day of the month", () => {
+  it("opens over the page, not inside the day's square, which clips what leaves it", async () => {
+    const { shell, onDay } = await open({ dues: [{ item_id: 1, title: "Quiz notes", due: `${DAY}T17:00` }, { item_id: 2, title: "Essay", due: `${DAY}T23:59` }] })
+    fireEvent.click(within(cell()).getByRole("button", { name: /^2 due/ }))
+    const menu = screen.getByRole("menu")
+    expect(cell().contains(menu)).toBe(false)
+    expect(menu.style.position).toBe("fixed")
+    fireEvent.pointerDown(within(menu).getByText("Essay")) // a press in it isn't a press elsewhere
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Essay/ }))
+    expect(shell().selected?.key).toBe("D2")
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(onDay, "the day under it isn't opened").not.toHaveBeenCalled()
+  })
+})
