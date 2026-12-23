@@ -41,7 +41,7 @@ struct NowSheet: View {
         .presentationDetents([.height(height), .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Look.desk)
-        .sheet(item: $fixing) { ask in TimeFix(ask: ask, timezone: s.timezone).environmentObject(phone) }
+        .sheet(item: $fixing) { ask in TimeFix(ask: ask, s: s).environmentObject(phone) }
     }
 
     // MARK: - timing one, two or three
@@ -543,23 +543,27 @@ struct TimeFix: View {
     @EnvironmentObject var phone: Phone
     @Environment(\.dismiss) var dismiss
     let ask: Ask
-    let timezone: String
+    let s: Snapshot
     @State private var picked = Date()
 
     var body: some View {
-        let start = Words.date(ask.timed.started, in: timezone) ?? Clock.now()
-        let now = Clock.now()
-        let at = Words.localNow(timezone, at: picked)
+        let now = Words.localNow(s.timezone, at: Clock.now())
+        // the wheel has hours and minutes alone, in the plan's zone as every time here: the last such time gone by
+        let at = Words.lately(Words.localNow(s.timezone, at: picked), now: now)
+        let said = s.words.pickedWords(at, started: ask.timed.started, stopping: ask.kind == .stop, now: now)
         VStack(alignment: .leading, spacing: 12) {
             Text(ask.kind == .start ? "When did you start?" : "When did you stop?").font(Look.head(.title3))
                 .accessibilityIdentifier("fix.title")
             Text(ask.timed.title).font(.subheadline).foregroundStyle(.secondary)
-            DatePicker(ask.kind == .start ? "Started at" : "Stopped at", selection: $picked,
-                       in: (ask.kind == .start ? now.addingTimeInterval(-86_400) : start)...now,
-                       displayedComponents: [.hourAndMinute])
+            DatePicker(ask.kind == .start ? "Started at" : "Stopped at", selection: $picked, displayedComponents: [.hourAndMinute])
                 .datePickerStyle(.wheel)
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
+                .environment(\.timeZone, TimeZone(identifier: s.timezone) ?? .current)
+            if let note = said.words {
+                Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity).accessibilityIdentifier("fix.note")
+            }
             HStack(spacing: 10) {
                 if ask.kind == .start {
                     WideAction(label: "Save", icon: "checkmark", said: "Save: started then", filled: true) {
@@ -577,11 +581,13 @@ struct TimeFix: View {
                     }
                 }
             }
+            .disabled(!said.ok)
+            .opacity(said.ok ? 1 : 0.4)
             Button("Cancel") { dismiss() }.frame(maxWidth: .infinity).padding(.top, 2)
         }
         .padding(22)
         .presentationDetents([.medium])
         .presentationBackground(Look.desk)
-        .onAppear { picked = ask.kind == .start ? start : now }
+        .onAppear { picked = ask.kind == .start ? Words.date(ask.timed.started, in: s.timezone) ?? Clock.now() : Clock.now() }
     }
 }

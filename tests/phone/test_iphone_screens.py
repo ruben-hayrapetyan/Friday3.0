@@ -115,6 +115,14 @@ def test_pause_and_done_name_the_timer_you_see() -> None:
         assert re.search(r"phone\.stop\((?!done:)", source(name)) and "phone.stop(done:" not in source(name), name
 
 
+def test_a_timers_time_wheel_reads_the_plans_clock_and_has_no_range() -> None:
+    """A range has a day, the wheel hasn't: a time before midnight sprang back to now."""
+    fix = piece("Sources/NowSheet.swift", "struct TimeFix: View")
+    wheel = after(fix, "DatePicker(").split("displayedComponents")[0]
+    assert "in:" not in wheel and ".environment(\\.timeZone, TimeZone(identifier: s.timezone)" in fix
+    assert "Words.lately(" in fix and "pickedWords(at," in fix and ".disabled(!said.ok)" in fix
+
+
 def test_a_widget_draws_its_own_moment_and_no_made_up_plan() -> None:
     mac = (IPHONE.parent / "Mac" / "Glances" / "MacGlances.swift").read_text()
     for text in (source("Glances/FridayGlances.swift"), mac):

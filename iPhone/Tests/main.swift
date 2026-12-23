@@ -3598,6 +3598,26 @@ await test("a running timer's card offers no Pin, Lock or Might not happen (23 D
 
 // MARK: - the audit of 23 Dec: the phone's other screens
 
+await test("a time picked for a timer is the last such time gone by, over midnight too (23 Dec, the audit)") {
+    // a wheel of hours and minutes kept today: 11:30pm picked at 8am was tonight, and sprang back to now
+    check(Words.lately("2026-10-20T23:30", now: "2026-10-20T08:00") == "2026-10-19T23:30", "last night's")
+    check(Words.lately("2026-10-20T23:50", now: "2026-10-20T00:20") == "2026-10-19T23:50", "just past midnight")
+    check(Words.lately("2026-10-19T01:00", now: "2026-10-20T08:00") == "2026-10-20T01:00", "the wheel on yesterday: today's")
+    check(Words.lately("2026-10-20T07:59", now: "2026-10-20T08:00") == "2026-10-20T07:59", "today's")
+    check(Words.lately("2026-10-20T08:00", now: "2026-10-20T08:00") == "2026-10-20T08:00", "now is now")
+    check(Words.lately("2026-03-01T23:00", now: "2026-03-01T08:00") == "2026-02-28T23:00", "over a month's end")
+    let words = Words(clock: "12h")
+    let stop = { words.pickedWords($0, started: "2026-10-19T22:00", stopping: true, now: "2026-10-20T08:00") }
+    check(stop("2026-10-20T07:00") == (nil, true), "after it started, today: nothing to say")
+    check(stop("2026-10-19T23:30") == ("Yesterday, 11:30pm", true), "\(stop("2026-10-19T23:30"))")
+    check(stop("2026-10-19T21:30") == ("You started at 10pm yesterday. Pick a time after that.", false), "\(stop("2026-10-19T21:30"))")
+    check(stop("2026-10-19T22:00").ok == false, "the start itself: no time at all")
+    let same = words.pickedWords("2026-10-20T07:00", started: "2026-10-20T07:30", stopping: true, now: "2026-10-20T08:00")
+    check(same == ("You started at 7:30am. Pick a time after that.", false), "\(same)")
+    let start = words.pickedWords("2026-10-19T21:00", started: "2026-10-19T22:00", stopping: false, now: "2026-10-20T08:00")
+    check(start == ("Yesterday, 9pm", true), "when you started: any time gone by, \(start)")
+}
+
 await test("a widget with no plan yet says to open Friday, never a made-up next thing (23 Dec, the audit)") {
     let none = Glance.noPlan
     check(none.kind == .nothing && none.nothingWords == "Open Friday to see your day", "\(none.kind) \(none.title)")

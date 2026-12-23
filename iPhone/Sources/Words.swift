@@ -161,6 +161,23 @@ struct Words {
         return Words.adding(-1, to: date) ?? date
     }
 
+    /// The time picked on a wheel of hours and minutes, as a moment gone by: today's, or yesterday's when that's still to
+    /// come today (Dock.tsx startedOn; 23 Dec, the audit: 11:30pm picked at 8am was tonight, and sprang back to now).
+    static func lately(_ picked: String, now: String) -> String {
+        let today = String(now.prefix(10)), time = picked.dropFirst(11).prefix(5)
+        return "\(time <= now.dropFirst(11).prefix(5) ? today : adding(-1, to: today) ?? today)T\(time)"
+    }
+
+    /// What a timer's time sheet says of the time picked (`lately`): its day when that's not today; or, for a stop, why it
+    /// can't be, as it's no later than the start.
+    func pickedWords(_ at: String, started: String, stopping: Bool, now: String) -> (words: String?, ok: Bool) {
+        let today = now.prefix(10)
+        if stopping, at <= started {
+            return ("You started at \(clockTime(started))\(started.hasPrefix(today) ? "" : " yesterday"). Pick a time after that.", false)
+        }
+        return (at.hasPrefix(today) ? nil : "Yesterday, \(clockTime(at))", true)
+    }
+
     /// Now, as a local time in the Mac's zone: "2026-10-19T14:30".
     static func localNow(_ timezone: String, at moment: Date = Date()) -> String {
         let format = DateFormatter()
