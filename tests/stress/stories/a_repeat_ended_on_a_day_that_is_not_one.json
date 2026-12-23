@@ -1,0 +1,27 @@
+{
+ "was": "ValueError in series_end, 23 Dec",
+ "start": "2027-03-13T11:00",
+ "steps": [
+  {
+   "do": "ongoing_add",
+   "input": {
+    "title": "Gym",
+    "hours_per_week": 8
+   }
+  },
+  {
+   "do": "series_end",
+   "input": {
+    "id": {
+     "made": [
+      0,
+      "series",
+      0
+     ]
+    },
+    "last": "2027-03-15T15:45"
+   },
+   "as": "phone"
+  }
+ ]
+}

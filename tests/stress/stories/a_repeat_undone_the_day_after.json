@@ -1,0 +1,35 @@
+{
+ "was": "FOREIGN KEY constraint failed, 23 Dec",
+ "start": "2027-03-13T11:00",
+ "steps": [
+  {
+   "pass": 1440
+  },
+  {
+   "do": "series_add",
+   "input": {
+    "title": "Breakfast",
+    "every": "weekdays",
+    "when": "fixed",
+    "start": "2027-03-21T09:15",
+    "end": "2027-03-21T09:45"
+   }
+  },
+  {
+   "pass": 1440,
+   "all": true
+  },
+  {
+   "do": "undo",
+   "input": {
+    "command_id": {
+     "made": [
+      1,
+      "command_log",
+      0
+     ]
+    }
+   }
+  }
+ ]
+}

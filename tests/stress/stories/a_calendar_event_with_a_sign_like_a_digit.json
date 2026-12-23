@@ -1,0 +1,48 @@
+{
+ "was": "the sync job failed, 23 Dec",
+ "start": "2026-10-23T22:30",
+ "steps": [
+  {
+   "do": "mac_sync",
+   "input": {
+    "calendars": [
+     {
+      "id": "home",
+      "name": "Home",
+      "account": "iCloud",
+      "type": "caldav",
+      "writable": true
+     },
+     {
+      "id": "work",
+      "name": "Work",
+      "account": "iCloud",
+      "type": "caldav",
+      "writable": true
+     }
+    ],
+    "events": [
+     {
+      "id": "ev7445251",
+      "calendar": "work",
+      "title": "❶ first",
+      "start": "2026-11-10T16:00:00-04:00",
+      "end": "2026-11-10T16:30:00-04:00"
+     },
+     {
+      "id": "ev38423251",
+      "calendar": "home",
+      "title": "Laundry",
+      "start": "2026-11-17T19:15:00-04:00",
+      "end": "2026-11-17T20:45:00-04:00"
+     }
+    ],
+    "since": "2026-10-23T00:00:00-04:00",
+    "until": "2027-01-05T00:00:00-04:00"
+   }
+  },
+  {
+   "pass": 480
+  }
+ ]
+}

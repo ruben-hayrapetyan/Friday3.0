@@ -1,0 +1,14 @@
+{
+ "was": "TypeError in new_item, 23 Dec",
+ "start": "2026-10-19T09:00",
+ "steps": [
+  {
+   "do": "series_add",
+   "input": {
+    "preset": "Meeting",
+    "min_chunk_min": 120,
+    "every": "day"
+   }
+  }
+ ]
+}

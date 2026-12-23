@@ -1,0 +1,14 @@
+{
+ "was": "ValueError in normalize_numbers: 57 of 600 people met it, 23 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "series_add",
+   "input": {
+    "title": "❶ first",
+    "every": "weekdays",
+    "duration_min": 45
+   }
+  }
+ ]
+}
