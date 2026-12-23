@@ -34,13 +34,10 @@ JOINED_AHEAD = re.compile(r"^(\d+(?:\.\d+)?)([a-z]+)$")  # 3d, 2wks, 1.5h
 MONTH_DAY = re.compile(r"^(\d{1,2})-(\d{1,2})$")
 SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")  # 10/30, 10/30/26
 ONE_END = r"(noon|midnight|\d{1,2}(?::\d{2})?(?:am|pm)?)"
-TIME_RANGE = re.compile(rf"^{ONE_END}[-–]{ONE_END}$")  # 3-4pm, 10:10-11:25, noon-1pm, and with Friday's own dash
+TIME_RANGE = re.compile(rf"^{ONE_END}-{ONE_END}$")  # 3-4pm, 10:10-11:25, noon-1pm
 DAY_NUMBER = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?$")  # 5, 5th
-# "3 PM", "3 p.m.", "3 - 4 pm": one time, as `word_said` writes it ("3pm", "3-4pm"); never "13 pm" (23 Dec, the audit:
-# "call mom fri 3 PM" was a to-do due at midnight, "3 PM" left in its title)
-CLOCK_HOUR = r"(?:0?[1-9]|1[0-2])(?::[0-5]\d)?"
-AM_PM = r"[ap](?:m|\.m\.?)"
-SPOKEN_TIME = rf"(?:{CLOCK_HOUR}(?:\s?{AM_PM})?\s?[-–]\s?)?{CLOCK_HOUR}\s?{AM_PM}[,.;!]*(?!\S)"
+DASHES = re.compile("[–—]")  # Friday's own dash, "3–4pm"
+AM_PM = re.compile(r"^([\d:-]*[ap])\.m\.?$")  # p.m., 3p.m., 3-4p.m
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -61,12 +58,11 @@ def moment_words(moment: datetime) -> str:
 
 
 def word_said(text: str) -> str:
-    """A typed word as the readers here take it: lowercase, without the comma or full stop after it, and a time without
-    the spaces and dots in it ("3 P.M.," is "3pm")."""
-    word = text.lower()
-    if re.fullmatch(SPOKEN_TIME, word):
-        return re.sub(r"[\s.,;!]", "", word)
-    return word.rstrip(",.;!") or word
+    """A typed word as the readers here take it: lowercase, with a plain dash, without the comma or full stop after it
+    or the dots in "p.m."."""
+    word = DASHES.sub("-", text.lower())
+    word = word.rstrip(",.;!") or word
+    return AM_PM.sub(r"\1m", word)
 
 
 def parse_duration(text: str) -> int | None:
@@ -106,6 +102,8 @@ def parse_time_range(text: str) -> tuple[int, int] | None:
     first, last = match.groups()
     suffix = {"noon": "am", "midnight": "pm"}.get(last) or (last[-2:] if last.endswith(("am", "pm")) else "")
     said = first.endswith(("am", "pm")) or first in TIME_WORDS  # which half of the day the start is in
+    if first.isdecimal() and ":" in last and not suffix:
+        first += ":00"  # 3-4:30 is 3:00-4:30
     start = 0 if first == "midnight" else parse_time(first if said or not suffix else first + suffix)
     end = 24 * 60 if last == "midnight" else parse_time(last)
     if start is None or end is None:
@@ -121,7 +119,8 @@ def parse_time_range(text: str) -> tuple[int, int] | None:
             end += 24 * 60
     if start >= end and not suffix and ":" in first and int(first.split(":")[0]) > 12:
         hour, _, minute = last.partition(":")  # 22:00-6:00: on a 24-hour clock, as its start is
-        end = (int(hour) + 24) * 60 + int(minute or 0)
+        if int(hour) < 12:
+            end = (int(hour) + 24) * 60 + int(minute or 0)
     return (start, end) if start < end else None
 
 

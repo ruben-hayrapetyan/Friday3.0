@@ -86,7 +86,7 @@ export function PacePop() {
             {lines(changes, today)
               .slice(0, 4)
               .map((l) => (
-                <Line key={l.title} text={`${l.title}: ${l.text}`} />
+                <Line key={l.item_id} text={`${l.title}: ${l.text}`} />
               ))}
           </>
         )}

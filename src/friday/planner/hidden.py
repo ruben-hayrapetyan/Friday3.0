@@ -58,12 +58,15 @@ def calendar_named(conn: sqlite3.Connection, user_id: int, calendar_id: str) -> 
     return calendar_ids(conn, user_id).get(calendar_id, calendar_id)
 
 
+MAX_TRIES = 5  # refusals, after which a change to a calendar isn't sent again by itself (commands/eventwrites.py)
+
+
 def moving_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
     """Each event moved to another calendar and not there yet (event_calendar): that calendar's name, None for only in
-    Friday. Shown at once, as where it is."""
+    Friday. Shown at once, as where it is; one whose move was given up is where it was (23 Dec, the audit)."""
     names = calendar_ids(conn, user_id)
     found = rows(conn, "SELECT item_id, calendar_id FROM event_writes WHERE user_id = ? AND op = 'move' "
-                       "AND done_utc IS NULL ORDER BY id", [user_id])  # fmt: skip
+                       "AND done_utc IS NULL AND tries < ? ORDER BY id", [user_id, MAX_TRIES])  # fmt: skip
     return {r["item_id"]: names.get(r["calendar_id"]) if r["calendar_id"] else None for r in found}
 
 

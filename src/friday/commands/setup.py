@@ -80,8 +80,12 @@ def setup_save(ctx: Ctx, inp: SetupInput) -> Changed:
                 for d in DAYS
             },
         )
-    if changed & {"most_hours", "normal_hours"}:
-        write_setting(ctx, "daily_cap", dict.fromkeys(DAYS, max(inp.most_hours, inp.normal_hours)))
+    # A heavy day's hours are its days' limit; a day you keep lighter than those stays as it is, and a normal day's
+    # change leaves every limit (23 Dec, the audit: either wrote Monday's over your Saturday and Sunday).
+    was, heavy = before["most_hours"], max(inp.most_hours, inp.normal_hours)  # never less than a normal day's
+    if changed & {"most_hours", "normal_hours"} and differs(was, heavy):
+        caps = ctx.settings["daily_cap"]
+        write_setting(ctx, "daily_cap", {d: heavy if caps[d] == was else min(caps[d], heavy) for d in DAYS})
     rules = list(ctx.settings["rules"])
     if "normal_hours" in changed:
         rules = tuned(rules, "daily_load", {"threshold": hours(inp.normal_hours)})
@@ -129,14 +133,15 @@ def answers(ctx: Ctx, events: dict[str, int]) -> dict[str, Any]:
         return rule.params.get(key, default) if rule and rule.enabled else None
 
     busy, look = ctx.settings["busy"], ctx.settings["calendar_look"]
+    most = max(ctx.settings["daily_cap"].values())  # your heaviest day's, Monday's or not
     names = sorted(set(events) | read_calendars(ctx), key=lambda n: (-events.get(n, 0), n.lower()))
     return {
         "wake": night("mon").wake,
         "bedtime": night("mon").bedtime,
         "weekend_wake": night("sat").wake,
         "weekend_bedtime": night("fri").bedtime,
-        "normal_hours": in_hours(param("daily_load", "threshold", "8h")) or ctx.settings["daily_cap"]["mon"],
-        "most_hours": ctx.settings["daily_cap"]["mon"],
+        "normal_hours": in_hours(param("daily_load", "threshold", "8h")) or max(1.0, most),
+        "most_hours": most,
         "focus_hours": in_hours(param("deep_run", "threshold", "3h")) or 3.0,
         "evening_free": in_hours(param("weekday_evenings", "free", "2h")) or 0.0,
         "evening_from": param("weekday_evenings", "start", "18:00") or "18:00",

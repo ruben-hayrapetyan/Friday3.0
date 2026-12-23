@@ -14,7 +14,9 @@ from friday.commands.fetching import sync
 from friday.commands.registry import run
 from friday.core.db import connect
 from friday.core.time import to_local
+from friday.planner.store import kv_set
 from friday.sim.cornell import ZONE, Student, dated, term, typed_date
+from friday.sim.sample import SAMPLE_DAY
 
 # Each calendar as the student switches it on: its kind ("auto" lets each event be sorted).
 KINDS = {"classes": "auto", "canvas": "auto", "homework": "Assignment", "personal": "auto", "clubs": "auto",
@@ -133,6 +135,8 @@ def open_student(db_path: Path, student: Student, now_utc: int, horizon_days: in
         sync(conn, now_utc, google=sample.google, mail=sample.gmail, client=sample.ai)
 
     do("settings_set", key="time", value={"timezone": ZONE.key, "horizon_days": horizon_days})
-    sample = term(student, to_local(now_utc, ZONE.key).date())
+    today = to_local(now_utc, ZONE.key).date()
+    kv_set(conn, SAMPLE_DAY, today.isoformat())  # the demo serves it as of this day from now on
+    sample = term(student, today)
     set_up(do, student, sample.monday, read)
     return conn

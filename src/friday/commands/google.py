@@ -42,6 +42,8 @@ def publish_plan(
     if service is None:
         return False
     calendar = gcal.own_calendar(service, state.get("calendar"), settings["time"].timezone)
+    # kept before its events are added: a first publish cut short made another "Friday" each time (23 Dec, the audit)
+    remember(conn, user_id, state | {"calendar": calendar, "account": account})
     until = now_utc + settings["time"].horizon_days * 24 * 60
     gcal.publish(
         service,
@@ -50,13 +52,17 @@ def publish_plan(
         + break_blocks(conn, user_id, settings, now_utc, until),
         gcal.rfc3339(now_utc),
     )
-    state = {"calendar": calendar, "account": account, "plan": saved["id"], "at": format_utc(now_utc)}
+    done = {"calendar": calendar, "account": account, "plan": saved["id"], "at": format_utc(now_utc)}
+    remember(conn, user_id, done)
+    return True
+
+
+def remember(conn: sqlite3.Connection, user_id: int, state: dict[str, Any]) -> None:
     conn.execute(
         "INSERT INTO kv (user_id, key, value) VALUES (?, 'gcal_publish', ?) ON CONFLICT (user_id, key) "
         "DO UPDATE SET value = excluded.value",
         [user_id, json.dumps(state)],
     )
-    return True
 
 
 def mode_said(v: breaks.Vacation) -> str:

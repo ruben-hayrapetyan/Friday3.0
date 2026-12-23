@@ -11,13 +11,23 @@ const mix = (p: number) => `color-mix(in srgb, ${COL} ${p}%, var(--color-bg))`
 describe("a block's paint", () => {
   it("is a soft wash of its color with a stripe, for planned work", () => {
     const s = skin("planned", COL, look(), false)
-    expect(s).toEqual({ bg: mix(24), bd: "0", fg: "var(--color-text)", sub: mix(80), stripe: COL, op: 1, shadow: "none" })
+    expect(s).toEqual({ bg: mix(24), bd: "0", fg: "var(--color-text)", sub: "var(--color-neutral-300)", stripe: COL, op: 1, shadow: "none" })
   })
 
   it("is filled with its color when blocks are solid, and the words are written in the page's ink", () => {
     const s = skin("preferred", COL, look({ blocks: "Solid" }), false)
     expect(s).toMatchObject({ bg: COL, fg: "var(--fr-ink)", stripe: "transparent" })
-    expect(s.sub).toBe("color-mix(in srgb, var(--fr-ink) 72%, transparent)")
+    expect(s.sub).toBe("var(--fr-ink)") // the time as plain as the title (23 Dec, the audit: fainter, it was 2.0:1)
+  })
+
+  it("solid on paper, the words are in whichever of paper and ink reads on that paint", () => {
+    const solid = (col: string) => skin("planned", col, look({ blocks: "Solid" }), true)
+    expect(solid("#2a6c9c")).toMatchObject({ bg: "#2a6c9c", fg: "var(--fr-ink)" }) // Cerulean: near-white
+    expect(solid("#be9a1f")).toMatchObject({ bg: "#be9a1f", fg: "var(--color-text)", sub: "var(--color-text)" }) // Ochre: near-black
+    // Verdigris: neither reads, so the paint is a little deeper
+    expect(solid("#34877a")).toMatchObject({ bg: "color-mix(in srgb, #34877a 92%, var(--color-text))", fg: "var(--fr-ink)" })
+    // on the dark page every paint is light enough for the page's own dark
+    for (const col of ["#d9b84f", "#5fb3a5", "#8381d6"]) expect(skin("planned", col, look({ blocks: "Solid" }), false)).toMatchObject({ bg: col, fg: "var(--fr-ink)" })
   })
 
   it("keeps the flat kinds flat however blocks are drawn", () => {
@@ -44,9 +54,7 @@ describe("a block's paint", () => {
 
   it("on paper, softens a color used for words, and grays the small line", () => {
     expect(skin("ghost", COL, look(), true).fg).toBe(`color-mix(in srgb, ${COL} 50%, var(--color-text))`)
-    expect(skin("planned", COL, look(), true).sub).toBe("var(--color-neutral-400)")
-    // solid blocks keep their own small line on paper
-    expect(skin("planned", COL, look({ blocks: "Solid" }), true).sub).toBe("color-mix(in srgb, var(--fr-ink) 72%, transparent)")
+    expect(skin("planned", COL, look(), true).sub).toBe("var(--color-neutral-300)")
   })
 
   it("rings the block going on now in its color, and the selected one in the accent", () => {

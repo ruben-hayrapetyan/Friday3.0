@@ -6,7 +6,8 @@ a delete by inserting the full row again. Undo applies only if every row still l
 
 import json
 import sqlite3
-from collections.abc import Set
+from collections.abc import Iterator, Set
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
@@ -60,14 +61,6 @@ class TimesSince(CantUndo):
 class WorkSince(CantUndo):
     def __init__(self) -> None:
         super().__init__("you've worked on it since (that time would go too): drop it instead, or mark it done")
-
-
-class ReadSince(CantUndo):
-    """Undoing the switching on of a calendar or link read since: what it brought in would stay with nothing read for
-    it. Switching it off puts it away."""
-
-    def __init__(self, name: str):
-        super().__init__(f"Friday has read {name} since: switch it off in Settings instead")
 
 
 @dataclass(frozen=True)
@@ -142,6 +135,20 @@ class Writer:
             self.insert(table, key | values)
         else:
             self.update(table, key, values)
+
+    @contextmanager
+    def together(self) -> Iterator[None]:
+        """The writes made inside, all of them or, if one is refused, none; for a command that goes on without it."""
+        kept = len(self.changes)
+        self.conn.execute("SAVEPOINT together")
+        try:
+            yield
+        except BaseException:
+            self.conn.execute("ROLLBACK TO together")
+            del self.changes[kept:]
+            raise
+        finally:
+            self.conn.execute("RELEASE together")
 
     def undo_data(self) -> str | None:
         return json.dumps(self.changes) if self.changes else None
@@ -247,8 +254,6 @@ class Writer:
             left = final[row_of(change)].get("after")
             if now is not None and left is not None and (table != "series" or now["external_id"]):
                 theirs = {c for c in JOBS_OWN.get(table, ()) if c in left and now[c] != left[c]}
-                if table == "sources" and "last_sync_utc" in theirs and switched_on(change):
-                    raise ReadSince(now["name"])
                 columns -= theirs
             sides = {
                 s: {k: v for k, v in change[s].items() if k in columns} for s in ("before", "after") if change.get(s)
@@ -304,10 +309,6 @@ def dropped(change: dict[str, Any], going: Set[tuple[str, Any]]) -> dict[str, An
     out = {"status": "dropped", "series_id": None}
     out |= {c: None for c, table in (("area_id", "areas"), ("parent_id", "items")) if (table, made[c]) in going}
     return change | {"op": "update", "before": made | out}
-
-
-def switched_on(change: dict[str, Any]) -> bool:
-    return bool((change.get("after") or {}).get("enabled")) and not (change.get("before") or {}).get("enabled")
 
 
 # Lists several commands and the calendar's write job add to, in one row: undone, a change takes its own part back.

@@ -156,6 +156,8 @@ export async function runCommand<N extends CommandName>(
     whatIf.stage(name, input as Record<string, unknown>) // the header and the changes say so: no toast for each
     return { command_id: null, result: { message: "In What if" } } as unknown as Output<N>
   }
+  const held = whatIf.holdsBack(name)
+  if (held) return void toast({ message: held, tone: "error" })
   const matches = { predicate: (q: { queryKey: readonly unknown[] }) => OPTIMISTIC.includes(String(q.queryKey[0])) }
   const saved = client.getQueriesData(matches)
   let drawn: number[] = [] // the change's look on the calendar, kept until a plan has it (plan/pending.ts)
@@ -233,6 +235,8 @@ export async function runTogether(client: QueryClient, toast: (toast: Toast) => 
         staged.push(...whatIf.get().changes.slice(-1))
         continue
       }
+      const held = whatIf.holdsBack(step.command)
+      if (held) throw new Error(held)
       const out = await command(step.command as CommandName, step.input as never)
       if (out.command_id != null) ids.push(out.command_id)
     }

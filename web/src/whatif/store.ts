@@ -1,7 +1,7 @@
 // What if: changes staged on the calendar instead of made. While it's on, and only on the Plan page, what you do there
-// (add, move or delete an event, move a block, add a to-do, shove, a rule) is kept here rather than sent, and the
-// calendar shows the plan with them (`whatif`); Keep makes them all as one change (`whatif_keep`). Elsewhere everything
-// saves as usual. An item a staged change makes has no id until it's made: a later change naming it uses a
+// (add, move or delete an event, once or its whole repeat, move a block, add a to-do, shove, a rule) is kept here
+// rather than sent, and the calendar shows the plan with them (`whatif`); Keep makes them all as one change
+// (`whatif_keep`). Elsewhere everything saves as usual. An item a staged change makes has no id until it's made: a later change naming it uses a
 // placeholder, -(1000 × that change's place + the item's place + 1), as the server resolves them (commands/whatif.py).
 //
 // Like a calendar app's tentative events, a change shows the moment you make it (`trialView`): a moved block moves, a
@@ -18,8 +18,13 @@ type Plan = Schemas["PlanOut"]
 type Fixed = Plan["fixed"][number]
 type Block = Plan["blocks"][number]
 
-const STAGED = new Set<string>(["add", "edit", "series_add", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat"])
+const STAGED = new Set<string>(["add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat"])
 const ID_KEYS = new Set(["id", "item_id", "depends_on_id", "ids"])
+// A whole repeat's `id` is the repeat's own number, never an item's.
+const OF_A_REPEAT = new Set(["series_edit", "series_delete"])
+// What can't be tried is held back while trying, never saved under "Nothing is saved" (23 Dec, the audit). What
+// happened (done, a timer, a meal) isn't a try, and is saved.
+const HELD_BACK = new Set(["vacation_add", "vacation_edit", "vacation_delete"])
 const PLACE = 1000
 export const SPAN_DAYS = 21 // the trial is planned from yesterday this many days on, so moving around the weeks needs no new try
 const SETTLE_MS = 350 // changes made within this of each other are planned once
@@ -31,9 +36,10 @@ interface State {
   changes: Change[]
   made: number[][] // the items each change made in the latest answer, as the trial calendar shows them
   answer: { changes: Change[]; out: Schemas["WhatIfOut"] } | null // the latest answer, and the changes it answered
+  keeping: number // how many of the first changes are being kept now; 0, none
 }
 
-let state: State = { on: false, here: false, panel: true, changes: [], made: [], answer: null }
+let state: State = { on: false, here: false, panel: true, changes: [], made: [], answer: null, keeping: 0 }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -43,27 +49,38 @@ function set(next: Partial<State>) {
 
 export const placeholder = (change: number, item = 0) => -(PLACE * change + item + 1)
 
-/** An id the trial calendar shows for an item a staged change made, as its placeholder. */
-function placeheld(value: unknown, key = ""): unknown {
-  if (Array.isArray(value)) return value.map((v) => placeheld(v, key))
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, placeheld(v, k)]))
-  if (!ID_KEYS.has(key) || typeof value !== "number" || value < 0) return value
-  for (const [change, ids] of state.made.entries()) {
-    const at = ids.indexOf(value)
-    if (at >= 0) return placeholder(change, at)
-  }
-  return value
+/** A placeholder's change and the item's place in it. */
+const placed = (id: number): [number, number] => [Math.floor((-id - 1) / PLACE), (-id - 1) % PLACE]
+
+/** An input with each item it names put as `as` says. */
+function naming(value: unknown, as: (id: number) => number, key = ""): unknown {
+  if (Array.isArray(value)) return value.map((v) => naming(v, as, key))
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, naming(v, as, k)]))
+  return ID_KEYS.has(key) && typeof value === "number" ? as(value) : value
 }
 
-/** After taking change `gone` out, the placeholders of later changes point one place earlier. */
-function shifted(value: unknown, gone: number, key = ""): unknown {
-  if (Array.isArray(value)) return value.map((v) => shifted(v, gone, key))
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shifted(v, gone, k)]))
-  if (ID_KEYS.has(key) && typeof value === "number" && value < 0) {
-    const change = Math.floor((-value - 1) / PLACE)
-    if (change > gone) return value + PLACE
-  }
-  return value
+function renamed(c: Change, as: (id: number) => number): Change {
+  return OF_A_REPEAT.has(c.command) ? c : { ...c, input: naming(c.input, as) as Record<string, never> }
+}
+
+/** A change as it's kept here: an item another change made by its placeholder, and never taken off its calendar for
+ * real while trying (`from_calendar`). */
+function asStaged(command: string, input: Record<string, unknown>): Change {
+  const { from_calendar: _, ...rest } = input
+  return renamed({ command: command as Change["command"], input: rest as Record<string, never> }, (id) => {
+    const change = id < 0 ? -1 : state.made.findIndex((ids) => ids.includes(id))
+    return change < 0 ? id : placeholder(change, state.made[change].indexOf(id))
+  })
+}
+
+/** Whether it names an item one of the changes `gone` made. */
+function names(c: Change, gone: Set<number>): boolean {
+  let found = false
+  renamed(c, (id) => {
+    if (id < 0 && gone.has(placed(id)[0])) found = true
+    return id
+  })
+  return found
 }
 
 export const whatIf = {
@@ -83,16 +100,28 @@ export const whatIf = {
   showPanel: (panel: boolean) => set({ panel }),
   /** Whether this command is staged rather than sent. */
   stages: (name: string) => state.on && state.here && STAGED.has(name),
+  /** Why this command isn't sent while trying, when it can't be tried; null, send it. */
+  holdsBack: (name: string): string | null =>
+    state.on && state.here && HELD_BACK.has(name) ? "What if can’t try a break. Keep or discard what you’re trying, then change your breaks." : null,
   stage(command: string, input: Record<string, unknown>) {
-    set({ changes: [...state.changes, { command: command as Change["command"], input: placeheld(input) as Record<string, never> }] })
+    set({ changes: [...state.changes, asStaged(command, input)] })
   },
   /** A change put another way: a tried event's drawer saved again, which stays the one change it was. */
   replace(at: number, input: Record<string, unknown>) {
-    set({ changes: state.changes.map((c, i) => (i === at ? { ...c, input: placeheld(input) as Record<string, never> } : c)) })
+    if (at < state.keeping) return // on its way
+    set({ changes: state.changes.map((c, i) => (i === at ? asStaged(c.command, input) : c)) })
   },
+  /** Taken out, with every later change to what it made (23 Dec, the audit: its move went to the next change's item
+   * instead); the placeholders of those left point as many places earlier. */
   remove(at: number) {
-    const changes = state.changes.filter((_, i) => i !== at).map((c) => ({ ...c, input: shifted(c.input, at) as Record<string, never> }))
-    set({ changes, made: state.made.filter((_, i) => i !== at) })
+    if (at < state.keeping || at >= state.changes.length) return
+    const gone = new Set([at])
+    for (const [i, c] of state.changes.entries()) if (i > at && names(c, gone)) gone.add(i)
+    const earlier = (id: number) => (id < 0 ? id + PLACE * [...gone].filter((g) => g < placed(id)[0]).length : id)
+    set({
+      changes: state.changes.filter((_, i) => !gone.has(i)).map((c) => renamed(c, earlier)),
+      made: state.made.filter((_, i) => !gone.has(i)),
+    })
   },
   /** ⌘Z while trying: the last change taken back, never one of your real ones. */
   undoLast(): boolean {
@@ -110,18 +139,39 @@ export const whatIf = {
     }
     return before - state.changes.length
   },
+  /** Make the changes real, by `send`, which answers with the items each one made, or null when refused. One at a time
+   * (23 Dec, the audit: Keep pressed twice made everything twice); a change tried while they're on their way is still
+   * being tried after, naming what was kept by the number it has now. */
+  async keep(send: (changes: Change[]) => Promise<number[][] | null>): Promise<void> {
+    if (state.keeping || !state.changes.length) return
+    const sent = state.changes
+    set({ keeping: sent.length })
+    try {
+      const made = await send(sent)
+      if (!made || leading(sent, state.changes) < sent.length) return // refused, or What if was left meanwhile
+      const real = (id: number) => {
+        if (id >= 0) return id
+        const [change, item] = placed(id)
+        return change < sent.length ? (made[change]?.[item] ?? 0) : id + PLACE * sent.length
+      }
+      const rest = state.changes.slice(sent.length).map((c) => renamed(c, real))
+      if (rest.length) set({ changes: rest, made: [], answer: null })
+      else whatIf.stop()
+    } finally {
+      set({ keeping: 0 })
+    }
+  },
   /** The change that made this item (a tried event), if one did. */
   madeBy(id: number | null | undefined): number | null {
     if (id == null) return null
-    if (id < 0) {
-      const change = Math.floor((-id - 1) / PLACE)
-      return change < state.changes.length ? change : null
-    }
+    if (id < 0) return placed(id)[0] < state.changes.length ? placed(id)[0] : null
     const at = state.made.findIndex((ids) => ids.includes(id))
     return at >= 0 ? at : null
   },
   learned(changes: Change[], out: Schemas["WhatIfOut"]) {
-    if (state.on) set({ made: out.changes.map((c) => c.created ?? []), answer: { changes, out } })
+    if (!state.on) return
+    const current = leading(changes, state.changes) === changes.length // one to changes since taken out, moved on or kept says nothing of these
+    set({ ...(current ? { made: out.changes.map((c) => c.created ?? []) } : {}), answer: { changes, out } })
   },
 }
 
@@ -134,12 +184,13 @@ export interface Tried {
   made: Set<number>
   changed: Set<number>
   gone: Set<number>
+  goneBy: Map<number, number> // item → the place of the change that deleted it, to bring it back
   moved: Map<number, string> // item → where its first block was in your plan
   pending: boolean // changes staged since the last answer: drawn as tried, the week around them not planned yet
 }
 export type TrialPlan = Plan & { tried?: Tried }
 
-function useSettled<T>(value: T, ms: number): T {
+export function useSettled<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value)
   useEffect(() => {
     const timer = setTimeout(() => setSettled(value), ms)
@@ -168,7 +219,7 @@ export function useTrial(today: string) {
   // The latest answer stands for the changes it answered that are still as they were, in order.
   const answered = w.answer ? leading(w.answer.changes, w.changes) : 0
   const planning = w.changes.length > 0 && answered < w.changes.length && !q.isError
-  return { out: w.answer?.out, answered, planning, error: q.error, refetch: q.refetch }
+  return { out: w.answer?.out, answered, planning, error: q.error, refetch: q.refetch, start, end }
 }
 
 /** How many of the first changes are the same in both. */
@@ -196,13 +247,36 @@ const firsts = (blocks: Block[]) => {
   return out
 }
 
+/** The trial's part of the calendar: planned from yesterday three weeks on. Outside it, your real days stay as they
+ * are (23 Dec, the audit: January was drawn empty). */
+function joined(real: Plan, trial: Plan, range: Range | undefined): Plan {
+  if (!range) return trial
+  const outside = (x: { start?: string | null; end?: string | null }) => !inside(x, range)
+  const has = new Set(trial.fixed.map((f) => f.id))
+  const days = Object.entries(real.day_hours).filter(([d]) => d < range.start.slice(0, 10) || d >= range.end.slice(0, 10))
+  return {
+    ...trial,
+    blocks: [...trial.blocks, ...real.blocks.filter(outside)],
+    fixed: [...trial.fixed, ...real.fixed.filter((f) => outside(f) && !has.has(f.id))],
+    sessions: [...(trial.sessions ?? []), ...(real.sessions ?? []).filter(outside)],
+    day_hours: { ...Object.fromEntries(days), ...trial.day_hours },
+  }
+}
+
+type Range = { start: string; end: string }
+const inside = (x: { start?: string | null; end?: string | null }, r: Range) => !!x.start && !!x.end && x.start < r.end && x.end > r.start
+
 /** The calendar while trying: the latest answer (or your plan, before the first), with the changes made since drawn
- * at once, deleted events kept faded, and each block that moved said against your plan. */
-export function trialView(real: Plan, answer: Schemas["WhatIfOut"] | undefined, changes: Change[], answered: number): TrialPlan {
-  const base: Plan = answer && answered > 0 ? answer.plan : real
+ * at once, deleted events kept faded, and each block that moved said against your plan. `range` is what the answer
+ * planned, and `was` your real plan of those same days (null while it's read), so "moved from" compares like with like
+ * whatever week is on screen (23 Dec, the audit: next week's page said every daily task had moved). */
+export function trialView(real: Plan, answer: Schemas["WhatIfOut"] | undefined, changes: Change[], answered: number, { range, was }: { range?: Range; was?: Plan | null } = {}): TrialPlan {
+  const done = answer && answered > 0 ? answer : undefined
+  const base: Plan = done ? joined(real, done.plan, range) : real
   const made = new Set<number>()
   const changed = new Set<number>()
-  const gone = new Set<number>()
+  const goneBy = new Map<number, number>()
+  const leave = (id: number, change: number) => void (goneBy.has(id) || goneBy.set(id, change))
   for (const [i, c] of (answer?.changes ?? []).entries()) {
     if (i >= answered) break
     for (const id of c.created ?? []) made.add(id)
@@ -213,36 +287,55 @@ export function trialView(real: Plan, answer: Schemas["WhatIfOut"] | undefined, 
   const stale = new Set((answer?.changes ?? []).slice(answered).flatMap((c) => c.created ?? []))
   let fixed: Fixed[] = base.fixed.filter((f) => !stale.has(f.id))
   let blocks: Block[] = base.blocks.filter((b) => !stale.has(b.item_id))
+  const planned = new Set(done?.plan.fixed.map((f) => f.id))
+  /** An item a tried change made, as the calendar draws it now: the answer's, or where it was drawn before one. */
+  const shownAs = (id: number) => {
+    if (id >= 0) return id
+    const [change, item] = placed(id)
+    return (change < answered ? answer?.changes[change]?.created?.[item] : undefined) ?? id
+  }
+  const known = (id: number) => fixed.find((f) => f.id === id) ?? real.fixed.find((f) => f.id === id) ?? was?.fixed.find((f) => f.id === id)
   for (const [i, c] of changes.entries()) {
     const input = c.input as Record<string, unknown>
-    const id = typeof input.id === "number" ? input.id : null
-    if ((c.command === "drop" || c.command === "skip") && id !== null) gone.add(id)
-    if (i < answered) continue
-    // Not planned yet: drawn as you made it.
-    if (c.command === "add" && input.when === "fixed" && typeof input.start === "string" && typeof input.end === "string") {
-      const temp = placeholder(i)
-      made.add(temp)
-      fixed.push({ ...EMPTY_EVENT, id: temp, title: String(input.title ?? "New event"), start: input.start, end: input.end, color: (input.color as string | null) ?? null } as unknown as Fixed)
+    const id = typeof input.id === "number" ? (OF_A_REPEAT.has(c.command) ? input.id : shownAs(input.id)) : null
+    if ((c.command === "drop" || c.command === "skip") && id !== null) leave(id, i)
+    if (c.command === "series_delete") {
+      const from = typeof input.from_id === "number" ? (known(input.from_id)?.start ?? "9999") : null // from that time on, or every one still to do
+      for (const f of [...real.fixed, ...(was?.fixed ?? [])]) if (f.series_id === id && (from === null ? f.status === "todo" : !!f.start && f.start >= from)) leave(f.id, i)
+    }
+    const at = typeof input.start === "string" && typeof input.end === "string" ? { start: input.start, end: input.end } : null
+    // Drawn as you made it when it isn't planned yet, or is further off than the answer goes.
+    const drawn = i >= answered || (!!range && !!at && !inside(at, range))
+    if (c.command === "add" && input.when === "fixed" && at && drawn) {
+      const shown = shownAs(placeholder(i))
+      made.add(shown)
+      if (!fixed.some((f) => f.id === shown)) fixed.push({ ...EMPTY_EVENT, id: shown, title: String(input.title ?? "New event"), ...at, color: (input.color as string | null) ?? null } as unknown as Fixed)
     } else if (c.command === "edit" && id !== null) {
       changed.add(id)
-      fixed = fixed.map((f) => (f.id === id ? { ...f, ...pick(input, ["title", "start", "end", "color"]) } : f))
-    } else if (c.command === "pin" && id !== null && typeof input.start === "string" && typeof input.end === "string") {
+      const now = pick(input, ["title", "start", "end", "color"])
+      if (i >= answered || !planned.has(id)) fixed = fixed.map((f) => (f.id === id ? { ...f, ...now } : f))
+      const from = drawn && at && !fixed.some((f) => f.id === id) ? known(id) : undefined // moved here from a day not on this page
+      if (from) fixed = [...fixed, { ...from, ...now }]
+    } else if (c.command === "pin" && id !== null && at) {
       changed.add(id)
       const from = input.from_start
-      blocks = blocks.map((b) => (b.item_id === id && (from === undefined || b.start === from) ? { ...b, start: input.start as string, end: input.end as string } : b))
+      const theirs = (b: Block) => b.item_id === id && (from === undefined || b.start === from) && (i >= answered || (!!range && !inside(b, range)))
+      // one answered and moved into the days it planned is drawn there by the answer
+      blocks = blocks.filter((b) => drawn || !theirs(b)).map((b) => (theirs(b) ? { ...b, ...at } : b))
     }
   }
   // A deleted event the answer no longer has stays where it was, faded, so you see what went.
   const shown = new Set(fixed.map((f) => f.id))
-  fixed = [...fixed, ...real.fixed.filter((f) => gone.has(f.id) && !shown.has(f.id))]
-  const was = firsts(real.blocks)
-  const now = firsts(blocks)
+  fixed = [...fixed, ...real.fixed.filter((f) => goneBy.has(f.id) && !shown.has(f.id))]
+  // Moved: its first block still ahead is somewhere else than in your real plan of the same days.
+  const ahead = (bs: Block[]) => firsts(bs.filter((b) => !b.state && (!done || !range || inside(b, range))))
+  const before = ahead((done ? (was === undefined ? real : was) : real)?.blocks ?? [])
   const moved = new Map<number, string>()
-  for (const [item, start] of now) {
-    const before = was.get(item)
-    if (before && before !== start) moved.set(item, before)
+  for (const [item, start] of ahead(blocks)) {
+    const from = before.get(item)
+    if (from && from !== start) moved.set(item, from)
   }
-  return { ...base, fixed, blocks, tried: { made, changed, gone, moved, pending: answered < changes.length } }
+  return { ...base, fixed, blocks, tried: { made, changed, gone: new Set(goneBy.keys()), goneBy, moved, pending: answered < changes.length } }
 }
 
 const pick = (input: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => input[k] !== undefined).map((k) => [k, input[k]]))

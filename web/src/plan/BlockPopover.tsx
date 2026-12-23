@@ -4,19 +4,23 @@
 // with how much, and that day's timed sittings below. A selected event shows its calendar, color and notes, with
 // Edit to open it in the drawer.
 
-import { type QueryClient, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation } from "react-router"
 import type { Item, Schemas } from "@/api/client"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { Icon, Menu } from "@/components/fr/controls"
+import { useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
+import { placeEvent } from "@/hooks/useDrop"
 import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
 import { spanOn } from "@/lib/ampm"
 import { likelyTask, openAt, ranked, wholeDay } from "@/lib/holds"
-import { clock, dayLabel, dur, sittings, when } from "@/lib/format"
+import { clock, dayLabel, dur, sittings, startWhen, when } from "@/lib/format"
+import { replanning, useWantedPlan } from "@/lib/replan"
+import { addDays, nearestAt } from "@/lib/time"
 import { eventPaint, PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
 import { useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
@@ -26,6 +30,7 @@ import { useShell } from "@/shell/ShellContext"
 import { StepOf, useProjectOf } from "@/projects/StepOf"
 import { Elsewhere } from "./Elsewhere"
 import { kindOf } from "./Pieces"
+import { useSaid } from "./said"
 
 const KIND: Record<string, string> = {
   planned: "Planned · Friday decides",
@@ -68,7 +73,7 @@ export function BlockPopover() {
   }, [pathname, select])
   const { color, light } = useLook()
   const card = useRef<HTMLElement>(null)
-  const detail = useItem(b?.item_id ?? null).data
+  const { data: detail, dataUpdatedAt: read } = useItem(b?.item_id ?? null)
   // a step with no due of its own is due when its project is, with its project's deadline (the planner's view of it)
   const project = useProjectOf(detail?.item)?.project
   const isBlock = !!b && b.key.startsWith("T")
@@ -89,7 +94,6 @@ export function BlockPopover() {
   const deleteSeries = useCommand("series_delete", { label: (o) => o.result.message ?? "Deleted" })
   const endHere = useCommand("series_end", { label: (o) => `Repeats ${o.result.description.replace(/^Every/, "every")}` })
   const repeat = useCommand("repeat", { label: (o) => `${b?.title} repeats ${o.result.description.replace(/^Every/, "every")}` })
-  const client = useQueryClient()
   const pattern = useSeriesPattern(detail?.item.series_id)
   const [asking, setAsking] = useState(false)
   // From this one on, for a calendar's own repeat Friday can change there: on the calendar too, or only here (6 Dec,
@@ -159,7 +163,7 @@ export function BlockPopover() {
               <span style={{ width: 6, height: 6, borderRadius: "50%", background: dot, boxShadow: `0 0 calc(8px * var(--g-accent)) ${dot}` }} />
               {event ? [event.calendar ?? "Event", event.area].filter(Boolean).join(", ") : [item?.area, item?.preset].filter(Boolean).join(", ") || "No tag"}
             </div>
-            <div className="fr-h" style={{ fontSize: 28, lineHeight: 1.05 }}>
+            <div className="fr-h" style={{ fontSize: 28, lineHeight: 1.05, overflowWrap: "anywhere" }}>
               {b.title}
             </div>
             <div className="tnum" style={{ color: "var(--color-neutral-300)" }}>
@@ -171,7 +175,7 @@ export function BlockPopover() {
             <Icon name="x" />
           </button>
         </div>
-        {event && event.event_kind !== "shove" && (!event.left_out || CHOOSABLE.has(event.left_out)) && <EventChoice event={event} flags={optionalFlags(client, event.id)} />}
+        {event && event.event_kind !== "shove" && (!event.left_out || CHOOSABLE.has(event.left_out)) && <EventChoice key={event.id} event={event} read={read} />}
         {flexible && item?.status === "done" && (
           // Finished: nothing to start; it says so, and can be opened again.
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -221,8 +225,8 @@ export function BlockPopover() {
             <div style={{ textWrap: "pretty" }}>{why.sentence}</div>
           </div>
         )}
-        {event && <EventFacts event={event} paint={dot} />}
-        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor event={event} />}
+        {event && <EventFacts key={event.id} event={event} read={read} paint={dot} />}
+        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor key={event.id} event={event} read={read} />}
         {item && !event && (
           <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px", fontSize: 12 }}>
             <span style={{ color: "var(--color-neutral-500)" }}>Due</span>
@@ -231,7 +235,7 @@ export function BlockPopover() {
             <span>{FIRM[!item.due && project?.due ? project.firmness : item.firmness] ?? "—"}</span>
             <span style={{ color: "var(--color-neutral-500)" }}>{item.amount === "fixed" && item.duration_min != null ? "Expected" : "Remaining"}</span>
             {item.amount === "fixed" && item.duration_min != null ? (
-              <EstimateNudge itemId={item.id} runningMin={timing?.item_id === item.id ? (timing.elapsed_s ?? 0) / 60 : 0} />
+              <Expected itemId={item.id} />
             ) : (
               <span>{item.remaining_min != null ? `${dur(item.remaining_min)} left${item.duration_min ? ` of ${dur(item.duration_min)}` : ""}` : "—"}</span>
             )}
@@ -362,10 +366,25 @@ export function BlockPopover() {
   )
 }
 
-/** An event's calendar, color and notes, as the drawer has them. */
-/** What an event's time is for (planner/holds.py): a task you'll do in it ("A4dd" is when you write "CS A4 Design
- * Doc"), or nothing, as for any event. The task is planned there, and other work keeps off it. When a task's title is
- * clearly in the event's, Friday asks about that one; any other is a search away. */
+/** How long it's expected to take and what's left, its own timer counting whether it's the one on top or alongside
+ * another, second by second as the Now bar does (23 Dec, the audit: the card said "1h left" for as long as it stayed
+ * open, and more than the Now bar beside it). */
+function Expected({ itemId }: { itemId: number }) {
+  const status = useStatus().data
+  const timer = [status?.timer, ...(status?.alongside ?? [])].find((t) => t?.item_id === itemId)
+  const running = useElapsed(timer?.elapsed_s)
+  return <EstimateNudge itemId={itemId} runningMin={timer ? running / 60 : 0} />
+}
+
+/** A sitting's times as typed, on the dates that leave them where it was: the start on the date that puts it inside
+ * the sitting, else the nearest to the old start, and the end after it (23 Dec, the audit: a sitting from 11:30pm to
+ * 1am, its start put right to 12:10am, was moved to the night before, a day early). */
+export function sittingSpan(start: string, end: string, from: string, to: string): { start: string; end: string } {
+  const dates = Array.from({ length: 4 }, (_, i) => addDays(start, i - 1)).filter((d) => d <= end.slice(0, 10))
+  const inside = dates.map((d) => `${d}T${from}`).find((at) => start <= at && at < end)
+  return spanOn((inside ?? nearestAt(start, from)).slice(0, 10), from, to)
+}
+
 /** A timed sitting's times, to put right (28 Oct: "what if i forgot to turn the timer off"): when you really started
  * and stopped, or take it away. The time counted as done, and what Friday learns of how long it takes, follow. */
 function SittingTimes({ itemId, start, end, onDone }: { itemId: number; start: string; end: string; onDone: () => void }) {
@@ -386,12 +405,13 @@ function SittingTimes({ itemId, start, end, onDone }: { itemId: number; start: s
         </button>
       </div>
     )
-  const typed = spanOn(start.slice(0, 10), from, to)
+  const typed = sittingSpan(start, end, from, to)
   const save = async () => {
     if (await edit({ ...span, new_start: typed.start, new_end: typed.end })) onDone()
   }
   return (
-    <div role="group" aria-label="When you worked" onKeyDown={(e) => e.key === "Enter" && save()} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    // Return in a time saves; on a button it's that button's own press (23 Dec, the audit: on Cancel it saved)
+    <div role="group" aria-label="When you worked" onKeyDown={(e) => e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && save()} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>When you really worked on it (a timer left running counts only this):</span>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <TimeInput value={from} onChange={(t) => t && setFrom(t)} label="Started" expect={{ near: from }} style={{ width: 96, padding: "4px 8px", minHeight: 0, fontSize: 13 }} />
@@ -463,31 +483,35 @@ function placement(held: { loose?: boolean; here?: [string, string]; elsewhere?:
   // what it waits for, when that isn't done by the event (1 Dec, a tester's LING 1100: Final Presentations waits for
   // Rubric, which took the class's time, and the panel didn't say why)
   const why = held.waits ? `Not planned here: it waits for ${held.waits}, not done by then.` : null
-  if (held.elsewhere) return `${why ?? "Not planned here:"} Friday has it ${when(held.elsewhere, today)}.`
+  if (held.elsewhere) return `${why ?? "Not planned here:"} Friday has it ${startWhen(held.elsewhere, today)}.`
   if (held.elsewhere === null) return why ? `${why} It isn't planned anywhere yet.` : "Not planned here, and not planned anywhere yet."
   // Before the plan has answered (a pick just made) the rule, not a result: "Planned here first" claimed a placement
   // nothing had made yet (24 Nov, the agreement check)
   return open ? "Friday tries it here first; any work can have the rest." : "Friday tries it here first; other work keeps off it."
 }
 
-/** The task an event's time is for. `only` "work": under Work through it, where a to-do is optional (it's there first,
- * any work has the rest); "likely": only the question whether it's for the task its name suggests. */
-function HeldFor({ event, only, open = event.left_out === "skipped" || event.left_out === "through" }: { event: Item; only?: "work" | "likely"; open?: boolean }) {
+/** The task an event's time is for (planner/holds.py), or nothing, as for any event: planned there, other work keeping
+ * off it. When a task's title is clearly in the event's, Friday asks about that one; any other is a search away.
+ * `only` "work": under Work through it, where a to-do is optional (it's there first, any work has the rest); "likely":
+ * only the question whether it's for the task its name suggests. */
+function HeldFor({ event, read, only, open = event.left_out === "skipped" || event.left_out === "through" }: { event: Item; read: number; only?: "work" | "likely"; open?: boolean }) {
   const saveHold = useCommand("event_hold", { label: (o) => o.result.message })
   const tasks = (useItems().data ?? []).filter((i) => i.when !== "fixed" && i.status === "todo")
   const [choosing, setChoosing] = useState(false)
   const [text, setText] = useState("")
-  // what you just picked shows at once, before the event comes back with it
-  const [picked, setPicked] = useState<{ id: number; title: string } | null | undefined>(undefined)
-  useEffect(() => (setChoosing(false), setText(""), setPicked(undefined)), [event.id])
+  // what you just picked shows at once, before the event comes back with it; refused, what it was holds again
+  const picked = useSaid<{ id: number; title: string } | null>(read)
+  const status = useStatus().data
+  const planning = replanning(status, useWantedPlan())
   const hold = ({ id, task_id }: { id: number; task_id?: number }) => {
     const task = task_id == null ? null : tasks.find((t) => t.id === task_id)
-    const shown = task ? { id: task.id, title: task.title } : task_id == null ? null : undefined
-    setPicked(shown)
-    // refused: what it was holds again, not the pick (the audit, 12 Nov)
-    void saveHold(task_id == null ? { id } : { id, task_id }).then((out) => out || setPicked((now) => (now === shown ? undefined : now)))
+    const saved = saveHold(task_id == null ? { id } : { id, task_id })
+    if (task_id == null || task) picked.say(task ? { id: task.id, title: task.title } : null, saved)
   }
-  const held = (picked !== undefined ? picked : event.holds) as { id: number; title: string; due_before?: boolean; loose?: boolean; here?: [string, string]; elsewhere?: string | null } | null | undefined
+  type Held = { id: number; title: string; due_before?: boolean; loose?: boolean; here?: [string, string]; elsewhere?: string | null; waits?: string }
+  const its = event.holds as Held | null | undefined
+  // Picked just now, where the event says the plan has it is still the plan from before, until the one it makes lands
+  const held: Held | null | undefined = picked.shown !== undefined ? picked.shown : planning && its && picked.last?.id === its.id ? { id: its.id, title: its.title, due_before: its.due_before } : its
   const { today } = useShell()
   const likely = held ? null : likelyTask(event.title, openAt(tasks, event.start))
   const found = ranked(event.title, tasks.filter((t) => t.title.toLowerCase().includes(text.trim().toLowerCase()))).slice(0, 6)
@@ -564,12 +588,14 @@ function HeldFor({ event, only, open = event.left_out === "skipped" || event.lef
   )
 }
 
-function EventFacts({ event, paint }: { event: Item; paint: string }) {
+function EventFacts({ event, read, paint }: { event: Item; read: number; paint: string }) {
   const { light } = useLook()
   const [colors, setColors] = useState(false)
-  const [chosen, setChosen] = useState<string | null | undefined>(undefined) // shown at once, before the plan has it
-  const recolor = useCommand("edit", { label: () => `${event.title}: color saved` })
-  const color = chosen === undefined ? event.color : chosen
+  const chosen = useSaid<string | null>(read) // shown at once, before the event has it
+  // on the calendar at once too, with the card (23 Dec, the audit: it kept the old color until the plan was read again)
+  const recolor = useCommand("edit", { label: () => `${event.title}: color saved`, optimistic: (c, i) => placeEvent(c, { id: event.id, start: event.start, end: event.end, color: i.color }) })
+  const paintIt = (color: string | null) => chosen.say(color, recolor({ id: event.id, color }))
+  const color = chosen.shown === undefined ? event.color : chosen.shown
   // Time you shoved is yours: no category, calendar, color or notes of its own (17 Nov, a client's notes: "shoved
   // time blocks - purpose of color is …? it is not editable"), so it says what it is instead
   if (event.event_kind === "shove") {
@@ -600,18 +626,18 @@ function EventFacts({ event, paint }: { event: Item; paint: string }) {
       {/* how it's painted on the calendar, changed here (17 Nov, a client: "it is not editable") */}
       <span style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
         <button className="fr-plain fr-hover-text" onClick={() => setColors(!colors)} aria-expanded={colors} aria-label={`Color: ${name}${from ? `, ${from}` : ""}`} title="Its color on your calendar: click to change it" style={{ display: "flex", gap: 6, alignItems: "center", alignSelf: "flex-start" }}>
-          <span style={{ width: 10, height: 10, borderRadius: 3, background: chosen !== undefined ? (pigment(chosen, light) ?? paint) : paint, flex: "none" }} />
+          <span style={{ width: 10, height: 10, borderRadius: 3, background: chosen.shown !== undefined ? (pigment(chosen.shown, light) ?? paint) : paint, flex: "none" }} />
           {name}
           {from && <span style={{ color: "var(--color-neutral-500)" }}>{from}</span>}
           <Icon name="caret-down" size={10} style={{ opacity: 0.6 }} />
         </button>
         {colors && (
           <span role="radiogroup" aria-label="Color" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            <button className="fr-plain" role="radio" aria-checked={!color} aria-label="Automatic" title="Automatic: as its category or calendar says" onClick={() => (setChosen(null), recolor({ id: event.id, color: null }))} style={{ ...SWATCH, background: UNMARKED, boxShadow: ringed(!color), display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>
+            <button className="fr-plain" role="radio" aria-checked={!color} aria-label="Automatic" title="Automatic: as its category or calendar says" onClick={() => paintIt(null)} style={{ ...SWATCH, background: UNMARKED, boxShadow: ringed(!color), display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>
               A
             </button>
             {PIGMENTS.map((p) => (
-              <button key={p.id} className="fr-plain" role="radio" aria-checked={color === p.id} aria-label={p.name} title={p.name} onClick={() => (setChosen(p.id), recolor({ id: event.id, color: p.id }))} style={{ ...SWATCH, background: pigment(p.id, light) ?? undefined, boxShadow: ringed(color === p.id) }} />
+              <button key={p.id} className="fr-plain" role="radio" aria-checked={color === p.id} aria-label={p.name} title={p.name} onClick={() => paintIt(p.id)} style={{ ...SWATCH, background: pigment(p.id, light) ?? undefined, boxShadow: ringed(color === p.id) }} />
             ))}
           </span>
         )}
@@ -663,45 +689,62 @@ function CategoryRow({ event }: { event: Item }) {
   )
 }
 
+type Plan = Schemas["PlanOut"]
 type Flags = Pick<Item, "optional" | "going" | "gives_way_to">
 
 // The events whose card offers the three choices: those that take your time, those you skipped or work through, and
 // those marked free in their calendar (16 Nov, a client's note: free events had none, only "Use this time for a task").
 const CHOOSABLE = new Set(["skipped", "through", "free"])
 
-/** What the plan says of an optional event (gym, climbing club): the calendar's plan has it (plan query). */
-function optionalFlags(client: QueryClient, id: number): Flags | null {
-  for (const [, plan] of client.getQueriesData<Schemas["PlanOut"]>({ queryKey: ["plan"] })) {
-    const found = plan?.fixed?.find((f) => f.id === id)
-    if (found?.optional) return found
-  }
-  return null
+/** What the plan says of an optional event (gym, climbing club), and when it was read: the newest plan the page has with
+ * it, read again as that is (23 Dec, the audit: the first one kept, an older week's, said what was so before). */
+function useOptional(id: number): { flags: Flags; read: number } | null {
+  const client = useQueryClient()
+  const key = useSyncExternalStore(
+    useCallback((changed: () => void) => client.getQueryCache().subscribe(changed), [client]),
+    () => {
+      const at = newestPlan(client, id)
+      return at ? `${at.queryHash} ${at.state.dataUpdatedAt}` : ""
+    },
+  )
+  if (!key) return null
+  const plan = newestPlan(client, id)
+  const flags = plan?.state.data?.fixed?.find((f) => f.id === id)
+  return plan && flags?.optional ? { flags, read: plan.state.dataUpdatedAt } : null
 }
+
+const newestPlan = (client: QueryClient, id: number) =>
+  client
+    .getQueryCache()
+    .findAll({ queryKey: ["plan"] })
+    .filter((q) => (q.state.data as Plan | undefined)?.fixed?.some((f) => f.id === id))
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0] as Query<Plan> | undefined
 
 /** What you'll do in an event's time, as two big choices (11 Nov: "make the UI for choosing an event or whether to
  * work through it nicer"): go, and work keeps off it; or work through it, its time Friday's for any work (it stays on
  * your calendar). Working through it, a to-do can have the time first, if you like: none is needed. An optional event
  * (gym) is Friday's to give to work until you choose; one Friday would skip for a to-do says which. */
-function EventChoice({ event, flags }: { event: Item; flags: Flags | null }) {
+function EventChoice({ event, read }: { event: Item; read: number }) {
+  const plan = useOptional(event.id)
+  const flags = plan?.flags
   const choose = useCommand("event_choice", { label: (o) => o.result.message })
   const keep = useCommand("event_keep", { label: (o) => o.result.message })
   type Choice = "going" | "through" | "skip"
-  const [said, setSaid] = useState<Choice | null>(null)
-  useEffect(() => setSaid(null), [event.id])
+  // what you just chose, until the event and the plan's word on it are read again: undone, they say so (23 Dec, the
+  // audit: after ⌘Z the card kept the choice you undid, and pressing it again did nothing)
+  const chosen = useSaid<Choice | null>(plan ? Math.min(read, plan.read) : read)
+  const said = chosen.shown
   const optional = !!flags?.optional
   const going = optional ? !!flags?.going : true
   const proposed = !going ? (flags?.gives_way_to ?? event.gives_way_to ?? null) : null
   // marked free in its calendar: worked through until you choose
   const was: Choice | null = event.left_out === "skipped" ? "skip" : event.left_out === "through" || event.left_out === "free" || event.holds ? "through" : optional && !going ? null : "going"
-  const now = said ?? was
+  const now = said !== undefined ? said : was
   const pick = (choice: Choice) => {
     if (choice === now) return
-    setSaid(choice)
-    // an optional event (gym): going keeps it; otherwise it's back to Friday's to give
-    if (optional && choice === "going" && !going) keep({ id: event.id, going: true })
-    if (optional && choice !== "going" && flags?.going) keep({ id: event.id, going: false })
-    // the card stays open on its new choice (12 Nov); refused, it goes back to what it was (the audit, 12 Nov)
-    void choose({ id: event.id, choice }).then((out) => out || setSaid((now) => (now === choice ? null : now)))
+    // The card stays open on its new choice (12 Nov); refused, it goes back to what it was (the audit, 12 Nov). An
+    // optional event (gym) is kept, or Friday's to give again, by the same change, so one undo takes it all back.
+    chosen.say(choice, choose({ id: event.id, choice }))
   }
   const line = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: "var(--color-neutral-300)" } as const
   return (
@@ -722,15 +765,15 @@ function EventChoice({ event, flags }: { event: Item; flags: Flags | null }) {
         <div style={line}>
           <Icon name="check-circle" size={13} />
           <span style={{ flex: 1 }}>You're going: work keeps off it.</span>
-          <button className="btn btn-ghost" onClick={() => keep({ id: event.id, going: false })} style={{ fontSize: 12 }}>
+          <button className="btn btn-ghost" onClick={() => chosen.say(null, keep({ id: event.id, going: false }))} style={{ fontSize: 12 }}>
             Let Friday decide
           </button>
         </div>
       )}
-      {now === "going" && !said && <HeldFor event={event} only="likely" />}
+      {now === "going" && !said && <HeldFor event={event} read={read} only="likely" />}
       {/* open: its time is work's (worked through), so a to-do has it first and any work the rest; an event you
           said is a to-do's time keeps the rest of it free of other work, and Free it lets it go */}
-      {now === "through" && <HeldFor event={event} only="work" open={said === "through" || event.left_out === "through" || event.left_out === "free"} />}
+      {now === "through" && <HeldFor event={event} read={read} only="work" open={said === "through" || event.left_out === "through" || event.left_out === "free"} />}
     </div>
   )
 }

@@ -2159,6 +2159,22 @@ await test("the phone wears the Mac's look: its theme, its ink and solid blocks 
         check(Ink.contrast(0x0f1113, Ink.accentHex(hue, light: false)) >= 4.5, "the night on the pale ink, hue \(hue)")
         check(Ink.contrast(0xffffff, Ink.deepHex(hue)) >= 4.5, "white on the deep ink, hue \(hue)")
     }
+    // a solid block's words read on its paint, light and dark, whichever paint it is (23 Dec, the audit: near-white on
+    // the meals' yellow was 2.6 to 1 on the Mac, and the phone had the same), and as the Mac paints it (theme/skin.ts)
+    let hues = stride(from: 0, to: 360, by: 5).map { ("hue \($0)", Shade.hue($0)) }
+    for (name, shade) in Ink.pigments.keys.sorted().map({ ($0, Shade.pigment($0)) }) + hues + [("neutral", .neutral)] {
+        let paint = Ink.paint(shade, accentHue: 255)
+        for (page, hex, light) in [("light", paint.light, true), ("dark", paint.dark, false)] {
+            let block = Ink.solid(hex, light: light)
+            let ratio = Ink.contrast(block.words, block.fill)
+            check(ratio >= 4.5, "\(name) on the \(page) page: \(ratio)")
+        }
+    }
+    let solid = { (id: String, light: Bool) in Ink.solid(light ? Ink.pigments[id]!.light : Ink.pigments[id]!.dark, light: light) }
+    check(solid("yellow", true) == (0xbe9a1f, 0x1a1d1c), "dark words on yellow")
+    check(solid("blue", true) == (0x2a6c9c, 0xfbfbf8), "light words on blue, its paint as it is")
+    check(solid("green", true).words == 0xfbfbf8 && solid("green", true).fill != 0x34877a, "Verdigris: neither reads, so it is deeper")
+    check(solid("yellow", false) == (0xd9b84f, 0x0f1113), "the dark page: its own dark on every paint")
     check(Ink.dark("Dark") == true && Ink.dark("Light") == false && Ink.dark("Match system") == nil, "theme")
     // solid: work filled with its paint, as the Mac's skin; events, meals, maybes and what's done keep the wash
     let work = s.plan.blocks.first { $0.isWork && !$0.isFixed && $0.preset != "Routine" && $0.tentative != true }!

@@ -41,8 +41,9 @@ which days), and from a Reading and a strength to one of the planner's rule type
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from friday.core.time import ampm_in
 
@@ -89,7 +90,27 @@ DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?"
 DAY_WORDS = (
     rf"((?:{DAY}|weekdays?|weekends?|every day)(?:(?:\s*(?:,\s*(?:and|or)?|and|&|or|/|\+)\s*|\s+)(?:{DAY}|weekends?))*)"
 )
+DAY_PART = r"(?:mornings?|afternoons?|evenings?|nights?)"
+# Who and what time is kept free for: people, rest and fun, none of it work.
+TIME_OFF = (
+    r"(?:the |my |our |a |some )?(?:me|myself|us|church|mosque|temple|synagogue|job|work ?out|famil(?:y|ies)|friends?"
+    r"|kids?|children|son|daughter|baby|wife|husband|partner|spouse|girlfriend|boyfriend|roommates?|parents?|mom|mum"
+    r"|dad|dogs?|cats?|pets?|rest(?:ing)?|relax(?:ing|ation)?|chill(?:ing)?|unwinding|recharging|recovery"
+    r"|sleep(?:ing)?|naps?|fun|hobb(?:y|ies)|gaming|games|tv|movies?|netflix|sports?|music|date nights?|dates?"
+    r"|gym|exercise|workouts?|yoga|running|climbing|soccer|basketball|volleyball|tennis|dance|dancing|choir|band"
+    r"|rehearsals?|practice|trivia|clubs?|volunteering|cooking"
+    r"|socializing|hanging out|nothing|(?:me|down|free|personal|family|quality|alone|quiet)[ -]?time"
+    r"|personal (?:stuff|things|life))(?: time)?(?: (?:and|or|&) (?:my |the )?[a-z]+)?"
+)
+# And the work it can be kept for. What's neither ("keep evenings for spanish") isn't read: it could be either.
+WORK_NAMED = (
+    r"(?!(?:bible|torah|quran) )(?:(?:my |the )?(?:[a-z0-9]+ ){0,2}(?:work|homework|hw|p-?sets?|problem sets?"
+    r"|assignments?|readings?|study|studying|writing|essays?|papers?|thesis|research|coding|programming|projects?"
+    r"|lab reports?|exam prep|revision|reviewing|chores?|errands?|admin|emails?|tasks?|coursework|schoolwork"
+    r"|applications?)|[a-z]{2,5} ?\d{3,4})"
+)
 UNIT = r"(?:h|hrs?|hours?|m|mins?|minutes?)"
+NOT_AN_AMOUNT = rf"(?! ?(?:{UNIT}|days?|weeks?)\b)"  # after a clock time: "4-6 hours" is how long, not from 4 to 6
 NIGHT_BEFORE_SAID = r"\b(?:next (?:day|morning)|(?:night|day|evening) before|tomorrow)\b"  # the night-before reader's
 NUMBER = r"(\d+(?:\.\d+)?)"
 SPAN_OF = rf"{NUMBER} ?({UNIT})\b"
@@ -176,6 +197,13 @@ def before_hour(said: str) -> str:
     return f"{said}am" if re.fullmatch(r"(?:5|6|7|8|9|10|11)(?::\d\d)?", said) else said
 
 
+def until_hour(said: str) -> str:
+    """A time nothing happens until, said without am or pm: 7 to 11 are the morning's ("no work until 10"), 12 to 6
+    the afternoon's ("no homework until 5")."""
+    said = said.strip()
+    return f"{said}pm" if re.fullmatch(r"[1-6](?::\d\d)?", said) else before_hour(said)
+
+
 def bare_hour(word: str, said: str) -> str:
     """An hour said bare after a word, as students mean it (audit, 8 Nov: "no work before 6" read as 6pm, and "no
     work after 12" as noon): before 6 is the morning, and after, by or until 12 is midnight. Other hours read as they
@@ -208,6 +236,25 @@ def through(m: re.Match[str]) -> str:
         return m[0]
     i, j = DAYS.index(first[0]), DAYS.index(last[0])
     return ", ".join(DAYS[(i + k) % 7] for k in range((j - i) % 7 + 1))
+
+
+# "No math, physics or chem after 9pm": several named with commas, before the words that say when. Read as they stood,
+# the first was taken for a remark and dropped (23 Dec, the audit). Only short names, with none of a rule's own words.
+NOT_NAMED = (
+    rf"(?!(?:{DAY}|weekdays?|weekends?|mornings?|afternoons?|evenings?|nights?|no|not|never|nothing|only|always|don't|i"
+    r"|i'm|it|is|are|my|the|so|if|when|unless|keep|make|let|stop|finish|before|after|by|until|between|from|on|in|at"
+    r"|breakfast|brunch|lunch|dinner|supper|meals?|optional|skip|easy|push|\d+)\b)"
+)
+NAMED = rf"{NOT_NAMED}[a-z][a-z0-9]*(?: {NOT_NAMED}[a-z0-9]+){{0,2}}"
+ONE_OF_SEVERAL = (
+    rf"^( ?(?:please )?(?:no |never |don't |do not |only |i (?:hate|don't do|won't do) )?(?:do |any )?)({NAMED}"
+    rf"(?:, {NAMED})*),? (?:and|or|nor|&) ({NAMED})"
+    r"(?= (?:only|on|in|before|after|by|until|till|past|between|from|during)\b)"
+)
+
+
+def listed_with_or(m: re.Match[str]) -> str:
+    return m[1] + " or ".join([*m[2].split(", "), m[3]]) if "," in m[0] else m[0]
 
 
 # Ways of saying it the readers don't read, put in the ways they do (27 Oct: each went to Claude): typos and shorthand,
@@ -276,7 +323,7 @@ EARLY_SAID = (
     (r"\b(?:start|begin) (?:my day|the day|my work|work|working|studying)(?: at| from)\b", "no work before"),
     (r"\b(?:i )?(?:can't|cannot|can not|dont|don't|do not) (?:work|study)\b", "no work"),
     (rf"\b(?:from )?{TIME} onwards?\b", r"after \1"),
-    (rf"\b(?:from )?{TIME} ?(?:-|–) ?{TIME}(?=\s)", r"between \1 and \2"),
+    (rf"\b(?:from )?{TIME} ?(?:-|–) ?{TIME}(?=\s){NOT_AN_AMOUNT}", r"between \1 and \2"),
     (rf"\b({DAY}) ?(?:-|–|through|thru|to|until) ?({DAY})\b", through),
     (rf"\b({DAY})/({DAY})\b", r"\1 and \2"),
     (r"\bthe weekend\b", "weekends"),
@@ -369,7 +416,7 @@ SAID_AS = (
     (r"\b(?:don't|do not) (?:schedule|plan|put)\b", "no"),
     (r"\bnothing (?:scheduled|planned)\b", "no work"),
     (r"^\s*nothing\b", " no work"),
-    (r"\bavoid (?:working|work)\b", "no work"),
+    (r"\b(?:avoid|hate|can't stand|dislike) (?:working|work|studying)\b", "no work"),
     (r"\b(?:stop working|finish (?:work|working|everything)|be done|done) (?:by|before)\b", "no work after"),
     (r"\b(?:school ?nights|weeknights)\b", "sun, mon, tue, wed and thu"),
     (r"\bonly (work|study|studying|working)\b", r"\1 only"),
@@ -531,6 +578,16 @@ PLAIN = (
     (r"\bthe a\.?m\.?(?=\s|$)", "the morning"),
     (r"\bthe p\.?m\.?(?=\s|$)", "the afternoon"),
     (r"\b(?:the )?(?:afternoon|post[- ]?lunch) slump\b", "the afternoon"),
+    # 23 Dec, the audit: each of these was read as the name of a task ("Over only on weekdays").
+    (r"\b(?:over|during|throughout|at) (?:the )?(?:whole |entire )?weekends?\b", "on weekends"),
+    (r"\bwork(?:ing)? out(?= (?:in|on|only|before|after|between|every|at|from)\b)", "workouts"),
+    (
+        r"\bnothing (?:too |very |that's |that is )?(hard|heavy|deep|difficult|intense|challenging|easy|light)\b"
+        r"(?! (?:work|stuff|tasks?|things?))",
+        r"no \1 work",
+    ),
+    (rf"^ ?(?:i )?(?:always )?skip (?:the |my )?([a-z0-9 ]+?) on {DAY_WORDS} ?$", r" no \1 on \2 "),
+    (ONE_OF_SEVERAL, listed_with_or),
     # Filler: what says how much you mean it (a preference is the default) or nothing at all.
     (
         r"\b(?:tryna|trying to|try to|try and|aim to|aiming to|my goal is to|i(?:'d| would) love to|lowkey|highkey|ngl"
@@ -553,6 +610,10 @@ PLAIN = (
 )
 EVENING_HOUR = r"\b(after|past|by|until|till)\s+(7|8|9|10|11)(:\d\d)?(?!\s*(?:am|pm|\d|:))\b"
 WHEN_WORD = r"(?:before|after|by|past|until|till)"
+NOTHING_UNTIL = (
+    rf"\b((?:no|never|nothing|not|don't)\b(?:(?!\b{WHEN_WORD}\b)[a-z0-9' ])*?) (?:until|till)"
+    r" (\d{1,2}(?::\d\d)?)(?!\s*(?:am|pm|\d|:))\b"
+)
 ITEMISH = (
     r"^ ?(?:add |schedule |put |i have |my |a |an )?[a-z0-9 ]*?\b(?:office hours?|practice|rehearsal|shift|volunteer"
     r"|meeting|lesson|lecture|seminar|recitation|appointment|lunch break|game|match|service|church|mass|club"
@@ -642,6 +703,8 @@ def spoken(t: str) -> str | None:
         t = " " + " ".join(re.sub(pattern, put, t).split()) + " "
     for pattern, put in (*EARLY_SAID, *SAID_AS, *LATE_SAID):
         t = re.sub(pattern, put, t)
+    # "no work until 10" is no work before 10, the morning's; "work until 10" ends at 10pm (23 Dec, the audit)
+    t = re.sub(NOTHING_UNTIL, lambda m: f"{m[1]} before {until_hour(m[2])}", t)
     if not re.search(r"\b(?:breakfast|brunch|lunch|morning)s?\b", t):  # "after 9" in the evening, unless it's lunch
         t = re.sub(EVENING_HOUR, lambda m: f"{m[1]} {m[2]}{m[3] or ''}pm", t)
     if re.search(r"\b(?:dinner|supper|evening|tonight)\b", t):
@@ -686,7 +749,11 @@ JUNK_SUBJECT = (
     r"|tries|starts|stop|stops|plans|schedules|runs|i|you|we|they|he|she|textbook|calendar|plate|refuse|gimme"
     r"|productive"
     r"|last|task|save|mornings|evenings|afternoons|nights|weekdays?|weekends?|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri"
-    r"|sat(?:ur)?|sun)(?:day)?s?)\b|:"
+    r"|sat(?:ur)?|sun)(?:day)?s?"
+    # 23 Dec, the audit: rules about tasks called "Over", "Skip gym", "Work hard", "Hate", "Midnight", "Work in morning"
+    r"|over|skip|cancel|hate|midnight|noon|(?:in|this|that) (?:morning|afternoon|evening|night)"
+    r"|(?:work|study) (?:and|or|hard|harder|late|less|more|much|long|longer))\b|:"
+    r"|^(?:and|or|morning|afternoon|evening|night|free|available)$|^(?:and|or) | (?:and|or)$"
 )
 KNOWN_SUBJECTS = {"work", "deep work", "light work", "undated work", "exam prep", "events", "meals", "pace"}
 # Work with no due date, however it's said, read as "undated work" (3 Nov: undated work is placed by rules).
@@ -825,8 +892,23 @@ def read_all(text: str) -> tuple[list[Reading], Strength]:
     return [r for r, _ in each if r], max([strength, *(s for _, s in each)], key=order.index)  # type: ignore[return-value]
 
 
+# Halves that name different times: "after 10pm or on weekends", "on sundays and after 10pm"; "friday evening and
+# saturday" (one's evening, all of the other). Joined, one half was lost or both got the other's (23 Dec, the audit).
+# "Weekends, after noon" and "friday and saturday evenings" are one rule.
+FULL_DAY_NAME = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+TIME_OR_DAYS = (
+    rf"\b{WHEN_WORD} {TIME} (?:and|or) (?:also )?(?:not |never )?(?:on )?{DAY_WORDS}(?! {DAY_PART})"
+    rf"|\b{TIME} (?:and|or) (?:also )?on {DAY_WORDS}(?! {DAY_PART})"
+    rf"|\bon {DAY_WORDS} (?:and|or) (?:also )?{WHEN_WORD} {TIME}"
+    rf"|\b{FULL_DAY_NAME}s? {DAY_PART}(?: and| or|,| &) (?:on )?(?:all (?:of |day )?)?{DAY_WORDS}(?! ?{DAY_PART})\b"
+    rf"|\b{FULL_DAY_NAME}s (?:and|or|&) (?:on )?{FULL_DAY_NAME} {DAY_PART}"
+)
+
+
 def two_rules(text: str, found: Reading) -> bool:
     t = " " + re.sub(r"\s+", " ", text.lower().replace("’", "'").strip().rstrip(".!")) + " "
+    if re.search(TIME_OR_DAYS, t):
+        return True
     parts = [p for p in re.split(r"\s*(?:,|;|\band\b|\bbut\b|&|\bplus\b|\+)\s*", t) if p.strip()]
     days_only = (
         rf"^ ?(?:except |on |every |but |only |besides |other than |apart from |excluding )?(?:on )?{DAY_WORDS}"
@@ -1379,7 +1461,7 @@ def read_spacing(t: str, negated: bool) -> Reading | None:
     subject = re.sub(r"^(?:keep|space|spread|my|the|each|every|doing|do) ", "", subject.strip())
     if not subject or re.search(JUNK_SUBJECT, subject) or not 0 < days <= 366:
         return None
-    return Reading("spacing", subject, amount=round(float(days), 3))
+    return Reading("spacing", subject, amount=round(float(days), 4))
 
 
 SPREAD = r"(?:spread|space|split|break|stretch)(?: (?:up|out))?"
@@ -1620,11 +1702,15 @@ def read_fit_gaps(t: str, negated: bool) -> Reading | None:
 
 
 def evening(raw: str) -> str | None:
-    """A time the day ends at: `10` or `10:00` with no am or pm is the evening's."""
+    """A time the day ends at: `10` or `10:00` with no am or pm is the evening's; 12, and 1 to 3, are after midnight
+    (23 Dec, the audit: "no work after 12 the night before my exam" cleared that afternoon)."""
     at = clock(raw)
-    if at and not re.search(r"(am|pm|noon|midnight)", raw) and int(at[:2]) < 12:
-        at = f"{int(at[:2]) + 12:02d}{at[2:]}"
-    return at
+    if not at or re.search(r"(am|pm|noon|midnight)", raw):
+        return at
+    said = int(re.match(r"\s*(\d+)", raw)[1])  # type: ignore[index]  (a clock time starts with its hour)
+    if said in (0, 1, 2, 3, 12):
+        return f"{said % 12:02d}{at[2:]}"
+    return f"{int(at[:2]) + 12:02d}{at[2:]}" if int(at[:2]) < 12 else at
 
 
 def read_night_before(t: str, negated: bool) -> Reading | None:
@@ -1685,6 +1771,8 @@ def read_cap(t: str, negated: bool) -> Reading | None:
     m = re.search(rf"{CAP} {AMOUNT}(?: of ((?:{upto}[a-z0-9 ])+))?({PER_DAY})?(?: on {DAY_WORDS})?(?: |$)", t)
     if m and not (m[4] or m[5]):  # "at most 2 hours" alone is a sitting, not a day's
         m = None
+    if m and negated and re.match(r"(?:less than|under)\b", m[0]):
+        return None  # "no less than 4 hours a day" asks for at least 4 (23 Dec, the audit: read as at most 4)
     if m is None and (
         n := re.search(rf"^ ?{AMOUNT}(?:/| a | per )day max(?:imum)?(?: (?:for|of) ([a-z0-9 ]+?))? ?$", t)
     ):
@@ -1719,16 +1807,20 @@ def hours_of(amount: str, unit: str) -> float:
 
 def read_early(t: str, negated: bool) -> Reading | None:
     m = re.search(
-        r"finish(?: ([a-z0-9 ]+?))? (a|one|two|three|\d+(?:\.\d+)?) (days?|hours?|hrs?|weeks?) (?:early|before|ahead)",
+        r"finish(?: ([a-z0-9 ]+?))? (a|one|two|three|\d+(?:\.\d+)?) (days?|hours?|hrs?|h|weeks?)"
+        r" (?:early|before|ahead)",
         t,
     )
     if not m:
         return None
     if re.fullmatch(r"(?:them|it|those|these|that|this|they)", (m[1] or "").strip()):
         return None  # "never leave essays to the last day, finish them 1 day early": what them is, Claude reads
+    rest = t[m.end() :].strip()
+    if m[0].endswith("before") and rest and not re.search(rf"\b(?:due|deadlines?|close|closes)\b|{EXAMS_ANY}", rest):
+        return None  # "finish homework 2 hours before bed": not its due (23 Dec, the audit: read as before it's due)
     n = {"a": 1, "one": 1, "two": 2, "three": 3}.get(m[2]) or float(m[2])
-    days = n / 24 if m[3].startswith("hour") else n * 7 if m[3].startswith("week") else n
-    return Reading("early", subject_of(m[1] or "work"), amount=round(float(days), 3))
+    days = n / 24 if m[3].startswith("h") else n * 7 if m[3].startswith("week") else n
+    return Reading("early", subject_of(m[1] or "work"), amount=round(float(days), 4))
 
 
 LIGHTER = r"lighter|light|easier|easy|quieter|quiet|calmer|less busy"
@@ -1765,7 +1857,7 @@ def span_end(start: str | None, end: str | None, said: str) -> str | None:
 def read_free(t: str, negated: bool) -> Reading | None:
     """`keep saturday mornings free` keeps all of it; `keep friday and saturday nights lighter` (or `lighter friday
     evenings`, or the way Friday writes it back, `keep fri, sat 8pm–11:59pm lighter`) about half."""
-    if re.search(r"\b(?:grind|push|go hard|lock in)\b", t):
+    if re.search(rf"\b(?:grind|push|go hard|lock in)\b|{SOME_OF_IT}", t):
         return None  # "grind tues/thurs. keep wed afternoon open": a pace too, two rules
     m = re.search(
         rf"(?:keep|make) (?:my )?{DAY_WORDS}? ?(mornings?|afternoons?|evenings?|nights?)? ?"
@@ -1793,6 +1885,13 @@ def read_free(t: str, negated: bool) -> Reading | None:
 
 
 FREE_SAID = r"\b(?:free|open|clear|empty|unbooked|blocked off)\b"
+# Some time kept free, wherever it falls ("an hour every evening", "one evening a week"): no such rule. It kept all of
+# every evening free (23 Dec, the audit).
+SOME_OF_IT = (
+    r"\b(?:(?:an?|half an?|\d+(?:\.\d+)?|one|two|three|four|a few|some) (?:free )?(?:h|hrs?|hours?|minutes?|mins?)"
+    r"|(?:an?|one|two|three|a few|some) (?:free |whole )?(?:mornings?|afternoons?|evenings?|nights?|days?)"
+    r"(?: free| off| open)? (?:a|per|each|every) week)\b"
+)
 
 
 def free_span(t: str) -> Reading | None:
@@ -1802,7 +1901,7 @@ def free_span(t: str) -> Reading | None:
     if not re.search(FREE_SAID, t) or re.search(r"\b(?:feel free|free to|if (?:i'?m|it'?s) free)\b", t):
         return None
     if (
-        re.search(r"\b(?:at least|minimum|min)\b|\d+ (?:free )?(?:h|hrs?|hours?)\b", t)
+        re.search(rf"\b(?:at least|minimum|min)\b|\d+ (?:free )?(?:h|hrs?|hours?)\b|{SOME_OF_IT}", t)
         or len(set(re.findall(r"\b(morning|afternoon|evening|night)s?\b", t))) > 1
     ):
         return None  # "at least 2 free hours every evening" (no such rule); "friday nights and saturday mornings" (two)
@@ -1840,7 +1939,7 @@ def read_window(t: str, negated: bool) -> Reading | None:
             return None  # "I work best late at night": a liking, Claude's to read
         start, end = PARTS[m[2]]
         return Reading("window", subject_of(m[1]), rel=between, at=start, until=end, days=days)
-    if m := re.search(rf"^ ?([a-z0-9 ]*?) ?(?:between|from) {TIME} (?:and|to|until|-) {TIME} ", t):
+    if m := re.search(rf"^ ?([a-z0-9 ]*?) ?(?:between|from) {TIME} (?:and|to|until|-) {TIME}{NOT_AN_AMOUNT} ", t):
         start = start_clock(m[2], m[3])
         end = span_end(start, clock(m[3]), m[3])
         return (
@@ -1899,12 +1998,63 @@ def read_after(t: str, negated: bool) -> Reading | None:
 
 
 def with_overrides(r: Reading, overrides: dict[str, Any]) -> Reading:
-    known = {
-        k: (tuple(v) if k == "days" and v is not None else v)
-        for k, v in overrides.items()
-        if k in Reading.__dataclass_fields__
-    }
-    return replace(r, **known)
+    """A reading with what you changed in its boxes. An emptied box keeps what was read, as you clear one to type
+    another word; no days is every day. A stretch of time given no end is two hours (23 Dec, the audit: "Work between
+    10pm and None" was shown, saved, and kept all hours up to 10pm out)."""
+    known: dict[str, Any] = {}
+    for key, value in overrides.items():
+        if key not in Reading.__dataclass_fields__:
+            continue
+        given = value.strip() if isinstance(value, str) else tuple(value) if isinstance(value, list) else value
+        if key == "days" or given not in (None, ""):
+            known[key] = given or None if key == "days" else given
+    out = replace(r, **known)
+    needs_end = out.kind == "free" or (out.kind == "window" and out.rel in ("between", "not_between"))
+    if needs_end and not out.until and is_time(out.at):
+        at = minutes_in(out.at or "") + BETWEEN_MIN
+        out = replace(out, until=f"{at // 60 % 24:02d}:{at % 60:02d}")
+    return out
+
+
+BETWEEN_MIN = 120
+
+
+def is_time(at: Any) -> bool:
+    return isinstance(at, str) and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", at) is not None
+
+
+def minutes_in(at: str) -> int:
+    return int(at[:2]) * 60 + int(at[3:])
+
+
+RELS = {"window": ("before", "after", "between", "not_between"), "days": ("on", "not_on"),
+        "late_cutoff": ("before", "on")}  # fmt: skip
+
+
+def wrong_with(r: Reading) -> tuple[str, str] | None:
+    """What a corrected reading still lacks, as (its field, what to say), or None when it makes a rule. The boxes send
+    these only as they're changed; a direct call can send anything (23 Dec, the audit: "Reading before " broke the
+    Rules page and every plan)."""
+    if r.kind not in get_args(Kind):
+        return "kind", f"no kind of rule called {r.kind}"
+    if r.rel is not None and r.rel not in RELS.get(r.kind, (r.rel,)):
+        return "rel", f"{r.rel} isn't one of {', '.join(RELS[r.kind])}"
+    for field in ("at", "until"):
+        at = getattr(r, field)
+        if at is not None and not is_time(at):
+            return field, f"{at} isn't a time like 21:30"
+    if r.kind in ("window", "night_before") and r.at is None:
+        return "at", "give it a time"
+    if any(d not in DAYS for d in r.days or ()):
+        return "days", "days are mon, tue, wed, thu, fri, sat or sun"
+    if r.kind == "days" and not r.days:  # "No work " never held, and "Reading only " barred reading for good
+        return "days", "pick at least one day"
+    least = 0 if r.kind == "exam_focus" else 1e-9
+    if r.amount is not None and (not isinstance(r.amount, int | float) or r.amount < least):
+        return "amount", "give it an amount above 0"
+    if r.kind == "cap" and r.amount is None:
+        return "amount", "give it an amount above 0"
+    return None
 
 
 DAY_LABEL = {
@@ -1954,9 +2104,9 @@ def said(r: Reading) -> str:
     if r.kind == "late_cutoff":
         day = NAMES_OF[(r.days or ("sun",))[0]]
         when = f"before {day}" if r.rel == "before" else f"by the end of {day}"
-        return f"Overdue {r.subject} is done {when}, never later"
+        return f"Overdue {r.subject} {'are' if singular(r.subject) != r.subject else 'is'} done {when}, never later"
     if r.kind == "spacing":
-        return f"{titled(r.subject)} at least {r.amount:g} {'day' if r.amount == 1 else 'days'} apart"
+        return f"{titled(r.subject)} at least {days_said(r.amount or 1)} apart"
     if r.kind == "even_cut":
         return "If exam prep doesn't all fit, every exam's prep is cut by the same share"
     if r.kind == "exam_focus":
@@ -2024,12 +2174,22 @@ def said(r: Reading) -> str:
         on = f" {days_words(r.days)}" if r.days else ""
         return f"At most {r.amount:g} h{of} a day{on}"
     if r.kind == "early":
-        what, days = "things" if r.subject == "work" else r.subject, r.amount or 1
-        if days != int(days):  # `36 hours early`
-            return f"Finish {what} {days * 24:g} h before they're due"
-        n = int(days)
-        return f"Finish {what} {n} day{'s' if n > 1 else ''} before they're due"
+        what = "things" if r.subject == "work" else r.subject
+        return f"Finish {what} {days_said(r.amount or 1)} before they're due"
     return f"{subject} right after {r.event}"
+
+
+def days_said(days: float) -> str:
+    """`1 day`, `2 days`, and `36 h` for days that aren't whole."""
+    if days == int(days):
+        return f"{int(days)} day{'' if days == 1 else 's'}"
+    return f"{hours_in(days):g} h"
+
+
+def hours_in(days: float) -> float:
+    """An amount kept in days, in hours: 2 hours is 0.0833 of a day, and said to the tenth of an hour it is 2 again (23
+    Dec, the audit: "1.992 h before they're due")."""
+    return round(days * 24, 1)
 
 
 def buffer_said(minutes: int) -> str:
@@ -2079,19 +2239,30 @@ def with_singulars(words: Any) -> list[str]:
     return out
 
 
-def scope_of(subject: str, areas: list[str], presets: list[str]) -> dict[str, Any] | None:
+# Work, whichever: meals and other routines aren't (settings.NOT_ROUTINES; 23 Dec, the audit: "no work on saturdays" at
+# Always left that day without lunch and dinner).
+ALL_WORK = {"except_preset": ["Routine"]}
+# Subjects that aren't one thing to do: hours given for some days say nothing of the others ("deep work in the morning
+# on weekdays").
+GENERAL_WORK = ("work", "deep work", "light work", "undated work")
+
+
+def scope_of(subject: str, areas: list[str], presets: list[str]) -> dict[str, Any]:
+    """The work a subject names, as the engine's Scope: never none, which would be everything (23 Dec, the audit: "no
+    homework or math after 9pm", a kind and a tag, kept all work out)."""
+    subject = subject.lower()  # a tag's own spelling is for reading (`spelled`)
     if subject == "work":
-        return None
+        return dict(ALL_WORK)
     if " during " in subject:  # "work during lunch": the work, at that time (audit: the scope was the whole phrase)
         return scope_of(subject.split(" during ")[0].strip() or "work", areas, presets)
     parts = [p.strip() for p in re.split(r" or | and |, ", subject) if p.strip()]
     if len(parts) > 1 and "work" not in parts:  # "math or history": either (audit: it was a title saying both)
         scopes = [scope_of(p, areas, presets) for p in parts]
-        if all(sc and set(sc) == {"preset"} for sc in scopes):
-            return {"preset": [sc["preset"] for sc in scopes if sc]}
-        if all(sc and set(sc) <= {"subject", "title"} for sc in scopes):
-            return {"subject": [w for sc in scopes if sc for w in as_words(sc)]}
-        return None
+        if all(set(sc) == {"preset"} for sc in scopes):
+            return {"preset": [sc["preset"] for sc in scopes]}
+        if all(set(sc) <= {"subject", "title"} for sc in scopes):
+            return {"subject": [w for sc in scopes for w in as_words(sc)]}
+        return {"any_of": scopes}
     if subject == "deep work":
         return {"energy": "deep"}
     if subject == "light work":
@@ -2119,6 +2290,14 @@ PROBLEM_SETS_IN_TITLE = r"(?i)\b(?:problem\s*sets?|p-?sets?|ps\s*\d+)\b"
 def as_words(scope: dict[str, Any]) -> list[str]:
     found = scope.get("subject") or scope.get("title") or []
     return list(found) if isinstance(found, list | tuple) else [found]
+
+
+def presets_in(scope: Mapping[str, Any] | None) -> list[str]:
+    """The kinds a rule's scope names, by themselves or as one of several ("chores or math")."""
+    scope = scope or {}
+    named = scope.get("preset") or []
+    own = list(named) if isinstance(named, list | tuple) else [named]
+    return own + [p for one in scope.get("any_of") or [] for p in presets_in(one)]
 
 
 NOT_A_COURSE = {"practice", "mock", "sample", "extra", "group", "weekly", "daily", "late", "overdue", "any", "all"}
@@ -2155,11 +2334,42 @@ WEIGHT = {"Prefer": 1.0, "Strongly": 3.0, "Always": 10.0}
 DAY_START = "04:00"  # the `time.day_start` setting's default
 
 
-def spec(
-    r: Reading, strength: Strength, name: str, areas: list[str], presets: list[str], day_start: str = DAY_START
-) -> dict[str, Any]:
+def spelled(r: Reading, areas: list[str]) -> Reading:
+    """The reading with your tags spelled as you spell them ("No CS 3110 on Mon", 23 Dec, the audit: "No cs 3110")."""
+    if r.subject == "work":
+        return r
+    names = {a.lower(): a for a in areas}
+    parts = re.split(r"( or | and |, )", r.subject)
+    return replace(r, subject="".join(names.get(p.lower(), p) for p in parts))
+
+
+def hours_kept_out(r: Reading, day_start: str, night: tuple[str, str] | None) -> tuple[str | None, str | None]:
+    """The hours a window rule avoids: after `at` (for before), before it (for after), outside [at, until) (for
+    between), inside it (for not_between). Before and after run to your day's start (audit, 12 Nov: always 4am, so with
+    a 6am start "no work after 10pm" left 4am to 6am open).
+
+    `night` is your bedtime and when you wake. A time for all work that falls in what's left of the night runs to its
+    end instead: "never work after 4:30am" is until you wake, "no work before 3am" from your bedtime (23 Dec, the audit:
+    wrapped round the clock from 4am, they left half an hour a day and one for work)."""
+    if r.subject == "work" and night is not None and r.at is not None:
+        bedtime, wake = night
+        if r.rel == "before" and day_start <= r.at < wake:
+            return r.at, wake
+        if r.rel == "after" and r.at <= day_start:
+            return bedtime, r.at
+    return {
+        "before": (r.at, day_start),
+        "after": (day_start, r.at),
+        "between": (r.until, r.at),
+        "not_between": (r.at, r.until),
+    }[r.rel or "before"]
+
+
+def spec(r: Reading, strength: Strength, name: str, areas: list[str], presets: list[str], day_start: str = DAY_START,
+         night: tuple[str, str] | None = None) -> dict[str, Any]:  # fmt: skip
     """The planner rule for a reading: {type, name, weight, scope, reason, params}. `day_start` (HH:MM, your
-    `time.day_start`) is where the hours of "before" and "after" a time run to."""
+    `time.day_start`) is where the hours of "before" and "after" a time run to; `night`: see `hours_kept_out`."""
+    r = spelled(r, areas)
     if r.kind == "optional":  # their time is priced, not walled off (build), so it goes only when work must
         return {"name": name, "type": "skippable", "weight": 1.0, "scope": None, "reason": sentence(r),
                 "params": {"titles": with_singulars(r.events), "price": 8.0}}  # fmt: skip
@@ -2172,7 +2382,7 @@ def spec(
                 "reason": sentence(r), "params": params}  # fmt: skip
     if r.kind == "night_before":
         price: Any = "forbid" if strength == "Always" else PRICE[strength]
-        return {"name": name, "type": "before_event", "weight": 1.0, "scope": None, "reason": sentence(r),
+        return {"name": name, "type": "before_event", "weight": 1.0, "scope": dict(ALL_WORK), "reason": sentence(r),
                 "params": {"titles": with_singulars(r.events), "after": r.at, "price": price}}  # fmt: skip
     if r.kind == "deadlines":  # built in: `rule_add` makes sure it's on rather than adding a second one
         return {"name": "late_work", "type": "late_work", "weight": 10.0, "scope": None, "reason": sentence(r),
@@ -2203,12 +2413,12 @@ def spec(
         return {"name": name, "type": "meal_learned", "weight": 0.0, "scope": None, "reason": sentence(r),
                 "params": {"meals": list(named_meals(r))}}  # fmt: skip
     if r.kind == "close":  # each hour costs more the earlier it is; Always rules out the buffer before the due
-        scope = scope_of(r.subject, areas, presets) or {}
+        scope = scope_of(r.subject, areas, presets) if r.subject != "work" or not r.events else {}
         if r.events:
             scope = scope | {"title_regex": [title_words(r.events[0])]}
         inside: Any = "forbid" if strength == "Always" and r.before_min else CLOSE_INSIDE
         params = {"buffer_min": r.before_min or 0, "inside": inside}
-        return {"name": name, "type": "close_to_due", "weight": WEIGHT[strength], "scope": scope or None,
+        return {"name": name, "type": "close_to_due", "weight": WEIGHT[strength], "scope": scope,
                 "reason": sentence(r), "params": params}  # fmt: skip
     if r.kind == "even_cut":  # not a priced rule: the planner cuts exam prep before planning (planner/even_cut.py)
         return {"name": name, "type": "even_cut", "weight": 0.0, "scope": {"preset": "Exam prep"},
@@ -2236,16 +2446,12 @@ def spec(
     price: Any = "forbid" if strength == "Always" else PRICE[strength]
     base = {"name": name, "scope": scope, "reason": sentence(r)}
     if r.kind == "window":
-        # The hours to avoid: after `at` (for before), before it (for after), outside [at, until) (for between),
-        # inside it (for not_between). Before and after run to your day's start (audit, 12 Nov: always 4am, so with
-        # a 6am start "no work after 10pm" left 4am to 6am open).
-        start, end = {
-            "before": (r.at, day_start),
-            "after": (day_start, r.at),
-            "between": (r.until, r.at),
-            "not_between": (r.at, r.until),
-        }[r.rel or "before"]
+        start, end = hours_kept_out(r, day_start, night)
         params = {"start": start, "end": end, "price": price} | ({"days": list(r.days)} if r.days else {})
+        if r.days and r.rel == "between" and r.subject not in GENERAL_WORK:
+            # "groceries on sunday afternoons": then, not on another day (23 Dec, the audit: Sunday's other hours were
+            # avoided and Monday at 9am was as good)
+            params["other_days"] = True
         return base | {"type": "time_preference", "weight": 1.0, "params": params}
     if r.kind == "days":
         key = "days" if r.rel == "not_on" else "days_except"
@@ -2257,7 +2463,6 @@ def spec(
             return base | {
                 "type": "time_preference",
                 "weight": 1.0,
-                "scope": None,
                 "params": window | days | {"price": "forbid"},
             }
         hours = hours_between(r.at, r.until) if r.at and r.until else 24
@@ -2265,7 +2470,6 @@ def spec(
         return base | {
             "type": "reserve",
             "weight": WEIGHT[strength] * 2,
-            "scope": None,
             "params": window | days | {"free": f"{kept:g}h"},
         }
     if r.kind == "cap":
@@ -2282,9 +2486,15 @@ def spec(
             "weight": WEIGHT[strength],
             "params": {"days": int(days) if days == int(days) else days},
         }
-    events = {"event_kind": "class"} if (r.event or "").rstrip("s") in ("class", "lecture") else {"title": r.event}
-    params = {"events": events, "measure_from": "last", "slope": 1, "cap": 3}
+    params = {"events": after_what(r.event or ""), "measure_from": "last", "slope": 1, "cap": 3}
     return base | {"type": "after_event", "weight": WEIGHT[strength], "params": params}
+
+
+def after_what(event: str) -> dict[str, Any]:
+    """The events "right after X" follows: your classes, or those with its words in their titles, one or many."""
+    if singular(event) in ("class", "lecture"):  # 23 Dec, the audit: "class" less its s's was "cla", a title none has
+        return {"event_kind": "class"}
+    return {"title": with_singulars([event])}
 
 
 def title_words(words: str) -> str:
@@ -2298,7 +2508,6 @@ def hours_between(start: str, end: str) -> float:
     return ((b - a) % 1440) / 60
 
 
-DAY_PART = r"(?:mornings?|afternoons?|evenings?|nights?)"
 # Other ways to say what the readers read (27 Oct, from the sentences that went to Claude though one rule says them):
 # each puts a phrasing into one a reader takes, so the readers stay as they are. (`spoken` applies them after PLAIN.)
 WIDER = (
@@ -3237,10 +3446,12 @@ WIDER = (
         lambda m: f" keep {m[1]} {m.groups()[-1]} ",
     ),
     (rf"\bkeep {TIME} ?(?:-|–|to) ?{TIME} on {DAY_WORDS} (free|clear|open|lighter)\b", r"keep \3 from \1 to \2 \4"),
+    # for some work, it's that work's time (23 Dec, the audit: "keep mornings for deep work" kept them free of it)
     (
-        rf"\b(keep (?:my )?(?:{DAY_WORDS} )?{DAY_PART}) for (?:me|myself|church|my job|family|friends|[a-z ]+?) ?$",
-        r"\1 free",
+        rf"^ ?keep (?:my )?(?:{DAY_WORDS} )?({DAY_PART})(?: free| open| clear)? for ({WORK_NAMED}) ?$",
+        lambda m: f" {m[3]} in the {m[2].rstrip('s')}" + (f" on {m[1]} " if m[1] else " "),
     ),
+    (rf"\b(keep (?:my )?(?:{DAY_WORDS} )?{DAY_PART}) for {TIME_OFF} ?$", r"\1 free"),
     (r"\b(free|open|clear|empty) for (?:me|myself|church|my job|family|friends|my [a-z]+|[a-z]+) ?$", r"\1"),
     (r"\b(keep [a-z ]+?) empty\b", r"\1 free"),
     (r"\bon the lighter side\b", "lighter"),
@@ -3279,7 +3490,8 @@ WIDER = (
         r" \1 as late as possible",
     ),
     (
-        r"^ ?((?!\s*(?:no|never|nothing)\b)[a-z ]*?(?:prep|studying|study|review|reviewing|cramming|cram)[a-z ]*?) the "
+        r"^ ?((?!\s*(?:no|never|nothing|finish\w*|complete|submit|wrap up|be done|done|have|get)\b)[a-z ]*?"
+        r"(?:prep|studying|study|review|reviewing|cramming|cram)[a-z ]*?) the "
         r"(?:day|night) before "
         r"(?:the |my |an? )?([a-z0-9 ]+?) ?$",
         r" \1 as close to the \2 as possible ",

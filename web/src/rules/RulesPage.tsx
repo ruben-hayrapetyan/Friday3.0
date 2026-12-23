@@ -12,25 +12,25 @@ import { command, type CommandInput, errorWords, type Output, query, type Schema
 import { Box, H, Icon, Seg, Switch } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { applyActions } from "@/dialogs/AskClaude"
+import { waiting } from "@/dialogs/asking"
 import { runCommand, useCommand } from "@/hooks/useCommand"
 import { useStatus } from "@/hooks/queries"
 import { useInbox } from "@/inbox/InboxPage"
 import { spoken } from "@/lib/aiName"
+import { Fields, type Reading, type TypedIn } from "./Fields"
 import { WeekPaces } from "./WeekPaces"
-import { TimeInput } from "@/components/fr/TimeInput"
 import { NOTE_EXAMPLES, useNotes } from "@/settings/AboutYou"
 import { dockRoom } from "@/now/dockRoom"
 import { useShell } from "@/shell/ShellContext"
 import { inOrder } from "./order"
 
 type Strength = "Prefer" | "Strongly" | "Always"
+// Kinds of reading with nothing to correct under them, and those with only a strength to pick
+const JUST_SAID = ["deadlines", "optional", "ahead", "around", "meals_kept", "meals_learned"]
+const STRENGTH_ONLY = ["night_before", "close", "fit_gaps", "runs_while_working", "sleep_min"]
+const NO_BOXES = ["pace", ...JUST_SAID, ...STRENGTH_ONLY]
 const STRENGTHS: Strength[] = ["Prefer", "Strongly", "Always"]
 const SOURCES: Record<string, [string, string]> = { you: ["user", "Yours"], learned: ["sparkle", "Learned from you"], default: ["sliders-horizontal", "Built in"] }
-const DAY_OPTS: { value: string; label: string; days: string[] | null }[] = [
-  { value: "every", label: "Every day", days: null },
-  { value: "weekdays", label: "Weekdays", days: ["mon", "tue", "wed", "thu", "fri"] },
-  { value: "weekends", label: "Weekends", days: ["sat", "sun"] },
-]
 
 export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => query("rules") })
 
@@ -47,10 +47,12 @@ function useRuleCommand<N extends "rule_set" | "rule_remove" | "rule_edit">(name
 const changed = (name: string, update: Partial<RuleOut>) => (rules: RuleOut[]) => rules.map((r) => (r.name === name ? { ...r, ...update } : r))
 
 export function RulesPage() {
-  const rules = useRules().data ?? []
+  const list = useRules()
+  const rules = list.data ?? []
   const byName = new Map(rules.map((r) => [r.name, r]))
   const owned = (useStatus().data?.config_keys ?? []).includes("rules")
-  const mine = rules.filter((r) => r.source === "you").length
+  const on = rules.filter((r) => r.enabled)
+  const mine = on.filter((r) => r.source === "you").length // of those that are on (23 Dec, the audit: "3 on, 4 of them yours")
   // ?edit=<name> opens that rule in the box (the Projects page's "Exam focus … in Rules"); ?text= starts a new one
   const [params, setParams] = useSearchParams()
   const [editing, setEditing] = useState<{ rule: RuleOut; opened: number } | null>(null)
@@ -70,7 +72,7 @@ export function RulesPage() {
       <div className="fr-page-head">
         <span className="fr-h fr-title">Rules</span>
         <span className="fr-head-note" style={{ color: "var(--color-neutral-500)", whiteSpace: "nowrap" }}>
-          {rules.filter((r) => r.enabled).length} on, {mine} of them yours
+          {list.data && `${on.length} on, ${mine} of them yours`}
         </span>
         <div style={{ flex: 1 }} />
       </div>
@@ -91,6 +93,14 @@ export function RulesPage() {
               </span>
               <WeekPaces />
             </div>
+            {!list.data && list.error && (
+              <span role="alert" style={{ fontSize: 13, color: "var(--fr-due)", textWrap: "pretty" }}>
+                Your rules couldn’t be read: {errorWords(list.error)}{" "}
+                <button className="fr-link" onClick={() => list.refetch()}>
+                  Try again
+                </button>
+              </span>
+            )}
             <div style={{ display: "flex", flexDirection: "column" }}>
               {inOrder(rules.filter((r) => !r.background)).map(row)}
             </div>
@@ -137,7 +147,7 @@ function Notes() {
 }
 
 /** Claude reading a rule Friday couldn't: asking, what it said, and which of its rules you've ticked. */
-type ClaudeReading = { busy: boolean; error?: string; answer?: Schemas["AskClaudeOut"]; kept: number[] }
+type ClaudeReading = { busy: boolean; began?: number; error?: string; answer?: Schemas["AskClaudeOut"]; kept: number[] }
 
 /** What the box is editing: a rule, and when its pencil was pressed (pressed again, it opens afresh). */
 type Editing = { rule: RuleOut; opened: number } | null
@@ -154,6 +164,12 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const strengths = new Map((useRules().data ?? []).map((r) => [r.name, r.strength]))
   const [text, setText] = useState(start)
   const [overrides, setOverrides] = useState<Record<string, unknown>>({})
+  // What's in the What and number boxes, letter for letter; only a part that means something goes into `overrides`
+  // (23 Dec, the audit: the boxes showed the server's last answer, so letters typed faster than it came were lost, and
+  // a cleared box sent a blank that took the whole reading away)
+  const [typedIn, setTypedIn] = useState<TypedIn>({})
+  const half = !claude && Object.values(typedIn).some((t) => !t.fits) // a box blank or out of its range: nothing to add yet
+  const uncorrect = () => (setOverrides({}), setTypedIn({}))
   const [strength, setStrength] = useState<Strength | null>(null)
   // Editing a rule of yours: its saved reading stands under your corrections while its words are the same
   const [base, setBase] = useState<Record<string, unknown>>({})
@@ -161,13 +177,20 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const input = useRef<HTMLInputElement>(null)
   const yours = editing?.rule.words != null ? editing.rule : null
   const ai = (!!llm?.ready || demo) && !yours // an AI that can be asked (whichever is chosen); it adds, so not in an edit
+  // the AI's answer waited on: typing, clearing or opening an edit stops it, so one for other words never shows under
+  // these (23 Dec, the audit: ↩ then added the old sentence's rules)
+  const wait = useRef<AbortController | null>(null)
+  const dropAnswer = () => (wait.current?.abort(), setClaude(null))
+  useEffect(() => () => wait.current?.abort(), [])
+  const [failed, setFailed] = useState<string | null>(null) // ↩ pressed and Friday didn't answer: said under the box
   useEffect(() => {
     if (!editing) return
     setText(editing.rule.words ?? "")
     setBase((editing.rule.reading as Record<string, unknown>) ?? {})
-    setOverrides({})
+    uncorrect()
     setStrength(editing.rule.strength as Strength)
-    setClaude(null)
+    dropAnswer()
+    setFailed(null)
     box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })
     input.current?.focus()
   }, [editing])
@@ -202,19 +225,26 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const unread = !!text.trim() && !!preview && !reading
   // A sentence with several stretches of the day reads as a rule for each (8 Nov), added together.
   const all = preview && reading ? [preview, ...(preview.also ?? [])] : []
+  // One that still lacks a part (days, with none picked) comes with no sentence, and what's missing as its effect (23 Dec,
+  // the audit)
+  const lacks = all.find((r) => !r.sentence)?.effect
   // Asking the AI: what Friday couldn't read, or what it read and you'd rather the AI read (8 Nov: "the deterministic
   // interpretation might be wrong").
   const asking = unread || !!claude
-  const clear = () => (setText(""), setOverrides({}), setBase({}), setStrength(null), setClaude(null))
+  const clear = () => (setText(""), uncorrect(), setBase({}), setStrength(null), dropAnswer(), setFailed(null))
   const cancel = () => (clear(), onDone())
   /** What Friday couldn't read, to Claude, answered here (no dialog): its rules, ticked, for ↩ or Add to apply. */
   const askInline = async () => {
-    setClaude({ busy: true, kept: [] })
+    wait.current?.abort()
+    const mine = (wait.current = new AbortController())
+    setClaude({ busy: true, began: Date.now(), kept: [] })
     try {
-      const out = await command("ask_claude", { text, purpose: "rule" })
+      const out = await command("ask_claude", { text, purpose: "rule" }, { signal: mine.signal })
+      if (mine.signal.aborted) return
       const kept = out.result.actions.map((a, i) => (a.error ? -1 : i)).filter((i) => i >= 0)
       setClaude({ busy: false, answer: out.result, kept })
     } catch (e) {
+      if (mine.signal.aborted) return // you stopped waiting, or changed the words
       setClaude({ busy: false, kept: [], error: errorWords(e) })
     }
   }
@@ -226,11 +256,13 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
    * Claude. Read again if typing ran ahead. */
   const sending = useRef(false) // ↩ twice, or ↩ and a click, adds it once
   const submit = async (replacing?: string) => {
-    if (!text.trim() || sending.current) return
+    if (!text.trim() || half || sending.current) return
     sending.current = true
+    setFailed(null)
     try {
-      const now = current && preview ? preview : await query("rule_read", { text, overrides: JSON.stringify(sent), editing: yours?.name ?? "" }).catch(() => null)
+      const now = current && preview ? preview : await query("rule_read", { text, overrides: JSON.stringify(sent), editing: yours?.name ?? "" }).catch((e) => (setFailed(errorWords(e)), null))
       if (!now) return
+      if (!claude && now.reading && [now, ...(now.also ?? [])].some((r) => !r.sentence)) return // what's missing is said
       if (yours) {
         if (!now.reading || now.also?.length) return
         const update = { sentence: now.sentence, strength: chosen, words: text, reading: now.reading }
@@ -239,7 +271,8 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
       }
       if (!now.reading || claude) {
         if (!ai || claude?.busy) return
-        if (!claude?.answer?.actions.length) return await askInline() // asked again only when Claude had nothing, or not yet
+        // asked again only when Claude had nothing, or not yet; not waited for here, so new words can be added meanwhile
+        if (!claude?.answer?.actions.length) return void askInline()
         if (claude.kept.length) await applyClaude()
         return
       }
@@ -251,10 +284,16 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
       sending.current = false
     }
   }
-  const set = (k: string, v: unknown) => setOverrides({ ...overrides, [k]: v })
+  const set = (changes: Record<string, unknown>) => setOverrides({ ...overrides, ...changes })
+  /** A letter in a box: shown as typed, and what it says when it says something (`value`). */
+  const type = (part: string, as: string, value: string | number | null) => {
+    setTypedIn({ ...typedIn, [part]: { as, fits: value !== null } })
+    if (value !== null) set({ [part]: value })
+  }
+  const unanswered = failed ?? (readingQuery.error ? errorWords(readingQuery.error) : null)
   if (editing && !yours) return <BuiltInEdit key={editing.opened} rule={editing.rule} onDone={onDone} />
   const label = yours ? "Save" : !asking || !ai ? (all.length > 1 ? `Add ${all.length} rules` : "Add rule") : claude?.busy ? `Asking ${aiName}…` : claude?.answer?.actions.length ? `Add ${claude.kept.length > 1 ? `${claude.kept.length} rules` : "rule"}` : claude?.answer ? "Ask again" : `Ask ${aiName}`
-  const blocked = yours ? !reading || all.length > 1 : (unread && !ai) || !!claude?.busy || (!!claude?.answer && !claude.kept.length && !!claude.answer.actions.length)
+  const blocked = half || (lacks !== undefined && !claude) ? true : yours ? !reading || all.length > 1 : (unread && !ai) || !!claude?.busy || (!!claude?.answer && !claude.kept.length && !!claude.answer.actions.length)
   return (
     <div ref={box} data-tour="rule-new" data-editing={yours ? yours.name : undefined} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, borderRadius: "var(--radius-lg)", background: "var(--color-bg)", boxShadow: yours ? "inset 0 0 0 1px var(--color-accent-300)" : undefined }}>
       {yours && (
@@ -268,7 +307,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
       {/* a phone: the box a line of its own, its buttons under it (17 Nov: beside them, its example was cut off) */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: layout.tight ? "wrap" : undefined, justifyContent: "flex-end" }}>
         <Icon name={yours ? "pencil-simple" : "plus"} size={18} style={{ color: "var(--color-accent-300)" }} />
-        <input ref={input} value={text} onChange={(e) => (setText(e.target.value), setOverrides({}), setStrength(yours ? chosen : null), setClaude(null))} onKeyDown={(e) => (e.key === "Enter" ? submit() : e.key === "Escape" && yours ? cancel() : undefined)} placeholder="I prefer eating lunch before 1pm" aria-label={yours ? "Rule" : "New rule"} style={{ flex: layout.tight ? "1 1 calc(100% - 28px)" : 1, minWidth: 0, border: 0, outline: 0, background: "transparent", color: "var(--color-text)", font: "inherit", fontSize: 16 }} />
+        <input ref={input} value={text} onChange={(e) => (setText(e.target.value), uncorrect(), setStrength(yours ? chosen : null), dropAnswer(), setFailed(null))} onKeyDown={(e) => (e.key === "Enter" ? submit() : e.key === "Escape" && yours ? cancel() : undefined)} placeholder="I prefer eating lunch before 1pm" aria-label={yours ? "Rule" : "New rule"} style={{ flex: layout.tight ? "1 1 calc(100% - 28px)" : 1, minWidth: 0, border: 0, outline: 0, background: "transparent", color: "var(--color-text)", font: "inherit", fontSize: 16 }} />
         {yours ? (
           <button className="btn btn-secondary" onClick={cancel}>
             Cancel
@@ -283,13 +322,21 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
           {label}
         </button>
       </div>
+      {text.trim() && unanswered && (
+        <span role="alert" style={{ marginLeft: 28, fontSize: 13, color: "var(--fr-due)", textWrap: "pretty" }}>
+          {unanswered}{" "}
+          <button className="fr-link" onClick={() => (setFailed(null), readingQuery.refetch())}>
+            Try again
+          </button>
+        </span>
+      )}
       {text.trim() && preview ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", marginLeft: 28, borderRadius: "var(--radius-md)", background: "var(--color-surface)" }}>
           {claude ? (
             <>
-              <ClaudeRules claude={claude} onTick={(kept) => setClaude({ ...claude, kept })} />
+              <ClaudeRules claude={claude} onTick={(kept) => setClaude({ ...claude, kept })} onStop={dropAnswer} />
               {reading && !claude.busy && (
-                <button className="fr-link" onClick={() => setClaude(null)} style={{ alignSelf: "flex-start", fontSize: 12 }}>
+                <button className="fr-link" onClick={dropAnswer} style={{ alignSelf: "flex-start", fontSize: 12 }}>
                   Back to Friday’s reading
                 </button>
               )}
@@ -317,11 +364,11 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
             </span>
           ) : (
             <>
-              <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-accent-300)" }}>
-                <Icon name="check-circle" size={13} />
-                {all.length > 1 ? `Friday read this as ${all.length} rules` : "Friday read this as"}
+              <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: lacks ? "var(--fr-warn)" : "var(--color-accent-300)" }}>
+                <Icon name={lacks ? "question" : "check-circle"} size={13} style={{ flexShrink: 0 }} />
+                {lacks ? `${lacks}.` : all.length > 1 ? `Friday read this as ${all.length} rules` : "Friday read this as"}
               </span>
-              {all.map((r) => (
+              {all.filter((r) => r.sentence).map((r) => (
                 <H key={r.sentence} size={16}>
                   {r.sentence}
                 </H>
@@ -341,7 +388,9 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                 </span>
               )}
               {yours && all.length > 1 && <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>An edit is one rule: say one here, and add the others as new rules.</span>}
-              {all.length > 1 ? (
+              {lacks ? (
+                all.length === 1 && !NO_BOXES.includes(reading.kind) && <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
+              ) : all.length > 1 ? (
                 <>
                   <span className="fr-kicker">{preview.effect}{chosen === "Always" ? ", and never bends." : ", unless it has to."}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -356,11 +405,11 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                 // A wall, not a preference: other courses' work waits, so there's no strength to pick (14 Nov)
                 <>
                   <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}.</span>
-                  <Fields reading={reading} overrides={overrides} onSet={set} onReset={() => setOverrides({})} />
+                  <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
                 </>
-              ) : ["deadlines", "optional", "ahead", "around", "meals_kept", "meals_learned"].includes(reading.kind) ? (
+              ) : JUST_SAID.includes(reading.kind) ? (
                 <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}.</span>
-              ) : ["night_before", "close", "fit_gaps", "runs_while_working", "sleep_min"].includes(reading.kind) ? (
+              ) : STRENGTH_ONLY.includes(reading.kind) ? (
                 <>
                   <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}{chosen === "Always" ? ". It never bends." : ", unless work would be late."}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -371,7 +420,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
               ) : (
                 <>
                   <span className="fr-kicker">{preview.effect}{chosen === "Always" ? ", and never bends." : ", unless it has to."}</span>
-                  <Fields reading={reading} overrides={overrides} onSet={set} onReset={() => setOverrides({})} />
+                  <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span className="fr-kicker">Strength</span>
                     <Seg options={STRENGTHS} value={chosen} onPick={setStrength} onBg />
@@ -458,15 +507,29 @@ function BuiltInEdit({ rule, onDone }: { rule: RuleOut; onDone: () => void }) {
 }
 
 /** Claude's reading, in the rule box: asking, what went wrong, or what it said and the rules it proposes, ticked to add. */
-function ClaudeRules({ claude, onTick }: { claude: ClaudeReading; onTick: (kept: number[]) => void }) {
+function ClaudeRules({ claude, onTick, onStop }: { claude: ClaudeReading; onTick: (kept: number[]) => void; onStop: () => void }) {
   const name = useAi().name
+  const [, tick] = useState(0) // the seconds go by (23 Dec, the audit: a slow answer showed neither them nor a Stop)
+  useEffect(() => {
+    if (!claude.busy) return
+    const every = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(every)
+  }, [claude.busy])
   const head = (icon: string, words: string, ink = "var(--color-accent-300)") => (
     <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: ink }}>
       {claude.busy ? <span className="fr-spinner" /> : <Icon name={icon} size={13} />}
       {words}
     </span>
   )
-  if (claude.busy) return head("sparkle", `${name} is reading it…`)
+  if (claude.busy)
+    return (
+      <span role="status" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        {head("sparkle", waiting((Date.now() - (claude.began ?? Date.now())) / 1000, spoken(name)).line)}
+        <button className="fr-link" onClick={onStop} title="Stop waiting; nothing it would have proposed is kept" style={{ fontSize: 12 }}>
+          Stop
+        </button>
+      </span>
+    )
   if (claude.error) return head("warning", `${name} couldn’t read it: ${claude.error}`, "var(--fr-due)")
   const answer = claude.answer
   if (!answer) return null
@@ -515,92 +578,6 @@ function Conflict({ conflict: c, mine, theirs, onReplace }: { conflict: Schemas[
         </button>
       )}
     </div>
-  )
-}
-
-interface Reading {
-  kind: string
-  subject: string
-  rel: string | null
-  at: string | null
-  until: string | null
-  days: string[] | null
-  amount: number | null
-}
-
-/** The parts of a reading you can correct: what, when and which days. */
-function Fields(props: { reading: Reading; overrides: Record<string, unknown>; onSet: (k: string, v: unknown) => void; onReset: () => void }) {
-  const { reading, overrides, onSet, onReset } = props
-  const pin = (k: string) => k in overrides && <Icon name="push-pin" size={12} style={{ color: "var(--color-accent-300)" }} />
-  const dayValue = DAY_OPTS.find((o) => JSON.stringify(o.days) === JSON.stringify(reading.days))?.value ?? null
-  const rels = reading.kind === "window" ? ["before", "after", "between", { value: "not_between", label: "not between" }] : []
-  if (reading.kind === "exam_focus")
-    return (
-      <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "84px minmax(0,1fr)", gap: "8px 12px", alignItems: "center", paddingTop: 8 }}>
-        <span className="fr-kicker">Days before</span>
-        <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <DaysBefore value={reading.amount ?? 3} onSet={(n) => onSet("amount", n)} />
-          {pin("amount")}
-        </span>
-      </div>
-    )
-  return (
-    <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "56px minmax(0,1fr)", gap: "8px 12px", alignItems: "center", paddingTop: 8 }}>
-      <span className="fr-kicker">What</span>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <input className="input" value={reading.subject} onChange={(e) => onSet("subject", e.target.value.toLowerCase())} aria-label="What" style={{ width: 180, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
-        {pin("subject")}
-      </div>
-      {rels.length > 0 && (
-        <>
-          <span className="fr-kicker">When</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <Seg options={rels} value={reading.rel} onPick={(v) => onSet("rel", v)} onBg />
-            <TimeInput step={900} value={reading.at ?? ""} onChange={(t) => onSet("at", t)} label="At" style={{ width: 110, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
-            {(reading.rel === "between" || reading.rel === "not_between") && (
-              <TimeInput step={900} value={reading.until ?? ""} onChange={(t) => onSet("until", t)} label="Until" expect={{ after: reading.at ?? undefined }} style={{ width: 110, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
-            )}
-            {pin("at")}
-          </div>
-        </>
-      )}
-      {reading.kind === "cap" && (
-        <>
-          <span className="fr-kicker">Hours</span>
-          <input type="number" min={1} max={16} step={0.5} className="input" value={reading.amount ?? 6} onChange={(e) => onSet("amount", Number(e.target.value))} style={{ width: 90, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
-        </>
-      )}
-      {!["cap", "early", "after", "spread", "cluster"].includes(reading.kind) && (
-        <>
-          <span className="fr-kicker">Days</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <Seg options={DAY_OPTS} value={dayValue} onPick={(v) => onSet("days", DAY_OPTS.find((o) => o.value === v)?.days ?? null)} onBg />
-            {pin("days")}
-            {Object.keys(overrides).length > 0 && (
-              <button className="fr-link" style={{ fontSize: 12 }} onClick={onReset}>
-                Use Friday’s reading
-              </button>
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  )
-}
-
-/** Exam focus's days, 0 to 14 (0: the exam's own day, until it starts; 19 Nov): what you type shows as typed, and
- * counts once it's a whole number in range. */
-function DaysBefore({ value, onSet }: { value: number; onSet: (n: number) => void }) {
-  const [typed, setTyped] = useState(String(value))
-  useEffect(() => setTyped((was) => (Number(was) === value ? was : String(value))), [value])
-  const n = Number(typed)
-  const fits = typed !== "" && Number.isInteger(n) && n >= 0 && n <= 14
-  const counts = (t: string) => t !== "" && Number.isInteger(Number(t)) && Number(t) >= 0 && Number(t) <= 14
-  return (
-    <>
-      <input type="number" min={0} max={14} step={1} className="input" aria-label="Days before" value={typed} onChange={(e) => (setTyped(e.target.value), counts(e.target.value) && onSet(Number(e.target.value)))} style={{ width: 90, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
-      <span className="fr-kicker" style={{ color: fits ? undefined : "var(--fr-warn)" }}>{fits ? (n === 0 ? "its own day, until it starts" : n === 1 ? "day" : "days") : "days: from 0 (its own day) to 14"}</span>
-    </>
   )
 }
 

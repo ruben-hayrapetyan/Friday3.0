@@ -1,0 +1,137 @@
+"""What the status line says of changes to your events that aren't on their calendar yet: those it refused, and those
+that have waited a while for it (commands/eventwrites.py sends them)."""
+
+import re
+import sqlite3
+from typing import Any
+
+from friday.core.db import one, rows
+from friday.core.plain import OFFLINE, SIGN_IN_GONE
+from friday.core.time import format_utc
+from friday.planner.hidden import MAX_TRIES, calendar_named
+from friday.planner.store import event_links, kv_get
+
+NEEDS_OK = "needs Google's OK"  # kept as a waiting change's error: the job asks for that by account (server/jobs.py)
+QUIET_MIN = 5  # a moment without Wi-Fi is nothing to say
+DELETES = ("delete", "delete_from")
+# As `plain` has said what passes by itself, in the errors kept by a Friday from before (`passed_by_itself`)
+PASSED = re.compile(
+    r"didn't answer in time|couldn't be reached|asked Friday to slow down|had a problem on its side|"
+    r"Friday's access \(401\)|ServerNotFoundError|TransportError|IncompleteRead|BadStatusLine",
+)
+NO_ANSWER = re.compile(r"couldn't be reached|TransportError|ServerNotFoundError")
+
+
+def passed_by_itself(error: str | None) -> bool:
+    """Whether a kept error was of the kind that passes (`plain.passing`), told from its words."""
+    return bool(error) and any(kind.search(error or "") for kind in (PASSED, OFFLINE, SIGN_IN_GONE))
+
+
+def mac_calendar_ids(conn: sqlite3.Connection, user_id: int) -> set[str]:
+    """The Mac's calendars a new event may be made on."""
+    return {c["id"] for c in kv_get(conn, "mac_calendars", [], user_id) if c.get("writable")}
+
+
+def for_google(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
+    """The changes not on Google yet, oldest first, those given up too, each with its event's `title`. The Mac app
+    makes the rest (`mac.mac_writes`): changes to the Mac's events, and new ones for its calendars. One to an event
+    deleted before it was ever made there isn't Google's yet: it waits, and is made if you bring the event back (23
+    Dec, the audit: added, deleted within the minute and brought back, it was nowhere but in Friday)."""
+    links, mac = event_links(conn, user_id), mac_calendar_ids(conn, user_id)
+    out = []
+    for job in rows(
+        conn,
+        "SELECT w.*, i.title, i.status FROM event_writes w LEFT JOIN items i ON i.id = w.item_id "
+        "WHERE w.user_id = ? AND w.done_utc IS NULL ORDER BY w.id",
+        [user_id],
+    ):
+        link = links.get(job["item_id"])
+        if link.kind == "mac" if link is not None else job["calendar_id"] in mac:
+            continue
+        if link is None and job["op"] == "save" and job["status"] not in ("todo", None):
+            continue
+        out.append(job)
+    return out
+
+
+def went_through_since(conn: sqlite3.Connection, job: dict[str, Any]) -> bool:
+    """Whether a later change to the same event reached its calendar: that sent the event as it was then."""
+    later = (
+        "SELECT 1 FROM event_writes WHERE item_id = ? AND id > ? AND op != 'repeat' AND done_utc IS NOT NULL LIMIT 1"
+    )
+    return one(conn, later, [job["item_id"], job["id"]]) is not None
+
+
+def still_wanted(job: dict[str, Any]) -> bool:
+    """A delete of an event that's gone here, or a change to one that isn't (one gone has nothing left to save)."""
+    return (job["op"] in DELETES) == (job["status"] != "todo")
+
+
+def failed_writes(conn: sqlite3.Connection, user_id: int = 1) -> list[str]:
+    """The changes Friday gave up on, the last three: what the calendar said, and what to do."""
+    found = rows(
+        conn,
+        "SELECT w.id, w.item_id, w.op, w.calendar_id, w.error, i.title, i.status FROM event_writes w "
+        "JOIN items i ON i.id = w.item_id WHERE w.user_id = ? AND w.done_utc IS NULL AND w.tries >= ? "
+        "ORDER BY w.id DESC",
+        [user_id, MAX_TRIES],
+    )
+    links = event_links(conn, user_id)
+    said = []
+    for job in [j for j in found if still_wanted(j) and not went_through_since(conn, j)][:3]:
+        link = links.get(job["item_id"])
+        where = "your calendar" if link is not None and link.kind == "mac" else "Google"
+        said.append(f"{couldnt(conn, user_id, job, where)}: {as_reason(job['error'])} {what_now(job)}")
+    return said
+
+
+def couldnt(conn: sqlite3.Connection, user_id: int, job: dict[str, Any], where: str) -> str:
+    title = job["title"]
+    if job["op"] in DELETES:
+        return f"Couldn't delete {title} from {where}"
+    if job["op"] != "move":
+        return f"Couldn't save {title} to {where}"
+    to = job["calendar_id"]
+    return (
+        f"Couldn't move {title} to {calendar_named(conn, user_id, to)}" if to else f"Couldn't take {title} off {where}"
+    )
+
+
+def what_now(job: dict[str, Any]) -> str:
+    if job["op"] in DELETES:
+        return "Friday has stopped trying; delete it there too."
+    if job["op"] == "move":
+        return "Friday has stopped trying; choose its calendar again to try once more."
+    return "Friday has stopped trying; change it again to try once more."
+
+
+def as_reason(error: str | None) -> str:
+    """An error as the end of a sentence, without the promise to try again that one kept before may make."""
+    said = (error or "it didn't say why").replace("Friday tries again by itself; t", "T").strip()
+    if said.startswith(("The ", "That ")):
+        said = said[0].lower() + said[1:]
+    return said if said.endswith((".", "!", "?")) else f"{said}."
+
+
+def waiting_writes(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> list[str]:
+    """The changes Google has yet to take, tried and waiting some minutes: a line for each reason, in words."""
+    before = format_utc(now_utc - QUIET_MIN)
+    by_reason: dict[str, dict[int, str]] = {}
+    for job in for_google(conn, user_id):
+        waits = job["tries"] < MAX_TRIES and job["error"] and job["error"] != NEEDS_OK and job["queued_utc"] <= before
+        if waits and still_wanted(job):
+            by_reason.setdefault(job["error"], {})[job["item_id"]] = job["title"]
+    return [waiting_line(list(titles.values()), error) for error, titles in by_reason.items()]
+
+
+def waiting_line(titles: list[str], error: str) -> str:
+    several = len(titles) > 1
+    whose = f"{titles[0]} and {len(titles) - 1} more" if several else titles[0]
+    them = "them" if several else "it"
+    if OFFLINE.search(error) or NO_ANSWER.search(error):
+        why = f"Friday can't reach the internet. It sends {them} once you're back online."
+    elif SIGN_IN_GONE.search(error):
+        why = f"Google wants you to sign in again. Connect it again in Settings → Integrations and Friday sends {them}."
+    else:
+        why = as_reason(error)
+    return f"Your change{'s' if several else ''} to {whose} {'are' if several else 'is'}n't in Google yet: {why}"

@@ -22,8 +22,7 @@ type Way = Schemas["OtherWay"]
 export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
   const f = useFinding()
   const now = useTicking(f?.state === "planning")
-  const { setWay, setDialog } = useShell()
-  const client = useQueryClient()
+  const { today, setWay, setDialog, place, setPlace } = useShell()
   const toast = useToast()
   const pick = usePick(onClose)
   const box = useDialogKeys(onClose)
@@ -33,11 +32,15 @@ export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
     )
   useEffect(() => {
     finding.open(true)
+    return () => void finding.open(false)
+  }, [])
+  const none = f === null // forgotten too: a pick Friday took with this open again
+  useEffect(() => {
     // Ways found in the last few minutes are shown again (Back to the options), not planned again.
     if (stale(finding.get(), Date.now())) plan()
-    return () => void finding.open(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [none])
+  const from = stripFrom(f?.ways ?? [], today)
   const said = heading(f, now)
   const planning = !f || f.state === "planning"
   return (
@@ -75,9 +78,10 @@ export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
                 key={slot.way.seed}
                 way={slot.way}
                 n={i + 1}
+                from={from}
                 onPreview={() => {
-                  setGhosts(client, slot.way!.blocks)
-                  setWay(slot.way!)
+                  setWay(slot.way!) // the grid draws it for as long as it's set (Grid.tsx)
+                  if (place.view === "month") setPlace({ view: 7, first: null }) // the month draws no preview
                   onClose()
                 }}
                 onPick={() => pick(slot.way!)}
@@ -132,11 +136,12 @@ function usePick(after: () => void) {
     setWay(null)
     after()
     const out = await run({ weights: w.weights, seed: w.seed, rule_totals: w.rule_totals })
-    if (!out) setGhosts(client, [])
+    if (out) finding.clear()
+    else setGhosts(client, [])
   }
 }
 
-function WayCard({ way, n, onPreview, onPick }: { way: Way; n: number; onPreview: () => void; onPick: () => void }) {
+function WayCard({ way, n, from, onPreview, onPick }: { way: Way; n: number; from: number; onPreview: () => void; onPick: () => void }) {
   const late = Object.entries(way.late)
   return (
     <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: "var(--radius-lg)" }}>
@@ -144,10 +149,10 @@ function WayCard({ way, n, onPreview, onPick }: { way: Way; n: number; onPreview
       <span style={{ textWrap: "pretty", minHeight: 38 }}>{way.summary}</span>
       <div className="tnum" style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
         <span className="fr-tag">{way.hours} h</span>
-        <span className="fr-tag">{way.sessions} sittings</span>
+        <span className="fr-tag">{way.sessions} sitting{way.sessions === 1 ? "" : "s"}</span>
         {late.length ? <span className="fr-tag due">{late.length} late</span> : <span className="fr-tag">nothing late</span>}
       </div>
-      <WeekStrip blocks={way.blocks} />
+      <WeekStrip blocks={way.blocks} from={from} />
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn btn-secondary" onClick={onPreview}>
           <Icon name="eye" />
@@ -162,16 +167,24 @@ function WayCard({ way, n, onPreview, onPick }: { way: Way; n: number; onPreview
   )
 }
 
-/** The next seven days, 08:00 to midnight: each block a bar in its tag's color. */
-function WeekStrip({ blocks }: { blocks: Schemas["BlockOut"][] }) {
+const week = (today: string) => Array.from({ length: 7 }, (_, i) => addDays(today, i))
+
+/** The minute of the day the cards' little weeks start at: 8am, or the hour of the earliest work any of the ways has
+ * in them, the same on every card so they compare (23 Dec, the audit: work at 6am was drawn at 8, over what was there). */
+export function stripFrom(ways: Pick<Way, "blocks">[], today: string): number {
+  const days = new Set(week(today))
+  const starts = ways.flatMap((w) => w.blocks).filter((b) => days.has(b.start.slice(0, 10)))
+  return Math.min(8 * 60, ...starts.map((b) => Math.floor((toMin(b.start) - toMin(b.start.slice(0, 10))) / 60) * 60))
+}
+
+/** The next seven days, `from` to midnight: each block a bar in its tag's color, one past midnight cut at the foot. */
+function WeekStrip({ blocks, from }: { blocks: Schemas["BlockOut"][]; from: number }) {
   const { today } = useShell()
   const { color } = useLook()
-  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i))
-  const top = 8 * 60
-  const span = 16 * 60
+  const span = 24 * 60 - from
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: 3 }} aria-label="The next seven days">
-      {days.map((d) => (
+      {week(today).map((d) => (
         <div key={d} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <span className="fr-eyebrow" style={{ fontSize: 11.5, letterSpacing: "0.06em", textAlign: "center" }}>
             {weekday(d).slice(0, 2)}
@@ -180,13 +193,13 @@ function WeekStrip({ blocks }: { blocks: Schemas["BlockOut"][] }) {
             {blocks
               .filter((b) => b.start.startsWith(d))
               .map((b) => {
-                const from = toMin(b.start) - toMin(d) - top
-                const len = toMin(b.end) - toMin(b.start)
+                const top = toMin(b.start) - toMin(d) - from
+                const len = Math.min(toMin(b.end) - toMin(b.start), span - top)
                 return (
                   <span
                     key={b.key}
                     title={`${b.title} ${clock(b.start)}–${clock(b.end)}`}
-                    style={{ position: "absolute", left: 2, right: 2, top: `${Math.max(0, (from / span) * 100)}%`, height: `${Math.max(2, (len / span) * 100)}%`, borderRadius: 2, background: color(b.area, b.preset) }}
+                    style={{ position: "absolute", left: 2, right: 2, top: `${(top / span) * 100}%`, height: `${Math.max(2, (len / span) * 100)}%`, borderRadius: 2, background: color(b.area, b.preset) }}
                   />
                 )
               })}
@@ -200,13 +213,9 @@ function WeekStrip({ blocks }: { blocks: Schemas["BlockOut"][] }) {
 /** While a way is laid over the calendar: what it is, Pick this, or back to the options. */
 export function WayBanner() {
   const { way, setWay, setDialog } = useShell()
-  const client = useQueryClient()
   const pick = usePick(() => undefined)
   if (!way) return null
-  const back = () => {
-    setGhosts(client, [])
-    setWay(null)
-  }
+  const back = () => setWay(null)
   return (
     <div className="fr-float" role="status" style={{ position: "absolute", top: 66, left: "50%", transform: "translateX(-50%)", zIndex: 8, display: "flex", gap: 10, alignItems: "center", padding: "8px 12px" }}>
       <span className="fr-eyebrow">Previewing</span>

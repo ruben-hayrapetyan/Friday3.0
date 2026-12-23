@@ -9,7 +9,7 @@ GLOP's simplex is single-threaded and deterministic, so the same input gives the
 
 import math
 from bisect import bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -17,9 +17,11 @@ import numpy as np
 from ortools.linear_solver import pywraplp
 
 from friday.core.pace import DayScales, budget_factor
+from friday.core.time import Grid
 from friday.engine.problem import EngineItem
 from friday.engine.rules import Rule, matching_weekdays
-from friday.engine.rules.measures import Reserve, pacing_fraction
+from friday.engine.rules.measures import Reserve, pacing_fraction, window_share
+from friday.engine.waits import Waits, topological
 
 POINTS_PER_UNIT = 25  # the engine's 100 points per hour, over four 15-minute units
 OVERFLOW_POINTS = 100_000  # per unit left unallocated: worse than any placement
@@ -57,9 +59,9 @@ class Allocation:
     over: dict[str, float]
     capacity: list[int]  # what fixed work may fill each day: the room less what elastic and target items claim
     quotas: dict[str, dict[int, int]]  # item key → week → units
-    # The room before those claims (the smaller of the daily cap and utilization × free time): the load ahead weighs
-    # every block against it, meals and goals too (15 Nov: a client's week read 1 h over with nothing late, their meals'
-    # and goals' blocks counted in its hours and taken off its room as well).
+    # The room before those claims (DayRoom.all): the load ahead weighs every block against it, meals and goals too (15
+    # Nov: a client's week read 1 h over with nothing late, their meals' and goals' blocks counted in its hours and
+    # taken off its room as well).
     room: list[int]
     # Work that stops at a wall inside these days (wall_of: its due, when never planned after it) and has no room for
     # all of it before: the units that don't fit, by item key. Past the scheduler's days this is the plan's say on it.
@@ -74,18 +76,49 @@ class Allocation:
         return [sum(units[d] for units in self.units.values()) for d in range(len(self.capacity))]
 
 
-def day_capacities(inp: AllocatorInput) -> list[int]:
-    """Units the allocator may fill each day: utilization × free time, less what reserves keep free."""
+def usable_units(inp: AllocatorInput) -> list[int]:
+    """The time that may be planned each day: utilization × free time, less what reserves keep free."""
     reserves = [r for r in inp.rules if isinstance(r, Reserve)]
-    caps = []
+    out = []
     for day in inp.days:
         free = day.free_units
         for rule in reserves:
             if day.date.weekday() in matching_weekdays(rule.p.days, rule.p.days_except):
                 free -= min(round(rule.p.free * day.scales.reserve_free), free)
         utilization = min(0.95, inp.utilization * day.scales.utilization)
-        caps.append(min(day.cap_units, math.floor(utilization * free)))
-    return caps
+        out.append(math.floor(utilization * free))
+    return out
+
+
+def day_capacities(inp: AllocatorInput) -> list[int]:
+    """The work that may be planned each day: the usable time, up to the day's most."""
+    return [min(day.cap_units, usable) for day, usable in zip(inp.days, usable_units(inp), strict=True)]
+
+
+@dataclass(frozen=True)
+class DayRoom:
+    """One day's units, as `allocate` shares them out: what's claimed before fixed work is placed, and what's left."""
+
+    beside: int  # claimed by what doesn't count toward the day's most: meals
+    counted: int  # claimed by what does: weekly goals, other routines
+    fixed: int  # what fixed work may fill, up to the day's most
+    time: int  # the time left whatever the day's most: for fixed work that doesn't count toward it
+
+    @property
+    def all(self) -> int:
+        """The room before those claims: what the load ahead weighs every block against, meals and goals too."""
+        return self.beside + self.counted + self.fixed
+
+
+def day_rooms(inp: AllocatorInput) -> list[DayRoom]:
+    beside, counted = claims(inp)
+    out = []
+    for d, usable in enumerate(usable_units(inp)):
+        meals = min(beside[d], usable)
+        work = min(inp.days[d].cap_units, usable - meals)
+        mine = min(counted[d], work)
+        out.append(DayRoom(meals, mine, work - mine, usable - meals - mine))
+    return out
 
 
 class DayIndex:
@@ -122,33 +155,56 @@ def part_before(day: AllocDay, wall: int) -> float:
     return (wall - day.start_utc) / max(1, day.end_utc - day.start_utc)
 
 
-def claim_reserved_time(inp: AllocatorInput, caps: list[int], day_of: DayIndex) -> None:
-    """Elastic items take their ideal amount and target items their target before fixed work is placed."""
-    days = len(caps)
+def claims(inp: AllocatorInput) -> tuple[list[int], list[int]]:
+    """Units claimed each day before fixed work is placed: by what doesn't count toward the day's most, and by what
+    does. Elastic items take their ideal amount; target items what's left of their target. What the goals ask for on a
+    day is added up before it's rounded, and the running total is what's rounded, so a week sets aside its hours to the
+    quarter hour (23 Dec, the audit: a goal already met still took its whole week from the days left, and an exam's prep
+    was cut to 11 hours of 30 with 10 more free; five goals of an hour a week each, rounded on their own to nothing a
+    day, took nothing)."""
+    day_of = DayIndex(inp.days)
+    n = len(inp.days)
+    beside, counted, asked = [0] * n, [0] * n, [0.0] * n
     for item in inp.items:
-        first = max(0, day_of(item.release_utc if item.release_utc is not None else inp.now_utc))
-        if item.amount == "elastic" and first < days:
-            caps[first] = max(0, caps[first] - item.ideal)
+        first = max(0, day_of(item.starts_utc if item.starts_utc is not None else inp.now_utc))
+        if item.amount == "elastic" and first < n:
+            (counted if item.capped else beside)[first] += item.ideal
         elif item.amount == "target" and item.due_utc is not None:
-            last = min(days, day_of(item.due_utc - 1) + 1)
-            for d in range(first, last):
-                share = item.target / (last - first) * budget_factor(inp.days[d].scales.target_amount, item.priority)
-                caps[d] = max(0, caps[d] - round(share))
+            for d, units in goal_by_day(inp, item, first, min(n, day_of(item.due_utc - 1) + 1)).items():
+                asked[d] += units
+    total = taken = 0.0
+    for d, units in enumerate(asked):
+        total += units
+        mine = math.floor(total - taken + 0.5)
+        counted[d] += mine
+        taken += mine
+    return beside, counted
+
+
+def goal_by_day(inp: AllocatorInput, item: EngineItem, first: int, last: int) -> dict[int, float]:
+    """What's left of a goal's target, over the days from `first` up to `last` evenly, more on a day whose pace asks
+    for more."""
+    asked = item.target * window_share(item, inp.now_utc, item.due_utc or inp.now_utc)
+    by_day = {
+        d: asked / (last - first) * budget_factor(inp.days[d].scales.target_amount, item.priority)
+        for d in range(first, last)
+    }
+    whole = sum(by_day.values())
+    left = max(0.0, whole - item.progress) / whole if whole > 0 else 0.0
+    return {d: units * left for d, units in by_day.items()}
 
 
 def room_for_fixed(inp: AllocatorInput) -> list[int]:
     """What fixed work may fill each day: the room less what elastic and target items (meals, weekly goals) claim
     first, as `allocate` places it. Whatever asks how much fixed work fits counts this, so it fits where it's put."""
-    caps = day_capacities(inp)
-    claim_reserved_time(inp, caps, DayIndex(inp.days))
-    return caps
+    return [room.fixed for room in day_rooms(inp)]
 
 
 def allocate(inp: AllocatorInput, cancel: np.ndarray | None = None) -> Allocation:
     """Each item's units a day. Spaced waits settle their ready days over rounds; a raised `cancel` stops after the
     round it's in (a replaced plan's had run every round, minutes on a user's week, 20 Nov): its plan isn't kept."""
-    room = day_capacities(inp)
-    caps = room_for_fixed(inp)
+    rooms = day_rooms(inp)
+    caps = [room.fixed for room in rooms]
     day_of = DayIndex(inp.days)
     todo = [it for it in inp.items if it.amount == "fixed" and it.need > 0]
     ready: dict[str, int] = {}
@@ -161,7 +217,7 @@ def allocate(inp: AllocatorInput, cancel: np.ndarray | None = None) -> Allocatio
         if later == ready or (cancel is not None and cancel[0]):
             break
         ready = later
-    return Allocation(units, over, caps, quotas(inp, todo, units), room, no_room(inp, todo, over))
+    return Allocation(units, over, caps, quotas(inp, todo, units), [r.all for r in rooms], no_room(inp, todo, over))
 
 
 def no_room(inp: AllocatorInput, todo: list[EngineItem], over: dict[str, float]) -> dict[str, int]:
@@ -241,7 +297,9 @@ def held(amount: float, last: int | None) -> int:
 
 
 def quotas(inp: AllocatorInput, todo: list[EngineItem], units: dict[str, list[float]]) -> dict[str, dict[int, int]]:
-    """Weekly quotas inside the scheduler's horizon, for items due after it; due inside, `late_work` acts."""
+    """Weekly quotas inside the scheduler's horizon, for items due after it; due inside, `late_work` acts. Each is a
+    share the plan can meet (23 Dec, the audit): it's a deadlines rule, so one that can't be met reads as late work when
+    nothing is, and the plan then gives up what it keeps while nothing is late."""
     out: dict[str, dict[int, int]] = {}
     for item in todo:
         if item.due_utc is None or item.due_utc <= inp.horizon_end_utc:
@@ -250,15 +308,78 @@ def quotas(inp: AllocatorInput, todo: list[EngineItem], units: dict[str, list[fl
         for d in range(min(inp.horizon_days, len(inp.days))):
             week = inp.days[d].week
             per_week[week] = per_week.get(week, 0.0) + units[item.key][d]
-        # A share holds unless it's a whole quarter hour off (24 Nov, the user's Laundry): rounded afresh each tick, a
-        # share near a half moved a quarter hour each way as today's free time shrank by the minute, a to-do came and
-        # went whole (its first quarter hour is a whole sitting), and work turned late and back with nothing changed.
         last = inp.last_quotas.get(item.key, {})
-        rounded = {week: held(amount, last.get(week)) for week, amount in per_week.items()}
-        rounded = {week: units for week, units in rounded.items() if units > 0}
-        if rounded:
-            out[item.key] = rounded
-    return out
+        whole = item.shape == "one_sitting"
+        shares = one_sitting_share(item, per_week, last) if whole else split_shares(item, per_week, last)
+        if shares:
+            out[item.key] = shares
+    return after_sources(todo, out)
+
+
+def one_sitting_share(item: EngineItem, per_week: Mapping[int, float], last: Mapping[int, int]) -> dict[int, int]:
+    """A one-sitting to-do has all of its time in one week, the first by whose end half of it is allocated, or no share:
+    most of it is after the plan's days (23 Dec, the audit: half an hour in each of two weeks, which one sitting can't
+    be, or a quarter hour of an hour's call planned as if that were all of it). The last plan's week holds within a
+    quarter hour of that, as a split to-do's shares do."""
+    half, before = item.need / 2, 0.0
+    chosen = None
+    for week, amount in sorted(per_week.items()):
+        if week in last and before < half + 1 and before + amount > max(half - 1, TOLERANCE):
+            return {week: item.need}
+        if chosen is None and before + amount >= half - TOLERANCE:
+            chosen = week
+        before += amount
+    return {} if chosen is None else {chosen: item.need}
+
+
+def split_shares(item: EngineItem, per_week: Mapping[int, float], last: Mapping[int, int]) -> dict[int, int]:
+    """Each week's share in quarter hours. A share holds unless it's a whole quarter hour off (24 Nov, the user's
+    Laundry): rounded afresh each tick, a share near a half moved a quarter hour each way as today's free time shrank by
+    the minute, a to-do came and went whole (its first quarter hour is a whole sitting), and work turned late and back
+    with nothing changed. Together they never come to more than the work there is, and one shorter than the to-do's
+    shortest piece joins the week with the most: planned on its own, a whole piece took its time from the others'."""
+    amounts = dict(per_week)
+    shares = {week: held(amount, last.get(week)) for week, amount in amounts.items()}
+    shares = {week: units for week, units in shares.items() if units > 0}
+    while shares:
+        short = min(shares, key=lambda w: (shares[w], w))
+        if sum(shares.values()) > item.need:
+            most_over = max(shares, key=lambda w: (shares[w] - amounts[w], w))
+            shares[most_over] -= 1
+            if shares[most_over] == 0:
+                del shares[most_over]
+        elif len(shares) > 1 and shares[short] < item.min_chunk:
+            del shares[short]
+            into = max(shares, key=lambda w: (shares[w], -w))
+            amounts[into] += amounts[short]
+            shares[into] = held(amounts[into], last.get(into))
+        else:
+            break
+    return shares
+
+
+def after_sources(todo: list[EngineItem], shares: dict[str, dict[int, int]]) -> dict[str, dict[int, int]]:
+    """What waits has its shares from the week its sources' shares are done in: earlier ones join that week, and when
+    they aren't done inside the plan's days, nothing after them can be."""
+    items = {item.key: item for item in todo}
+    waits = Waits({k: tuple(d.key for d in it.depends_on if d.key in items) for k, it in items.items()})
+    for key in topological(waits, list(items))[0]:
+        for dep in items[key].depends_on:
+            own = shares.get(key)
+            if own is None or dep.required == 0 or dep.key not in shares:
+                continue
+            done, ready = 0, None
+            for week, units in sorted(shares[dep.key].items()):
+                done += units
+                if done >= dep.required:
+                    ready = week
+                    break
+            if ready is None:
+                del shares[key]
+                continue
+            joined = sum(units for week, units in own.items() if week <= ready)
+            shares[key] = {w: u for w, u in own.items() if w > ready} | ({ready: joined} if joined else {})
+    return shares
 
 
 def lp_solver() -> pywraplp.Solver:
@@ -277,6 +398,8 @@ class AllocatorLP:
                  ready: dict[str, int]):  # fmt: skip
         self.inp, self.caps, self.day_of, self.todo = inp, caps, day_of, todo
         self.A = len(caps)
+        self.time = [room.time for room in day_rooms(inp)]
+        self.capped = {item.key: item.capped for item in todo}
         self.lp = lp_solver()
         self.effective_due = self.aimed_for(effective_due_days(todo, day_of, caps))
         self.day_prices = self.whole_day_prices()
@@ -285,11 +408,13 @@ class AllocatorLP:
         for item in todo:
             self.add_item(item, ready.get(item.key, 0))
         self.keep_behind_sources()
-        by_day: dict[int, list[pywraplp.Variable]] = {}
-        for (_, d), v in self.y.items():  # once, not the whole table again for each day
-            by_day.setdefault(d, []).append(v)
-        for d, today in sorted(by_day.items()):
-            self.lp.Add(self.lp.Sum(today) <= caps[d])
+        by_day: dict[int, tuple[list[pywraplp.Variable], list[pywraplp.Variable]]] = {}
+        for (key, d), v in self.y.items():  # once, not the whole table again for each day
+            by_day.setdefault(d, ([], []))[0 if self.capped[key] else 1].append(v)
+        for d, (counted, beside) in sorted(by_day.items()):
+            self.lp.Add(self.lp.Sum(counted) <= caps[d])
+            if beside:  # what doesn't count toward the day's most still takes its time
+                self.lp.Add(self.lp.Sum(counted + beside) <= self.time[d])
 
     def aimed_for(self, due: dict[str, int | None]) -> dict[str, int | None]:
         """Work you aim to finish some days early (a project's Finish early) aims for that day here, so the days are
@@ -374,11 +499,12 @@ class AllocatorLP:
         exam held its prep's overflow, so its finish read days after the exam ("Prep runs past the exam") and the weeks
         after counted hours that would never be worked (8 Dec, the user: "do the cutoff"). What doesn't fit before the
         wall is overflow: no room."""
-        released = max(0, self.day_of(item.release_utc)) if item.release_utc is not None else 0
+        released = max(0, self.day_of(item.starts_utc)) if item.starts_utc is not None else 0
         wall = wall_of(item)
         last = self.A if wall is None else min(self.A, self.day_of(wall - 1) + 1)
         for d in range(max(released, ready_day), last):
-            room = self.caps[d] * (1.0 if wall is None else part_before(self.inp.days[d], wall))
+            most = self.caps[d] if item.capped else self.time[d]
+            room = most * (1.0 if wall is None else part_before(self.inp.days[d], wall))
             if room > 0 and self.day_prices[item.key][d] != math.inf:
                 self.y[item.key, d] = self.lp.NumVar(0, min(room, item.need), "")
         self.over[item.key] = self.lp.NumVar(0, item.need, "")
@@ -472,16 +598,36 @@ class AllocatorLP:
 
 
 def apply_quotas(
-    items: Iterable[EngineItem], allocation: Allocation, horizon_end_utc: int, units: Sequence[int] | None = None
+    items: Iterable[EngineItem], allocation: Allocation, horizon_end_utc: int, grid: Grid | None = None
 ) -> None:
-    """Each item's quotas; work due past the horizon is capped at them. `units` (the grid's, per slot) counts locks."""
+    """Each item's quotas; work due past the horizon is capped at them, and at the time you gave it (`put_by_week`)."""
     for item in items:
         item.quotas = dict(allocation.quotas.get(item.key, {}))
         if item.amount == "fixed" and item.due_utc is not None and item.due_utc > horizon_end_utc:
+            put = put_by_week(item, grid) if grid is not None else {}
+            if put and item.shape == "one_sitting":
+                item.quotas = {}  # it's where you put it, whole
+                continue
             # Work due after the horizon goes in only as its quotas say: costing nothing either way, the rest
             # turned up as stray half hours of readings due three weeks later (M15).
             quota = sum(item.quotas.values())
             room = max(quota, item.min_chunk) if quota else 0
-            # What's locked stays: a timer started on next week's paper is work now (its lock had been dropped).
-            locked = int(sum(units[s] for s in item.locked)) if units is not None else 0
-            item.need = min(item.need, max(room, locked))
+            # What you put on the calendar stays, as part of that week's share or past it.
+            fits = item.need - sum(put.values())
+            for week in sorted(item.quotas):
+                more = max(0, min(item.quotas[week] - put.get(week, 0), fits))
+                fits -= more
+                item.quotas[week] = min(item.quotas[week], put.get(week, 0) + more)
+            asked = sum(max(item.quotas.get(week, 0), put.get(week, 0)) for week in {*item.quotas, *put})
+            item.need = min(item.need, max(room, asked))
+
+
+def put_by_week(item: EngineItem, grid: Grid) -> dict[int, int]:
+    """The units of the time you gave an item yourself, by week: locked there, dragged there, or its timer running (23
+    Dec, the audit: only locks counted, so a paper due in four weeks dragged to 3pm, or being worked on, had its block
+    taken away at the next plan). Only where it may go: a pin over an event asks for no time elsewhere."""
+    out: dict[int, int] = {}
+    for s in (item.locked | item.preferred | item.held) & item.allowed_set:
+        week = grid.slots[s].week
+        out[week] = out.get(week, 0) + int(grid.units[s])
+    return out

@@ -73,6 +73,17 @@ export function readTimeRange(text: string, was: Span): Span | null {
     while (to <= from) to += step
     return to
   }
+  // One that runs a day or longer keeps the days it's on: its end stays on the day the old end was (midnight, at that
+  // day's end). The first such time after the start took them off (23 Dec, the audit: a conference Friday 9am to
+  // Sunday 5pm, retyped, ended Friday at 5).
+  if (length >= 1440) {
+    const lastDay = toMin(was.end.slice(0, 10)) - midnight
+    const endWas = toMin(was.end) - midnight - lastDay
+    const from = resolve(first, startWas)
+    const at = resolve(second, endWas)
+    const to = lastDay + (at === 0 && endWas > 0 ? 1440 : at)
+    return to > from ? { start: fromMin(midnight + from), end: fromMin(midnight + to) } : null
+  }
   const loose = (t: Typed) => t.half === null && t.minute < 720
   let from: number
   let to: number

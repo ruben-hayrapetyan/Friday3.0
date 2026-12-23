@@ -258,8 +258,9 @@ final class PhoneLink {
         var steady = snapshot
         steady["made"] = nil
         steady["made_utc"] = nil
-        let still = { (timer: Any?) -> Any? in
-            (timer as? [String: Any])?.filter { $0.key != "minutes" && $0.key != "elapsed_s" } ?? timer
+        let still = { (timer: Any?) -> Any? in  // one with no start said has only its count to be drawn from
+            guard let timer = timer as? [String: Any], timer["started"] is String else { return timer }
+            return timer.filter { $0.key != "minutes" && $0.key != "elapsed_s" }
         }
         steady["timer"] = still(snapshot["timer"])
         steady["alongside"] = (snapshot["alongside"] as? [Any])?.compactMap(still)

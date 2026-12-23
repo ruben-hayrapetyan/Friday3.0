@@ -195,7 +195,8 @@ export function BriefDialog({ onClose }: { onClose: () => void }) {
                 <div key={`${a.item_id}${a.kind}`} className="fr-row" style={{ display: "grid", gridTemplateColumns: "16px minmax(0,1fr)", gap: 10, alignItems: "start", padding: "6px 0" }}>
                   <Icon name="warning" size={14} style={{ color: "var(--fr-warn)", marginTop: 2 }} />
                   <span>
-                    {a.title}: start by {when(a.latest_start, today)}
+                    {/* its latest start is gone by when it can't be finished in time (23 Dec) */}
+                    {a.title}: {a.kind === "triage" ? "doesn't fit before its due" : `start by ${when(a.latest_start, today)}`}
                   </span>
                 </div>
               ))}

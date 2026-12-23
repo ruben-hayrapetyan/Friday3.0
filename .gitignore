@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 .hypothesis/
 .DS_Store
-web/node_modules/
+node_modules
 web/dist/
 # Your own config and secrets, if copied into the repo by mistake
 friday.toml

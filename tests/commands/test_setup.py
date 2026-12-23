@@ -219,3 +219,78 @@ def test_saying_you_are_not_in_school_is_kept(app: App) -> None:
     assert settings(app)["school"] is True
     app.do("setup_save", **answers(app, school=False))
     assert settings(app)["school"] is False and app.do("setup")["answers"]["school"] is False
+
+
+# 23 Dec, the audit: changing one answer changed, or was refused for, what it isn't about
+
+
+def caps(app: App) -> dict[str, float]:
+    return dict(settings(app)["daily_cap"])
+
+
+OWN = dict.fromkeys(("mon", "tue", "wed", "thu", "fri"), 10.0) | {"sat": 3.0, "sun": 0.0}
+
+
+def test_a_normal_day_changed_leaves_each_days_own_limit(app: App) -> None:
+    """Every day became Monday's 10 hours, so weekends filled with work."""
+    app.do("settings_set", key="daily_cap", value=OWN)
+    app.do("setup_save", **answers(app, normal_hours=7))
+    assert caps(app) == OWN and rule(app, "daily_load").params["threshold"] == "7h"
+
+
+def test_a_heavy_day_changed_leaves_the_days_you_keep_lighter(app: App) -> None:
+    app.do("settings_set", key="daily_cap", value=OWN)
+    app.do("setup_save", **answers(app, most_hours=12))
+    assert caps(app) == OWN | dict.fromkeys(("mon", "tue", "wed", "thu", "fri"), 12.0)
+    app.do("setup_save", **answers(app, most_hours=2, normal_hours=2))  # "at most" holds for every day
+    assert caps(app) == dict.fromkeys(OWN, 2.0) | {"sun": 0.0}
+
+
+def test_the_heavy_day_asked_about_is_your_heaviest(app: App) -> None:
+    """With Monday off, the question showed 0 hours, and any change to a normal day made every limit its hours."""
+    app.do("settings_set", key="daily_cap", value=OWN | {"mon": 0})
+    assert answers(app)["most_hours"] == 10
+    app.do("setup_save", **answers(app, normal_hours=7))
+    assert caps(app) == OWN | {"mon": 0}
+
+
+def test_a_normal_day_past_the_heaviest_raises_it(app: App) -> None:
+    app.do("settings_set", key="daily_cap", value=OWN)
+    app.do("setup_save", **answers(app, normal_hours=11))
+    assert caps(app) == OWN | dict.fromkeys(("mon", "tue", "wed", "thu", "fri"), 11.0)
+
+
+@pytest.mark.parametrize(
+    ("name", "number", "answer", "shown"),
+    [("deep_run", 10, "focus_hours", 10), ("finish_early", 14, "finish_early_days", 14),
+     ("weekday_evenings", 7, "evening_free", 7), ("weekends", 12, "weekend_free", 12),
+     ("daily_load", 16, "normal_hours", 16)],
+)  # fmt: skip
+def test_a_rule_set_further_than_setups_own_choices_stops_no_other_answer(
+    app: App, name: str, number: float, answer: str, shown: float
+) -> None:
+    """Changing only the wake time was refused with "focus_hours: Input should be less than or equal to 8"."""
+    app.do("rule_edit", name=name, number=number)
+    assert answers(app)[answer] == shown
+    before = settings(app)["rules"]
+    app.do("setup_save", **answers(app, wake="08:00"))
+    assert settings(app)["sleep"]["mon"].wake == "08:00" and settings(app)["rules"] == before
+
+
+@pytest.mark.parametrize("load_rule", [True, False])
+def test_no_work_at_all_stops_no_other_answer(app: App, load_rule: bool) -> None:
+    app.do("settings_set", key="daily_cap", value=dict.fromkeys(OWN, 0))
+    app.do("rule_set", name="daily_load", enabled=load_rule)
+    app.do("setup_save", **answers(app, brief=False))
+    assert set(caps(app).values()) == {0} and settings(app)["notify"].morning_brief is False
+    assert rule(app, "daily_load").enabled is load_rule
+
+
+def test_a_short_stretch_typed_as_a_rule_stops_no_other_answer(app: App) -> None:
+    rules = [r.model_dump() for r in settings(app)["rules"]]
+    for r in rules:
+        if r["name"] == "deep_run":
+            r["params"] = r["params"] | {"threshold": "25m"}
+    app.do("settings_set", key="rules", value=rules)
+    app.do("setup_save", **answers(app, brief=False))
+    assert rule(app, "deep_run").params["threshold"] == "25m"

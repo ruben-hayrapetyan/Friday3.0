@@ -12,7 +12,7 @@ import numpy as np
 from friday.engine.checker import Violation, check
 from friday.engine.compile import Compiled
 from friday.engine.kernel import init_state, new_state, protected_items, rule_totals
-from friday.engine.moves import add_dependents, chunk_around, relocate
+from friday.engine.moves import add_dependents, chunk_around, relocate, touched_items
 from friday.engine.problem import EngineItem, FixedOcc, Plan, Problem, Solution
 from friday.engine.pwl import Measure, measure_cost
 from friday.engine.rules import BuildContext, price_row
@@ -182,7 +182,7 @@ def relocation(c: Compiled, owner: np.ndarray, slot: int, new_start: int, alread
     i = int(owner[slot])
     a, b = chunk_around(M, st, slot)
     protected = protected_items(M, owner)
-    touched = np.zeros(64, dtype=np.int64)
+    touched = touched_items(M)
     st.counters[0] = 0
     if new_start == a:
         return WhyNot(True, [], {}, new_start)
@@ -241,12 +241,14 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
     start = int(grid.start[s])
     if item.release_utc is not None and start < item.release_utc:
         return "Before its release"
+    if item.focus_utc is not None and start < item.focus_utc:
+        return "Exam focus: it waits until the exam is over"
     if item.window_is_hard and item.due_utc is not None and start >= item.due_utc:
         return "Past its due"
     if item.cutoff_utc is not None and start >= item.cutoff_utc:
         return "Past the last day it can be done late"
     if problem.core[s]:
-        return "Sleep"
+        return night_reason(problem, start, int(grid.end[s]))
     if problem.blocked[s]:
         busy = [f for f in problem.fixed if f.blocks_time and f.blocked_lo < grid.end[s] and f.blocked_hi > start]
         return f"Busy: {event_name(busy[0])}" if busy else "Busy"
@@ -257,6 +259,17 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
         if rule.has_forbid and rule.applies(item) and rule.forbids(item, s):
             return rule.reason
     return "Not allowed there"
+
+
+def night_reason(problem: Problem, start: int, end: int) -> str:
+    """What the night's closed time is there: after "Done with work" the evening is yours, and after waking it's your
+    morning routine (23 Dec, the audit: all of it was called "Sleep")."""
+    night = next((n for n in problem.nights.values() if n.core[0] < end and n.core[1] > start), None)
+    if night is None:
+        return "Sleep"
+    if night.done_utc is not None and start < night.bedtime_utc + night.margin_min:
+        return "You're done with work tonight"
+    return "Your morning routine" if start >= night.wake_utc else "Sleep"
 
 
 def event_name(f: FixedOcc) -> str:

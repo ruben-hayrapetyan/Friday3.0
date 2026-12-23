@@ -121,7 +121,9 @@ def forward(base_url: str, token: str, query_by_get: Callable[[Spec], bool]) -> 
                 preview = "true" if arguments.pop("preview", False) else "false"
                 reply = await client.post(f"/api/c/{name}", params={"preview": preview}, json=arguments)
             elif query_by_get(spec):
-                reply = await client.get(f"/api/q/{name}", params=arguments)
+                # null, "not given" in a tool's own schema, went as an empty value and was refused (23 Dec, the audit)
+                given = {k: v for k, v in arguments.items() if v is not None}
+                reply = await client.get(f"/api/q/{name}", params=given)
             else:
                 reply = await client.post(f"/api/q/{name}", json=arguments)
         body = reply.json()

@@ -11,6 +11,7 @@ from friday.api.views import Happening, Problem
 from friday.commands.registry import Ctx, command, query
 from friday.core import problems as kept_problems
 from friday.core.db import rows
+from friday.core.plain import without_links
 from friday.core.time import format_utc
 from friday.planner.store import kv_get
 
@@ -48,7 +49,8 @@ def commands_since(ctx: Ctx, since: str) -> list[Happening]:
         [ctx.user_id, since],
     ):
         given = {k: v for k, v in json.loads(r["input"]).items() if v not in (None, [], {})}
-        text = " ".join(f"{k}={json.dumps(v)}" for k, v in given.items())[:90]
+        # it's pasted in a bug report: a calendar link's or a webhook's address, its key, stays out (23 Dec, the audit)
+        text = without_links(" ".join(f"{k}={json.dumps(v)}" for k, v in given.items()))[:90]
         undone = f" (undone by C{r['undone_by']})" if r["undone_by"] else ""
         summary = f"C{r['id']} {r['actor']} {r['command']} {text}{undone}"
         out.append(Happening(at=ctx.local(r["at_utc"]) or "", kind="command", summary=summary))
