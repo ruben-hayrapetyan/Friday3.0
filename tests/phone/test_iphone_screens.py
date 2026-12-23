@@ -30,6 +30,11 @@ def test_the_calendars_day_is_set_one_way_so_today_stays_today() -> None:
     assert "self.day = Day.keeping(day, today: today)" in piece("Sources/Screens.swift", "final class Place")
 
 
+def test_the_due_row_keeps_no_ticks_of_its_own() -> None:
+    """After Undo its line stayed crossed out and its circle dead: the snapshot's dues say what's ticked."""
+    assert "@State" not in piece("Sources/Calendar.swift", "struct DueMarks: View")
+
+
 def test_every_all_day_event_opens_its_card() -> None:
     """The day's row, the month's list and the week's list: each a button, as every other event's."""
     row = piece("Sources/Calendar.swift", "struct AllDayRow: View")

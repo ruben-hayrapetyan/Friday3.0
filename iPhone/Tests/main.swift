@@ -3525,5 +3525,26 @@ await test("a new event's day changed after its repeat: it repeats on the new da
     check(day.every == "rrule:FREQ=WEEKLY;BYDAY=FR", "all day, its day changed: \(day.every)")
 }
 
+await test("a due ticked off comes back when the Mac refuses or it's undone (23 Dec, the audit)") {
+    // the Due row kept its own list of what was ticked: after Undo the line stayed crossed out, its circle dead. It draws
+    // the snapshot's dues alone, so they have to say it
+    defer { Clock.hold(nil) }
+    atFixture()
+    let (phone, zone) = await linked()
+    let due = { (phone.shown?.dues ?? []).map(\.itemId).sorted() }
+    check(due() == [1, 4], "both due: \(due())")
+    await phone.done(4)
+    check(due() == [1], "ticked: gone at once")
+    zone.macAnswers(zone.commands[0], ok: false, message: "That's done already")
+    await phone.refresh()
+    check(due() == [1, 4], "refused: due again: \(due())")
+    phone.dismiss(phone.said)
+    await phone.done(4)
+    zone.macAnswers(zone.commands[0], ok: true, message: "Done", id: 77, generation: 9)
+    await phone.refresh()
+    await phone.undo(phone.said!)
+    check(due() == [1, 4], "undone: due again: \(due())")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

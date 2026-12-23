@@ -1118,7 +1118,6 @@ struct DueMarks: View {
     let now: String
     let lanes: Bool
     let open: (Int) -> Void
-    @State private var ticked: Set<Int> = []
 
     struct Opened: Identifiable { let id: Int }
 
@@ -1188,22 +1187,20 @@ struct DueMarks: View {
     }
 
     private func line(_ d: Snapshot.Due) -> some View {
-        let late = d.due < now, done = ticked.contains(d.itemId)
+        let late = d.due < now
         return HStack(spacing: 6) {
-            Button {
-                ticked.insert(d.itemId)  // ticked at once; the Mac's answer takes it away
-                Task { await phone.done(d.itemId) }
-            } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 15))
+            // ticked, it goes from the dues at once (Phone.apply), and comes back undone or refused: nothing of its own to
+            // keep (23 Dec, the audit: after Undo the line stayed crossed out, its circle dead)
+            Button { Task { await phone.done(d.itemId) } } label: {
+                Image(systemName: "circle").font(.system(size: 15))
                     .foregroundStyle(late ? Look.now : Color.secondary)
                     .frame(minWidth: 28, minHeight: 28)
             }
             .buttonStyle(Pressable())
-            .disabled(done)
             .accessibilityLabel("Mark \(d.title) done")
             Button { open(d.itemId) } label: {
                 HStack(spacing: 6) {
-                    Text(d.title).font(.footnote.weight(.medium)).strikethrough(done).lineLimit(1)
+                    Text(d.title).font(.footnote.weight(.medium)).lineLimit(1)
                         .foregroundStyle(late ? Look.now : Look.ink)
                     Text(Day.dueAt(d, s.words)).font(Look.printed(.caption2)).foregroundStyle(.secondary)
                 }
