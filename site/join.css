@@ -118,7 +118,9 @@
 .getting .fine { color: var(--quiet); font-size: 13px; line-height: 1.45; }
 .getting .said { color: var(--ink); }
 .line-box { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.line-box[hidden], .getting [hidden] { display: none; }
+/* hidden is hidden, whatever a part's own layout is (23 Dec, the audit: a form's won, and the download of a version
+   that isn't there showed) */
+.invite [hidden] { display: none !important; }
 .code { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
 .code code { flex: 1; min-width: 0; font: 400 13px/1.5 var(--mono); background: var(--paper); border-radius: 8px; padding: 8px 10px;
   overflow-wrap: anywhere; user-select: all; }

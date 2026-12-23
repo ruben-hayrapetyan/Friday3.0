@@ -61,6 +61,21 @@ def test_the_torn_stub_is_gone_once_it_has_fallen(tmp_path: Path, width: int) ->
     assert drop and float(drop[1]) <= 1.2  # it's hidden after the fall, not during it
 
 
+def test_what_is_hidden_is_hidden_whatever_its_layout() -> None:
+    """`.getting .row form { display: contents }` won over `hidden`, so "Download test users' version" showed with no
+    such version there, and led to a bare "No such download."."""
+    important = {s: body for s, body in css_rules("join.css") if re.search(r"display:[^;]*!important", body)}
+    assert list(important) == [".invite [hidden]"] and "none" in important[".invite [hidden]"]
+    assert '<main class="wrap invite"' in (SITE / "join.html").read_text()
+
+
+def test_the_download_of_a_version_that_isnt_there_is_hidden(tmp_path: Path) -> None:
+    none = {"body": YOURS["body"] | {"downloads": {"mac": None, "linux": None}}}
+    steps = [OPENED, {"see": "['#mac-form', '#mac-public', '#linux-ask', '#linux-none'].map((q) => shows($(q)))"}]
+    assert invite(tmp_path, steps, {"/test/invite": [none]}) == [[False, True, False, True]]
+    assert invite(tmp_path, steps, {"/test/invite": [YOURS]}) == [[True, False, True, False]]
+
+
 def test_too_many_passes_says_what_to_do_on_a_mac_and_shows_how(tmp_path: Path) -> None:
     """It spoke of install lines, which only Linux has."""
     limited = {"status": 429, "body": {"state": "limited"}}
