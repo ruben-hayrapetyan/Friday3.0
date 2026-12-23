@@ -4,7 +4,8 @@ import type { Item } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
 import { pending } from "@/plan/pending"
 import { mealsKey, sleepKey } from "./queries"
-import { clearLanes, inTurn, laneOf, runCommand, runTogether, undoAll, undoLast } from "./useCommand"
+import { whatIf } from "@/whatif/store"
+import { clearLanes, inTurn, laneOf, runCommand, runTogether, type Together, undoAll, undoLast, undoTogether } from "./useCommand"
 
 const items = [{ id: 1, title: "PS5" }, { id: 2, title: "laundry" }] as Item[]
 const withoutItem = (client: QueryClient, input: { id: number }) =>
@@ -118,18 +119,19 @@ describe("several commands as one change (Ask Claude's, a triage option's)", () 
     let id = 20
     const fetch = vi.fn(async (url: string, init: RequestInit) => {
       const name = String(url).split("/api/c/")[1]
+      if (!name) return new Response("{}") // a question, not a command
       if (name === fail) return new Response(JSON.stringify({ field: "id", message: "That item (T9) isn't there any more" }), { status: 422 })
       return new Response(JSON.stringify({ command_id: name === "undo" ? null : ++id, result: { undone: JSON.parse(String(init.body)).command_id } }))
     })
     vi.stubGlobal("fetch", fetch)
     return fetch
   }
-  const sent = (fetch: ReturnType<typeof server>) => fetch.mock.calls.map(([url, init]) => [String(url).split("/api/c/")[1], JSON.parse(String(init.body)).command_id ?? null])
+  const sent = (fetch: ReturnType<typeof server>) => fetch.mock.calls.filter(([url]) => String(url).includes("/api/c/")).map(([url, init]) => [String(url).split("/api/c/")[1], JSON.parse(String(init.body)).command_id ?? null])
 
   it("run in order, and ⌘Z takes them all back, newest first", async () => {
     const { client, toast } = setup()
     const fetch = server()
-    expect(await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }, { command: "pin", input: { id: 2 } }])).toEqual([21, 22])
+    expect(await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }, { command: "pin", input: { id: 2 } }])).toEqual({ ids: [21, 22], staged: [] })
     undoLast(client, toast)
     await vi.waitFor(() => expect(sent(fetch).slice(2)).toEqual([["undo", 22], ["undo", 21]]))
   })
@@ -145,10 +147,63 @@ describe("several commands as one change (Ask Claude's, a triage option's)", () 
   it("undone from the toast, ⌘Z doesn't try them again", async () => {
     const { client, toasts, toast } = setup()
     server()
-    const ids = (await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }])) as number[]
+    const { ids } = (await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }])) as Together
     await undoAll(client, toast, ids)
     undoLast(client, toast)
     expect(toasts.at(-1)?.message).toBe("Nothing to undo")
+  })
+
+  // 23 Dec, the audit: an undo refused looked like one that worked to what offered it
+  it("undone says whether it was", async () => {
+    const { client, toasts, toast } = setup()
+    server()
+    const done = (await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }])) as Together
+    expect(await undoTogether(client, toast, done)).toBe(true)
+    server("undo")
+    expect(await undoTogether(client, toast, done)).toBe(false)
+    expect(toasts.at(-1)?.tone).toBe("error")
+  })
+
+  // 23 Dec, the audit: in What if, "Applied 0 changes", and an Undo that said "Undone" and took nothing back
+  describe("in What if", () => {
+    const start = () => (whatIf.start(), whatIf.here(true))
+    const tried = () => whatIf.get().changes.map((c) => c.command)
+    afterEach(() => (whatIf.stop(), whatIf.here(false)))
+
+    it("what's tried is told from what's made, and undone from both", async () => {
+      const { client, toasts, toast } = setup()
+      const fetch = server()
+      start()
+      whatIf.stage("drop", { id: 4 })
+      const done = (await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }, { command: "done", input: { id: 2 } }, { command: "pin", input: { id: 3 } }])) as Together
+      expect([done.ids, done.staged.length, tried()]).toEqual([[21], 2, ["drop", "edit", "pin"]])
+      whatIf.stage("skip", { id: 5 }) // one tried since stays too
+      expect(await undoTogether(client, toast, done)).toBe(true)
+      expect(tried()).toEqual(["drop", "skip"])
+      expect(sent(fetch).filter(([name]) => name === "undo")).toEqual([["undo", 21]])
+      expect(toasts.at(-1)?.message).toBe("Undone")
+    })
+
+    it("only tried: taken out of What if, and nothing sent; once more, there's nothing to undo", async () => {
+      const { client, toasts, toast } = setup()
+      const fetch = server()
+      start()
+      const done = (await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }])) as Together
+      expect(await undoTogether(client, toast, done)).toBe(true)
+      expect([tried(), toasts.at(-1)?.message]).toEqual([[], "Taken out of What if"])
+      expect(await undoTogether(client, toast, done)).toBe(false)
+      expect(toasts.at(-1)?.message).toBe("Nothing to undo")
+      expect(sent(fetch)).toEqual([])
+    })
+
+    it("a step that fails takes back what was tried before it", async () => {
+      const { client, toast } = setup()
+      server("done")
+      start()
+      whatIf.stage("drop", { id: 4 })
+      expect(await runTogether(client, toast, [{ command: "edit", input: { id: 1 } }, { command: "done", input: { id: 2 } }])).toBeNull()
+      expect(tried()).toEqual(["drop"])
+    })
   })
 })
 

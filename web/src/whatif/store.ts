@@ -129,6 +129,16 @@ export const whatIf = {
     whatIf.remove(state.changes.length - 1)
     return true
   },
+  /** Changes tried together taken back together (Ask's Undo), the last first; how many were still there. One put another
+   * way since is a change of your own by then, and stays. */
+  takeBack(changes: Change[]): number {
+    const before = state.changes.length
+    for (const change of [...changes].reverse()) {
+      const at = state.changes.map((c) => JSON.stringify(c)).lastIndexOf(JSON.stringify(change))
+      if (at >= 0) whatIf.remove(at)
+    }
+    return before - state.changes.length
+  },
   /** Make the changes real, by `send`, which answers with the items each one made, or null when refused. One at a time
    * (23 Dec, the audit: Keep pressed twice made everything twice); a change tried while they're on their way is still
    * being tried after, naming what was kept by the number it has now. */

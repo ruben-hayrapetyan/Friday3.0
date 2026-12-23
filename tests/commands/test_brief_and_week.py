@@ -144,6 +144,40 @@ def test_the_brief_leaves_out_what_you_arent_going_to(app: App) -> None:
     assert [f["title"] for f in brief["fixed"]] == ["lecture"] and "1 fixed" in brief["summary"]
 
 
+def test_the_brief_opened_later_counts_what_is_left_and_not_what_is_done(app: App) -> None:
+    """23 Dec, the audit: opened at 11:30, the brief still listed the essay done at 10 under "What matters today", "not
+    today" beside its hour, and counted it: "2 h of work planned"."""
+    essay = app.do("add", text="essay due mon 23:00 ~1h")["item"]["id"]
+    problems = app.do("add", text="problem set due mon 23:00 ~1h")["item"]["id"]
+    app.do("pin", id=essay, start="2026-10-19T09:00", kind="locked")
+    app.do("pin", id=problems, start="2026-10-19T10:15", kind="locked")
+    replan(app.conn, app.now_utc)
+    brief = app.do("brief")
+    assert brief["summary"].startswith("2 h of work planned")
+    app.at("2026-10-19T10:05").do("done", id=essay)
+    for again in (False, True):  # before the next plan, and after it
+        if again:
+            replan(app.conn, app.now_utc)
+        brief = app.do("brief")
+        assert [(r["title"], r["planned_min"]) for r in brief["rocks"]] == [("problem set", 60)]
+        assert brief["summary"].startswith("1 h of work planned") and "essay" not in brief["text"]
+
+
+def test_the_brief_says_what_is_left_of_the_days_work(app: App) -> None:
+    """What's gone by undone is still today's: listed with its hour, but not counted as ahead."""
+    essay = app.do("add", text="essay due mon 23:00 ~1h")["item"]["id"]
+    problems = app.do("add", text="problem set due mon 23:00 ~1h")["item"]["id"]
+    app.do("pin", id=essay, start="2026-10-19T09:00", kind="locked")
+    app.do("pin", id=problems, start="2026-10-19T14:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T11:30")
+    brief = app.do("brief")
+    assert {r["title"]: r["planned_min"] for r in brief["rocks"]} == {"essay": 60, "problem set": 60}
+    assert brief["summary"].startswith("1 h of work left today")
+    app.at("2026-10-19T14:30")
+    assert app.do("brief")["summary"].startswith("0.5 h of work left today")
+
+
 def test_a_breaks_brief_leaves_out_the_class_it_pauses(app: App) -> None:
     app.do("add", title="CS 2110", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00", every="mon")
     app.do("add", text="dentist at mon 15:00 for 1h")

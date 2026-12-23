@@ -413,7 +413,10 @@ function Attention({ first, days }: { first: string; days: number }) {
       sub: `${i.due ? `due ${when(i.due, today)} · ` : ""}${i.planned === false ? "not planned" : `planned about ${lateBy(i.hours)} late`}${i.waits_for ? ` · waits for ${i.waits_for}` : ""}`,
       onOpen: () => navigate(`/todo?item=${i.item_id}`),
     }))
-    notes.push({ tone: "mark", icon: "clock-countdown", text, action: { label: "See options", run: () => setDialog("triage") }, list })
+    // To the to-dos themselves: what gives is worked out for hard deadlines only, and said "Everything fits" of these
+    // (23 Dec, the audit).
+    const action = slipping.length === 1 ? { label: "Open it", run: () => navigate(`/todo?item=${slipping[0].item_id}`) } : { label: "See them", run: () => navigate("/todo") }
+    notes.push({ tone: "mark", icon: "clock-countdown", text, action, list })
   }
   // A day past its most isn't late work: said plainly, as the Load ahead says a week, with ways to lighten it (15 Nov:
   // its "See options" opened what gives when work is late, which said everything fits). Only today and later: a day gone

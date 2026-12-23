@@ -109,10 +109,16 @@ export function lightAt(minutes: number): Light {
   }
 }
 
-/** Minutes from `from` to `to` going forward through the day (the walk's time only goes on), or back when `back`. */
+const NEAR = 120 // minutes: a stop this little the other way is the same day's
+
+/** Minutes from `from` to `to` going forward through the day (the walk's time only goes on), or back when `back`. A stop
+ * a little the other way is those few minutes, not the rest of the day round (23 Dec, the audit: from the start's 6:40
+ * to your room at 6:30, noon and midnight went by in a second). */
 export function timeStep(from: number, to: number, back: boolean): number {
   const ahead = (((to - from) % 1440) + 1440) % 1440
-  return back ? -((((from - to) % 1440) + 1440) % 1440) : ahead
+  const behind = (((from - to) % 1440) + 1440) % 1440
+  if (back) return ahead > 0 && ahead < NEAR ? ahead : -behind
+  return behind > 0 && behind < NEAR ? -behind : ahead
 }
 
 // ---- the Preetham sky, as three.js's Sky shader computes it, for one direction ---------------------------------------

@@ -147,8 +147,10 @@ export function lookedAgo(at: string | null | undefined, now: Date): string {
   if (minutes < 1) return "Looked just now"
   if (minutes < 60) return `Looked ${minutes} minute${minutes === 1 ? "" : "s"} ago`
   const hours = Math.round(minutes / 60)
-  if (hours < 24) return `Looked ${hours} hour${hours === 1 ? "" : "s"} ago`
-  const days = Math.round(hours / 24)
+  // by the calendar, as people count them (23 Dec, the audit: 35 hours, two nights ago, was "yesterday")
+  const date = (d: Date) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000)
+  const days = date(now) - date(then)
+  if (hours < 24 || days < 1) return `Looked ${hours} hour${hours === 1 ? "" : "s"} ago`
   if (days === 1) return "Looked yesterday"
   if (days < 7) return `Looked ${days} days ago`
   const day = new Date(then.getTime() - then.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) // this machine's date
