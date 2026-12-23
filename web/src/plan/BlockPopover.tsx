@@ -163,7 +163,7 @@ export function BlockPopover() {
               <span style={{ width: 6, height: 6, borderRadius: "50%", background: dot, boxShadow: `0 0 calc(8px * var(--g-accent)) ${dot}` }} />
               {event ? [event.calendar ?? "Event", event.area].filter(Boolean).join(", ") : [item?.area, item?.preset].filter(Boolean).join(", ") || "No tag"}
             </div>
-            <div className="fr-h" style={{ fontSize: 28, lineHeight: 1.05 }}>
+            <div className="fr-h" style={{ fontSize: 28, lineHeight: 1.05, overflowWrap: "anywhere" }}>
               {b.title}
             </div>
             <div className="tnum" style={{ color: "var(--color-neutral-300)" }}>

@@ -264,3 +264,12 @@ describe("a to-do's card while it's timed", () => {
     expect(left()).toBe("2h expected · 1h 20m left")
   })
 })
+
+describe("a title with no spaces, a long address", () => {
+  it("wraps inside the card", async () => {
+    const title = `https://example.com/${"a".repeat(120)}`
+    await openCard({}, title)
+    const card = document.querySelector(".fr-block-card") as HTMLElement
+    expect(within(card).getByText(title).style.overflowWrap).toBe("anywhere")
+  })
+})

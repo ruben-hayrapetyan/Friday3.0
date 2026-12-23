@@ -85,3 +85,20 @@ describe("time you just shoved", () => {
     expect(scrolled.mock.calls.map(([to]) => to.block)).toEqual(["center"])
   })
 })
+
+describe("words too long for a narrow column", () => {
+  it("a running timer's title ends in an ellipsis and its time stays whole", async () => {
+    open([], { answers: { status: { timer: { item_id: 9, title: "Read chapters nine to twelve", elapsed_s: 3600 }, alongside: [] }, now: { current_source: "timer", current: { title: "Read chapters nine to twelve" } } } })
+    const title = await screen.findByText(/Read chapters nine to twelve/)
+    expect(title.style.textOverflow).toBe("ellipsis")
+    const time = screen.getByText(/1:00:00/)
+    expect(time).not.toBe(title)
+    expect(time.style.flex).toMatch(/^(none|0 0 auto)$/)
+  })
+  it("a ghost's too", async () => {
+    const { client } = open([])
+    await act(() => new Promise((r) => setTimeout(r, 30)))
+    act(() => setGhosts(client, [block("16:00", "17:00")]))
+    expect((await screen.findByText("Essay")).style.textOverflow).toBe("ellipsis")
+  })
+})

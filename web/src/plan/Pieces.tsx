@@ -461,6 +461,7 @@ export function GhostBox({ p }: { p: Placed<Block> }) {
         fontSize: 12,
         fontWeight: 500,
         overflow: "hidden",
+        textOverflow: "ellipsis",
         whiteSpace: "nowrap",
       }}
     >

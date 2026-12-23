@@ -327,8 +327,10 @@ function TimerBox({ title, top, seconds, shown, lane, lanes }: { title: string; 
         boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent)",
       }}
     >
-      <span data-timer-lane={lane}>
-        ● {title} · {hms(seconds)}
+      {/* a long title ends in an ellipsis, so its time always shows (23 Dec, the audit: a narrow column cut both) */}
+      <span data-timer-lane={lane} style={{ display: "flex" }}>
+        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>● {title}</span>
+        <span className="tnum" style={{ flex: "none", whiteSpace: "pre" }}>{` · ${hms(seconds)}`}</span>
       </span>
     </div>
   )
