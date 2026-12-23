@@ -123,6 +123,9 @@ def write_plan(
     # The day's past blocks carry over: a replan mustn't lose what was planned earlier. Not while you were asleep or
     # getting ready this morning, nor since tonight's "Done with work" or "Going to bed" (`away`): that didn't happen.
     past = past_blocks(conn, saved, snapshot.now_utc, away(snapshot))
+    # Nor is anything deleted while Friday planned (an add undone, a repeat's times made again) in the plan: saving its
+    # blocks broke in the database, and the plan was lost (23 Dec). The next plan, already asked for, sees the change.
+    there = {r[0] for r in conn.execute("SELECT id FROM items WHERE user_id = ?", [snapshot.user_id])}
     conn.executemany(
         "INSERT INTO blocks (plan_id, user_id, item_id, start_utc, end_utc, cost, tentative) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -137,6 +140,7 @@ def write_plan(
                 int(b.tentative),
             )
             for b in joined(past, plan.blocks, snapshot)
+            if b.item_id in there
         ],
     )
     if plan.status == "current":
