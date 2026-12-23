@@ -49,9 +49,12 @@ export function timerStarted(client: QueryClient, input: { id?: number; alongsid
   // (22 Nov: Resume on "Math read 17.5" showed Math 1920 HW 11, planned then, for the seconds a busy Mac took).
   client.setQueryData<Now>(["now"], (n) => {
     if (!n) return n
-    if (n.current?.item_id === id || !it) return { ...n, current_source: "timer" }
-    // until its own block ends when one is on now, else until what's left of it runs out, as the server says
     const nowAt = nowMin()
+    // the block you're in, timed: from now, as its count is, not from when it was planned (23 Dec, the audit: "Timing
+    // since 1pm" beside 0:00, until the server answered)
+    if (n.current?.item_id === id) return { ...n, current: n.current_source === "timer" ? n.current : { ...n.current, start: fromMin(nowAt) }, current_source: "timer" }
+    if (!it) return { ...n, current_source: "timer" }
+    // until its own block ends when one is on now, else until what's left of it runs out, as the server says
     const own = it.blocks.find((b) => toMin(b.start) <= nowAt + 15 && toMin(b.end) > nowAt)
     const end = own ? own.end : fromMin(nowAt + Math.max(15, it.left ?? 60))
     const current = { key: `T${id}@${fromMin(nowAt)}`, item_id: id, title: it.title, area: it.area, preset: it.preset, start: fromMin(nowAt), end, fixed: false }
@@ -99,12 +102,26 @@ export function started(s: Status, id: number, alongside: boolean, title: string
   return { ...s, timer, alongside: alongside || replaces !== null ? others : [] }
 }
 
-/** Stopped: that one goes (`id`, else the timer), and the one started last of the rest is the timer. */
+/** Stopped: that one goes (`id`, else the timer), and the one started last of the rest is the timer, and what's on now
+ * (23 Dec, the audit: with one still going, the bar said "Free until 4pm" until the server answered). */
 export function timerStopped(client: QueryClient, input: { id?: number | null; done?: boolean } | null): void {
   const s = client.getQueryData<Status>(["status"])
   const wasTimer = !s?.timer || input?.id == null || input.id === s.timer.item_id
   client.setQueryData<Status>(["status"], (x) => x && stopped(x, input?.id ?? null))
-  if (input?.done && wasTimer) client.setQueryData<Now>(["now"], (n) => n && { ...n, current: null })
+  if (!wasTimer) return
+  const goesOn = s && stopped(s, input?.id ?? null).timer
+  if (goesOn?.item_id != null) client.setQueryData<Now>(["now"], (n) => n && { ...n, current: timed(client, goesOn), current_source: "timer" })
+  else if (input?.done) client.setQueryData<Now>(["now"], (n) => n && { ...n, current: null })
+}
+
+/** What a timer is on, as the bar's current: from when it was started, until what's left of it runs out. */
+function timed(client: QueryClient, t: Timer): NonNullable<Now["current"]> {
+  const id = t.item_id as number
+  const it = known(client, id)
+  const start = t.started ?? fromMin(nowMin())
+  const own = it?.blocks.find((b) => toMin(b.start) <= nowMin() + 15 && toMin(b.end) > nowMin())
+  const end = own?.end ?? fromMin(nowMin() + Math.max(15, (it?.left ?? 60) - (t.minutes ?? 0)))
+  return { key: `T${id}@${start}`, item_id: id, title: it?.title ?? t.title ?? "", area: it?.area ?? null, preset: it?.preset ?? null, start, end, fixed: false }
 }
 
 export function stopped(s: Status, id: number | null): Status {
@@ -126,12 +143,13 @@ export function markedOpen(client: QueryClient, input: { id?: number } | null): 
 /** What an edit says, set at once on the item in every list and detail the page holds (17 Dec: a row's new name or due
  * waited for the list to be read again): the fields that are the item's as they are, and how long it takes, with what's
  * left of it (22 Dec: "Friday decides" waited, and looked as if it did nothing). */
-const EDITED = ["title", "due", "notes", "certainty", "firmness", "long_term", "preset", "release"] as const
+const EDITED = ["title", "due", "notes", "certainty", "firmness", "long_term", "preset", "release", "area", "background", "buffer_before_min", "buffer_after_min", "expires"] as const
 
 export function itemEdited(client: QueryClient, input: Record<string, unknown> | null): void {
   const id = input?.id
   if (typeof id !== "number") return
   const said = Object.fromEntries(EDITED.filter((k) => k in (input ?? {})).map((k) => [k, input?.[k]])) as Partial<Item>
+  if (typeof said.expires === "boolean") said.pointless_late = said.expires // as you say, whatever its kind does
   const length = lengthSaid(client, id, input?.duration_min)
   if (!Object.keys(said).length && !length) return
   const set = (item: Item): Item => (item.id === id ? { ...item, ...said, ...(length && relengthened(item, length)) } : item)
