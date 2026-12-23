@@ -380,7 +380,7 @@ struct DayTimeline: View {
         let top = p.top + (mine?.grab == .bottom ? 0 : by)
         let length = max(15, p.length + (mine?.grab == .top ? -by : mine?.grab == .bottom ? by : 0))
         let held = lifted.map { Day.same($0, b) } == true || mine != nil
-        let canMove = movable(b)
+        let canMove = movable(b) || mine != nil  // one in hand stays so, its end gone by meanwhile
         let size = CGSize(width: wide, height: max(CGFloat(length) * Self.hour / 60 - 2, 18))
         BlockTile(block: b, s: s, past: b.end <= now && b.look != "running" && b.look != "eating",
                   height: CGFloat(length) * Self.hour / 60, width: wide)
@@ -388,12 +388,12 @@ struct DayTimeline: View {
             .contentShape(Rectangle())
             .blockHold(canMove, size: size) { dy in  // held: lifted, then where the finger takes it
                 let from = change?.from ?? b
-                place.hold(true)
+                hold(true)
                 lifted = from
                 change = Change(from: from, grab: .move, dy: dy)
             } ended: { dy in
                 let from = change?.from ?? b
-                place.hold(false)
+                hold(false)
                 change = nil
                 let moved = Self.kept(Self.snapped(dy), .move, from, on: day, axis: axis)  // within the day (18 Dec)
                 if moved != 0 { lifted = nil; commit(from, start: moved, end: moved) }  // let go elsewhere: moved
@@ -433,20 +433,26 @@ struct DayTimeline: View {
             .frame(width: 13, height: 13)
             .frame(width: 44, height: 30)  // a thumb's target
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged {
-                    place.hold(true)
-                    change = Change(from: change?.from ?? b, grab: grab, dy: $0.translation.height)
-                }
-                .onEnded { value in
-                    let from = change?.from ?? b
-                    place.hold(false)
-                    change = nil
-                    let moved = Self.kept(Self.snapped(value.translation.height), grab, from, on: day, axis: axis)
-                    if moved != 0 { commit(from, start: grab == .top ? moved : 0, end: grab == .bottom ? moved : 0) }
-                })
+            // at a touch, and by the block's own gesture: SwiftUI's drag says nothing of one taken back (a call, the
+            // block gone), and the hold stayed on: no swipe turned the day (23 Dec)
+            .blockHold(true, size: CGSize(width: 44, height: 30), after: 0) { dy in
+                hold(true)
+                change = Change(from: change?.from ?? b, grab: grab, dy: dy)
+            } ended: { dy in
+                let from = change?.from ?? b
+                hold(false)
+                change = nil
+                let moved = Self.kept(Self.snapped(dy), grab, from, on: day, axis: axis)
+                if moved != 0 { commit(from, start: grab == .top ? moved : 0, end: grab == .bottom ? moved : 0) }
+            }
             .accessibilityLabel(grab == .top ? "Its start" : "Its end")
             .accessibilityIdentifier(grab == .top ? "handle.top" : "handle.bottom")
+    }
+
+    /// A finger on a block or an edge of it, or off it: no swipe turns the day (Place), and the day stands still (Phone).
+    private func hold(_ on: Bool) {
+        place.hold(on)
+        phone.hold(on)
     }
 
     /// A block's new time saved as the Mac saves a drag: work pinned there (locked if it was), an event given it.
@@ -461,9 +467,13 @@ struct DayTimeline: View {
 /// A block held, then dragged: UIKit's long press, as Calendar's, so a swipe that starts on a block scrolls the day
 /// (12 Dec, the user: "the scrolling is a little buggy either it doesn't work or its not smooth"; SwiftUI's long press
 /// then drag kept the touch: a swipe begun on any block didn't scroll). Moved before it's held, it's a scroll; held a
-/// moment, the block is the finger's until it's let go.
+/// moment, the block is the finger's until it's let go. An edge's is the same, held at a touch.
+///
+/// Where the finger is comes from UIKit, never the block: iOS takes a hold back when its block goes, and SwiftUI stops the
+/// app when a block that's gone is asked where the finger is on it (23 Dec).
 struct BlockHoldGesture: UIGestureRecognizerRepresentable {
     let size: CGSize  // the block's, on the screen: a hold counts only inside it
+    let after: TimeInterval  // held this long: a hold
     let moved: (CGFloat) -> Void  // how far down from where it was held (up: below zero)
     let ended: (CGFloat) -> Void
 
@@ -476,12 +486,12 @@ struct BlockHoldGesture: UIGestureRecognizerRepresentable {
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let press = UILongPressGestureRecognizer()
-        press.minimumPressDuration = 0.35
+        press.minimumPressDuration = after
         return press
     }
 
     func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
-        let y = context.converter.location(in: .global).y  // the block moves under the finger: the screen's
+        let y = press.location(in: nil).y  // the block moves under the finger: the window's
         let hold = context.coordinator
         switch press.state {
         case .began:
@@ -507,9 +517,9 @@ struct BlockHoldGesture: UIGestureRecognizerRepresentable {
 
 extension View {
     /// Held and dragged, the block moves (BlockHoldGesture), on the block itself: `size` is its frame's.
-    @ViewBuilder func blockHold(_ enabled: Bool, size: CGSize, moved: @escaping (CGFloat) -> Void,
+    @ViewBuilder func blockHold(_ enabled: Bool, size: CGSize, after: TimeInterval = 0.35, moved: @escaping (CGFloat) -> Void,
                                 ended: @escaping (CGFloat) -> Void) -> some View {
-        if enabled { gesture(BlockHoldGesture(size: size, moved: moved, ended: ended)) } else { self }
+        if enabled { gesture(BlockHoldGesture(size: size, after: after, moved: moved, ended: ended)) } else { self }
     }
 }
 

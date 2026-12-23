@@ -134,6 +134,7 @@ final class Phone: ObservableObject {
     private var snapshotFields: [String: String]?  // the snapshot shown, as it came: what's kept
     private var refreshing = false
     private var again = false
+    private var still: (shown: Snapshot, with: Set<String>)?  // while a finger holds a block (hold): what showed, the changes in it
 
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
@@ -171,10 +172,22 @@ final class Phone: ObservableObject {
         sample ? ("Kept on this phone (a sample)", "Kept here") : ("Sending to your Mac", "Sending")
     }
 
+    /// A finger took hold of a block or its edge, or let it go. While it holds one the day stands still, as Calendar's
+    /// does: what the Mac sends meanwhile is read and kept, and shows once it's let go (23 Dec: a new plan took the block
+    /// from under the finger, and the drag with it).
+    func hold(_ on: Bool) {
+        if on {
+            if still == nil, let shown { still = (shown, Set(sent.map(\.id))) }
+        } else if still != nil {
+            objectWillChange.send()
+            still = nil
+        }
+    }
+
     /// The snapshot with the changes made here on top: what every screen shows.
     var shown: Snapshot? {
-        guard var shown = snapshot else { return nil }
-        for each in sent {
+        guard var shown = still?.shown ?? snapshot else { return nil }
+        for each in sent where still?.with.contains(each.id) != true {
             let applied = Phone.apply(each.change, to: shown, local: each.local)
             // in a snapshot already but for the plan's blocks: only those (the list, the timer are the snapshot's own,
             // with any change made after it, as a to-do opened again after it was done)
@@ -691,17 +704,19 @@ final class Phone: ObservableObject {
                 if b.itemId == itemId && (key == nil || b.key == key) { b.pinned = how }
                 return b
             }
-        case .moved(let key, _, let start, let end, let how):
-            s.plan.blocks = s.plan.blocks.map { b in
-                var b = b
-                if b.key == key {  // its key names its start: a new one where it was let go
-                    b.key = "\(key.split(separator: "@").first ?? "T")@\(start)"
-                    b.start = start
-                    b.end = end
-                    b.pinned = how
-                }
-                return b
-            }
+        case .moved(let key, let itemId, let start, let end, let how):
+            // the block held; when a new plan came while it was (23 Dec), the item's block that starts where it was let go
+            // (the Mac's pin, or the plan's own), else its nearest to where it was that isn't pinned, timed or done
+            let mine = s.plan.blocks.indices.filter { s.plan.blocks[$0].itemId == itemId && !s.plan.blocks[$0].isFixed }
+            let free = mine.filter { let b = s.plan.blocks[$0]; return b.pinned == nil && b.look == nil && b.state == nil }
+            let was = key.split(separator: "@").last.map(String.init) ?? start
+            let away = { (at: Int) in abs(Words.minutes(from: was, to: s.plan.blocks[at].start) ?? .max) }
+            guard let at = s.plan.blocks.firstIndex(where: { $0.key == key })
+                ?? mine.first(where: { s.plan.blocks[$0].start == start }) ?? free.min(by: { away($0) < away($1) }) else { break }
+            s.plan.blocks[at].key = "\(key.split(separator: "@").first ?? "T")@\(start)"  // it names its start
+            s.plan.blocks[at].start = start
+            s.plan.blocks[at].end = end
+            s.plan.blocks[at].pinned = how
         case .eventEdited(let id, let title, let start, let end, let location, let notes, let alert):
             s.plan.fixed = s.plan.fixed.map { e in
                 var e = e
