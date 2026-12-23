@@ -100,6 +100,15 @@ enum Lists {
         var showsOverdue = false
     }
 
+    /// Add a to-do's text as it changes from `was` to `now`: what the field says then, and whether it's added. Return is
+    /// one new line and nothing else; lines pasted become one, and wait to be looked at (23 Dec, the audit: "Buy milk" and
+    /// "Call mom" were added as "Buy milkCall mom").
+    static func typed(_ was: String, _ now: String) -> (text: String, adds: Bool) {
+        guard now.contains(where: \.isNewline) else { return (now, false) }
+        if now.filter(\.isNewline).count == 1, now.filter({ !$0.isNewline }) == was { return (was, true) }
+        return (now.split(whereSeparator: \.isNewline).joined(separator: " "), false)
+    }
+
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
     static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
 

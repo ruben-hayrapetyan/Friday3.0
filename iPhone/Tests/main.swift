@@ -3788,6 +3788,18 @@ await test("other ways: stopped says so, one sitting is one, and old ones are pl
     check(OtherWays.stale(one, now: after(11)) && !OtherWays.stale(one, now: after(5)), "stopped, the same")
 }
 
+await test("Return adds a to-do; lines pasted wait to be looked at (23 Dec, the audit)") {
+    // "Buy milk" and "Call mom" pasted were one to-do, "Buy milkCall mom", added before you could look
+    check(Lists.typed("Buy milk", "Buy milk\n") == ("Buy milk", true), "Return")
+    check(Lists.typed("Buy milk", "Buy\n milk") == ("Buy milk", true), "Return in the middle")
+    check(Lists.typed("Buy mil", "Buy milk") == ("Buy milk", false), "a letter")
+    for lines in ["Buy milk\nCall mom", "Buy milk\r\nCall mom", "Buy milk\n\nCall mom"] {
+        check(Lists.typed("", lines) == ("Buy milk Call mom", false), "pasted: \(Lists.typed("", lines))")
+    }
+    check(Lists.typed("Tue: ", "Tue: Buy milk\nCall mom") == ("Tue: Buy milk Call mom", false), "after what was there")
+    check(Lists.typed("", "Buy milk\n").adds == false, "one line, copied with its end")
+}
+
 await test("a widget with no plan yet says to open Friday, never a made-up next thing (23 Dec, the audit)") {
     let none = Glance.noPlan
     check(none.kind == .nothing && none.nothingWords == "Open Friday to see your day", "\(none.kind) \(none.title)")

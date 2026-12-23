@@ -202,10 +202,14 @@ struct TodoRow: View {
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens it")
-        .accessibilityAction(named: isDone ? "Reopen" : "Mark done") {
-            Task { isDone ? await phone.reopen(todo.id) : await phone.done(todo.id) }
+        .accessibilityActions {  // its swipes, when it has them (23 Dec, the audit: the Mac refused one still being sent)
+            if !sending {
+                Button(isDone ? "Reopen" : "Mark done") {
+                    Task { isDone ? await phone.reopen(todo.id) : await phone.done(todo.id) }
+                }
+                if !isDone { Button("Start the timer") { Task { await phone.start(todo.id, todo.title) } } }
+            }
         }
-        .accessibilityAction(named: "Start the timer") { Task { await phone.start(todo.id, todo.title) } }
         .accessibilityIdentifier("todo.row")
         .swipeActions(edge: .leading) {
             if !sending && !isDone {
@@ -254,10 +258,10 @@ struct AddSheet: View {
                     .autocorrectionDisabled()  // quick add's shorthand ("~20m", "hw 3 due fri") stays as typed
                     .submitLabel(.done)
                     .onSubmit(add)
-                    .onChange(of: typed) { _, now in  // Return adds it, as on the Mac (a line that grows has no submit)
-                        guard now.contains("\n") else { return }
-                        typed = now.replacingOccurrences(of: "\n", with: "")
-                        add()
+                    .onChange(of: typed) { was, now in  // Return adds it, as on the Mac (a line that grows has no submit)
+                        let (text, adds) = Lists.typed(was, now)
+                        if text != now { typed = text }
+                        if adds { add() }
                     }
                     .accessibilityIdentifier("todo.add")
                 Text("Type it as on your Mac: “Essay ~2h due fri” is two hours of essay, due Friday.")

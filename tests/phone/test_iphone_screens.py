@@ -181,6 +181,14 @@ def test_the_island_wears_fridays_appearance_whichever_is_drawn_first() -> None:
     assert "Look.wear(state.look)" in piece("Glances/Shared/GlanceViews.swift", "struct TimerMore: View")
 
 
+def test_voiceovers_actions_on_a_to_do_are_its_swipes() -> None:
+    """A to-do still being sent has no swipes, and one done has no Start: the Mac refused both."""
+    row = piece("Sources/Todo.swift", "struct TodoRow: View")
+    actions = after(row, ".accessibilityActions {").split('.accessibilityIdentifier("todo.row")')[0]
+    assert "if !sending {" in actions and 'if !isDone { Button("Start the timer")' in actions
+    assert ".accessibilityAction(named:" not in row
+
+
 def test_a_glances_tap_closes_what_covers_it() -> None:
     """The Now sheet, or a card, stayed over the day the widget asked for: Place holds what's open, and closes it."""
     place = piece("Sources/Screens.swift", "final class Place")
