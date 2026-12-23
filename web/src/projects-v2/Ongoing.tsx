@@ -6,6 +6,7 @@ import { type QueryClient, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { query } from "@/api/client"
 import { Chip, H, Icon } from "@/components/fr/controls"
+import { DayBox } from "@/components/fr/DayBox"
 import { useAreas } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { dayLabel, dur, weekday } from "@/lib/format"
@@ -107,7 +108,6 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
   const [newTag, setNewTag] = useState("")
   const toggle = (k: typeof open) => setOpen(open === k ? null : k)
   const [sure, setSure] = useState(false)
-  const [until, setUntil] = useState("")
   const tint = color(o.area, "Goal")
   const w = o.week
   const weeks = [...o.past, ...(w ? [w] : [])]
@@ -198,8 +198,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           />
           <label style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", fontSize: 12, color: "var(--color-neutral-300)" }}>
             Or until
-            {/* a date before tomorrow is a year still being typed, not a pause */}
-            <input type="date" className="input" min={tomorrow} value={until} onChange={(e) => (setUntil(e.target.value), e.target.value >= tomorrow && (set({ id: o.id, paused_until: e.target.value }), setOpen(null)))} aria-label="Paused until a date" style={{ padding: "2px 6px", minHeight: 0, fontSize: 12, width: 140 }} />
+            <DayBox className="input" min={tomorrow} value="" onSave={pick((d: string) => set({ id: o.id, paused_until: d }))} label="Paused until a date" style={{ padding: "2px 6px", minHeight: 0, fontSize: 12, width: 140 }} />
           </label>
         </SettingRow>
         <SettingRow label="A short week" value={o.as_before ? `Each week starts fresh for now; once you change a setting here, ${carry.desc}` : `${carry.label}: ${carry.desc}`} open={open === "carry"} onToggle={() => toggle("carry")}>
