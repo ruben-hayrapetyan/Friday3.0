@@ -8,6 +8,7 @@ wouldn't take carries the reason. Claude never plans: the engine does (DESIGN §
 """
 
 import json
+import logging
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -18,12 +19,16 @@ from friday.commands.inbox import record_spend, spend_check
 from friday.commands.registry import REGISTRY, Ctx, command
 from friday.core.db import one, rows
 from friday.core.items import FieldError
+from friday.core.plain import plain, without_links
 from friday.core.recurrence import next_occurrence, occurrences
 from friday.core.textnorm import plain_words
 from friday.core.time import format_local, format_utc, parse_local
 from friday.ingest import llm
+from friday.ingest.extract import MAX_TOKENS
 from friday.planner.hidden import hidden_series
 from friday.planner.store import area_names
+
+log = logging.getLogger("friday.commands")
 
 ANYTHING = (
     "add",
@@ -172,9 +177,33 @@ def ask_claude(ctx: Ctx, inp: AskClaudeInput) -> AskClaudeOut:
         raise FieldError("text", llm.missing(ctx.settings["llm"]))
     spend_check(ctx)
     allowed = RULES if inp.purpose == "rule" else ANYTHING
-    reply = client.messages.create(
+    try:
+        reply = asked(ctx, client, inp)
+    except Exception as error:  # an outage, a limit, a sign-in: the AI's to say, not Friday's to have broken (23 Dec)
+        log.warning("the AI didn't answer: %s: %s", type(error).__name__, without_links(str(error))[:300])
+        raise FieldError("text", plain(error, "The AI", again=False)) from error
+    used = reply.usage.input_tokens + reply.usage.output_tokens
+    record_spend(ctx.conn, ctx.user_id, ctx.today.isoformat(), used)
+    text = next((b.text for b in reply.content if getattr(b, "type", "") == "text"), "")
+    # An answer that ran out of room is cut wherever it had got to: part of a list isn't what you asked for. Said, not
+    # raised, so that what it cost is still counted (23 Dec, the audit: "(JSONDecodeError)" for forty birthdays).
+    if getattr(reply, "stop_reason", None) == "max_tokens":
+        who = llm.spoken(ctx.settings["llm"])
+        said = f"That's too much for {who} to answer in one go: ask for it in smaller parts."
+        return AskClaudeOut(reply=said, actions=[])
+    try:
+        answer = json.loads(text) if text else {}
+    except json.JSONDecodeError as error:
+        raise FieldError("text", plain(error, "The AI", again=False)) from error
+    is_event = lambda name, given: touches_event(ctx, name, given)  # noqa: E731
+    return proposals(answer, allowed, is_event, llm.spoken(ctx.settings["llm"]), Held(ctx))
+
+
+def asked(ctx: Ctx, client: Any, inp: AskClaudeInput) -> Any:
+    """The question put to the AI, and its answer as it comes."""
+    return client.messages.create(
         model=ctx.settings["llm"].model,
-        max_tokens=4000,
+        max_tokens=MAX_TOKENS,
         system=SYSTEM
         + (
             "\n\nThis was typed as a rule. A rule for how to plan is rule_add, settings_set or a daily break; but if"
@@ -187,12 +216,6 @@ def ask_claude(ctx: Ctx, inp: AskClaudeInput) -> AskClaudeOut:
             {"role": "user", "content": [{"type": "text", "text": context(ctx) + "\n\nThe student asks:\n" + inp.text}]}
         ],
     )
-    used = reply.usage.input_tokens + reply.usage.output_tokens
-    record_spend(ctx.conn, ctx.user_id, ctx.today.isoformat(), used)
-    text = next((b.text for b in reply.content if getattr(b, "type", "") == "text"), "")
-    answer = json.loads(text) if text else {}
-    is_event = lambda name, given: touches_event(ctx, name, given)  # noqa: E731
-    return proposals(answer, allowed, is_event, llm.spoken(ctx.settings["llm"]), Held(ctx))
 
 
 EVENT_COMMANDS = ("edit", "drop", "repeat")

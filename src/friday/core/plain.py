@@ -42,8 +42,9 @@ def status_of(error: BaseException) -> int | None:
     return None
 
 
-def plain(error: BaseException, who: str = "It") -> str:
-    """`who` is what failed, as the sentence should start: "Google", "The AI", "The calendar link"."""
+def plain(error: BaseException, who: str = "It", again: bool = True) -> str:
+    """`who` is what failed, as the sentence should start: "Google", "The AI", "The calendar link". `again`: whether
+    Friday tries again by itself; what you asked for yourself, only you do (23 Dec, the audit: Ask Claude)."""
     kind = type(error).__name__
     said = str(error)
     status = status_of(error)
@@ -51,21 +52,22 @@ def plain(error: BaseException, who: str = "It") -> str:
     if said and (kind == "LookupError" or type(error).__module__.startswith("friday.")):
         return said[0].upper() + said[1:]
     if status is not None:
-        return by_status(status, who, said)
+        return by_status(status, who, said, again)
+    then = "Friday tries again by itself" if again else "Try again in a moment"
     if "Timeout" in kind or isinstance(error, TimeoutError):
-        return f"{who} didn't answer in time. Friday tries again by itself."
+        return f"{who} didn't answer in time. {then}."
     if kind in ("ConnectError", "ConnectionError", "RemoteProtocolError", "APIConnectionError") or isinstance(
         error, ConnectionError
     ):
-        return f"{who} couldn't be reached. Friday tries again by itself; if it lasts, check the address in Settings."
+        return f"{who} couldn't be reached. {then}; if it lasts, check the address in Settings."
     if kind == "JSONDecodeError" or "Expecting value" in said:
-        return f"{who} answered with something Friday couldn't read. Friday tries again by itself; {DETAILS}."
+        return f"{who} answered with something Friday couldn't read. {then}; {DETAILS}."
     # What it said is kept, short and without links: a model's refusal ("tool_choice is not supported") is the reason.
     reason = f"{kind}: {without_links(said)[:160]}" if said else kind
-    return f"{who} failed in a way Friday didn't expect ({reason}). Friday tries again by itself; {DETAILS}."
+    return f"{who} failed in a way Friday didn't expect ({reason}). {then}; {DETAILS}."
 
 
-def by_status(status: int, who: str, said: str) -> str:
+def by_status(status: int, who: str, said: str, again: bool = True) -> str:
     if status in (401, 403):
         if who == "The AI":
             return f"The AI refused the key ({status}). Check or replace it in Settings → AI."
@@ -78,9 +80,10 @@ def by_status(status: int, who: str, said: str) -> str:
         gone = "it may have moved or been deleted. Check it in Settings → Integrations."
         return f"{who} isn't there any more (404): {gone}"
     if status == 429:
-        return f"{who} asked Friday to slow down (429: too many requests). Friday waits and tries again by itself."
+        then = "Friday waits and tries again by itself" if again else "Try again in a few minutes"
+        return f"{who} asked Friday to slow down (429: too many requests). {then}."
     if status >= 500:
-        later = "Friday tries again by itself; nothing to do unless it lasts."
+        later = "Friday tries again by itself; nothing to do unless it lasts." if again else "Try again in a moment."
         return f"{who} had a problem on its side ({status}). {later}"
     return f"{who} said no ({status}); {DETAILS}."
 
