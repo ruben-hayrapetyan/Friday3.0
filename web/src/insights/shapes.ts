@@ -1,6 +1,7 @@
 // What the Insights page works out before drawing: which blocks two versions of a day place differently, the span
 // the day's mini columns cover, and a suggested set of weights in words.
 
+import { weekday } from "@/lib/format"
 import { clockTime, toMin } from "@/lib/time"
 
 export interface Piece {
@@ -78,4 +79,16 @@ export function sides(changes: Change[]): { more: Weighed[]; less: Weighed[] } {
 /** "×1.2", "×0.02": a factor to two significant figures. */
 export function times(factor: number): string {
   return `×${Number(factor.toPrecision(2))}`
+}
+
+/** How far Friday is from learning a meal: the most days any one meal has, weekdays and weekends apart, skipped days
+ * counted, as the server learns them (learn/meals.py). */
+export function sameMealDays(days: { date: string; meals?: { kind: string }[] }[]): number {
+  const seen = new Map<string, Set<string>>()
+  for (const d of days)
+    for (const m of d.meals ?? []) {
+      const of = `${m.kind} ${["Sat", "Sun"].includes(weekday(d.date)) ? "weekends" : "weekdays"}`
+      seen.set(of, (seen.get(of) ?? new Set()).add(d.date))
+    }
+  return Math.max(0, ...[...seen.values()].map((dates) => dates.size))
 }
