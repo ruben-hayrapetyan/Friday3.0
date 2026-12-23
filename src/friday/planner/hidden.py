@@ -82,11 +82,16 @@ def written_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
     return {r["item_id"]: names.get(r["calendar_id"]) for r in found}
 
 
-def calendar_names(conn: sqlite3.Connection, user_id: int) -> set[str]:
-    """Every calendar Friday reads, by name: Google's, the Mac's and calendar links."""
+def calendar_names(conn: sqlite3.Connection, user_id: int, read: bool = True) -> set[str]:
+    """Every calendar Friday reads, by name: Google's, the Mac's and calendar links; or those it knows and doesn't read
+    (switched off, or only saved to)."""
     marks = ", ".join("?" * len(CALENDAR_KINDS))
-    found = rows(conn, f"SELECT name FROM sources WHERE user_id = ? AND kind IN ({marks})", [user_id, *CALENDAR_KINDS])
-    return {r["name"] for r in found if r["name"]}
+    found = rows(
+        conn,
+        f"SELECT name, max(enabled) AS read FROM sources WHERE user_id = ? AND kind IN ({marks}) GROUP BY name",
+        [user_id, *CALENDAR_KINDS],
+    )
+    return {r["name"] for r in found if r["name"] and bool(r["read"]) == read}
 
 
 def event_calendars(conn: sqlite3.Connection, user_id: int) -> dict[int, str]:
