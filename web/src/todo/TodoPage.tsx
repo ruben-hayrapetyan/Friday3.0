@@ -111,17 +111,19 @@ export function TodoPage() {
   const RowOf = compact ? CompactOrSending : RowOrSending
   const added = (id: number) => setFresh((was) => [...was, id])
   const select = (id: number | null) => setParams({ ...(id ? { item: String(id) } : {}), ...(list !== "Short term" ? { list } : {}) }, { replace: true })
-  const pickList = (next: List) => setParams(next === "Short term" ? {} : { list: next }, { replace: true })
+  // another list: what was picked on this one is let go (23 Dec, the audit: a drag there took them along, unseen)
+  const pickList = (next: List) => (setPicked([]), setAnchor(null), setParams(next === "Short term" ? {} : { list: next }, { replace: true }))
   // Several at once: ⌘ (or Ctrl) adds one, Shift a run, ⌘A all shown; a plain click goes back to one task's detail.
   const [picked, setPicked] = useState<number[]>([])
   const [anchor, setAnchor] = useState<number | null>(null)
   // what ⌘A and Shift pick from: not a to-do still being added (its id below 0)
   const order = (list === "Due" ? [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string)).map((i) => i.id) : groups.flatMap((g) => g.items.map((i) => i.id))).filter((id) => id > 0)
-  const pickedItems = items.filter((i) => picked.includes(i.id))
+  const pickedItems = items.filter((i) => picked.includes(i.id)) // those still here: what the bar changes and a drag carries
+  const pickedIds = pickedItems.map((i) => i.id)
   const choose = (id: number, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     const toggle = e.metaKey || e.ctrlKey
     if (!toggle && !e.shiftKey) return (setPicked([]), select(id === selected ? null : id))
-    setPicked(pickWith(order, picked.length ? picked : selected ? [selected] : [], anchor ?? selected, id, toggle, e.shiftKey))
+    setPicked(pickWith(order, pickedIds.length ? pickedIds : selected ? [selected] : [], anchor ?? selected, id, toggle, e.shiftKey))
     setAnchor(id)
     if (selected) select(null)
   }
@@ -228,7 +230,7 @@ export function TodoPage() {
                     {g.items.map((i, n) => (
                       <div key={i.id} style={{ display: "contents" }}>
                         {i.parent_id != null && g.items[n - 1]?.parent_id !== i.parent_id && <StepsHeading step={i} />}
-                        <RowOf item={i} by={by} headed={i.parent_id != null} fresh={fresh.includes(i.id)} selected={i.id === selected} picked={picked.includes(i.id)} onSelect={(e) => choose(i.id, e)} dragging={draggedIds(i.id, picked)} />
+                        <RowOf item={i} by={by} headed={i.parent_id != null} fresh={fresh.includes(i.id)} selected={i.id === selected} picked={picked.includes(i.id)} onSelect={(e) => choose(i.id, e)} dragging={draggedIds(i.id, pickedIds)} />
                       </div>
                     ))}
                     {fill && <AddBox compact onAdded={added} longTerm={list === "Long term"} fill={fill} placeholder={addHint(by, g.name)} />}
@@ -238,7 +240,7 @@ export function TodoPage() {
             )}
             {!groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
             <span className="fr-mono" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
-              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; ⌘-click or Shift-click to pick several; drag one (or one of those picked, and they all go) onto another section to change its kind.
+              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; ⌘-click or Shift-click to pick several{dragWords(list === "Due" ? "Due" : by)}.
             </span>
           </div>
         </div>
@@ -246,6 +248,13 @@ export function TodoPage() {
       </div>
     </>
   )
+}
+
+/** What dragging a row does in this view, as the page's foot says it: nothing by when, or on Due (23 Dec, the audit:
+ * "to change its kind" was said in every view). */
+function dragWords(by: GroupBy | "Due"): string {
+  if (by !== "Kind" && by !== "Tag") return ""
+  return `; drag one (or one of those picked, and they all go) onto another section to ${by === "Kind" ? "change its kind" : "give it that tag"}`
 }
 
 /** What the Due view lists: work with a due date, not each day's meals and habits (personal's Due page held tasks). */
