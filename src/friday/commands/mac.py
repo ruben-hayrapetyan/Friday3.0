@@ -19,11 +19,11 @@ from dataclasses import replace
 from datetime import date, datetime
 from typing import Any
 
-from friday.api.commands import Changed, MacCalendar, MacEvent, MacSyncInput, MacWrittenInput
+from friday.api.commands import CalendarSetInput, Changed, MacCalendar, MacEvent, MacSyncInput, MacWrittenInput
 from friday.api.types import Empty
 from friday.api.views import GoogleCalendarOut, MacWriteOut
 from friday.commands.ahead import from_mac, keep, read_ahead, window_end
-from friday.commands.calendars import editable, natural, source_of
+from friday.commands.calendars import calendar_set, editable, natural, source_of
 from friday.commands.eventwrites import (
     MAX_TRIES,
     alarms,
@@ -87,6 +87,7 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
     seed(ctx, inp.calendars, named)
     keep_one_offs(ctx, inp.events)
     put(ctx, "mac_calendars", listed)
+    stop_reading_the_plan(ctx, plans_copy(ctx, inp.calendars))
     put(ctx, "mac_events", events)
     put(ctx, "mac_window", window | {"until": min(window["until"], cut)})
     if window["until"] > cut:  # a Mac app that reads past Friday's weeks
@@ -473,10 +474,36 @@ def default_on(c: MacCalendar, google: set[str]) -> bool:
     return c.type not in OFF_TYPES and c.name not in google
 
 
+def plans_copy(ctx: Ctx, calendars: list[MacCalendar]) -> set[str]:
+    """This Mac's calendars that look like the plan Friday publishes to Google, there because the same account is on
+    the Mac: called "Friday", in an account that isn't iCloud. Google's own list leaves it out by its id; here there's
+    only the name, so one starts off, or stops once, and you can switch it on (23 Dec, the audit: read back as events,
+    the plan was planned round, published again, and read back again)."""
+    if not (kv_get(ctx.conn, "gcal_publish", {}, ctx.user_id) or {}).get("calendar"):
+        return set()
+    return {c.id for c in calendars
+            if c.name == "Friday" and c.type not in ("local", *OFF_TYPES) and c.account != "iCloud"}  # fmt: skip
+
+
+def stop_reading_the_plan(ctx: Ctx, copies_of_it: set[str]) -> None:
+    """One already read when publishing began stops, its events with it: once, so switched back on it stays on."""
+    for calendar in copies_of_it:
+        source = source_of(ctx, calendar, "mac")
+        config = json.loads(source["config"]) if source else {}
+        if source is None or config.get("plans_copy"):
+            continue
+        if source["enabled"]:
+            calendar_set(ctx, CalendarSetInput(id=calendar, on=False, mac=True))
+            source = source_of(ctx, calendar, "mac") or source
+        config = json.loads(source["config"]) | {"plans_copy": True}
+        ctx.db.update("sources", {"id": source["id"]}, {"config": json.dumps(config)})
+
+
 def seed(ctx: Ctx, calendars: list[MacCalendar], named: dict[str, str]) -> None:
     """A calendar seen for the first time becomes a source; after that Settings decides. A renamed one keeps its
     source and takes the new name."""
     google = {c["name"] for c in kv_get(ctx.conn, "google_calendars", [], ctx.user_id)}
+    the_plan = plans_copy(ctx, calendars)
     for c in calendars:
         source = source_of(ctx, c.id, "mac")
         listed = {x.id for x in calendars}
@@ -491,8 +518,8 @@ def seed(ctx: Ctx, calendars: list[MacCalendar], named: dict[str, str]) -> None:
                 config = json.loads(stale[0]["config"]) | {"calendar": c.id}
                 ctx.db.update("sources", {"id": stale[0]["id"]}, {"config": json.dumps(config)})
                 continue
-            config = json.dumps({"calendar": c.id})
-            on = default_on(c, google)
+            config = json.dumps({"calendar": c.id} | ({"plans_copy": True} if c.id in the_plan else {}))
+            on = default_on(c, google) and c.id not in the_plan
             name = free_name(ctx, named[c.id])  # a calendar renamed away may still hold it until it's seen below
             ctx.db.insert("sources", {"kind": "mac", "name": name, "config": config, "trusted": 1, "enabled": int(on)})
         elif source["name"] != named[c.id]:

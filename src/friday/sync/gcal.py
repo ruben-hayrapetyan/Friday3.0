@@ -289,6 +289,7 @@ def event_body(block: Block) -> dict[str, Any]:
         "start": {at: block.start},
         "end": {at: block.end},
         "status": "tentative" if block.tentative else "confirmed",
+        "transparency": "transparent",  # free, as on the Mac: read back from anywhere, it blocks no time (23 Dec)
         "description": block.link or "",
         "extendedProperties": {"private": {KEY: block.key}},
     }
@@ -302,6 +303,7 @@ def same(event: dict[str, Any], body: dict[str, Any]) -> bool:
     return (
         event.get("summary") == body["summary"]
         and event.get("status") == body["status"]
+        and event.get("transparency") == body["transparency"]
         and (event.get("description") or "") == body["description"]
         and moment(event.get("start", {})) == moment(body["start"])
         and moment(event.get("end", {})) == moment(body["end"])
