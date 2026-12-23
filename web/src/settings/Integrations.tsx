@@ -624,7 +624,7 @@ function Ai() {
 function Feeds() {
   const { today } = useShell()
   const sources = (useInbox().data?.sources ?? []).filter((s) => s.kind === "ics" && !s.service) // a service's own links are in its box (C96)
-  const edit = useCommand("source_edit", { label: () => "Saved" })
+  const [pasting, setPasting] = useState<number | null>(null) // the broken link whose new one is asked for
   const remove = useCommand("source_remove", { label: () => "Removed" })
   return (
     <Card icon="rss" title="Course feeds" note="Calendar links from Canvas or your school. New dates go to your Inbox.">
@@ -636,8 +636,8 @@ function Feeds() {
             <span style={{ fontSize: 12, color: f.last_error ? (offline(f.last_error) ? "var(--fr-warn)" : "var(--fr-due)") : "var(--color-neutral-500)" }}>{f.last_error ? readable(f.last_error) : (f.last_sync ? `Read ${when(f.last_sync, today)}` : "Not read yet")}</span>
           </span>
           <span style={{ display: "flex", gap: 6 }}>
-            {f.last_error && !offline(f.last_error) && (
-              <button className="btn btn-secondary" onClick={() => { const next = window.prompt("New calendar link"); if (next) edit({ id: f.id, url: next }) }} style={{ fontSize: 12 }}>
+            {f.last_error && !offline(f.last_error) && pasting !== f.id && (
+              <button className="btn btn-secondary" onClick={() => setPasting(f.id)} style={{ fontSize: 12 }}>
                 Paste new link
               </button>
             )}
@@ -645,6 +645,7 @@ function Feeds() {
               Remove
             </button>
           </span>
+          {pasting === f.id && <NewLink id={f.id} name={f.name} onDone={() => setPasting(null)} />}
         </div>
       ))}
       <div className="fr-row" style={{ paddingTop: 10 }}>
@@ -654,7 +655,44 @@ function Feeds() {
   )
 }
 
-/** A box to paste a calendar feed's link into, named after its site ("canvas"). */
+/** The new link of one that stopped working, asked for in its row (23 Dec, the audit: the browser's own prompt, which the
+ * Mac app's window doesn't have, so nothing happened there). */
+function NewLink({ id, name, onDone }: { id: number; name: string; onDone: () => void }) {
+  const edit = useCommand("source_edit", { label: () => "Saved" })
+  const [busy, once] = useOnce()
+  const [url, setUrl] = useState("")
+  const save = () => once(async () => isFeedLink(url) && (await edit({ id, url: feedUrl(url) })) && onDone())
+  return (
+    <span style={{ gridColumn: "2 / -1", display: "flex", gap: 6 }}>
+      <input
+        className="input"
+        autoFocus
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save()
+          if (e.key !== "Escape") return
+          e.preventDefault() // closes this box, not the popup it's in
+          onDone()
+        }}
+        placeholder="New calendar link"
+        aria-label={`New link for ${name}`}
+        spellCheck={false}
+        style={{ flex: 1, maxWidth: 380, padding: "5px 8px", minHeight: 0 }}
+      />
+      <button className="btn btn-secondary" disabled={!isFeedLink(url) || busy} onClick={save} style={{ fontSize: 12 }}>
+        Save
+      </button>
+      <button className="btn btn-ghost" onClick={onDone} style={{ fontSize: 12 }}>
+        Cancel
+      </button>
+    </span>
+  )
+}
+
+/** Whether a box holds a link at all. */
+const isFeedLink = (link: string) => /^(https?|webcal):\/\//i.test(link.trim())
+
 /** A calendar link as Friday fetches it: a webcal:// link (Canvas's, Outlook's) is the same address over https. */
 export function feedUrl(link: string): string {
   return link.trim().replace(/^webcal:\/\//i, "https://")
@@ -682,7 +720,7 @@ export function AddFeed({ trusted = false }: { trusted?: boolean }) {
   return (
     <div style={{ display: "flex", gap: 6 }}>
       <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Calendar link" aria-label="Calendar link" style={{ flex: 1, maxWidth: 380, padding: "5px 8px", minHeight: 0 }} />
-      <button className="btn btn-secondary" disabled={!/^(https?|webcal):\/\//i.test(url.trim()) || busy} onClick={() => once(async () => (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))} style={{ fontSize: 12 }}>
+      <button className="btn btn-secondary" disabled={!isFeedLink(url) || busy} onClick={() => once(async () => (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))} style={{ fontSize: 12 }}>
         Add feed
       </button>
     </div>

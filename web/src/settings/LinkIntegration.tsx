@@ -9,6 +9,8 @@ import { useInbox } from "@/inbox/InboxPage"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import type { Entry } from "./gallery"
+import { readable } from "./GoogleConnect"
+import { useOnce } from "./Held"
 
 interface Source {
   id: number
@@ -57,17 +59,19 @@ export function LinkIntegration({ entry }: { entry: Entry }) {
   const { today } = useShell()
   const [link, setLink] = useState("")
   const steps = entry.link!
-  const submit = async () => {
-    if (!looksLikeALink(link)) return
-    const name = freeName(entry.name, links.map((s) => s.name))
-    if (await add({ name, url: asFetchable(link), service: entry.id })) setLink("")
-  }
+  const [busy, once] = useOnce() // Enter twice, the second was refused as a link you have already (23 Dec, the audit)
+  const submit = () =>
+    once(async () => {
+      if (!looksLikeALink(link)) return
+      const name = freeName(entry.name, links.map((s) => s.name))
+      if (await add({ name, url: asFetchable(link), service: entry.id })) setLink("")
+    })
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {mine.map((s) => (
         <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: s.last_error ? "var(--fr-warn)" : undefined }}>
-            {s.name}: {s.last_error ?? (s.last_sync ? `read ${when(s.last_sync, today)}` : "reading it within the minute")}
+            {s.name}: {s.last_error ? readable(s.last_error) : (s.last_sync ? `read ${when(s.last_sync, today)}` : "reading it within the minute")}
           </span>
           <button className="btn btn-secondary" onClick={() => remove({ id: s.id })} style={{ fontSize: 12 }}>
             Remove
@@ -97,7 +101,7 @@ export function LinkIntegration({ entry }: { entry: Entry }) {
           placeholder="https://… or webcal://…"
           style={{ flex: 1, minWidth: 0, padding: "5px 8px", minHeight: 0, fontSize: 13 }}
         />
-        <button className="btn btn-primary" onClick={submit} disabled={!looksLikeALink(link)} style={{ fontSize: 12 }}>
+        <button className="btn btn-primary" onClick={submit} disabled={!looksLikeALink(link) || busy} style={{ fontSize: 12 }}>
           Add
         </button>
       </div>

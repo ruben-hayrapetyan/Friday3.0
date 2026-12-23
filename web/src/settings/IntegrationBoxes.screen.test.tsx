@@ -146,6 +146,53 @@ describe("the AI's check", () => {
   })
 })
 
+describe("a calendar link that stopped working", () => {
+  // 23 Dec, the audit: Paste new link asked through the browser's own prompt, which the Mac app's window doesn't have:
+  // nothing happened there, and in a browser a webcal link or any text was saved and never worked
+  it("takes its new link in its row, as adding one does, and Cancel leaves it", async () => {
+    await withSources([source({ id: 41, kind: "ics", name: "canvas", last_error: "Canvas said: 404" }), source({ id: 42, kind: "ics", name: "piazza", last_sync: "2026-11-11T08:00:00" })])
+    undo.push(answer("source_edit", () => done({ message: "Saved" })))
+    window.prompt = () => null // the Mac app's answer
+    const { user, dialog } = await openBox(/^Calendar links/, "Calendar links")
+    expect(within(dialog).getAllByRole("button", { name: "Paste new link" })).toHaveLength(1) // only the broken one's
+    sent.length = 0
+    await user.click(within(dialog).getByRole("button", { name: "Paste new link" }))
+    let box = within(dialog).getByRole("textbox", { name: "New link for canvas" })
+    expect(document.activeElement).toBe(box)
+    await user.type(box, "https://canvas.example/old")
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(within(dialog).queryByRole("textbox", { name: "New link for canvas" })).toBeNull()
+    expect(within(dialog).getByText("Canvas said: 404")).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Paste new link" }))
+    box = within(dialog).getByRole("textbox", { name: "New link for canvas" })
+    const save = within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement
+    await user.type(box, "hello{Enter}")
+    expect(save.disabled).toBe(true)
+    expect(sends("source_edit")).toHaveLength(0)
+    await user.clear(box)
+    await user.type(box, " webcal://canvas.example/new.ics{Enter}")
+    expect((await waitForSent("source_edit")).body).toEqual({ id: 41, url: "https://canvas.example/new.ics" })
+    await waitFor(() => expect(within(dialog).queryByRole("textbox", { name: "New link for canvas" })).toBeNull())
+  })
+
+  it("keeps a link Friday refuses in the box to correct, and Escape closes the box, not the popup", async () => {
+    await withSources([source({ id: 41, kind: "ics", name: "canvas", last_error: "Canvas said: 404" })])
+    undo.push(answer("source_edit", () => refused("url", "that isn't a calendar link")))
+    const { user, dialog } = await openBox(/^Calendar links/, "Calendar links")
+    await user.click(within(dialog).getByRole("button", { name: "Paste new link" }))
+    const box = within(dialog).getByRole("textbox", { name: "New link for canvas" }) as HTMLInputElement
+    await user.type(box, "https://canvas.example/x")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitForSent("source_edit")
+    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false))
+    expect(box.value).toBe("https://canvas.example/x")
+    await user.click(box)
+    await user.keyboard("{Escape}")
+    expect(within(dialog).queryByRole("textbox", { name: "New link for canvas" })).toBeNull()
+    expect(screen.getByRole("dialog", { name: "Calendar links" })).toBe(dialog)
+  })
+})
+
 describe("pressed twice, once", () => {
   // 23 Dec, the audit: "Apple Reminders" and "Apple Reminders 2", and a school link refused although it was added
   it("connects what the Mac app reads one time", async () => {
@@ -164,6 +211,31 @@ describe("pressed twice, once", () => {
     } finally {
       held.restore()
     }
+  })
+
+  it("adds a school's link one time", async () => {
+    undo.push(answer("source_add", () => done({ message: "Added" })))
+    const held = holdCommand("source_add")
+    try {
+      const { user, dialog } = await openBox("Moodle")
+      sent.length = 0
+      const box = within(dialog).getByLabelText("Moodle's calendar link")
+      await user.type(box, "https://moodle.example/cal.ics{Enter}{Enter}")
+      expect((within(dialog).getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true)
+      held.release()
+      await waitFor(() => expect((box as HTMLInputElement).value).toBe(""))
+      expect(sends("source_add")).toHaveLength(1)
+    } finally {
+      held.restore()
+    }
+  })
+})
+
+describe("a school's calendar link", () => {
+  it("says no internet in words", async () => {
+    await withSources([source({ id: 7, kind: "ics", name: "Moodle", service: "moodle", last_error: OFFLINE })])
+    const { dialog } = await openBox(/^Moodle/, "Moodle")
+    expect(within(dialog).getByText(`Moodle: ${OFFLINE_SAID}`)).toBeTruthy()
   })
 })
 
