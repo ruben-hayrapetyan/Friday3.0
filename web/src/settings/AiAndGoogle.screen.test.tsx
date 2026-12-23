@@ -6,7 +6,7 @@
 
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { friday, waitForSent } from "@/test/friday"
+import { friday, sent, waitForSent } from "@/test/friday"
 import { answer, answered, done, openIntegration, refused } from "./screen.test.helpers"
 
 const undo: (() => void)[] = []
@@ -119,13 +119,14 @@ describe("an open model on this Mac", () => {
   const running = { running: true, warning: "Runs on this Mac: the model is downloaded here.", catalog, others: [{ name: "mine:latest", label: "mine:latest", size_gb: null, note: "", here: true, friday: false }], download: null, active: "llama3.2:3b" }
 
   it("says what it costs, and that Ollama isn't running", async () => {
+    // only looked at: the AI you had stays until a model here is in use (23 Dec, the audit; it was saved on the click)
     undo.push(answer("local_models", () => ({ json: { ...running, running: false, catalog: [], others: [] } })))
-    const { user, dialog, client } = await openBox("AI, Ready")
+    const { user, dialog } = await openBox("AI, Ready")
+    sent.length = 0
     await user.click(within(within(dialog).getByRole("radiogroup", { name: "Which AI" })).getByRole("radio", { name: /^On this Mac/ }))
-    expect((await waitForSent("settings_set")).body).toEqual({ key: "llm", value: { provider: "local" } })
-    await answered(client)
     expect(await within(dialog).findByText("Runs on this Mac: the model is downloaded here.")).toBeTruthy()
     expect(within(dialog).getByText(/Ollama runs the models. It isn't running here/)).toBeTruthy()
+    expect(sent.filter((s) => s.name === "settings_set")).toEqual([])
   })
 
   it("lists the models, which is in use, and downloads one", async () => {

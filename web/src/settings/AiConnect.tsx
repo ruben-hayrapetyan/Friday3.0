@@ -89,13 +89,19 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   const demo = !!useStatus().data?.demo
   const save = useCommand("settings_set", { label: () => "Saved" })
   const refresh = useRefresh()
-  const local = useLocal(ai.provider === "local")
+  // On this Mac only opens its models: choosing one switches Friday to it once it's here, and until then the AI you had
+  // stays (23 Dec, the audit: the click alone saved it, with no model yet, so mail waited unread)
+  const [looking, setLooking] = useState(false)
+  const picking = looking && !!llm && llm.provider !== "local"
+  const local = useLocal(picking || ai.provider === "local")
   const [leaving, setLeaving] = useState<Provider | null>(null) // asked first: Friday's own download goes
   if (!llm) return null
+  const shown = picking ? "local" : llm.provider
   const choose = async (provider: Provider) => {
-    if (provider === llm.provider) return
+    setLooking(provider === "local")
+    if (provider === llm.provider || provider === "local") return
     const going = friday(local.data, llm)
-    if (going && provider !== "local") return setLeaving(provider)
+    if (going) return setLeaving(provider)
     await save({ key: "llm", value: { provider } })
     refresh()
   }
@@ -112,13 +118,13 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         // In setup (29 Oct): its cards, each service's mark on it
         <div className="st-cards" role="radiogroup" aria-label="Which AI">
           {CHOICES.map((c, i) => (
-            <Card key={c.id} on={c.id === llm.provider} glyph={<Icon name={MARKS[c.id][0]} fill size={22} />} hue={MARKS[c.id][1]} title={c.title} badge={c.id === "muse" ? "preview" : undefined} note={c.note} onPick={() => choose(c.id)} i={i} />
+            <Card key={c.id} on={c.id === shown} glyph={<Icon name={MARKS[c.id][0]} fill size={22} />} hue={MARKS[c.id][1]} title={c.title} badge={c.id === "muse" ? "preview" : undefined} note={c.note} onPick={() => choose(c.id)} i={i} />
           ))}
         </div>
       ) : (
         <div role="radiogroup" aria-label="Which AI" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 8 }}>
           {CHOICES.map((c) => {
-            const on = c.id === llm.provider
+            const on = c.id === shown
             return (
               <button
                 key={c.id}
@@ -158,12 +164,14 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         />
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {llm.provider === "claude" && <ClaudeSetup ai={ai} />}
-        {["openai", "gemini", "grok", "muse"].includes(llm.provider) && <ServiceSetup key={llm.provider} llm={llm} ai={ai} keyFrom={chosen.keyFrom} />}
-        {llm.provider === "compatible" && <OtherSetup llm={llm} ai={ai} />}
-        {llm.provider === "local" && <LocalSetup llm={llm} local={local.data} />}
-        {!(llm.provider === "local" && local.data?.download?.status === "downloading") && <Status ai={ai} />}
-        {ai.ready && <AiCheck />}
+        {shown === "claude" && <ClaudeSetup ai={ai} />}
+        {["openai", "gemini", "grok", "muse"].includes(shown) && <ServiceSetup key={shown} llm={llm} ai={ai} keyFrom={chosen.keyFrom} />}
+        {shown === "compatible" && <OtherSetup llm={llm} ai={ai} />}
+        {shown === "local" && <LocalSetup llm={llm} local={local.data} />}
+        {/* while you look at the models, that the AI you have still reads; what it lacks is said under it, not here */}
+        {!(shown === "local" && local.data?.download?.status === "downloading") && !(picking && !ai.ready) && <Status ai={ai} />}
+        {/* a check is of one AI and model: another chosen, the last one's "works" goes (23 Dec, the audit) */}
+        {ai.ready && !picking && <AiCheck key={[llm.provider, llm.model, llm.small_model, llm.base_url, ai.via].join(" ")} />}
       </div>
     </div>
   )
