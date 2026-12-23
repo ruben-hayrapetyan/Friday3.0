@@ -234,7 +234,10 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(containing("Seminar paper").exists)
         shot("5-inbox")
         app.buttons["Leave it late"].firstMatch.tap()
-        XCTAssert(app.staticTexts["Nothing waiting."].waitForExistence(timeout: 2), "answered at once")
+        XCTAssert(app.buttons["Leave it late"].waitForNonExistence(timeout: 2), "answered at once")
+        // the sample's suggestions still wait on the Mac: never "Nothing waiting." over them (23 Dec, the audit)
+        XCTAssert(containing("suggestions wait in Friday's Inbox on your Mac").exists)
+        XCTAssertFalse(app.staticTexts["Nothing waiting."].exists)
         XCTAssert(app.descendants(matching: .any)["toast"].waitForExistence(timeout: 90), "the Mac's answer")
         XCTAssert(containing("Left it late").exists, "in its words")
     }
@@ -439,7 +442,7 @@ final class FridayPhoneUITests: XCTestCase {
         app.launch()
         let said = app.staticTexts["icloud.unavailable"]
         XCTAssert(said.waitForExistence(timeout: 15))
-        XCTAssert(said.label.hasPrefix("Can't reach iCloud right now"), said.label)
+        XCTAssertEqual(said.label, "The stand-in for iCloud can't be reached. Friday keeps trying.")  // why, said once
         XCTAssert(app.buttons["sample.open"].exists && app.links["privacy"].exists, "the sample to try, the privacy link")
     }
 
