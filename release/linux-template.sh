@@ -19,7 +19,9 @@ install_friday() {
   [ "$(uname -s)" = Linux ] || fail "This line is for Linux. On a Mac, download Friday from @SITE@."
   [ "$(uname -m)" = x86_64 ] || fail "Friday for Linux needs a 64-bit Intel or AMD computer; this one is $(uname -m)."
 
-  work="$(mktemp -d "${TMPDIR:-/tmp}/friday.XXXXXX")"
+  # beside where it goes, not where a Linux keeps passing files: those are often in memory, too small for it (23 Dec)
+  local near="${XDG_CACHE_HOME:-$HOME/.cache}"
+  mkdir -p "$near" && work="$(mktemp -d "$near/friday.XXXXXX")" || fail "it needs a folder in $near to unpack in."
   trap 'rm -rf "$work"' EXIT
   printf 'Downloading Friday %s for Linux (about @LINUX_SIZE@ MB)...\n' "$VERSION"
   if command -v curl >/dev/null; then

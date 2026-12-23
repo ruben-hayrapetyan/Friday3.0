@@ -87,7 +87,7 @@ def test_what_differs_on_linux_is_said_wherever_the_macs_way_is(tmp_path: Path) 
 
 
 def test_what_ubuntu_asks_about_the_package_is_said_beside_it(tmp_path: Path) -> None:
-    """Seen on a real Ubuntu 24.04, 22 Dec: its App Center calls the .deb "Potentially unsafe" and asks "Are you sure?"."""
+    """Seen on a real Ubuntu 24.04, 22 Dec: its App Center calls the .deb "Potentially unsafe"."""
     pages = built(tmp_path, LINUX)
     help_ = pages["help.html"].split('id="linux"')[1]
     card = pages["index.html"].split("<h3>Ubuntu, Debian, Mint</h3>")[1].split("</div>")[0]
@@ -206,7 +206,9 @@ def made(tmp_path: Path, with_linux: bool = True) -> Path:
     if with_linux:
         inside = tmp_path / "friday-9.9.9.0"
         inside.mkdir()
-        (inside / "setup.sh").write_text('#!/bin/bash\necho "setup ran: $#" > "$HOME/ran.txt"\n')
+        (inside / "setup.sh").write_text(
+            '#!/bin/bash\necho "setup ran: $#" > "$HOME/ran.txt"\necho "$0" > "$HOME/where.txt"\n'
+        )
         (inside / "setup.sh").chmod(0o755)
         with tarfile.open(downloads / "Friday-9.9.9-linux-x86_64.tar.gz", "w:gz") as tar:
             tar.add(inside, "friday-9.9.9.0")
@@ -240,7 +242,7 @@ cat "{download}" > "$out"{' && echo more >> "$out"' if changed else ""}
         (bin_ / name).chmod(0o755)
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env = {"PATH": str(bin_), "HOME": str(home), "TMPDIR": str(tmp_path)}
+    env = {"PATH": str(bin_), "HOME": str(home), "TMPDIR": str(tmp_path / "small")}
     return subprocess.run([str(bin_ / "bash")], input=script, capture_output=True, text=True, env=env, timeout=60)
 
 
@@ -253,7 +255,21 @@ def test_the_line_downloads_checks_and_sets_it_up(tmp_path: Path, tool: str) -> 
     assert (tmp_path / "home" / "ran.txt").read_text() == "setup ran: 0\n"
     asked = (tmp_path / "asked.txt").read_text()
     assert "https://friday-scheduler.com/get/Friday-9.9.9-linux-x86_64.tar.gz?via=terminal" in asked
-    assert not list(tmp_path.glob("friday.*"))  # what it unpacked is cleared away
+    unpacked = Path((tmp_path / "home" / "where.txt").read_text().strip()).parent
+    assert (tmp_path / "home" / ".cache") in unpacked.parents and not unpacked.exists()  # cleared away after
+    assert list((tmp_path / "home" / ".cache").iterdir()) == []
+    assert not (tmp_path / "small").exists()
+
+
+def test_the_download_is_unpacked_in_your_home_folder_not_in_tmp(tmp_path: Path) -> None:
+    """23 Dec, the audit: /tmp is in memory on Fedora, Arch and newer Debian, half of it at most: Friday, a gigabyte and
+    more, didn't fit on a computer with 4 GB. It goes to your home folder in the end, so there it's also linked, not
+    copied."""
+    script = made(tmp_path).read_text()
+    assert "/tmp" not in script and "TMPDIR" not in script
+    done = run(tmp_path, script.replace("set -euo pipefail", "set -euo pipefail\nexport XDG_CACHE_HOME=$HOME/other", 1))
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "home" / "where.txt").read_text().startswith(str(tmp_path / "home" / "other"))
 
 
 @pytest.mark.parametrize(
