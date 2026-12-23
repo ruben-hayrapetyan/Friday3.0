@@ -352,6 +352,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
     kept = snapshot.spacing
     if kept is None or work_out_spacing:
         kept = kept_apart(inp, waits, originals, others)
+    kept = kept.among(originals)
     items, waits = brought_closer(list(inp.items), waits, originals, kept.closer)
     items, waits = let_go_of(items, waits, originals, kept.let_go)
     return dataclasses.replace(inp, items=items, dependencies=[*others, *waits], spacing=kept)

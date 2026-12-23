@@ -5,7 +5,7 @@
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -117,6 +117,13 @@ class Spacing:
 
     closer: Mapping[int, int] = field(default_factory=dict)
     let_go: frozenset[int] = frozenset()
+
+    def among(self, ids: Container[int]) -> "Spacing":
+        """Only for these times: the ones still kept apart (23 Dec, the audit: a repeat's gap taken off since the plan
+        was made, Now failed until the next one landed)."""
+        return Spacing(
+            {k: v for k, v in self.closer.items() if k in ids}, frozenset(i for i in self.let_go if i in ids)
+        )
 
     def saved(self) -> dict[str, Any]:
         return {"closer": {str(k): v for k, v in sorted(self.closer.items())}, "let_go": sorted(self.let_go)}
