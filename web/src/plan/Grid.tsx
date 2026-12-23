@@ -12,7 +12,7 @@ import { useToast } from "@/components/Toasts"
 import { useClock, useElapsed } from "@/hooks/useClock"
 import { runCommand } from "@/hooks/useCommand"
 import { moveBlock, retimeEvent } from "@/hooks/useDrop"
-import { useGhosts, useItems, useMeals, useNow, useStatus } from "@/hooks/queries"
+import { useGhosts, useItems, useNow, useStatus } from "@/hooks/queries"
 import { movedSince } from "@/lib/drag"
 import { clock, hms, weekday, when } from "@/lib/format"
 import { type Axis, addDays, fitAxis, fromMin, hourMarks, layout, nowSpan, type Placed, type Span, toMin } from "@/lib/time"
@@ -30,7 +30,7 @@ import { inARow, type Pick, pickOfBlock, pickOfEvent, picks, shifted, usePicks }
 import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
-import { eatenRoutines, pastMeals } from "./pastMeals"
+import { useDrawn } from "./drawn"
 import { laneBox, LEAST_MIN, type Running, runningSpans, timerLanes } from "./timerLanes"
 import { isWholeDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
@@ -101,23 +101,18 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
     const found = selected?.key.startsWith("F") ? fixed.find((f) => f.id === selected.item_id) : undefined
     return found ? pickOfEvent(found) : selected?.key.startsWith("T") ? pickOfBlock(selected) : null
   }
-  // From the wake time to core sleep, stretched for anything earlier or later on these days.
-  // The past as it went: a block a timer sitting covers gives way to the sitting, and a deleted item's goes; blocks
-  // and sittings are laid out together, side by side where they overlap, rather than one drawn over the other.
-  // The meals you ate (Insights → Meals) as done blocks where you ate them; the routine's planned pieces give way.
-  const meals = pastMeals(useMeals().data, plan, now)
-  const eaten = eatenRoutines(meals)
+  const navigate = useNavigate()
+  const onBreak = new Map(calendar.days.filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
+  // Which blocks, sittings and meals are drawn (plan/drawn.ts), laid out together, side by side where they overlap,
+  // rather than one drawn over the other.
+  const { blocks: shown, sessions, meals } = useDrawn(plan, onBreak)
   const eatingKeys = new Set(meals.filter((m) => m.eating).map((m) => m.block.key))
   const mealBlocks = meals.map((m) => m.block)
-  const navigate = useNavigate()
-  const sessions = (plan.sessions ?? []).filter((s) => !eaten.has(s.item_id))
-  // A break day has a list, not times (breaks/BreakDay.tsx): its planned blocks aren't drawn; what you timed is.
-  const onBreak = new Map(calendar.days.filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
-  const shown = plan.blocks.filter((b) => b.state !== "timed" && b.state !== "gone" && !eaten.has(b.item_id) && !onBreak.has(b.start.slice(0, 10)))
   // What you're timing, from when you started to now, laid out with the blocks, sittings and meals of its hours, side
   // by side (11 Dec, the user: "i did some chem prep, then got breakfast ... none of that shows cuz the current timinig
   // is overshadowwing all of that"): drawn over the column, it hid them.
   const running = runningSpans(timerLanes(timer && nowData?.current_source === "timer" ? { key: "main", title: nowData.current?.title ?? "", seconds: elapsed } : null, status?.alongside ?? [], drift), now)
+  // From the wake time to core sleep, stretched for anything earlier or later on these days.
   const axis: Axis = allDay24 ? { startMin: 0, endMin: 1440 } : fitAxis({ startMin: calendar.axis_start_min, endMin: calendar.axis_end_min }, [...fixed, ...plan.blocks, ...sessions, ...mealBlocks, ...running, ...nowSpan(now, dated, dates)], dates)
   const panel = useRef<HTMLDivElement>(null)
   useGlide(panel, plan, dates.join())

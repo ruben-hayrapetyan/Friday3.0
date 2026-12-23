@@ -1,5 +1,6 @@
-// The month view (v22): weeks of day cells with the planned hours, a load bar, dues and the first few blocks. A
-// click opens that day; a click on an event shows it in the popover, as the week does. Blocks exist only inside the planning horizon, so later days show fixed items and dues.
+// The month view (v22): weeks of day cells with the planned hours, a load bar, dues and the first few things the week
+// draws there (plan/drawn.ts). A click opens that day; a click on an event shows it in the popover, as the week does.
+// Blocks exist only inside the planning horizon, so later days show fixed items and dues.
 // The weeks scroll on past the month's end under the weekday names (monthScroll.ts, 22 Dec); the title, the arrows and
 // the small month follow the month reached, and the days of the others are dimmed.
 
@@ -15,10 +16,12 @@ import { useLook } from "@/theme/LookProvider"
 import { type CalendarPlace, useShell } from "@/shell/ShellContext"
 import { DueCount, dueBlock } from "./DueCount"
 import { monthOfWeek, monthStart, near, useMonthScroll, useSettled, weekStart } from "./monthScroll"
-import { asBlock } from "./Pieces"
-import { isOnDay, isWholeDay } from "./wholeDay"
+import { useDrawn } from "./drawn"
+import { isOff } from "./layers"
+import { asBlock, OFF } from "./Pieces"
+import { allOfDay, isOnDay, timeOnDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
-import type { Schemas } from "@/api/client"
+import type { Block, Item, Schemas } from "@/api/client"
 import { useBreakDay } from "@/breaks/BreakDay"
 import { lineWords } from "@/breaks/BreakRow"
 import { keptOnBreakDay } from "@/breaks/words"
@@ -97,6 +100,16 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
   const caps = new Map(calendar?.days.map((d) => [d.date, d.cap_hours]))
   const breaks = new Map((calendar?.days ?? []).filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
   const month = shown.slice(0, 7)
+  const drawn = useDrawn(plan, breaks)
+  const workLook = (b: Block) => {
+    const s = skinOf(b.state === "done" ? "done" : b.pinned === "locked" ? "locked" : "planned", b.area, undefined, b.preset)
+    // not done, and planned again: an outline, as in the week
+    return b.state !== "missed" ? s : { ...s, bg: "transparent", bd: `1px dashed color-mix(in srgb, ${s.stripe} 55%, transparent)`, fg: "var(--color-neutral-500)", sub: "var(--color-neutral-500)", stripe: "transparent" }
+  }
+  const eventLook = (f: Item) => {
+    const paint = eventPaint(f, light)
+    return { ...skinOf("fixed", f.area), bg: wash(paint, light), stripe: paint, fg: "var(--color-text)", ...(isOff(f) ? OFF : {}) }
+  }
   // A week is at least a sixth of the page or 132px (friday.css .fr-month-week) and never shorter than its fullest
   // day: a narrow day, its deadline count under its date, doesn't squeeze its things to slivers (14 Nov).
   return (
@@ -108,9 +121,14 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
             const cap = caps.get(date) ?? 8
             const away = breaks.get(date) // a break day: its list, not times (breaks/)
             const items = [
-              ...(plan?.blocks ?? []).filter((b) => b.start.startsWith(date) && keptOnBreakDay(!!away, { event: false })).map((b) => ({ key: b.key, start: b.start, whole: false, title: b.title, s: skinOf(b.pinned === "locked" ? "locked" : "planned", b.area, undefined, b.preset), event: null })),
-              // a whole-day event on every day it covers, first and without a time (3 Nov stress test: "12am Study abroad")
-              ...(plan?.fixed ?? []).filter((f) => isOnDay(f, date) && keptOnBreakDay(!!away, { event: true, left_out: f.left_out })).map((f) => ({ key: `F${f.id}`, start: isWholeDay(f) ? `${date}T00:00` : (f.start as string), whole: isWholeDay(f), title: f.title, s: { ...skinOf("fixed", f.area), bg: wash(eventPaint(f, light), light), stripe: eventPaint(f, light), fg: "var(--color-text)" }, event: asBlock({ ...f, start: f.start as string, end: f.end ?? (f.start as string) }) })),
+              ...[...drawn.blocks, ...drawn.sessions, ...drawn.meals.map((m) => m.block)].filter((b) => b.start.startsWith(date)).map((b) => ({ key: b.key, start: b.start, time: clock(b.start), whole: false, off: false, title: b.title, s: workLook(b), event: null })),
+              // a whole-day event, or a trip, on every day it covers: one that takes the day first and without a time
+              // (3 Nov stress test: "12am Study abroad")
+              ...(plan?.fixed ?? []).filter((f) => isOnDay(f, date) && keptOnBreakDay(!!away, { event: true, left_out: f.left_out })).map((f) => {
+                const span = { start: f.start as string, end: f.end ?? (f.start as string) }
+                const whole = allOfDay(span, date)
+                return { key: `F${f.id}`, start: span.start.startsWith(date) ? span.start : `${date}T00:00`, time: timeOnDay(span, date), whole, off: isOff(f), title: f.title, s: eventLook(f), event: asBlock({ ...f, ...span }) }
+              }),
             ].sort((a, b) => Number(b.whole) - Number(a.whole) || a.start.localeCompare(b.start))
             const dues = (calendar?.dues ?? []).filter((d) => d.due.startsWith(date))
             const inMonth = date.slice(0, 7) === month
@@ -166,6 +184,7 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
                 {items.slice(0, SHOWN).map((it) => (
                   <div
                     key={it.key}
+                    data-month-item=""
                     data-block-key={it.event ? it.key : undefined}
                     onClick={it.event ? (e) => (e.stopPropagation(), select(it.event)) : undefined}
                     style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, padding: "2px 6px 2px 8px", borderRadius: 4, background: it.s.bg, border: it.s.bd, color: it.s.fg, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden" }}
@@ -173,10 +192,10 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
                     <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, background: it.s.stripe }} />
                     {!it.whole && (
                       <span className="tnum fr-month-time" style={{ color: it.s.sub, fontSize: 11 }}>
-                        {clock(it.start)}
+                        {it.time}
                       </span>
                     )}
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{it.title}</span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", textDecoration: it.off ? "line-through" : undefined }}>{it.title}</span>
                   </div>
                 ))}
                 {items.length > SHOWN && <span style={{ fontSize: 11, color: "var(--color-neutral-500)", paddingLeft: 2 }}>{items.length - SHOWN} more</span>}
