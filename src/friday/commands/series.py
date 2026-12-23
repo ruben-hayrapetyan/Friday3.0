@@ -224,6 +224,12 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
     series = as_series(load_series(ctx, series_id))
     times = materialize(series, ctx.today, ctx.settings["time"].materialize_days, ctx.tz, set())
     mine = next((t for t in times if (t.start_utc or t.due_utc) == (item.start_utc or item.due_utc)), None)
+    if mine is None and times and not item.start_utc and not item.due_utc:
+        # a to-do with no day of its own is the repeat's first, on that one's days (23 Dec, the audit: it stayed as it
+        # was, beside a first one of the repeat's own)
+        mine = times[0]
+        window = {"release_utc": mine.release_utc, "due_utc": mine.due_utc, "firmness": mine.firmness}
+        ctx.db.update("items", {"id": item.id}, window)
     if mine is not None:  # this one is the first time; the series makes the rest
         ctx.db.update("items", {"id": item.id}, {"series_id": series_id, "occurrence_date": mine.occurrence_date,
                                                  "occurrence_n": mine.occurrence_n})  # fmt: skip
@@ -571,6 +577,10 @@ def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str]) -> 
     for key, offset in (("release_utc", "release_offset_min"), ("due_utc", "due_offset_min")):
         if key in times:
             out[offset] = (to_local(parse_utc(times[key]), clock_of(ctx, row)) - opens) // timedelta(minutes=1)
+    if row["release_offset_min"] is None and row["due_offset_min"] is None and "due_utc" not in times and item.due_utc:
+        # its due was the next time's start until now; with an opening of its own it had none (23 Dec, the audit), so
+        # it keeps the one this time has
+        out["due_offset_min"] = (to_local(parse_utc(item.due_utc), clock_of(ctx, row)) - opens) // timedelta(minutes=1)
     return out
 
 

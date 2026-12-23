@@ -275,3 +275,29 @@ def test_so_on_a_calendar_too(app: App) -> None:
     at_noon = sorted(e["start"]["dateTime"][:16] for e in google.calendars_by_id["Work@group"])
     assert at_noon[:3] == ["2026-10-27T12:00", "2026-10-29T12:00", "2026-11-03T12:00"]
     assert len(at_noon) == len(todo(app, "Club")) and len(app.table("series")) == 1
+
+
+# A to-do made to repeat, and one whose start changes.
+
+
+@pytest.mark.parametrize("every", ["week", "sat", "day"])
+def test_a_to_do_with_no_due_is_the_first_of_its_repeat(app: App, every: str) -> None:
+    item = app.do("add", title="Clean room", duration_min=30)["item"]["id"]
+    app.do("repeat", id=item, every=every)
+    first, second, *_ = sorted(rows(app, "Clean room"), key=lambda i: i["occurrence_date"])
+    assert (first["id"], first["occurrence_n"], first["detached"]) == (item, 1, 0)
+    assert first["due_utc"] and first["due_utc"] < second["due_utc"] and first["release_utc"]
+    assert first["occurrence_date"] == ("2026-10-24" if every == "sat" else "2026-10-19")
+    one_each_day(app, "Clean room")
+
+
+@pytest.mark.parametrize("every", ["week", "month"])
+def test_a_later_start_keeps_the_due_of_those_to_come(app: App, every: str) -> None:
+    app.do("series_add", title="Vacuum", every=every, duration_min=30)
+    item = on(app, "Vacuum", "2026-10-19")
+    due = next(i["due_utc"] for i in rows(app, "Vacuum") if i["id"] == item)
+    app.do("edit", id=item, release="2026-10-19T12:00", from_date="2026-10-19")
+    app.at("2027-02-01T09:00").do("materialize")
+    made = [i for i in rows(app, "Vacuum") if i["occurrence_date"] > "2027-01-01"]
+    assert made and all(i["due_utc"] and i["due_utc"] > i["release_utc"] for i in made)
+    assert next(i["due_utc"] for i in app.table("items") if i["id"] == item) == due
