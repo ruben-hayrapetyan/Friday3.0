@@ -778,3 +778,24 @@ def test_the_phone_changes_an_events_alert(app: App) -> None:
         app.do("edit", id=item_id(app, "Essay"), alert_min=30)
 
 
+@pytest.mark.parametrize("held", ["a lock", "an event's time"])
+def test_a_lock_let_move_is_answered_at_once_not_when_friday_has_planned_again(app: App, held: str) -> None:
+    """The Mac saves a snapshot in the round that made the phone's change, before it has planned again: "Keep Call where
+    you locked it?" came back with its badge for the half minute that took, and answering again was refused."""
+    app.do("add", text="Report due mon 12:00 ~3h one-sitting")
+    app.do("add", title="Trip", start="2026-10-19T12:00", end="2026-10-19T23:30")
+    call = app.do("add", title="Call the bank", duration_min=60)["item"]["id"]
+    app.do("pin", id=call, start="2026-10-19T10:00", end="2026-10-19T11:00")
+    replan(app.conn, app.now_utc)
+    lock = next(d for d in snap(app)["decisions"] if d["kind"] == "lock")
+    pin = lock["pin_id"]
+    if held == "an event's time":  # as the plan's report names one: the event's id, negative (planner/holds.py)
+        pin = -next(r["id"] for r in app.table("items") if r["title"] == "Trip")
+        app.conn.execute("UPDATE plans SET report = replace(report, ?, ?)",
+                         [f'"pin_id": {lock["pin_id"]}', f'"pin_id": {pin}'])  # fmt: skip
+    before = snap(app)
+    assert f"lock:{pin}" in [d["key"] for d in before["decisions"]]
+    as_phone(app).full("resolve", payload={"unlock_pin_ids": [pin]}, provisional=False)
+    after = snap(app)
+    assert "lock" not in {d["kind"] for d in after["decisions"]}
+    assert after["badge"] == before["badge"] - 1
