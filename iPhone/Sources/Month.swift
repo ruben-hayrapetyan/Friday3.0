@@ -183,23 +183,14 @@ struct DayList: View {
     @Binding var opened: Snapshot.Block?
 
     var body: some View {
-        let allDay = s.allDay(day, showing: showing)
-        let rows = s.day(day, showing: showing, now: day == today ? now : nil)
+        let rows = s.listed(day, showing: showing, now: day == today ? now : nil)
         List {
-            ForEach(allDay) { event in
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 2).fill(Paint.color(event.paint ?? "graphite")).frame(width: 4, height: 16)
-                    Text("all-day").font(Look.printed(.footnote)).foregroundStyle(.secondary)
-                    Text(event.title)
-                }
-                .listRowBackground(Look.leaf)
-            }
             ForEach(rows) { block in
                 Button { opened = block } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         RoundedRectangle(cornerRadius: 2).fill(block.look == "running" ? Look.accent : Paint.of(block, in: s))
                             .frame(width: 4, height: 16)
-                        Text(s.words.span(block.start, block.end)).font(Look.printed(.footnote)).foregroundStyle(.secondary)
+                        Text(s.words.listTime(block)).font(Look.printed(.footnote)).foregroundStyle(.secondary)
                         Text(block.title).foregroundStyle(block.held == "off" ? Color.secondary : Look.ink)
                             .strikethrough(block.held == "off")  // not going: struck through, as the Mac's
                         Spacer(minLength: 0)
@@ -212,7 +203,7 @@ struct DayList: View {
         .scrollContentBackground(.hidden)
         .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))
         .overlay {
-            if allDay.isEmpty && rows.isEmpty {
+            if rows.isEmpty {
                 Text(Lists.empty(day, today: today, pastFrom: s.pastFrom)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
             }
         }

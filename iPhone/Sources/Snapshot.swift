@@ -138,7 +138,7 @@ struct Snapshot: Decodable, Equatable {
     func live(_ b: Block, now: String? = nil) -> Block {
         if b.isFixed {  // an event as it is now: edited, its title and times (13 Dec, the review: the card kept the old)
             let date = Words.calendarDay(b.start)
-            let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId && !$0.isAllDay }
+            let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId }
                 .compactMap(Self.block(of:))
             return now.first { $0.key == b.key } ?? now.first ?? b
         }
@@ -595,6 +595,24 @@ struct Snapshot: Decodable, Equatable {
             return seen.insert("\(e.title)\u{0}\(start)").inserted
         }
     }
+
+    /// An all-day event's name in the all-day row of the days shown: on only one of them, that day first, as its deadlines'
+    /// count says it (23 Dec, the audit: tomorrow's holiday read as today's too).
+    func allDayTitle(_ block: Block, among days: [String]) -> String {
+        let on = days.filter { Words.covers(block.start, block.end, on: $0) }
+        guard on.count < days.count, let first = on.first else { return block.title }
+        return "\(Words.weekday(first)) · \(block.title)"
+    }
+
+    /// A day as a list has it: its all-day events, then what's at a time (23 Dec, the audit: the week's list left them
+    /// out, and said "Nothing planned." on a birthday).
+    func listed(_ date: String, showing: Showing = Showing(), now: String? = nil) -> [Block] {
+        allDay(date, showing: showing).compactMap(Self.block(of:)) + day(date, showing: showing, now: now)
+    }
+
+    /// The days on a break: each has a list, not times (17 Dec, as the Mac's Grid.tsx), so its planned blocks aren't drawn,
+    /// nor named as next.
+    var breakDates: Set<String> { Set((days ?? []).filter { $0.vacation != nil }.map(\.date)) }
 
     /// The paint a block wears, as the Mac's pages paint it (web/src/theme/LookProvider.tsx `paint`): an event its own;
     /// work its tag's paint first, else its kind's (moved off the paints your events wear), and work with neither in

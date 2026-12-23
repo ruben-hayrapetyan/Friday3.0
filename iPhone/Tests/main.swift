@@ -3410,5 +3410,72 @@ await test("a snack or a second lunch is eaten, never \"Sending to your Mac\" (2
     check(s.plan.blocks.allSatisfy { !$0.isSending }, "the plan's own: not")
 }
 
+await test("an all-day event opens its card, which says its days and follows it (23 Dec, the audit)") {
+    // it was plain text everywhere: one added on the wrong day couldn't be changed or deleted on the phone
+    var s = snapshotOf(fixture)
+    s.plan.fixed.append(Snapshot.Event(id: 70, title: "Fall break", start: "2026-10-19T00:00", end: "2026-10-22T00:00"))
+    s.plan.fixed.append(Snapshot.Event(id: 74, title: "Holiday", start: "2026-10-20T00:00", end: "2026-10-21T00:00"))
+    let block = { (id: Int) in s.plan.fixed.first { $0.id == id }.flatMap(Snapshot.block(of:))! }
+    let holiday = block(74), away = block(70)
+    check(holiday.isAllDay && away.isAllDay && !s.day("2026-10-19").contains(where: \.isAllDay), "told from one at a time")
+    let words = s.words
+    check(words.cardTime(holiday) == "Tuesday, Oct 20 · all day", words.cardTime(holiday))
+    check(words.cardTime(away) == "Monday, Oct 19 to Wednesday, Oct 21 · all day", "its last day is the one before its end: \(words.cardTime(away))")
+    let lab = s.day("2026-10-19").first { $0.title == "Chem lab" }!
+    check(words.cardTime(lab) == "Monday, Oct 19 · 1–3pm", "one at a time: as before: \(words.cardTime(lab))")
+    // its card reads it as it is now: renamed, moved, given a time
+    @MainActor func edit(_ title: String?, _ start: String?, _ end: String?) -> Snapshot.Block {
+        Phone.apply(.eventEdited(eventId: 74, title: title, start: start, end: end, location: nil, notes: nil), to: s, local: -1).live(holiday)
+    }
+    check(edit("Diwali", nil, nil).title == "Diwali", "renamed: \(edit("Diwali", nil, nil).title)")
+    check(edit(nil, "2026-10-21T00:00", "2026-10-22T00:00").start == "2026-10-21T00:00", "moved")
+    let timed = edit(nil, "2026-10-20T09:00", "2026-10-20T10:00")
+    check(!timed.isAllDay && words.cardTime(timed) == "Tuesday, Oct 20 · 9–10am", "given a time: \(words.cardTime(timed))")
+    let whole = Phone.apply(.eventEdited(eventId: lab.itemId, title: nil, start: "2026-10-19T00:00", end: "2026-10-20T00:00", location: nil, notes: nil), to: s, local: -1).live(lab)
+    check(whole.isAllDay, "one at a time made all day: \(whole)")
+    check(s.event(of: holiday)?.title == "Holiday" && Day.cardKind(of: holiday) == "fixed", "its event, for Edit and Delete")
+}
+
+await test("a day's list has its all-day events first, and only an empty day says nothing's planned (23 Dec, the audit)") {
+    // View, List: a day with a birthday and nothing else said "Nothing planned."
+    var s = snapshotOf(fixture)
+    s.plan.fixed.append(Snapshot.Event(id: 70, title: "Birthday", start: "2026-10-23T00:00", end: "2026-10-24T00:00", calendar: "Family"))
+    s.plan.fixed.append(Snapshot.Event(id: 71, title: "Trip", start: "2026-10-19T00:00", end: "2026-10-20T00:00"))
+    check(s.listed("2026-10-23").map(\.title) == ["Birthday"], "\(s.listed("2026-10-23").map(\.title))")
+    check(s.listed("2026-10-19").map(\.title) == ["Trip", "History essay", "Call the bank", "Chem lab"], "first: \(s.listed("2026-10-19").map(\.title))")
+    check(s.listed("2026-10-24").isEmpty, "not the day it ends")
+    check(s.words.listTime(s.listed("2026-10-23").first ?? s.plan.blocks[0]) == "all-day", "its time: \(s.words.listTime(s.listed("2026-10-23").first ?? s.plan.blocks[0]))")
+    check(s.words.listTime(s.listed("2026-10-19").last!) == "1–3pm", "the others': as before")
+    var none = Showing()
+    none.calendars["Family"] = false
+    check(s.listed("2026-10-23", showing: none).isEmpty, "a calendar switched off: not listed")
+}
+
+await test("two days shown: an all-day event on only one says which (23 Dec, the audit)") {
+    var s = snapshotOf(fixture)
+    s.plan.fixed.append(Snapshot.Event(id: 70, title: "Fall break", start: "2026-10-19T00:00", end: "2026-10-21T00:00"))
+    s.plan.fixed.append(Snapshot.Event(id: 74, title: "Holiday", start: "2026-10-20T00:00", end: "2026-10-21T00:00"))
+    s.plan.fixed.append(Snapshot.Event(id: 75, title: "Retreat", start: "2026-10-17T00:00", end: "2026-10-20T00:00"))
+    let both = ["2026-10-19", "2026-10-20"]
+    let titles = s.allDay(both).compactMap(Snapshot.block(of:)).map { s.allDayTitle($0, among: both) }
+    check(titles.sorted() == ["Fall break", "Mon · Retreat", "Tue · Holiday"], "\(titles)")
+    let one = s.allDay("2026-10-20").compactMap(Snapshot.block(of:)).map { s.allDayTitle($0, among: ["2026-10-20"]) }
+    check(one.sorted() == ["Fall break", "Holiday"], "one day shown: its name alone: \(one)")
+}
+
+await test("month: an all-day event counts among a day's things, one you're not going to doesn't (23 Dec, the audit)") {
+    // VoiceOver read "0 things" for a day with a dot
+    var s = snapshotOf(fixture)
+    s.plan.blocks = []
+    s.plan.fixed = [Snapshot.Event(id: 70, title: "Birthday", start: "2026-10-23T00:00", end: "2026-10-24T00:00")]
+    check(MonthMarks().of(s, Showing()).day("2026-10-23").things == 1, "\(MonthMarks().of(s, Showing()).day("2026-10-23"))")
+    s.plan.fixed.append(Snapshot.Event(id: 71, title: "Lunch", start: "2026-10-23T12:00", end: "2026-10-23T13:00"))
+    var off = Snapshot.Event(id: 72, title: "Gym", start: "2026-10-23T18:00", end: "2026-10-23T19:00")
+    off.leftOut = "skipped"
+    s.plan.fixed.append(off)
+    let mark = MonthMarks().of(s, Showing()).day("2026-10-23")
+    check(mark.things == 2, "the birthday and lunch, not the gym you skip: \(mark)")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -72,7 +72,7 @@ struct CalendarView: View {
                         }
                         // the day's deadlines as the Mac marks them: a count to open, or a row (17 Dec)
                         DueMarks(s: s, days: days, now: now, lanes: Look.worn.deadlines == "Lanes") { dueOpen = .init(id: $0) }
-                        AllDayRow(events: s.allDay(days, showing: store.showing))
+                        AllDayRow(s: s, days: days, showing: store.showing, opened: $opened)
                     }
                     if listed {
                         Agenda(s: s, today: today, now: now, showing: store.showing, opened: $opened)
@@ -789,12 +789,12 @@ struct BlockDetail: View {
                             }
                     }
                 }
-                Text("\(Words.longDay(Words.calendarDay(block.start))) · \(s.words.span(block.start, block.end))")
+                Text(s.words.cardTime(block))
                     .font(Look.printed(.subheadline)).foregroundStyle(.secondary)
                 if let event, event.ahead != true, let place = event.location?.nonEmpty {
                     Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
                 }
-                if block.end > now && block.look == nil && block.state == nil && block.itemId > 0
+                if block.end > now && block.look == nil && block.state == nil && block.itemId > 0 && !block.isAllDay
                     && block.itemId < Snapshot.aheadIDs {  // the way to move it, where it's done: on the calendar
                     Text("Hold it on the calendar to move it, or to change its length.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1076,13 +1076,13 @@ struct Agenda: View {
         List {
             ForEach((0..<7).compactMap { Words.adding($0, to: today) }, id: \.self) { day in
                 Section {
-                    let rows = s.day(day, showing: showing, now: now)
+                    let rows = s.listed(day, showing: showing, now: now)
                     if rows.isEmpty { Text("Nothing planned.").foregroundStyle(.secondary) }
                     ForEach(rows) { block in
                         Button { opened = block } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 RoundedRectangle(cornerRadius: 2).fill(Paint.of(block, in: s)).frame(width: 4, height: 16)
-                                Text(s.words.span(block.start, block.end))
+                                Text(s.words.listTime(block))
                                     .font(Look.printed(.footnote)).foregroundStyle(.secondary)
                                     .lineLimit(1).minimumScaleFactor(0.75)
                                     .frame(width: 112, alignment: .leading)
@@ -1092,7 +1092,7 @@ struct Agenda: View {
                             }
                             .opacity(block.end <= now ? 0.5 : 1)
                         }
-                        .accessibilityLabel("\(s.words.span(block.start, block.end)), \(block.title)")
+                        .accessibilityLabel("\(s.words.listTime(block)), \(block.title)")
                         .listRowBackground(Look.leaf)
                     }
                 } header: {
@@ -1215,28 +1215,38 @@ struct DueMarks: View {
     }
 }
 
+/// All-day events over the day's hours, each opened by a tap (23 Dec, the audit: they were words alone, so one couldn't
+/// be changed or deleted on the phone); with two days shown, one on only one of them says which.
 struct AllDayRow: View {
-    let events: [Snapshot.Event]
+    let s: Snapshot
+    let days: [String]
+    let showing: Showing
+    @Binding var opened: Snapshot.Block?
 
     var body: some View {
+        let events = s.allDay(days, showing: showing).compactMap(Snapshot.block(of:))
         if !events.isEmpty {
             HStack(alignment: .top, spacing: 6) {
                 Text("all-day").font(Look.printed(.caption2)).foregroundStyle(.secondary)
                     .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
                 VStack(spacing: 3) {
-                    ForEach(events, id: \.id) { event in
-                        let paint = Paint.color(event.paint ?? "graphite")
-                        HStack(spacing: 0) {
-                            Rectangle().fill(paint).frame(width: 3)
-                            Text(event.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).padding(.horizontal, 6)
-                            Spacer(minLength: 0)
+                    ForEach(events) { event in
+                        let paint = Paint.of(event, in: s), title = s.allDayTitle(event, among: days)
+                        Button { opened = event } label: {
+                            HStack(spacing: 0) {
+                                Rectangle().fill(paint).frame(width: 3)
+                                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 6)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(minHeight: 22)  // more with a larger text size
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .contentShape(Rectangle())
                         }
-                        .frame(height: 22)
-                        .background(paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .opacity(event.id < 0 ? 0.7 : 1)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("all-day, \(event.title)")
+                        .buttonStyle(Pressable())
+                        .opacity(event.isSending ? 0.7 : 1)
+                        .accessibilityLabel("all-day, \(title)")
                         .accessibilityIdentifier("allday")
                     }
                 }

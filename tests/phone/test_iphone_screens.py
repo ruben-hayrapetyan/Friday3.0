@@ -28,3 +28,16 @@ def test_the_calendars_day_is_set_one_way_so_today_stays_today() -> None:
                 continue  # the screen tests' own: a day on, while a finger holds a block
             assert set_to.startswith("nil"), f"{file.name}: place.day = {set_to}; use place.show(day, today:)"
     assert "self.day = Day.keeping(day, today: today)" in piece("Sources/Screens.swift", "final class Place")
+
+
+def test_every_all_day_event_opens_its_card() -> None:
+    """The day's row, the month's list and the week's list: each a button, as every other event's."""
+    row = piece("Sources/Calendar.swift", "struct AllDayRow: View")
+    assert "Button { opened = event }" in row and "allDayTitle(" in row
+    for name, view in (
+        ("Sources/Month.swift", "struct DayList: View"),
+        ("Sources/Calendar.swift", "struct Agenda: View"),
+    ):
+        listed = piece(name, view)
+        assert "s.listed(day" in listed and "s.words.listTime(block)" in listed, view
+        assert "Button { opened = block }" in listed, view

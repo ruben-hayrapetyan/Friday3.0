@@ -76,6 +76,17 @@ struct Words {
         return a.suffix(2) == b.suffix(2) ? "\(a.dropLast(2))–\(b)" : "\(a)–\(b)"
     }
 
+    /// When a block is, in a list's time column.
+    func listTime(_ b: Snapshot.Block) -> String { b.isAllDay ? "all-day" : span(b.start, b.end) }
+
+    /// When a block is, on its card: "Monday, Oct 19 · 2–3pm"; an all-day event's days, to its last.
+    func cardTime(_ b: Snapshot.Block) -> String {
+        let first = Words.calendarDay(b.start), day = Words.longDay(first)
+        guard b.isAllDay else { return "\(day) · \(span(b.start, b.end))" }
+        let last = Words.adding(-1, to: Words.calendarDay(b.end)) ?? first
+        return "\(day)\(last == first ? "" : " to \(Words.longDay(last))") · all day"
+    }
+
     /// "2h 30m", "45m".
     /// A running time as the Mac's timers count it (web/src/lib/format.ts hms): "4:05", "1:23:45".
     static func hms(_ seconds: Double) -> String {

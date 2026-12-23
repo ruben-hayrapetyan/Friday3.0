@@ -222,11 +222,11 @@ final class MonthMarks {
     func day(_ day: String) -> Mark {
         if let mark = kept[day] { return mark }
         guard let (s, showing) = from else { return Mark(things: 0, shades: []) }
-        let things = s.day(day, showing: showing)
+        // all of a day, but what you're not going to: no dot, and not counted (23 Dec, the audit: a birthday's day had a
+        // dot and said "0 things")
+        let things = s.listed(day, showing: showing).filter { $0.held != "off" }
         var seen = Set<Shade>()
-        let shades = s.allDay(day, showing: showing).map { Shade.pigment($0.paint ?? "graphite") }
-            + things.filter { $0.held != "off" }.map(s.shade(of:))  // one you're not going to: no dot
-        let mark = Mark(things: things.count, shades: Array(shades.filter { seen.insert($0).inserted }.prefix(3)))
+        let mark = Mark(things: things.count, shades: Array(things.map(s.shade(of:)).filter { seen.insert($0).inserted }.prefix(3)))
         kept[day] = mark
         return mark
     }
