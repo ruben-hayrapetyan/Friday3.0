@@ -250,7 +250,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
         padding: "6px 4px",
         borderRadius: "var(--radius-md)",
         cursor: "pointer",
-        touchAction: "none",
+        touchAction: "pan-y", // a swipe scrolls the list; held still, a finger picks the row up (useDrag)
         ...(picked || pressed ? { background: "color-mix(in srgb, var(--color-accent) 22%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent)" } : {}),
       }}
     >
