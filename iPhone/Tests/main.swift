@@ -31,12 +31,14 @@ final class MemoryZone: RecordStore {
     var offline = false
     var refusing: Set<String> = []  // tokens refused, as iCloud refuses one from its other side or an older zone
     var asked: [String?] = []  // the token each read asked with
+    var never: Set<String> = []  // commands (by name) iCloud won't take, however often they're asked
     struct Refused: Error {}
 
     func passing(_ error: Error) -> Bool { !(error is Refused) }
 
     func save(_ record: LinkRecord) async throws {
         if offline { throw URLError(.notConnectedToInternet) }
+        if never.contains(record.fields["name"] ?? "") { throw Refused() }
         change += 1
         records[record.name] = (record, change)
     }
@@ -801,15 +803,20 @@ final class MemoryKeep: PhoneKeep {
 final class SlowZone: RecordStore {
     let zone: MemoryZone
     var saves = 0  // every save asked for, the same one twice too
+    var takes: [UInt64] = []  // how long each of the next saves takes, ms; then 20
+    var late = false  // its answer on the way for a while: what's saved meanwhile isn't in it
+    var reading: UInt64 = 30  // ms
     init(_ zone: MemoryZone) { self.zone = zone }
     func save(_ record: LinkRecord) async throws {
         saves += 1
-        try await Task.sleep(nanoseconds: 20_000_000)
+        try await Task.sleep(nanoseconds: (takes.isEmpty ? 20 : takes.removeFirst()) * 1_000_000)
         try await zone.save(record)
     }
     func delete(_ name: String) async throws { try await zone.delete(name) }
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
-        try await Task.sleep(nanoseconds: 30_000_000)
+        let early = late ? try await zone.changes(since: token) : nil
+        try await Task.sleep(nanoseconds: reading * 1_000_000)
+        if let early { return early }
         return try await zone.changes(since: token)
     }
 }
@@ -2993,6 +3000,268 @@ await test("a refusal is always said: no answer beside it, nor the next change, 
     check(phone.said?.message == "Five: no", "then the next")
     phone.dismiss(phone.said)
     check(phone.said == nil, "all said")
+}
+
+await test("Going on an optional event, or an event edited and moved, shows whole at once (23 Dec, the audit)") {
+    // each is two commands, and the second waited for iCloud to have the first: the circle stayed empty, and Friday
+    // closed meanwhile lost it
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        var plan = json["plan"] as! [String: Any], fixed = plan["fixed"] as! [[String: Any]]
+        fixed[0]["optional"] = true
+        plan["fixed"] = fixed
+        json["plan"] = plan
+        json["calendar_targets"] = [["id": "home", "name": "Home", "via": "mac", "account": "iCloud", "color": "violet"]]
+    })
+    let keep = MemoryKeep()
+    let slow = SlowZone(zone)
+    let phone = Phone(store: slow, keep: keep)
+    await phone.refresh()
+    let lab = phone.shown!.plan.fixed.first { $0.title == "Chem lab" }!
+    let going = Task { await phone.choose(lab, "going") }
+    try await Task.sleep(nanoseconds: 5_000_000)  // iCloud takes 20 ms for the first
+    check(phone.shown!.plan.fixed.first { $0.id == lab.id }?.going == true, "going, at once")
+    check(keep.kept?.sent.map(\.name) == ["event_keep", "event_choice"], "both kept: closed now, both still go: \(keep.kept?.sent.map(\.name) ?? [])")
+    await going.value
+    check(zone.inOrder.map { $0.fields["name"] } == ["event_keep", "event_choice"], "sent in order")
+    let saving = Task {
+        await phone.editEvent(lab, title: "Lab", start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                              notes: lab.notes ?? "", alert: lab.alertMin, calendar: "home")
+    }
+    try await Task.sleep(nanoseconds: 5_000_000)
+    let now = phone.shown!.plan.fixed.first { $0.id == lab.id }
+    check(now?.title == "Lab" && now?.calendar == "Home", "its title and its calendar, at once: \(String(describing: now))")
+    await saving.value
+    check(Array(zone.inOrder.compactMap { $0.fields["name"] }.suffix(2)) == ["edit", "event_calendar"], "sent in order")
+    await phone.editEvent(now!, title: "Lab", start: lab.start ?? "", end: lab.end ?? "", location: lab.location ?? "",
+                          notes: lab.notes ?? "", alert: lab.alertMin, calendar: "")
+    check(zone.inOrder.last?.fields["name"] == "event_calendar" && zone.commands.count == 5, "only moved: only that sent")
+}
+
+// MARK: - the audit of 23 Dec: the zone, read and written
+
+await test("a read asked for during another waits for one that began after it (23 Dec, the audit)") {
+    // the push's read returned at once while a round was going, and iOS was told Friday was done before it had the plan
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    let slow = SlowZone(zone)
+    slow.late = true
+    let phone = Phone(store: slow)
+    let first = Task { await phone.refresh() }
+    try await Task.sleep(nanoseconds: 10_000_000)  // the zone has answered the first, its answer on the way
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:05" })
+    async let push: Void = phone.refresh()
+    async let another: Void = phone.refresh()
+    _ = await (push, another)
+    check(phone.shown?.made == "2026-10-19T09:05", "read when it returns: \(phone.shown?.made ?? "nothing")")
+    check(zone.asked.count == 2, "one more round for both that asked: \(zone.asked.count)")
+    await first.value
+    // whoever began a round leaving (a window closed) doesn't take the round with it
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:10" })
+    let closed = Task { await phone.refresh() }
+    try await Task.sleep(nanoseconds: 10_000_000)
+    closed.cancel()
+    await phone.refresh()
+    check(phone.reachable && phone.shown?.made == "2026-10-19T09:10", "still read: \(phone.shown?.made ?? "")")
+}
+
+await test("a read that hangs doesn't hold up whoever waits for it for good (23 Dec, the audit)") {
+    let zone = MemoryZone()
+    let slow = SlowZone(zone)
+    slow.reading = 1_000
+    let was = Phone.patience
+    Phone.patience = 0.05
+    defer { Phone.patience = was }
+    let phone = Phone(store: slow)
+    let began = Date()
+    let first = Task { await phone.refresh() }
+    try await Task.sleep(nanoseconds: 5_000_000)
+    await phone.refresh()
+    check(Date().timeIntervalSince(began) < 0.6, "a push's read gives iOS its answer in time: \(Date().timeIntervalSince(began)) s")
+    await first.value
+}
+
+await test("changes reach the zone in the order they were made (23 Dec, the audit)") {
+    // Start in a tunnel waited for the next round; Pause just out of it was saved at once, before it: the Mac said
+    // "isn't being timed", then started the timer, and it ran on
+    let (phone, zone) = await linked()
+    zone.offline = true
+    await phone.start(5, "Call the bank")
+    zone.offline = false
+    await phone.stop(5, done: false)
+    check(zone.inOrder.map { $0.fields["name"] } == ["start", "stop"], "Start, then Pause: \(zone.inOrder.map { $0.fields["name"] ?? "" })")
+    check(phone.sent.allSatisfy(\.saved) && phone.unsent == nil, "all sent")
+    // two quick taps, the first one's save the slower
+    let quick = MemoryZone()
+    quick.macSaves(fixture)
+    let slow = SlowZone(quick)
+    let second = Phone(store: slow)
+    await second.refresh()
+    slow.takes = [40, 1]
+    let one = Task { await second.done(5) }
+    try await Task.sleep(nanoseconds: 5_000_000)
+    await second.reopen(5)
+    await one.value
+    check(quick.inOrder.map { $0.fields["name"] } == ["done", "reopen"], "in the order tapped: \(quick.inOrder.map { $0.fields["name"] ?? "" })")
+    check(slow.saves == 2, "each saved once: \(slow.saves)")
+}
+
+await test("one change iCloud won't take doesn't hold back the others, and says why (23 Dec, the audit)") {
+    let (phone, zone) = await linked()
+    zone.never = ["done"]
+    await phone.done(1)
+    check(phone.unsent != nil, "said")
+    await phone.add("Milk")
+    check(zone.inOrder.map { $0.fields["name"] } == ["add"], "the next goes: \(zone.inOrder.map { $0.fields["name"] ?? "" })")
+    check(phone.unsent != nil && phone.sent.first?.saved == false, "and the first still says why it isn't sent")
+    zone.never = []
+    await phone.refresh()
+    check(zone.commands.count == 2 && phone.unsent == nil, "asked again each round, until it goes")
+}
+
+await test("two phones on one iCloud: each takes out only its own answers (23 Dec, the audit)") {
+    // a second iPhone, or an iPad, read an answer first and deleted it: the change stayed "Sending" on the first for good
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    let mine = Phone(store: zone), other = Phone(store: zone)
+    await mine.refresh()
+    await other.refresh()
+    await mine.add("Milk")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added Milk", id: 41)
+    await other.refresh()
+    check(zone.records.keys.contains { $0.hasPrefix("result/") }, "the other leaves it")
+    check(other.said == nil, "and says nothing of it")
+    await mine.refresh()
+    check(mine.said?.undo == 41 && mine.sent[0].answered, "mine hears it")
+    check(!zone.records.keys.contains { $0.hasPrefix("result/") }, "and takes it out")
+    // a question's answer too
+    let asking = Task { await mine.ask("why_not", ["key": "x"], within: 5) }
+    while zone.commands.isEmpty { try await Task.sleep(nanoseconds: 2_000_000) }
+    zone.macAnswers(zone.commands[0], answer: ["total": 3])
+    await other.refresh()
+    await mine.refresh()
+    if case .answer = await asking.value {} else { check(false, "answered") }
+    check(!zone.records.keys.contains { $0.hasPrefix("result/") }, "and taken out")
+}
+
+await test("a question given up is withdrawn, and an answer that still comes is taken out (23 Dec, the audit)") {
+    // its Command stayed: the Mac, waking later, planned the week again for nobody, before anything else
+    let (phone, zone) = await linked()
+    let unheard = await phone.ask("why_not", ["key": "x"], within: 0.02)
+    try await Task.sleep(nanoseconds: 10_000_000)
+    check(unheard == .unanswered && zone.commands.isEmpty, "out of time: withdrawn: \(zone.commands.map(\.name))")
+    let stopped = Task { await phone.ask("other_way", ["seed": 1], within: 5) }
+    while zone.commands.isEmpty { try await Task.sleep(nanoseconds: 2_000_000) }
+    let question = zone.commands[0]
+    let began = Date()
+    stopped.cancel()  // Stop, on Other ways
+    check(await stopped.value == .unanswered && Date().timeIntervalSince(began) < 1, "Stop: over at once")
+    try await Task.sleep(nanoseconds: 10_000_000)
+    check(zone.commands.isEmpty, "Stop: withdrawn")
+    zone.macAnswers(question, answer: ["total": 3])  // the Mac had begun on it
+    await phone.refresh()
+    check(!zone.records.keys.contains { $0.hasPrefix("result/") } && phone.said == nil, "its answer, late: taken out, unsaid")
+}
+
+await test("a change whose answer was lost goes again by itself, in order, and settles (23 Dec, the audit)") {
+    // an answer deleted by an older Friday on another device, or a zone made again: it stayed over every later plan
+    defer { Clock.hold(nil) }
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    let keep = MemoryKeep()
+    let phone = Phone(store: zone, keep: keep)
+    await phone.refresh()
+    Clock.hold(Words.date("2026-10-19T09:01", in: ny))
+    await phone.add("One")
+    await phone.add("Two")
+    let names = zone.inOrder.map(\.name)
+    for name in names { try await zone.delete(name) }  // run, and their answers gone
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:02" })
+    await phone.refresh()
+    check(zone.commands.isEmpty, "a minute after: the Mac may not have read them yet")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:12" })
+    Clock.hold(Words.date("2026-10-19T09:12", in: ny))
+    await phone.refresh()
+    check(zone.inOrder.map(\.name) == names, "clearly later, still no answer: sent again, the same ids, in order: \(zone.inOrder.map(\.name))")
+    await phone.refresh()
+    zone.macAnswers(zone.inOrder[0], ok: true, message: "Added One", id: 7)
+    zone.macAnswers(zone.inOrder[0], ok: true, message: "Added Two", id: 8)
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:13" })
+    await phone.refresh()
+    check(phone.sent.isEmpty, "answered, and in the plan: \(phone.sent)")
+    // what an older Friday kept (no time it was sent): stuck since, it's healed too
+    let old = Phone(store: zone, keep: keep)
+    await old.add("Stuck")
+    var kept = try JSONSerialization.jsonObject(with: JSONEncoder().encode(keep.kept!)) as! [String: Any]
+    kept["sent"] = (kept["sent"] as! [[String: Any]]).map { s in s.filter { $0.key != "savedAt" } }
+    keep.kept = try JSONDecoder().decode(Kept.self, from: JSONSerialization.data(withJSONObject: kept))
+    for command in zone.commands { try await zone.delete(command.name) }
+    let updated = Phone(store: zone, keep: keep)
+    check(updated.sent.count == 1 && updated.sent[0].saved, "read as it was kept")
+    await updated.refresh()
+    Clock.hold(Words.date("2026-10-19T09:30", in: ny))
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:30" })
+    await updated.refresh()
+    check(zone.commands.count == 1, "sent again")
+}
+
+await test("Friday on two Macs: the phone keeps to one, and a change goes to the Mac whose plan it was made on (23 Dec, the audit)") {
+    // whichever Mac read a change first ran it against its own numbers: another to-do was done, moved or deleted
+    defer { Clock.hold(nil) }
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:01"; $0["timer"] = NSNull() }, mac: "mac-2")
+    let first = Phone(store: zone)
+    await first.refresh()
+    check(first.shown?.made == "2026-10-19T09:01", "a first look: the newest")
+    let one = MemoryZone()
+    one.macSaves(fixture)
+    let phone = Phone(store: one)
+    await phone.refresh()
+    Clock.hold(Words.date("2026-10-19T09:02", in: ny))
+    await phone.done(5)
+    check(one.commands[0].name.hasSuffix("@mac-1"), "named for its Mac: \(one.commands[0].name)")
+    one.macSaves(changed { $0["made"] = "2026-10-19T09:10" }, mac: "mac-2")
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:00", "the other Mac's, a little newer: not shown, both are on")
+    one.macSaves(changed { $0["made"] = "2026-10-19T09:11" })
+    one.macSaves(changed { $0["made"] = "2026-10-19T09:20" }, mac: "mac-2")
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:11", "still its own")
+    one.macAnswers(one.commands[0], ok: true, message: "Marked done", id: 9, generation: 90_000)
+    await phone.refresh()
+    check(phone.said?.undo == 9, "answered by its own")
+    one.macSaves(changed { $0["made"] = "2026-10-19T09:30"; $0["generation"] = 99_999 }, mac: "mac-2")
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:30", "its own quiet for longer than a Mac that's on ever is: the other")
+    let bank = { phone.shown?.plan.blocks.contains { $0.itemId == 5 } }
+    check(bank() == true, "a change made on the first isn't drawn on this one's plan")
+    check(phone.sent.count == 1, "nor taken for made by it")
+    check(phone.said?.undo == nil, "nor undone on it")
+    await phone.drop(4)
+    check(one.commands[0].name.hasSuffix("@mac-2"), "and what's changed now goes to this one")
+    one.macSaves(changed { $0["made"] = "2026-10-19T09:50"; $0["generation"] = 1 })
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:50" && bank() == false,
+          "back to the first: its change is on it again until its plan has it")
+    let asking = Task { await phone.ask("why_not", ["key": "x"], within: 5) }
+    while !one.commands.contains(where: { $0.fields["name"] == "why_not" }) { try await Task.sleep(nanoseconds: 2_000_000) }
+    check(one.commands.contains { $0.fields["name"] == "why_not" && $0.name.hasSuffix("@mac-1") }, "a question too")
+    asking.cancel()
+}
+
+await test("the hour that comes twice in autumn: the Mac's newer plan is the newer one (23 Dec, the audit)") {
+    // made at 1:50am, then at 1:05am an hour's change later: taken for older, and the phone kept the old plan
+    let zone = MemoryZone()
+    zone.macSaves(changed { $0["made"] = "2026-11-01T01:50"; $0["made_utc"] = "2026-11-01T05:50Z" })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    zone.macSaves(changed { $0["made"] = "2026-11-01T01:05"; $0["made_utc"] = "2026-11-01T06:05Z" })
+    await phone.refresh()
+    check(phone.shown?.made == "2026-11-01T01:05", "the second 1:05: \(phone.shown?.made ?? "")")
+    zone.macSaves(changed { $0["made"] = "2026-11-01T01:55"; $0["made_utc"] = "2026-11-01T05:55Z" })
+    await phone.refresh()
+    check(phone.shown?.made == "2026-11-01T01:05", "the first 1:55, late: older")
 }
 
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {

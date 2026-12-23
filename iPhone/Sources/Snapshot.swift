@@ -8,6 +8,8 @@ struct Snapshot: Decodable, Equatable {
 
     var version: Int
     var made: String
+    var madeUtc: String? = nil  // the same moment in UTC, "2026-11-01T06:05Z" (23 Dec); none from an older Mac
+    var taps: Bool? = nil  // the Mac takes when Add and Done were tapped, and a change's time zone (23 Dec)
     var alerts: Bool? = nil  // the Mac keeps events' alerts (21 Dec): an event's Alert row shows only then
     var notifications: Telling.Said? = nil  // what the phone tells you, as the Mac does (21 Dec)
     var generation: Int
@@ -122,6 +124,9 @@ struct Snapshot: Decodable, Equatable {
     }
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
+    /// The moment it was made: in UTC, as a local time says it twice in autumn's repeated hour (23 Dec, the audit: a plan
+    /// made at 1:05am after one at 1:50am was taken for the older); from an older Mac, its local time's.
+    var moment: Date? { madeUtc.flatMap { Words.date($0, in: "UTC") } ?? Words.date(made, in: timezone) }
     static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)
 
     /// A work block as the plan has it now: pinned, locked or let go since its card opened (the card stays open and
