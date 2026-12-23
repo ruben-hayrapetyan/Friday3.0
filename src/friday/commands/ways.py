@@ -7,7 +7,7 @@ import json
 
 from friday.api.commands import Changed, OneWayOut, OtherWay, OtherWayInput, OtherWayPickInput, OtherWaysOut
 from friday.api.types import Empty
-from friday.commands.fields import require_item
+from friday.commands.owners import hours_by_name
 from friday.commands.queries import block_out
 from friday.commands.registry import Ctx, command, query
 from friday.core.time import format_utc, parse_utc
@@ -15,7 +15,7 @@ from friday.planner.assemble import AssembledPlan
 from friday.planner.learning import learnable
 from friday.planner.snapshot import take_snapshot
 from friday.planner.store import current_plan, kv_get
-from friday.planner.views import WAY_TRIES, signature
+from friday.planner.views import WAY_TRIES, at_your_weights, signature
 from friday.planner.views import other_way as find_way
 from friday.planner.views import other_ways as find_ways
 
@@ -48,8 +48,8 @@ def current_totals(ctx: Ctx) -> dict[str, int]:
 
 
 def way_out(ctx: Ctx, current: dict[str, int], weights: dict[str, float], seed: int, plan: AssembledPlan) -> OtherWay:
-    totals = plan.report.get("rule_totals", {})
-    late = plan.report.get("late_hours", {})
+    totals = at_your_weights(plan.report.get("rule_totals", {}), weights)
+    late = {int(k): v for k, v in plan.report.get("late_hours", {}).items()}
     return OtherWay(
         weights=weights,
         seed=seed,
@@ -57,7 +57,7 @@ def way_out(ctx: Ctx, current: dict[str, int], weights: dict[str, float], seed: 
         blocks=[block_out(ctx, b.item_id, b.start_utc, b.end_utc) for b in plan.blocks],
         hours=round(sum(b.end_utc - b.start_utc for b in plan.blocks) / 60, 1),
         sessions=len(plan.blocks),
-        late={require_item(ctx, int(k)).title: v for k, v in late.items()},
+        late=hours_by_name(ctx, late),
         rule_totals=totals,
         signature=signature(plan.blocks),
     )
@@ -89,9 +89,19 @@ PHRASES = {
 }
 
 
+ROUNDING = 0.02  # a rule's cost this near your plan's is the same cost, weighed and rounded another way
+
+
 def difference(current: dict[str, int], other: dict[str, int], rules: tuple[str, ...]) -> str:
     """What a way gains and gives up against your plan: the two rules it changes most each way, in words."""
-    changes = sorted(((other.get(r, 0) - current.get(r, 0), r) for r in rules if r in PHRASES), key=lambda c: c[0])
+    costs_of = lambda r: (current.get(r, 0), other.get(r, 0))  # noqa: E731
+    changes = sorted(
+        (theirs - mine, r)
+        for r in rules
+        if r in PHRASES
+        for mine, theirs in [costs_of(r)]
+        if abs(theirs - mine) > ROUNDING * max(mine, theirs)
+    )
     gains = [PHRASES[r][0] for d, r in changes if d < 0][:2]
     costs = [PHRASES[r][1] for d, r in reversed(changes) if d > 0][:2]
     if not gains and not costs:

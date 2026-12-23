@@ -221,14 +221,25 @@ def by_day(plan: AssembledPlan) -> dict[str, dict[str, int]]:
     return {d: as_yours(t) for d, t in plan.report.get("rule_totals_by_day", {}).items() if d != "other"}
 
 
+def your_rule(name: str) -> str:
+    """The rule of yours a part built beside it belongs to: "late_night:past_bed", "late_night:after_midnight"
+    (build.sleep_first)."""
+    return name.removesuffix(":past_bed").removesuffix(":after_midnight")
+
+
 def as_yours(totals: dict[str, int]) -> dict[str, int]:
-    """Rule totals by your rules: a part built beside one ("late_night:past_bed", "late_night:after_midnight",
-    build.sleep_first) counts as it."""
+    """Rule totals by your rules: a part built beside one counts as it."""
     out: dict[str, int] = {}
     for name, cost in totals.items():
-        mine = name.removesuffix(":past_bed").removesuffix(":after_midnight")
-        out[mine] = out.get(mine, 0) + cost
+        out[your_rule(name)] = out.get(your_rule(name), 0) + cost
     return out
+
+
+def at_your_weights(totals: dict[str, int], factors: dict[str, float]) -> dict[str, int]:
+    """A way's rule totals as your own weights make them: it was solved with each weight times its factor, and its
+    costs so weighed can't be set beside your plan's (23 Dec, the audit: a way with your very sittings was described
+    as "Fewer, longer sittings", and picking it taught Friday so)."""
+    return {name: round(cost / (factors.get(your_rule(name)) or 1.0)) for name, cost in totals.items()}
 
 
 def clash_of(snapshot: Snapshot, name: str, before_plan: AssembledPlan, after_plan: AssembledPlan) -> Clash | None:
