@@ -393,7 +393,7 @@ const went = (page, from) => friday.heard.slice(from).some((h) => h.action === "
 
 await check("staying", "a new version: the window starts again as it, still there, on the page it was on", async () => {
   const before = app.pid
-  await inPage("history.pushState({}, '', '/todo')")
+  await inPage("location.hash = '#/todo'") // as Friday's addresses are (web/src/App.tsx)
   mkdirSync(path.join(ROOT, "versions/2"))
   const copy = spawn("cp", ["-a", WINDOW, path.join(ROOT, "versions/2/window")])
   await new Promise((r) => copy.once("exit", r))

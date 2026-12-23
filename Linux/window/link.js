@@ -31,7 +31,10 @@ export const pageOf = (name) => PAGES.get(name.toLowerCase()) ?? null
 
 /** What opens a window on the page at this address again; nothing for one Friday hasn't got. */
 export function pageArg(url) {
-  const at = URL.canParse(url) ? `/${new URL(url).pathname.split("/")[1] ?? ""}` : ""
+  // its pages are after the # (web/src/App.tsx: HashRouter): …/#/settings/updates is Settings
+  const { protocol, hash } = URL.canParse(url) ? new URL(url) : {}
+  if (protocol !== "http:") return [] // the page that says Friday is starting (starting.html)
+  const at = `/${hash.split(/[/?]/)[1] ?? ""}`
   const name = [...PAGES].find(([, address]) => address === at)?.[0]
   return name ? [`--page=${name}`] : []
 }
