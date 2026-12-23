@@ -18,6 +18,7 @@ import { Card } from "@/dialogs/SetupParts"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings, useStatus } from "@/hooks/queries"
 import { useInbox } from "@/inbox/InboxPage"
+import { AskRemove } from "./AskRemove"
 
 export type Provider = "claude" | "openai" | "gemini" | "grok" | "muse" | "compatible" | "local"
 
@@ -318,7 +319,13 @@ function KeyField(props: { provider: Provider; label: string; has: boolean; opti
     }
   }
   const forget = async () => {
-    if (await saveKey({ provider: props.provider as Schemas["AiKeyInput"]["provider"], key: "" })) refresh()
+    const out = await saveKey({ provider: props.provider as Schemas["AiKeyInput"]["provider"], key: "" })
+    if (out) refresh()
+    return out
+  }
+  const cancel = () => {
+    setKey("")
+    setEditing(false)
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -328,15 +335,18 @@ function KeyField(props: { provider: Provider; label: string; has: boolean; opti
         {props.from ? ` · from ${props.from}` : ""}
       </span>
       {props.has && !editing ? (
-        <span style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13 }}>
+        <span style={{ display: "flex", flexWrap: "wrap", gap: "6px 10px", alignItems: "center", fontSize: 13 }}>
           <Icon name="key" size={14} />
           A key is saved (kept in secrets.toml, never shown again).
           <button className="fr-link" onClick={() => setEditing(true)} style={{ fontSize: 12 }}>
             Replace
           </button>
-          <button className="fr-link" onClick={forget} style={{ fontSize: 12, color: "var(--fr-due)" }}>
-            Remove
-          </button>
+          <AskRemove
+            className="fr-link"
+            style={{ color: "var(--fr-due)" }}
+            says="Remove this key? It's deleted from this Mac, and Friday can't bring it back: to use it again you'd paste it, or make a new one."
+            onYes={forget}
+          />
         </span>
       ) : (
         <span style={{ display: "flex", gap: 8, alignItems: "center", maxWidth: 520 }}>
@@ -356,6 +366,11 @@ function KeyField(props: { provider: Provider; label: string; has: boolean; opti
           <button className="btn btn-primary" onClick={submit} disabled={!key.trim()} style={{ fontSize: 12 }}>
             Save key
           </button>
+          {props.has && (
+            <button className="fr-link" onClick={cancel} style={{ fontSize: 12 }}>
+              Cancel
+            </button>
+          )}
         </span>
       )}
       {props.note && <span className="fr-kicker">{props.note}</span>}

@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
+import { AskRemove } from "./AskRemove"
 import type { Entry } from "./gallery"
 import { useOnce } from "./Held"
 
@@ -39,11 +40,13 @@ export function MailIntegration({ entry }: { entry: Entry }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {mine.map((a) => (
-        <div key={a.address} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div key={a.address} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>Reading {a.address}</span>
-          <button className="btn btn-secondary" onClick={() => forget({ address: a.address })} style={{ fontSize: 12 }}>
-            Stop reading
-          </button>
+          <AskRemove
+            label="Stop reading"
+            says={`Stop reading ${a.address}? Friday deletes its app password: to read it again you'd make a new one. What it already brought in stays.`}
+            onYes={() => forget({ address: a.address })}
+          />
         </div>
       ))}
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>

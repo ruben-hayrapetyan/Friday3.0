@@ -11,6 +11,7 @@ import { Icon, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
+import { AskRemove } from "./AskRemove"
 import type { Entry } from "./gallery"
 import { SCRIPT_LINK, scriptKey, scriptToken, tasksScript } from "./tasksScript"
 import { inMacApp } from "./MacAccounts"
@@ -102,11 +103,12 @@ export function OutlookMail({ entry }: { entry: Entry }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {mine.map((b) => (
-        <div key={b.address} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div key={b.address} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>Reading {b.address}</span>
-          <button className="btn btn-secondary" onClick={() => forget({ address: b.address })} style={{ fontSize: 12 }}>
-            Remove
-          </button>
+          <AskRemove
+            says={`Remove ${b.address}? Friday stops reading its mail and deletes its sign-in: to read it again you'd sign in again. What it already brought in stays.`}
+            onYes={() => forget({ address: b.address })}
+          />
         </div>
       ))}
       <SignInConnect entry={entry} waiting={waiting} onWaiting={setWaiting} />

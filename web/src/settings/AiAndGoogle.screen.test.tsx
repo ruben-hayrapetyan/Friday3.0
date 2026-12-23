@@ -60,6 +60,7 @@ describe("the AI box", () => {
   it("removes a saved key", async () => {
     const { user, dialog } = await openBox("AI, Ready")
     await user.click(await within(dialog).findByRole("button", { name: "Remove" }))
+    await user.click(within(dialog).getByRole("button", { name: "Remove" })) // asked first since 23 Dec: it can't be undone
     expect((await waitForSent("ai_key_set")).body).toEqual({ provider: "claude", key: "" })
     expect(await within(dialog).findByLabelText("Anthropic API key")).toBeTruthy()
   })

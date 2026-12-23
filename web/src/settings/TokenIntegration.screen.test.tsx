@@ -254,6 +254,7 @@ describe("a sign-in box", () => {
     const { user, dialog } = await openBox("Outlook, Connected")
     expect(within(dialog).getByText("Reading alex@outlook.com")).toBeTruthy()
     await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    await user.click(within(dialog).getByRole("button", { name: "Remove" })) // asked first since 23 Dec: it can't be undone
     expect((await waitForSent("mail_app_forget")).body).toEqual({ address: "alex@outlook.com" })
   })
 

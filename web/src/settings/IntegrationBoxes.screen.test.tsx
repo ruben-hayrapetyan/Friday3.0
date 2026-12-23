@@ -81,6 +81,57 @@ describe("On this Mac, for the AI", () => {
   })
 })
 
+describe("what can't be undone asks first", () => {
+  // 23 Dec, the audit: one click on Remove deleted an app password, a sign-in or a key, and no Undo could bring it back
+  it("the AI's key: Keep keeps it, Remove removes it; and a key being replaced can be left as it is", async () => {
+    await friday.c("ai_key_set", { provider: "claude", key: "sk-ant-test-0000" })
+    const { user, dialog } = await openBox("AI, Ready")
+    sent.length = 0
+    await user.click(await within(dialog).findByRole("button", { name: "Remove" }))
+    expect(within(dialog).getByText(/^Remove this key\? /)).toBeTruthy()
+    expect(sends("ai_key_set")).toHaveLength(0)
+    await user.click(within(dialog).getByRole("button", { name: "Keep" }))
+    expect(within(dialog).queryByText(/^Remove this key\? /)).toBeNull()
+    // Replace, then Cancel: the key saved stays, and what was typed is gone (23 Dec, the audit: no way back)
+    await user.click(within(dialog).getByRole("button", { name: "Replace" }))
+    await user.type(within(dialog).getByLabelText("Anthropic API key"), "sk-half")
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(within(dialog).getByText(/^A key is saved/)).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Replace" }))
+    expect((within(dialog).getByLabelText("Anthropic API key") as HTMLInputElement).value).toBe("")
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(sends("ai_key_set")).toHaveLength(0)
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    expect((await waitForSent("ai_key_set")).body).toEqual({ provider: "claude", key: "" })
+    // with no key saved there's nothing to cancel back to
+    expect(await within(dialog).findByLabelText("Anthropic API key")).toBeTruthy()
+    expect(within(dialog).queryByRole("button", { name: "Cancel" })).toBeNull()
+  })
+
+  it("another mailbox's app password, and Outlook's sign-in", async () => {
+    undo.push(answer("mail_app_accounts", () => ({ json: [{ provider: "icloud", name: "iCloud Mail", address: "alex@icloud.com" }, { provider: "outlook", name: "Outlook", address: "alex@outlook.com" }] })))
+    undo.push(answer("mail_app_forget", () => done({ message: "Removed" })))
+    const first = await openBox("iCloud Mail, Connected")
+    sent.length = 0
+    await first.user.click(within(first.dialog).getByRole("button", { name: "Stop reading" }))
+    expect(within(first.dialog).getByText(/^Stop reading alex@icloud\.com\? .*app password/)).toBeTruthy()
+    expect(sends("mail_app_forget")).toHaveLength(0)
+    await first.user.click(within(first.dialog).getByRole("button", { name: "Stop reading" }))
+    expect((await waitForSent("mail_app_forget")).body).toEqual({ address: "alex@icloud.com" })
+    first.unmount()
+    const { user, dialog } = await openBox("Outlook, Connected")
+    sent.length = 0
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    expect(within(dialog).getByText(/^Remove alex@outlook\.com\? .*sign-in/)).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Keep" }))
+    expect(sends("mail_app_forget")).toHaveLength(0)
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    expect((await waitForSent("mail_app_forget")).body).toEqual({ address: "alex@outlook.com" })
+  })
+})
+
 describe("the AI's check", () => {
   // 23 Dec, the audit: after another model was chosen, the last one's "works" stayed beside it
   it("is asked again once another AI or model is chosen", async () => {
