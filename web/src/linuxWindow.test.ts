@@ -25,4 +25,4 @@ it("every name the window's code uses is there, whether a test runs its line or 
   const files = readdirSync(WINDOW).filter((f) => /\.c?js$/.test(f)).map((f) => resolve(WINDOW, f))
   expect(files.length).toBeGreaterThan(6)
   expect(unknown(files)).toEqual([])
-})
+}, 60_000) // TypeScript reads Node's and the browser's own types: seconds on a busy computer
