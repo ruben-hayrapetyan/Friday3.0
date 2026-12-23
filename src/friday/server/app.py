@@ -245,6 +245,16 @@ def create_app(
             )
         return await call_next(request)
 
+    @app.middleware("http")
+    async def unframed(request: Request, call_next: Any) -> Any:
+        """Friday is never shown inside another page: any site could put it, unseen, over something you'd click, and
+        your click ticked a to-do off or changed a setting, sent by Friday's own page (23 Dec, the audit). Its own
+        pages frame nothing. Added last, so what the others refuse says it too."""
+        answer = await call_next(request)
+        answer.headers["X-Frame-Options"] = "DENY"
+        answer.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+        return answer
+
     @app.get("/events", response_class=EventSourceResponse)
     async def events() -> AsyncIterable[ServerSentEvent]:
         async for message in services.hub.stream():
