@@ -10,7 +10,7 @@ from friday.planner.store import load_item
 
 
 def tell_done(ctx: Ctx) -> None:
-    """Each item the command just saved marked done, in the shape `done` answers with."""
+    """Each item the command just saved marked done, as `done` answers it: {"item": …}."""
     hooks = ctx.settings["webhooks"]
     if not any("item.done" in h.events for h in hooks):
         return
