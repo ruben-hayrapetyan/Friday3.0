@@ -110,9 +110,13 @@ final class FileKeep: PhoneKeep {
 /// What came of a change, in Friday's words, with Undo when it can be undone (UI principles §1: anything that can be
 /// undone just happens, with Undo in its toast).
 struct Said: Equatable {
+    let id = UUID()  // each time something's said, for its own six seconds: the same words twice are two
     let message: String
     let ok: Bool
     let undo: Int?  // the command to undo: the Mac's id for it
+
+    init(message: String, ok: Bool, undo: Int?) { (self.message, self.ok, self.undo) = (message, ok, undo) }
+    static func == (a: Said, b: Said) -> Bool { (a.message, a.ok, a.undo) == (b.message, b.ok, b.undo) }
 }
 
 /// Friday on your iPhone: the snapshot the Mac saved, the changes made here on top of it, and what came of them.
@@ -128,6 +132,34 @@ final class Phone: ObservableObject {
     @Published private(set) var unreadable = false  // a snapshot this phone can't read: update the phone
     @Published private(set) var unsent: String?  // why a change couldn't be saved to iCloud, in its words; nil: all sent
     @Published private(set) var failed: String?  // why the zone couldn't be read, when it couldn't
+
+    /// What the banner says of iCloud, with a plan on the phone: why it can't be reached, when that's known (23 Dec, the
+    /// audit: signed out, it said "goes when it's back", and never to sign in).
+    nonisolated static func cloudWords(iCloud: String?, failed: String?, reachable: Bool) -> String? {
+        if reachable { return nil }
+        guard let why = iCloud ?? failed else { return "Can't reach iCloud. What you change waits here and goes when it's back." }
+        return "\(why) What you change waits here."
+    }
+
+    /// Why there's no plan yet, on the first screen: iCloud's own words are whole sentences, and say it once (23 Dec, the
+    /// audit: "Can't reach iCloud right now: iCloud can't be reached right now.").
+    nonisolated static func firstWords(iCloud: String?, failed: String?) -> String? {
+        if let iCloud { return iCloud }
+        return failed.map { why in
+            (why.contains("iCloud") ? why : "Can't reach iCloud right now: \(why)")
+                + (why.contains("tries again") ? "" : " Friday keeps trying.")
+        }
+    }
+
+    private var aloud: UUID?  // the last thing said aloud
+
+    /// Whether this toast is still to be said aloud: once, though a sheet's toast is up over the calendar's (23 Dec, the
+    /// audit: VoiceOver said each twice).
+    func saysAloud(_ what: Said) -> Bool {
+        guard aloud != what.id else { return false }
+        aloud = what.id
+        return true
+    }
 
     /// What's said now: the toast.
     var said: Said? { saying.first }
@@ -928,7 +960,8 @@ final class Phone: ObservableObject {
             break
         case .mealStarted(let kind, let at):
             // each its own id, never another's (13 Dec, the review: two at -1, and the second meal drew nothing)
-            s.meals?.eating = Snapshot.Meals.Meal(id: local, kind: kind, date: String(at.prefix(10)), start: at, end: nil)
+            let day = s.words.planningDay(at)  // as the Mac files it: a snack at 12:30am is still the day before's
+            s.meals?.eating = Snapshot.Meals.Meal(id: local, kind: kind, date: day, start: at, end: nil)
             s.meals?.next = nil
         case .mealEnded(let at):
             if var meal = s.meals?.eating {  // eaten: on today's list at once
@@ -944,6 +977,7 @@ final class Phone: ObservableObject {
             if kind == "up" { s.sleep?.up = at }
             if kind == "ready" { s.sleep?.ready = at }
             if kind == "done" { s.sleep?.done = at }
+            if kind == "bed" || kind == "up" { s.sleep?.tap(kind, at: at) }
             s.sleep?.next = Snapshot.Sleep.after[kind]
         case .napStarted(let at):
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)

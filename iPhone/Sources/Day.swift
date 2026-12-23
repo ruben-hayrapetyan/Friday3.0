@@ -40,10 +40,11 @@ enum Day {
             .compactMap { Words.adding($0, to: today) }
     }
 
-    /// Which of `weeks` holds `chosen`.
-    static func weekIndex(_ chosen: String, today: String, earliest: String?) -> Int {
+    /// Which of `weeks` holds `chosen`; none for a day past them, chosen in the month (its twenty years).
+    static func weekIndex(_ chosen: String, today: String, earliest: String?) -> Int? {
         let first = weekStart(of: reach(today: today, earliest: earliest).lowerBound)
-        return (weekStart(of: Words.days(from: today, to: chosen) ?? 0) - first) / 7
+        let at = (weekStart(of: Words.days(from: today, to: chosen) ?? 0) - first) / 7
+        return weeks(today: today, earliest: earliest).indices.contains(at) ? at : nil
     }
 
     /// A day `step` days from `chosen`, if it's one you can go to.
@@ -52,6 +53,9 @@ enum Day {
         guard let day = Words.adding(step, to: chosen), let gap = Words.days(from: today, to: day),
               let at = Words.days(from: today, to: chosen) else { return nil }
         if reach.contains(gap) { return day }
+        // from a day past them, chosen in the month: the one beside it, on the way back (23 Dec, the audit: a swipe from
+        // 2028 went to four weeks ago)
+        if !reach.contains(at) { return (at > reach.upperBound) == (step < 0) ? day : nil }
         // a week back from a day nearer than that: its first day, once (then no further)
         return step < 0 && at > reach.lowerBound ? Words.adding(reach.lowerBound, to: today) : nil
     }
@@ -150,6 +154,25 @@ enum Day {
         return t
     }
 
+    /// A tile's words: its title's and its time's size, and the lines its title may take. They grow with the phone's text
+    /// size (`grown`: 1 at its usual one) as far as the tile has room: its height is the hours it covers, so its words
+    /// can't be as large as you like (23 Dec, the audit: they never grew). Room: the title's line, and the time's under it
+    /// from 44 points; across, eight letters.
+    struct TileText: Equatable {
+        var title: Double
+        var time: Double
+        var lines: Int
+    }
+
+    static func tileText(height: Double, width: Double, grown: Double) -> TileText {
+        let title = height < 30 || width < 84 ? 11.5 : 13.0, time = 11.0, line = 1.2  // a line's height, of its size
+        let room = max(height - 2, 18) - (height < 30 ? 2 : 8)
+        let by = min(grown, room / ((height < 44 ? title : title + time) * line), (width - 16) / (8 * 0.55 * title), 1.8)
+        guard by > 1 else { return TileText(title: title, time: time, lines: height < 44 ? 1 : max(2, Int((height - 26) / 16))) }
+        let lines = height < 44 ? 1 : max(1, Int((room - time * by * line) / (title * by * line)))
+        return TileText(title: title * by, time: time * by, lines: lines)
+    }
+
     /// The hours a day shows, minutes after its midnight, whole hours.
     struct Axis: Equatable {
         var start: Int
@@ -187,18 +210,33 @@ enum Day {
     enum Edge { case top, bottom }
 
     /// A move of `by` minutes kept within the day's hours, as the Mac's column keeps a drag (18 Dec: the paper at
-    /// 11–11:30pm dragged an hour later went past midnight, off the day, pinned in the night).
+    /// 11–11:30pm dragged an hour later went past midnight, off the day, pinned in the night). The hours only stop a move,
+    /// never make one: one already past them (over midnight) stays where it is (23 Dec, the audit: held on its second day
+    /// and let go, 10pm–1am went to 12–3am).
     static func clamped(_ by: Int, start: Int, end: Int, axis: Axis) -> Int {
-        min(max(by, axis.start - start), max(0, axis.end - end))
+        min(max(by, min(0, axis.start - start)), max(0, axis.end - end))
     }
 
-    /// An edge dragged `by` minutes, kept within the day's hours and a quarter hour from the other edge.
+    /// An edge dragged `by` minutes, kept within the day's hours and a quarter hour from the other edge; touched and not
+    /// dragged, where it is (23 Dec, the audit: a touch cut an event at midnight).
     static func clamped(_ by: Int, edge: Edge, start: Int, end: Int, axis: Axis) -> Int {
         switch edge {
-        case .top: return min(max(by, axis.start - start), end - 15 - start)
-        case .bottom: return max(min(by, axis.end - end), start + 15 - end)
+        case .top: return min(max(by, min(0, axis.start - start)), max(0, end - 15 - start))
+        case .bottom: return max(min(by, max(0, axis.end - end)), min(0, start + 15 - end))
         }
     }
+
+    /// Whether a new time given by hand is one to save, its start and end moved by so many minutes: a length changed is a
+    /// quarter hour at least; one moved keeps its own (23 Dec, the audit: a 10-minute event snapped back).
+    static func saves(start: Int, end: Int, length: Int) -> Bool { start == end || length >= 15 }
+
+    /// Whether a block's edge falls on this day, to be dragged there: over midnight, its start is on the first day and its
+    /// end on the last (23 Dec, the audit).
+    static func has(_ edge: Edge, start: Int, end: Int) -> Bool { edge == .top ? start >= 0 : end <= 1440 }
+
+    /// The day chosen, as Place keeps it: today as none, so it follows the clock past midnight (13 Dec, the review: open
+    /// overnight, the day shown stayed yesterday; 23 Dec, the audit: chosen in Month or by a glance it still did).
+    static func keeping(_ day: String, today: String) -> String? { day == today ? nil : day }
 
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
@@ -389,6 +427,10 @@ enum Day {
         return b.tentative == true ? "tentative" : "planned"
     }
 
+    /// Whether a block of this kind can be pinned, locked or planned loosely: work still ahead, never what's happened or
+    /// is being timed now (23 Dec, the audit: a running timer's card offered all three, and they did nothing).
+    static func pinnable(_ kind: String) -> Bool { ["planned", "preferred", "locked", "tentative"].contains(kind) }
+
     // MARK: - To-do
 
     /// To-do's sections, as the Mac's To-do page names them grouped by when (web/src/lib/todo.ts SECTIONS).
@@ -478,11 +520,14 @@ struct EventDraft: Equatable {
         end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"
     }
 
-    /// Starts moved: ends with it, keeping the length (as Calendar does).
+    /// Starts moved: ends with it, keeping the length (as Calendar does); a repeat goes to the new day, as the Mac's pane
+    /// moves it (23 Dec, the audit: "Every week on Wednesday" moved to a Thursday still repeated on Wednesdays).
     mutating func move(to newStart: String) {
         let length = Words.minutes(from: start, to: end) ?? 60
+        let row = repeatChoices.firstIndex { $0.value == every }
         start = newStart
         end = Words.shifted(newStart, by: max(length, allDay ? 1440 : 15))
+        if let row { every = repeatChoices[row].value }
     }
 
     var valid: Bool { !title.trimmingCharacters(in: .whitespaces).isEmpty && end > start }
