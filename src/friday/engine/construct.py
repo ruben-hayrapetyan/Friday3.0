@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from friday.engine.compile import Compiled, Model, compile_problem
+from friday.engine.compile import NO_LIMIT, Compiled, Model, compile_problem
 from friday.engine.kernel import init_state, item_violations, new_state, total_violations
 from friday.engine.problem import Problem
 from friday.engine.prune import demote_locks
@@ -104,7 +104,7 @@ def keep_base(M: Model, base: np.ndarray, owner: np.ndarray, day_units: np.ndarr
         # hour there), as the kernel allows: kept to the need alone, the plan lost that slot, then the whole item
         # (too little of it), and every warm start moved it somewhere new.
         room = max(M.need[i], M.amount_cap[i]) + (1 if M.units[s] > 1 and M.amount_kind[i] in (0, 1) else 0)
-        if placed[i] + M.units[s] <= room and day_units[M.day[s]] + M.units[s] <= M.day_cap[M.day[s]]:
+        if placed[i] + M.units[s] <= room and M.units[s] <= day_room(M, day_units, i, int(M.day[s])):
             write(M, owner, day_units, placed, i, [s])
 
 
@@ -123,7 +123,7 @@ def drop_invalid_kept(M: Model, owner: np.ndarray, day_units: np.ndarray, placed
         for s in range(M.S):
             if owner[s] == i and not M.locked[i, s]:
                 owner[s] = -1
-                day_units[M.day[s]] -= M.units[s]
+                day_units[M.day[s]] -= M.units[s] if M.capped[i] else 0
                 placed[i] -= M.units[s]
 
 
@@ -257,7 +257,7 @@ def place(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np.ndarray
             s for s in candidate_slots(M, i, on_time_only)
             if owner[s] == -1 and all(M.dep_lag[d, s] >= ready_at for d, ready_at in ready)
         ]  # fmt: skip
-        for slots, units in () if M.one_sitting[i] else weeks:  # one sitting can't be split to a share: as before
+        for slots, units in weeks:
             if remaining <= 0:
                 return
             here = [s for s in candidates if s in slots and owner[s] == -1]
@@ -281,7 +281,7 @@ def extend_locked(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np
         for s in direction:
             if got >= remaining or owner[s] != -1:
                 break
-            if not M.allowed[i, s] or day_units[M.day[s]] + M.units[s] > M.day_cap[M.day[s]]:
+            if not M.allowed[i, s] or M.units[s] > day_room(M, day_units, i, int(M.day[s])):
                 break
             got += write(M, owner, day_units, placed, i, [s])
         if got >= remaining:
@@ -319,7 +319,7 @@ def take_one_sitting(M: Model, owner: np.ndarray, day_units: np.ndarray, placed:
                     slots = slots[:-1]
                 enough = M.min_chunk[i]
             held = sum(int(M.units[t]) for t in slots)
-            fits_caps = held >= enough and caps_allow(M, day_units, slots)
+            fits_caps = held >= enough and caps_allow(M, day_units, i, slots)
             if fits_caps and (M.max_chunk[i] < 0 or sum(int(M.units[t]) for t in slots) <= M.max_chunk[i]):
                 return write(M, owner, day_units, placed, i, slots)
             run = []
@@ -328,11 +328,16 @@ def take_one_sitting(M: Model, owner: np.ndarray, day_units: np.ndarray, placed:
     return 0
 
 
-def caps_allow(M: Model, day_units: np.ndarray, slots: list[int]) -> bool:
+def day_room(M: Model, day_units: np.ndarray, i: int, d: int) -> int:
+    """Units of item i the day's most leaves room for: all it likes of what doesn't count toward it (a meal)."""
+    return int(M.day_cap[d] - day_units[d]) if M.capped[i] else NO_LIMIT
+
+
+def caps_allow(M: Model, day_units: np.ndarray, i: int, slots: list[int]) -> bool:
     added: dict[int, int] = {}
     for t in slots:
         added[int(M.day[t])] = added.get(int(M.day[t]), 0) + int(M.units[t])
-    return all(day_units[d] + a <= M.day_cap[d] for d, a in added.items())
+    return all(a <= day_room(M, day_units, i, d) for d, a in added.items())
 
 
 def prefix_holding(M: Model, run: list[int], units: int) -> list[int]:
@@ -361,7 +366,7 @@ def fill_run(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np.ndar
         pos = 0
         while pos < len(piece) and remaining - total > 0:
             left = remaining - total
-            room = int(M.day_cap[M.day[piece[pos]]] - day_units[M.day[piece[pos]]])
+            room = day_room(M, day_units, i, int(M.day[piece[pos]]))
             # Work of its own right before (a lock, or the last chunk of the day before, as one planning day runs
             # into the next) joins this chunk: together they keep to the longest chunk. Joined past it, a lock you
             # could keep was demoted to a preferred pin.
@@ -412,6 +417,6 @@ def cut_to(M: Model, chunk: list[int], limit: int) -> tuple[list[int], int]:
 def write(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np.ndarray, i: int, slots: list[int]) -> int:
     for t in slots:
         owner[t] = i
-        day_units[M.day[t]] += M.units[t]
+        day_units[M.day[t]] += M.units[t] if M.capped[i] else 0
         placed[i] += M.units[t]
     return int(sum(int(M.units[t]) for t in slots))

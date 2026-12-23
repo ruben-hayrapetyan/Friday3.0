@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from friday.core.rule_text import DAYS, days_spoken
+from friday.core.rule_text import DAYS, days_spoken, hours_in
 from friday.core.time import MINUTES_PER_DAY, UNIT_MIN
 from friday.engine.rules import as_list, in_hour_window, matching_weekdays, parse_clock, parse_units
 
@@ -135,11 +135,9 @@ def amounts(a: dict[str, Any], b: dict[str, Any], subject: str) -> Conflict | No
     lo, hi = sorted((float(x), float(y)))
     if lo == hi:
         return Conflict(b["name"], f"the same head start for {subject}", overlap=True)
-    said = (  # not "0 and 2 days" for 12 hours (audit, 8 Nov)
-        f"{lo:g} and {hi:g} days"
-        if lo >= 1
-        else " and ".join(f"{d * 24:g} hours" if d < 1 else f"{d:g} days" for d in (lo, hi))
-    )
+    # not "0 and 2 days" for 12 hours (audit, 8 Nov), nor "1 days" (23 Dec, the audit)
+    each = [(hours_in(d), "hour") if d < 1 else (d, "day") for d in (lo, hi)]
+    said = f"{lo:g} and {hi:g} days" if lo >= 1 else " and ".join(f"{n:g} {u}{'s' * (n != 1)}" for n, u in each)
     why = f"both say how early to finish {subject} ({said} before it’s due); the earlier one is what counts"
     return Conflict(b["name"], why, overlap=True)
 

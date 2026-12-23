@@ -6,6 +6,7 @@ import dataclasses
 import numpy as np
 import pytest
 
+from friday.core.time import WEEKDAYS
 from friday.engine import explain
 from friday.engine.checker import Violation, check
 from friday.engine.construct import prepare_start
@@ -87,6 +88,20 @@ def test_a_forbidden_alternative_names_its_wall() -> None:
     late = problem([item("assignment", 1, duration_units=2, due_utc=at(1, "00:00"))], ["late_work"],
                    now=at(0, "23:00"), slots=8)  # fmt: skip
     assert explain_move(late, "item:1", 6).walls == ["Sleep"]
+
+
+def test_the_evening_you_closed_and_your_morning_routine_are_not_called_sleep() -> None:
+    """23 Dec, the audit: after "Done with work" at 6pm, 8pm that evening was explained as "Sleep", and so was the
+    morning routine after you're up."""
+    p = problem([item("assignment", 1, duration_units=2, due_utc=at(2, "23:00"))], ["late_work"],
+                now=at(0, "17:00"), slots=None, days=2, routine_min=dict.fromkeys(WEEKDAYS, 45),
+                done_utc=at(0, "18:00"))  # fmt: skip
+    night = p.nights[p.grid.slots[0].date]
+    said = {
+        when: explain_move(p, "item:1", p.grid.slot_at(when)).walls
+        for when in (at(0, "20:00"), night.bedtime_utc + night.margin_min, night.wake_utc)
+    }
+    assert list(said.values()) == [["You're done with work tonight"], ["Sleep"], ["Your morning routine"]]
 
 
 def test_a_locked_or_taken_slot_and_a_dependency_are_named() -> None:

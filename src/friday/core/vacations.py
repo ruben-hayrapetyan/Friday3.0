@@ -142,6 +142,17 @@ def is_repeating_task(item: Item) -> bool:
     return item.series_id is not None and item.when != "fixed" and not is_meal(item)
 
 
+def on_an_off_day(item: Item, vacations: Iterable[Vacation], tz: str, day_start: int) -> bool:
+    """A time of a repeating task on a day of an Off break that plans those ("Repeating tasks: Planned as usual"). The
+    day has no hours for work, so it needs saying that this isn't the work meant (23 Dec, the audit: a daily errand
+    piled up after the break, and read late)."""
+    if not is_repeating_task(item):
+        return False
+    day = item_day(item, tz, day_start)
+    vacation = on(day, vacations) if day is not None else None
+    return vacation is not None and vacation.mode == "off" and vacation.plan_repeating
+
+
 def left_out(item: Item, vacations: Iterable[Vacation], tz: str, day_start: int) -> bool:
     """Whether a break leaves a to-do out of the plan, and so off its day's list: a meal of a break day unless the
     break plans meals, a time of a repeating task on one unless it plans those (21 Nov: on an Off break a daily

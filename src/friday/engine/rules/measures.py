@@ -131,6 +131,8 @@ class DailyLoad(Rule):
             if not self.on(d):
                 continue
             theta = round(self.p.threshold * problem.scales[d].daily_load_threshold)
+            if d == 0:  # today's hours already worked are of the same day (23 Dec, the audit: 3 more after 4 of 4)
+                theta = max(0, theta - sum(units for item, units in problem.done_today if self.applies(item)))
             expr = lin_sum(ctx.placed_in(item.key, grid.day_slots[d]) for item in items)
             if not expr.is_const() and sum(expr.terms.values()) > theta:
                 yield Measure(f"{self.name}@d{d}", expr, "units", (Hinge("above", theta, 1.0),))
@@ -384,15 +386,23 @@ class SameCourse(Rule):
                     yield Measure(f"{self.name}:{course}@{s}", expr, "count", (Hinge("above", 1, 1.0),))
 
 
+def window_share(item: Any, now: int, end: int) -> float:
+    """How much of a goal's amount is asked for by `end`: the part of its time (a week, for a weekly goal) that's before
+    it, from where that time began for you: its start, or the day you made it if that's later ("the rest of this week
+    counts pro rata"). Never from now (23 Dec, the audit: scaled by the days left while all that was done still counted
+    against it, Guitar's 10 hours with 5 done asked for 30 minutes more on Thursday, with the days to Sunday free)."""
+    if item.due_utc is None:
+        return 1.0
+    known = [t for t in (item.release_utc, item.began_utc) if t is not None]
+    began = max(known, default=now)
+    full = item.due_utc - (item.release_utc if item.release_utc is not None else began)
+    return max(0.0, min(1.0, (min(item.due_utc, end) - began) / full)) if full > 0 else 1.0
+
+
 def window_share_and_growth(problem: Any, item: Any) -> tuple[float, float, float]:
-    """(share of the target's window inside the horizon, mean amount factor, mean weight factor) over its days."""
+    """(share of the target asked for inside the horizon, mean amount factor, mean weight factor) over its days."""
     grid = problem.grid
-    release = grid.now if item.release_utc is None else max(item.release_utc, grid.now)
-    end = grid.horizon_end if item.due_utc is None else min(item.due_utc, grid.horizon_end)
-    full = None
-    if item.due_utc is not None:
-        full = item.due_utc - (item.release_utc if item.release_utc is not None else grid.now)
-    share = 1.0 if not full or full <= 0 else max(0.0, min(1.0, (end - release) / full))
+    share = window_share(item, grid.now, grid.horizon_end)
     days = {grid.slots[s].day for s in item.allowed} or {0}
     # an ongoing project's priority takes more or less of the pace (budget_factor; weight 1 is the pace as it is)
     amount = float(np.mean([budget_factor(problem.scales[d].target_amount, item.priority) for d in days]))
@@ -463,7 +473,7 @@ class MinimizeChanges(Rule):
         which: Literal["all", "dated", "undated"] = "all"
 
     def applies_also(self, item):
-        if item.amount == "open" or item.tentative or not item.current:
+        if not item.current or ((item.amount == "open" or item.tentative) and not item.held):
             return False
         return self.p.which != "undated" or item.due_utc is None
 
@@ -471,6 +481,8 @@ class MinimizeChanges(Rule):
         grid, problem = ctx.grid, ctx.problem
         for item in self.scoped_items():
             kept = [s for s in item.current if s in item.allowed_set]
+            if item.amount == "open" or item.tentative:  # placed afresh each time, but for what you're timing (23 Dec)
+                kept = [s for s in kept if s in item.held]
             for tag, slots, slope in (
                 ("n", [s for s in kept if s not in item.preferred and s not in item.held], 1.0),
                 ("p", [s for s in kept if s in item.preferred or s in item.held], self.p.preferred_multiplier),

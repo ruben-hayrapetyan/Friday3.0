@@ -23,6 +23,13 @@ def test_a_free_gap_says_how_long_what_fits_and_what_must_start_soon() -> None:
     assert render.now(nothing) == ["Nothing planned."]
 
 
+def test_work_that_doesnt_fit_before_its_due_isnt_told_to_start_by_a_time_gone_by() -> None:
+    # 23 Dec, the audit: "Start by 1:59pm" was said of work that can't be finished in time whenever you start.
+    alert = {"latest_start": "2026-10-19T13:59", "title": "essay", "kind": "triage"}
+    answer = {"current": None, "gap_minutes": 0, "next": None, "swaps": [], "alerts": [alert], "fits": []}
+    assert render.now(answer) == ["Nothing planned.", "! Doesn't fit before its due:  essay"]
+
+
 def test_a_block_that_cant_move_says_why() -> None:
     answer = {"key": "T4@2026-10-20T14:00", "to_start": "2026-10-21T09:00", "wall": "it's locked there"}
     assert render.why_not(answer) == ["Can't move T4@Tue14:00 to Wed, Oct 21, 9am: it's locked there"]

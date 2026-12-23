@@ -35,6 +35,22 @@ describe("the morning brief", () => {
     if (!brief.alerts.length) expect(within(dialog).getByText("Nothing pressing.")).toBeTruthy()
   })
 
+  // 23 Dec, the audit: "start by" a time already gone by, for work with more hours in it than are left before its due
+  it("says work that can't be finished in time doesn't fit, not when to start it", async () => {
+    const { today } = await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })
+    const made = await friday.c<{ result: { item: { id: number } } }>("add", { title: "Ten-hour essay", duration_min: 600, due: `${today}T16:00`, firmness: "hard" })
+    try {
+      await friday.planned()
+      const { user } = await openFriday("/")
+      await fromPlanMenu(user, /^Morning brief/)
+      const dialog = await screen.findByRole("dialog", { name: "Morning brief" })
+      expect(await within(dialog).findByText("Ten-hour essay: doesn't fit before its due")).toBeTruthy()
+      expect(within(dialog).queryByText(/Ten-hour essay: start by/)).toBeNull()
+    } finally {
+      await friday.c("drop", { id: made.result.item.id })
+    }
+  }, 90_000) // it waits for a plan (15 s or more on a busy machine)
+
   it("sets today's pace, and remembers whether to show itself each morning", async () => {
     const { user } = await openFriday("/")
     await fromPlanMenu(user, /^Morning brief/)

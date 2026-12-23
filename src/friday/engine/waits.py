@@ -22,7 +22,7 @@ class Waits:
     def dependents(self) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {k: [] for k in self.sources}
         for key, sources in self.sources.items():
-            for s in sources:
+            for s in dict.fromkeys(sources):  # said twice (a step, and its whole project), it's one wait (23 Dec)
                 out.setdefault(s, []).append(key)
         return out
 

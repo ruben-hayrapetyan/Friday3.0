@@ -2180,11 +2180,16 @@ def said(r: Reading) -> str:
 
 
 def days_said(days: float) -> str:
-    """`1 day`, `2 days`, and `36 h` for days that aren't whole. An amount is kept in days, so 2 hours is 0.0833 of
-    one: said to the tenth of an hour it is 2 again (23 Dec, the audit: "1.992 h before they're due")."""
+    """`1 day`, `2 days`, and `36 h` for days that aren't whole."""
     if days == int(days):
         return f"{int(days)} day{'' if days == 1 else 's'}"
-    return f"{round(days * 24, 1):g} h"
+    return f"{hours_in(days):g} h"
+
+
+def hours_in(days: float) -> float:
+    """An amount kept in days, in hours: 2 hours is 0.0833 of a day, and said to the tenth of an hour it is 2 again (23
+    Dec, the audit: "1.992 h before they're due")."""
+    return round(days * 24, 1)
 
 
 def buffer_said(minutes: int) -> str:

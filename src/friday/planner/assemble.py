@@ -1,6 +1,7 @@
 """A solved plan → blocks, costs, the change list and the report (DESIGN §15.3 step 3). Pure data out, so the
 worker can hand it back across processes and the API process only has to save it."""
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
@@ -25,7 +26,7 @@ from friday.engine.problem import FixedOcc, Plan, Problem
 from friday.engine.rules import RULE_TYPES, Rule, Scope
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
 from friday.planner import graph
-from friday.planner.build import PLANNER_RULES, id_of, key_of
+from friday.planner.build import PLANNER_RULES, WAITS_ADDED, id_of, key_of
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.solve import Solved
 from friday.planner.spacing import Closer, LastDone, closer, closer_words
@@ -211,6 +212,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "no_room": sorted(id_of(k) for k in held.no_room),
         # and how much of each has no room, in hours: what an exam's popup says "doesn't fit before the exam"
         "no_room_hours": {id_of(k): short[k] * UNIT_MIN / 60 for k in sorted(held.no_room) if short.get(k)},
+        "last_day": {id_of(k): v for k, v in held.last_day.items()},  # a rule's last day for it, "past" or "ahead"
         "waiting": {id_of(k): id_of(root) for k, root in held.waiting.items()},
         "waiting_why": {id_of(k): why for k, why in held.why.items()},
         # each weekly goal's time done as the plan counts it (your record, and past blocks not yet reviewed): the
@@ -318,11 +320,25 @@ def notices(problem: Problem, demoted: list[str], held: dict[str, str] | None = 
     return over
 
 
+def done_by(problem: Problem, slots: Sequence[int], units: int) -> int | None:
+    """When `units` of work placed in these slots are done, or None when they hold less. A slot past the first week
+    holds two (23 Dec, the audit: slots were counted as units, so a lock there was said to come before work done days
+    earlier)."""
+    grid, got = problem.grid, 0
+    for s in sorted(slots):
+        got += int(grid.units[s])
+        if got >= units:
+            return int(grid.end[s])
+    return None
+
+
 def lock_waits(problem: Problem, plan: Plan, held: dict[str, str] | None = None) -> list[str]:
     """A to-do you locked in place before what it waits on can be done (26 Nov, the random worlds: one locked at 7pm
     was made to wait for a 4-hour one, the day had two hours free before 7pm, and Friday planned the 4 hours a week
     later and said nothing). Friday keeps your lock, and plans what it waits on to be done by then when there's room
-    (planner/build.py window); when there isn't, it says so."""
+    (planner/build.py due_by_locks); when there isn't, it says so. Nothing is said of the waits Friday adds itself:
+    there's none of yours to remove, and locking it was your choice (23 Dec, the audit: "let it stop waiting" was said
+    of long-term work for every short-term to-do of the week)."""
     grid, tz, out = problem.grid, problem.grid.spec.timezone, []
     for item in problem.items.values():
         if not item.locked or not item.depends_on:
@@ -330,11 +346,9 @@ def lock_waits(problem: Problem, plan: Plan, held: dict[str, str] | None = None)
         first = min(int(grid.start[s]) for s in item.locked)
         for dep in item.depends_on:
             other = problem.items.get(dep.key)
-            need = dep.required
-            if other is None or need <= 0:
+            if other is None or dep.required <= 0 or dep.why in WAITS_ADDED:
                 continue
-            slots = sorted(plan.get(dep.key, ()), key=lambda s: int(grid.start[s]))
-            done_at = int(grid.end[slots[need - 1]]) if len(slots) >= need else None
+            done_at = done_by(problem, plan.get(dep.key, ()), dep.required)
             if done_at is not None and done_at + dep.lag_min <= first:
                 continue
             at = to_local(first, tz)
@@ -445,9 +459,15 @@ def missing_rule_types(snapshot: Snapshot) -> list[str]:
 
 def changes(snapshot: Snapshot, problem: Problem, blocks: list[PlannedBlock]) -> dict[str, Any]:
     """Added, moved and removed work against the previous plan's future blocks. Open items fill whatever is left,
-    so their moves aren't news and aren't listed."""
+    so their moves aren't news and aren't listed. The old plan's from where the new one begins, the next quarter hour:
+    a block under way isn't moved by having begun (23 Dec, the audit: "Essay: 9am → 10am" of the one you were in)."""
+    now = problem.grid.now
     is_open = {id_of(k) for k, item in problem.items.items() if item.amount == "open"}
-    before = per_item(b for b in snapshot.plan_blocks if b.end_utc > snapshot.now_utc and b.item_id not in is_open)
+    before = per_item(
+        replace(b, start_utc=max(b.start_utc, now))
+        for b in snapshot.plan_blocks
+        if b.end_utc > now and b.item_id not in is_open
+    )
     after = per_item(BlockRow(b.item_id, b.start_utc, b.end_utc) for b in blocks if b.item_id not in is_open)
     out: dict[str, Any] = {"added": [], "moved": [], "removed": []}
     for item_id in sorted(set(before) | set(after)):
