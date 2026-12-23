@@ -118,6 +118,18 @@ def test_every_picture_says_what_it_shows_or_is_marked_decoration(site: str, pag
         assert alt == "" or len(alt) > 20, image
 
 
+def test_the_plan_recording_is_described_by_the_days_it_shows() -> None:
+    """23 Dec, the audit: the recording shows the essay in two parts, Wednesday 8:30pm-10pm and Thursday 8:30am-9:45am;
+    its caption and its label named only Wednesday."""
+    page = (SITE / "features.html").read_text()
+    figure = next(f for f in page.split("<figure")[1:] if "plan.mp4" in f).split("</figure>")[0]
+    label = re.search(r'aria-label="([^"]*)"', figure)
+    caption = re.search(r"<figcaption>(.*?)</figcaption>", figure)
+    assert label and caption
+    for words in (label[1], caption[1]):
+        assert "two parts, Wednesday evening and Thursday morning" in words
+
+
 def test_the_download_button_points_at_a_disk_image_that_is_there(site: str) -> None:
     parts = parsed(site, "index.html")
     links = [link for link in parts.links if link.startswith("/get/") and link.endswith(".dmg")]
