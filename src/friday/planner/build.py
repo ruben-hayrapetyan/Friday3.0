@@ -427,13 +427,18 @@ SHORT_TERM_DAYS = 7  # short-term work due within this long comes before any lon
 def long_after_short(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dependency]:
     """With `short_term_first`, Long term work waits until the Short term work due this week is done: it isn't
     started in free time while that work is still to do. Long term work due this week itself doesn't wait, and
-    meals and habits don't hold anything up."""
+    meals and habits don't hold anything up, nor does a weekly goal: its week is only done as it ends, so long-term work
+    never had a turn (23 Dec, the audit)."""
     if not inp.settings["short_term_first"]:
         return []
     soon = inp.now_utc + SHORT_TERM_DAYS * 1440
     planned = {item.id: item for item in inp.items if key_of(item.id) in items}
     due_soon = lambda i: i.due_utc is not None and parse_utc(i.due_utc) <= soon  # noqa: E731
-    shorts = [i for i in planned.values() if not i.long_term and due_soon(i) and i.preset not in ("Routine", "Habit")]
+    shorts = [
+        i
+        for i in planned.values()
+        if not i.long_term and due_soon(i) and i.preset not in ("Routine", "Habit") and i.amount != "target"
+    ]
     longs = [i for i in planned.values() if i.long_term and not due_soon(i)]
     return [Dependency(long.id, short.id, why="short_term") for long in longs for short in shorts]  # type: ignore[arg-type]
 
