@@ -6,6 +6,7 @@ Server) runs in real Ubuntu and Fedora containers: tests/linux/calendars.sh.
 Glass box over its small parts (times, repeats' ends, alarms, colors), black box over what reaches Friday."""
 
 import ast
+import heapq
 import importlib.util
 import json
 import sys
@@ -482,6 +483,83 @@ def test_a_reading_that_breaks_is_said_and_tried_again(world: World, calendars: 
     world.friday.down = True
     world.now += 2 * HOUR
     assert world.bridge.look() == calendars.AGAIN and world.said[-1] == "reading", "it's Friday that is away"
+
+
+class MainLoop:
+    """The desktop's main loop, its timers on a pretend clock, for so many hours."""
+
+    def __init__(self, hours: int) -> None:
+        self.end, self.now, self.made = hours * HOUR, 0, 0
+        self.timers: list[tuple[int, int, int, Any]] = []
+
+    def timeout_add_seconds(self, seconds: int, call: Any) -> int:
+        self.made += 1
+        heapq.heappush(self.timers, (self.now + seconds, self.made, seconds, call))
+        return self.made
+
+    def MainLoop(self) -> "MainLoop":
+        return self
+
+    def run(self) -> None:
+        while self.timers and self.timers[0][0] <= self.end:
+            self.now, _, seconds, call = heapq.heappop(self.timers)
+            if call():
+                self.timeout_add_seconds(seconds, call)
+
+
+@pytest.fixture
+def lived(calendars: ModuleType, world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """The reader's own `main`, run for so many pretend hours: when it read the calendars, hour by hour."""
+
+    def live(hours: int, at_second: dict[int, Any] | None = None) -> list[int]:
+        loop, reads, works = MainLoop(hours), [], world.desktop.read
+        world.desktop.GLib = loop  # type: ignore[attr-defined]
+
+        def read(*window: int) -> Any:
+            reads.append(loop.now)
+            return works(*window)
+
+        monkeypatch.setattr(world.desktop, "read", read)
+        monkeypatch.setattr(calendars, "Desktop", lambda: world.desktop)
+        monkeypatch.setattr(calendars, "Friday", lambda _: world.friday)
+        monkeypatch.setattr(calendars, "accounts_service", lambda _: True)
+        monkeypatch.setattr(calendars, "ends_with", lambda _: None)
+        monkeypatch.setattr(
+            sys, "argv", ["calendars.py", "--port", "1", "--state", str(tmp_path / "s"), "--parent", "1"]
+        )
+        for second, happens in (at_second or {}).items():
+            loop.timeout_add_seconds(second, lambda happens=happens: happens(world.desktop))
+        calendars.main()
+        return [sum(hour * HOUR <= at < (hour + 1) * HOUR for at in reads) for hour in range(hours)]
+
+    return live
+
+
+def test_calendars_that_cant_be_read_are_tried_once_a_minute_however_long(world: World, lived: Any) -> None:
+    """23 Dec, the audit: each ten minutes' look added a chain of retries beside those there: a day on, more than two
+    readings of every calendar a second."""
+    world.desktop.read = lambda *_: {}["the library broke"]  # type: ignore[method-assign, assignment]
+    hours = lived(24)
+    assert min(hours) >= 50 and max(hours) <= 61, hours
+
+
+def test_a_friday_that_takes_nothing_is_asked_no_more_often_a_day_on(world: World, lived: Any) -> None:
+    world.friday.down = True
+    hours = lived(24)
+    assert max(hours) <= HOUR / 5 + 1 and min(hours) >= HOUR / 5 - 20, hours
+
+
+def test_calendars_that_can_be_read_are_every_ten_minutes_and_after_a_change(world: World, lived: Any) -> None:
+    changes = {second: lambda desktop: desktop.changed() for second in (3700, 3701, 3702)}  # one change, said thrice
+    assert lived(3, changes) == [6, 7, 6]
+
+
+def test_once_they_can_be_read_again_its_back_to_every_ten_minutes(world: World, lived: Any) -> None:
+    works, world.desktop.read = world.desktop.read, lambda *_: {}["the disk is full"]  # type: ignore[method-assign, assignment]
+    real = {"it": world.desktop.read}
+    world.desktop.read = lambda *window: real["it"](*window)  # type: ignore[method-assign]
+    first, second, third = lived(3, {HOUR: lambda _: real.update(it=works)})
+    assert first >= 50 and second <= 8 and third == 6
 
 
 def test_the_next_changes_are_made_whatever_broke_before(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

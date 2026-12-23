@@ -1011,7 +1011,9 @@ def main() -> int:
     desktop.changed = changed
     read()
     write()
-    glib.timeout_add_seconds(SEND_EVERY, lambda: read() or True)
+    # as a change does, so not while a try is waiting already (23 Dec, the audit: each ten minutes that couldn't be read
+    # began another chain of tries, until there were several a second)
+    glib.timeout_add_seconds(SEND_EVERY, lambda: changed() or True)
     glib.timeout_add_seconds(WRITE_EVERY, write)
     glib.MainLoop().run()
     return 0
