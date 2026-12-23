@@ -646,3 +646,29 @@ def test_a_new_friday_answers_its_status_before_setup(tmp_path: Path) -> None:
     conn = connect(tmp_path / "new.db")
     out = run(conn, "status", {}, now_utc=29_870_000, actor="you", provisional=False).result
     assert out["decisions"] == []
+
+
+class TestDaysThatMakeNoSense:
+    """23 Dec, the audit: typing a year into a saved break saved each half of it, so a break could run from the year 2
+    to this week and take every day out of the plan."""
+
+    @pytest.mark.parametrize("days", [{"start": "0002-12-31"}, {"end": "2226-10-23"}, {"end": "2028-10-23"}])
+    def test_changing_a_break_to_them_is_refused_and_changes_nothing(self, app: App, days: dict[str, str]) -> None:
+        made = add_break(app)
+        with pytest.raises(Exception, match="a year at most|within five years"):
+            app.do("vacation_edit", id=made["id"], **days)
+        (kept,) = app.do("vacations")["vacations"]
+        assert (kept["start"], kept["end"]) == (WED, FRI)
+
+    @pytest.mark.parametrize(
+        ("start", "end"), [("0202-01-01", "0202-01-07"), (WED, "2028-01-01"), ("9999-12-30", "9999-12-31")]
+    )
+    def test_so_is_adding_one(self, app: App, start: str, end: str) -> None:
+        with pytest.raises(Exception, match="a year at most|within five years"):
+            app.do("vacation_add", name="Typed", start=start, end=end)
+        assert app.do("vacations")["vacations"] == []
+
+    def test_a_long_break_and_one_planned_years_ahead_are_still_yours_to_take(self, app: App) -> None:
+        app.do("vacation_add", name="Gap year", start=WED, end="2027-10-20")
+        app.do("vacation_add", name="Olympics", start="2028-07-14", end="2028-07-30")
+        assert [v["name"] for v in app.do("vacations")["vacations"]] == ["Gap year", "Olympics"]
