@@ -174,6 +174,9 @@ final class Server: ObservableObject {
 
     /// Running already (another copy, or `fridayd` started by hand), or start it.
     func ensureRunning(attempt: Int = 0) async {
+        // Try again: said at once, not after the port and the server were asked (23 Dec, the audit: up to 14 seconds of
+        // nothing, as if the button were dead)
+        if case .failed = state { state = .starting }
         if let found = await Self.status() {
             guard let stale = Self.leftover(found, mine: ThisApp.running?.build) else {
                 await setUp()
@@ -235,7 +238,10 @@ final class Server: ObservableObject {
                     log = ""
                     return await ensureRunning(attempt: attempt + 1)
                 }
-                if log.contains("already in use") { heldBy = PortChoice.listening(on: Self.port).first.map(PortChoice.name) }
+                if log.contains("already in use") {
+                    let port = Self.port
+                    heldBy = await Task.detached { PortChoice.listening(on: port).first.map(PortChoice.name) }.value
+                }
                 state = .failed(Self.startupWords(started: true, log: log, heldBy: heldBy))
                 return
             }
@@ -311,31 +317,18 @@ final class Server: ObservableObject {
         return detail.isEmpty ? what : what + "\n\nWhat it said:\n" + detail.suffix(600)
     }
 
-    /// A server that isn't set up yet gets your time zone and personal's sleep times. Waited for off the main thread
-    /// (the window kept drawing), and a setup that didn't take says so with Try again, rather than opening onto a
-    /// Friday with no user.
     /// The port taken by something that doesn't answer as Friday (19 Nov, a client's screenshot: "Another app is using
     /// Friday's port"). Asked a few seconds more first: a busy Friday answers, and is used (true). A Friday server that
     /// still doesn't is stopped, so a fresh one starts on the same port; another app (Anki's AnkiConnect listens on
     /// 8765 too) keeps it, and Friday moves to the next free port, kept for next time and told to the `friday` command.
     /// Friday Test never moves: its port is its own, picked free.
     private func makeRoom() async -> Bool {
-        guard !TestUser.isFree(Self.port) else { return false }
-        let holders = PortChoice.listening(on: Self.port)
-        guard !holders.isEmpty else { return false }  // let go of already: the start waits for it as before
-        for _ in 0 ..< 3 {
-            if await Self.status() != nil { return true }
-            try? await Task.sleep(for: .seconds(2))
-        }
-        if let stuck = holders.first(where: { PortChoice.isFriday(arguments: PortChoice.arguments(of: $0.pid)) }) {
-            let port = Self.port
-            PortChoice.stop(stuck.pid) { TestUser.isFree(port) }
-            if TestUser.isFree(port) { return false }
-        }
-        guard TestUser.current == nil else { return false }
+        let room = await PortChoice.room(on: Self.port, answers: { await Self.status() != nil },
+                                         pause: { try? await Task.sleep(for: .seconds(2)) })
+        guard case .taken(let holder) = room, TestUser.current == nil else { return room == .answers }
         let moved = PortChoice.next(after: Self.port, isFree: TestUser.isFree)
         guard moved != Self.port else { return false }
-        heldBy = holders.first.map(PortChoice.name)
+        heldBy = holder.map(PortChoice.name)
         UserDefaults.standard.set(moved, forKey: PortChoice.defaultsKey)
         PortChoice.tellCommand(port: moved)
         return false
@@ -350,6 +343,9 @@ final class Server: ObservableObject {
         await Self.post("settings_set", ["key": "server", "value": server])
     }
 
+    /// A server that isn't set up yet gets your time zone and personal's sleep times. Waited for off the main thread
+    /// (the window kept drawing), and a setup that didn't take says so with Try again, rather than opening onto a
+    /// Friday with no user.
     private func setUp() async {
         if let status = await Self.status(), status["ready"] as? Bool == false, let launcher {
             let init_ = Process()

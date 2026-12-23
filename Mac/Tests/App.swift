@@ -85,6 +85,47 @@ func serverTests() {
         check(Server.missing.contains("Settings…"), "and for your own server, the button below it")
     }
 
+    test("a port held by something this Mac won't show is waited for, then left to it (23 Dec)") {
+        // a system service or another account's program: lsof lists none of it, so Friday tried the same port for ever
+        var asked = 0, paused = 0
+        let taken = waited {
+            await PortChoice.room(on: 8765, answers: { asked += 1; return false }, pause: { paused += 1 },
+                                  isFree: { _ in false }, holders: { _ in [] }, arguments: { _ in "" }, stop: { _, _ in })
+        }
+        check(taken == .taken(nil), "someone else's: \(taken)")
+        check(asked >= 3 && paused >= 3, "after a few seconds, in case it's a Friday just quit: \(asked) \(paused)")
+        var tries = 0
+        let quit = waited {
+            await PortChoice.room(on: 8765, answers: { false }, pause: { tries += 1 }, isFree: { _ in tries >= 2 },
+                                  holders: { _ in [] }, arguments: { _ in "" }, stop: { _, _ in })
+        }
+        check(quit == .free && tries == 2, "a Friday just quit lets go of it: \(quit) after \(tries)")
+    }
+
+    test("a taken port, otherwise as before: Friday's own answer, a stuck Friday stopped, another app left alone") {
+        let anki = PortChoice.Holder(pid: 7, command: "AnkiConnect"), stuck = PortChoice.Holder(pid: 9, command: "python3.12")
+        var stopped: [Int32] = []
+        let room = { (holders: [PortChoice.Holder], answers: Bool) in
+            waited {
+                await PortChoice.room(on: 8765, answers: { answers }, pause: {}, isFree: { _ in stopped == [9] },
+                                      holders: { _ in holders }, arguments: { $0 == 9 ? "python3.12 -m friday.server.main serve" : "anki" },
+                                      stop: { pid, _ in stopped.append(pid) })
+            }
+        }
+        check(room([anki], true) == .answers, "Friday after all")
+        check(room([anki], false) == .taken(anki) && stopped.isEmpty, "Anki's: named, never stopped")
+        check(room([stuck], false) == .free && stopped == [9], "a Friday that doesn't answer: stopped")
+        check(room([stuck], false) == .free && stopped == [9], "free: nothing to do")
+    }
+
+    test("Try again shows at once that it's trying, and asks the Mac about the port beside the window (23 Dec)") {
+        let source = (try? String(contentsOfFile: "Sources/Server.swift", encoding: .utf8)) ?? ""
+        let run = source.components(separatedBy: "func ensureRunning(").last ?? ""
+        let says = run.range(of: "state = .starting")?.lowerBound, asks = run.range(of: "await ")?.lowerBound
+        check(says != nil && asks != nil && says! < asks!, "before anything is waited for")
+        check(!source.contains("PortChoice.stop("), "a stuck server is stopped off the main thread (PortChoice.room)")
+    }
+
     test("a command counts as taken only when it's answered 200 (23 Dec)") {
         for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
             let port = sparePort(), log = scratch().appendingPathComponent("log")
