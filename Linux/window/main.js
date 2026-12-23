@@ -72,17 +72,25 @@ function keep(changes) {
 const run = (program, args) =>
   new Promise((done) => execFile(program, args, { timeout: 600_000 }, (failed, _, said) => done({ ok: !failed, said: said.trim() })))
 
-/** Friday answering: at once, or started and waited for. "" when it does; else why not. */
+const setUp = (status) => !!status && status.ready !== false
+
+/** Friday answering and set up: at once, or started and waited for. "" when it is; else why not. Its first start gets
+ * its time zone and sleep from friday-open too (23 Dec, the audit: with the installer cut off before that, the window
+ * only ever said Friday isn't set up). */
 function ensureServer() {
   starting ??= (async () => {
-    if (await server.get("status")) return ""
+    const status = await server.get("status")
+    if (setUp(status)) return ""
     const { ok, said } = await run(join(ROOT, "friday-open"), ["--serve"])
+    if (ok && status && onFriday()) window.webContents.reload() // it was saying Friday isn't set up
     return ok ? "" : said || "Friday's service didn't start."
   })().finally(() => (starting = null))
   return starting
 }
 
 // ---- the window
+
+const onFriday = () => !!window && isFridays(window.webContents.getURL(), server.base)
 
 const place = () => placeOf(kept.window, screen.getAllDisplays().map((d) => d.workArea), screen.getPrimaryDisplay().workArea)
 
@@ -145,7 +153,7 @@ async function load() {
   if (!window) return
   loading++
   try {
-    if (!(await server.get("status"))) await window?.loadFile(STARTING).catch(() => {})
+    if (!setUp(await server.get("status"))) await window?.loadFile(STARTING).catch(() => {})
     const why = await ensureServer()
     if (why) await window?.loadFile(STARTING, { query: { why } }).catch(() => {})
     else await window?.loadURL(server.base).catch(() => {}) // did-fail-load tries again
@@ -184,14 +192,14 @@ async function wake() {
   const why = await ensureServer()
   if (!window || quitting || loading) return // already on its way
   if (why) await window.loadFile(STARTING, { query: { why } }).catch(() => {})
-  else if (!isFridays(window.webContents.getURL(), server.base)) void load() // on another port, or saying why it hadn't started
+  else if (!onFriday()) void load() // on another port, or saying why it hadn't started
 }
 
 function show(asked) {
   if (!window) {
     makeWindow()
     void load()
-  } else if (!window.isVisible() && !isFridays(window.webContents.getURL(), server.base)) {
+  } else if (!window.isVisible() && !onFriday()) {
     void load() // it was showing why Friday didn't start: try again
   } else void wake()
   if (asked) tellPage(asked)

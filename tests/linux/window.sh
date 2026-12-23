@@ -28,7 +28,7 @@ part() {  # NUMBER NAME
   [ $code != 124 ] && [ $code != 137 ] || echo "FAIL not over within 4 minutes" >>"$HERE/results/window-$2.txt"
   echo $code >"$work/exit"
 }
-PARTS="${PARTS:-bar keys telling staying}"
+PARTS="${PARTS:-bar keys telling staying opening}"
 n=0
 for p in $PARTS; do
   n=$((n + 1))

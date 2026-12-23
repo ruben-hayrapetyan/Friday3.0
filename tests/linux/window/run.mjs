@@ -1,6 +1,6 @@
 // What tests/linux/window.sh runs: the real friday-window beside a Friday that answers what each check says.
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import path from "node:path"
@@ -31,6 +31,8 @@ const friday = {
   sent: [], // commands, and what the page heard
   heard: [],
   pages: [], // each time the page was loaded: how much had been heard by then
+  early: 0, // times it was loaded with Friday not set up
+  ready: () => true, // whether it's set up
   answers: {
     status: { host: "linux", server_build: "one", timer: null, decisions: [], ready: true },
     now: { next: { title: "Problem set & reading", start: `${today}T13:00` } },
@@ -45,6 +47,11 @@ const PAGE = `<!doctype html><title>Friday</title><div id="root"></div><a id="ou
 setTimeout(() => { document.getElementById("root").innerHTML = "<h1>Friday</h1>" }, 700)
 addEventListener("friday:host", (e) => fetch("/heard", { method: "POST", body: JSON.stringify(e.detail) }))
 </script>`
+function answer(query) {
+  const said = friday.answers[query] ?? null
+  if (query === "status") return { ...said, ready: friday.ready() }
+  return said
+}
 const web = createServer((q, s) => {
   if (!friday.up) return q.socket.destroy()
   let body = ""
@@ -52,11 +59,12 @@ const web = createServer((q, s) => {
     const { pathname } = new URL(q.url, "http://x")
     s.setHeader("content-type", "application/json")
     if (pathname === "/heard") return friday.heard.push(JSON.parse(body)), s.end("{}")
-    if (pathname.startsWith("/api/q/")) return setTimeout(() => s.end(JSON.stringify(friday.answers[pathname.slice(7)] ?? null)), friday.slow)
+    if (pathname.startsWith("/api/q/")) return setTimeout(() => s.end(JSON.stringify(answer(pathname.slice(7)))), friday.slow)
     if (pathname.startsWith("/api/c/")) return friday.sent.push([pathname.slice(7), JSON.parse(body)]), s.end('{"result":{}}')
     if (pathname === "/nothing") return (s.statusCode = 204), s.end() // a link that leaves the page as it is
     s.setHeader("content-type", "text/html")
     friday.pages.push(friday.heard.length)
+    if (!friday.ready()) friday.early++
     s.end(PAGE)
   })
 })
@@ -70,7 +78,8 @@ const BIN = path.join(WORK, "bin")
 const RAN = path.join(WORK, "ran.txt")
 const AT_LOGIN = path.join(HOME, ".config/autostart/friday-window.desktop")
 for (const d of [BIN, path.join(ROOT, "versions/1"), path.join(HOME, "Downloads")]) mkdirSync(d, { recursive: true })
-symlinkSync(WINDOW, path.join(ROOT, "versions/1/window"))
+// its own files, as setup.sh leaves them: Chrome names its program by where that really is
+execFileSync("cp", ["-al", WINDOW, path.join(ROOT, "versions/1/window")])
 symlinkSync("versions/1", path.join(ROOT, "current"))
 writeFileSync(path.join(ROOT, "port"), `${PORT}\n`) // as run.sh leaves it: told by FRIDAY_PORT, the window never read it (22 Dec)
 const script = (file, body) => writeFileSync(file, `#!/bin/bash\necho "$(basename "$0") $*" >> ${RAN}\n${body}\n`, { mode: 0o755 })
@@ -485,6 +494,45 @@ await check("staying", "a new version that doesn't start is put back: its window
   await until("its icon", () => lines().filter((l) => l.icon).length > icons, 20_000)
   await ask("press Quit Friday")
   await until("gone", async () => (await seen()).length === 0)
+})
+
+// ---- opening it: on the page it was on, set up, as the version that's there, and after a quit
+
+const run = (program, ...args) => new Promise((r) => { let o = ""; const c = spawn(program, args); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o.trim())) })
+/** The windows' programs of this Friday, their helpers left out: one that started in another's place isn't `app`. */
+const programs = async () => (await run("pgrep", "-af", `^${ROOT}/(current|versions/[^/]+)/window/friday-window`)).split("\n").filter((l) => l && !l.includes(" --type="))
+async function quitIt() {
+  if (!(await programs()).length) return
+  await until("a menu to quit it by", async () => (await ask("menu")).menu.includes("Quit Friday"), 20_000)
+  await ask("press Quit Friday")
+  await until("quit", async () => (await programs()).length === 0, 20_000)
+}
+const cameBack = async () => (await ask("away"), await until("another app in use", async () => !(await focused())), await ask(`dock ${(await seen())[0].id}`))
+const showsFriday = async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday"
+
+await check("opening", "a Friday never set up is set up before its page shows", async () => {
+  // 23 Dec, the audit: with the installer cut off before its last step, the window showed only "run `fridayd init`",
+  // a command Linux hasn't got, however often it was opened
+  await quitIt()
+  const setUp = path.join(WORK, "set-up")
+  friday.ready = () => existsSync(setUp)
+  opener(`[ "$1" = --serve ] && touch "${setUp}"`)
+  writeFileSync(RAN, "")
+  app = start()
+  await until("Friday's page", showsFriday, 20_000)
+  assert.match(ran(), /friday-open --serve/)
+  assert.equal(friday.early, 0, "never shown before")
+  // one whose page came first (too busy to say, that once): coming back to the window sets it up and loads it again
+  spawn("rm", [setUp])
+  await until("not set up", () => !friday.ready())
+  writeFileSync(RAN, "")
+  const loaded = friday.pages.length
+  await cameBack()
+  await until("set up", () => friday.ready() && ran().includes("friday-open --serve"))
+  await until("its page again", () => friday.pages.length > loaded)
+  assert.equal(friday.early, 0)
+  friday.ready = () => true
+  opener("exit 0")
 })
 
 if (failed) console.log(`== what the window said\n${output.split("\n").slice(-25).join("\n")}\n== what it ran\n${ran()}\n== the desktop\n${JSON.stringify(lines().slice(-6))}`)
