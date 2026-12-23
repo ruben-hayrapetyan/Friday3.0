@@ -260,10 +260,11 @@ PHONE_COMMANDS = frozenset({
 
 
 # What the phone may change of an item: whether it might happen, as its card offers (a to-do's details are edited on
-# the Mac); of an event, also what the Mac's event editor changes: its title, time, place and notes (12 Dec: "you
-# should be able to do the same kinds of event manipulations as mac").
+# the Mac); of an event, also what the Mac's event editor changes: its title, time, place, notes (12 Dec: "you
+# should be able to do the same kinds of event manipulations as mac") and alert, which the phone's editor has had since
+# 21 Dec (23 Dec, the audit: refused here, it took the new title and time saved with it down too).
 PHONE_EDITS = frozenset({"id", "certainty"})
-PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes"}
+PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes", "alert_min"}
 
 
 def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, user_id: int) -> None:

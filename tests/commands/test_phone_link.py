@@ -275,6 +275,27 @@ def test_the_phone_moves_and_edits_events_and_moves_and_locks_work_as_the_mac_do
     assert any((b["start"], b["pinned"]) == ("2026-10-20T08:00", "locked") for b in pinned)
 
 
+@pytest.mark.parametrize(
+    ("change", "alert"),
+    [
+        ({"alert_min": 30}, 30),
+        ({"alert_min": None}, None),
+        ({"alert_min": 60, "title": "Lab (room 204)", "start": "2026-10-19T15:00", "end": "2026-10-19T17:00"}, 60),
+        # All-day switched on in the phone's editor changes a usual alert by itself, to the day before at 9am
+        ({"alert_min": 900, "start": "2026-10-20T00:00", "end": "2026-10-21T00:00"}, 900),
+    ],
+)
+def test_the_phone_changes_an_events_alert(app: App, change: dict, alert: int | None) -> None:
+    """23 Dec, the audit: the phone's event editor has an Alert row, and the Mac refused it with everything else saved
+    beside it ("That's done in Friday on your Mac, not on your phone"). A to-do has no alert to change there."""
+    phone = as_phone(app)
+    lab = next(r["id"] for r in app.table("items") if r["title"] == "Lab")
+    out = phone.do("edit", id=lab, **change)["item"]
+    assert out["alert_min"] == alert and out["title"] == change.get("title", "Lab")
+    with pytest.raises(FieldError, match="not on your phone"):
+        phone.do("edit", id=item_id(app, "Essay"), alert_min=30)
+
+
 def test_the_phone_may_do_what_a_blocks_card_offers(app: App) -> None:
     """11 Dec, the user: "when i click an event it should give be basically all the options as in mac": Might not
     happen, Delete, an event gone to or skipped, a past block settled."""
