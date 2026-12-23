@@ -10,7 +10,7 @@ from friday.core.pace import dials_on, scales
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, planning_date, planning_day_start_utc, to_local
 from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours_on, night_times
-from friday.planner.progress import recorded_minutes, remaining_minutes
+from friday.planner.progress import recorded_minutes, remaining_minutes, slid_since
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.spacing import LastDone, brought_closer, let_go_of, over_of, spaced, still_late
 from friday.planner.timed import timed_over, with_running
@@ -118,9 +118,7 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
         settled = any(r["block_key"] == block_key(block.item_id, block.start_utc) for r in recorded)
         # A sitting of it replaces the block (§8 rule 1); one mostly under other things you timed wasn't done.
         timed = timed_over(block.item_id, block.start_utc, block.end_utc, sittings, background) is not None
-        # The slider sets the total as of when you moved it: a block begun before then is in that total already.
-        slid = any(r["source"] == "slider" and parse_utc(r["created_utc"]) > block.start_utc for r in recorded)
-        if not settled and not timed and not slid:
+        if not settled and not timed and not slid_since(recorded, block.start_utc):
             out.extend(
                 dataclasses.replace(block, start_utc=lo, end_utc=hi)
                 for lo, hi in awake_all(block.start_utc, block.end_utc, gone)

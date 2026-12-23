@@ -178,7 +178,7 @@ VERBS = {
         commands.DateInput,
         True,
         True,
-        "Write `assumed` progress for a past day's unreviewed blocks (§8; the nightly job runs this for yesterday).",
+        "Write `assumed` progress for a past day's unreviewed blocks (§8). The nightly job runs this with no day: every",
     ),
     "compare_answer": Verb(
         "POST",

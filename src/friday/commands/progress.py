@@ -56,7 +56,7 @@ from friday.core.vacations import load as load_breaks
 from friday.core.vacations import on as on_break
 from friday.learn.order import KEPT
 from friday.planner.prepare import block_key
-from friday.planner.progress import minutes_by_item
+from friday.planner.progress import minutes_by_item, slid_since
 from friday.planner.store import current_plan, kv_get
 from friday.planner.timed import background_ids, sittings_between, timed_over
 
@@ -343,8 +343,10 @@ def review_submit(ctx: Ctx, inp: ReviewSubmitInput) -> Changed:
                 raise FieldError("end", "must not be later than now: log work once it's done")
             write_progress(ctx, entry.item_id, e - s, "review", s, e)
     if ctx.settings["planner"].assume_unreviewed == "done":
+        sliders = slider_rows(ctx)
         for block in day_blocks(ctx, day):
-            if (block["item_id"], block["start"]) not in settled:
+            slid = slid_since(sliders.get(block["item_id"], ()), block["start"])
+            if (block["item_id"], block["start"]) not in settled and not slid:
                 write_review(ctx, block, "done", 1.0)
     ctx.db.upsert("reviews", {"user_id": ctx.user_id, "date": day.isoformat()}, {"submitted_utc": ctx.now_text})
     refit(ctx)  # the review is where comparisons are answered (§21.2)
@@ -527,27 +529,63 @@ def skip_missed_routines(ctx: Ctx, before: int) -> None:
 
 @command("close_day", affects_plan=True)
 def close_day(ctx: Ctx, inp: DateInput) -> Changed:
-    """Write `assumed` progress for a past day's unreviewed blocks (§8; the nightly job runs this for yesterday)."""
-    day = date.fromisoformat(inp.date) if inp.date else ctx.today - timedelta(days=1)
+    """Write `assumed` progress for a past day's unreviewed blocks (§8). The nightly job runs this with no day: every
+    day that ended since it last ran, yesterday on most nights, each day of a week the computer was off (23 Dec: only
+    yesterday was closed, so the first plan back counted the week's work done, and the next one planned it again)."""
+    yesterday = ctx.today - timedelta(days=1)
+    day = date.fromisoformat(inp.date) if inp.date else yesterday
     if day >= ctx.today:
         raise FieldError("date", "only a day that has ended can be closed")
     skip_missed_routines(ctx, day_bounds(ctx, ctx.today)[0])
-    reviewed = rows(ctx.conn, "SELECT 1 FROM reviews WHERE user_id = ? AND date = ?", [ctx.user_id, day.isoformat()])
-    if reviewed or ctx.settings["planner"].assume_unreviewed != "done":
+    if inp.date is None:
+        before = [close(ctx, d) for d in planned_days(ctx) if d < yesterday]
+        if any(before):
+            return Changed(message=f"Assumed {sum(before) + close(ctx, day)} blocks done since you were last here")
+    if closed_by_you(ctx, day):
         return Changed(message=f"Nothing to assume for {day}")
+    return Changed(message=f"Assumed {close(ctx, day)} blocks done on {day}")
+
+
+def planned_days(ctx: Ctx) -> list[date]:
+    """The days the current plan has blocks on, in order."""
+    plan = current_plan(ctx.conn, ctx.user_id)
+    if plan is None:
+        return []
+    starts = rows(ctx.conn, "SELECT start_utc FROM blocks WHERE plan_id = ?", [plan["id"]])
+    return sorted({planning_date(parse_utc(r["start_utc"]), ctx.tz, ctx.day_start) for r in starts})
+
+
+def closed_by_you(ctx: Ctx, day: date) -> bool:
+    """Whether a day's Review was sent, or nothing is assumed done at all (your setting)."""
+    reviewed = rows(ctx.conn, "SELECT 1 FROM reviews WHERE user_id = ? AND date = ?", [ctx.user_id, day.isoformat()])
+    return bool(reviewed) or ctx.settings["planner"].assume_unreviewed != "done"
+
+
+def close(ctx: Ctx, day: date) -> int:
+    """A past day's unanswered blocks written as done; returns how many."""
+    if closed_by_you(ctx, day):
+        return 0
     lo, hi = day_bounds(ctx, day)
     recorded = rows(
         ctx.conn,
         "SELECT * FROM progress WHERE user_id = ? AND start_utc < ? AND end_utc > ?",
         [ctx.user_id, format_utc(hi), format_utc(lo)],
     )
-    written = 0
+    written, sliders = 0, slider_rows(ctx)
     for block in day_blocks(ctx, day):
         key = block_key(block["item_id"], block["start"])
         settled = any(r["block_key"] == key for r in recorded)
-        if not settled and not block["tentative"]:
+        slid = slid_since(sliders.get(block["item_id"], ()), block["start"])  # in what the slider said already
+        if not settled and not slid and not block["tentative"]:
             write_progress(
                 ctx, block["item_id"], block["end"] - block["start"], "assumed", block["start"], block["end"], key
             )
             written += 1
-    return Changed(message=f"Assumed {written} blocks done on {day}")
+    return written
+
+
+def slider_rows(ctx: Ctx) -> dict[int, list[dict[str, Any]]]:
+    out: dict[int, list[dict[str, Any]]] = {}
+    for r in rows(ctx.conn, "SELECT * FROM progress WHERE user_id = ? AND source = 'slider'", [ctx.user_id]):
+        out.setdefault(r["item_id"], []).append(r)
+    return out

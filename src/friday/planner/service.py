@@ -184,15 +184,18 @@ def record_drag(conn: sqlite3.Connection, snapshot: Snapshot, before: dict, afte
 def past_blocks(
     conn: sqlite3.Connection, saved: dict | None, now_utc: int, gone: list[tuple[int, int]] | None = None
 ) -> list[PlannedBlock]:
-    """The previous plan's blocks from the last two days up to now, cut where the new plan begins (the next
-    quarter hour), less the times you were away (`gone`: asleep or getting ready this morning, or since tonight's
-    first tap). The review and the assumed-progress rule (§8) still need what was planned earlier."""
+    """The previous plan's blocks from the days not closed yet (the last two, or since the night's job last ran when
+    the computer was off longer) up to now, cut where the new plan begins (the next quarter hour), less the times you
+    were away (`gone`: asleep or getting ready this morning, or since tonight's first tap). The review and the
+    assumed-progress rule (§8) still need what was planned earlier."""
     if saved is None:
         return []
     cut = -(-now_utc // UNIT_MIN) * UNIT_MIN
+    ran = conn.execute("SELECT last_run_utc FROM job_runs WHERE name = 'nightly'").fetchone()
+    last = min(now_utc, parse_utc(ran["last_run_utc"])) if ran and ran["last_run_utc"] else now_utc
     found = conn.execute(
         "SELECT * FROM blocks WHERE plan_id = ? AND start_utc < ? AND end_utc > ?",
-        [saved["id"], format_utc(now_utc), format_utc(now_utc - 2 * 1440)],
+        [saved["id"], format_utc(now_utc), format_utc(last - 2 * 1440)],
     ).fetchall()
     return [
         PlannedBlock(r["item_id"], lo, hi, json.loads(r["cost"]), bool(r["tentative"]))

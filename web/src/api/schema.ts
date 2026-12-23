@@ -251,7 +251,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Write `assumed` progress for a past day's unreviewed blocks (§8; the nightly job runs this for yesterday). */
+        /** Write `assumed` progress for a past day's unreviewed blocks (§8). The nightly job runs this with no day: every */
         post: operations["close_day"];
         delete?: never;
         options?: never;
