@@ -94,7 +94,7 @@ class Connector(Protocol):
 
     # And only where a service needs it (the sync asks with hasattr): `here`, what Friday knows (Here), set before a
     # read; `unsaid(ids)`, those of the to-dos missing from the read that this read couldn't have shown (in a list no
-    # longer read, before the days asked for), so nothing says they were done; `remember`, what a read learnt that the
+    # longer read, before the days asked for), so nothing says they were done; `remember`, what a read learned that the
     # next ones go by, kept in the source's config.
 
 
