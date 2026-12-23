@@ -346,8 +346,16 @@ struct DayTimeline: View {
                 }
                 .frame(height: tall + 12)
                 .padding(.top, 8)
-                if placed.isEmpty {
-                    Text(Lists.empty(days.last ?? s.today, today: s.today, pastFrom: s.pastFrom)).foregroundStyle(.secondary).padding()
+            }
+            // over the hours you see, as the month's list says it: under them, they were off the screen (23 Dec, the audit)
+            .overlay {
+                if let words = s.nothingOn(days, showing: showing, now: now) {
+                    Text(words).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding()
+                        .allowsHitTesting(false)  // a hold there still makes an event
+                        .accessibilityIdentifier("day.empty")
                 }
             }
             .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))  // the day: a leaf

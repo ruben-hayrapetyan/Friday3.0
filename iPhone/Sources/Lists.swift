@@ -126,6 +126,14 @@ enum Lists {
 }
 
 extension Snapshot {
+    /// Why the days shown have nothing on them, by the phone's own day (the Mac may not have been heard for days); nil when
+    /// they have something, an all-day event too (23 Dec, the audit).
+    func nothingOn(_ days: [String], showing: Showing, now: String) -> String? {
+        guard days.allSatisfy({ listed($0, showing: showing, now: now).isEmpty }) else { return nil }
+        let today = Words.calendarDay(now)
+        return Lists.empty(days.last ?? today, today: today, pastFrom: pastFrom)
+    }
+
     /// The Meals & sleep tab's name: what you track of the two; none, no tab.
     var mealsSleepTab: String? {
         switch (meals?.on == true, sleep?.on == true) {

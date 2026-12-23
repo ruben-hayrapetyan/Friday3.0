@@ -46,3 +46,11 @@ def test_every_all_day_event_opens_its_card() -> None:
         listed = piece(name, view)
         assert "s.listed(day" in listed and "s.words.listTime(block)" in listed, view
         assert "Button { opened = block }" in listed, view
+
+
+def test_an_empty_days_words_are_where_you_look() -> None:
+    """They were under the last hour, a screen or two down."""
+    day = piece("Sources/Calendar.swift", "struct DayTimeline: View", "\n    /// The day's empty time")
+    said = day.split(".overlay {\n                if let words = s.nothingOn(")
+    assert len(said) == 2, "not over the hours"
+    assert ".allowsHitTesting(false)" in said[1], "a hold on the words still makes an event"

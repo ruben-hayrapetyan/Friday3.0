@@ -3546,6 +3546,19 @@ await test("a due ticked off comes back when the Mac refuses or it's undone (23 
     check(due() == [1, 4], "undone: due again: \(due())")
 }
 
+await test("a day with nothing on it says so by today's date, and not when it has an all-day event (23 Dec, the audit)") {
+    // it went by the day the Mac last sent, and called a holiday's day empty
+    var s = snapshotOf(changed { $0["timer"] = NSNull() })  // made on the 19th
+    s.plan.fixed.append(Snapshot.Event(id: 70, title: "Holiday", start: "2026-10-23T00:00", end: "2026-10-24T00:00"))
+    let words = { (days: [String], now: String) in s.nothingOn(days, showing: Showing(), now: now) }
+    check(words(["2026-10-24"], "2026-10-19T09:00") == "Nothing planned.", "\(words(["2026-10-24"], "2026-10-19T09:00") ?? "-")")
+    check(words(["2026-10-23"], "2026-10-19T09:00") == nil, "a holiday: something is on it")
+    check(words(["2026-10-23", "2026-10-24"], "2026-10-19T09:00") == nil && words(["2026-10-19"], "2026-10-19T09:00") == nil, "one of two days has something")
+    check(words(["2026-10-28"], "2026-10-23T09:00") == "Nothing planned.", "within the week, by the phone's day: \(words(["2026-10-28"], "2026-10-23T09:00") ?? "-")")
+    s.pastFrom = "2026-10-19"
+    check(words(["2026-10-17"], "2026-10-26T09:00")?.hasPrefix("Before Mon, Oct 19") == true, "past what it has: \(words(["2026-10-17"], "2026-10-26T09:00") ?? "-")")
+}
+
 await test("a running timer's card offers no Pin, Lock or Might not happen (23 Dec, the audit)") {
     // pinned, it said so and nothing changed: its stretch is what has happened, not a planned time
     let kind = { (edit: (inout Snapshot.Block) -> Void) -> String in
