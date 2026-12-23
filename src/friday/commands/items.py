@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import math
+from datetime import date
 from typing import Any
 
 from friday.api.commands import (
@@ -42,6 +43,7 @@ from friday.commands.series import (
     calendar_of,
     create_series,
     load_series,
+    own_day,
     refuse_external,
     retimed,
     timing_on,
@@ -479,6 +481,9 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
                 ctx, move_from(ctx, item, times, values), minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0)
             )
         )
+    if from_date != item.occurrence_date:
+        # the page names the day you see it on, which after a move to another timezone may not be the repeat's own
+        from_date = own_day(ctx, series, date.fromisoformat(from_date)).isoformat()
     if times and item.occurrence_date:
         series = retimed(ctx, series, item, times)
     decided = friday_decides(ctx, item, dataclasses.replace(item, **values), given)

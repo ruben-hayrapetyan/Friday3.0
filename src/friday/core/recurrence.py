@@ -239,6 +239,28 @@ def ending_before(rule: str, day: date) -> str:
     return ";".join([*kept, f"UNTIL={day - timedelta(days=1):%Y%m%d}T235959"])
 
 
+def days_shifted(rule: str, by: timedelta) -> str:
+    """The rule with its weekdays and days of the month `by` a day or so on, as the repeat's own clock has them:
+    Wednesdays at 1am in Vienna are Tuesday evenings in New York. "The 2nd Tuesday" stays as it's said."""
+    out = []
+    for part in rule.split(";"):
+        key, _, value = part.partition("=")
+        if key.upper() == "BYDAY" and all(d in RRULE_DAYS for d in value.split(",")):
+            value = ",".join(RRULE_DAYS[(RRULE_DAYS.index(d) + by.days) % 7] for d in value.split(","))
+        elif key.upper() == "BYMONTHDAY":
+            value = ",".join(str(month_day_on(int(d), by.days)) for d in value.split(","))
+        out.append(f"{key}={value}" if _ else part)
+    return ";".join(out)
+
+
+def month_day_on(day: int, by: int) -> int:
+    """A day of the month `by` days on: the one before the 1st is the last (-1), the one after the last the 1st."""
+    moved = day + by
+    if moved == 0:
+        return -1 if day > 0 else 1
+    return moved if moved <= 31 else 1
+
+
 SET_DATE_PARTS = ("BYYEARDAY", "BYWEEKNO", "BYSETPOS", "BYEASTER")
 
 
