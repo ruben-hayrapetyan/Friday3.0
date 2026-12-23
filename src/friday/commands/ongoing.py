@@ -30,6 +30,7 @@ from friday.core.pace import budget_factor, dials_on, priority_weight
 from friday.core.recurrence import rule_parts
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
 from friday.planner.ongoing import ONGOING, ongoing_options
+from friday.planner.prepare import progress_minutes
 from friday.planner.progress import minutes_by_item
 from friday.planner.snapshot import pace_periods, read_snapshot
 from friday.planner.store import area_names, current_plan
@@ -218,7 +219,10 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
     # this week's time done as the plan counts it: past blocks not yet reviewed count as done there (5 Dec: the card
     # said 0 done while the plan counted 3 hours, and planned no more)
     counted = {int(k): v for k, v in (json.loads(saved["report"]).get("goal_done_min") or {}).items()} if saved else {}
-    carried = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id).carried  # as the plan counts it, too
+    # What carries over, and the weeks before it, as the plan counts them too (24 Dec: a last week not reviewed yet read
+    # "0 done" beside nothing carried over)
+    read = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
+    carried, so_far = read.carried, progress_minutes(read)[0]
     planned = planned_minutes(ctx)
     areas = area_names(ctx.conn, ctx.user_id)
     growth = dials_on(
@@ -250,7 +254,7 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
                 end=ctx.local(r["due_utc"]) or "",
                 target_min=(r["target_units"] or 0) * UNIT_MIN + extra,
                 carried_min=extra,
-                done_min=max(done.get(r["id"], 0), counted.get(r["id"], 0)) if now else done.get(r["id"], 0),
+                done_min=max(done.get(r["id"], 0), (counted if now else so_far).get(r["id"], 0)),
                 planned_min=planned.get(r["id"], 0) if now else 0,
                 item_id=r["id"],
             )

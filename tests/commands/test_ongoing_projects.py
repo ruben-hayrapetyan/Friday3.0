@@ -114,6 +114,13 @@ def test_sundays_time_not_yet_reviewed_isnt_carried_as_missed(app: App) -> None:
     [card] = [p for p in app.do("ongoing_projects") if p["id"] == series]
     assert (card["week"]["target_min"], card["week"]["carried_min"]) == (60, 0)
     assert second["id"] == card["week"]["item_id"]
+    # and the card says why nothing carries: last week read 0 done beside it
+    assert card["past"][-1]["done_min"] >= 60
+    # said not to have happened, it wasn't done, and carries
+    for start, _ in spans:
+        app.do("settle", block_key=f"T{first['id']}@{to_local(start, TZ):%Y-%m-%dT%H:%M}", status="not_done")
+    [card] = [p for p in app.do("ongoing_projects") if p["id"] == series]
+    assert (card["past"][-1]["done_min"], card["week"]["carried_min"]) == (0, 60)
 
 
 def test_a_paused_week_isnt_short(app: App) -> None:
