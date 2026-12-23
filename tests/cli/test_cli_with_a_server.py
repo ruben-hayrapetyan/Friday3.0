@@ -30,10 +30,12 @@ def friday(app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterato
     monkeypatch.setenv("FRIDAY_SERVER", HERE + "/")
     with TestClient(served, base_url=HERE) as client:
 
-        def get(url: str, params: Any, headers: dict[str, str], timeout: Any) -> httpx.Response:
+        def get(url: str, params: Any, headers: dict[str, str], timeout: Any, trust_env: bool = True) -> httpx.Response:
             return client.get(url, params=params, headers=headers)
 
-        def post(url: str, json: Any, params: Any, headers: dict[str, str], timeout: Any) -> httpx.Response:
+        def post(
+            url: str, json: Any, params: Any, headers: dict[str, str], timeout: Any, trust_env: bool = True
+        ) -> httpx.Response:
             return client.post(url, json=json, params=params, headers=headers)
 
         monkeypatch.setattr(httpx, "get", get)
@@ -212,13 +214,13 @@ def test_an_error_page_is_said_in_its_own_words() -> None:
 
 
 def test_a_failing_server_exits_3_and_a_missing_one_2(friday: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken(url: str, params: Any, headers: dict[str, str], timeout: Any) -> httpx.Response:
+    def broken(url: str, params: Any, headers: dict[str, str], timeout: Any, trust_env: bool = True) -> httpx.Response:
         return httpx.Response(500, text="boom", request=httpx.Request("GET", url))
 
     monkeypatch.setattr(httpx, "get", broken)
     assert says("items", code=3) == ["friday: Friday failed (500): boom"]
 
-    def gone(url: str, params: Any, headers: dict[str, str], timeout: Any) -> httpx.Response:
+    def gone(url: str, params: Any, headers: dict[str, str], timeout: Any, trust_env: bool = True) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(httpx, "get", gone)
@@ -254,7 +256,7 @@ def test_the_command_line_follows_the_clock_chosen_in_settings(friday: TestClien
 
 
 def test_a_clock_the_server_cant_say_is_the_12_hour_one(friday: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    def gone(url: str, params: Any, headers: dict[str, str], timeout: Any) -> httpx.Response:
+    def gone(url: str, params: Any, headers: dict[str, str], timeout: Any, trust_env: bool = True) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
     assert main.clock_setting() == "12h"

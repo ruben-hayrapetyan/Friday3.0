@@ -12,6 +12,7 @@ Friday for Linux (H251–H254, core/linux_app.py) reads the same feed, which for
 version's Linux download beside its disk image (`"linux": {"url", "sha256", "bytes"}`); a version without one isn't
 offered to it. Its download is a .tar.gz, unpacked here with nothing allowed outside its folder."""
 
+import errno
 import hashlib
 import json
 import logging
@@ -193,6 +194,13 @@ def newer(feed: dict, have: str, test_user: bool | None = None, linux: bool = Fa
     return newest_first([v for v in on_line if version_key(v["version"]) > version_key(have)])
 
 
+FULL = "this computer's disk is full; free some space and press Update again"
+
+
+def full(wrong: BaseException) -> bool:
+    return isinstance(wrong, OSError) and wrong.errno in (errno.ENOSPC, errno.EDQUOT)
+
+
 def download(
     entry: dict,
     folder: Path,
@@ -229,6 +237,8 @@ def download(
     except OSError as wrong:
         partial.unlink(missing_ok=True)
         log.info("update download %s: %s", entry["url"], wrong)
+        if full(wrong):
+            raise UpdateError(FULL) from wrong
         raise UpdateError("the download didn't finish; check the connection and press Update again") from wrong
     except UpdateError:
         partial.unlink(missing_ok=True)

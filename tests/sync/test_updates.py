@@ -2,6 +2,7 @@
 disk image downloaded with its progress and kept only when its checksum matches, and Friday.app unpacked from a real
 disk image (on a Mac). The network is a stand-in throughout."""
 
+import errno
 import hashlib
 import io
 import json
@@ -90,6 +91,18 @@ def test_a_download_cut_off_leaves_nothing_and_says_try_again(tmp_path: Path) ->
 
     with pytest.raises(UpdateError, match="didn't finish; check the connection"):
         updates.download(entry(), tmp_path, opener=lambda request, timeout: CutOff(IMAGE))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_full_disk_is_said_as_one_not_as_the_connection(tmp_path: Path) -> None:
+    """23 Dec, an audit: "check the connection" sent you to the wrong thing."""
+
+    class Full(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    with pytest.raises(UpdateError, match="disk is full; free some space and press Update again"):
+        updates.download(entry(), tmp_path, opener=lambda request, timeout: Full(IMAGE))
     assert list(tmp_path.iterdir()) == []
 
 

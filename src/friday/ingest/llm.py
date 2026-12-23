@@ -36,6 +36,7 @@ from typing import Any
 import anthropic
 import httpx
 
+from friday.api.nearby import on_this_computer
 from friday.core import linux_app
 from friday.core.integrations import KNOWN_DEFAULTS, PROVIDERS
 from friday.core.paths import secrets_path
@@ -233,7 +234,8 @@ def models_of(settings: Any, transport: Any = None) -> list[str]:
     key = api_key(provider)
     headers = {"authorization": f"Bearer {key}"} if key else {}
     try:
-        answer = httpx.Client(timeout=20, transport=transport).get(address.rstrip("/") + "/models", headers=headers)
+        http = httpx.Client(timeout=20, transport=transport, trust_env=not on_this_computer(address))
+        answer = http.get(address.rstrip("/") + "/models", headers=headers)
     except httpx.HTTPError as error:
         raise APIConnectionError(f"Couldn't reach {address}: {error}") from error
     if answer.status_code >= 400:
@@ -271,7 +273,7 @@ class OpenAIClient:
                  timeout: float = TIMEOUT_S):  # fmt: skip
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.key, self.flavor = key, flavor
-        self.http = httpx.Client(timeout=timeout, transport=transport)
+        self.http = httpx.Client(timeout=timeout, transport=transport, trust_env=not on_this_computer(base_url))
         self.messages = self
 
     def create(self, *, model: str, system: str, messages: list[dict[str, Any]], output_config: dict | None = None,

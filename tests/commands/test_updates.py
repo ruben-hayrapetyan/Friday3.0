@@ -162,6 +162,22 @@ def test_update_downloads_checks_and_unpacks_the_newest_for_the_mac_app(app: App
     assert app.do("update_status")["restart"] == "quit"
 
 
+def test_a_download_that_couldnt_be_unpacked_isnt_kept(
+    app: App, site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23 Dec, an audit: it stayed until Friday's next start, and a disk too full to unpack it had less room yet."""
+
+    def fails(image: Path, folder: Path) -> Path:
+        raise net.UpdateError("couldn't unpack the new version; press Update to try again")
+
+    monkeypatch.setattr(net, "unpack", fails)
+    launch(app)
+    app.do("update_start")
+    failed = finish(app)
+    assert failed["state"] == "failed" and failed["message"].startswith("Couldn't unpack")
+    assert list((tmp_path / "updates" / "0.3.0").iterdir()) == []
+
+
 def test_a_download_that_isnt_the_published_file_fails_plainly(app: App, site: Site) -> None:
     launch(app)
     site.image = b"tampered"

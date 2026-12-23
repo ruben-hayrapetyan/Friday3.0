@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 
+from friday.api.nearby import on_this_computer
 from friday.planner.store import kv_get
 
 
@@ -80,7 +81,8 @@ class Ollama:
     """Ollama's API: what it has, a download, a removal. `transport` lets tests answer instead."""
 
     def __init__(self, transport: Any = None, timeout: float = 10) -> None:
-        self.http = httpx.Client(base_url=base(), timeout=timeout, transport=transport)
+        self.away = not on_this_computer(base())  # asked through the network's proxy only on another computer
+        self.http = httpx.Client(base_url=base(), timeout=timeout, transport=transport, trust_env=self.away)
         self.transport = transport
 
     def models(self) -> dict[str, int] | None:
@@ -99,7 +101,9 @@ class Ollama:
         """Download `name`, telling `progress` (bytes done, bytes in all, what Ollama says); raises on a failure."""
         layers: dict[str, tuple[int, int]] = {}
         with (
-            httpx.Client(base_url=base(), timeout=httpx.Timeout(30, read=600), transport=self.transport) as http,
+            httpx.Client(
+                base_url=base(), timeout=httpx.Timeout(30, read=600), transport=self.transport, trust_env=self.away
+            ) as http,
             http.stream("POST", "/api/pull", json={"model": name, "stream": True}) as answer,
         ):
             if answer.status_code >= 400:

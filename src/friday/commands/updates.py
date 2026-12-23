@@ -357,9 +357,10 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
     image = net.download(entry, folder, progress=lambda p: setattr(run, "progress", p),
                          cancelled=lambda: run.stop, version=have(), test_code=test_code(conn, user_id),
                          test_key=test_key(conn, user_id), name=name)  # fmt: skip
-    unpacked = net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder)
-    run.staged = str(unpacked)
-    image.unlink(missing_ok=True)
+    try:
+        run.staged = str(net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder))
+    finally:  # one that couldn't be unpacked too: kept, a full disk had less room for the next try (23 Dec, an audit)
+        image.unlink(missing_ok=True)
     run.state, run.message = "ready", None
 
 
