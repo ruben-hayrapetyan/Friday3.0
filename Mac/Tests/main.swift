@@ -1793,6 +1793,20 @@ test("phone link: a new Mac set up from an old one has a name of its own in the 
     check(PhoneLinkService.hardware()?.isEmpty == false, "a Mac says which it is")
 }
 
+test("phone link: a change this Friday doesn't know yet says to update it (23 Dec, the audit)") {
+    // a newer phone's Start with an older Mac: "Friday on your Mac couldn't do that", every time, with no way on
+    let unknown = ["detail": [["type": "extra_forbidden", "loc": ["body", "at"], "msg": "Extra inputs are not permitted"]]]
+    let (link, store, friday) = linked()
+    friday.answers["start"] = (422, unknown)
+    friday.answers["done"] = (500, nil)
+    store.phoneSends("a", "start", #"{"id": 4, "at": "2026-10-20T20:10:00"}"#)
+    store.phoneSends("b", "done", #"{"id": 4}"#)
+    waited { await link.apply() }
+    check(store.records["result/a"]?.record.fields["message"] == "Update Friday on your Mac to do that from your iPhone",
+          "\(String(describing: store.records["result/a"]?.record.fields))")
+    check(store.records["result/b"]?.record.fields["message"] == "Friday on your Mac couldn't do that", "anything else: as before")
+}
+
 test("what's asked before the page has loaded waits for it, in order, once (23 Dec)") {
     var asked = EarlyActions()
     check(asked.now(.go("/inbox")).isEmpty && asked.now(.newEvent).isEmpty, "a friday:// link that started Friday: nothing there to hear it")

@@ -216,6 +216,10 @@ final class PhoneLink {
         if let message = said?["message"] as? String, !message.isEmpty {
             return withoutKeys(message, field: said?["field"] as? String)
         }
+        if let detail = said?["detail"] as? [[String: Any]], detail.contains(where: { $0["type"] as? String == "extra_forbidden" }) {
+            // something this Friday doesn't know yet, from a newer phone (23 Dec, the audit: only that it couldn't)
+            return "Update Friday on your Mac to do that from your iPhone"
+        }
         return "Friday on your Mac couldn't do that"
     }
 
