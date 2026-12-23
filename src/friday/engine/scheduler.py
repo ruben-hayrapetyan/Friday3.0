@@ -7,7 +7,7 @@ evaluated independently before it is returned, and any disagreement with the ker
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -151,6 +151,7 @@ def schedule(
             outcomes, protected = sample_from(c, [candidate], config, warm_steps, True, cancel)
             owner = outcomes[0].owner
         seconds["fallback"] += time.perf_counter() - clock
+    owner = sittings_placed(c, owner, config, step_budget(config, len(problem.items), True), cancel)
     if keep and (kept := better_kept(c, owner)) is not None:  # warm or the nightly cold one: yours stands
         owner, protected = kept, []
     owner = dated_first(c, owner, cancel)
@@ -259,6 +260,81 @@ def meals_first(
     if not valid(c, other) or stage_values(c, other) >= stage_values(c, owner):
         return None
     return other
+
+
+def sittings_placed(
+    c: Compiled, owner: np.ndarray, config: SchedulerConfig, steps: int, cancel: np.ndarray
+) -> np.ndarray:
+    """Work for one sitting that the search left out, given a space: each day's best run (`clearable_runs`), with the
+    work that sat there put back round it, is a start of its own, and the rest of the plan settles while the sitting
+    stays. The best of them is the plan when it's better, in the stages' order.
+
+    24 Dec: Priya's three hours of grading had no place in a week with several three-hour gaps, each with an hour of
+    other work in it. The search moves a piece at a time, so it couldn't clear one, though locking the grading on
+    Saturday morning cost her week nothing. Judged before the rest had settled, no space looked worth it."""
+    items, index = c.problem.items, {k: i for i, k in enumerate(c.keys)}
+    left_out = [
+        k for k, item in items.items()
+        if item.shape == "one_sitting" and item.amount == "fixed" and item.need > 0 and not (owner == index[k]).any()
+    ]  # fmt: skip
+    for k in sorted(left_out, key=lambda k: items[k].due_utc or c.problem.grid.horizon_end):
+        if cancel[0]:
+            break
+        i, kept = index[k], protected_items(c.m, owner)
+        if (owner == i).any():  # it fitted in while another was given its space
+            continue
+        starts, guards = [], []
+        for run in clearable_runs(c, owner, k):
+            base = owner.copy()
+            base[run] = i
+            start = construct(c, base, order=fewest_late_order(c))
+            guard = protected_items(c.m, start)
+            if not valid(c, start) or not (start == i).any() or (kept & ~guard).any():
+                continue  # nothing on time now is made late for it
+            guard[i] = True
+            starts.append(start)
+            guards.append(guard)
+        if not starts:
+            continue
+        best = sorted(range(len(starts)), key=lambda n: stage_values(c, starts[n]))[: config.sampler.chains]
+        sampler = replace(config.sampler, chains=len(best))
+        settled = anneal(c, [starts[n] for n in best], [guards[n] for n in best], sampler, steps, True, config.warm_t0,
+                         cancel)[0].owner  # fmt: skip
+        if stage_values(c, settled) < stage_values(c, owner):
+            owner = settled
+    return owner
+
+
+def clearable_runs(c: Compiled, owner: np.ndarray, key: str) -> list[list[int]]:
+    """Each day's best run that would hold all of `key`: on time first, then the least work in the way, then early."""
+    M, problem = c.m, c.problem
+    item, i = problem.items[key], c.keys.index(key)
+
+    def makes_way(s: int) -> bool:
+        if owner[s] < 0:
+            return True
+        other = problem.items[c.keys[owner[s]]]
+        return other.shape == "split" and not other.yours(s) and can_clear(problem, c, owner, s)
+
+    free = [bool(M.allowed[i, s]) and makes_way(s) for s in range(M.S)]
+    by_day: dict[int, tuple[tuple[int, int, int], list[int]]] = {}
+    for start in item.allowed:
+        run, units = [], 0
+        for s in range(start, M.S):
+            if not free[s]:
+                break
+            run.append(s)
+            units += int(M.units[s])
+            if units >= item.need:
+                break
+        if units < item.need:
+            continue
+        late = 0 if item.due_utc is None else max(0, int(problem.grid.end[run[-1]]) - item.due_utc)
+        rank = (late, sum(int(M.units[s]) for s in run if owner[s] >= 0), start)
+        day = int(M.day[start])
+        if day not in by_day or rank < by_day[day][0]:
+            by_day[day] = (rank, run)
+    return [run for _, run in sorted(by_day.values())]
 
 
 def can_clear(problem: Problem, c: Compiled, base: np.ndarray, s: int) -> bool:

@@ -52,10 +52,11 @@ def pick_move(cumulative):
 
 @kernel
 def breaks_protection(M, st, protected, touched, n):
-    """W9: a protected item may never lose units (its slots are already kept on time by may_take)."""
+    """W9: a protected item may never lose units (its slots are already kept on time by may_take). Work given its space
+    is protected the same way while the rest settles round it, deadline or none (scheduler.sittings_placed)."""
     for k in range(n):
         i = touched[k]
-        if protected[i] and M.hard_due[i] and st.placed[i] < M.need[i]:
+        if protected[i] and st.placed[i] < M.need[i]:
             return True
     return False
 

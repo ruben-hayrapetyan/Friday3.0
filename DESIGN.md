@@ -800,6 +800,7 @@ W9 is what makes the deadline guarantee monotone: once the start plan has an ite
 
     Every step keeps the less late of the two plans.
 4. **Anneal** (11.7–11.9) from the result, with W9 protecting every item that is now on time.
+5. **Sittings** (`sittings_placed`, 24 Dec), only when work for one sitting was left out: the moves go a piece at a time and can't clear a gap that split work already shares. Each day's best run for it (on time first, then the least work in the way) is filled, that work put back round it, and a short warm anneal runs from each while the sitting is protected as on-time work is. The best replaces the plan only when it's better in the stages' order; nothing on time is made late.
 
 **The guarantee, stated precisely.** Every plan Friday returns is valid. An item that is complete and on time in the start plan is never made late. The start plan has zero lateness whenever construction, repair or the fallback finds such a plan. In the research this happened on every instance where zero lateness was possible (72/72, 36/36 adversarial, 288/288 simulated semester weeks), but finding one is NP-hard in general, so the fallback stays and its use is logged. When lateness is unavoidable, the remaining lateness is reported per item and goes to triage (section 16).
 
