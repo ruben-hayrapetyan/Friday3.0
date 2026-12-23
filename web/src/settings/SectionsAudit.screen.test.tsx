@@ -328,6 +328,42 @@ describe("Diagnose", () => {
   })
 })
 
+describe("Updates", () => {
+  it("says nothing about this copy until Friday has answered, and says when it couldn't", async () => {
+    // "This copy doesn't check for updates", "a build from here" for a moment, or for good when the question failed
+    let status = 0
+    const real = await friday.q("update_status")
+    let release!: () => void
+    const gate = new Promise<void>((go) => (release = go))
+    const inner = window.fetch
+    const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (!url.includes("/api/q/update_status")) return inner(input, init)
+      await gate
+      return status ? new Response("{}", { status }) : new Response(JSON.stringify(real), { headers: { "content-type": "application/json" } })
+    }) as typeof fetch
+    window.fetch = slow
+    globalThis.fetch = slow
+    undo.push(() => {
+      window.fetch = inner
+      globalThis.fetch = inner
+    })
+    status = 500
+    const { client } = await openFriday("/settings/updates")
+    await screen.findByText("After updating")
+    expect(screen.queryByText(/This copy doesn't check/)).toBeNull()
+    expect(screen.queryByText(/^You have/)).toBeNull()
+    release()
+    expect(await screen.findByText("Friday couldn't be asked about updates. Reload the page to try again.")).toBeTruthy()
+    expect(screen.queryByText(/This copy doesn't check/)).toBeNull()
+    status = 0
+    await client.invalidateQueries()
+    expect(await screen.findByText(/This copy doesn't check for updates/)).toBeTruthy()
+    expect(screen.getByText("You have a build from here")).toBeTruthy()
+    expect(screen.queryByText(/couldn't be asked/)).toBeNull()
+  })
+})
+
 describe("Phone and tokens", () => {
   const phone = (id: number) => ({ id, name: `Phone ${id}`, paired: "2026-11-09T09:00", last_used: null })
   const on = { on: true, address: "100.64.0.1", name: "mac.tail0000.ts.net", phones: [phone(1)] }
