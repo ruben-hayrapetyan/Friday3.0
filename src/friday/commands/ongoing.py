@@ -28,7 +28,7 @@ from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.pace import budget_factor, dials_on, priority_weight
 from friday.core.recurrence import rule_parts
-from friday.core.time import UNIT_MIN, format_utc, parse_utc
+from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
 from friday.planner.ongoing import ONGOING, carried_minutes, ongoing_options
 from friday.planner.progress import minutes_by_item
 from friday.planner.snapshot import pace_periods
@@ -282,7 +282,8 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
 
 
 def touched_days(ctx: Ctx, series_id: int) -> list[str]:
-    """The local dates in the last eight weeks with work on any of the repeat's weeks."""
+    """The days in the last eight weeks with work on any of the repeat's weeks, as the page counts days: before your day
+    starts it's still the night before (23 Dec, the audit: work at 12:10am read "Last touched -1 days ago")."""
     since = format_utc(ctx.now_utc - TOUCHED_DAYS * 24 * 60)
     found = rows(
         ctx.conn,
@@ -290,7 +291,7 @@ def touched_days(ctx: Ctx, series_id: int) -> list[str]:
         "WHERE i.series_id = ? AND p.minutes > 0 AND COALESCE(p.start_utc, p.created_utc) >= ?",
         [series_id, since],
     )
-    return sorted({(ctx.local(r["at"]) or "")[:10] for r in found} - {""})
+    return sorted({planning_date(parse_utc(r["at"]), ctx.tz, ctx.day_start).isoformat() for r in found})
 
 
 def planned_minutes(ctx: Ctx) -> dict[int, int]:
