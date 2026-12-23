@@ -1,6 +1,7 @@
 """The morning brief, the weekly look back (in Insights since 27 Oct) and a block settled before the Review.
 Notifications, which these tests once lived with, were removed on 27 Oct."""
 
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -152,3 +153,38 @@ def test_a_breaks_brief_leaves_out_the_class_it_pauses(app: App) -> None:
     assert {f["title"]: f["left_out"] for f in today} == {"CS 2110": "paused", "dentist": None}
     brief = app.do("brief")
     assert [f["title"] for f in brief["fixed"]] == ["dentist"] and "1 fixed" in brief["summary"]
+
+
+def test_meals_and_habits_arent_in_the_weeks_lists(app: App) -> None:
+    """23 Dec, the audit: "Coming up" was fourteen Lunches and Dinners, all "due", tonight's dinner was carried over
+    with Keep or Drop, and a lunch ticked off was a thing you finished, which Trends doesn't count."""
+    for title, hour in (("Lunch", 12), ("Dinner", 18)):
+        app.do("series_add", title=title, preset="Routine", every="day", duration_min=45,
+               release_offset_min=hour * 60, due_offset_min=(hour + 2) * 60)  # fmt: skip
+    app.do("series_add", title="Stretch", preset="Habit", every="day", duration_min=15)
+    app.do("add", text="essay due mon 23:00 ~3h")
+    app.do("add", title="next essay", due="2026-10-27T17:00", duration_min=60)
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T13:00")
+    for title in ("Lunch", "Stretch"):
+        app.do("done", id=min(r["id"] for r in app.table("items") if r["title"] == title))
+    week = app.do("week_review")
+    assert week["finished"] == []
+    assert [c["title"] for c in week["carried"]] == ["essay"]
+    assert [c["title"] for c in week["coming"]] == ["next essay"]
+    assert "Meals & routines" in {g["name"] for g in week["groups"]}  # where the time went has them still
+
+
+def test_an_all_day_event_is_in_the_week_of_its_date(app: App) -> None:
+    """23 Dec, the audit: the week ran 4am to 4am, so Monday's all-day event, from midnight, was in the week before."""
+    for title, day in (("Fair", 25), ("Conference", 26), ("Trip", 33)):
+        start = date(2026, 10, 1) + timedelta(days=day - 1)
+        app.do("add", title=title, when="fixed", start=f"{start}T00:00", end=f"{start + timedelta(days=1)}T00:00")
+    app.do("add", title="Late show", when="fixed", start="2026-10-26T01:00", end="2026-10-26T03:00")  # Sunday's night
+    app.do("add", title="Class", when="fixed", start="2026-10-26T10:00", end="2026-10-26T11:00")
+    app.do("add", title="Party", when="fixed", start="2026-11-02T01:00", end="2026-11-02T03:00")  # next Sunday's night
+    week = app.do("week_review")
+    assert [c["title"] for c in week["coming"]] == ["Conference", "Class", "Party"]
+    assert sum(week["fixed_h"].values()) == 24 + 2  # the fair and the late show, this week's
+    after = app.do("week_review", date="2026-10-26")
+    assert sum(after["fixed_h"].values()) == 24 + 1 + 2

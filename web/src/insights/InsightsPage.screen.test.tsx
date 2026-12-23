@@ -259,13 +259,20 @@ describe("Insights → This week", () => {
   })
 
   it("offers only Keep or Drop for carried work due before next Monday", async () => {
-    // "Next week" starts it next Monday, which can't be after its due: Lunch (due today) can't wait a week
+    // "Next week" starts it next Monday, which can't be after its due: work due tomorrow can't wait a week. (It was
+    // Lunch here until 23 Dec: meals aren't carried over any more, the audit)
+    const carried = async () => (await friday.q<{ carried: { item_id: number; title: string; when: string }[] }>("week_review", { date: day(0) })).carried
+    const before = await carried()
+    expect(before.map((c) => c.title)).not.toContain("Lunch")
+    const soon = before.find((c) => before.filter((o) => o.title === c.title).length === 1)!
+    await friday.c("edit", { id: soon.item_id, release: null, due: `${day(1)}T23:00` }) // the test above may have put it off to Monday
+    expect((await carried()).find((c) => c.item_id === soon.item_id)?.when).toBe(`${day(1)}T23:00`)
     await openFriday("/insights?tab=week")
     await screen.findByText(/^Week of /, {}, { timeout: 15_000 })
-    const rows = screen.getAllByText("Lunch").map((t) => t.closest(".fr-row")).filter(Boolean) as HTMLElement[]
-    const lunch = rows.find((r) => within(r).queryByRole("button", { name: "Keep" })) as HTMLElement
-    expect(within(lunch).getByRole("button", { name: "Drop" })).toBeTruthy()
-    expect(within(lunch).queryByRole("button", { name: "Next week" })).toBeNull()
+    const rows = screen.getAllByText(soon.title).map((t) => t.closest(".fr-row")).filter(Boolean) as HTMLElement[]
+    const row = rows.find((r) => within(r).queryByRole("button", { name: "Keep" })) as HTMLElement
+    expect(within(row).getByRole("button", { name: "Drop" })).toBeTruthy()
+    expect(within(row).queryByRole("button", { name: "Next week" })).toBeNull()
   })
 })
 

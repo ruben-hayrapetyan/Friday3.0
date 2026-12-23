@@ -21,6 +21,7 @@ from friday.api.views import (
     WeekOut,
 )
 from friday.commands.fields import item_out
+from friday.commands.insights import NOT_WORK
 from friday.commands.progress import day_blocks, day_bounds, day_gaps, reviewed_minutes
 from friday.commands.queries import block_out, now, paces, plan
 from friday.commands.registry import Ctx, command, query
@@ -31,7 +32,7 @@ from friday.core.dates import day_words
 from friday.core.db import one, rows
 from friday.core.guess import subject_of, subjects
 from friday.core.rows import item_from_row
-from friday.core.time import UNIT_MIN, event_on_day, format_utc, parse_utc
+from friday.core.time import UNIT_MIN, event_day, event_on_day, format_utc, parse_utc
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.snapshot import day_overrides, pace_periods, with_steps
 from friday.planner.store import area_names, current_plan, kv_get
@@ -299,15 +300,9 @@ def week_review(ctx: Ctx, inp: DateInput) -> WeekOut:
     for item_id, h in item_actual.items():
         actual[area_of.get(item_id, "No area")] += h
     fixed: dict[str, float] = defaultdict(float)
-    for r in rows(
-        ctx.conn,
-        "SELECT id, event_kind, start_utc, end_utc FROM items WHERE user_id = ? AND when_kind = 'fixed' "
-        "AND status != 'dropped' AND start_utc >= ? AND start_utc < ?",
-        [ctx.user_id, format_utc(lo), format_utc(hi)],
-    ):
-        if ctx.hidden.calendar(r["id"]):
-            continue  # not counted among the week's events (planner/hidden.py)
+    for r in events_from(ctx, "status != 'dropped'", days):
         fixed[r["event_kind"] or "other"] += (parse_utc(r["end_utc"]) - parse_utc(r["start_utc"])) / 60
+    following = [d + timedelta(days=7) for d in days]
     return WeekOut(
         start=first.isoformat(),
         end=days[-1].isoformat(),
@@ -319,16 +314,10 @@ def week_review(ctx: Ctx, inp: DateInput) -> WeekOut:
         fixed_h={k: round(v, 1) for k, v in fixed.items()},
         deadlines=deadlines(ctx, lo, hi),
         moves=count(ctx, "command_log", "actor = 'you' AND command IN ('pin', 'unpin', 'shove')", "at_utc", lo, hi),
-        finished=week_items(
-            ctx, "status = 'done' AND completed_utc >= ? AND completed_utc < ?", [lo, hi], "completed_utc"
-        ),
+        finished=week_items(ctx, work_in(ctx, "status = 'done'", "completed_utc", days)),
         carried=carried(ctx, intended),
         coming=week_items(
-            ctx,
-            "status = 'todo' AND ((due_utc >= ? AND due_utc < ?) "
-            "OR (when_kind = 'fixed' AND start_utc >= ? AND start_utc < ?))",
-            [hi, hi + 7 * 1440, hi, hi + 7 * 1440],
-            "COALESCE(due_utc, start_utc)",
+            ctx, work_in(ctx, "status = 'todo'", "due_utc", following) + events_from(ctx, "status = 'todo'", following)
         ),
         note=(kv_get(ctx.conn, "week_notes", {}, ctx.user_id) or {}).get(first.isoformat(), {}),
     )
@@ -402,13 +391,39 @@ def time_groups(
     return sorted(out, key=lambda g: (g.by == "other", -max(g.planned_h, g.actual_h), g.name))
 
 
-def week_items(ctx: Ctx, condition: str, bounds: list[int], at: str) -> list[WeekItem]:
-    areas = area_names(ctx.conn, ctx.user_id)
+def work_in(ctx: Ctx, condition: str, at: str, days: list[date]) -> list[dict[str, Any]]:
+    """Work with its `at` in those days: not meals and habits, as Trends (23 Dec, the audit: a week's "Coming up" was
+    fourteen lunches and dinners, and a lunch ticked off was a thing finished here and not there)."""
+    lo, hi = day_bounds(ctx, days[0])[0], day_bounds(ctx, days[-1])[1]
+    return rows(
+        ctx.conn,
+        f"SELECT *, {at} AS at FROM items WHERE user_id = ? AND {condition} AND when_kind != 'fixed' "
+        f"AND coalesce(preset, '') NOT IN {NOT_WORK} AND {at} >= ? AND {at} < ?",
+        [ctx.user_id, format_utc(lo), format_utc(hi)],
+    )
+
+
+def events_from(ctx: Ctx, condition: str, days: list[date]) -> list[dict[str, Any]]:
+    """The events that begin on those days, an all-day one by its date (23 Dec, the audit: a day runs from 4am, so
+    Monday's, from midnight, was in the week before). Not a hidden calendar's (planner/hidden.py)."""
+    lo, hi = day_bounds(ctx, days[0])[0] - 1440, day_bounds(ctx, days[-1])[1] + 1440
     found = rows(
         ctx.conn,
-        f"SELECT *, {at} AS at FROM items WHERE user_id = ? AND {condition} ORDER BY at",
-        [ctx.user_id, *(format_utc(b) for b in bounds)],
+        f"SELECT *, start_utc AS at FROM items WHERE user_id = ? AND {condition} AND when_kind = 'fixed' "
+        "AND start_utc >= ? AND start_utc < ?",
+        [ctx.user_id, format_utc(lo), format_utc(hi)],
     )
+
+    def begins(r: dict[str, Any]) -> date:
+        end = parse_utc(r["end_utc"]) if r["end_utc"] else None
+        return event_day(parse_utc(r["start_utc"]), end, ctx.tz, ctx.day_start)
+
+    return [r for r in found if begins(r) in days and not ctx.hidden.calendar(r["id"])]
+
+
+def week_items(ctx: Ctx, found: list[dict[str, Any]]) -> list[WeekItem]:
+    """Those items for the week's lists, soonest first."""
+    areas = area_names(ctx.conn, ctx.user_id)
     return [
         WeekItem(
             item_id=r["id"],
@@ -417,19 +432,21 @@ def week_items(ctx: Ctx, condition: str, bounds: list[int], at: str) -> list[Wee
             when=ctx.local(r["at"]) or "",
             note="fixed" if r["when_kind"] == "fixed" else ("due" if r["due_utc"] else ""),
         )
-        for r in found
-        if not ctx.hidden.calendar(r["id"])  # a hidden calendar's events aren't coming up (planner/hidden.py)
+        for r in sorted(found, key=lambda r: r["at"])
     ]
 
 
 def carried(ctx: Ctx, intended: set[int]) -> list[WeekItem]:
-    """Items this week's plans held that are still open, with what's left."""
+    """Work this week's plans held that is still open, with what's left (not tonight's dinner: `work_in`)."""
     areas = area_names(ctx.conn, ctx.user_id)
     done = minutes_by_item(ctx.conn, ctx.user_id)
     out = []
     for item_id in sorted(intended):
         found = one(
-            ctx.conn, "SELECT * FROM items WHERE user_id = ? AND id = ? AND status = 'todo'", [ctx.user_id, item_id]
+            ctx.conn,
+            "SELECT * FROM items WHERE user_id = ? AND id = ? AND status = 'todo' "
+            f"AND coalesce(preset, '') NOT IN {NOT_WORK}",
+            [ctx.user_id, item_id],
         )
         if found is None or found["when_kind"] == "fixed":
             continue
