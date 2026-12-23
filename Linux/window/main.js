@@ -41,6 +41,7 @@ let tray = null
 let quitting = false
 let drawn = false // the page has drawn itself: it hears what the menus ask
 let loads = 0 // how many times a page has begun to load
+let loading = 0 // how many load()s are bringing Friday's page
 let waiting = [] // what was asked before that
 let starting = null
 
@@ -123,6 +124,8 @@ function makeWindow() {
     window.hide() // Friday stays in the top bar, its timer and notifications with it
   })
   for (const moved of ["resized", "moved", "maximize", "unmaximize"]) window.on(moved, remember)
+  // the dock only brings forward a window already open; coming back to it any way is opening Friday (23 Dec)
+  window.on("focus", () => void wake())
   window.on("closed", () => (window = null))
 }
 
@@ -140,14 +143,15 @@ function outside(event, url) {
 /** The starting page, then Friday's, or why it didn't start with a Try again. */
 async function load() {
   if (!window) return
-  if (!(await server.get("status"))) await window.loadFile(STARTING).catch(() => {})
-  const why = await ensureServer()
-  if (!window) return
-  if (why) {
-    await window.loadFile(STARTING, { query: { why } }).catch(() => {})
-    return
+  loading++
+  try {
+    if (!(await server.get("status"))) await window?.loadFile(STARTING).catch(() => {})
+    const why = await ensureServer()
+    if (why) await window?.loadFile(STARTING, { query: { why } }).catch(() => {})
+    else await window?.loadURL(server.base).catch(() => {}) // did-fail-load tries again
+  } finally {
+    loading--
   }
-  await window.loadURL(server.base).catch(() => {}) // did-fail-load tries again
 }
 
 /** Loaded, then drawn: the page's script fills `#root` a moment after the load; then it hears what was asked. */
@@ -178,10 +182,9 @@ function tellPage(asked) {
 async function wake() {
   if (quitting) return
   const why = await ensureServer()
-  if (!window || quitting) return
-  const at = window.webContents.getURL()
+  if (!window || quitting || loading) return // already on its way
   if (why) await window.loadFile(STARTING, { query: { why } }).catch(() => {})
-  else if (!isFridays(at, server.base) && !at.startsWith("file:")) void load() // it started on another port
+  else if (!isFridays(window.webContents.getURL(), server.base)) void load() // on another port, or saying why it hadn't started
 }
 
 function show(asked) {

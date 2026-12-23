@@ -123,6 +123,7 @@ async function inPage(expression, method = "Runtime.evaluate", params = { expres
   return method === "Runtime.evaluate" ? result.result?.value : result
 }
 const xprop = (...args) => new Promise((r) => { let o = ""; const c = spawn("xprop", args); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o)); c.on("error", () => r("")) })
+const focused = () => inPage("document.hasFocus()")
 /** The windows a person sees, by the window manager's own list (one hidden isn't in it). */
 async function seen() {
   const ids = [...(await xprop("-root", "_NET_CLIENT_LIST")).matchAll(/0x[0-9a-f]+/g)].map((m) => m[0])
@@ -342,11 +343,18 @@ await check("staying", "Friday stopped by itself: the menu says so, and the wind
   web.closeAllConnections()
   await until("the menu says so", async () => (await ask("menu")).menu[0] === "Friday isn't running (off)")
   // the service is started by opening Friday, whichever way (22 Dec, the review: this only started the stand-in itself)
-  for (const [how, open] of [["the menu", () => ask("press Open Friday")], ["the app menu", async () => (await start().ended)]]) {
+  // the dock only brings forward the window of an app already open (23 Dec, on a real Ubuntu: nothing was started)
+  const dock = async () => ask(`dock ${(await seen())[0].id}`)
+  for (const [how, open] of [["the menu", () => ask("press Open Friday")], ["the app menu", async () => (await start().ended)], ["the dock", dock]]) {
     friday.up = false
     web.closeAllConnections()
-    if ((await seen()).length) await closeIt()
-    await until("closed", async () => (await seen()).length === 0)
+    if (open === dock) {
+      await ask("away")
+      await until("another app in use", async () => !(await focused()))
+    } else {
+      if ((await seen()).length) await closeIt()
+      await until("closed", async () => (await seen()).length === 0)
+    }
     writeFileSync(RAN, "")
     await open()
     await until(`started again by ${how}`, () => ran().includes("friday-open --serve"))
@@ -365,6 +373,19 @@ await check("staying", "a to-do from a link that couldn't be added is said, not 
   await until("said", () => lines().some((l) => l.notification && l.body.includes("“essay 3h” wasn't added")))
   friday.up = true
   opener("exit 0")
+})
+
+await check("staying", "one that couldn't start, then can: coming back to the window is enough, the reason gone", async () => {
+  friday.up = false
+  web.closeAllConnections()
+  opener('echo "The disk is full." >&2; exit 1')
+  const back = async () => (await ask("away"), await until("another app in use", async () => !(await focused())), await ask(`dock ${(await seen())[0].id}`))
+  await back()
+  await until("why", async () => (await inPage("document.getElementById('why')?.textContent"))?.includes("The disk is full"))
+  friday.up = true
+  opener("exit 0")
+  await back()
+  await until("Friday's page", async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday")
 })
 
 /** A page heard being asked to go there, after `from` of what was heard. */

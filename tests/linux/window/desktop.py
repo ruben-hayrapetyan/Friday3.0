@@ -6,6 +6,8 @@ down what it got (one JSON object a line, in the file named), and does what's as
     press WORDS          clicks the menu's item of those words
     click                clicks the last notification
     close WINDOW         the X of the window of that number (0x…)
+    away                 another app has the keyboard
+    dock WINDOW          that window brought forward, as the dock does for an app already open: it isn't started again
     icon                 the icon's pixels: their digest, how many are red and how many solid
     keys NAME...         presses these keys together (X11's names: Control_L Alt_L Super_L f), as a person would
 """
@@ -144,17 +146,26 @@ class ClientMessage(ctypes.Structure):
                 ("format", ctypes.c_int), ("data", ctypes.c_long * 5), ("rest", ctypes.c_long * 24)]  # fmt: skip
 
 
-def close_window(number):
-    """The window's X, as its window manager is asked for it (_NET_CLOSE_WINDOW)."""
+def ask_manager(number, what, *data):
+    """Asked of the window manager about a window, as a person's click is: its X, the dock's icon."""
     x11 = ctypes.CDLL("libX11.so.6")
     x11.XOpenDisplay.restype = ctypes.c_void_p
     x11.XInternAtom.restype = x11.XDefaultRootWindow.restype = ctypes.c_ulong
     display = ctypes.c_void_p(x11.XOpenDisplay(None))
     root = ctypes.c_ulong(x11.XDefaultRootWindow(display))
     asks = ClientMessage(type=33, send_event=1, window=number, format=32)
-    asks.message = x11.XInternAtom(display, b"_NET_CLOSE_WINDOW", 0)
-    asks.data[1] = 2  # asked by a person, not the program
+    asks.message = x11.XInternAtom(display, what, 0)
+    asks.data[:len(data)] = data
     x11.XSendEvent(display, root, 0, ctypes.c_long((1 << 20) | (1 << 19)), ctypes.byref(asks))
+    x11.XSync(display, 0)
+    x11.XCloseDisplay(display)
+
+
+def nobody_has_the_keyboard():
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    display = ctypes.c_void_p(x11.XOpenDisplay(None))
+    x11.XSetInputFocus(display, ctypes.c_ulong(0), 0, ctypes.c_ulong(0))
     x11.XSync(display, 0)
     x11.XCloseDisplay(display)
 
@@ -187,8 +198,14 @@ def asked(channel, _condition):
             press_keys(rest.split())
             said(keys=rest)
         elif what == "close":
-            close_window(int(rest, 16))
+            ask_manager(int(rest, 16), b"_NET_CLOSE_WINDOW", 0, 2)  # 2: by a person, not the program
             said(closed=rest)
+        elif what == "away":
+            nobody_has_the_keyboard()
+            said(away=True)
+        elif what == "dock":
+            ask_manager(int(rest, 16), b"_NET_ACTIVE_WINDOW", 2, 0, 0)
+            said(forward=rest)
         elif what == "icon":
             said(pixels=pixels())
     except Exception as wrong:  # noqa: BLE001  (said, for the test to fail on)
