@@ -74,7 +74,7 @@ def tie(conn: sqlite3.Connection, item_id: int, raw_id: int, write: Write) -> bo
 
 def event_key(external_id: str) -> str:
     """An event's own id, and its occurrence's, without the calendar the Mac's copy of a Google one is under."""
-    return external_id.split(":")[-1]
+    return re.sub(r"^[^:@]+:", "", external_id)
 
 
 def of_event(conn: sqlite3.Connection, raw_id: int) -> dict[int, int]:
