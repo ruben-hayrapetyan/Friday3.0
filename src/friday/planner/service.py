@@ -20,6 +20,7 @@ from friday.engine.repair import deadline_value, repair
 from friday.engine.scheduler import deadline_fallback
 from friday.planner.assemble import AssembledPlan, PlannedBlock, assemble, late_hours, planned_blocks
 from friday.planner.build import BuildInput, build_problem, key_of, scheduler_config
+from friday.planner.build import held as slots_of
 from friday.planner.learning import learnable
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
@@ -363,9 +364,9 @@ def placement(
     previous: dict[str, list[int]] = {}
     for block in snapshot.plan_blocks:
         if key_of(block.item_id) in problem.items:
-            previous.setdefault(key_of(block.item_id), []).extend(grid.slots_in(block.start_utc, block.end_utc))
+            previous.setdefault(key_of(block.item_id), []).extend(slots_of(grid, block.start_utc, block.end_utc))
     left = {
-        key_of(i): {s for lo, hi in spans for s in grid.slots_in(lo, hi)} for i, spans in (moved_from or {}).items()
+        key_of(i): {s for lo, hi in spans for s in slots_of(grid, lo, hi)} for i, spans in (moved_from or {}).items()
     }
     plan = provisional_plan(problem, {k: tuple(v) for k, v in previous.items()}, {key_of(i) for i in changed}, left)
     blocks, _ = planned_blocks(problem, plan, priced=False)

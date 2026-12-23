@@ -26,6 +26,7 @@ from friday.engine.problem import Plan, Problem
 from friday.engine.prune import demote_locks
 from friday.planner.assemble import AssembledPlan, assemble
 from friday.planner.build import BuildInput, build_problem, cap_hours_on, expires, key_of, sleep_on
+from friday.planner.build import held as slots_of
 from friday.planner.contradictions import twins
 from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
@@ -54,7 +55,7 @@ def current(snapshot: Snapshot) -> Current:
     for block in snapshot.plan_blocks:
         key = key_of(block.item_id)
         if key in plan:
-            plan[key].extend(grid.slots_in(block.start_utc, block.end_utc))
+            plan[key].extend(slots_of(grid, block.start_utc, block.end_utc))
     return Current(inp, problem, {k: tuple(sorted(set(v))) for k, v in plan.items()}, executor_input(inp, problem))
 
 
@@ -95,7 +96,7 @@ def why_not_view(
     if start_utc < grid.now and end_utc is not None:
         # Under way: the plan begins at the next quarter hour, so the block's start isn't in it (17 Nov: Try elsewhere
         # on the block you were in said "Nowhere else is better" over a refused query)
-        ahead = [s for s in grid.slots_in(grid.now, end_utc) if owner[s] >= 0 and c.keys[owner[s]] == key]
+        ahead = [s for s in slots_of(grid, grid.now, end_utc) if owner[s] >= 0 and c.keys[owner[s]] == key]
         if not ahead:
             raise UnderWay(f"T{item_id} is under way with nothing of it left ahead")
         slot = ahead[0]
@@ -111,10 +112,12 @@ def why_not_view(
     init_state(c.m, st, owner)
     a, b = chunk_around(c.m, st, slot)
     units, e = int(c.m.units[a : b + 1].sum()), answer.start
+    # A quarter hour in a half-hour slot is a quarter hour wherever it goes (planner/assemble.py coarse_overshoot).
+    spare = max(0, int(grid.end[b]) - end_utc) if end_utc is not None and end_utc > int(grid.start[b]) else 0
     while units > int(c.m.units[e]) and e + 1 < grid.S:
         units -= int(c.m.units[e])
         e += 1
-    return answer, int(grid.start[answer.start]), int(grid.end[e])
+    return answer, int(grid.start[answer.start]), int(grid.end[e]) - spare
 
 
 def preview_weights(
