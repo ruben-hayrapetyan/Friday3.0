@@ -22,6 +22,7 @@ from friday.api.commands import (
 from friday.api.types import ChangeOut, Empty
 from friday.commands.fields import require_item
 from friday.commands.horizon import saved_plan
+from friday.commands.owners import shown
 from friday.commands.progress import parse_block_key
 from friday.commands.registry import Ctx, query
 from friday.commands.rules import readings, words
@@ -203,10 +204,11 @@ def and_list(names: list[str]) -> str:
 
 def change_out(ctx: Ctx, report: dict[str, Any], before: dict[str, int] | None = None) -> ChangeOut:
     # An item the plan placed and you then took back (undo of its add) is gone from the database until the next
-    # replan: said as such, not refused (12 Nov: "changes" failed with "That item isn't there any more").
+    # replan: said as such, not refused (12 Nov: "changes" failed with "That item isn't there any more"). A step or an
+    # exam's prep is said with whose it is, as everywhere (23 Dec, the audit: "Prep" for two projects).
     def title(item_id: int) -> str:
         found = load_item(ctx.conn, item_id, ctx.user_id)
-        return found.title if found else "something since taken back"
+        return shown(ctx, found) if found else "something since taken back"
 
     return change_list(report, before or {}, ctx.tz, title)
 

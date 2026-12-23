@@ -5307,6 +5307,11 @@ export interface components {
             late_hours_before?: {
                 [key: string]: number;
             } | null;
+            /**
+             * Late
+             * @default []
+             */
+            late?: components["schemas"]["LateChange"][];
         };
         /**
          * Changed
@@ -7292,6 +7297,20 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /**
+         * LateChange
+         * @description Hard work a plan finishes after its due; two can share a name, so each is told apart by its item (23 Dec).
+         */
+        LateChange: {
+            /** Item Id */
+            item_id: number;
+            /** Title */
+            title: string;
+            /** Hours */
+            hours: number;
+            /** Before */
+            before?: number | null;
         };
         /** LateItem */
         LateItem: {
