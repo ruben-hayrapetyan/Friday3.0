@@ -190,27 +190,39 @@ def price_now(problem: Problem, item: EngineItem, slot: int) -> int:
     return int(sum(price_row(problem, rule, item)[slot] for rule in rules))
 
 
-def is_safe(inp: ExecutorInput, key: str, run: int, before: EdfResult) -> bool:
-    """Doing `key` for `run` minutes from now keeps every deadline that could be met."""
-    taken = subtract(inp.free, [(inp.now, inp.now + run)])
+def is_safe(inp: ExecutorInput, key: str, run: int, before: EdfResult, at: int | None = None) -> bool:
+    """Doing `key` for `run` minutes from now, or from `at`, keeps every deadline that could be met."""
+    start = inp.now if at is None else at
+    taken = subtract(inp.free, [(start, start + run)])
     jobs = [replace(j, minutes=j.minutes - run) if j.key == key else j for j in inp.jobs]
     after = edf([j for j in jobs if j.minutes > 0], taken)
     return after.l_max <= max(0, before.l_max)
 
 
-def safe_items(problem: Problem, plan: Plan, inp: ExecutorInput, run_limit: int) -> list[Swap]:
-    """Every item that is safe to work on now for up to `run_limit` minutes, cheapest first (§14.4)."""
-    slot = problem.grid.slot_at(max(inp.now, problem.grid.now))  # the grid starts at the next whole unit
+def due_before(item: EngineItem, now: int, end: int) -> bool:
+    """Its due comes before `end`, and hasn't yet: done then, it would be late."""
+    return item.due_utc is not None and now < item.due_utc < end
+
+
+def safe_items(problem: Problem, plan: Plan, inp: ExecutorInput, run_limit: int, at: int | None = None) -> list[Swap]:
+    """Every item that is safe to work on for up to `run_limit` minutes, cheapest first (§14.4): from now, or from `at`,
+    a minute later on (23 Dec, the audit: what fits Friday at 3 was what fits now, work due before Friday with it)."""
+    start = inp.now if at is None else at
+    if start < inp.now:  # a time that's over
+        return []
+    slot = problem.grid.slot_at(max(start, problem.grid.now))  # the grid starts at the next whole unit
     if slot < 0 or run_limit <= 0:
         return []
     before = edf(inp.jobs, inp.free)
     slacks = slack(inp)
     out = []
     for item in problem.items.values():
-        if not is_candidate(item, problem, inp.now, slot):
+        if not is_candidate(item, problem, start, slot):
             continue
         run = min(remaining_minutes(item, problem), run_limit)
-        if not is_safe(inp, item.key, run, before):
+        if start > inp.now and due_before(item, inp.now, start + run):
+            continue
+        if not is_safe(inp, item.key, run, before, start):
             continue
         starts = [int(problem.grid.start[s]) for s in plan.get(item.key, ()) if problem.grid.end[s] > inp.now]
         item_slack = slacks[item.key].minutes if item.key in slacks else NEVER

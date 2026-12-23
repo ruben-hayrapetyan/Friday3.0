@@ -3295,7 +3295,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Items that fit a gap (until the next block when no length is given), safe, best first. */
+        /** What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first. */
         get: operations["fits"];
         put?: never;
         post?: never;
@@ -21148,6 +21148,7 @@ export interface operations {
         parameters: {
             query?: {
                 minutes?: number | null;
+                start?: string | null;
             };
             header?: never;
             path?: never;

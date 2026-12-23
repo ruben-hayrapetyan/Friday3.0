@@ -816,6 +816,7 @@ class LogListInput(Model):
 
 class FitsInput(Model):
     minutes: int | None = None  # the gap; until the next block when left out
+    start: str | None = None  # where the gap begins, a local time; now when left out
 
 
 class CalendarInput(Model):

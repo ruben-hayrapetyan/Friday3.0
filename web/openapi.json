@@ -13187,7 +13187,7 @@
   },
   "/api/q/fits": {
    "get": {
-    "summary": "Items that fit a gap (until the next block when no length is given), safe, best first.",
+    "summary": "What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first.",
     "operationId": "fits",
     "parameters": [
      {
@@ -13204,6 +13204,22 @@
         }
        ],
        "title": "Minutes"
+      }
+     },
+     {
+      "name": "start",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
       }
      }
     ],

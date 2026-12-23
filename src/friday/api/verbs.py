@@ -394,7 +394,7 @@ VERBS = {
         commands.FitsInput,
         False,
         False,
-        "Items that fit a gap (until the next block when no length is given), safe, best first.",
+        "What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first.",
     ),
     "gmail_app_accounts": Verb(
         "GET",

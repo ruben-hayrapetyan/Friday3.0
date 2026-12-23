@@ -249,8 +249,9 @@ def timed_now(ctx: Ctx, timer: dict[str, Any], planned: list[Any], events: list[
 
 @query("fits")
 def fits(ctx: Ctx, inp: FitsInput) -> list[Swap]:
-    """Items that fit a gap (until the next block when no length is given), safe, best first."""
-    _, found = fits_view(take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id), inp.minutes)
+    """What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first."""
+    at = parse_utc(ctx.utc(inp.start, "start")) if inp.start else None
+    _, found = fits_view(take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id), inp.minutes, at)
     return [swap_out(ctx, w) for w in found]
 
 
