@@ -37,7 +37,6 @@ export function ReplanStatus() {
   return createPortal(
     <span
       data-replan
-      role="status"
       className="fr-pill"
       style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, padding: "6px 12px", background: "var(--color-neutral-900)", color: busy && !lost ? "var(--color-accent-200)" : "var(--color-neutral-300)", boxShadow: "var(--shadow-md)" }}
     >
