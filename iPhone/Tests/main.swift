@@ -1422,7 +1422,7 @@ await test("telling: an event's banner, and the id its alert goes by") {
     let day = Telling.Event(id: 8, title: "Remy's Birthday", start: "2026-10-22T00:00", at: "2026-10-21T09:00:00-04:00",
                             allDay: true, location: nil)
     check(Telling.banner(day, clock: "12h") == ("Remy's Birthday", "Thu, all day"), "\(Telling.banner(day, clock: "12h"))")
-    check(Telling.id(lab, clock: "12h") == "friday.event.7.2026-10-19T12:50:00-04:00.Chem lab.1pm · Baker 200",
+    check(Telling.id(lab, clock: "12h") == "friday.event.at.7.2026-10-19T12:50:00-04:00.Chem lab.1pm · Baker 200",
           "its id: the event, its moment and its words")
     check(Telling.moment(lab) == ISO8601DateFormatter().date(from: "2026-10-19T16:50:00Z"), "the moment, as it says")
     let moved = Telling.Event(id: 7, title: "Chem lab", start: "2026-10-19T14:00", at: "2026-10-19T13:50:00-04:00",

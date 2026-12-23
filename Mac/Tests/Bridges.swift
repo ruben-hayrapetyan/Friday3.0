@@ -311,4 +311,49 @@ func tellingTests() {
                       allDay: allDay, location: "Baker 200")
     }
 
+    test("an alert on another day says which day it's for (23 Dec)") {
+        let body = { (at: String, clock: String) in Telling.banner(dentist(at, false), clock: clock).body }
+        check(body("2026-10-23T12:50:00-04:00", "12h") == "1pm · Baker 200", "the same day: only its time")
+        check(body("2026-10-22T13:00:00-04:00", "12h") == "Fri 1pm · Baker 200", "a day before: \(body("2026-10-22T13:00:00-04:00", "12h"))")
+        check(body("2026-10-21T13:00:00-04:00", "24h") == "Fri 13:00 · Baker 200", "two days, on a 24-hour clock")
+        check(body("2026-10-17T13:00:00-04:00", "12h") == "Fri 1pm · Baker 200", "six days: that Friday")
+        check(body("2026-10-16T13:00:00-04:00", "12h") == "Oct 23, 1pm · Baker 200", "a week before is a Friday too: the date")
+        let day = { (at: String) in Telling.banner(dentist(at, true), clock: "12h").body }
+        check(day("2026-10-22T09:00:00-04:00") == "Fri, all day · Baker 200", "a whole day, as it was")
+        check(day("2026-10-23T09:00:00-04:00") == "Fri, all day · Baker 200", "on the day")
+        check(day("2026-10-15T09:00:00-04:00") == "Oct 23, all day · Baker 200", "a week or more before: the date")
+        let winter = Telling.Event(id: 8, title: "New Year", start: "2027-01-01T00:30", at: "2026-12-31T23:30:00-05:00", allDay: false, location: nil)
+        check(Telling.banner(winter, clock: "12h").body == "Fri 12:30am", "over midnight, and the year: \(Telling.banner(winter, clock: "12h").body)")
+    }
+
+    test("an alert rings at its moment, wherever the phone is by then (23 Dec)") {
+        let soon = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.up) * 60 + 7200)
+        let parts = Telling.parts(soon)
+        check(parts.timeZone == TimeZone(identifier: "UTC"), "its own zone said: \(parts)")
+        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        let home = NSTimeZone.default
+        defer { NSTimeZone.default = home }
+        for zone in ["America/Los_Angeles", "Europe/Vienna", "Asia/Tokyo"] {
+            NSTimeZone.default = TimeZone(identifier: zone)!
+            check(trigger.nextTriggerDate() == soon, "in \(zone): \(String(describing: trigger.nextTriggerDate())), not \(soon)")
+        }
+    }
+
+    test("the alerts waiting from before, on the clock on the wall, are set again (23 Dec)") {
+        let e = dentist("2026-10-23T12:50:00-04:00", false)
+        let old = "friday.event.7.2026-10-23T12:50:00-04:00.Dentist.1pm · Baker 200"
+        let (remove, add) = Telling.reschedule([e], clock: "12h", waiting: [old])
+        check(remove == [old] && add == [e], "taken away and set again: \(remove) \(add)")
+        check(Telling.reschedule([e], clock: "12h", waiting: [Telling.id(e, clock: "12h")]) == ([], []), "once: then left waiting")
+    }
+
+    test("macOS is asked about notifications once there's one to tell (23 Dec)") {
+        let e = dentist("2026-10-23T12:50:00-04:00", false), late = Telling.Waiting(key: "decision:late", title: "Late work")
+        let asks = { (inbox: Bool, events: [Telling.Event], waiting: [Telling.Waiting]) in
+            Telling.asks(Telling.Said(inbox: inbox, events: events, waiting: waiting))
+        }
+        check(!asks(true, [], []), "a new Friday: nothing to tell, though the switch is on")
+        check(asks(true, [], [late]) && asks(false, [e], []), "something in the Inbox, or an alert")
+        check(!asks(false, [], [late]), "the Inbox's switched off")
+    }
 }
