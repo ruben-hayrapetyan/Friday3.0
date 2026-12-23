@@ -119,6 +119,15 @@ def test_the_hours_recorded_are_the_ones_the_map_shows_finished_or_not(app: App)
     assert app.do("insights", weeks=4)["hours"] == 3.0  # and once, when it's finished
 
 
+def test_time_said_when_ticking_it_off_counts_once_beside_what_was_timed(app: App) -> None:
+    essay, email = assignment(app, "Essay"), assignment(app, "Email")
+    app.at("2026-10-19T12:00").do("log", id=essay, start="2026-10-19T09:00", end="2026-10-19T10:00")
+    app.do("done", id=essay, actual_min=150)  # an hour of it timed
+    app.do("done", id=email, actual_min=30)
+    out = app.do("insights", weeks=4)
+    assert out["hours"] == 3.0 and sum(map(sum, out["heat"])) == 60
+
+
 def test_hours_recorded_leave_out_meals_breaks_and_the_weeks_before(app: App) -> None:
     app.do("series_add", title="Lunch", preset="Routine", every="day", release_offset_min=450, due_offset_min=630,
            min_min=15, ideal_min=30, max_min=60)  # fmt: skip

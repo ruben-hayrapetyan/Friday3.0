@@ -2,6 +2,7 @@
 
 import statistics
 from collections import defaultdict
+from typing import Any
 
 from friday.api.commands import InsightsInput
 from friday.api.views import InsightsOut, KindAccuracy
@@ -11,6 +12,7 @@ from friday.core.settings import minutes_of
 from friday.core.time import clock_time, format_utc, parse_utc, to_local
 from friday.core.vacations import on_a_break
 from friday.estimate.durations import LEARNED_SOURCES
+from friday.planner.progress import minutes_by_item
 
 FIRST_HOUR, LAST_HOUR = 8, 23  # the heatmap's columns at least: more when you work earlier, or past midnight
 DAYS = ("Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays")
@@ -49,7 +51,7 @@ def insights(ctx: Ctx, inp: InsightsInput) -> InsightsOut:
         timed=len(timed),
         # all you recorded, finished or not, as the map beside it shows (23 Dec, the audit: "0 h of work recorded" by a
         # map of three hours on a thesis not finished yet)
-        hours=round(sum(minutes for _, _, _, minutes in recorded(ctx, since)) / 60, 1),
+        hours=round((sum(minutes for _, _, _, minutes in recorded(ctx, since)) + only_said(ctx, timed)) / 60, 1),
         estimate_ratio=round(statistics.median(all_ratios), 2) if all_ratios else None,
         by_kind=[accuracy(kind, xs) for kind, xs in sorted(ratios.items(), key=lambda kv: -len(kv[1]))],
         heat=heat,
@@ -70,9 +72,16 @@ def accuracy(kind: str, ratios: list[float]) -> KindAccuracy:
     )
 
 
+def only_said(ctx: Ctx, timed: list[dict[str, Any]]) -> int:
+    """Minutes you said finished work took ("It took 3 hours" on Done) beyond its sittings: worked, at hours no map can
+    show."""
+    sittings = minutes_by_item(ctx.conn, ctx.user_id)
+    return sum(max(0, r["actual_minutes"] - sittings.get(r["item_id"], 0)) for r in timed)
+
+
 def recorded(ctx: Ctx, since: str) -> list[tuple[int, int, str, int]]:
     """Every sitting of work recorded since: its start and end, the zone it was recorded in, and its minutes. Not meals
-    or habits, nor on a break. The hours said and the map drawn both read it."""
+    or habits, nor on a break. The hours said and the map drawn both read it (and the hours, `only_said`)."""
     on_break = on_a_break(ctx.conn, ctx.user_id, ctx.settings)
     out = []
     for r in rows(
