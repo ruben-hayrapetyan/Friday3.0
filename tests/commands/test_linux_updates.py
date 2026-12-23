@@ -210,6 +210,16 @@ def test_the_newest_linux_download_is_fetched_checked_and_unpacked_into_updates(
     assert sorted(p.name for p in (root / "updates" / "0.7.9").iterdir()) == ["friday-0.7.9"]  # the archive let go
 
 
+def test_the_version_just_put_back_isnt_what_update_fetches(app: App, site: Site, root: Path) -> None:
+    """23 Dec, the audit: Settings offered the one before it, and Update downloaded the one that hadn't started."""
+    launch(app)
+    (root / "failed").write_text("0.7.9\n")
+    assert [v["version"] for v in app.do("update_status")["versions"]] == ["0.7.8"]
+    shown = downloaded(app)
+    assert shown["state"] == "ready", shown["message"]
+    assert "/0.7.8/" in shown["staged"] and not (root / "updates" / "0.7.9").exists()
+
+
 def test_a_download_that_isnt_the_one_published_is_dropped(app: App, site: Site, root: Path) -> None:
     launch(app)
     site.tars["0.7.9"] = friday_tar("0.7.9", extra={"friday-0.7.9/more": b"changed on the way"})

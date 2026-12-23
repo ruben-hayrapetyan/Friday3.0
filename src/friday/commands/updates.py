@@ -261,15 +261,22 @@ def whats_new(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     return sorted(between, key=lambda e: net.version_key(e["version"]), reverse=True)
 
 
-def status(ctx: Ctx) -> UpdateStatusOut:
-    run = run_for(ctx.conn)
+def offered(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """The versions there are to update to, newest first: what's shown, and what Update fetches."""
     mine = have()
-    notes = kv_get(ctx.conn, "update_notes", {}, ctx.user_id)
-    newer = [notes[v] for v in kv_get(ctx.conn, "update_newer", [], ctx.user_id) if v in notes]
+    notes = kv_get(conn, "update_notes", {}, user_id)
+    newer = [notes[v] for v in kv_get(conn, "update_newer", [], user_id) if v in notes]
     put_back = linux_app.put_back()  # found before it was put in and didn't start: not offered again meanwhile
     newer = [e for e in newer if e["version"] != put_back]
     if mine:  # what you've since installed isn't offered (a move to the other line is, whatever its number)
         newer = [e for e in newer if net.updates_from(e["version"], mine)]
+    return newer
+
+
+def status(ctx: Ctx) -> UpdateStatusOut:
+    run = run_for(ctx.conn)
+    mine = have()
+    newer = offered(ctx.conn, ctx.user_id)
     checked = kv_get(ctx.conn, "update_checked", None, ctx.user_id)
     joined = kv_get(ctx.conn, "update_test_user", None, ctx.user_id)
     return UpdateStatusOut(
@@ -336,21 +343,21 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
 
 
 def fetch(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
-    newest = kv_get(conn, "update_newer", [], user_id)
-    notes = kv_get(conn, "update_notes", {}, user_id)
-    if not newest or newest[0] not in notes:
+    newer = offered(conn, user_id)
+    if not newer:
         raise net.UpdateError("there's no newer version to download")
-    folder = staging_folder() / newest[0]
-    entry, name = notes[newest[0]], None
+    entry, name = newer[0], None
+    newest = entry["version"]
+    folder = staging_folder() / newest
     if net.on_linux():  # Friday for Linux: the version's Linux download, a .tar.gz (core/linux_app.py)
         entry = net.linux_download(entry)
         if entry is None:
-            raise net.UpdateError(f"Friday {newest[0]} has no Linux download yet")
-        name = net.LINUX_FILE.format(version=newest[0])
+            raise net.UpdateError(f"Friday {newest} has no Linux download yet")
+        name = net.LINUX_FILE.format(version=newest)
     image = net.download(entry, folder, progress=lambda p: setattr(run, "progress", p),
                          cancelled=lambda: run.stop, version=have(), test_code=test_code(conn, user_id),
                          test_key=test_key(conn, user_id), name=name)  # fmt: skip
-    unpacked = net.unpack_linux(image, folder, newest[0]) if name else net.unpack(image, folder)
+    unpacked = net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder)
     run.staged = str(unpacked)
     image.unlink(missing_ok=True)
     run.state, run.message = "ready", None
