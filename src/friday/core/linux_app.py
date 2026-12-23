@@ -107,6 +107,23 @@ def waiting() -> Path | None:
     return Path(pending.read_text().strip())
 
 
+def waiting_version() -> str | None:
+    path = waiting()
+    found = accepted(path) if path is not None else None
+    return (found / "VERSION").read_text().strip() if found is not None else None
+
+
+def forget_waiting() -> None:
+    """The version waiting for the next start doesn't go in after all, nor does this server restart for it."""
+    global restarting
+    folder = root()
+    if folder is not None:
+        (folder / "pending").unlink(missing_ok=True)
+    if restarting is not None:
+        restarting.cancel()
+        restarting = None
+
+
 def put_back() -> str | None:
     """The version start.sh put back after it didn't come up (it's said in Settings → Updates), or None."""
     folder = root()

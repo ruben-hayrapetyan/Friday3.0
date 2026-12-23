@@ -191,6 +191,19 @@ def test_leaving_keeps_the_version_you_have_and_offers_only_everyones(
     assert site.asked[-1] == (FEED, None)
 
 
+def test_a_test_version_downloading_as_you_leave_isnt_handed_to_the_mac_app(app: App, site: Site) -> None:
+    """23 Dec, the audit: "You keep the version you have", and the download went on, then in."""
+    launch(app)
+    join(app)
+    site.held = threading.Event()
+    app.do("update_start")
+    app.do("update_test_leave")
+    site.held.set()
+    left = finish(app)
+    assert left["state"] == "idle" and left["staged"] is None and left["test_user"] is None
+    assert [v["version"] for v in left["versions"]] == ["0.2.0"]
+
+
 def test_a_site_out_of_reach_keeps_the_code_to_check_next_time(app: App, site: Site) -> None:
     launch(app)
     site.down = True

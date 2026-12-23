@@ -52,6 +52,7 @@ class Run:
     progress: float = 0.0
     message: str | None = None
     staged: str | None = None
+    version: str | None = None  # the one being downloaded, or downloaded
     stop: threading.Event | None = None  # this download's own Stop; None once there's nothing left to stop
     thread: threading.Thread | None = field(default=None, repr=False)
 
@@ -470,7 +471,20 @@ def update_test_leave(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     kv_set(ctx.conn, "update_test_user", None, ctx.user_id)
     kv_set(ctx.conn, "update_newer", newer, ctx.user_id)  # the test users' version isn't offered now, even before
     ctx.conn.commit()  # the look below answers
+    dont_put_in(run_for(ctx.conn), {v for v, entry in notes.items() if entry.get("test")})
     return look_now(ctx) if feed_url() and have() else status(ctx)
+
+
+def dont_put_in(run: Run, versions: set[str]) -> None:
+    """None of these goes in: a download of one stops, and one that waits is forgotten (23 Dec, the audit: "You keep the
+    version you have", and the test version went in the next time Friday started). The Mac app is told by the page."""
+    with LOCK:
+        if run.version in versions and run.state in ("downloading", "ready"):
+            if run.stop is not None:
+                run.stop.set()
+            run.state, run.staged = "idle", None
+    if linux_app.waiting_version() in versions:
+        linux_app.forget_waiting()
 
 
 @command("update_later", logged=False)
@@ -487,12 +501,14 @@ def update_start(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     """Download the newest version, check it and unpack it; the Mac app then swaps it in, right away or when you
     quit, as Settings says (H146). Returns at once; `update_status` gives its progress."""
     run = run_for(ctx.conn)
-    if not status(ctx).versions:
+    newer = offered(ctx.conn, ctx.user_id)
+    if not newer:
         raise FieldError("updates", "there's no newer version to download")
     if why := cant_replace():
         raise FieldError("updates", why)
     if run.state not in ("downloading", "ready"):
         run.state, run.progress, run.message, run.stop = "downloading", 0.0, None, threading.Event()
+        run.version = newer[0]["version"]
         in_background(ctx, run, "download")
     return status(ctx)
 

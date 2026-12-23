@@ -10,8 +10,10 @@ import json
 import os
 import tarfile
 import threading
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,7 @@ from friday.core import linux_app
 from friday.server.jobs import look_for_updates
 from friday.sync import updates as net
 from tests.commands.helpers import App, new_app
+from tests.commands.test_updates import finish
 
 FEED = "https://site.example/updates.json"
 IMAGE = b"Friday's disk image"
@@ -70,8 +73,13 @@ class Site:
         self.agents.append(request.get_header("User-agent"))
         url = request.full_url
         self.asked.append(url)
-        if url == FEED:
-            return io.BytesIO(json.dumps({"current": self.versions[0]["version"], "versions": self.versions}).encode())
+        if url == FEED:  # with a test user's code, theirs too, and whose code it is
+            mine = request.get_header("X-friday-test-user") is not None
+            feed = {"versions": [v for v in self.versions if mine or not v.get("test")]}
+            feed |= {"current": feed["versions"][0]["version"]} | ({"test_user": "Ana"} if mine else {})
+            return io.BytesIO(json.dumps(feed).encode())
+        if url.endswith("/test/swap"):  # a site from before invites: the code stays a code
+            raise urllib.error.HTTPError(url, 404, "none", Message(), io.BytesIO(b"{}"))
         for number, body in self.tars.items():
             if url.endswith(f"Friday-{number}-linux-x86_64.tar.gz"):
                 return io.BytesIO(body)
@@ -381,6 +389,78 @@ def test_when_you_next_quit_it_waits_and_nothing_stops(app: App, site: Site, roo
     app.do("settings_set", key="updates", value={"restart": "now"})
     app.do("update_install")  # changed your mind before it did: the page hands it over again
     assert stops == ["shut down"]
+
+
+class Restart(threading.Timer):
+    """The restart into a version just put in, waiting for as long as the test does."""
+
+    def start(self) -> None:
+        pass
+
+    def is_alive(self) -> bool:
+        return not self.finished.is_set()
+
+
+def on_the_test(app: App, site: Site, theirs: bool) -> None:
+    """A test user, whose newest version, 0.7.9, is the test users' (`theirs`) or everyone's."""
+    site.versions[1] |= {"test": theirs}
+    launch(app)
+    app.do("update_test_join", code="K7QF-29XM")
+    assert finish(app)["test_user"]["name"] == "Ana"
+
+
+@pytest.mark.parametrize("restart", ["now", "quit"])
+@pytest.mark.parametrize("theirs", [True, False])
+def test_a_test_version_waiting_to_go_in_doesnt_once_you_leave_the_test(
+    app: App, site: Site, root: Path, theirs: bool, restart: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23 Dec, the audit: "You're no longer a test user. You keep the version you have.", and the next start put the
+    test version in. Everyone's goes on waiting."""
+    monkeypatch.setattr(linux_app.threading, "Timer", Restart)
+    app.do("settings_set", key="updates", value={"restart": restart})
+    on_the_test(app, site, theirs)
+    staged = downloaded(app)["staged"]
+    assert (root / "pending").is_file() and staged is not None
+    restarting = linux_app.restarting
+    app.do("update_test_leave")
+    left = finish(app)
+    assert left["test_user"] is None
+    assert (root / "pending").is_file() is not theirs
+    assert [v["version"] for v in left["versions"]] == (["0.7.8"] if theirs else ["0.7.9", "0.7.8"])
+    if restart == "now":
+        assert restarting is not None and restarting.is_alive() is not theirs, "nor does Friday restart for it"
+    if not theirs:
+        return
+    assert left["state"] == "idle" and left["staged"] is None
+    app.do("update_test_join", code="K7QF-29XM")  # Undo: it's offered again, and goes in as any
+    assert [v["version"] for v in finish(app)["versions"]] == ["0.7.9", "0.7.8"]
+    assert not (root / "pending").exists(), "not before you press Update"
+    assert downloaded(app)["state"] == "ready" and (root / "pending").is_file()
+    assert (linux_app.restarting is not None and linux_app.restarting.is_alive()) is (restart == "now")
+
+
+@pytest.mark.parametrize("theirs", [True, False])
+def test_a_test_version_still_downloading_as_you_leave_the_test_is_stopped(
+    app: App, site: Site, root: Path, theirs: bool, stops: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Everyone's goes on."""
+    begun, on, real = threading.Event(), threading.Event(), net.unpack_linux
+
+    def slow(archive: Path, folder: Path, number: str) -> Path:
+        begun.set()
+        assert on.wait(20)
+        return real(archive, folder, number)
+
+    monkeypatch.setattr(net, "unpack_linux", slow)
+    on_the_test(app, site, theirs)
+    app.do("update_start")
+    assert begun.wait(20)
+    app.do("update_test_leave")
+    on.set()
+    left = finish(app)
+    assert left["test_user"] is None and left["state"] == ("idle" if theirs else "ready")
+    assert (root / "pending").is_file() is not theirs
+    assert stops == ([] if theirs else ["shut down"])
 
 
 def test_installing_asks_for_a_download_first(app: App, site: Site, root: Path, stops: list) -> None:
