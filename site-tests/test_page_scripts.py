@@ -209,3 +209,54 @@ def test_a_browser_that_keeps_nothing_still_sends(tmp_path: Path) -> None:
         run(tmp_path, page, ["site.js"], [{"see": "1"}], stored=None)
     steps = [*write(), {"wait": 5000}, {"submit": "form.contact"}, {"see": "$('[name=\"spent\"]').value > 4999"}]
     assert run(tmp_path, "contact.html", ["site.js"], steps, stored=None)[-1] is True
+
+
+# The home page's week
+
+TODAY = "$$('.side .today div').map((d) => d.children.map((c) => (c.textContent ?? c).trim()).join(' '))"
+DRAWN = ("$$('.grid .block').filter((n) => n.b.d === 1).sort((a, b) => a.b.s - b.b.s)"
+         ".map((n) => words(n).replace(/\\d+(:\\d+)?(am|pm)?–.*/, ''))")  # fmt: skip
+START = ["11:15am CS Lecture", "12:30pm Lunch", "4pm Shift", "8:15pm Dinner"]
+
+
+def names(rows: list[str]) -> list[str]:
+    return [r.split(" ", 1)[1] for r in rows]
+
+
+def test_todays_list_is_the_weeks_tuesday_all_along(tmp_path: Path) -> None:
+    """It was fixed: the essay before it was typed, and the shift after it had moved to Wednesday."""
+    steps = [{"see": f"[{TODAY}, {DRAWN}, words($('.status'))]"}]
+    twice = [s for _ in range(400) for s in ({"wait": 100}, *steps)]  # a round takes about 17 seconds
+    seen = run(tmp_path, "index.html", ["week.js"], twice)
+    for today, drawn, said in seen:
+        assert names(today) == drawn, said
+    by = {said: today for today, _, said in seen}  # as each is last seen
+    assert by["Your week, planned"] == START
+    assert "2pm Essay 1/3" in by["Planned 3 hours before Friday"] and "4pm Shift" in by["Planned 3 hours before Friday"]
+    assert by["Replanned: 2 moved, nothing else"] == [
+        "11:15am CS Lecture", "12:30pm Lunch", "2pm Essay 1/3", "5pm Essay 2/3", "8:15pm Dinner",
+    ]  # fmt: skip
+
+
+def test_todays_list_is_right_with_reduced_motion_and_without_scripts(tmp_path: Path) -> None:
+    still = run(tmp_path, "index.html", ["week.js"], [{"see": f"[{TODAY}, {DRAWN}]"}], reduced=True)[0]
+    assert names(still[0]) == still[1] and "Shift" not in still[1] and "Essay 2/3" in still[1]
+    assert run(tmp_path, "index.html", [], [{"see": TODAY}])[0] == START  # what the page says before week.js draws
+
+
+def test_each_steps_bar_is_full_when_the_next_begins(tmp_path: Path) -> None:
+    """The first stopped at about two thirds, then jumped."""
+    bars = "$$('.chapters li').map((li) => parseFloat(li.style['--fill']) || 0)"
+    seen = run(tmp_path, "index.html", ["week.js"], [s for _ in range(1200) for s in ({"wait": 16}, {"see": bars})])
+    # how full each was seen, before it was simply set to full
+    fullest = [max(b[i] for b in seen if b[i] < 100) for i in range(4)]
+    assert all(full >= 95 for full in fullest), fullest
+
+
+def test_the_week_isnt_read_out_over_the_page() -> None:
+    """Its line changes six times a round for as long as the page is open, and was announced each time."""
+    page = (SITE / "index.html").read_text()
+    status = re.search(r'<div class="status"[^>]*>', page)
+    assert status and 'aria-live="off"' in status[0]
+    board = re.search(r'<div class="app" id="board"[^>]*>', page)
+    assert board and 'role="group"' in board[0] and "aria-label=" in board[0]  # said once, by its label

@@ -54,7 +54,7 @@
   var typed = board.querySelector(".typed"), quick = board.querySelector(".quickadd");
   var status = board.querySelector(".status"), steps = document.querySelectorAll(".chapters li");
   var head = board.querySelector(".days-head"), hours = board.querySelector(".hours"), grid = board.querySelector(".grid");
-  var pause = document.querySelector(".pause");
+  var pause = document.querySelector(".pause"), list = board.querySelector(".side .today");
   var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var paused = false, blocks = {}, now = document.createElement("div"), dueTag;
   now.className = "now";
@@ -129,12 +129,26 @@
     blocks[b.id] = el;
     grid.appendChild(el);
     place(el);
+    today();
     return el;
   }
   function move(id, to) {
     var el = blocks[id];
     Object.assign(el.b, to);
     place(el);
+    today();
+  }
+  // Today in the sidebar: the week's own Tuesday (23 Dec, the audit: a fixed list, with the essay before it was typed
+  // and the shift after it had moved)
+  function today() {
+    list.querySelectorAll("div").forEach(function (row) { row.remove(); });
+    Object.keys(blocks).map(function (id) { return blocks[id].b; })
+      .filter(function (b) { return b.d === TODAY; }).sort(function (a, b) { return a.s - b.s; })
+      .forEach(function (b) {
+        var row = document.createElement("div");
+        row.innerHTML = "<span>" + clock(b.s) + "</span>" + b.t;
+        list.appendChild(row);
+      });
   }
 
   function wait(ms) {
@@ -150,7 +164,7 @@
   }
   function say(text, on) { status.textContent = text; status.classList.toggle("on", !!on); }
   // Each step's bar fills over the time it plays (ms), on the story's own clock: paused, it stops too.
-  var LENGTHS = [2600, 4300, 2200, 6400], current = -1, played = 0, last = performance.now();
+  var LENGTHS = [1800, 4300, 2200, 6400], current = -1, played = 0, last = performance.now();
   function step(n) {
     current = n;
     played = 0;
