@@ -17,6 +17,7 @@ import { whose } from "@/lib/aiName"
 import { spanOn } from "@/lib/ampm"
 import { likelyTask, openAt, ranked, wholeDay } from "@/lib/holds"
 import { clock, dayLabel, dur, sittings, when } from "@/lib/format"
+import { addDays, nearestAt } from "@/lib/time"
 import { eventPaint, PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
 import { useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
@@ -362,6 +363,15 @@ export function BlockPopover() {
   )
 }
 
+/** A sitting's times as typed, on the dates that leave them where it was: the start on the date that puts it inside
+ * the sitting, else the nearest to the old start, and the end after it (23 Dec, the audit: a sitting from 11:30pm to
+ * 1am, its start put right to 12:10am, was moved to the night before, a day early). */
+export function sittingSpan(start: string, end: string, from: string, to: string): { start: string; end: string } {
+  const dates = Array.from({ length: 4 }, (_, i) => addDays(start, i - 1)).filter((d) => d <= end.slice(0, 10))
+  const inside = dates.map((d) => `${d}T${from}`).find((at) => start <= at && at < end)
+  return spanOn((inside ?? nearestAt(start, from)).slice(0, 10), from, to)
+}
+
 /** An event's calendar, color and notes, as the drawer has them. */
 /** What an event's time is for (planner/holds.py): a task you'll do in it ("A4dd" is when you write "CS A4 Design
  * Doc"), or nothing, as for any event. The task is planned there, and other work keeps off it. When a task's title is
@@ -386,12 +396,13 @@ function SittingTimes({ itemId, start, end, onDone }: { itemId: number; start: s
         </button>
       </div>
     )
-  const typed = spanOn(start.slice(0, 10), from, to)
+  const typed = sittingSpan(start, end, from, to)
   const save = async () => {
     if (await edit({ ...span, new_start: typed.start, new_end: typed.end })) onDone()
   }
   return (
-    <div role="group" aria-label="When you worked" onKeyDown={(e) => e.key === "Enter" && save()} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    // Return in a time saves; on a button it's that button's own press (23 Dec, the audit: on Cancel it saved)
+    <div role="group" aria-label="When you worked" onKeyDown={(e) => e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && save()} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>When you really worked on it (a timer left running counts only this):</span>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <TimeInput value={from} onChange={(t) => t && setFrom(t)} label="Started" expect={{ near: from }} style={{ width: 96, padding: "4px 8px", minHeight: 0, fontSize: 13 }} />
