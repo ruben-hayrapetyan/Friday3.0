@@ -43946,7 +43946,9 @@
        "day_override",
        "skip",
        "drop",
-       "repeat"
+       "repeat",
+       "event_choice",
+       "event_keep"
       ],
       "title": "Command"
      },

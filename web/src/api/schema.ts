@@ -14125,7 +14125,7 @@ export interface components {
              * Command
              * @enum {string}
              */
-            command: "add" | "edit" | "series_add" | "series_edit" | "series_delete" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat";
+            command: "add" | "edit" | "series_add" | "series_edit" | "series_delete" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat" | "event_choice" | "event_keep";
             /** Input */
             input: {
                 [key: string]: unknown;

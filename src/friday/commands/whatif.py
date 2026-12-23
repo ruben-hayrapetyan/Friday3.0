@@ -72,6 +72,12 @@ KEPT_MIN = 10  # how long the plan without the changes stays good for the same g
 SAVED_FRESH_MIN = 30  # your saved plan stands for the plan without the changes while it's this fresh
 
 
+# What you'll do about an event: its choice, or whether you go to an optional one
+ANSWERS = {
+    "going": "Go to", "through": "Work through", "skip": "Skip", True: "Go to", False: "Let Friday decide on",
+}  # fmt: skip
+
+
 def placeholder(change: int, item: int) -> int:
     return -(PLACE * change + item + 1)
 
@@ -282,6 +288,9 @@ def said(
         return f"Move {title} to {when(ctx, new.start_utc if new else None)}" if moved else f"Change {title}"
     if name == "skip":
         return f"Skip {title}, {when(ctx, target.start_utc if target else None)}".rstrip(", ")
+    if name in ("event_choice", "event_keep"):
+        does = ANSWERS.get(payload.get("choice") if name == "event_choice" else bool(payload.get("going", True)))
+        return f"{does or 'Change'} {title}, {when(ctx, target.start_utc if target else None)}".rstrip(", ")
     if name == "drop":
         return f"Delete {title}"
     if name == "pin":

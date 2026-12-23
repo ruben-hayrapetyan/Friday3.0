@@ -302,7 +302,7 @@ class FitInput(Model):
 
 WhatIfCommand = Literal[
     "add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override",
-    "skip", "drop", "repeat",
+    "skip", "drop", "repeat", "event_choice", "event_keep",
 ]  # fmt: skip
 
 
