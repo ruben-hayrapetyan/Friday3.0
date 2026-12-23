@@ -545,6 +545,16 @@ describe("a setting changed", () => {
     expect(client.getQueryData<typeof was>(["settings"])?.pace).toEqual(was.pace)
   })
 
+  it("another AI is shown without the last one's address, as Friday keeps it (23 Dec, the audit)", async () => {
+    const { client, toast } = setup()
+    client.setQueryData(["settings"], { llm: { provider: "compatible", base_url: "https://openrouter.ai/api/v1", daily_calls: 50 } })
+    answer(200, { command_id: 4, result: { message: "Saved llm" } })
+    await runCommand(client, toast, "settings_set", { key: "llm", value: { provider: "muse" } })
+    expect(client.getQueryData(["settings"])).toEqual({ llm: { provider: "muse", base_url: null, daily_calls: 50 } })
+    await runCommand(client, toast, "settings_set", { key: "llm", value: { provider: "compatible", base_url: "http://localhost:11434/v1" } })
+    expect(client.getQueryData(["settings"])).toMatchObject({ llm: { base_url: "http://localhost:11434/v1" } })
+  })
+
   it("is read again, with everything else a setting can change, when the live stream is down", async () => {
     const { client, toast } = setup()
     for (const key of ["settings", "paces", "areas", "series_list", "google_calendars", "mac_calendars", "documents", "calendar_repeats"]) client.setQueryData([key], {})

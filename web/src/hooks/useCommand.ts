@@ -93,6 +93,8 @@ function settingSet(client: QueryClient, input: { key?: string; value?: unknown 
     const now = was[key]
     const value = input?.value
     const inPart = SAVED_IN_PART.has(key) && isObject(now) && isObject(value)
+    // another AI is asked at its own address, not the last one's (commands/settings.py, the same)
+    if (key === "llm" && inPart && value.provider && value.provider !== now.provider) return { ...was, llm: { ...now, base_url: null, ...value } }
     return { ...was, [key]: inPart ? { ...now, ...value } : value }
   })
 }
