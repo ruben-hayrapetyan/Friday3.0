@@ -38,8 +38,10 @@ def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
     apart = {tuple(sorted(ids)) for ids in found_apart if isinstance(ids, list)}
     found = rows(
         ctx.conn,
+        # not a project's steps: "Outline" and "Draft" are in every essay (23 Dec, the audit: offered as copies, one
+        # project's step was taken off), as commands/duplicates.py leaves them out
         "SELECT * FROM items WHERE user_id = ? AND status = 'todo' AND when_kind != 'fixed' AND series_id IS NULL "
-        "ORDER BY id",
+        "AND parent_id IS NULL ORDER BY id",
         [ctx.user_id],
     )
     by_words: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -52,13 +54,17 @@ def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
     read = reading(ctx)
     groups = []
     for words, named in by_words.items():
-        for copies in alike(named):
+        sets = alike(named)
+        for copies in sets:
             ids = tuple(sorted(r["id"] for r in copies))
             if len(copies) < 2 or ids in apart:
                 continue
             keep = max(copies, key=lambda r: (done.get(r["id"], 0), sources.get(r["id"]) in read, -r["id"]))["id"]
             items = [item_out(ctx, item_from_row(r), done.get(r["id"], 0)) for r in copies]
-            groups.append(DuplicateGroup(key=words, keep=keep, items=items))
+            # each set's own (23 Dec, the audit: "HW 5" twice for each of two courses had one key between them, so
+            # "Keep one of each" kept one homework of the four)
+            key = words if len(sets) == 1 else f"{words}:{ids[0]}"
+            groups.append(DuplicateGroup(key=key, keep=keep, items=items))
     groups.sort(key=lambda g: g.key)
     return DuplicatesOut(groups=groups, sources={i.id: sources.get(i.id, "you") for g in groups for i in g.items})
 
@@ -95,6 +101,9 @@ def duplicates_merge(ctx: Ctx, inp: MergeInput) -> Changed:
         if group.keep in group.drop:
             raise FieldError("keep", f"T{group.keep} can't be both kept and removed")
         for item_id in group.drop:
+            copies = rows(ctx.conn, "SELECT * FROM items WHERE id IN (?, ?)", [group.keep, item_id])
+            if not all(same_one(copies[0], r) for r in copies):
+                raise FieldError("drop", f"T{item_id} isn't a copy of T{group.keep}: another tag, or due another day")
             for r in rows(ctx.conn, "SELECT id FROM progress WHERE item_id = ?", [item_id]):
                 ctx.db.update("progress", {"id": r["id"]}, {"item_id": group.keep})
             # Its ties move to the kept copy, unless the kept one has that tie already or it would tie it to itself.
