@@ -2911,6 +2911,26 @@ await test("Pause counts what was just timed toward the to-do, at once (23 Dec, 
     check(done?.id == 1 && done?.doneMin == 40, "done with it: its card says so: \(String(describing: done))")
 }
 
+await test("a time you worked opens its own card, not the planned block it covered (23 Dec, the audit)") {
+    // a sitting 9:05–9:45 inside a planned 9–11 block opened the block: its hours, "Friday decides", Start, Pin, Delete
+    var s = snapshotOf(fixture)
+    let sitting = Snapshot.Block(key: "S1@2026-10-19T09:05", itemId: 1, title: "History essay", start: "2026-10-19T09:05",
+                                 end: "2026-10-19T09:45", look: "sitting")
+    let meal = Snapshot.Block(key: "M3", itemId: 5, title: "Lunch", start: "2026-10-19T11:00", end: "2026-10-19T11:10",
+                              state: "done", look: "meal")
+    for block in [sitting, meal] {
+        check(s.live(block) == block, "itself: \(s.live(block))")
+    }
+    check(Day.cardKind(of: s.live(sitting)) == "timed" && Day.cardKind(of: s.live(meal)) == "meal", "timed; eaten")
+    let running = s.timing(now: "2026-10-19T09:20").first!
+    check(s.live(running, now: "2026-10-19T09:31").end == "2026-10-19T09:31", "timing: it grows with its card open")
+    check(s.live(running, now: "2026-10-19T09:31").look == "running", "never the planned one")
+    s.timer = nil
+    check(s.live(running, now: "2026-10-19T09:31") == running, "stopped: as it opened")
+    let planned = s.plan.blocks.first { $0.itemId == 1 }!
+    check(s.live(planned, now: "2026-10-19T09:31") == planned, "a planned one: as before")
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment

@@ -127,14 +127,17 @@ struct Snapshot: Decodable, Equatable {
     /// A work block as the plan has it now: pinned, locked or let go since its card opened (the card stays open and
     /// shows it); planned again around its time (a pinned block grows around where it was put, so its start and key
     /// change), the one of its task over most of that time; as it was when it's no longer there. An event's card reads
-    /// its event, so it's itself.
-    func live(_ b: Block) -> Block {
+    /// its event, so it's itself; and so is what you timed or ate, never the planned block it covered (23 Dec, the audit:
+    /// a sitting's card had that block's hours, with Start, Pin and Delete on time gone by), but what you're timing or
+    /// eating at `now`, which goes on with its card open.
+    func live(_ b: Block, now: String? = nil) -> Block {
         if b.isFixed {  // an event as it is now: edited, its title and times (13 Dec, the review: the card kept the old)
             let date = Words.calendarDay(b.start)
             let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId && !$0.isAllDay }
                 .compactMap(Self.block(of:))
             return now.first { $0.key == b.key } ?? now.first ?? b
         }
+        if b.look != nil { return (timing(now: now) + eaten(now: now)).first { $0.key == b.key && $0.look == b.look } ?? b }
         if let same = plan.blocks.first(where: { $0.key == b.key }) { return same }
         let overlap = { (o: Block) in
             Words.minutes(from: max(o.start, b.start), to: min(o.end, b.end)) ?? 0
