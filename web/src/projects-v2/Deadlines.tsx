@@ -1,7 +1,6 @@
 // The deadline shelf: projects and exams as rows on six weeks across. Each row's bar runs from today to
 // its due (an exam's start), filled as far as it's done, with its next step or prep to tick in place.
 
-import { useState } from "react"
 import { Check, H, Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { weekday } from "@/lib/format"
@@ -53,9 +52,9 @@ export function Deadlines({ rows, today, opened, early, onOpen }: { rows: Row[];
 function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; early: number; lit: boolean; onOpen: () => void }) {
   const { color } = useLook()
   const done = useCommand("done", { label: (o) => `${o.result.item.title}: done` })
-  // A step ticked shows ticked at once; the next one comes when the server says which it is.
-  const [ticked, setTicked] = useState<number[]>([])
-  const step = r.steps.find((s) => !s.done && !ticked.includes(s.id))
+  // A step ticked is done in the row's own data at once (now/instant.ts), so Undo or a refusal brings it back (23 Dec,
+  // the audit: a list of the ticked kept here never let one go)
+  const step = r.steps.find((s) => !s.done)
   const tint = color(r.area, r.preset)
   const flag = r.due && `${weekday(r.due.slice(0, 10))} ${Number(r.due.slice(8, 10))}`
   return (
@@ -78,7 +77,7 @@ function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; 
           {step ? (
             <span style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)", minWidth: 0 }}>
               <span onClick={(e) => e.stopPropagation()} style={{ display: "inline-flex", flex: "none" }}>
-                <Check small done={false} onToggle={() => (setTicked([...ticked, step.id]), done({ id: step.id }))} />
+                <Check small done={false} onToggle={() => done({ id: step.id })} />
               </span>
               <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.title}</span>
             </span>

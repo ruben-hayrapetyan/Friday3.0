@@ -136,6 +136,18 @@ export function itemEdited(client: QueryClient, input: Record<string, unknown> |
   const set = (item: Item): Item => (item.id === id ? { ...item, ...said, ...(length && relengthened(item, length)) } : item)
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+  onProjects(client, id, set)
+}
+
+/** The same on the Projects page, where a step is its project's and prep its exam's (23 Dec, the audit: a step ticked
+ * or given another length there showed nothing until the projects were read again). */
+function onProjects(client: QueryClient, id: number, set: (item: Item) => Item): void {
+  client.setQueryData<Schemas["ProjectOut"][]>(["projects"], (list) =>
+    list?.map((p) => (p.item.id === id || p.children.some((c) => c.id === id) ? { ...p, item: set(p.item), children: p.children.map(set) } : p)),
+  )
+  client.setQueryData<Schemas["ExamOut"][]>(["exams"], (list) =>
+    list?.map((e) => (e.item.id === id || e.prep.some((x) => x.item.id === id) ? { ...e, item: set(e.item), prep: e.prep.map((x) => ({ ...x, item: set(x.item) })) } : e)),
+  )
 }
 
 type Length = Pick<Item, "length_by" | "estimate"> & { duration_min: number }
@@ -161,6 +173,7 @@ function statusSet(client: QueryClient, id: number | undefined, status: "done" |
   const set = (item: Item): Item => (item.id === id ? { ...item, status } : item)
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+  onProjects(client, id, set)
 }
 
 /** How much is done, set by hand (the bar's click and keys, Start over): the bar moves at once, as the server will
