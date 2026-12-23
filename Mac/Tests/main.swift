@@ -92,7 +92,7 @@ test("the server inside the app: chosen in Settings first, then the app's own, t
           "nothing chosen: the app's own, run as a module")
     let chosen = Server.launcher(chosen: "/opt/fridayd", bundled: bundled, home: home, isExecutable: everything,
                                  exists: { _ in false })
-    check(chosen == Server.Launcher(executable: URL(fileURLWithPath: "/opt/fridayd")), "what you chose wins")
+    check(chosen?.executable.path == "/opt/fridayd" && chosen?.prefix == [] && chosen?.bundled == false, "what you chose wins")
     let gone = Server.launcher(chosen: "/opt/gone", bundled: nil, home: home, isExecutable: { $0 != "/opt/gone" },
                                exists: { _ in false })
     check(gone?.executable.path == "/Users/someone/.local/bin/fridayd", "a choice that's gone, no app's own: installed")

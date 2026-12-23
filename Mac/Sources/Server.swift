@@ -66,8 +66,8 @@ final class Server: ObservableObject {
     /// server/planner_cache.py), and the data folder is chosen by `dataPlace`.
     /// It also passes its version, its place and the update feed's address when the build carries one (every build
     /// but Friday Test, H169), so the server can look for a newer Friday (commands/updates.py).
-    nonisolated static func bundledLauncher(_ python: URL, home: URL, exists: (String) -> Bool,
-                                            app: ThisApp? = nil) -> Launcher {
+    nonisolated static func bundledLauncher(_ python: URL, home: URL, exists: (String) -> Bool, last: String? = nil,
+                                            written: (String) -> Date? = { _ in nil }, app: ThisApp? = nil) -> Launcher {
         let cache = home.appendingPathComponent("Library/Caches/Friday/planner").path
         var settings = ["NUMBA_CPU_NAME": "generic", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
                         "NUMBA_CACHE_DIR": cache]
@@ -79,16 +79,41 @@ final class Server: ObservableObject {
         }
         // -P: it's started in your home folder, whose random.py or calendar.py would be taken for Python's (23 Dec)
         return Launcher(executable: python, prefix: ["-P", "-m", "friday.server.main"],
-                        settings: settings.merging(dataPlace(home: home, exists: exists)) { a, _ in a }, bundled: true)
+                        settings: settings.merging(dataPlace(home: home, exists: exists, last: last, written: written)) { a, _ in a },
+                        bundled: true)
     }
 
     /// Where Friday keeps its data (H114, H115): a Friday already set up in ~/.local/share/friday stays there (yours);
-    /// anyone new gets ~/Library/Application Support/Friday, with its friday.toml beside the data.
-    nonisolated static func dataPlace(home: URL, exists: (String) -> Bool) -> [String: String] {
-        if exists(home.appendingPathComponent(".local/share/friday/friday.db").path) { return [:] }
+    /// anyone new gets ~/Library/Application Support/Friday, with its friday.toml beside the data. With data in both, the
+    /// one opened last (`last`), or, nothing remembered, the one written to last: `fridayd init` run once made a second
+    /// place, empty, and the app opened that from then on (23 Dec, the audit).
+    nonisolated static func dataPlace(home: URL, exists: (String) -> Bool, last: String? = nil,
+                                      written: (String) -> Date? = { _ in nil }) -> [String: String] {
+        let old = home.appendingPathComponent(".local/share/friday")
         let support = home.appendingPathComponent("Library/Application Support/Friday")
+        let used = [old, support].filter { exists($0.appendingPathComponent("friday.db").path) }
+        func time(_ folder: URL) -> Date { written(folder.path) ?? .distantPast }
+        let place = used.first { $0.path == last } ?? used.max { time($0) < time($1) } ?? support
+        if place == old { return [:] }  // the server's own default
         return ["FRIDAY_DATA_DIR": support.path, "FRIDAY_CONFIG": support.appendingPathComponent("friday.toml").path]
     }
+
+    nonisolated static let dataKey = "fridayDataPlace"  // the folder this app opened last
+
+    /// When a folder's data was last written: its database, or the changes waiting beside it.
+    nonisolated static func written(_ folder: String) -> Date? {
+        ["friday.db", "friday.db-wal"].compactMap {
+            try? FileManager.default.attributesOfItem(atPath: "\(folder)/\($0)")[.modificationDate] as? Date
+        }.max()
+    }
+
+    /// The folder a server started this way keeps its data in, to be remembered.
+    nonisolated static func dataFolder(_ launcher: Launcher, home: URL) -> String {
+        launcher.settings["FRIDAY_DATA_DIR"] ?? home.appendingPathComponent(".local/share/friday").path
+    }
+
+    nonisolated static let missing = "This copy of Friday is missing its server. Reinstall Friday from "
+        + "friday-scheduler.com, then open it again. If you run your own server, choose it with Settings…"
 
     /// This app as the updater needs it: its version, where it is, and the update feed if it's a downloaded copy.
     struct ThisApp: Equatable {
@@ -111,12 +136,18 @@ final class Server: ObservableObject {
         }
     }
 
-    /// The server to run: the one you chose in Settings, else the app's own, else one installed in the usual places.
+    /// The server to run: the one you chose in Settings, else the app's own, else one installed in the usual places. Each
+    /// opens the same data: choosing one never changes whose data is shown (23 Dec, the audit).
     nonisolated static func launcher(chosen: String?, bundled: URL?, home: URL, isExecutable: (String) -> Bool,
-                                     exists: (String) -> Bool, app: ThisApp? = nil) -> Launcher? {
-        if let chosen, !chosen.isEmpty, isExecutable(chosen) { return Launcher(executable: URL(fileURLWithPath: chosen)) }
-        if let bundled { return bundledLauncher(bundled, home: home, exists: exists, app: app) }
-        return candidates(chosen: nil, home: home).first { isExecutable($0.path) }.map { Launcher(executable: $0) }
+                                     exists: (String) -> Bool, last: String? = nil,
+                                     written: (String) -> Date? = { _ in nil }, app: ThisApp? = nil) -> Launcher? {
+        let place = dataPlace(home: home, exists: exists, last: last, written: written)
+        if let chosen, !chosen.isEmpty, isExecutable(chosen) {
+            return Launcher(executable: URL(fileURLWithPath: chosen), settings: place)
+        }
+        if let bundled { return bundledLauncher(bundled, home: home, exists: exists, last: last, written: written, app: app) }
+        return candidates(chosen: nil, home: home).first { isExecutable($0.path) }
+            .map { Launcher(executable: $0, settings: place) }
     }
 
     var launcher: Launcher? {
@@ -125,7 +156,8 @@ final class Server: ObservableObject {
         return Self.launcher(chosen: UserDefaults.standard.string(forKey: "fridaydPath"),
                              bundled: Self.bundledPython(resources: Bundle.main.resourceURL, isExecutable: isExecutable),
                              home: files.homeDirectoryForCurrentUser, isExecutable: isExecutable,
-                             exists: { files.fileExists(atPath: $0) }, app: ThisApp.running)
+                             exists: { files.fileExists(atPath: $0) },
+                             last: UserDefaults.standard.string(forKey: Self.dataKey), written: Self.written, app: ThisApp.running)
     }
 
     var executable: URL? { launcher?.executable }
@@ -183,6 +215,10 @@ final class Server: ObservableObject {
                 return
             }
             process = started
+            if TestUser.current == nil {  // Friday Test has a folder of its own
+                UserDefaults.standard.set(
+                    Self.dataFolder(launcher, home: FileManager.default.homeDirectoryForCurrentUser), forKey: Self.dataKey)
+            }
         }
         for tick in 0 ..< 120 {
             slow = tick >= 16  // its first start compiles the scheduler: up to a minute

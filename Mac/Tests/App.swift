@@ -44,6 +44,48 @@ func serverTests() {
         return Server.dataFolder(launcher, home: home)
     }
 
+    test("Friday opens the data it opened last, whatever else is made beside it (23 Dec)") {
+        // running `fridayd init` once, or choosing a fridayd, made a second, empty place, and it won from then on
+        check(place(support, [old: 200, support: 100], both) == support, "last used Application Support: still there")
+        check(place(old, [old: 100, support: 200], both) == old, "last used ~/.local/share: still there")
+        check(place(nil, [old: 100, support: 200], both) == support, "nothing remembered: the one written to last")
+        check(place(nil, [old: 200, support: 100], both) == old, "either way round")
+        check(place(nil, [:], both) == old, "neither says when: where it was before")
+        let onlyOld: (String) -> Bool = { $0 == old + "/friday.db" }
+        check(place(support, [:], onlyOld) == old, "the last one's gone and the other holds data: never opened empty")
+        check(place(support, [:], { _ in false }) == support, "none yet: Application Support")
+        check(place("/somewhere/else", [old: 100, support: 200], both) == support, "a folder that isn't one of the two: not taken")
+        check(Server.dataPlace(home: home, exists: both, last: support)["FRIDAY_CONFIG"] == support + "/friday.toml",
+              "its friday.toml beside it")
+    }
+
+    test("a fridayd of your own opens the same data as the app's (23 Dec)") {
+        let run = { (chosen: String?, bundled: URL?) in
+            Server.launcher(chosen: chosen, bundled: bundled, home: home, isExecutable: { _ in true }, exists: both, last: support)
+        }
+        let own = run(nil, URL(fileURLWithPath: "/app/python3.12")), chosen = run("/opt/fridayd", nil), found = run(nil, nil)
+        check(own?.settings["FRIDAY_DATA_DIR"] == support, "the app's own")
+        check(chosen?.executable.path == "/opt/fridayd" && chosen?.settings["FRIDAY_DATA_DIR"] == support
+              && chosen?.settings["FRIDAY_CONFIG"] == support + "/friday.toml", "the one you chose: \(String(describing: chosen))")
+        check(found?.settings["FRIDAY_DATA_DIR"] == support, "one in the usual places")
+        check(chosen?.bundled == false && chosen?.settings.count == 2, "and nothing else of the app's own Python")
+    }
+
+    test("a command counts as taken only when it's answered 200 (23 Dec)") {
+        for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
+            let port = sparePort(), log = scratch().appendingPathComponent("log")
+            let server = answering(port, status, body, log: log)
+            defer { server.terminate(); server.waitUntilExit() }
+            let base = URL(string: "http://127.0.0.1:\(port)/")!
+            check(waited { await Server.took("mac_sync", ["a": 1], base: base) } == taken, "\(status)")
+            let answer = waited { await Server.send("add", ["text": "x"], key: "once", base: base) }
+            check(answer?.status == status, "its status is told: \(String(describing: answer?.status))")
+            let said = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            check(said.contains("/api/c/mac_sync - ") && said.contains("/api/c/add once "), "the key goes with it: \(said)")
+        }
+        let nobody = URL(string: "http://127.0.0.1:\(sparePort())/")!
+        check(!waited { await Server.took("mac_sync", [:], base: nobody) }, "no answer")
+    }
 }
 
 func linkTests() {
