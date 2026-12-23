@@ -305,6 +305,18 @@ describe("Tags/Kinds", () => {
     await waitFor(async () => expect(Object.keys((await settings()).presets)).not.toContain("Lab report"))
   })
 
+  // 23 Dec, the audit: with Project deleted, a project from a template failed, and an errand moved to Event was an
+  // event with no time
+  it("offers no Delete for the kinds Friday makes things as, and moves to-dos only to kinds for to-dos", async () => {
+    const { user } = await openFriday("/settings/tags")
+    await user.click(await screen.findByRole("button", { name: "Delete Chore" }))
+    for (const kind of ["Project", "Goal", "Routine"]) expect(screen.queryByRole("button", { name: `Delete ${kind}` })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Move its items to" }))
+    const offered = screen.getAllByRole("option").map((o) => o.textContent)
+    expect(offered).toContain("Errand")
+    for (const kind of ["Event", "Class", "Exam", "Meeting"]) expect(offered).not.toContain(kind)
+  })
+
   it("closes the delete question on Cancel", async () => {
     const { user } = await openFriday("/settings/tags")
     await user.click(await screen.findByRole("button", { name: "Delete Chore" }))

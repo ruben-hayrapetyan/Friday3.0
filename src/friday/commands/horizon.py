@@ -20,7 +20,7 @@ from friday.api.commands import (
 from friday.api.types import Empty, ItemOut
 from friday.api.views import ProjectOut, WeekLoad
 from friday.commands.calendar import dues
-from friday.commands.fields import item_out, require_item, waiting_on
+from friday.commands.fields import item_out, kind_to_make, require_item, waiting_on
 from friday.commands.items import add, add_dependency
 from friday.commands.project_steps import REST
 from friday.commands.registry import Ctx, command, query
@@ -363,7 +363,8 @@ def template_apply(ctx: Ctx, inp: TemplateApplyInput) -> ItemResult:
     common: dict[str, Any] = {"due": inp.due, "release": inp.release, "area": inp.area}
     if inp.due is None:
         common["firmness"] = "none"  # a hard item needs a due date
-    parent = add(ctx, AddInput(title=inp.title, preset="Project", duration_min=round(inp.hours * 60), **common)).item
+    kind = kind_to_make(ctx, "Project")
+    parent = add(ctx, AddInput(title=inp.title, preset=kind, duration_min=round(inp.hours * 60), **common)).item
     assert parent is not None
     total = sum(s.share for s in steps)
     aims = step_aims(ctx, inp, [s.share / total for s in steps])
@@ -372,8 +373,8 @@ def template_apply(ctx: Ctx, inp: TemplateApplyInput) -> ItemResult:
         minutes = max(UNIT_MIN, math.ceil(inp.hours * 60 * step.share / total / UNIT_MIN) * UNIT_MIN)
         fields = {
             "title": step.title,
-            "preset": step.preset
-            or ("Assignment" if ctx.settings["school"] else "Work task"),  # never a school kind out of school
+            # never a school kind out of school
+            "preset": kind_to_make(ctx, step.preset or ("Assignment" if ctx.settings["school"] else "Work task")),
             "duration_min": minutes,
             "parent_id": parent.id,
         }

@@ -96,9 +96,13 @@ def guess_preset(title: str, presets: Container[str]) -> str | None:
 def kind_there(kind: str, presets: Container[str]) -> str:
     """A kind Friday means to give, or the nearest you have once you've deleted it (the audit, 23 Dec: with Errand
     deleted no undated to-do could be added). Assignment can't be deleted: calendars and mail are read into it."""
-    # an open-ended one is done over many sittings, so not a Task, which is one
-    near = ("Goal", "Project") if kind == "Side project" else ("Task", "Errand", "Chore")
+    near = NEAREST.get(kind, ("Task", "Errand", "Chore"))
     return next((k for k in (kind, *near, "Assignment") if k in presets), kind)
+
+
+# Work done over many sittings isn't a Task, which is one; what isn't here is.
+NEAREST = {"Side project": ("Goal", "Project"), "Goal": ("Side project", "Project"), "Project": ("Work task",),
+           "Work task": ("Assignment",), "Routine": ("Habit", "Chore", "Errand", "Task")}  # fmt: skip
 
 
 def fallback_kind(title: str, dated: bool, presets: Container[str], school: bool = True,

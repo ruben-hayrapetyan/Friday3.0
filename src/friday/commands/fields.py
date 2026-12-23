@@ -96,6 +96,11 @@ def preset_name(ctx: Ctx, typed: str) -> str:
     return found
 
 
+def kind_to_make(ctx: Ctx, kind: str) -> str:
+    """The kind Friday makes a thing as, or the nearest you have if you deleted it."""
+    return kind_there(kind, ctx.settings["presets"])
+
+
 def area_id(ctx: Ctx, name: str) -> int:
     """The area with this name (compared as plain words, so #cs1110 finds CS 1110), created when new."""
     wanted = "".join(plain_words(name))
