@@ -28,12 +28,14 @@ export const tasks = (n: number) => `${n} task${n === 1 ? "" : "s"}`
 /** A menu of the bar's is open: Esc closes it and keeps what's picked. */
 export const menuOpen = () => !!document.querySelector('[role="toolbar"] [aria-expanded="true"]')
 
-/** A change made to each of several tasks, said once and undone together. */
+/** A change made to each of several tasks, said once and undone together. `said` is told how many it changed: one that
+ * was refused, or didn't need it, isn't counted (23 Dec, the audit: "Marked 15 tasks done" when 5 were). */
+type Said = (changed: number) => string
 export interface Group {
   items: Item[]
   busy: string | null
-  each: (what: string, said: string, run: (i: Item) => Promise<Ran> | null, clear?: boolean) => Promise<void>
-  together: (what: string, said: string, steps: (() => Promise<Ran> | null)[], clear?: boolean) => Promise<void>
+  each: (what: string, said: Said, run: (i: Item) => Promise<Ran> | null, clear?: boolean) => Promise<void>
+  together: (what: string, said: Said, steps: (() => Promise<Ran> | null)[], clear?: boolean) => Promise<void>
   edit: (fields: Record<string, unknown> | ((i: Item) => Record<string, unknown> | null)) => (i: Item) => Promise<Ran> | null
   run: (name: string, input: (i: Item) => Record<string, unknown> | null) => (i: Item) => Promise<Ran> | null
   working: (what: string, label: string) => string
@@ -54,7 +56,7 @@ export function useGroup(items: Item[], onClear: () => void): Group {
     }
     setBusy(null)
     rememberTogether(ids) // ⌘Z takes back all of them, after the toast has gone too
-    if (ids.length) toast({ message: `${said}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+    if (ids.length) toast({ message: `${said(ids.length)}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
     if (clear) onClear()
   }
   const each: Group["each"] = (what, said, run, clear) => together(what, said, items.map((i) => () => run(i)), clear)
@@ -81,7 +83,7 @@ export function BulkBar({ items, onClear, hint, place }: { items: Item[]; onClea
       <EstimateAction g={g} />
       <TagAction g={g} />
       <KindAction g={g} />
-      <Act icon={allLong ? "arrow-up" : "arrow-down"} label={g.working("list", allLong ? "To Short term" : "To Long term")} disabled={!!g.busy} onClick={() => g.each("list", `Moved ${tasks(n)} to ${allLong ? "Short" : "Long"} term`, g.edit({ long_term: !allLong }), true)} />
+      <Act icon={allLong ? "arrow-up" : "arrow-down"} label={g.working("list", allLong ? "To Short term" : "To Long term")} disabled={!!g.busy} onClick={() => g.each("list", (changed) => `Moved ${tasks(changed)} to ${allLong ? "Short" : "Long"} term`, g.edit({ long_term: !allLong }), true)} />
       <MoreAction g={g} />
       <DeleteButton g={g} />
     </GroupBar>
@@ -148,23 +150,22 @@ export function GroupBar({ label, onClear, place = "list", hint, children }: { l
 }
 
 export function DoneButton({ g }: { g: Group }) {
-  const n = g.items.length
-  const allDone = n > 0 && g.items.every((i) => i.status === "done")
+  const allDone = g.items.length > 0 && g.items.every((i) => i.status === "done")
   return allDone ? (
-    <Act icon="arrow-counter-clockwise" label={g.working("done", "Open again")} disabled={!!g.busy} onClick={() => g.each("done", `Opened ${tasks(n)} again`, g.run("reopen", (i) => ({ id: i.id })), true)} />
+    <Act icon="arrow-counter-clockwise" label={g.working("done", "Open again")} disabled={!!g.busy} onClick={() => g.each("done", (n) => `Opened ${tasks(n)} again`, g.run("reopen", (i) => ({ id: i.id })), true)} />
   ) : (
-    <Act icon="check" label={g.working("done", "Done")} disabled={!!g.busy || !n} onClick={() => g.each("done", `Marked ${tasks(n)} done`, g.run("done", (i) => (i.status === "todo" ? { id: i.id } : null)), true)} />
+    <Act icon="check" label={g.working("done", "Done")} disabled={!!g.busy || !g.items.length} onClick={() => g.each("done", (n) => `Marked ${tasks(n)} done`, g.run("done", (i) => (i.status === "todo" ? { id: i.id } : null)), true)} />
   )
 }
 
 export function DueAction({ g }: { g: Group }) {
   const { today } = useShell()
-  const n = g.items.length
   return (
     <Dropdown icon="flag" label={g.working("due", "Due")} {...useBarLook()}>
       {(close) => (
         <div style={{ padding: 6 }}>
-          <DuePicker value={g.same((i) => i.due)} today={today} onPick={(due) => (close(), g.each("due", due ? `Moved the due of ${tasks(n)}` : `Took the due off ${tasks(n)}`, g.edit({ due })))} />
+          {/* dues that differ aren't none (23 Dec, the audit: "No due date yet."); Escape in it closes it alone */}
+          <DuePicker value={g.same((i) => i.due)} mixed={g.items.some((i) => (i.due ?? null) !== (g.items[0].due ?? null))} today={today} onDone={close} onPick={(due) => (close(), g.each("due", (n) => (due ? `Moved the due of ${tasks(n)}` : `Took the due off ${tasks(n)}`), g.edit({ due })))} />
         </div>
       )}
     </Dropdown>
@@ -176,8 +177,7 @@ const NUDGES = [-15, 15, 30, 60]
 /** Each one's estimate a little more or less, or all of them one length. Only tasks of a set length have one. */
 export function EstimateAction({ g }: { g: Group }) {
   const sized = g.items.filter((i) => i.amount === "fixed")
-  const n = sized.length
-  if (!n) return null
+  if (!sized.length) return null
   const by = (step: number) => g.edit((i) => (i.amount === "fixed" && i.duration_min != null ? { duration_min: Math.max(15, i.duration_min + step) } : null))
   return (
     <Dropdown icon="hourglass-medium" label={g.working("length", "Estimate")} {...useBarLook()}>
@@ -186,13 +186,13 @@ export function EstimateAction({ g }: { g: Group }) {
           <span className="fr-eyebrow">Each one</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {NUDGES.map((step) => (
-              <Chip key={step} onClick={() => (close(), g.each("length", `${step < 0 ? "Took" : "Gave"} ${tasks(n)} ${dur(Math.abs(step))} ${step < 0 ? "off" : "more"}`, by(step)))}>
+              <Chip key={step} onClick={() => (close(), g.each("length", (n) => `${step < 0 ? "Took" : "Gave"} ${tasks(n)} ${dur(Math.abs(step))} ${step < 0 ? "off" : "more"}`, by(step)))}>
                 {step < 0 ? `−${dur(-step)}` : `+${dur(step)}`}
               </Chip>
             ))}
           </div>
           <span className="fr-eyebrow">All of them</span>
-          <LengthPicker group value={g.same((i) => i.duration_min ?? null)} onPick={(v) => v && (close(), g.each("length", `${tasks(n)} expected to take ${dur(v)}`, g.edit((i) => (i.amount === "fixed" ? { duration_min: v } : null))))} />
+          <LengthPicker group value={g.same((i) => i.duration_min ?? null)} onPick={(v) => v && (close(), g.each("length", (n) => `${tasks(n)} expected to take ${dur(v)}`, g.edit((i) => (i.amount === "fixed" ? { duration_min: v } : null))))} />
         </div>
       )}
     </Dropdown>
@@ -202,7 +202,6 @@ export function EstimateAction({ g }: { g: Group }) {
 export function TagAction({ g }: { g: Group }) {
   const { color } = useLook()
   const areas = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
-  const n = g.items.length
   return (
     <Dropdown icon="tag" label={g.working("tag", "Tag")} {...useBarLook()}>
       {(close) => (
@@ -210,7 +209,7 @@ export function TagAction({ g }: { g: Group }) {
           <ListPicker
             options={[{ value: null as string | null, label: "No tag" }, ...areas.map((a) => ({ value: a as string | null, label: a, swatch: color(a) }))]}
             value={undefined as unknown as string | null}
-            onPick={(area) => (close(), g.each("tag", area ? `Tagged ${tasks(n)} ${area}` : `Took the tag off ${tasks(n)}`, g.edit({ area })))}
+            onPick={(area) => (close(), g.each("tag", (n) => (area ? `Tagged ${tasks(n)} ${area}` : `Took the tag off ${tasks(n)}`), g.edit({ area })))}
           />
         </div>
       )}
@@ -220,12 +219,11 @@ export function TagAction({ g }: { g: Group }) {
 
 export function KindAction({ g }: { g: Group }) {
   const presets = usePresets()
-  const n = g.items.length
   return (
     <Dropdown icon="shapes" label={g.working("kind", "Kind")} {...useBarLook()}>
       {(close) => (
         <div style={{ padding: 6 }}>
-          <ListPicker options={presets.map((p) => ({ value: p, label: p }))} value={null as string | null} onPick={(preset) => (close(), g.each("kind", `Made ${tasks(n)} ${preset}`, g.edit({ preset })))} />
+          <ListPicker options={presets.map((p) => ({ value: p, label: p }))} value={null as string | null} onPick={(preset) => (close(), g.each("kind", (n) => `Made ${tasks(n)} ${preset}`, g.edit({ preset })))} />
         </div>
       )}
     </Dropdown>
@@ -237,7 +235,6 @@ const TRAVEL = [0, 10, 15, 30] // minutes each way, as a task's detail offers
 /** The rest of a task's detail, for all of them: each row shows the choice they share, or none lit when they differ. */
 export function MoreAction({ g }: { g: Group }) {
   const { today } = useShell()
-  const n = g.items.length
   const tasksOnly = g.items.every((i) => i.when !== "fixed")
   const travel = g.same((i) => ((i.buffer_before_min ?? 0) === (i.buffer_after_min ?? 0) ? i.buffer_before_min ?? 0 : -1))
   const started = g.items.filter((i) => i.done_min > 0 && i.status === "todo")
@@ -258,7 +255,7 @@ export function MoreAction({ g }: { g: Group }) {
               <Seg
                 options={[{ value: "hard", label: "Hard" }, { value: "soft", label: "Soft" }, { value: "none", label: "None" }]}
                 value={g.same((i) => i.firmness)}
-                onPick={(firmness) => (close(), g.each("more", `Made the deadline ${firmness} for ${tasks(n)}`, g.edit({ firmness })))}
+                onPick={(firmness) => (close(), g.each("more", (n) => `Made the deadline ${firmness} for ${tasks(n)}`, g.edit({ firmness })))}
                 size="small"
               />,
             )}
@@ -268,7 +265,7 @@ export function MoreAction({ g }: { g: Group }) {
               <Seg
                 options={[{ value: "pointless", label: "⏳ Pointless" }, { value: "late", label: "Still worth doing" }]}
                 value={g.same((i) => (i.pointless_late ? "pointless" : "late"))}
-                onPick={(v) => (close(), g.each("more", v === "pointless" ? `${tasks(n)} never planned after their due` : `${tasks(n)} planned late if they can't be on time`, g.edit({ expires: v === "pointless" })))}
+                onPick={(v) => (close(), g.each("more", (n) => (v === "pointless" ? `${tasks(n)} never planned after ${n === 1 ? "its" : "their"} due` : `${tasks(n)} planned late if ${n === 1 ? "it" : "they"} can't be on time`), g.edit({ expires: v === "pointless" })))}
                 size="small"
               />,
             )}
@@ -278,7 +275,7 @@ export function MoreAction({ g }: { g: Group }) {
               <Seg
                 options={[{ value: "on", label: "Runs by itself" }, { value: "off", label: "You work on it" }]}
                 value={g.same((i) => (i.background ? "on" : "off"))}
-                onPick={(v) => (close(), g.each("more", v === "on" ? `${tasks(n)} run by themselves` : `${tasks(n)} need you the whole time`, g.edit({ background: v === "on" })))}
+                onPick={(v) => (close(), g.each("more", (n) => (v === "on" ? `${tasks(n)} ${n === 1 ? "runs by itself" : "run by themselves"}` : `${tasks(n)} need${n === 1 ? "s" : ""} you the whole time`), g.edit({ background: v === "on" })))}
                 size="small"
               />,
             )}
@@ -289,7 +286,7 @@ export function MoreAction({ g }: { g: Group }) {
               value={travel === -1 ? null : travel}
               onPick={(m) =>
                 (close(),
-                g.each("more", m ? `${m} min kept free around ${tasks(n)}` : `Nothing kept free around ${tasks(n)}`, g.edit((i) => ({ buffer_before_min: m || null, buffer_after_min: m || null, ...(i.series_id != null ? { from_date: today } : {}) }))))
+                g.each("more", (n) => (m ? `${m} min kept free around ${tasks(n)}` : `Nothing kept free around ${tasks(n)}`), g.edit((i) => ({ buffer_before_min: m || null, buffer_after_min: m || null, ...(i.series_id != null ? { from_date: today } : {}) }))))
               }
               size="small"
             />,
@@ -299,14 +296,14 @@ export function MoreAction({ g }: { g: Group }) {
             <Seg
               options={[{ value: "planned", label: "Planned as usual" }, { value: "tentative", label: "Might not happen" }]}
               value={g.same((i) => i.certainty)}
-              onPick={(certainty) => (close(), g.each("more", certainty === "tentative" ? `${tasks(n)} planned loosely` : `${tasks(n)} planned as usual`, g.edit({ certainty })))}
+              onPick={(certainty) => (close(), g.each("more", (n) => (certainty === "tentative" ? `${tasks(n)} planned loosely` : `${tasks(n)} planned as usual`), g.edit({ certainty })))}
               size="small"
             />,
           )}
           {started.length > 0 &&
             row(
               "Progress",
-              <button className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => (close(), g.each("more", `Started ${tasks(started.length)} over`, g.run("progress", (i) => (started.includes(i) ? { id: i.id, share: 0 } : null))))}>
+              <button className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => (close(), g.each("more", (n) => `Started ${tasks(n)} over`, g.run("progress", (i) => (started.includes(i) ? { id: i.id, share: 0 } : null))))}>
                 <Icon name="arrow-counter-clockwise" size={14} />
                 Start over
               </button>,
@@ -319,9 +316,8 @@ export function MoreAction({ g }: { g: Group }) {
 }
 
 export function DeleteButton({ g, label = "Delete" }: { g: Group; label?: string }) {
-  const n = g.items.length
   return (
-    <Act icon="trash" label={g.working("delete", label)} danger disabled={!!g.busy || !n} onClick={() => g.each("delete", `Deleted ${tasks(n)}`, g.run("drop", (i) => ({ id: i.id })), true)} />
+    <Act icon="trash" label={g.working("delete", label)} danger disabled={!!g.busy || !g.items.length} onClick={() => g.each("delete", (n) => `Deleted ${tasks(n)}`, g.run("drop", (i) => ({ id: i.id })), true)} />
   )
 }
 
