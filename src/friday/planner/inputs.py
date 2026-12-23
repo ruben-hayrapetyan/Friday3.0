@@ -82,7 +82,7 @@ def executor_input(inp: BuildInput, problem: Problem) -> ExecutorInput:
         locked_before_due = sum(int(grid.units[s]) for s in item.locked if grid.end[s] <= item.due_utc)
         minutes = max(0, item.need - locked_before_due) * UNIT_MIN
         if minutes > 0:
-            jobs.append(Job(item.key, max(now, item.release_utc or now), item.due_utc, minutes, item.importance, order))
+            jobs.append(Job(item.key, max(now, item.starts_utc or now), item.due_utc, minutes, item.importance, order))
     end = max([j.due for j in jobs] + [grid.horizon_end])
     busy = busy_until(inp, problem, end)
     locked = [(int(grid.start[s]), int(grid.end[s])) for item in problem.items.values() for s in item.locked]

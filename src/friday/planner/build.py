@@ -37,7 +37,7 @@ from friday.core.time import (
 )
 from friday.core.vacations import is_meal
 from friday.engine.problem import DepSpec, EngineItem, FixedOcc, Night, Problem
-from friday.engine.prune import demote_unusable_locks, prune
+from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, prune
 from friday.engine.rules import RULE_TYPES, build_rules
 from friday.engine.rules.prices import has_words
 from friday.engine.sampler import SamplerConfig, default_chains
@@ -233,6 +233,7 @@ def build_problem(inp: BuildInput) -> Problem:
     prune(problem)
     if demote_unusable_locks(problem):
         prune(problem)
+    let_timed_work_be_short(problem)
     return problem
 
 
@@ -494,7 +495,7 @@ def natural(title: str) -> list[tuple[int, int, str]]:
 
 
 def window(item: Item, inp: BuildInput, by_id: Mapping[int, Item], fixed: Mapping[int, Item],
-           now: int, exams: list[tuple[int, int, str, int]]) -> tuple[int | None, int | None]:  # fmt: skip
+           now: int) -> tuple[int | None, int | None]:  # fmt: skip
     """Release and due, with a parent's due inherited and dependencies on fixed items folded in (§6.4)."""
     release = parse_utc(item.release_utc) if item.release_utc else None
     due = parse_utc(item.due_utc) if item.due_utc else None
@@ -515,8 +516,7 @@ def window(item: Item, inp: BuildInput, by_id: Mapping[int, Item], fixed: Mappin
         if dep.depends_on_id == item.id and (spans := locked_spans(inp, dep.item_id, now)):
             by = spans[0][0] - dep.lag_min
             due = min(due, by) if due is not None else by
-    due = exam_due(item, due, fixed, now)
-    return focused_release(item, release, due, exams, inp.settings, now), due
+    return release, exam_due(item, due, fixed, now)
 
 
 def locked_spans(inp: BuildInput, item_id: int, now: int) -> list[tuple[int, int]]:
@@ -548,21 +548,24 @@ def focus_exams(fixed: Mapping[int, Item], settings: Mapping[str, Any]) -> list[
     return out
 
 
-def focused_release(
-    item: Item, release: int | None, due: int | None, exams: list[tuple[int, int, str, int]],
-    settings: Mapping[str, Any], now: int,
-) -> int | None:  # fmt: skip
+def focus_until(
+    item: Item, due: int | None, exams: list[tuple[int, int, str, int]], settings: Mapping[str, Any], now: int
+) -> int | None:
     """Exam focus (personal's): while an exam is its days of focus off or less, another course's work due after it
-    waits until the exam ends, when a day and half again its length still fit before its own due."""
+    waits until the exam ends, when a day and half again its length still fit before its own due. The end of the last
+    exam it waits behind, or None. What you place yourself in those days stays (`EngineItem.focus_utc`)."""
     if not exams or due is None or item.preset == "Exam prep":
-        return release
+        return None
     length = (item.duration_units or 0) * UNIT_MIN
-    for start, end, title, days in exams:
-        focusing = exam_focus_start(start, days, settings) <= now < start
-        room_after = due - end >= 1440 + 1.5 * length
-        if focusing and not same_course(item.title, title) and due > end and room_after:
-            release = max(release if release is not None else now, end)
-    return release
+    ends = [
+        end
+        for start, end, title, days in exams
+        if exam_focus_start(start, days, settings) <= now < start
+        and not same_course(item.title, title)
+        and due > end
+        and due - end >= 1440 + 1.5 * length
+    ]
+    return max(ends, default=None)
 
 
 def exam_due(item: Item, due: int | None, fixed: Mapping[int, Item], now: int) -> int | None:
@@ -592,20 +595,22 @@ def top_project(item: Item, by_id: Mapping[int, Item]) -> int | None:
 
 
 def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item],
-                   fixed: Mapping[int, Item], exams: list[tuple[int, int, str]]) -> EngineItem | None:  # fmt: skip
+                   fixed: Mapping[int, Item], exams: list[tuple[int, int, str, int]]) -> EngineItem | None:  # fmt: skip
     return with_amount(described(item, inp, grid, by_id, fixed, exams), item, inp)
 
 
 def described(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item],
-              fixed: Mapping[int, Item], exams: list[tuple[int, int, str]]) -> EngineItem:  # fmt: skip
+              fixed: Mapping[int, Item], exams: list[tuple[int, int, str, int]]) -> EngineItem:  # fmt: skip
     """An item as the engine and its rules see it, but for how much of it there is to plan (`with_amount`)."""
-    release, due = window(item, inp, by_id, fixed, grid.now, exams)
+    release, due = window(item, inp, by_id, fixed, grid.now)
     progress = inp.progress_units.get(item.id, 0)
     preset = inp.settings["presets"].get(item.preset) if item.preset else None
     created = parse_utc(item.created_utc) if item.created_utc else None
     tentative = item.certainty == "tentative"
     top = top_project(item, by_id)
     split = held_split(item, inp, progress)
+    focus = focus_until(item, due, exams, inp.settings, grid.now)
+    starts = max((t for t in (release, focus) if t is not None), default=None)
     engine_item = EngineItem(
         key=key_of(item.id), title=item.title, norm_title=identity_text(norm(item.title, inp.settings["text"].rules())),
         area=inp.areas.get(item.area_id) if item.area_id is not None else None, tags=tuple(item.tags),
@@ -621,8 +626,8 @@ def described(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item]
         progress=progress,
         window_is_hard=tentative or item.amount in ("elastic", "target") or expires(item, inp.settings),
         pacing=pacing_of(item, top, inp, by_id, preset),
-        pacing_start_utc=release if release is not None else created, project=top,
-        capped=counts_toward_most(item, inp),
+        pacing_start_utc=starts if starts is not None else created, project=top,
+        focus_utc=focus, capped=counts_toward_most(item, inp),
         travel_before=math.ceil((item.buffer_before_min or 0) / UNIT_MIN),
         travel_after=math.ceil((item.buffer_after_min or 0) / UNIT_MIN),
     )  # fmt: skip

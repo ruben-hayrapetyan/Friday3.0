@@ -275,6 +275,8 @@ def measure_rule_cost(p: Problem, rule: Rule, items: list[EngineItem], X: dict[s
     elif kind == "minimize_changes":
         for it in items:
             kept = [s for s in it.current if s in it.allowed_set]
+            if it.amount == "open" or it.tentative:
+                kept = [s for s in kept if s in it.held]
             loose = [s for s in kept if s not in it.preferred and s not in it.held]
             pinned = [s for s in kept if s in it.preferred or s in it.held]
             for slots, slope, mult in ((loose, 1.0, p.minimize_changes_scale),

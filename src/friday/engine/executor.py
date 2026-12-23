@@ -180,7 +180,7 @@ def remaining_minutes(item: EngineItem, problem: Problem) -> int:
 
 
 def is_candidate(item: EngineItem, problem: Problem, now: int, slot: int) -> bool:
-    released = item.release_utc is None or item.release_utc <= now
+    released = item.starts_utc is None or item.starts_utc <= now
     dependencies_done = all(dep.required == 0 for dep in item.depends_on)
     return released and dependencies_done and slot in item.allowed_set and remaining_minutes(item, problem) > 0
 

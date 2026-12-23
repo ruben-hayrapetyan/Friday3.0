@@ -473,7 +473,7 @@ class MinimizeChanges(Rule):
         which: Literal["all", "dated", "undated"] = "all"
 
     def applies_also(self, item):
-        if item.amount == "open" or item.tentative or not item.current:
+        if not item.current or ((item.amount == "open" or item.tentative) and not item.held):
             return False
         return self.p.which != "undated" or item.due_utc is None
 
@@ -481,6 +481,8 @@ class MinimizeChanges(Rule):
         grid, problem = ctx.grid, ctx.problem
         for item in self.scoped_items():
             kept = [s for s in item.current if s in item.allowed_set]
+            if item.amount == "open" or item.tentative:  # placed afresh each time, but for what you're timing (23 Dec)
+                kept = [s for s in kept if s in item.held]
             for tag, slots, slope in (
                 ("n", [s for s in kept if s not in item.preferred and s not in item.held], 1.0),
                 ("p", [s for s in kept if s in item.preferred or s in item.held], self.p.preferred_multiplier),

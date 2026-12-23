@@ -735,7 +735,10 @@ Slot s is removed from item i's allowed slots if:
 3. it overlaps a fixed item that blocks time, buffers included;
 4. it lies in a protected sleep core;
 5. it is locked to another item;
-6. an applicable rule's `forbids(i, s)` is true.
+6. an applicable rule's `forbids(i, s)` is true;
+7. exam focus holds the item off until an exam that ends after s starts, or the item is open and its day's pace has no room for open-ended work.
+
+6 and 7 say where Friday may place work, so they leave the time you gave it yourself: a pin, a drag, the running timer.
 
 Locked slots are always kept. Pruning is the first wall: no move ever places an item outside its allowed slots.
 

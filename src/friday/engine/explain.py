@@ -241,6 +241,8 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
     start = int(grid.start[s])
     if item.release_utc is not None and start < item.release_utc:
         return "Before its release"
+    if item.focus_utc is not None and start < item.focus_utc:
+        return "Exam focus: it waits until the exam is over"
     if item.window_is_hard and item.due_utc is not None and start >= item.due_utc:
         return "Past its due"
     if item.cutoff_utc is not None and start >= item.cutoff_utc:
