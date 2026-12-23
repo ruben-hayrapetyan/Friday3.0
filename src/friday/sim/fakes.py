@@ -40,14 +40,17 @@ class FakeGoogle:
         names: dict[str, str] | None = None,
         rules: dict[str, str] | None = None,
         roles: dict[str, str] | None = None,
-        reminders: dict[str, int] | None = None,
+        reminders: dict[str, int | list[dict[str, Any]]] | None = None,
     ):
         self.calendars_by_id = calendars or {}
         self.rules = rules or {}  # a repeating event's id → its RRULE, for the event its instances come from
         self.primary = primary
         self.names = {cid: cid.split("@")[0] for cid in self.calendars_by_id} | (names or {})
         self.roles = roles or {}  # a calendar's accessRole ("reader" for one shared read-only); else you own it
-        self.reminders = reminders or {}  # a calendar's default pop-up reminder, minutes before its events
+        # a calendar's default reminders: its pop-up, minutes before its events, or all of them as Google lists them
+        self.reminders = {
+            c: [{"method": "popup", "minutes": r}] if isinstance(r, int) else r for c, r in (reminders or {}).items()
+        }
         self.ids = itertools.count(1)
         self.writes: list[str] = []
         self.patches: list[dict[str, Any]] = []  # what each patch sent
@@ -66,13 +69,13 @@ class FakeGoogle:
         listed = [
             {"id": c, "summary": self.names[c], "primary": c == self.primary}
             | ({"accessRole": self.roles[c]} if c in self.roles else {})
-            | ({"defaultReminders": [{"method": "popup", "minutes": self.reminders[c]}]} if c in self.reminders else {})
+            | ({"defaultReminders": self.reminders[c]} if c in self.reminders else {})
             for c in self.calendars_by_id
         ]
         return Call(lambda: {"items": listed})
 
     def get(self, calendarId: str) -> Call:  # noqa: N803
-        return Call(lambda: {"id": calendarId})
+        return Call(lambda: {"id": calendarId, "defaultReminders": self.reminders.get(calendarId, [])})
 
     def insert(self, body: dict[str, Any]) -> Call:
         def make() -> dict[str, Any]:
