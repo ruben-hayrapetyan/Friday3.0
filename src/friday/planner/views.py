@@ -273,7 +273,9 @@ def because(snapshot: Snapshot, name: str, rival: str, before: AssembledPlan, af
     paid: dict[int, int] = {}
     for sign, plan in ((-1, before), (1, after)):
         for b in plan.blocks:
-            paid[b.item_id] = paid.get(b.item_id, 0) + sign * b.cost.get(rival, 0)
+            # with its parts (past bedtime, after midnight), as the clash itself was counted (23 Dec, the audit: work
+            # moved past midnight wasn't named, and something else was)
+            paid[b.item_id] = paid.get(b.item_id, 0) + sign * as_yours(b.cost).get(rival, 0)
     item_id = max(paid, key=lambda i: paid[i], default=None)
     items = {i.id: i for i in snapshot.items}
     if item_id is None or paid[item_id] <= 0 or item_id not in items:
