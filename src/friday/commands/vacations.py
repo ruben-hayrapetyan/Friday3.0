@@ -253,14 +253,16 @@ def vacation_tick(ctx: Ctx, inp: VacationTickInput) -> Changed:
     if row["status"] != "todo":
         raise FieldError("item_id", f"{title} isn't open")
     share, _ = planned_minutes(ctx, inp.date).get(inp.item_id, (0, 0))
-    _, hi = day_bounds(ctx, inp.date)
+    lo, hi = day_bounds(ctx, inp.date)
     saved = current_plan(ctx.conn, ctx.user_id)
-    later = saved is not None and one(
-        ctx.conn, "SELECT 1 FROM blocks WHERE plan_id = ? AND item_id = ? AND start_utc >= ?",
-        [saved["id"], inp.item_id, format_utc(hi)],
+    # any other day's part still ahead, before this one too (23 Dec, the audit: tomorrow's part ticked first finished
+    # the whole essay, today's two hours with it)
+    more = saved is not None and one(
+        ctx.conn, "SELECT 1 FROM blocks WHERE plan_id = ? AND item_id = ? AND (start_utc >= ? OR (start_utc < ? "
+        "AND end_utc > ?))", [saved["id"], inp.item_id, format_utc(hi), format_utc(lo), ctx.now_text],
     )  # fmt: skip
     progress_id = None
-    finished = not later
+    finished = not more
     if finished:
         done(ctx, DoneInput(id=inp.item_id))
     else:

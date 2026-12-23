@@ -209,7 +209,7 @@ class TestWork:
         groceries_daily(app)
         made = add_break(app, mode="off")
         replan(app.conn, app.now_utc)
-        assert "Groceries" not in app.do("status")["late"]
+        assert not any("Groceries" in name for name in app.do("status")["late"])
         assert app.do("vacations")["vacations"][0]["plan_repeating"] is False
         app.do("vacation_edit", id=made["id"], mode="light")
         assert "Groceries" not in listed_on(app, WED)
@@ -268,6 +268,30 @@ class TestTicking:
         assert row["ticked"] is True
         app.do("vacation_tick", date=WED, item_id=big, ticked=False)
         assert not [p for p in app.table("progress") if p["item_id"] == big]
+
+    def test_ticking_a_later_days_part_first_leaves_todays_open(self, app: App) -> None:
+        """23 Dec, the audit: tomorrow's part ticked before today's finished the whole essay, and today's two hours
+        left the plan: only the days after the ticked one were looked at."""
+        big = task(app, "DLI reading", 360, f"{FRI}T23:00", release=f"{WED}T04:00")  # three break days of it
+        add_break(app)
+        app.at(f"{WED}T08:00")
+        today, last = minutes_on(app, WED, big), minutes_on(app, FRI, big)
+        assert today > 0 and last > 0
+        assert "part done" in app.do("vacation_tick", date=FRI, item_id=big, ticked=True)["message"]
+        assert next(i for i in app.table("items") if i["id"] == big)["status"] == "todo"
+        assert sum(p["minutes"] for p in app.table("progress") if p["item_id"] == big) == last
+        assert minutes_on(app, WED, big) > 0
+
+    def test_the_last_part_left_finishes_it_whatever_was_planned_before(self, app: App) -> None:
+        """Earlier days that are over hold it open no longer: what's left is all on the ticked day."""
+        big = task(app, "DLI reading", 60, f"{FRI}T23:00", release=f"{WED}T04:00")
+        add_break(app)
+        app.at(f"{WED}T08:00")
+        minutes_on(app, WED, big)
+        app.at(f"{FRI}T12:00")
+        assert minutes_on(app, FRI, big) == 60
+        app.do("vacation_tick", date=FRI, item_id=big, ticked=True)
+        assert next(i for i in app.table("items") if i["id"] == big)["status"] == "done"
 
     def test_ticking_a_day_not_on_a_break_is_refused(self, app: App) -> None:
         rent = task(app, "Pay rent", 15, f"{WED}T23:00")
