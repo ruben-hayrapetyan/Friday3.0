@@ -404,4 +404,61 @@ describe("Calendars", () => {
     globalThis.RegExp = Older as unknown as RegExpConstructor
     undo.push(() => (globalThis.RegExp = RealRegExp))
   }
+
+  it("a pattern Friday came with, which this browser can't read, isn't broken and doesn't stop a change being saved", async () => {
+    const { categories } = await settings()
+    const { user, client } = await openFriday("/settings/calendars")
+    await waitFor(() => expect(screen.getAllByRole("textbox", { name: "Category name" }).length).toBeGreaterThan(3))
+    olderBrowser()
+    const exam = screen.getByRole("textbox", { name: "Exam: always when its title has" }) as HTMLInputElement
+    expect(exam.value).toContain("(?-i:")
+    const travel = screen.getAllByRole("textbox", { name: "Category name" })[1]
+    await user.type(travel, "s")
+    expect(exam.style.boxShadow).toBe("")
+    await user.type(exam, "|viva") // nor with your own words added to it
+    expect(exam.style.boxShadow).toBe("")
+    await user.click(screen.getByRole("button", { name: "Save categories" }))
+    expect(((await waitForSent("settings_set")).body as { value: Settings }).value.categories[1].name).toBe("Travels")
+    await answered(client)
+    await friday.c("settings_set", { key: "categories", value: categories })
+  })
+
+  it("says beside Save what keeps it from saving, and marks where", async () => {
+    // greyed out, with nothing marked for an empty name or the filter's pattern
+    const { user } = await openFriday("/settings/calendars")
+    await waitFor(() => expect(screen.getAllByRole("textbox", { name: "Category name" }).length).toBeGreaterThan(3))
+    const save = () => screen.getByRole("button", { name: "Save categories" }) as HTMLButtonElement
+    const name = screen.getAllByRole("textbox", { name: "Category name" })[1] as HTMLInputElement
+    await user.clear(name)
+    expect(save().disabled).toBe(true)
+    expect(screen.getByText("A category needs a name.")).toBeTruthy()
+    expect(name.style.boxShadow).toContain("--fr-due")
+    await user.type(name, "Trips")
+    expect(save().disabled).toBe(false)
+    expect(name.style.boxShadow).toBe("")
+    const add = screen.queryByRole("button", { name: "Add a filter" })
+    if (add) await user.click(add)
+    const filter = screen.getByRole("textbox", { name: "Filter pattern" }) as HTMLInputElement
+    await user.type(filter, "(")
+    expect(save().disabled).toBe(true)
+    expect(screen.getByText("The filter’s pattern can’t be read.")).toBeTruthy()
+    expect(filter.style.boxShadow).toContain("--fr-due")
+    await user.type(filter, "x)")
+    expect(save().disabled).toBe(false)
+    await user.type(screen.getByRole("textbox", { name: "Trips: always when its title has" }), "(")
+    expect(screen.getByText("The pattern of Trips can’t be read.")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Undo changes" }))
+  })
+
+  it("a pattern Friday can't read is refused in words, naming whose it is", async () => {
+    // what this browser reads and Python doesn't: the server has the last word
+    const { user } = await openFriday("/settings/calendars")
+    await waitFor(() => expect(screen.getAllByRole("textbox", { name: "Category name" }).length).toBeGreaterThan(3))
+    undo.push(answer("settings_set", () => refused("value", "value: categories: the pattern of Travel can't be read")))
+    await user.type(screen.getAllByRole("textbox", { name: "Category name" })[2], "s")
+    await user.click(screen.getByRole("button", { name: "Save categories" }))
+    expect(await screen.findByText("The pattern of Travel can't be read")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Save categories" })).toBeTruthy() // what you typed is still there to correct
+  })
+
 })
