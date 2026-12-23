@@ -1329,7 +1329,7 @@ class PhoneLinkReport(Model):
 
 class RemindersSyncInput(Model):
     """Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS
-    didn't let it read them, `missing` when the app isn't on this Mac."""
+    didn't let it read them, `missing` when the app isn't on this Mac, `failed` when it didn't answer."""
 
     kind: MacKind = "reminders"
     reminders: list[MacReminder] = []
@@ -1338,6 +1338,7 @@ class RemindersSyncInput(Model):
     missing: bool = False
 
 
+    failed: bool = False
 class MacAppInput(Model):
     kind: MacKind = "reminders"
 

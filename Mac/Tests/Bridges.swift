@@ -193,6 +193,18 @@ func reminderAndThingsTests() {
         check((RemindersPayload.body(found: [milk], lists: [home])?["reminders"] as? [Any])?.count == 1, "one open")
     }
 
+    test("Things is asked for its to-dos directly, by its lists' names or their ids (23 Dec)") {
+        // `set found to to dos of list "Inbox"` then `{id, name, …} of found` is error -1728 in AppleScript, whatever the
+        // app: a list value has no properties, so not one to-do ever came
+        for list in ThingsScript.lists {
+            let script = ThingsScript.source(list)
+            check(script.contains("of to dos of list \"\(list)\""), "\(list), of the app itself: \(script)")
+            check(!script.contains("set "), "nothing kept in a variable first")
+            check(script.contains("on error number -1728") && script.contains("of to dos of list id \"\(ThingsScript.ids[list] ?? "?")\""),
+                  "in another language, by its id")
+        }
+        check(ThingsScript.ids["Today"] == "TMTodayListSource" && Set(ThingsScript.ids.values).count == 4, "\(ThingsScript.ids)")
+    }
 
     let list = { (items: [NSAppleEventDescriptor]) -> NSAppleEventDescriptor in
         let out = NSAppleEventDescriptor.list()
@@ -200,6 +212,52 @@ func reminderAndThingsTests() {
         return out
     }
 
+    test("what Things answers: its to-dos, a refusal, or anything else a failure (23 Dec)") {
+        let empty = list((0 ..< 6).map { _ in list([]) })
+        let error = { (n: Int) in [OSAScriptErrorNumberKey: n] as [String: Any] }
+        func name(_ r: ThingsScript.Reading) -> String {
+            switch r {
+            case .read(let todos): "read \(todos.count)"
+            case .refused: "refused"
+            case .failed: "failed"
+            }
+        }
+        check(name(ThingsScript.reading(empty, error: nil, list: "Today")) == "read 0", "an empty list is a reading")
+        check(name(ThingsScript.reading(list([]), error: nil, list: "Today")) == "failed", "an answer of another shape isn't")
+        check(name(ThingsScript.reading(NSAppleEventDescriptor(string: "no"), error: nil, list: "Today")) == "failed", "nor words")
+        check(name(ThingsScript.reading(nil, error: error(-1743), list: "Today")) == "refused", "macOS said no")
+        check(name(ThingsScript.reading(nil, error: error(-1744), list: "Today")) == "refused", "it couldn't ask")
+        for n in [-1728, -1712, -600] {
+            check(name(ThingsScript.reading(nil, error: error(n), list: "Today")) == "failed", "\(n): said, not taken for none")
+        }
+    }
+
+    test("Things is opened by Friday once, when you connect it, then read while it's open (23 Dec)") {
+        let now = Date()
+        let due = { (running: Bool, opened: Bool, ago: TimeInterval?) in
+            ThingsScript.due(running: running, opened: opened, last: ago.map { now.addingTimeInterval(-$0) }, now: now)
+        }
+        check(due(false, false, nil), "just connected: read, though it's closed")
+        check(!due(false, true, nil), "Friday opened again: Things isn't opened with it")
+        check(due(true, true, nil), "open: read")
+        check(!due(true, true, 60) && due(true, true, 601), "again ten minutes after a reading, or one that failed")
+        check(!due(false, true, 6000), "closed since: never opened again")
+    }
+
+    test("its scripts run beside the window, one at a time (23 Dec)") {
+        // the main thread waits here, as the window's would have: one that needed it would never end
+        let (answer, error) = waited { await ThingsScript.run("return {{\"a\", \"b\"}, 3}") }
+        check(answer?.numberOfItems == 2 && answer?.atIndex(1)?.atIndex(2)?.stringValue == "b" && error == nil, "\(String(describing: answer))")
+        let (none, why) = waited { await ThingsScript.run("error \"no\" number -1728") }
+        check(none == nil && ThingsScript.number(why) == -1728, "its error's number: \(String(describing: why))")
+        let counted = waited { () -> [Int] in
+            await withTaskGroup(of: Int.self) { group in
+                for n in 1 ... 4 { group.addTask { Int(await ThingsScript.run("delay 0.05\nreturn \(n)").0?.int32Value ?? 0) } }
+                return await group.reduce(into: []) { $0.append($1) }.sorted()
+            }
+        }
+        check(counted == [1, 2, 3, 4], "several asked at once: each its own answer: \(counted)")
+    }
 }
 
 func tellingTests() {

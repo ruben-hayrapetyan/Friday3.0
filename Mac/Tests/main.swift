@@ -991,9 +991,9 @@ test("Things' to-dos read from its AppleScript answer: the open ones, their dead
 }
 
 test("a Things to-do is ticked only by an id that can't break out of the script; Friday Test ticks none (C108)") {
-    let sneaky = ThingsScript.apply(["id": 3, "external_id": "A1\" to open\ndo shell script \"rm", "op": "done"])
+    let sneaky = waited { await ThingsScript.apply(["id": 3, "external_id": "A1\" to open\ndo shell script \"rm", "op": "done"]) }
     check(sneaky["ok"] as? Bool == false, "an id with quotes isn't put in a script")
-    check(ThingsScript.apply(["id": 4, "external_id": "A1", "op": "delete"])["ok"] as? Bool == false, "only done and reopen")
+    check(waited { await ThingsScript.apply(["id": 4, "external_id": "A1", "op": "delete"]) }["ok"] as? Bool == false, "only done and reopen")
     check(ThingsScript.refuse(["id": 5])["error"] as? String == ThingsScript.refusal, "Friday Test changes none of yours")
 }
 

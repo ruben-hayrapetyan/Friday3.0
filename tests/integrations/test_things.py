@@ -36,6 +36,39 @@ def test_things_missing_or_automation_refused_is_said_with_what_to_do(w: World) 
     assert [c["last_error"] for c in w.app.do("integrations") if c["id"] == source] == [None]  # allowed: cleared
 
 
+def test_things_not_answering_is_said_until_a_reading_comes(w: World) -> None:
+    """23 Dec, the audit: any answer but a refusal was kept to itself, and the box read "Reading Things for the first
+    time…" with no end."""
+    w.connect()
+    w.app.do("reminders_sync", kind="things", failed=True)
+    (box,) = w.app.do("integrations")
+    assert box["last_error"].startswith("Friday couldn't read Things") and box["reading"] is False
+    w.fake.add("Write", "2026-10-22")
+    w.sync()
+    assert w.app.do("integrations")[0]["last_error"] is None and w.item("Write")
+
+
+def test_a_failed_reading_finishes_nothing(w: World) -> None:
+    w.fake.add("Write", "2026-10-22")
+    w.connect()
+    w.sync()
+    w.app.do("reminders_sync", kind="things", failed=True)
+    w.fake.push = lambda app: None
+    w.sync()
+    assert w.item("Write")["status"] == "todo"
+
+
+def test_no_open_to_dos_in_things_is_a_reading(w: World) -> None:
+    """Its lists are views, always there: none open in them means they're done."""
+    w.fake.add("Write", "2026-10-22")
+    w.connect()
+    w.sync()
+    w.app.do("reminders_sync", kind="things", reminders=[], lists=["Inbox", "Today", "Upcoming", "Anytime"])
+    w.fake.push = lambda app: None
+    w.sync()
+    assert [i["status"] for i in w.app.table("items")] == ["done"]
+
+
 def test_the_mac_app_is_asked_for_things_only_while_things_is_connected(w: World) -> None:
     assert w.app.do("reminder_writes", kind="things")["wanted"] is False
     w.connect()
