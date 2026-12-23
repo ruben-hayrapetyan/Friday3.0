@@ -53,7 +53,7 @@ from friday.commands.timer import stop_timer
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
 from friday.core.items import FieldError, Item, amount_units, apply_preset, validate, with_defaults, would_create_cycle
-from friday.core.presets import in_use
+from friday.core.presets import in_use, kind_called
 from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
@@ -299,7 +299,7 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
     presets = ctx.settings["presets"]
     title = str(given.get("title") or "")
     typed = str(given.get("preset") or fallback_kind(title, bool(given.get("due")), presets, ctx.settings["school"]))
-    preset = next((p for p in presets if p.lower() == typed.lower().replace("_", " ")), None)
+    preset = kind_called(typed, presets)
     kind = presets.get(preset) if preset else None
     if kind is None or (kind.amount or "fixed") != "fixed":
         return None

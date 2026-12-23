@@ -22,6 +22,7 @@ from friday.core.dates import (
     time_start,
 )
 from friday.core.guess import fallback_kind, guess_preset, kind_there
+from friday.core.presets import kind_called
 from friday.core.recurrence import RRULE_DAYS, read_repeat
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, clock_time, format_local, local_midnight
@@ -409,8 +410,9 @@ class Parser:
         return self.span(i, 1, "area", {"name": known or typed, "new": known is None})
 
     def read_preset(self, i: int) -> int:
-        typed = self.words[i][1:].replace("-", " ").replace("_", " ")
-        known = next((p for p in self.presets if p.lower() == typed), None)
+        said = self.words[i][1:]
+        typed = said.replace("-", " ").replace("_", " ")
+        known = kind_called(said, self.presets) or kind_called(typed, self.presets)
         if known is None:
             self.result.warnings.append(f"unknown preset /{typed}")
             return 0

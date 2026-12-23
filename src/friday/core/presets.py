@@ -1,5 +1,6 @@
 """Presets: named facet defaults (DESIGN §6.2). They are settings data; these are the built-in ones."""
 
+from collections.abc import Iterable
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -37,6 +38,17 @@ class Preset(BaseModel):
         if isinstance(value, dict) and "spread" in value:
             return {k: v for k, v in value.items() if k != "spread"}
         return value
+
+
+def kind_called(typed: str, kinds: Iterable[str]) -> str | None:
+    """The kind of this name, whatever its case: the one spelled so, else reading an underscore as a space on both sides
+    ("/lab_report" for "Lab report", and for "Lab_report": 23 Dec, the audit: only what was typed was read so, and a
+    kind with an underscore in its name could be made and never used)."""
+    kinds = list(kinds)
+    for spelled in (str.lower, lambda name: name.lower().replace("_", " ")):
+        if (found := next((k for k in kinds if spelled(k) == spelled(typed)), None)) is not None:
+            return found
+    return None
 
 
 # School kinds (C97): a student's; out of school (Setup asks) they are hidden and never guessed.

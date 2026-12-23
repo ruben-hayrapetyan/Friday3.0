@@ -15,6 +15,7 @@ from friday.core.calendars import event_key, is_filtered, left_out, nearest_pigm
 from friday.core.db import one, rows
 from friday.core.guess import fallback_kind, kind_there
 from friday.core.items import FieldError, Item, apply_preset, validate, with_defaults
+from friday.core.presets import kind_called
 from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, format_utc, parse_utc
@@ -89,7 +90,7 @@ def to_item_values(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
 
 
 def preset_name(ctx: Ctx, typed: str) -> str:
-    found = next((name for name in ctx.settings["presets"] if name.lower() == typed.lower().replace("_", " ")), None)
+    found = kind_called(typed, ctx.settings["presets"])
     if found is None:
         raise FieldError("preset", f"no preset named {typed!r}")
     return found
