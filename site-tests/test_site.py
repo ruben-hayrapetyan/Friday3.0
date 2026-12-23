@@ -31,6 +31,7 @@ PAGES = [
     "contact-sent.html",
     "contact-wait.html",
     "terms.html",
+    "404.html",
 ]
 
 
@@ -528,3 +529,15 @@ def test_the_icons_fill_their_square_for_search_results() -> None:
     for page in ("index.html", "help.html", "features.html", "privacy.html", "whats-new.html"):
         text = (SITE / page).read_text()
         assert 'href="/favicon.ico"' in text and "/images/icon-96.png" in text and "/images/icon-180.png" in text
+
+
+def test_an_address_with_nothing_there_has_a_page_with_a_way_home(site: str) -> None:
+    """23 Dec, the audit: a mistyped address showed {"detail":"Not Found"}. The site's server answers with this page,
+    whatever the address, so what it links and loads is named from the root."""
+    parts = parsed(site, "404.html")
+    main = (SITE / "404.html").read_text().split("<main")[1].split("</main>")[0]
+    assert 'href="/"' in main and 'href="/help.html"' in main
+    named = [*parts.links, *parts.scripts, *(i["src"] or "" for i in parts.images)]
+    assert all(link.startswith(("/", "https://", "mailto:", "#")) for link in named), named
+    assert '<meta name="robots" content="noindex">' in (SITE / "404.html").read_text()
+    assert "404" not in (SITE / "sitemap.xml").read_text()
