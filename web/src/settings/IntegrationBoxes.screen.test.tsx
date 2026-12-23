@@ -371,3 +371,18 @@ describe("signing in again after a disconnect was undone", () => {
     await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Sign in with Microsoft" })).toBeNull(), { timeout: 8000 })
   })
 })
+
+describe("the daily limit's number", () => {
+  // 23 Dec, the audit: the number beside a slider stayed at the saved one while it was dragged
+  it("follows the slider as it's dragged", async () => {
+    const { fireEvent } = await import("@testing-library/react")
+    const { dialog } = await openBox("AI, Ready")
+    const slider = within(dialog).getByRole("slider", { name: "Daily reads" })
+    const was = (slider as HTMLInputElement).value
+    fireEvent.change(slider, { target: { value: "120" } })
+    expect(within(dialog).getByText("120 reads")).toBeTruthy()
+    fireEvent.change(slider, { target: { value: was } })
+    fireEvent.pointerUp(slider)
+    expect(within(dialog).getByText(`${was} reads`)).toBeTruthy()
+  })
+})

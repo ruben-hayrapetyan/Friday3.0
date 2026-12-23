@@ -41,6 +41,7 @@ export function Schedule() {
   const navigate = useNavigate()
   const [byDay, setByDay] = useState(false)
   const [brief, setBrief] = useBriefSwitch()
+  const [held, setHeld] = useState<number | null>(null) // the daily limit while it's dragged
   if (!settings) return null
   const sleep = settings.sleep as Record<string, Night>
   const caps = settings.daily_cap as Record<string, number>
@@ -76,9 +77,9 @@ export function Schedule() {
       </Field>
       <Field name="Daily limit" note="The most focused work Friday will plan in a day. Pace can raise or lower it for a while.">
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <HeldRange min={4} max={12} step={0.5} value={caps.mon} onSave={(v) => save({ key: "daily_cap", value: Object.fromEntries(DAYS.map((d) => [d, v])) })} aria-label="Daily limit" style={{ flex: 1, maxWidth: 320, accentColor: "var(--color-accent)" }} />
+          <HeldRange min={4} max={12} step={0.5} value={caps.mon} onSave={(v) => save({ key: "daily_cap", value: Object.fromEntries(DAYS.map((d) => [d, v])) })} onHold={setHeld} aria-label="Daily limit" style={{ flex: 1, maxWidth: 320, accentColor: "var(--color-accent)" }} />
           <span className="fr-h tnum" style={{ fontSize: 20 }}>
-            {caps.mon} h
+            {held ?? caps.mon} h
           </span>
         </div>
       </Field>

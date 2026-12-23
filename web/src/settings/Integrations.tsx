@@ -657,6 +657,7 @@ const throughSays = (through: { mail_error?: string | null }[]): [string, string
 
 /** The AI Friday reads with (28 Oct): which, its key and model, a check, and the day's limit. */
 function Ai() {
+  const [held, setHeld] = useState<number | null>(null)
   const ai = useAi()
   const llm = useInbox().data?.llm as { calls: number; daily_calls: number; tokens: number } | undefined
   const llmSettings = usePart<{ daily_calls: number }>("llm")
@@ -671,9 +672,9 @@ function Ai() {
             Daily limit
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <HeldRange min={5} max={200} step={5} value={llmSettings.daily_calls} disabled={owned.includes("llm")} onSave={(daily_calls) => save({ key: "llm", value: { daily_calls } })} aria-label="Daily reads" style={{ flex: 1, maxWidth: 300, accentColor: "var(--color-accent)" }} />
+            <HeldRange min={5} max={200} step={5} value={llmSettings.daily_calls} disabled={owned.includes("llm")} onSave={(daily_calls) => save({ key: "llm", value: { daily_calls } })} onHold={setHeld} aria-label="Daily reads" style={{ flex: 1, maxWidth: 300, accentColor: "var(--color-accent)" }} />
             <span className="fr-h tnum" style={{ fontSize: 20 }}>
-              {llmSettings.daily_calls} reads
+              {held ?? llmSettings.daily_calls} reads
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, maxWidth: 420 }}>
