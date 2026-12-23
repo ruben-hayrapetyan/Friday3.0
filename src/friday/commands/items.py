@@ -49,7 +49,7 @@ from friday.commands.series import (
 )
 from friday.commands.series_days import move_from, moves_day
 from friday.commands.settings import write_setting
-from friday.commands.timer import stop_timer
+from friday.commands.timer import stop_timer, stop_when_done, tapped_before, tapped_seconds
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
 from friday.core.items import FieldError, Item, amount_units, apply_preset, validate, with_defaults, would_create_cycle
@@ -57,7 +57,7 @@ from friday.core.presets import in_use
 from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
-from friday.core.time import UNIT_MIN, to_local
+from friday.core.time import UNIT_MIN, format_utc, to_local
 from friday.estimate.durations import bias_ratio, history
 from friday.planner.progress import actual_minutes, minutes_by_item, progress_rows
 from friday.planner.store import area_names, kv_get
@@ -74,7 +74,10 @@ PARSED_UNITS = {
 @command("add", affects_plan=True)
 def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     """Create an item from fields or from a quick-add line."""
-    given, warnings, repeat = from_text(ctx, inp.text) if inp.text else ({}, [], {})
+    # the phone's words from when they were typed, never later than now (23 Dec, the audit: "tomorrow 3pm", typed with
+    # the Mac shut, was the day after the Mac was opened)
+    typed = min(ctx.now_utc, int(tapped_seconds(ctx, inp.at) // 60)) if inp.at else ctx.now_utc
+    given, warnings, repeat = from_text(ctx, inp.text, typed) if inp.text else ({}, [], {})
     given = with_alert(all_day_is_free(given | given_fields(inp)))
     if given.get("duration_min", 0) is None:  # "Friday decides", over a length in the words too: as if you'd given none
         given.pop("duration_min")  # (22 Dec: it was made with no length at all, and never planned)
@@ -202,9 +205,10 @@ def weekly_target(ctx: Ctx, given: dict[str, Any], repeat: dict[str, Any]) -> tu
     return given, repeat | {"every": "week"}
 
 
-def from_text(ctx: Ctx, text: str) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
-    """Quick-add fields in API form, the parser's warnings, and the repeat and dependency parts."""
-    now_local = to_local(ctx.now_utc, ctx.tz)
+def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
+    """Quick-add fields in API form, the parser's warnings, and the repeat and dependency parts; "tomorrow" and "3pm"
+    from when it was `typed` (UTC minutes)."""
+    now_local = to_local(typed, ctx.tz)
     result = parse(
         text,
         now_local,
@@ -566,7 +570,7 @@ def reopen_project_of(ctx: Ctx, step_id: int) -> None:
 
 @command("done", affects_plan=True)
 def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
-    """Complete an item, optionally with the time it really took."""
+    """Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone."""
     item = require_item(ctx, inp.id)
     if item.status == "done":
         raise FieldError("id", "That's done already")
@@ -574,8 +578,11 @@ def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
         raise FieldError("id", "That one was dropped: open it again first if you did it after all")
     if inp.actual_min is not None and inp.actual_min < 0:  # it taught Friday a negative length (audit, 12 Nov)
         raise FieldError("actual_min", "the time it took can't be less than nothing")
-    if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id]).fetchone():
-        stop_timer(ctx, item_id=inp.id)  # its own: another may be running alongside
+    # Ticked off while the Mac slept, it was done then (23 Dec, the audit: Monday evening's was done on Tuesday morning,
+    # late for its due, and a timer on it had run all night).
+    when = tapped_before(ctx, inp.at)
+    completed = ctx.now_text if when is None else format_utc(when)
+    stop_when_done(ctx, inp.id, when)
     progress = progress_rows(ctx.conn, ctx.user_id).get(inp.id, [])
     planned = (amount_units(item) or 0) * UNIT_MIN
     actual, source = (inp.actual_min, "retro") if inp.actual_min is not None else actual_minutes(progress, planned)
@@ -591,29 +598,29 @@ def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
             "friday_estimate_units": item.friday_estimate_units,
             "actual_minutes": actual,
             "actual_source": source,
-            "completed_utc": ctx.now_text,
+            "completed_utc": completed,
         },
     )
-    finished = set_status(ctx, inp.id, "done", ctx.now_text)
+    finished = set_status(ctx, inp.id, "done", completed)
     back_to_its_app(ctx, inp.id, "done")
-    finish_open_steps(ctx, inp.id)
+    finish_open_steps(ctx, inp.id, when)
     if (project := last_step_finished(ctx, inp.id)) is not None:
-        done(ctx, DoneInput(id=project))  # its last step: the project is done too, undone with it (proposal (h))
+        # its last step: the project is done too, undone with it (proposal (h))
+        done(ctx, DoneInput(id=project, at=inp.at))
     return ItemResult(item=item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
-def finish_open_steps(ctx: Ctx, item_id: int) -> None:
+def finish_open_steps(ctx: Ctx, item_id: int, when: int | None = None) -> None:
     """A project ticked off finishes the steps under it still to do, and theirs, in this command, so one Undo opens them
     all again (1 Dec, your choice, "Finish its steps too": they stayed open, planned, under a project gone from the
     Projects page). They're done, not timed: no completion is recorded for them, so Friday learns no length from work
-    you didn't time; a timer on one stops, its time kept."""
+    you didn't time; a timer on one stops, its time kept. `when` it was ticked off, UTC minutes; None, now."""
     for r in rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND parent_id = ? AND status = 'todo'",
                   [ctx.user_id, item_id]):  # fmt: skip
-        if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, r["id"]]).fetchone():
-            stop_timer(ctx, item_id=r["id"])
-        set_status(ctx, r["id"], "done", ctx.now_text)
+        stop_when_done(ctx, r["id"], when)
+        set_status(ctx, r["id"], "done", ctx.now_text if when is None else format_utc(when))
         back_to_its_app(ctx, r["id"], "done")
-        finish_open_steps(ctx, r["id"])
+        finish_open_steps(ctx, r["id"], when)
 
 
 def back_to_its_app(ctx: Ctx, item_id: int, op: str) -> None:

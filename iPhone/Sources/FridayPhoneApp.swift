@@ -127,6 +127,7 @@ struct FridayPhoneApp: App {
                     place.day = nil
                     place.adding = nil
                     place.nowOpen = false
+                    GlanceSync.update(phone.shown)  // left: the widgets hear what came meanwhile
                 }
                 .task(id: samples.phone.map(ObjectIdentifier.init)) {  // the sample answers at once
                     if let sample = samples.phone { await sample.follow(every: 0.3) }

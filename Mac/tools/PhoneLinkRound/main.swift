@@ -154,6 +154,7 @@ Task.detached {
         let here = await link.phoneShowedUp()  // as the app's round: nothing until a phone has shown up
         let answered = here ? await link.apply() : 0
         let saved = here ? await link.publish() : false
+        if every == nil { await link.answered() }  // the last round: its questions answered before it ends
         if let said = link.report { await reporter.say(said) }
         print("round \(round): \(answered) answered, snapshot \(saved ? "saved" : "unchanged"), token \(link.token == nil ? "-" : "kept"), \(link.failure ?? "linked")")
         if let every { try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000)) }

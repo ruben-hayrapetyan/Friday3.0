@@ -1267,6 +1267,8 @@ class PhoneSnapshot(Model):
 
     version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
     made: str  # local: when the Mac made it
+    made_utc: str  # and in UTC ("2026-11-01T06:05Z"): which of two is newer when the clocks turn back (23 Dec)
+    taps: bool = True  # Add and Done take when they were tapped, and a change its zone (23 Dec): sent only when so
     alerts: bool = True  # this Mac keeps events' alerts (21 Dec): the phone shows an event's Alert row only then
     notifications: NotificationsOut | None = None  # what the phone tells you, as the Mac does (21 Dec)
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches

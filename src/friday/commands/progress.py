@@ -32,9 +32,11 @@ from friday.commands.registry import Ctx, command
 from friday.commands.timer import (
     MAX_AT_ONCE,
     all_running,
+    chosen,
     running,
     started_text,
     stop_timer,
+    tap_ends,
     tapped_minute,
     timer_out,
     write_progress,
@@ -166,9 +168,11 @@ def stop(ctx: Ctx, inp: StopInput) -> TimerOut:
     """Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with
     `at`, as of when you really stopped."""
     timer = running(ctx, inp.id)
-    out = stop_timer(ctx, tapped_minute(ctx, inp.at), inp.id)  # a phone's tap, or a time you said (18 Dec)
+    at = tapped_minute(ctx, inp.at)  # a phone's tap, or a time you said (18 Dec)
+    out = stop_timer(ctx, at if chosen(inp.at) else tap_ends(ctx, at, inp.id), inp.id)
     if inp.done and timer is not None:
-        done(ctx, DoneInput(id=timer["item_id"]))
+        # done when it stopped (23 Dec, the audit: the next morning, when the Mac opened)
+        done(ctx, DoneInput(id=timer["item_id"], at=ctx.local(format_utc(at)) if at is not None else None))
         out.message += " and marked it done"
     return out
 

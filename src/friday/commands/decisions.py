@@ -12,6 +12,7 @@ hour later than when you answered (19 Nov, a user: asked "3-5 times in the last 
 hour later; your choice "A day, then only if later"). It's kept until the work is done or dropped."""
 
 import json
+from collections.abc import Callable
 
 from friday.api.commands import Changed, LateAcceptInput, LockKeepInput
 from friday.api.views import Decision, DecisionOption, EvidenceLine, LateItem, WaitingStep
@@ -64,8 +65,9 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
             )
         )
     kept = kv_get(ctx.conn, "locks_kept", {}, ctx.user_id) or {}
+    still = still_locked(ctx)
     for c in report.get("conflicts", []):
-        if answered(kept, c["pin_id"], c["extra_late_hours"]):
+        if not still(c["pin_id"]) or answered(kept, c["pin_id"], c["extra_late_hours"]):
             continue
         at = to_local(parse_utc(c["start"]), ctx.tz)
         out.append(
@@ -101,6 +103,16 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
             )
         )
     return out
+
+
+def still_locked(ctx: Ctx) -> Callable[[int], bool]:
+    """Whether a lock the plan asked about still holds: a pin still locked, or an event's time still held for its work
+    (its id, negative), not let go (`resolve`) since that plan (23 Dec, the audit: the question came back, with its
+    badge, until Friday had planned again, and answering it again was refused)."""
+    found = rows(ctx.conn, "SELECT id FROM pins WHERE user_id = ? AND kind = 'locked'", [ctx.user_id])
+    locks = {r["id"] for r in found}
+    loose = set(kv_get(ctx.conn, "event_holds_loose", [], ctx.user_id) or [])
+    return lambda pin_id: pin_id in locks if pin_id > 0 else -pin_id not in loose
 
 
 def holding_up(

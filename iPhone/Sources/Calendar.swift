@@ -137,7 +137,7 @@ struct CalendarView: View {
                 .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
                 .sheet(item: $dueOpen) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
                 .sheet(item: $opened) { block in
-                    BlockDetail(block: s.live(block), s: s, now: now).presentationDetents([.medium, .large])
+                    BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])
                         .toasted()  // what came of a change made here, above the card (it was under it)
                 }
             }
