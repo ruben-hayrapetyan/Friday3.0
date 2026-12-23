@@ -9,7 +9,7 @@ GLOP's simplex is single-threaded and deterministic, so the same input gives the
 
 import math
 from bisect import bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -17,9 +17,11 @@ import numpy as np
 from ortools.linear_solver import pywraplp
 
 from friday.core.pace import DayScales, budget_factor
+from friday.core.time import Grid
 from friday.engine.problem import EngineItem
 from friday.engine.rules import Rule, matching_weekdays
-from friday.engine.rules.measures import Reserve, pacing_fraction
+from friday.engine.rules.measures import Reserve, pacing_fraction, window_share
+from friday.engine.waits import Waits, topological
 
 POINTS_PER_UNIT = 25  # the engine's 100 points per hour, over four 15-minute units
 OVERFLOW_POINTS = 100_000  # per unit left unallocated: worse than any placement
@@ -123,17 +125,38 @@ def part_before(day: AllocDay, wall: int) -> float:
 
 
 def claim_reserved_time(inp: AllocatorInput, caps: list[int], day_of: DayIndex) -> None:
-    """Elastic items take their ideal amount and target items their target before fixed work is placed."""
-    days = len(caps)
+    """Elastic items take their ideal amount, and target items what's left of their target, before fixed work is
+    placed. What the goals ask for on a day is added up before it's rounded, and the running total is what's rounded, so
+    a week sets aside its hours to the quarter hour (23 Dec, the audit: a goal already met still took its whole week
+    from the days left, and an exam's prep was cut to 11 hours of 30 with 10 more free; five goals of an hour a week
+    each, rounded on their own to nothing a day, took nothing)."""
+    asked = [0.0] * len(caps)
     for item in inp.items:
         first = max(0, day_of(item.release_utc if item.release_utc is not None else inp.now_utc))
-        if item.amount == "elastic" and first < days:
+        if item.amount == "elastic" and first < len(caps):
             caps[first] = max(0, caps[first] - item.ideal)
         elif item.amount == "target" and item.due_utc is not None:
-            last = min(days, day_of(item.due_utc - 1) + 1)
-            for d in range(first, last):
-                share = item.target / (last - first) * budget_factor(inp.days[d].scales.target_amount, item.priority)
-                caps[d] = max(0, caps[d] - round(share))
+            for d, units in goal_by_day(inp, item, first, min(len(caps), day_of(item.due_utc - 1) + 1)).items():
+                asked[d] += units
+    total = taken = 0.0
+    for d, units in enumerate(asked):
+        total += units
+        mine = math.floor(total - taken + 0.5)
+        caps[d] = max(0, caps[d] - mine)
+        taken += mine
+
+
+def goal_by_day(inp: AllocatorInput, item: EngineItem, first: int, last: int) -> dict[int, float]:
+    """What's left of a goal's target, over the days from `first` up to `last` evenly, more on a day whose pace asks
+    for more."""
+    asked = item.target * window_share(item, inp.now_utc, item.due_utc or inp.now_utc)
+    by_day = {
+        d: asked / (last - first) * budget_factor(inp.days[d].scales.target_amount, item.priority)
+        for d in range(first, last)
+    }
+    whole = sum(by_day.values())
+    left = max(0.0, whole - item.progress) / whole if whole > 0 else 0.0
+    return {d: units * left for d, units in by_day.items()}
 
 
 def room_for_fixed(inp: AllocatorInput) -> list[int]:
@@ -241,7 +264,9 @@ def held(amount: float, last: int | None) -> int:
 
 
 def quotas(inp: AllocatorInput, todo: list[EngineItem], units: dict[str, list[float]]) -> dict[str, dict[int, int]]:
-    """Weekly quotas inside the scheduler's horizon, for items due after it; due inside, `late_work` acts."""
+    """Weekly quotas inside the scheduler's horizon, for items due after it; due inside, `late_work` acts. Each is a
+    share the plan can meet (23 Dec, the audit): it's a deadlines rule, so one that can't be met reads as late work when
+    nothing is, and the plan then gives up what it keeps while nothing is late."""
     out: dict[str, dict[int, int]] = {}
     for item in todo:
         if item.due_utc is None or item.due_utc <= inp.horizon_end_utc:
@@ -250,15 +275,78 @@ def quotas(inp: AllocatorInput, todo: list[EngineItem], units: dict[str, list[fl
         for d in range(min(inp.horizon_days, len(inp.days))):
             week = inp.days[d].week
             per_week[week] = per_week.get(week, 0.0) + units[item.key][d]
-        # A share holds unless it's a whole quarter hour off (24 Nov, the user's Laundry): rounded afresh each tick, a
-        # share near a half moved a quarter hour each way as today's free time shrank by the minute, a to-do came and
-        # went whole (its first quarter hour is a whole sitting), and work turned late and back with nothing changed.
         last = inp.last_quotas.get(item.key, {})
-        rounded = {week: held(amount, last.get(week)) for week, amount in per_week.items()}
-        rounded = {week: units for week, units in rounded.items() if units > 0}
-        if rounded:
-            out[item.key] = rounded
-    return out
+        whole = item.shape == "one_sitting"
+        shares = one_sitting_share(item, per_week, last) if whole else split_shares(item, per_week, last)
+        if shares:
+            out[item.key] = shares
+    return after_sources(todo, out)
+
+
+def one_sitting_share(item: EngineItem, per_week: Mapping[int, float], last: Mapping[int, int]) -> dict[int, int]:
+    """A one-sitting to-do has all of its time in one week, the first by whose end half of it is allocated, or no share:
+    most of it is after the plan's days (23 Dec, the audit: half an hour in each of two weeks, which one sitting can't
+    be, or a quarter hour of an hour's call planned as if that were all of it). The last plan's week holds within a
+    quarter hour of that, as a split to-do's shares do."""
+    half, before = item.need / 2, 0.0
+    chosen = None
+    for week, amount in sorted(per_week.items()):
+        if week in last and before < half + 1 and before + amount > max(half - 1, TOLERANCE):
+            return {week: item.need}
+        if chosen is None and before + amount >= half - TOLERANCE:
+            chosen = week
+        before += amount
+    return {} if chosen is None else {chosen: item.need}
+
+
+def split_shares(item: EngineItem, per_week: Mapping[int, float], last: Mapping[int, int]) -> dict[int, int]:
+    """Each week's share in quarter hours. A share holds unless it's a whole quarter hour off (24 Nov, the user's
+    Laundry): rounded afresh each tick, a share near a half moved a quarter hour each way as today's free time shrank by
+    the minute, a to-do came and went whole (its first quarter hour is a whole sitting), and work turned late and back
+    with nothing changed. Together they never come to more than the work there is, and one shorter than the to-do's
+    shortest piece joins the week with the most: planned on its own, a whole piece took its time from the others'."""
+    amounts = dict(per_week)
+    shares = {week: held(amount, last.get(week)) for week, amount in amounts.items()}
+    shares = {week: units for week, units in shares.items() if units > 0}
+    while shares:
+        short = min(shares, key=lambda w: (shares[w], w))
+        if sum(shares.values()) > item.need:
+            most_over = max(shares, key=lambda w: (shares[w] - amounts[w], w))
+            shares[most_over] -= 1
+            if shares[most_over] == 0:
+                del shares[most_over]
+        elif len(shares) > 1 and shares[short] < item.min_chunk:
+            del shares[short]
+            into = max(shares, key=lambda w: (shares[w], -w))
+            amounts[into] += amounts[short]
+            shares[into] = held(amounts[into], last.get(into))
+        else:
+            break
+    return shares
+
+
+def after_sources(todo: list[EngineItem], shares: dict[str, dict[int, int]]) -> dict[str, dict[int, int]]:
+    """What waits has its shares from the week its sources' shares are done in: earlier ones join that week, and when
+    they aren't done inside the plan's days, nothing after them can be."""
+    items = {item.key: item for item in todo}
+    waits = Waits({k: tuple(d.key for d in it.depends_on if d.key in items) for k, it in items.items()})
+    for key in topological(waits, list(items))[0]:
+        for dep in items[key].depends_on:
+            own = shares.get(key)
+            if own is None or dep.required == 0 or dep.key not in shares:
+                continue
+            done, ready = 0, None
+            for week, units in sorted(shares[dep.key].items()):
+                done += units
+                if done >= dep.required:
+                    ready = week
+                    break
+            if ready is None:
+                del shares[key]
+                continue
+            joined = sum(units for week, units in own.items() if week <= ready)
+            shares[key] = {w: u for w, u in own.items() if w > ready} | ({ready: joined} if joined else {})
+    return shares
 
 
 def lp_solver() -> pywraplp.Solver:
@@ -472,16 +560,36 @@ class AllocatorLP:
 
 
 def apply_quotas(
-    items: Iterable[EngineItem], allocation: Allocation, horizon_end_utc: int, units: Sequence[int] | None = None
+    items: Iterable[EngineItem], allocation: Allocation, horizon_end_utc: int, grid: Grid | None = None
 ) -> None:
-    """Each item's quotas; work due past the horizon is capped at them. `units` (the grid's, per slot) counts locks."""
+    """Each item's quotas; work due past the horizon is capped at them, and at the time you gave it (`put_by_week`)."""
     for item in items:
         item.quotas = dict(allocation.quotas.get(item.key, {}))
         if item.amount == "fixed" and item.due_utc is not None and item.due_utc > horizon_end_utc:
+            put = put_by_week(item, grid) if grid is not None else {}
+            if put and item.shape == "one_sitting":
+                item.quotas = {}  # it's where you put it, whole
+                continue
             # Work due after the horizon goes in only as its quotas say: costing nothing either way, the rest
             # turned up as stray half hours of readings due three weeks later (M15).
             quota = sum(item.quotas.values())
             room = max(quota, item.min_chunk) if quota else 0
-            # What's locked stays: a timer started on next week's paper is work now (its lock had been dropped).
-            locked = int(sum(units[s] for s in item.locked)) if units is not None else 0
-            item.need = min(item.need, max(room, locked))
+            # What you put on the calendar stays, as part of that week's share or past it.
+            fits = item.need - sum(put.values())
+            for week in sorted(item.quotas):
+                more = max(0, min(item.quotas[week] - put.get(week, 0), fits))
+                fits -= more
+                item.quotas[week] = min(item.quotas[week], put.get(week, 0) + more)
+            asked = sum(max(item.quotas.get(week, 0), put.get(week, 0)) for week in {*item.quotas, *put})
+            item.need = min(item.need, max(room, asked))
+
+
+def put_by_week(item: EngineItem, grid: Grid) -> dict[int, int]:
+    """The units of the time you gave an item yourself, by week: locked there, dragged there, or its timer running (23
+    Dec, the audit: only locks counted, so a paper due in four weeks dragged to 3pm, or being worked on, had its block
+    taken away at the next plan). Only where it may go: a pin over an event asks for no time elsewhere."""
+    out: dict[int, int] = {}
+    for s in (item.locked | item.preferred | item.held) & item.allowed_set:
+        week = grid.slots[s].week
+        out[week] = out.get(week, 0) + int(grid.units[s])
+    return out

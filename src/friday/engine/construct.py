@@ -257,7 +257,7 @@ def place(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np.ndarray
             s for s in candidate_slots(M, i, on_time_only)
             if owner[s] == -1 and all(M.dep_lag[d, s] >= ready_at for d, ready_at in ready)
         ]  # fmt: skip
-        for slots, units in () if M.one_sitting[i] else weeks:  # one sitting can't be split to a share: as before
+        for slots, units in weeks:
             if remaining <= 0:
                 return
             here = [s for s in candidates if s in slots and owner[s] == -1]
