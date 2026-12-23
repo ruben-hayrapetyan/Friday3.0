@@ -466,10 +466,6 @@ def of_yours(values: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
     return {"duration_source": "you", "your_estimate_units": values["duration_units"]}
 
 
-def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> ItemResult:
-    """This occurrence and the later ones changed where they are, and the series' template for those not made yet.
-    Each keeps its id and the work recorded on it: remaking them lost both, and failed on the one being edited. New
-    times are this one's, and the series' from then on, so each later one moves to them on its own day."""
 def takes_in(ctx: Ctx, item: Item, from_date: str) -> bool:
     """Whether "from this day on" takes in the time you're looking at, whatever day its repeat had it on: an event by
     the day it's shown on, a to-do while it's open (23 Dec, the audit: Monday's to-do changed on Wednesday, or one time
@@ -479,6 +475,10 @@ def takes_in(ctx: Ctx, item: Item, from_date: str) -> bool:
     return from_date <= max(item.occurrence_date or "", shown[:10], "" if fixed else ctx.today.isoformat())
 
 
+def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> ItemResult:
+    """This occurrence and the later ones changed where they are, and the series' template for those not made yet.
+    Each keeps its id and the work recorded on it: remaking them lost both, and failed on the one being edited. New
+    times are this one's, and the series' from then on, so each later one moves to them on its own day."""
     assert item.series_id is not None
     refuse_external(ctx, item.series_id)  # a calendar's own repeat changes there (review, 8 Nov)
     values = to_item_values(ctx, given)
@@ -692,20 +692,49 @@ def undepend(ctx: Ctx, inp: DependInput) -> Changed:
     return Changed(message=f"T{inp.item_id} no longer waits for T{inp.depends_on_id}")
 
 
+def tag_called(ctx: Ctx, name: str) -> dict[str, Any] | None:
+    """The tag of this name whatever its case, one you archived too."""
+    found = rows(ctx.conn, "SELECT * FROM areas WHERE user_id = ? ORDER BY id", [ctx.user_id])
+    return next((a for a in found if a["name"].lower() == name.strip().lower()), None)
+
+
 @command("area_add")
 def area_add(ctx: Ctx, inp: AreaInput) -> AreaOut:
-    """Add an area."""
+    """Add an area; one you archived comes back, as it was."""
     if not inp.name.strip():
         raise FieldError("name", "give the tag a name")
-    if any(name.lower() == inp.name.lower() for name in area_names(ctx.conn, ctx.user_id).values()):
-        raise FieldError("name", f"an area called {inp.name} exists")
+    there = tag_called(ctx, inp.name)
+    if there is not None and not there["archived"]:
+        raise FieldError("name", f"a tag called {inp.name} exists")
+    if there is not None:  # 23 Dec, the audit: refused as taken, with nothing in Settings showing it
+        color = inp.color or there["color"]
+        ctx.db.update("areas", {"id": there["id"]}, {"archived": 0, "color": color})
+        return AreaOut(id=there["id"], name=there["name"], color=color, archived=False)
     area_id = ctx.db.insert("areas", {"name": inp.name, "color": inp.color})
     return AreaOut(id=area_id, name=inp.name, color=inp.color, archived=False)
 
 
 def follow_rename(ctx: Ctx, old: str, new: str) -> None:
-    """The rules that name a tag follow it to its new name: a buffer by tag and a rule about a tag's work named it by
-    its old one, so they stopped reaching anything (audit, 12 Nov)."""
+    """What names a tag follows it to its new name: the rules (a buffer by tag and a rule about a tag's work named it by
+    its old one, so they stopped reaching anything: audit, 12 Nov), and what's kept under its name: the finished work
+    Friday learned its lengths from, the breaks that pause it, and the suggestions waiting under it (23 Dec, the audit:
+    a tag planned 1.67 times longer was back to none for a space taken out of its name). All in this command, so one
+    Undo puts it all back."""
+    for finished in rows(ctx.conn, "SELECT id FROM completions WHERE user_id = ? AND area = ?", [ctx.user_id, old]):
+        ctx.db.update("completions", {"id": finished["id"]}, {"area": new})
+    named = lambda tags: [new if t == old else t for t in tags]  # noqa: E731
+    for v in rows(ctx.conn, "SELECT id, pause FROM vacations WHERE user_id = ? AND pause IS NOT NULL", [ctx.user_id]):
+        pause = json.loads(v["pause"])
+        if old in pause.get("tags", []):
+            ctx.db.update("vacations", {"id": v["id"]}, {"pause": json.dumps(pause | {"tags": named(pause["tags"])})})
+    usual = ctx.settings["breaks"].model_dump(mode="json")
+    if old in usual["pause"]["tags"]:
+        write_setting(ctx, "breaks", usual | {"pause": usual["pause"] | {"tags": named(usual["pause"]["tags"])}})
+    waiting = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending'"
+    for s in rows(ctx.conn, waiting, [ctx.user_id]):
+        given = json.loads(s["input"] or "{}")
+        if given.get("area") and plain_words(str(given["area"])) == plain_words(old):
+            ctx.db.update("suggestions", {"id": s["id"]}, {"input": json.dumps(given | {"area": new})})
     rules = [r.model_dump() for r in ctx.settings["rules"]]
     moved = False
     for r in rules:
@@ -720,6 +749,11 @@ def follow_rename(ctx: Ctx, old: str, new: str) -> None:
         elif isinstance(area, list) and old in area:
             r["scope"]["area"] = [new if a == old else a for a in area]
             moved = True
+    from friday.commands.rules import remade, stored_subject  # rules.py says what a rule was read from
+
+    for r in rules:  # and in the words it was read from
+        if stored_subject(ctx, r["name"]) == old.lower():
+            moved = remade(ctx, r, subject=new.lower()) or moved
     if moved:
         write_setting(ctx, "rules", rules)
 
@@ -733,9 +767,11 @@ def area_edit(ctx: Ctx, inp: AreaEditInput) -> AreaOut:
     if inp.name is not None:  # renamed to one you have was a database error (audit, 12 Nov)
         if not inp.name.strip():
             raise FieldError("name", "give the tag a name")
-        others = [n for i, n in area_names(ctx.conn, ctx.user_id).items() if i != inp.id]
-        if any(n.lower() == inp.name.lower() for n in others):
-            raise FieldError("name", f"an area called {inp.name} exists")
+        there = tag_called(ctx, inp.name)
+        if there is not None and there["id"] != inp.id:
+            if there["archived"]:
+                raise FieldError("name", f"there's an archived tag called {there['name']}: pick another name")
+            raise FieldError("name", f"a tag called {inp.name} exists")
     changes = {k: v for k, v in {"name": inp.name, "color": inp.color}.items() if v is not None}
     if inp.archived is not None:
         changes["archived"] = int(inp.archived)

@@ -298,7 +298,7 @@
   },
   "/api/c/area_add": {
    "post": {
-    "summary": "Add an area.",
+    "summary": "Add an area; one you archived comes back, as it was.",
     "operationId": "area_add",
     "parameters": [
      {
