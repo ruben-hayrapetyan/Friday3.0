@@ -1,6 +1,7 @@
 """A solved plan → blocks, costs, the change list and the report (DESIGN §15.3 step 3). Pure data out, so the
 worker can hand it back across processes and the API process only has to save it."""
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -25,7 +26,7 @@ from friday.engine.problem import FixedOcc, Plan, Problem
 from friday.engine.rules import RULE_TYPES, Rule, Scope
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
 from friday.planner import graph
-from friday.planner.build import PLANNER_RULES, id_of, key_of
+from friday.planner.build import PLANNER_RULES, WAITS_ADDED, id_of, key_of
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.solve import Solved
 from friday.planner.spacing import Closer, LastDone, closer, closer_words
@@ -315,11 +316,25 @@ def notices(problem: Problem, demoted: list[str], held: dict[str, str] | None = 
     return over
 
 
+def done_by(problem: Problem, slots: Sequence[int], units: int) -> int | None:
+    """When `units` of work placed in these slots are done, or None when they hold less. A slot past the first week
+    holds two (23 Dec, the audit: slots were counted as units, so a lock there was said to come before work done days
+    earlier)."""
+    grid, got = problem.grid, 0
+    for s in sorted(slots):
+        got += int(grid.units[s])
+        if got >= units:
+            return int(grid.end[s])
+    return None
+
+
 def lock_waits(problem: Problem, plan: Plan, held: dict[str, str] | None = None) -> list[str]:
     """A to-do you locked in place before what it waits on can be done (26 Nov, the random worlds: one locked at 7pm
     was made to wait for a 4-hour one, the day had two hours free before 7pm, and Friday planned the 4 hours a week
     later and said nothing). Friday keeps your lock, and plans what it waits on to be done by then when there's room
-    (planner/build.py window); when there isn't, it says so."""
+    (planner/build.py due_by_locks); when there isn't, it says so. Nothing is said of the waits Friday adds itself:
+    there's none of yours to remove, and locking it was your choice (23 Dec, the audit: "let it stop waiting" was said
+    of long-term work for every short-term to-do of the week)."""
     grid, tz, out = problem.grid, problem.grid.spec.timezone, []
     for item in problem.items.values():
         if not item.locked or not item.depends_on:
@@ -327,11 +342,9 @@ def lock_waits(problem: Problem, plan: Plan, held: dict[str, str] | None = None)
         first = min(int(grid.start[s]) for s in item.locked)
         for dep in item.depends_on:
             other = problem.items.get(dep.key)
-            need = dep.required
-            if other is None or need <= 0:
+            if other is None or dep.required <= 0 or dep.why in WAITS_ADDED:
                 continue
-            slots = sorted(plan.get(dep.key, ()), key=lambda s: int(grid.start[s]))
-            done_at = int(grid.end[slots[need - 1]]) if len(slots) >= need else None
+            done_at = done_by(problem, plan.get(dep.key, ()), dep.required)
             if done_at is not None and done_at + dep.lag_min <= first:
                 continue
             at = to_local(first, tz)

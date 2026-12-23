@@ -1184,7 +1184,7 @@ Steps:
     - locks exceeding a day cap → cap raised;
     - a one-sitting lock that can't grow to the full length → preferred.
 4. Hold the running timer's item at now for `timer_hold_min`, without a pin (section 8 rule 2).
-5. Convert dependencies on fixed items into release or due times.
+5. Convert dependencies on fixed items into release or due times. What a locked item waits for is due by its lock, and what that waits for by the latest it can start, back along the waits in topological order (not the waits Friday adds itself: short term before long term, parts of a set). What waits for work that runs by itself waits until it's over, started or not.
 6. Prune (11.2).
 7. Build the allocator input, then (after the allocator solves) attach quotas.
 8. Instantiate rules from settings, including plugin types, and add the planner's own (12.6). A rule whose type isn't known (a plugin that didn't load) is off, and the plan report says so.

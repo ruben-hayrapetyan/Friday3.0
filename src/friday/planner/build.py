@@ -365,7 +365,7 @@ def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> di
     for item in inp.items:
         if item.when == "fixed" or item.id in parents or item.status != "todo":
             continue
-        engine_item = to_engine_item(item, inp, grid, by_id, fixed, exams)
+        engine_item = to_engine_item(item, inp, grid, by_id, fixed)
         if engine_item is not None:
             out[engine_item.key] = engine_item
     known = subjects(i.title for i in out.values())  # one course for a stretch (same_course), as Insights reads them
@@ -381,6 +381,10 @@ def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> di
     for engine_item in out.values():
         engine_item.depends_on = dependency_specs(id_of(engine_item.key), dependencies, out, steps)
     hold_while_running(inp, out, dependencies, steps)
+    due_by_locks(inp, out, grid.now)
+    for item in inp.items:
+        if (engine_item := out.get(key_of(item.id or 0))) is not None:
+            keep_off_exams(engine_item, item, exams, inp.settings, grid.now)
     return out
 
 
@@ -403,8 +407,42 @@ def hold_while_running(
                 waiting.release_utc = max(waiting.release_utc or over, over)
 
 
+def due_by_locks(inp: BuildInput, items: Mapping[str, EngineItem], now: int) -> None:
+    """A to-do locked in place is fixed in time as an event is (26 Nov, the random worlds: a to-do locked at 7pm was
+    made to wait for a 4-hour one, which Friday planned a week later, after it, saying nothing): what it waits on is
+    due by its lock, and what that waits on in turn by the latest it can start (23 Dec, the audit: only the waits you
+    set by hand counted, and one link back, so a project's steps were planned after the one you locked). When there's
+    no room for that, the plan says so (assemble.py lock_waits). Not for the waits Friday adds of its own accord:
+    locking those was your choice (WAITS_ADDED). What waits on a locked one, the engine starts after it anyway."""
+    locks = {k: spans[0][0] for k in items if (spans := locked_spans(inp, id_of(k), now))}
+    order, _ = topological(Waits({k: tuple(d.key for d in it.depends_on) for k, it in items.items()}), sorted(items))
+    start_by: dict[str, int] = {}  # by when each must have begun
+    for key in reversed(order):  # what waits before what it waits for
+        item = items[key]
+        starts = [t for t in (locks.get(key), start_by.get(key)) if t is not None]
+        if not starts:
+            continue
+        for dep in item.depends_on:
+            if dep.why in WAITS_ADDED or dep.required <= 0 or dep.key not in items:
+                continue
+            source, by = items[dep.key], min(starts) - dep.lag_min
+            source.due_utc = min(source.due_utc, by) if source.due_utc is not None else by
+            begin = by - source.need * UNIT_MIN
+            start_by[dep.key] = min(start_by.get(dep.key, begin), begin)
+
+
+def keep_off_exams(
+    engine_item: EngineItem, item: Item, exams: list[tuple[int, int, str, int]], settings: Mapping[str, Any], now: int
+) -> None:
+    """Exam focus, once its due is settled (`due_by_locks`), and its pacing from there."""
+    engine_item.focus_utc = focus_until(item, engine_item.due_utc, exams, settings, now)
+    if engine_item.focus_utc is not None:
+        engine_item.pacing_start_utc = max(engine_item.release_utc or engine_item.focus_utc, engine_item.focus_utc)
+
+
 def open_steps(inp: BuildInput, items: Mapping[str, EngineItem]) -> dict[int, list[int]]:
-    """Each project's planned steps, all the way down: what a wait on the whole project waits for."""
+    """Each project's planned steps, all the way down, and those running by themselves now: what a wait on the whole
+    project waits for."""
     kids: dict[int, list[int]] = {}
     for item in inp.items:
         if item.parent_id is not None and item.id is not None:
@@ -421,6 +459,7 @@ def open_steps(inp: BuildInput, items: Mapping[str, EngineItem]) -> dict[int, li
     return out
 
 
+WAITS_ADDED = frozenset({"short_term", "part"})  # waits no one set: Friday's own order for work you left free
 SHORT_TERM_DAYS = 7  # short-term work due within this long comes before any long-term work
 
 
@@ -561,13 +600,6 @@ def window(item: Item, inp: BuildInput, by_id: Mapping[int, Item], fixed: Mappin
         if dep.depends_on_id == item.id and dep.item_id in fixed:  # `before:` an event
             event_start = parse_utc(fixed[dep.item_id].start_utc)  # type: ignore[arg-type]
             due = min(due, event_start - dep.lag_min) if due is not None else event_start - dep.lag_min
-        # A to-do locked in place is fixed in time as an event is (26 Nov, the random worlds: a to-do locked at 7pm
-        # was made to wait for a 4-hour one, which Friday planned a week later, after it, saying nothing): what it
-        # waits on is due by its lock, and when there's no room for that the plan says so (assemble.py lock_waits).
-        # What waits on a locked one, the engine already starts after it, as after any work it waits on.
-        if dep.depends_on_id == item.id and (spans := locked_spans(inp, dep.item_id, now)):
-            by = spans[0][0] - dep.lag_min
-            due = min(due, by) if due is not None else by
     return release, exam_due(item, due, fixed, now)
 
 
@@ -647,12 +679,12 @@ def top_project(item: Item, by_id: Mapping[int, Item]) -> int | None:
 
 
 def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item],
-                   fixed: Mapping[int, Item], exams: list[tuple[int, int, str, int]]) -> EngineItem | None:  # fmt: skip
-    return with_amount(described(item, inp, grid, by_id, fixed, exams), item, inp)
+                   fixed: Mapping[int, Item]) -> EngineItem | None:  # fmt: skip
+    return with_amount(described(item, inp, grid, by_id, fixed), item, inp)
 
 
 def described(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item],
-              fixed: Mapping[int, Item], exams: list[tuple[int, int, str, int]]) -> EngineItem:  # fmt: skip
+              fixed: Mapping[int, Item]) -> EngineItem:  # fmt: skip
     """An item as the engine and its rules see it, but for how much of it there is to plan (`with_amount`)."""
     release, due = window(item, inp, by_id, fixed, grid.now)
     progress = inp.progress_units.get(item.id, 0)
@@ -661,8 +693,6 @@ def described(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item]
     tentative = item.certainty == "tentative"
     top = top_project(item, by_id)
     split = held_split(item, inp, progress)
-    focus = focus_until(item, due, exams, inp.settings, grid.now)
-    starts = max((t for t in (release, focus) if t is not None), default=None)
     engine_item = EngineItem(
         key=key_of(item.id), title=item.title, norm_title=identity_text(norm(item.title, inp.settings["text"].rules())),
         area=inp.areas.get(item.area_id) if item.area_id is not None else None, tags=tuple(item.tags),
@@ -678,8 +708,8 @@ def described(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item]
         progress=progress,
         window_is_hard=tentative or item.amount in ("elastic", "target") or expires(item, inp.settings),
         pacing=pacing_of(item, top, inp, by_id, preset),
-        pacing_start_utc=starts if starts is not None else created, project=top,
-        focus_utc=focus, capped=counts_toward_most(item, inp),
+        pacing_start_utc=release if release is not None else created, project=top,
+        capped=counts_toward_most(item, inp),
         travel_before=math.ceil((item.buffer_before_min or 0) / UNIT_MIN),
         travel_after=math.ceil((item.buffer_after_min or 0) / UNIT_MIN),
     )  # fmt: skip
@@ -1051,7 +1081,7 @@ def done_today(inp: BuildInput, grid: Grid, items: Mapping[str, EngineItem],
     for item_id, units in inp.progress_today_units.items():
         if units > 0 and item_id in known:
             in_plan = items.get(key_of(item_id))
-            out.append((in_plan or described(known[item_id], inp, grid, by_id, fixed, []), units))  # type: ignore[arg-type]
+            out.append((in_plan or described(known[item_id], inp, grid, by_id, fixed), units))  # type: ignore[arg-type]
     return out
 
 
