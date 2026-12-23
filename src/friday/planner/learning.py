@@ -16,7 +16,7 @@ from friday.engine.sampler import sample
 from friday.engine.scheduler import current_owner
 from friday.learn.proposals import template_features
 from friday.planner.assemble import PlannedBlock, planned_blocks, totals_by_day
-from friday.planner.snapshot import Snapshot
+from friday.planner.snapshot import Snapshot, at_your_weights
 from friday.planner.solve import prepared_problem
 
 # Stability is the planner's own concern, not a taste; travel time around events isn't weighed at all.
@@ -64,7 +64,7 @@ def day_versions(snapshot: Snapshot, day: date, n: int = 6, seed: int = 0) -> li
         out.append(
             DayVersion(
                 [view(b, titles, tz) for b in on_day],
-                {r: totals.get(r, 0) / problem.scale for r in rules},
+                at_your_weights(totals, rules, problem.scale, snapshot.weighed),
                 template_features(
                     [(local(b.start_utc, tz), local(b.end_utc, tz), energy.get(b.item_id)) for b in on_day]
                 ),

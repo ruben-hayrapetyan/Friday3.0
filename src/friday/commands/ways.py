@@ -13,7 +13,7 @@ from friday.commands.registry import Ctx, command, query
 from friday.core.time import format_utc, parse_utc
 from friday.planner.assemble import AssembledPlan
 from friday.planner.learning import learnable
-from friday.planner.snapshot import take_snapshot
+from friday.planner.snapshot import at_your_weights, read_snapshot, take_snapshot
 from friday.planner.store import current_plan, kv_get
 from friday.planner.views import WAY_TRIES, signature
 from friday.planner.views import other_way as find_way
@@ -112,6 +112,7 @@ def other_way_pick(ctx: Ctx, inp: OtherWayPickInput) -> Changed:
         old = before["weights"]
         weights = {r: old.get(r, 1.0) * inp.weights.get(r, 1.0) for r in {*old, *inp.weights}}
         seed += before.get("seed", 0)
+    now = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id).weighed  # before this pick: the way was made on top of it
     ctx.db.upsert(
         "kv",
         {"user_id": ctx.user_id, "key": "other_way"},
@@ -119,12 +120,14 @@ def other_way_pick(ctx: Ctx, inp: OtherWayPickInput) -> Changed:
     )
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "next_cold"}, {"value": json.dumps(True)})
     saved = current_plan(ctx.conn, ctx.user_id)
-    current = json.loads(saved["report"]).get("rule_totals", {}) if saved else {}
+    current = json.loads(saved["report"]) if saved else {}
     scale = ctx.settings["engine"].scale
     rules = learnable(ctx.settings)
 
-    def features(totals: dict[str, int]) -> str:
-        return json.dumps({"rules": {r: totals.get(r, 0) / scale for r in rules}})
+    def features(totals: dict[str, int], times: dict[str, float]) -> str:
+        return json.dumps({"rules": at_your_weights(totals, rules, scale, times)})
+
+    way = {r: now.get(r, 1.0) * inp.weights.get(r, 1.0) for r in rules}
 
     ctx.db.insert(
         "comparisons",
@@ -132,8 +135,8 @@ def other_way_pick(ctx: Ctx, inp: OtherWayPickInput) -> Changed:
             "asked_utc": ctx.now_text,
             "plan_a": "{}",
             "plan_b": "{}",
-            "features_a": features(inp.rule_totals),
-            "features_b": features(current),
+            "features_a": features(inp.rule_totals, way),
+            "features_b": features(current.get("rule_totals", {}), current.get("weighed", now)),
             "answer": "a",
             "answered_utc": ctx.now_text,
             "source": "question",

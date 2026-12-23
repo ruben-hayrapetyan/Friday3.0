@@ -205,4 +205,5 @@ def nap_remove(ctx: Ctx, inp: NapRef) -> Changed:
     """A nap you didn't mean to record."""
     nap = nap_row(ctx, inp.id)
     ctx.db.delete("naps", {"id": inp.id})
-    return Changed(message=f"Removed the nap at {said(ctx, parse_utc(nap['start_utc']))}")
+    shown = to_local(parse_utc(nap["start_utc"]), ctx.zone_written(nap, nap["start_utc"]))  # as it was listed
+    return Changed(message=f"Removed the nap at {clock_time(shown)}")

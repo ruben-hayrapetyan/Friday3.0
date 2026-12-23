@@ -73,7 +73,9 @@ def test_a_rhythm_is_the_week_in_that_many_pieces_at_most_one_a_day() -> None:
     assert sittings(four_hours, 4) == {"daily_ceiling_units": 4, "max_chunk_units": 4, "min_chunk_units": 2}
     assert sittings(four_hours, 3) == {"daily_ceiling_units": 6, "max_chunk_units": 6, "min_chunk_units": 3}
     assert sittings({"target_units": 2}, 7)["min_chunk_units"] == 1  # never longer than a piece
-    assert sittings(four_hours, None) == {"daily_ceiling_units": None, "max_chunk_units": None}
+    # and at least the kind's own (23 Dec, the audit: a rhythm's shortest sitting stayed when it was taken off)
+    assert sittings(four_hours, None) == {"daily_ceiling_units": None, "max_chunk_units": None, "min_chunk_units": 2}
+    assert sittings(four_hours, None, least=3)["min_chunk_units"] == 3
 
 
 def test_a_goals_first_sitting_is_never_past_its_rhythm_or_longest_piece() -> None:

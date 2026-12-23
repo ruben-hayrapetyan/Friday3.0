@@ -9,7 +9,7 @@ import WidgetKit
 final class GlanceWriter {
     static let shared = GlanceWriter()
     private var poll: Timer?
-    private var written: Data?  // the last one left, its time aside
+    private var written: Data?  // the last one left, as the widgets draw it (`drawn`)
     private var handed: Date?  // when the phone link last handed one over
 
     func start() {
@@ -37,13 +37,21 @@ final class GlanceWriter {
         handed.map { now.timeIntervalSince($0) >= 90 } ?? true
     }
 
-    /// What to leave for the widgets: nil when it's the one left last (its time aside), so they aren't redrawn.
+    /// What to leave for the widgets: nil when they'd draw the same from it as from the one left last, so they aren't
+    /// redrawn.
     nonisolated static func packed(_ snapshot: [String: Any], after written: Data?) -> (steady: Data?, body: String)? {
-        let steady = PhoneLink.steady(snapshot)
+        let steady = drawn(snapshot)
         guard steady != written || steady == nil,
               let whole = try? JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys]),
               let body = LinkZone.packed(whole) else { return nil }
         return (steady, body)
+    }
+
+    /// The snapshot without what only ticks (PhoneLink.steady): the widgets work out what's on now from the plan and the
+    /// clock, and a timer's count from when it started. macOS allows so many redraws a day, and one each minute of a
+    /// timer, or of free time before the next thing, could leave none for a real change (23 Dec, the audit).
+    nonisolated static func drawn(_ snapshot: [String: Any]) -> Data? {
+        PhoneLink.steady(snapshot.filter { $0.key != "now" })
     }
 
     private func write(_ snapshot: [String: Any]) {

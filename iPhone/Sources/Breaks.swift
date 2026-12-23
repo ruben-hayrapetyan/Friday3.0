@@ -54,7 +54,7 @@ struct BreakDaySheet: View {
                 if let day, let v = day.vacation {
                     Section {
                         if day.items.isEmpty {
-                            Text(v.mode == "off" ? "Off: nothing planned today." : "Nothing to do.").foregroundStyle(.secondary)
+                            Text(Lists.breakEmpty(v)).foregroundStyle(.secondary)
                         }
                         ForEach(day.items, id: \.itemId) { thing in row(thing) }
                     } header: {

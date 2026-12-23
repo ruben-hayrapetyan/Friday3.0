@@ -137,6 +137,11 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(app.buttons["Forgot to stop?"].waitForExistence(timeout: 5))
         app.buttons["Forgot to stop?"].tap()
         XCTAssert(app.buttons["Stop then"].waitForExistence(timeout: 5) && app.buttons["Done then"].exists, "stopped or done, then")
+        // 23 Dec, the audit: a time later than now is yesterday's, before it started: said, and not to be saved
+        app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "11")
+        XCTAssert(app.staticTexts["fix.note"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["fix.note"].label, "You started at 1:30pm. Pick a time after that.")
+        XCTAssertFalse(app.buttons["Stop then"].isEnabled || app.buttons["Done then"].isEnabled, "not before it started")
         app.buttons["Cancel"].tap()
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
     }
@@ -246,6 +251,24 @@ final class FridayPhoneScreenTests: XCTestCase {
                   "before the days it has")
     }
 
+    func testAGlancesTapClosesWhatsOpenOverTheDay() {
+        // 23 Dec, the audit: with the Now sheet left open, a widget's next thing opened its day under it
+        app.staticTexts["now.title"].tap()
+        let sheet = app.staticTexts["now.sheet.title"]
+        XCTAssert(sheet.waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "friday://day/2026-11-13")!)
+        XCTAssert(sheet.waitForNonExistence(timeout: 10), "the Now sheet, closed")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13")
+        let gym = block("Gym")
+        XCUIDevice.shared.system.open(URL(string: "friday://today")!)
+        XCTAssert(gym.waitForExistence(timeout: 10))
+        gym.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
+        XCTAssert(app.buttons["Lock here"].waitForExistence(timeout: 5), "its card")
+        XCUIDevice.shared.system.open(URL(string: "friday://now")!)
+        XCTAssert(sheet.waitForExistence(timeout: 10), "the live timer's tap: the Now sheet, once the card has gone")
+        XCTAssertFalse(app.buttons["Lock here"].exists)
+    }
+
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
         // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
         let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")
@@ -300,8 +323,14 @@ final class FridayPhoneScreenTests: XCTestCase {
         let row = app.descendants(matching: .any)["due.row"]
         XCTAssert(row.waitForExistence(timeout: 30), "the due row")
         XCTAssertFalse(app.buttons["due.count"].exists, "not both")
-        XCTAssert(app.buttons["Mark Research paper done"].exists, "ticked off there")
+        let tick = app.buttons["Mark Research paper done"]
+        XCTAssert(tick.exists, "ticked off there")
         shot("due-row")
+        tick.tap()  // 23 Dec, the audit: after Undo it stayed crossed out, its circle dead
+        XCTAssert(tick.waitForNonExistence(timeout: 3), "ticked: gone at once")
+        XCTAssert(app.buttons["Undo"].waitForExistence(timeout: 5))
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssert(tick.waitForExistence(timeout: 5) && tick.isEnabled, "and back whole")
         app.buttons.matching(NSPredicate(format: "identifier == 'due.open' AND label BEGINSWITH %@", "Research paper")).firstMatch.tap()
         XCTAssert(title.waitForExistence(timeout: 5), "opened there")
     }

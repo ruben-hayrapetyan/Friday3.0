@@ -76,6 +76,14 @@ enum OtherWays {
         }
     }
 
+    /// Whether they're planned afresh as they're opened (finding.ts stale): none yet, a failure, or found over ten minutes
+    /// ago, as your week has moved on (23 Dec, the audit: the morning's ways came back in the evening as if new).
+    static func stale(_ f: Finding?, now: Date) -> Bool {
+        guard let f else { return true }
+        if case .failed = f.state { return true }
+        return f.state != .planning && now.timeIntervalSince(f.began) > 600
+    }
+
     /// The line under the title, and once it's slow, that you needn't wait (the Mac's: "Friday says when they're
     /// ready"; on the phone the search goes on with the sheet closed, and shows when it's opened again).
     static func heading(_ f: Finding, now: Date) -> (String, String?) {
@@ -85,7 +93,9 @@ enum OtherWays {
             let ready = f.ways.isEmpty ? "Each shows here as it's ready" : "\(f.ways.count) of \(f.wanted) ready"
             let note = now.timeIntervalSince(f.began) >= 8 ? "You can close this: the ways keep coming while it's closed." : nil
             return ("Planning your week two more ways\(each). \(ready).", note)
-        case .done, .stopped:
+        case .stopped:
+            return (f.ways.isEmpty ? "Stopped." : "Stopped: the ways found so far.", nil)
+        case .done:
             switch f.ways.count {
             case 0: return ("No other way would change much.", nil)
             case 1: return ("Another way to plan your week.", nil)
@@ -99,6 +109,6 @@ enum OtherWays {
     /// A way's facts, as the Mac's card tags them: its hours, sittings, and how many would be late.
     static func tags(_ way: Way) -> [String] {
         let hours = way.hours == way.hours.rounded() ? String(Int(way.hours)) : String(way.hours)
-        return ["\(hours) h", "\(way.sessions) sittings", way.late.isEmpty ? "nothing late" : "\(way.late.count) late"]
+        return ["\(hours) h", "\(way.sessions) sitting\(way.sessions == 1 ? "" : "s")", way.late.isEmpty ? "nothing late" : "\(way.late.count) late"]
     }
 }

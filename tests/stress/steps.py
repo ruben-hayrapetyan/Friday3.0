@@ -37,7 +37,7 @@ LEFT_OUT = {
     **dict.fromkeys((
         "update_check", "update_later", "update_start", "update_status", "update_stop", "update_test_invite",
         "update_test_join", "update_test_leave", "whats_new_seen", "token_add", "token_remove", "report",
-        "shortcuts_report", "terms_accept", "phone_forget", "phone_link_report", "phone_set",
+        "mac_plan_report", "shortcuts_report", "terms_accept", "phone_forget", "phone_link_report", "phone_set",
     ), APP),
     "import_chroma_colors": FILES, "import_personal": FILES,
     "replan": "the plan step does it, as the app's worker does",

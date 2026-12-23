@@ -234,6 +234,26 @@ describe("the add line", () => {
     expect(sent.body).toMatchObject({ text: "water plants", every: "rrule:FREQ=WEEKLY;COUNT=10", per_window: 2 })
   })
 
+  // 23 Dec, the audit: "gym every blue moon" was added once, and "essay due flurbday 5pm" as an event today at 5pm,
+  // neither with a word about it.
+  it("says what of the line Friday doesn't know, until it's put right or set by its chip", async () => {
+    const { user } = await todo()
+    const line = screen.getByLabelText("Add anything else…")
+    await user.type(line, "gym every blue moon ~1h")
+    expect(await screen.findByText("“every blue” isn't a repeat Friday knows, so it won't repeat")).toBeTruthy()
+    await user.click(chip("How often it comes back"))
+    await user.click(within(panel("How often it comes back")).getByRole("button", { name: "Every month" }))
+    expect(screen.queryByText(/Friday knows/)).toBeNull()
+    await user.keyboard("{Escape}")
+    await user.clear(line)
+    await user.type(line, "essay due flurbday 5pm")
+    expect(await screen.findByText("“flurbday” isn't a day Friday knows, so it has no due")).toBeTruthy()
+    await user.clear(line)
+    await user.type(line, "essay due friday, 2h")
+    await waitFor(() => expect(chip("When it's due").textContent).toMatch(/^Due /))
+    expect(screen.queryByText(/Friday knows/)).toBeNull()
+  })
+
   it("clears the line with Escape, and a second Escape leaves it", async () => {
     const { user } = await todo()
     const line = screen.getByLabelText("Add a reading…") as HTMLInputElement

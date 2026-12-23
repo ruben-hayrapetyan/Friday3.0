@@ -89,13 +89,12 @@ def test_requests_inside_the_debounce_make_one_solve(app: App, worker: Superviso
 def test_a_newer_request_cancels_the_running_solve(app: App, worker: Supervisor) -> None:
     huge_budget(app)
     worker.request(0)
-    wait_for(lambda: worker.job)
+    stale = wait_for(lambda: worker.job)
     app.do("settings_set", key="engine", value={"chains": 2, "step_budgets": [
         {"max_items": 1000, "cold": 20_000, "warm": 20_000}]})  # fmt: skip
-    began = time.monotonic()
     worker.request(0)
     wait_for(lambda: plans(app))
-    assert time.monotonic() - began < 30
+    assert stale.cancelled
     assert [p["generation"] for p in plans(app)] == [generation(app.conn)]  # the stale solve was never saved
 
 
