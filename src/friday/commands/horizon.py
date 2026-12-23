@@ -139,12 +139,18 @@ def project_out(
     as far as it goes, so it isn't "Not planned yet", and behind (8 Dec)."""
     parents = {c.parent_id for c in tree}
     leaves = [c for c in tree if c.id not in parents] or [project]
-    open_leaves = [c for c in leaves if c.status == "todo" and (c.remaining_min or 0) > 0]
+    now = ctx.local(ctx.now_text) or ""
+    # Yours to finish: a step not ticked off is open though its time is used up (23 Dec, the audit: timed past its
+    # estimate, it left its project "Done" beside "1 of 2 steps done"). An event is, until it's over.
+    todo = [c for c in leaves if c.status == "todo" and not (c.when == "fixed" and (c.end or "") <= now)]
+    open_leaves = [c for c in todo if (c.remaining_min or 0) > 0]
     planned = [finish[c.id] for c in open_leaves if c.id in finish]
     late = any(
         c.id in finish and (c.due or project.due) and finish[c.id] > (c.due or project.due or "") for c in open_leaves
     ) or any(c.id in (short or set()) for c in open_leaves)
-    if not open_leaves:
+    used_up = [c for c in todo if c not in open_leaves and c.when != "fixed"]  # late once its due has gone by
+    late = late or any((c.due or project.due or now) < now for c in used_up)
+    if not todo:
         status = "done"
     elif any(c.id not in finish and c.id not in (short or set()) for c in open_leaves):
         status = "unplanned"  # nothing of it planned, and not for want of room
