@@ -85,3 +85,14 @@ def test_date_and_time_join_with_a_space_or_an_at_sign() -> None:
 def test_a_date_with_its_year_that_isnt_a_day_is_none() -> None:
     assert parse_date_word("2/30/2026", TODAY) is None
     assert parse_date_word("2/28/26", TODAY) == date(2026, 2, 28)
+
+
+def test_a_day_of_the_month_wherever_a_date_is_given() -> None:
+    """23 Dec, after the audit: a pace "until the 25th", or a start "the 25th 3pm", as quick add reads them."""
+    assert read_date(["the", "25th"], 0, TODAY) == (date(2026, 10, 25), 2)
+    assert read_date(["1st"], 0, TODAY) == (date(2026, 11, 1), 1)
+    assert read_date(["the", "25th", "of", "dec"], 0, TODAY) == (date(2026, 12, 25), 4)
+    assert read_date(["fri", "dec", "25"], 0, TODAY) == (date(2026, 12, 25), 3)
+    assert read_date(["thu", "dec", "25"], 0, TODAY) is None  # it's a Friday
+    assert read_moment(["the", "25th", "3pm"], 0, TODAY) == (date(2026, 10, 25), 900, 3)
+    assert read_date(["fri", "sat"], 0, TODAY) == (date(2026, 10, 23), 1)

@@ -143,7 +143,8 @@ def test_feb_29_in_the_year_before_a_leap_year() -> None:
     assert read("leap party feb 29 3pm", before).fields["start_local"] == "2028-02-29T15:00"
     assert read("leap party 2/29 3pm", before).fields["start_local"] == "2028-02-29T15:00"
     assert "due_local" not in read("oct 32", before).fields
-    assert "due_local" not in read("feb 29").fields  # Oct 2026: neither this year nor next has one
+    # 23 Dec, asked for after the audit: the next one there is, not none ("party feb 29 7pm" was today at 7pm)
+    assert read("party feb 29").fields["due_local"] == "2028-02-29T23:59"
 
 
 # Dinner is in the evening.
