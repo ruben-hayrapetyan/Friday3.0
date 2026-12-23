@@ -108,11 +108,12 @@ def edf(jobs: list[Job], free: list[Interval]) -> EdfResult:
     return EdfResult(finish, l_max, pieces)
 
 
-def latest_starts(jobs: list[Job], free: list[Interval]) -> dict[str, int]:
+def latest_starts(jobs: list[Job], free: list[Interval], now: int | None = None) -> dict[str, int]:
     """Each job's latest start, from EDF run backwards (an as-late-as-possible schedule).
 
     In reversed time due dates act as releases, and the job with the latest original release goes first. A job
-    that can't fit gets a start before its release, so its slack is negative.
+    that can't fit gets a start before its release and before `now`, so its slack is negative (23 Dec, the audit: with
+    both its release and the first free time still ahead it had time in hand, and was "start now", not "won't fit").
     """
     free = merge(free)
     if not jobs:
@@ -125,7 +126,8 @@ def latest_starts(jobs: list[Job], free: list[Interval]) -> dict[str, int]:
     for j in jobs:
         pieces = result.pieces[j.key]
         if sum(b - a for a, b in pieces) < j.minutes:
-            out[j.key] = min(j.release, free[0][0] if free else j.release) - 1
+            starts = [j.release, free[0][0] if free else j.release, j.release if now is None else now]
+            out[j.key] = min(starts) - 1
         else:
             out[j.key] = big - max(b for _, b in pieces)
     return out
@@ -150,7 +152,7 @@ class Slack:
 
 def slack(inp: ExecutorInput) -> dict[str, Slack]:
     out = {}
-    for key, start in latest_starts(inp.jobs, inp.free).items():
+    for key, start in latest_starts(inp.jobs, inp.free, inp.now).items():
         free = sum(min(hi, start) - lo for lo, hi in inp.free if lo < start)
         out[key] = Slack(start, start - inp.now, free)
     return out

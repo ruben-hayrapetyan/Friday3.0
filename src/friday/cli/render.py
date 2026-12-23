@@ -229,6 +229,9 @@ def now(result: dict[str, Any]) -> list[str]:
     if result["swaps"]:
         lines.append("Safe to switch to:  " + " · ".join(s["title"] for s in result["swaps"]))
     for alert in result["alerts"]:
+        if alert["kind"] == "triage":  # its latest start is gone by: it can't be finished in time (23 Dec)
+            lines.append(f"! Doesn't fit before its due:  {alert['title']}")
+            continue
         latest = moment(alert["latest_start"])
         lines.append(f"! Start by {latest:%a} {at(latest)}:  {alert['title']} ({alert['kind']})")
     if result["fits"] and not result["current"]:

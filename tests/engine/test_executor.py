@@ -177,6 +177,16 @@ def test_alerts_say_soon_start_now_or_triage_by_slack() -> None:
     assert kinds == {"item:1": "soon", "item:2": "start_now", "item:3": "triage"}
 
 
+def test_work_that_cant_fit_is_never_said_to_be_startable_in_time() -> None:
+    """23 Dec, the audit: at 1pm, in class until 3, homework you get at 2 that takes 2 hours and is due at 4 can't fit.
+    Its latest start came out a minute before 2pm, still ahead, so it was "start now" instead of not fitting."""
+    now, due = 13 * 60, 16 * 60
+    inp = ExecutorInput(now, [(15 * 60, 20 * 60)], [Job("hw", 14 * 60, due, 120, 3.0, 0)])
+    assert slack(inp)["hw"].minutes < 0
+    late = ExecutorInput(now, [(15 * 60, 20 * 60)], [Job("hw", 12 * 60, due, 120, 3.0, 0)])
+    assert slack(late)["hw"].latest_start == 12 * 60 - 1  # out before now: as before
+
+
 def test_provisional_placement_keeps_unchanged_blocks_and_places_new_work_by_deadline() -> None:
     kept = item("chore", 1)
     pinned = item("chore", 2)
