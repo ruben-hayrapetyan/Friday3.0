@@ -1,9 +1,11 @@
 """GitHub (C106), glass box against its stand-in: the open issues assigned to you and the pull requests whose review
 is asked of you, nobody else's, a milestone's day as the due, a review titled as one, pages followed; read only."""
 
+import httpx
 import pytest
 
 from friday.integrations import github
+from friday.integrations.base import ConnectorError
 from tests.integrations.fake_github import HARNESS, FakeGitHub
 
 
@@ -50,3 +52,14 @@ def test_search_stops_at_the_thousand_results_github_gives() -> None:
         fake.add(f"Issue {n}")
     assert len(connector(fake).read()) == github.MOST
     assert len([r for r in fake.requests if "is:issue" in r.url.params["q"]]) == github.MOST // 100
+
+
+def test_a_search_github_didnt_finish_is_a_failed_read_not_fewer_issues() -> None:
+    """23 Dec, the audit: GitHub gives what it found when its search runs out of time (`incomplete_results`), and the
+    issues left out were marked done here for good."""
+    part = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"total_count": 2, "incomplete_results": True, "items": []})
+    )
+    with pytest.raises(ConnectorError, match="didn't finish") as said:
+        github.GitHub(HARNESS.token, {}, part).read()
+    assert said.value.problem == "down"
