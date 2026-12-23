@@ -384,15 +384,23 @@ class SameCourse(Rule):
                     yield Measure(f"{self.name}:{course}@{s}", expr, "count", (Hinge("above", 1, 1.0),))
 
 
+def window_share(item: Any, now: int, end: int) -> float:
+    """How much of a goal's amount is asked for by `end`: the part of its time (a week, for a weekly goal) that's before
+    it, from where that time began for you: its start, or the day you made it if that's later ("the rest of this week
+    counts pro rata"). Never from now (23 Dec, the audit: scaled by the days left while all that was done still counted
+    against it, Guitar's 10 hours with 5 done asked for 30 minutes more on Thursday, with the days to Sunday free)."""
+    if item.due_utc is None:
+        return 1.0
+    known = [t for t in (item.release_utc, item.began_utc) if t is not None]
+    began = max(known, default=now)
+    full = item.due_utc - (item.release_utc if item.release_utc is not None else began)
+    return max(0.0, min(1.0, (min(item.due_utc, end) - began) / full)) if full > 0 else 1.0
+
+
 def window_share_and_growth(problem: Any, item: Any) -> tuple[float, float, float]:
-    """(share of the target's window inside the horizon, mean amount factor, mean weight factor) over its days."""
+    """(share of the target asked for inside the horizon, mean amount factor, mean weight factor) over its days."""
     grid = problem.grid
-    release = grid.now if item.release_utc is None else max(item.release_utc, grid.now)
-    end = grid.horizon_end if item.due_utc is None else min(item.due_utc, grid.horizon_end)
-    full = None
-    if item.due_utc is not None:
-        full = item.due_utc - (item.release_utc if item.release_utc is not None else grid.now)
-    share = 1.0 if not full or full <= 0 else max(0.0, min(1.0, (end - release) / full))
+    share = window_share(item, grid.now, grid.horizon_end)
     days = {grid.slots[s].day for s in item.allowed} or {0}
     # an ongoing project's priority takes more or less of the pace (budget_factor; weight 1 is the pace as it is)
     amount = float(np.mean([budget_factor(problem.scales[d].target_amount, item.priority) for d in days]))

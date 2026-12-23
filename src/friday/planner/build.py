@@ -33,6 +33,7 @@ from friday.core.time import (
     night_utc,
     parse_utc,
     planning_date,
+    planning_day_start_utc,
     wake_utc,
 )
 from friday.engine.problem import DepSpec, EngineItem, FixedOcc, Night, Problem
@@ -603,7 +604,8 @@ def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, 
         importance=importance(item, inp.settings["kind_order"], inp.settings["short_term_first"])
         * fading(item, inp.settings, grid.now),
         firmness=firmness_of(item, by_id),
-        amount=item.amount, release_utc=release, due_utc=due, shape="split" if split else item.shape,
+        amount=item.amount, release_utc=release, due_utc=due, began_utc=day_began(created, inp),
+        shape="split" if split else item.shape,
         min_chunk=split or (1 if item.shape == "one_sitting" else shortest_piece(item, inp, progress)),
         max_chunk=item.max_chunk_units, chunk_cost=sitting_cost(item, inp.settings),
         tentative=tentative,
@@ -617,6 +619,15 @@ def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, 
     if item.preset == "Routine" and item.amount == "elastic" and MEAL.search(item.title) and release and due:
         engine_item.meal_window = (release, due)  # how far it may reach is settled once events are known: meal_room
     return with_amount(engine_item, item, inp)
+
+
+def day_began(t: int | None, inp: BuildInput) -> int | None:
+    """When the planning day holding `t` began."""
+    if t is None:
+        return None
+    time = inp.settings["time"]
+    start = minutes_of(time.day_start)
+    return planning_day_start_utc(planning_date(t, time.timezone, start), time.timezone, start)
 
 
 def held_split(item: Item, inp: BuildInput, progress: int) -> int | None:

@@ -66,6 +66,7 @@ class EngineItem:
     progress: int = 0
     progress_by_week: dict[int, int] = field(default_factory=dict)
     release_utc: int | None = None  # None = now
+    began_utc: int | None = None  # target: when the day you made it began; its time counts from there if that's later
     due_utc: int | None = None
     window_is_hard: bool = False
     cutoff_utc: int | None = None  # never planned at or after: late work's last chance ("done before sunday")
