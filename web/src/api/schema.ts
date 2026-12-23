@@ -3295,7 +3295,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Items that fit a gap (until the next block when no length is given), safe, best first. */
+        /** What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first. */
         get: operations["fits"];
         put?: never;
         post?: never;
@@ -5822,7 +5822,7 @@ export interface components {
         DoneResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["ItemResult"];
+            result: components["schemas"]["ItemDone"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;
@@ -7065,6 +7065,12 @@ export interface components {
             note?: string | null;
             /** Cut */
             cut?: string | null;
+        };
+        /** ItemDone */
+        ItemDone: {
+            item: components["schemas"]["ItemOut"];
+            /** Finished Project */
+            finished_project?: string | null;
         };
         /** ItemIds */
         ItemIds: {
@@ -21187,6 +21193,7 @@ export interface operations {
         parameters: {
             query?: {
                 minutes?: number | null;
+                start?: string | null;
             };
             header?: never;
             path?: never;

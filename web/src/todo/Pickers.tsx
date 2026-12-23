@@ -6,11 +6,11 @@ import { query } from "@/api/client"
 import { Chip, Icon, Seg, useMenuClose } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useSteps } from "@/hooks/useSteps"
-import { clockTime, dayLabel, dur, parseLength, weekday } from "@/lib/format"
+import { clockTime, dayLabel, dur, monthDay, parseLength, weekday } from "@/lib/format"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { addDays, fromMin, toMin } from "@/lib/time"
 import { fitHint } from "@/lib/fitHint"
-import { timesSaid } from "@/shell/repeats"
+import { splitCount, timesSaid } from "@/shell/repeats"
 
 const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -32,6 +32,11 @@ export function ListPicker<T>({ options, value, onPick }: { options: PickOption<
   )
 }
 
+/** The end of the day a due "today" means, and tonight's: Friday's day, or once that's over (after midnight, before your
+ * day start) the day that's begun, as the add line reads it (core/quickadd.py; 23 Dec, the audit: it was 11:59pm of the
+ * day before, already past). */
+const endToday = (today: string, now: string): string => (`${today}T23:59` < now ? `${now.slice(0, 10)}T23:59` : `${today}T23:59`)
+
 const dowOf = (date: string) => (new Date(toMin(date) * 60000).getUTCDay() + 6) % 7 // Monday is 0
 
 // A day's names as typed, Monday first: read here, at once, the way the server reads them (its next one, today
@@ -41,13 +46,17 @@ const DAY_NAMES = [/^mon(day)?$/, /^tue(s|sday)?$/, /^wed(s|nesday)?$/, /^thu(r|
 
 /** "in 3 days", "in 2 hours", "eod", and the plain days ("today", "tomorrow", "fri", "this fri"), each at the end of
  * the day: what's read without asking the server. Null otherwise. `today` is Friday's day, which starts at your day
- * start: before then, "today" is the day the Today button means (12 Nov: at 00:30 the two named different days). */
+ * start: before then, "today" is the day the Today button means (12 Nov: at 00:30 the two named different days), and
+ * never one already past (`endToday`); a weekday gone by is next week's. */
 export function readRelative(text: string, now: string, today = now.slice(0, 10)): string | null {
   const t = text.trim().toLowerCase().replace(/\s+/g, " ")
-  if (/^(eod|end of (the )?day|tonight|midnight|today|tod)$/.test(t)) return `${today}T23:59`
+  if (/^(eod|end of (the )?day|tonight|midnight|today|tod)$/.test(t)) return endToday(today, now)
   if (/^(tomorrow|tmrw|tmr|tom|tmw)$/.test(t)) return `${addDays(today, 1)}T23:59`
   const day = DAY_NAMES.findIndex((name) => name.test(t.replace(/^this /, "")))
-  if (day >= 0) return `${addDays(today, (day - dowOf(today) + 7) % 7)}T23:59`
+  if (day >= 0) {
+    const due = `${addDays(today, (day - dowOf(today) + 7) % 7)}T23:59`
+    return due < now ? `${addDays(due.slice(0, 10), 7)}T23:59` : due
+  }
   const m = /^in\s+(\d+(?:\.\d+)?|an?|one)\s*(m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?)$/.exec(t)
   if (!m) return null
   const n = /^\d/.test(m[1]) ? Number(m[1]) : 1
@@ -83,6 +92,32 @@ export function useDueReading(text: string, now: string, today?: string): { due:
   return read.for === t ? { due: read.due, reading: false } : { due: undefined, reading: true }
 }
 
+/** The due picker's quick picks for a due of `value`, none already past. Each keeps the due's time of day while that's
+ * still to come (23 Dec, the audit: due yesterday at 2pm, Today pressed at 4pm was today at 2pm, late still). After
+ * midnight, before your day start, today's end is over: the day that's begun is offered as Tomorrow, as the rest of
+ * the page says it. */
+export function quickDues(value: string | null, today: string, now: string, inherited = false): [string, string | null][] {
+  const friday = addDays(today, (4 - dowOf(today) + 7) % 7 || 7)
+  const on = (day: string) => {
+    const kept = `${day}T${value?.slice(11, 16) || "23:59"}`
+    return kept > now ? kept : `${day}T23:59`
+  }
+  return [
+    ...(endToday(today, now).startsWith(today) ? [["Today", on(today)] as [string, string]] : []),
+    ["Tomorrow", on(addDays(today, 1))],
+    [`${weekday(friday)} ${Number(friday.slice(8, 10))}`, on(friday)],
+    ["In a week", on(addDays(today, 7))],
+    [inherited ? "With its project" : "No due date", null],
+  ]
+}
+
+/** What's typed in a due box and not entered yet: read, still being read, or not a day (`due` undefined). */
+export interface DueTyped {
+  text: string
+  due: string | null | undefined
+  reading: boolean
+}
+
 /** A due date typed the way you'd say it ("fri 5pm", "tomorrow", "oct 30", "in 3 days", "none"), read as you type and
  * set on Enter; quick picks for the usual ones. personal's DuePicker, in place of a month grid and a time box.
  * `value` is local `YYYY-MM-DDTHH:MM` or null. */
@@ -97,8 +132,10 @@ export function DuePicker(props: {
   onSend?: (due: string | null | undefined) => void // Shift-Enter: the due typed, if it reads, and send what it's for
   placeholder?: string
   inherited?: string | null // a step's project's due, which it has while it has none of its own
+  onTyped?: (typed: DueTyped | null) => void // what's typed and not entered, for a form whose own button uses it
+  mixed?: boolean // for several to-dos, whose dues differ: no one due to say or light
 }) {
-  const { value, today, onPick, onDone, autoFocus = true, onEnterEmpty, onSend, placeholder, inherited } = props
+  const { value, today, onPick, onDone, autoFocus = true, onEnterEmpty, onSend, placeholder, inherited, onTyped, mixed } = props
   const now = fromMin(useClock())
   const [text, setText] = useState("")
   const { due, reading } = useDueReading(text, now, today)
@@ -110,14 +147,8 @@ export function DuePicker(props: {
     if (waiting === "send") onSend?.(due)
     else if (due !== undefined) set(due)
   })
-  const friday = addDays(today, (4 - dowOf(today) + 7) % 7 || 7)
-  const quick: [string, string | null][] = [
-    ["Today", `${today}T23:59`],
-    ["Tomorrow", `${addDays(today, 1)}T23:59`],
-    [`${weekday(friday)} ${Number(friday.slice(8, 10))}`, `${friday}T23:59`],
-    ["In a week", `${addDays(today, 7)}T23:59`],
-    [inherited ? "With its project" : "No due date", null],
-  ]
+  const typed = text.trim()
+  useEffect(() => onTyped?.(typed ? { text: typed, due, reading } : null), [typed, due, reading, onTyped])
   const set = (v: string | null) => {
     onPick(v)
     setText("")
@@ -143,7 +174,8 @@ export function DuePicker(props: {
             else if (readable) set(due ?? null)
             else if (reading) setWaiting("enter")
           }
-          if (e.key === "Escape") (e.stopPropagation(), text ? setText("") : onDone?.())
+          // the words first; the box empty, it closes, or what it's in does (23 Dec, the audit: it swallowed the key)
+          if (e.key === "Escape" && (text || onDone)) (e.stopPropagation(), text ? setText("") : onDone?.())
         }}
         placeholder={placeholder ?? "fri 5pm, tomorrow, oct 30, in 3 days…"}
         aria-label="Due"
@@ -155,11 +187,11 @@ export function DuePicker(props: {
       <span data-due-reading style={{ fontSize: 12, color: text.trim() && !readable && !reading ? "var(--fr-due)" : "var(--color-neutral-400)" }}>
         {/* a step with none of its own is due with its project (27 Nov, a user's notes: "Mon 14 Dec 23:59, with its
             project" above "No due date yet.", the same due read two ways, reported in 0.6.4 too) */}
-        {!text.trim() ? (value ? dueSummary(value, today) : inherited ? `${dueSummary(inherited, today)}, with its project. A date here gives it its own.` : "No due date yet.") : reading ? "Reading…" : readable ? `→ ${dueSummary(due ?? null, today)} · Enter to set` : "Can’t read that. Try “fri 5pm” or “oct 30”."}
+        {!text.trim() ? (mixed ? "Each its own." : value ? dueSummary(value, today) : inherited ? `${dueSummary(inherited, today)}, with its project. A date here gives it its own.` : "No due date yet.") : reading ? "Reading…" : readable ? `→ ${dueSummary(due ?? null, today)} · Enter to set` : "Can’t read that. Try “fri 5pm” or “oct 30”."}
       </span>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {quick.map(([label, v]) => (
-          <Chip key={label} on={v === null ? value === null : value?.slice(0, 10) === v.slice(0, 10)} onClick={() => set(v === null || !value ? v : `${v.slice(0, 10)}T${value.slice(11, 16)}`)}>
+        {quickDues(value, today, now, !!inherited).map(([label, v]) => (
+          <Chip key={label} on={!mixed && (v === null ? value === null : value?.slice(0, 10) === v.slice(0, 10))} onClick={() => set(v)}>
             {label}
           </Chip>
         ))}
@@ -184,13 +216,21 @@ export function boxWidth(width: number, placeholder: string): string {
 }
 
 /** A length typed as people say it ("45", "1h30", "an hour and a half", "2–3 hours"; personal's reader),
- * with a live reading under it; it settles on Enter or leaving the box. */
-export function LengthInput({ value, onPick, width = 110, label = "Length", placeholder = "e.g. an hour and a half", fill = false }: { value: number | null; onPick: (v: number | null) => void; width?: number; label?: string; placeholder?: string; fill?: boolean }) {
+ * with a live reading under it; it settles on Enter or leaving the box, and Escape puts back what was there. Under
+ * `least` minutes it says so and keeps what you typed (23 Dec, the audit: "10m" read back, then Enter emptied the box
+ * with nothing saved or said). */
+export function LengthInput({ value, onPick, width = 110, label = "Length", placeholder = "e.g. an hour and a half", fill = false, least = 0 }: { value: number | null; onPick: (v: number | null) => void; width?: number; label?: string; placeholder?: string; fill?: boolean; least?: number }) {
   const [text, setText] = useState<string | null>(null)
   const typed = text === null ? null : parseLength(text)
+  const short = typed !== null && typed < least
+  // Enter and Escape in a list put the focus back on its button, which leaves the box before it's gone: nothing more to
+  // settle then (23 Dec, the audit: "100h" and Escape saved 100 hours; and 2h with Enter was sent twice)
+  const over = useRef(false)
   const settle = () => {
-    if (text !== null && typed !== null) onPick(typed)
+    const takes = text !== null && typed !== null && !short && !over.current
+    over.current = true
     setText(null)
+    if (takes) onPick(typed)
   }
   return (
     <span style={{ display: "inline-flex", flexDirection: "column", gap: 2, flex: "none", maxWidth: "100%", width: fill ? "100%" : undefined }}>
@@ -199,18 +239,21 @@ export function LengthInput({ value, onPick, width = 110, label = "Length", plac
         value={text ?? (value == null ? "" : dur(value))}
         placeholder={placeholder}
         aria-label={label}
-        aria-invalid={text !== null && text.trim() !== "" && typed === null}
-        onChange={(e) => setText(e.target.value)}
+        aria-invalid={text !== null && text.trim() !== "" && (typed === null || short)}
+        onChange={(e) => ((over.current = false), setText(e.target.value))}
         onBlur={settle}
         // a plain Enter that settles it goes no further: in a length field it had gone on to the field's own button,
         // which the focus had just come back to, and opened the list again (16 Nov). Shift-Enter still goes on: in the
         // add line it adds the to-do.
-        onKeyDown={(e) => e.key === "Enter" && (e.shiftKey || e.preventDefault(), settle())}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") ((over.current = true), setText(null))
+          if (e.key === "Enter") (e.shiftKey || e.preventDefault(), short || settle())
+        }}
         style={{ width: fill ? "100%" : boxWidth(width, placeholder), padding: "4px 8px", minHeight: 0 }}
       />
       {text !== null && text.trim() !== "" && (
-        <span className="tnum" style={{ fontSize: 11, color: typed === null ? "var(--fr-due)" : "var(--color-neutral-500)" }}>
-          {typed === null ? "Can't read that as a length" : `→ ${dur(typed)}`}
+        <span className="tnum" style={{ fontSize: 11, color: typed === null || short ? "var(--fr-due)" : "var(--color-neutral-500)" }}>
+          {typed === null ? "Can't read that as a length" : short ? `At least ${dur(least)}` : `→ ${dur(typed)}`}
         </span>
       )}
     </span>
@@ -282,19 +325,15 @@ export interface Repeat {
 
 const RRULE_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 const NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 /** How often it comes back: a few quick picks, chosen days, or a number of times a week. */
 export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Repeat) => void }) {
   const [mode, setMode] = useState<"days" | "times">(value.perWindow ? "times" : "days")
-  const [ends, setEnds] = useState<number | null>(countOf(value.every))
-  const days = daysOf(value.every)
+  const [ends, setEnds] = useState<string>(repeatEnd(value.every))
+  const days = repeatDays(value.every)
   const times = value.perWindow ?? 3
-  const withEnd = (every: string | null, count: number | null): string | null => {
-    if (!every || !count) return every
-    const rule = toRrule(every)
-    return rule ? `rrule:${rule};COUNT=${count}` : every
-  }
-  const setDays = (next: number[]) => onPick({ every: next.length ? withEnd(next.map((d) => NAMES[d]).join(","), ends) : null, perWindow: null })
+  const setDays = (next: number[]) => onPick({ every: onDaysToo(value.every, next, ends), perWindow: null })
   const quick: [string, Repeat][] = [
     ["Once", { every: null, perWindow: null }],
     ["Every day", { every: "day", perWindow: null }],
@@ -308,7 +347,7 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {quick.map(([label, r]) => (
-          <Chip key={label} on={r.every === stripCount(value.every) && r.perWindow === value.perWindow} onClick={() => onPick({ ...r, every: withEnd(r.every, ends) })}>
+          <Chip key={label} on={r.every === stripEnd(value.every) && r.perWindow === value.perWindow} onClick={() => onPick({ ...r, every: withEnd(r.every, ends) })}>
             {label}
           </Chip>
         ))}
@@ -329,6 +368,8 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
             return (
               <button
                 key={d}
+                aria-label={DAYS[i]}
+                aria-pressed={on}
                 onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i].sort())}
                 style={{ width: 32, height: 32, border: 0, borderRadius: "50%", background: on ? "var(--color-accent)" : "transparent", color: on ? "var(--fr-ink)" : "var(--color-text)", boxShadow: on ? "none" : "inset 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent)", font: "inherit", fontSize: 12, cursor: "pointer" }}
               >
@@ -354,10 +395,11 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
         {[null, 5, 10, 20].map((n) => (
           <Chip
             key={String(n)}
-            on={ends === n}
+            on={ends === (n ? `;COUNT=${n}` : "")}
             onClick={() => {
-              setEnds(n)
-              onPick({ every: withEnd(stripCount(value.every), n), perWindow: value.perWindow })
+              const end = n ? `;COUNT=${n}` : ""
+              setEnds(end)
+              onPick({ every: withEnd(stripEnd(value.every), end), perWindow: value.perWindow })
             }}
           >
             {n ? `After ${n} times` : "Never"}
@@ -369,14 +411,35 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
   )
 }
 
-function stripCount(every: string | null): string | null {
+/** A repeat's end as its rule says it: ";COUNT=5", ";UNTIL=20261230T235959", or "" for never. */
+export const repeatEnd = (every: string | null): string => /;(COUNT|UNTIL)=[^;]+/.exec(every ?? "")?.[0] ?? ""
+
+/** `every` with that end. */
+function withEnd(every: string | null, end: string): string | null {
+  const rule = every && end ? toRrule(every) : null
+  return rule ? `rrule:${rule}${end}` : every
+}
+
+/** A repeat without its end, in the add line's own words where it has them ("day", "weekdays", "mon,wed"). */
+function stripEnd(every: string | null): string | null {
   if (!every?.startsWith("rrule:")) return every
-  const rule = every.slice(6).replace(/;COUNT=\d+/, "")
+  const rule = every.slice(6).replace(/;(COUNT|UNTIL)=[^;]+/, "")
   const days = /^FREQ=WEEKLY;BYDAY=([A-Z,]+)$/.exec(rule)
   if (rule === "FREQ=DAILY") return "day"
   if (rule === "FREQ=WEEKLY") return "week"
   if (days) return days[1] === "MO,TU,WE,TH,FR" ? "weekdays" : days[1].split(",").map((d) => NAMES[RRULE_DAYS.indexOf(d)]).join(",")
   return `rrule:${rule}`
+}
+
+/** How many weeks apart a repeat's weeks are: 1 for every week, and for any that isn't by the week. */
+const weeksApart = (every: string | null): number => Number(/^rrule:FREQ=WEEKLY;INTERVAL=(\d+)/.exec(every ?? "")?.[1] ?? 1)
+
+/** The repeat on `days` (Monday 0) instead, as many weeks apart as it was and with `end`; none with no days. */
+export function onDaysToo(every: string | null, days: number[], end: string): string | null {
+  if (!days.length) return null
+  const apart = weeksApart(every)
+  if (apart === 1) return withEnd(days.map((d) => NAMES[d]).join(","), end)
+  return `rrule:FREQ=WEEKLY;INTERVAL=${apart};BYDAY=${days.map((d) => RRULE_DAYS[d]).join(",")}${end}`
 }
 
 function toRrule(every: string): string | null {
@@ -388,32 +451,30 @@ function toRrule(every: string): string | null {
   return every.startsWith("rrule:") ? every.slice(6) : null
 }
 
-function countOf(every: string | null): number | null {
-  const m = every ? /COUNT=(\d+)/.exec(every) : null
-  return m ? Number(m[1]) : null
-}
-
-function daysOf(every: string | null): number[] {
-  const plain = stripCount(every)
+/** The days of the week a repeat falls on, Monday 0. */
+export function repeatDays(every: string | null): number[] {
+  const plain = stripEnd(every)
   if (plain === "weekdays") return [0, 1, 2, 3, 4]
   if (plain === "day") return [0, 1, 2, 3, 4, 5, 6]
-  return (plain ?? "")
-    .split(",")
-    .map((n) => NAMES.indexOf(n))
-    .filter((i) => i >= 0)
+  const apart = /^rrule:FREQ=WEEKLY;INTERVAL=\d+;BYDAY=([A-Z,]+)$/.exec(plain ?? "")
+  return (apart ? apart[1].split(",").map((d) => RRULE_DAYS.indexOf(d)) : (plain ?? "").split(",").map((n) => NAMES.indexOf(n))).filter((i) => i >= 0)
 }
 
+/** A repeat in words. One every few weeks says its day and one with a last day says that (23 Dec, the audit: "read ch 4
+ * every other tue" and "gym every fri until dec 30" were only "Repeats", with "Never" lit under Ends). */
 export function repeatSummary(r: Repeat): string {
   if (!r.every) return "Once."
-  const count = countOf(r.every)
-  const end = count ? `, ${timesSaid(count)}` : ""
+  const { count, until } = splitCount(r.every)
+  const end = count ? `, ${timesSaid(count)}` : until ? `, until ${monthDay(until)}` : ""
   if (r.perWindow) return `${timesSaid(r.perWindow)} a week${end}. Friday picks the days.`
-  const plain = stripCount(r.every)
+  const plain = stripEnd(r.every)
   if (plain === "day") return `Every day${end}.`
   if (plain === "week") return `Every week${end}.`
   if (plain === "weekdays") return `Every weekday${end}.`
-  const days = daysOf(r.every)
-  if (days.length) return `Every ${days.map((d) => DOWS[d]).join(", ")}${end}.`
+  const days = repeatDays(r.every).map((d) => DOWS[d])
+  const apart = weeksApart(r.every)
+  if (days.length && apart === 1) return `Every ${days.join(", ")}${end}.`
+  if (days.length) return `${apart === 2 ? (days.length === 1 ? "Every other" : "Every other week on") : `Every ${apart} weeks on`} ${days.join(", ")}${end}.`
   return `${everyN(plain ?? "") ?? "Repeats"}${end}.`
 }
 
@@ -472,7 +533,7 @@ export function LengthField(props: { value: number | null; onPick: (minutes: num
               (28 Nov, the user's screenshot), and whatever the face it fits */}
           <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--color-neutral-300)" }}>
             <span>Or type</span>
-            <LengthInput value={null} onPick={(m) => m && m >= 15 && pick(m)} fill label={`${label}, typed`} placeholder="e.g. 100h, 1.5 hours" />
+            <LengthInput value={null} least={15} onPick={(m) => m && pick(m)} fill label={`${label}, typed`} placeholder="e.g. 100h, 1.5 hours" />
           </label>
         </div>
       )}

@@ -1,7 +1,7 @@
 // Glass box: the new Projects & exams page's rows and words (model.ts).
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
-import { againstPlan, aimFor, at, behindRhythm, deadlineRows, diamonds, gridDays, milestones, nextOf, reached, rhythmWords, share, sinceTouched, touchedWords, weekStarts, type Exam, type Project } from "./model"
+import { againstPlan, aimFor, at, behindRhythm, dayOnWeeks, deadlineRows, diamonds, doneWords, gridDays, milestones, nextOf, reached, rhythmWords, share, sinceTouched, touchedWords, weekStarts, type Exam, type Project } from "./model"
 
 const NOW = "2026-11-16T09:00"
 const TODAY = "2026-11-16"
@@ -59,6 +59,23 @@ describe("deadline rows", () => {
     expect([row.due, row.steps[0].title, row.status, row.hard]).toEqual(["2026-11-20T19:30", "Review sheet", "unplanned", true])
   })
 
+})
+
+describe("a deadline's day in words", () => {
+  // 23 Dec, the audit: a project due in three months was flagged "Due Fri 12", as one six weeks away is
+  it("names its month once it's off the six weeks, over or further on", () => {
+    expect(dayOnWeeks("2026-11-20T17:00", TODAY)).toBe("Fri 20")
+    expect(dayOnWeeks("2026-11-16T17:00", TODAY)).toBe("Mon 16")
+    expect(dayOnWeeks("2026-12-27T17:00", TODAY)).toBe("Sun 27") // the last day shown
+    expect(dayOnWeeks("2026-12-28T00:00", TODAY)).toBe("Mon, Dec 28")
+    expect(dayOnWeeks("2027-02-12T17:00", TODAY)).toBe("Fri, Feb 12")
+    expect(dayOnWeeks("2026-11-13T17:00", TODAY)).toBe("Fri, Nov 13") // overdue
+  })
+  it("done says the project a last step finished, else the step", () => {
+    expect(doneWords("Print it", "Poster")).toBe("Poster is finished; it's under Finished")
+    expect(doneWords("Print it", null)).toBe("Print it: done")
+    expect(doneWords("Print it", undefined)).toBe("Print it: done")
+  })
 })
 
 describe("the six weeks", () => {
@@ -129,6 +146,8 @@ describe("finished projects", () => {
     expect(againstPlan({ estimate_min: 100, actual_min: 70 })).toEqual({ words: "30% quicker", tone: "good" })
     expect(againstPlan({ estimate_min: 100, actual_min: 105 })).toEqual({ words: "about as planned", tone: "quiet" })
     expect(againstPlan({ estimate_min: 0, actual_min: 50 }).words).toBe("")
+    // 23 Dec, the audit: steps ticked off untimed read "0m of 4h planned", "100% quicker", with nothing measured
+    expect(againstPlan({ estimate_min: 240, actual_min: 0 })).toEqual({ words: "no time recorded", tone: "quiet" })
   })
 })
 
@@ -231,6 +250,14 @@ describe("a project's milestones and aim", () => {
     it("isn't held at the start by a step that's overdue and not done", () => {
       const overdue = { ...row, steps: [{ id: 9, title: "Late one", done: false, minutes: 60, due: "2026-11-10T17:00" }] }
       expect(reached(overdue, TODAY)).toBeCloseTo(400 / 480)
+    })
+    // 23 Dec, the audit: due in 14 weeks, a step due in 7 ticked early: both sit at the shelf's edge, so 1 of 20 hours
+    // done filled the whole bar
+    it("isn't filled to a done step past the six weeks shown, whose diamond is at their edge", () => {
+      const far = { doneMin: 60, totalMin: 1200, due: "2027-02-22T23:59", steps: [{ id: 1, title: "Outline", done: true, minutes: 60, due: "2027-01-04T23:59" }, { id: 2, title: "Draft", done: false, minutes: 900, due: "2027-02-07T23:59" }] }
+      expect(reached(far, TODAY)).toBeCloseTo(60 / 1200)
+      const near = { ...far, steps: [...far.steps, { id: 3, title: "Topic", done: true, minutes: 60, due: "2026-11-30T00:00" }] }
+      expect(reached(near, TODAY)).toBeCloseTo(at("2026-11-30T00:00", TODAY) / 100) // one shown still fills to its diamond
     })
     it("goes by the work alone for a project with no due", () => {
       expect(reached({ ...row, due: null }, TODAY)).toBeCloseTo(400 / 480)

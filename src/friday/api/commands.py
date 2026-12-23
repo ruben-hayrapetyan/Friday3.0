@@ -89,6 +89,12 @@ class ItemResult(Model):
     item: ItemOut
 
 
+class ItemDone(ItemResult):
+    # the project this was the last step of: finished with it, and under Finished now (23 Dec, the audit: its popup went
+    # and the page said only that the step was done)
+    finished_project: str | None = None
+
+
 class DependInput(Model):
     item_id: int
     depends_on_id: int
@@ -824,6 +830,7 @@ class LogListInput(Model):
 
 class FitsInput(Model):
     minutes: int | None = None  # the gap; until the next block when left out
+    start: str | None = None  # where the gap begins, a local time; now when left out
 
 
 class CalendarInput(Model):

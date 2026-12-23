@@ -3,7 +3,7 @@
 // recorded, quietly, rather than hours "over" in red (27 Oct: lunch and dinner were always overtime).
 
 import { useClock } from "@/hooks/useClock"
-import { clockTime, dueLabel } from "@/lib/format"
+import { clockTime, dayLabel, dueLabel } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 
 export function DueLabel({ due, prefix = "Due ", routine = false }: { due: string; prefix?: string; routine?: boolean }) {
@@ -18,7 +18,7 @@ export function DueLabel({ due, prefix = "Due ", routine = false }: { due: strin
     )
   const color = tone === "over" ? "var(--fr-due)" : tone === "soon" ? "var(--fr-warn)" : undefined
   return (
-    <span className="tnum" style={{ color }} title={`Due ${due.replace("T", " ")}`}>
+    <span className="tnum" style={{ color }} title={`Due ${dayLabel(due.slice(0, 10))}, ${clockTime(due)}`}>
       {tone === "plain" ? `${prefix}${text}` : text}
     </span>
   )

@@ -2,13 +2,16 @@
 // Escape or a click outside closes it.
 
 import { useEffect, useRef, useState } from "react"
+import { useToast } from "@/components/Toasts"
 import { Chip, H, Icon } from "@/components/fr/controls"
+import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useCommand } from "@/hooks/useCommand"
 import { useAreas, useSettings } from "@/hooks/queries"
 import { addDays } from "@/lib/time"
+import { menuOpenIn } from "@/projects-v2/Rows"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
-import { DuePicker, LengthField } from "@/todo/Pickers"
+import { type DueTyped, DuePicker, LengthField } from "@/todo/Pickers"
 
 const ICONS: Record<string, string> = { Essay: "article", Presentation: "presentation-chart", Report: "file-text", Event: "calendar-check" }
 // Friday's own (core/settings.py DEFAULT_TEMPLATES): they stay; only the ones you saved can be removed (15 Nov)
@@ -25,12 +28,9 @@ export function NewProject({ onClose }: { onClose: (id?: number) => void }) {
   const [area, setArea] = useState<string | null>(null)
   const [due, setDue] = useState<string | null>(`${addDays(today, 7)}T23:59`)
   const [minutes, setMinutes] = useState(360) // about how long in all: typed, or an hour at a time
-  // Caught before the fields see it: the due field keeps Escape to itself.
-  useEffect(() => {
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && onClose()
-    window.addEventListener("keydown", escape, true)
-    return () => window.removeEventListener("keydown", escape, true)
-  }, [onClose])
+  // Escape closes a list open in it first, or clears a due being typed (23 Dec, the audit: it took the dialog, and all
+  // you had typed, with it)
+  const box = useDialogKeys(() => !menuOpenIn(box.current) && onClose())
   const apply = useCommand("template_apply", { label: () => "Project made" })
   // Settings' templates without it, shown gone at once; the toast's Undo brings it back (15 Nov, a client)
   const removing = useRef("")
@@ -44,14 +44,27 @@ export function NewProject({ onClose }: { onClose: (id?: number) => void }) {
   // Once: a second click while the first is on its way made the project twice (audit, 12 Nov).
   const sending = useRef(false)
   const [busy, setBusy] = useState(false)
+  // A due typed and not entered is the due all the same (23 Dec, the audit: the project was made due in a week, and
+  // nothing said the date typed wasn't used). Pressed while it's still being read, it's made once it has been.
+  const [typed, setTyped] = useState<DueTyped | null>(null)
+  const [pressed, setPressed] = useState(false)
+  const toast = useToast()
+  useEffect(() => {
+    if (!pressed || typed?.reading) return
+    setPressed(false)
+    void create()
+  })
   const create = async () => {
     if (sending.current) return
+    if (typed?.reading) return setPressed(true)
+    if (typed && typed.due === undefined) return toast({ message: `“${typed.text}” isn’t a day Friday can read. Try “fri 5pm” or “oct 30”, or clear it.`, tone: "error" })
+    const by = typed ? (typed.due ?? null) : due
     sending.current = true
     setBusy(true)
     try {
       const out = template
-        ? await apply({ template, title, hours: minutes / 60, due, area })
-        : await add({ title, preset: "Project", due, area, duration_min: minutes })
+        ? await apply({ template, title, hours: minutes / 60, due: by, area })
+        : await add({ title, preset: "Project", due: by, area, duration_min: minutes })
       if (out) onClose(out.result.item?.id)
     } finally {
       sending.current = false
@@ -61,7 +74,7 @@ export function NewProject({ onClose }: { onClose: (id?: number) => void }) {
   return (
     <div className="fr-scrim">
       <div onClick={() => onClose()} style={{ position: "absolute", inset: 0 }} />
-      <div role="dialog" aria-modal="true" className="fr-float fr-dialog" style={{ width: "min(640px, 100%)" }}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="New project" className="fr-float fr-dialog" style={{ width: "min(640px, 100%)", outline: "none" }}>
         <H size={26}>New project</H>
         <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name, e.g. History essay" style={{ fontSize: 15 }} autoFocus />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 8 }}>
@@ -101,7 +114,7 @@ export function NewProject({ onClose }: { onClose: (id?: number) => void }) {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <span className="fr-kicker">Due</span>
-          <DuePicker value={due} today={today} onPick={setDue} autoFocus={false} />
+          <DuePicker value={due} today={today} onPick={setDue} onTyped={setTyped} autoFocus={false} />
         </div>
         {/* its label over it, as Tag's and Due's (17 Nov: a narrow column broke it over two lines) */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -116,7 +129,7 @@ export function NewProject({ onClose }: { onClose: (id?: number) => void }) {
           <button className="btn btn-ghost" onClick={() => onClose()}>
             Cancel
           </button>
-          <button className="btn btn-primary" onClick={create} disabled={!title.trim() || busy}>
+          <button className="btn btn-primary" onClick={create} disabled={!title.trim() || busy || pressed}>
             Create project
           </button>
         </div>

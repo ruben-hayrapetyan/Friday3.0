@@ -1,0 +1,47 @@
+// When a box that saves by itself saves (23 Dec, the audit). A browser gives a date box's date at every key that makes
+// one: typing 21 over an exam's day saved the 2nd on the way, which pulled its prep there, and typing a year saved the
+// years 2, 20 and 202. One rule for every date, time and number box: what's typed is held, and saved once when it's
+// finished: on Enter, or on leaving the box. Picked and not typed (a day in the box's calendar, a number's arrows), it's
+// whole already, and saved at once. TimeInput and todo/Pickers' LengthInput keep the same rule for words typed.
+
+import { type ChangeEvent, type CSSProperties, type FocusEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
+
+const filled = (value: string) => value !== ""
+
+/** The rule, as the props of an <input> that shows `value` and hands what's finished to `onSave`: only a new value, and
+ * only one `reads` takes (by default, any but blank); anything else puts back the one there was, as Escape does. */
+export function useTyped(value: string, onSave: (value: string) => void, reads: (value: string) => boolean = filled) {
+  const [held, setHeld] = useState<string | null>(null) // what's typed and not saved yet
+  const typing = useRef(false) // the last thing done to the box was a key, not a press on it
+  const save = (typed: string | null) => {
+    typing.current = false
+    setHeld(null)
+    if (typed !== null && typed !== value && reads(typed)) onSave(typed)
+  }
+  const leave = useRef(() => {})
+  leave.current = () => save(held)
+  useEffect(() => () => leave.current(), []) // what it's in closed with the box still being typed in
+  return {
+    value: held ?? value,
+    onPointerDown: () => (typing.current = false),
+    onChange: (e: ChangeEvent<HTMLInputElement>) => (typing.current ? setHeld(e.target.value) : save(e.target.value)),
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter") return save(held)
+      if (e.key === "Escape") {
+        if (held === null) return // nothing typed: what it's in closes
+        e.stopPropagation() // the first Escape puts back what was there
+        typing.current = false
+        return setHeld(null)
+      }
+      typing.current = true
+    },
+    // half of a date reads as blank too (`badInput`): put back, not taken out
+    onBlur: (e: FocusEvent<HTMLInputElement>) => save(held === "" && e.target.validity?.badInput ? null : held),
+  }
+}
+
+/** A day ("YYYY-MM-DD") in a date box, saved by the rule above; one before `min` isn't, nor is a blank one. */
+export function DayBox({ value, onSave, label, min, className = "input tnum", style }: { value: string; onSave: (day: string) => void; label: string; min?: string; className?: string; style?: CSSProperties }) {
+  const typed = useTyped(value, onSave, (day) => filled(day) && (!min || day >= min))
+  return <input className={className} type="date" aria-label={label} min={min} style={style} {...typed} />
+}

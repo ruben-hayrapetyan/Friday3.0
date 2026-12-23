@@ -10,3 +10,9 @@ export function usePlannedWhen(): (start: string, today: string) => string {
   const breaks = useQuery({ queryKey: ["vacations"], queryFn: () => query("vacations") }).data?.vacations ?? []
   return (start, today) => plannedWords(start, today, breaks, (at) => startWhen(at, today))
 }
+
+/** The same for a page that writes a session's own times: a break day's list ("Thu's list"), or null on any other day. */
+export function useDayList(): (start: string, today: string) => string | null {
+  const breaks = useQuery({ queryKey: ["vacations"], queryFn: () => query("vacations") }).data?.vacations ?? []
+  return (start, today) => plannedWords(start, today, breaks, () => "") || null
+}

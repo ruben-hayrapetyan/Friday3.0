@@ -116,17 +116,21 @@ export function MenuChoice<T extends string>({ options, value }: { options: read
 /** An open menu's list closes on Escape or a press outside `box`; Escape puts the focus back on its `button` (the audit,
  * 12 Nov: the pigment menu had no Escape). Returns the menu's own key handler: an Escape that closes the list goes no
  * further, not to the pane or dialog it's in (the audit, 31 Oct), while one pressed with it closed does. The window
- * hears Escape too, for when the focus is nowhere (a click in Safari doesn't focus a button). */
+ * hears Escape too, for when the focus is nowhere (a click in Safari doesn't focus a button). While it's open its button
+ * is marked, so a popup or dialog around it knows that the Escape is the list's (23 Dec, the audit: menuOpenIn). */
 export function useMenuClose(open: boolean, setOpen: (open: boolean) => void, box: RefObject<HTMLElement | null>, button: RefObject<HTMLButtonElement | null>): (e: ReactKeyboardEvent) => void {
   const shut = useRef(setOpen)
   shut.current = setOpen
   useEffect(() => {
     if (!open) return
+    const opener = button.current
+    opener?.setAttribute("data-list-open", "")
     const away = (e: PointerEvent) => box.current && !box.current.contains(e.target as Node) && shut.current(false)
     const escape = (e: KeyboardEvent) => e.key === "Escape" && (shut.current(false), button.current?.focus())
     window.addEventListener("pointerdown", away)
     window.addEventListener("keydown", escape)
     return () => {
+      opener?.removeAttribute("data-list-open")
       window.removeEventListener("pointerdown", away)
       window.removeEventListener("keydown", escape)
     }

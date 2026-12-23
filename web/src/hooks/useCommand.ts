@@ -114,6 +114,7 @@ export function laneOf(input: unknown): string | null {
   if (typeof input.id === "number") return `id ${input.id}`
   if (typeof input.key === "string") return `key ${input.key}`
   if (typeof input.block_key === "string") return `block ${input.block_key}`
+  if (typeof input.parent_id === "number") return `steps ${input.parent_id}` // a project's steps are added in the order you typed them
   return null
 }
 

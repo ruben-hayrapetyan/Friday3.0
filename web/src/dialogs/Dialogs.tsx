@@ -26,12 +26,13 @@ import { otherTimed, startWords } from "@/now/startWords"
  * audit, 12 Nov: the integration panel let Tab out). A dialog opened over it, with the focus, has the keys instead. */
 export function useDialogKeys(onClose: () => void, back?: () => HTMLElement | null): RefObject<HTMLDivElement | null> {
   const box = useRef<HTMLDivElement>(null)
+  // what had the focus as it opened, before a box in it takes it (autoFocus): gone back to when it closes
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
   const close = useRef(onClose)
   close.current = onClose
   const backTo = useRef(back)
   backTo.current = back
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true })
     const press = (e: KeyboardEvent) => {
       if (!box.current || inAnotherDialog(box.current)) return
@@ -47,7 +48,7 @@ export function useDialogKeys(onClose: () => void, back?: () => HTMLElement | nu
       const to = backTo.current?.() ?? opener
       if (to?.isConnected) to.focus({ preventScroll: true })
     }
-  }, [])
+  }, [opener])
   return box
 }
 
