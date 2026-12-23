@@ -95,7 +95,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         if let (coming, _) = saving.removeValue(forKey: ObjectIdentifier(download)) { Downloads.clear(coming) }
-        if !Page.interrupted(error) { say(error.localizedDescription) }  // one you cancelled needs no word
+        if !Page.interrupted(error) { say(error.localizedDescription) }  // one you canceled needs no word
     }
 
     private func say(_ why: String) {
