@@ -118,7 +118,7 @@ struct OtherWaysSheet: View {
                 ways.clear()
                 dismiss()
             }
-            .buttonStyle(.borderedProminent).tapFeedback()
+            .prominent().tapFeedback()
             .accessibilityIdentifier("way.pick")
         }
         .padding(14)

@@ -135,7 +135,7 @@ struct TimerMore: View {
                 Button(intent: PauseTimerIntent(itemId: state.itemId)) { Text("Pause").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).tint(.gray)
                 Button(intent: DoneTimerIntent(itemId: state.itemId)) { Text("Done").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).tint(Look.accent)
+                    .prominent().tint(Look.accent)
             }
         }
     }

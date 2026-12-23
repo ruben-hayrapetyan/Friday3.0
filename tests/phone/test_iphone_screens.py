@@ -98,3 +98,12 @@ def test_the_live_timers_count_is_whole_past_an_hour() -> None:
     assert "TimerCount(" in piece("Sources/GlanceSync.swift", "struct GlancePreview: View"), (
         "and as the app previews it"
     )
+
+
+def test_a_filled_buttons_words_are_readable_in_the_dark() -> None:
+    """White on the pale accent read at 2 to 1 on Pick this, and on Done in the island: `prominent()` has its ink."""
+    for file in sorted(IPHONE.glob("[SG]*/**/*.swift")):
+        filled = [line for line in file.read_text().splitlines() if ".buttonStyle(.borderedProminent)" in line]
+        assert all("buttonStyle(.borderedProminent).foregroundStyle(Look.onAccent)" in line for line in filled) and (
+            not filled or file.name == "Look.swift"
+        ), f"{file.name}: {filled}; use .prominent()"
