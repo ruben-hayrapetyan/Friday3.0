@@ -41,12 +41,19 @@ wait_for() {  # until $1 answers, at most $2 seconds
   return 1
 }
 
+# Only the fresh user's own two programs: the server that names its data folder, and the website served on that port.
+# The ports are still written down after a restart of the Mac, and something else may have taken one since (23 Dec, the
+# audit: that was stopped instead).
 stop() {
   local dir
   dir="$(readlink "$ROOT/current" 2>/dev/null || true)"
   [ -n "$dir" ] && [ -f "$dir/ports" ] || { echo "No fresh user running."; return 0; }
   for port in $(cat "$dir/ports"); do
-    for pid in $(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null); do kill "$pid" 2>/dev/null || true; done
+    for pid in $(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null); do
+      case "$(ps -ww -o command= -p "$pid" 2>/dev/null)" in
+        *"$dir/data"* | *vite*"--port $port "*) kill "$pid" 2>/dev/null || true ;;
+      esac
+    done
   done
   rm "$ROOT/current"
   echo "Stopped. Its data stays in $dir"
@@ -82,7 +89,8 @@ unset ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY XAI_API_KEY META_API_KEY F
 $NO_CLAUDE && export FRIDAY_CLAUDE=none
 
 cd "$REPO"
-$NO_INIT || uv run fridayd --data-dir "$DIR/data" init </dev/null >"$DIR/init.out" 2>&1
+$NO_INIT || uv run fridayd --data-dir "$DIR/data" init </dev/null >"$DIR/init.out" 2>&1 \
+  || { echo "Setting it up failed; see $DIR/init.out" >&2; exit 1; }
 # Both run on after this script ends, holding nothing of its terminal (or of a pipe it prints into).
 nohup uv run fridayd --data-dir "$DIR/data" serve --port "$SERVER_PORT" </dev/null >"$DIR/server.out" 2>&1 &
 echo "$SERVER_PORT" >"$DIR/ports"

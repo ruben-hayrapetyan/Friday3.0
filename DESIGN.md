@@ -423,11 +423,12 @@ A **series** creates items. It stores:
 | --- | --- | --- |
 | `mon` | `FREQ=WEEKLY;BYDAY=MO` | Every Monday |
 | `mon,wed,fri` | `FREQ=WEEKLY;BYDAY=MO,WE,FR` | Every Mon, Wed and Fri |
-| `weekdays` | `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` | Every weekday |
+| `weekdays`, `mon-fri` | `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` | Every weekday |
 | `day` | `FREQ=DAILY` | Every day |
 | `week` | `FREQ=WEEKLY` (on the start's weekday) | Every week |
-| `2w thu` | `FREQ=WEEKLY;INTERVAL=2;BYDAY=TH` | Every other Thursday |
-| `month 15` | `FREQ=MONTHLY;BYMONTHDAY=15` | Monthly on the 15th |
+| `2w thu`, `other thu`, `second thu`; with more days `other tue and thu` | `FREQ=WEEKLY;INTERVAL=2;BYDAY=TH` | Every other Thursday |
+| `month 15`, `month on the 15th`, `15th` | `FREQ=MONTHLY;BYMONTHDAY=15` | Monthly on the 15th |
+| `month on the last friday`, `last friday`, `2nd tue` (a number is the month's; the word `second` is every other one) | `FREQ=MONTHLY;BYDAY=-1FR` | Monthly on the last Friday |
 | `… until 12-11` | `…;UNTIL=<that date, 23:59:59 local>` | … until Dec 11 |
 | `rrule:…` | as written | as `describe` renders it |
 
@@ -649,13 +650,13 @@ One line becomes an `add` input. Tokens may appear in any order, and what remain
 | --- | --- | --- |
 | `#name` | area (a new name is shown as "new area") | `#cs1110` |
 | `+tag` | tag | `+reading` |
-| `due D` / `by D` | due date (no time = 11:59pm) | `due tue 5pm` |
+| `due D` / `by D` | due date (no time = 11:59pm); the day and the time in either order; with `every R`, each time's due. `due 11:59` is that night on a 12-hour clock; a day Friday can't read, or one past the year 9999, stays in the title | `due tue 5pm`, `due 5pm tue`, `due every fri 5pm` |
 | a bare `D` with no time | due that day, as an errand | `groceries sat` |
 | `from D` | release | `from mon` |
 | `at D` [`for DUR`] | fixed time; a date with a time needs no `at`, and a bare length after it needs no `for` | `at fri 3pm for 1h`, `sat 3pm 30m` |
 | `~DUR` / `~DUR-DUR` | length / elastic range (a bare `2h` is a length too) | `~3h`, `~20m-45m`, `2h` |
 | `open` (last word) | an open item, preset Side project | `read dune open` |
-| `every R` [`Nx`] | series; count per window | `every week 3x`, `every mon wed fri` |
+| `every R` [`Nx`] | series; count per window. `until D` ends it wherever it's said; an `every` Friday can't read stays in the title, and the add box says it won't repeat | `every week 3x`, `every mon, wed and fri`, `every wed 7pm-9pm until dec 10` |
 | `Nx a week` / `N times a week` / `twice a week` | weekly series, N per week | `gym 3x a week` |
 | `!N` / `!high` / `!low` | importance | `!4` |
 | `@deep` `@light` `@physical` `@social` | energy | |
@@ -668,9 +669,10 @@ Forms (`core/dates.py`, parsed on the server against its own clock and timezone;
 
 | Kind | Forms | Meaning |
 | --- | --- | --- |
-| Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d` / `in 3 days` / `in a week` / `in 2w`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day. `in` counts days or weeks in digits or words up to twelve (`in two weeks`); after `due`/`by` also hours and minutes from now (`due in 2 hours`, `by in 30 min`), as the due picker reads them |
-| Time | `15:00`, `3pm`, `9:30am`, `noon`, `midnight` (11:59pm) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
-| Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1) |
+| Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d` / `in 3 days` / `in a week` / `in 2w`, `this fri`, `eod`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `oct 14th`, `sept 5`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day. `in` counts days or weeks in digits or words up to twelve (`in two weeks`); after `due`/`by` also hours and minutes from now (`due in 2 hours`, `by in 30 min`), as the due picker reads them |
+| Time | `15:00`, `3pm`, `3 PM`, `3 p.m.`, `9:30am`, `noon`, `midnight` (11:59pm) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
+| Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25`, `3pm to 4pm`, `from 3 until 4pm`, `between 3 and 4pm`, `9am to noon` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1), and an end before the start is the next day's (`11pm to 1am`, `22:00-6:00`), as is a midnight end. Dinner at `7:30` is the evening's |
+| Not sure | a second time, a number that counts something (`read 10-14 pages`), `to` between other words | Stays in the title: nothing typed is dropped |
 | Due with no time | — | 11:59pm local |
 | Length | `30m`, `90m`, `1h`, `1.5h`, `1h30m` | Flexible items round up to 15 min; fixed items are exact |
 | Repeat | the shorthand in 6.3 | |
@@ -735,7 +737,10 @@ Slot s is removed from item i's allowed slots if:
 3. it overlaps a fixed item that blocks time, buffers included;
 4. it lies in a protected sleep core;
 5. it is locked to another item;
-6. an applicable rule's `forbids(i, s)` is true.
+6. an applicable rule's `forbids(i, s)` is true;
+7. exam focus holds the item off until an exam that ends after s starts, or the item is open and its day's pace has no room for open-ended work.
+
+6 and 7 say where Friday may place work, so they leave the time you gave it yourself: a pin, a drag, the running timer.
 
 Locked slots are always kept. Pruning is the first wall: no move ever places an item outside its allowed slots.
 
@@ -756,7 +761,7 @@ A plan is **valid** when it breaks none of these. The checker (`engine/checker.p
 | W2 | Allowed slots | i only in `allowed(i)` (11.2) |
 | W3 | Locks | Every locked slot of i is owned by i |
 | W4 | Amounts | Fixed: `placed ≤ need + 1` (the extra unit lets a 30-minute slot hold a 15-minute remainder). Elastic: `placed ≤ max`. Target: `placed ≤ cap`. Open: per day, `placed ≤ daily_ceiling` |
-| W5 | Daily cap | Per planning day, total units of flexible work ≤ the day's cap |
+| W5 | Daily cap | Per planning day, total units of flexible work ≤ the day's cap (today's less what's done today). Meals, and repeats a break with no work still plans, aren't counted (`capped`) |
 | W6 | One sitting | At most one chunk, and either the whole remaining amount or nothing |
 | W7 | Chunk length | Every chunk of a split item is between `min_chunk` and `max_chunk` units (a chunk shorter than the minimum is allowed only when it is the item's whole remaining amount) |
 | W8 | Dependencies | B may own a slot starting at t only if, by t − lag, A's placed units plus progress reach ⌈fraction × total_A⌉ |
@@ -913,7 +918,7 @@ class Rule:
 - Parameters are validated by pydantic when the rule is built from settings.
 - Weights and slopes must be ≥ 0.
 
-**Scope** has these fields: `area`, `tags` (any of), `preset`, `energy`, `firmness`, `amount`, `title` (compared after normalization, 6.6) and `title_regex`. Each is a value or a list, and they combine with AND. **EventScope** has `event_kind`, `title` and `tags`.
+**Scope** has these fields: `area`, `tags` (any of), `preset`, `energy`, `firmness`, `amount`, `title` (words found in the title, compared after normalization, 6.6), `subject` (a tag's name or words in the title, either), `except_preset`, `dated`, `project` and `title_regex`. Each is a value or a list, and they combine with AND. `any_of` is a list of scopes, either of which will do ("no homework or math after 9pm": a kind or a tag). A rule about "work" is everything but Routine: meals aren't work. **EventScope** has `event_kind`, `title` (words, as above) and `tags`.
 
 **Building blocks (`engine/pwl.py`).**
 
@@ -942,9 +947,9 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `late_night` | wellbeing | price | all | `a × max(0, min(τ, B) − G) + b × m × max(0, τ − B)`: τ = slot end in local hours, G = `gradient_start`, B = that night's bedtime, m = the night's sleep-debt multiplier (12.3). Gentle before bedtime, steep in the margin. Plus `morning` (2) points per hour in the first `morning_min` (60) after waking |
 | `deep_run` | wellbeing | measure | scope (default energy deep; the reference rule adds light, so a reading doesn't run five hours either) | For every window of K+1 consecutive units with enough allowed in-scope slots: in-scope units placed, above K; slope 1/h |
 | `reserve` | wellbeing | measure | all | Per matching day: units busy inside the window, above (free units in the window − `free`); slope 1/h |
-| `daily_load` | wellbeing | measure | scope | Per day: in-scope units, above `threshold`; slope 1/h (a soft cap below the hard cap) |
+| `daily_load` | wellbeing | measure | scope | Per day: in-scope units, above `threshold`, today's with what's done today; slope 1/h (a soft cap below the hard cap) |
 | `even_load` | wellbeing (the reference rule sets preferences, M15) | measure | scope (default firmness hard) | Per day: in-scope units, above E = max(⌈H / n⌉, `floor`), where H is the remaining in-scope work due inside the horizon, n the days before its latest due that have free time, and `floor` (3 h, one long sitting) keeps a light day from being evened out into scraps; slope 1/h. Its weight comes from the spread dial |
-| `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
+| `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. With `other_days`, every slot of the other weekdays matches too ("groceries on sunday afternoons": then, not on Monday). A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
 | `energy` | preferences | price | scope (default energy deep) | `energy_map[weekday][local time bucket]` (points/h; from settings or the learned profile) |
 | `soft_late` | preferences | price | soft, fixed amount | As `late_work`, for soft deadlines |
 | `finish_early` | preferences | price | scope (`except_preset` leaves kinds out) | Finish L = `days` before due: `min(L, max(0, days(end(s) − (due − L))))`. The overflow slot uses the same formula at the horizon end. On by default (a day, exam prep excepted, M15): with nothing else to choose between free hours, homework landed on its due evening |
@@ -955,7 +960,7 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `spread` | preferences | measure | scope (none: nothing) | Per in-scope item and day: units placed, above ⌈remaining / available days⌉; slope 1/h. From a rule you write ("spread my essays over several days") |
 | `cluster` | preferences | measure | scope (none: nothing) | Per in-scope item, days used (`any_of` per day), above 1; slope `per_day` per extra day. From a rule you write ("keep problem sets on few days") |
 | `batch_by_day` | preferences | measure | scope, grouped `by` area or preset | Per group and day, a helper `y[g,d] ≥ x[i,s]` for every in-scope item of the group and slot of the day. Measure = Σ_d y[g,d]: each extra day a group spreads across costs the weight |
-| `target_shortfall` | preferences | measure | target | h = progress + placed in the window. `curve` lists below-hinges at fractions of T′ (target + carry; scaled by the share of the window inside the horizon when the window runs past it), slopes per hour. Decreasing slopes make the first hours count most. Hours above T′ are free |
+| `target_shortfall` | preferences | measure | target | h = progress + placed in the window. `curve` lists below-hinges at fractions of T′ (target + carry; scaled by the share of the window inside the horizon when the window runs past it, counted from the window's start or the day you made it, never from now), slopes per hour. Decreasing slopes make the first hours count most. Hours above T′ are free |
 | `elastic_shortfall` | preferences (the reference rules add a second one, `elastic_minimum`, in wellbeing with `gentle` 0, M16) | measure | elastic | Placed + progress: below `min` slope `steep`, below `ideal` slope `gentle`. A meal below its minimum is a skipped meal (wellbeing); its ideal length stays a preference |
 | `open_value` | preferences | measure | open | Per item and day: placed + that day's progress, below-hinges at fractions of the daily ceiling (default curve `[[0.5, 1], [1.0, 0.5]]`). So the first hours of a day are worth the most and later ones less. Slopes × the growth dial |
 | `minimize_changes` | preferences (the reference rule sets wellbeing: among preferences, any wellbeing gain outweighed keeping the plan, and replans reshuffled hours of work for nothing) | measure | non-tentative, non-open | Units of the current plan given up: Σ over current ∩ allowed of (1 − x). Slope 1 point per hour; preferred-pin units use `preferred_multiplier`. Past or removed slots are ignored. A trade, not a guarantee. The planner splits it (29 Oct): work with a due, and pinned or timed time, stays in the rule's stage (`which = dated`); the rest of undated work's place is weighed among preferences (`which = undated`), so dated work takes that time first |
@@ -1037,9 +1042,9 @@ Some rule types are read by the planner rather than compiled into the kernel (`P
 
 - **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam.
 - **Fading once late** (`fading_late`, for the kinds and titles you name): an overdue item's importance halves every `half_life_days` (3) it is late, so a reading a week late gives way to work still on time. Pointless once late wins over it.
-- **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all.
+- **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all, and it and what waits for it say why.
 - **`exam_focus`** (off until you add it): in the days before an exam, other courses' work due after it waits until the exam is over, when there's time enough after it.
-- **`even_cut`** (a rule you add): when exam prep doesn't all fit, it is cut as evenly as the exams' days allow, max-min fair: earliest exam first, the exams still to share take the largest common share that fits before each of them; where that's tightest those exams keep it, and the ones after share what's left. Exams that share their days get the same share, an exam with room of its own isn't cut to an earlier one's, and an exam already begun takes nothing (`planner/even_cut.py`).
+- **`even_cut`** (a rule you add): when exam prep doesn't all fit, it is cut as evenly as the exams' days allow, max-min fair: earliest exam first, the exams still to share take the largest common share that fits before each of them; where that's tightest those exams keep it, and the ones after share what's left. Exams that share their days get the same share, an exam with room of its own isn't cut to an earlier one's, and an exam already begun takes nothing. Time you put on the calendar yourself is never cut (`planner/even_cut.py`).
 
 ---
 
@@ -1053,7 +1058,7 @@ The allocator decides, at day resolution, how much of each item happens on which
     - `free_units_d` is the day's units minus blocking fixed items (known from materialized occurrences), the sleep core, and the free hours that reserve rules keep.
     - `utilization` defaults to 0.8 and is multiplied by the day's capacity factor (17.6), capped at 0.95.
     - Elastic items' ideal amounts are subtracted from their days' capacity.
-    - Target items reserve their weekly target (× the growth factor) spread evenly over the window's days.
+    - Target items reserve what's left of their weekly target (× the growth factor, less what's done) spread evenly over the window's days left, rounded over the week rather than each day.
     - Open items reserve nothing. They only use time left over, which is the point.
     - Days beyond the current pace period use the default pace's dials.
 - **Items:** every todo flexible item with a fixed amount and remaining > 0. Each has remaining units, release day, due day (if any), firmness, importance, pacing curve (from the preset; default `linear` for Project, `none` otherwise), and dependencies.
@@ -1081,7 +1086,7 @@ A linear program, solved with HiGHS through OR-Tools' linear solver (`engine/all
 
 ### 13.3 Output
 
-`Allocation`: units per item and day, plus `quota[i][week]` = Σ y[i,d] over the days of that week that lie inside the scheduler horizon, rounded. Quotas are only passed for items whose due is beyond the horizon end; items due inside it are already handled by `late_work`. Those same items are left out of `unscheduled` (12.2): the quota is what places them, so the scheduler doesn't pull all of a far deadline into the horizon. Their amount in the scheduler is capped at their quotas (at least one minimum chunk when there is a quota, else 0): placing more cost nothing either way, so stray half hours of readings due three weeks later turned up in the plan (M15).
+`Allocation`: units per item and day, plus `quota[i][week]` = Σ y[i,d] over the days of that week that lie inside the scheduler horizon, rounded. A quota is always one the plan can meet: a one-sitting item has its whole need in one week (the first by whose end half of it is allocated) or no quota, an item's quotas never add up to more than its need, and what waits has none before the week its sources' quotas finish in. Quotas are only passed for items whose due is beyond the horizon end; items due inside it are already handled by `late_work`. Those same items are left out of `unscheduled` (12.2): the quota is what places them, so the scheduler doesn't pull all of a far deadline into the horizon. Their amount in the scheduler is capped at their quotas, or the time you gave them yourself (a pin, a drag, the running timer) when that's more (at least one minimum chunk when there is a quota, else 0): placing more cost nothing either way, so stray half hours of readings due three weeks later turned up in the plan (M15).
 
 The allocator's day totals are shown in the weekly view as "planned load" for weeks 3–12.
 
@@ -1146,7 +1151,7 @@ After a schedule-affecting command has answered, the placer process (`server/pla
 
 1. Take the current plan, removed items' blocks gone; changed items keep their blocks where still allowed.
 2. Apply pins.
-3. Place what the changed and new items are missing in EDF order into the earliest free, allowed slots, splitting at its minimum chunk. Nothing else is placed: placing every item's unplanned remainder painted next week's homework into today as ghosts on every command (M16). Open items wait for the solve.
+3. Place what the changed and new items are missing in EDF order into the earliest free, allowed slots, splitting at its minimum chunk. Work due after the plan's days shows as what it had, or one sitting, as its weekly share isn't known yet. Nothing else is placed: placing every item's unplanned remainder painted next week's homework into today as ghosts on every command (M16). Open items wait for the solve.
 
 This is construction (11.6) with the previous plan as its base, on the problem with its rules left out, since construction only checks walls. Elastic and target items are kept from the previous plan but not added. The result is flagged `provisional`, never saved as a plan, kept for the plan view and drawn there until the scheduler's plan replaces it, within seconds.
 
@@ -1181,7 +1186,7 @@ Steps:
     - locks exceeding a day cap → cap raised;
     - a one-sitting lock that can't grow to the full length → preferred.
 4. Hold the running timer's item at now for `timer_hold_min`, without a pin (section 8 rule 2).
-5. Convert dependencies on fixed items into release or due times.
+5. Convert dependencies on fixed items into release or due times. What a locked item waits for is due by its lock, and what that waits for by the latest it can start, back along the waits in topological order (not the waits Friday adds itself: short term before long term, parts of a set). What waits for work that runs by itself waits until it's over, started or not.
 6. Prune (11.2).
 7. Build the allocator input, then (after the allocator solves) attach quotas.
 8. Instantiate rules from settings, including plugin types, and add the planner's own (12.6). A rule whose type isn't known (a plugin that didn't load) is off, and the plan report says so.
@@ -1197,7 +1202,7 @@ Every repair becomes a notice in the plan report.
     - Each block gets its per-rule cost (`explain.block_costs`): prices summed over its slots, and each measure's cost split evenly among the blocks whose slots appear in its expression. Measures that touch no block are reported as `other`.
     - The report holds stage values, rule totals (whole plan and per day), each block's cost by rule, overflow per item, notices (a lock that had to give, events that overlap: "CHEM Prelim 2 and CHEM 2091 Lab overlap on Thu, Oct 22 at 7:30pm") and conflicts, the change list, solve status and times, plus `allocation_summary`, `quotas`, `slack` and `pace` (the dials per day, and **pace notices**: days where hard deadlines force more work than the day's dial-adjusted `daily_load` threshold, e.g. "Easy pace can't keep Fri under 4.8 h: PS5 and Lab report are due"; each links to triage).
     - The **change list** compares against the previous current plan's future blocks. Moves of open items aren't listed: they fill whatever is left, so they move often and it isn't news. Inputs come from the `command_log` rows since the previous plan, with their actors ("mcp:assistant moved Gym").
-4. **Lock conflicts** (`planner/service.py` `lock_conflicts`): only if locked pins exist and work other than the locked item is late. Run a quick `what_if` with every lock turned into a preferred pin. If lateness drops by more than `lock_conflict_tolerance` (1 point), find the responsible pins with one quick `what_if` per locked pin (at most 10), freeing only that pin. A lock that makes other work a quarter hour later or more goes in the plan's report as a conflict. The plan is saved as current all the same, keeping your locks: nothing waits on you (since 27 Oct; before then the plan was saved as `waiting`). The conflict is a question in the Inbox, e.g. *"Locked Gym Thu 6pm makes PS4 1.5 h late"*: `resolve` lets the locks you list move (they become preferred pins) and replans; `lock_keep` keeps them, asked again only if the work gets an hour later.
+4. **Lock conflicts** (`planner/service.py` `lock_conflicts`): only if locked pins exist and work other than the locked item is late. Run a quick `what_if` with every lock turned into a preferred pin. If lateness drops by more than `lock_conflict_tolerance` (1 point), find the responsible pins with one quick `what_if` per locked pin (at most 10: of those before the late work is done, the longest), freeing only that pin. A lock that makes other work a quarter hour later or more goes in the plan's report as a conflict. The plan is saved as current all the same, keeping your locks: nothing waits on you (since 27 Oct; before then the plan was saved as `waiting`). The conflict is a question in the Inbox, e.g. *"Locked Gym Thu 6pm makes PS4 1.5 h late"*: `resolve` lets the locks you list move (they become preferred pins) and replans; `lock_keep` keeps them, asked again only if the work gets an hour later.
 
 **`what_if(snapshot, change)`** returns `{item: extra late hours}`: it runs construction, repair and (only if lateness remains) the deadline fallback before and after applying `change` to the problem in memory, and writes nothing. Without the fallback it takes milliseconds. Lock checks, shoves and triage use it.
 5. Save it as current unless a plan from a newer generation is already saved. Publish `plan.changed`.
@@ -1262,13 +1267,12 @@ It never claims a single cause.
 
 - extend its due by 1 day, then by 3 days (not for work that's pointless once late);
 - an hour more awake: to bed an hour later tonight, or up an hour earlier tomorrow;
-- allow the sleep margin for the nights before it;
 - make locked pins preferred;
 - shorten meals and routines to their minimum;
 - drop one of up to 3 competing items with lower importance, or give one due before it a day more;
 - skip an upcoming event, as the AI rated how much each needs attending (`commands/rating.py`); events you said you go to are offered only when the late work is pointless once late.
 
-The result is a ranked list of (action, late hours saved, side effects), shown as a decision in the Inbox. Applying one uses ordinary commands: `edit`, `pin`, `day_override`, `drop`; or leave the work late with `late_accept`.
+The result is a ranked list of (action, late hours saved, side effects), shown as a decision in the Inbox. Applying one uses ordinary commands: `edit`, `pin`, `resolve`, `day_override`, `drop`; or leave the work late with `late_accept`.
 
 ---
 
@@ -1296,7 +1300,7 @@ The result is a ranked list of (action, late hours saved, side effects), shown a
 | `rules` | list of {type, name, weight, stage?, scope?, reason?, params} |
 | `templates` | name → ordered steps {title, share, preset?} for projects (Essay: Outline 0.15, Draft 0.5, Revise 0.35; Presentation: Research 0.4, Slides 0.4, Rehearse 0.2). `template_apply` makes a project with one child per step, each after the one before, and every step but the last aims (a soft due, end of day) to be done when its share of the time to the project's due has passed, so an essay is outlined this week rather than in its last three days (M15); `template_save` saves a project's children as one |
 | `paces` | name → dials (Normal, Easy, Push; section 17.6) |
-| `pace` | default "Normal", weekly {} (weekday → pace, every week), switch_stability 0.2 |
+| `pace` | default "Normal", weekly {} (weekday → pace, every week; a pace picked for some dates, the default too, comes before it), switch_stability 0.2 |
 | `energy_map` | 7 × 48 half-hour cells, points per hour (default all 0) |
 | `learn` | weights "suggest" (off / suggest / auto), durations "suggest", energy "suggest" (21.7), drag_weight 3, prior_sd 1, theta_min 0.02, answer_scale 0.05, state_inference "off", state_gate_nats 2, proposals "ask" (off / ask), proposal_from_week 6, proposal_every_weeks 2, proposal_min_gain 0.114, proposal_min_comparisons 40, questions_per_day 3, questions_per_week 15, query_stop_disagreement 0.2 (section 21) |
 | `text` | abbreviations, numbered words, stopwords (section 6.6) |

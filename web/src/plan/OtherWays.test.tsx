@@ -64,6 +64,11 @@ const ways = () => screen.getByRole("dialog", { name: "Other ways" })
 const button = (name: string, nth = 0) => within(ways()).getAllByRole("button", { name })[nth]
 const drawn = (title: string) => screen.queryAllByText(title).length
 
+it("says one sitting as one (23 Dec, the audit: \"1 sittings\")", async () => {
+  await open([{ ...FIRST, sessions: 1 }, SECOND])
+  expect(within(ways()).getAllByText(/sitting/).map((tag) => tag.textContent)).toEqual(["1 sitting", "3 sittings"])
+})
+
 describe("a way previewed", () => {
   it("stays on the calendar through a replan, until you stop it", async () => {
     const { client } = await open()

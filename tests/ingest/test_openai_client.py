@@ -251,6 +251,9 @@ def test_three_refusals_about_the_format_end_with_the_last() -> None:
         ((500, {"error": {"message": "Server error"}}), 500, True),
         ((503, "Service Unavailable"), 503, True),
         ((400, {"error": {"message": "Invalid image data"}}), 400, False),
+        # 23 Dec, the audit: with no credit left, unread mail was marked failed instead of waiting
+        ((400, {"error": {"message": "Your credit balance is too low"}}), 400, True),
+        ((402, {"error": {"message": "Insufficient credits"}}), 402, True),
     ],
 )
 def test_a_refusal_carries_its_status_and_an_outage_reads_as_one(answer: tuple, status: int, down: bool) -> None:

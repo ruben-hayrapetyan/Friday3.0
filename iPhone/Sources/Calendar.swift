@@ -644,7 +644,8 @@ struct BlockTile: View {
     var body: some View {
         let paint = live ? Look.accent : Paint.of(block, in: s)
         let t = live || block.look != nil ? Day.TileLook() : Day.tileLook(block, solid: Look.worn.blocks == "Solid")  // as the Mac draws its kind
-        let words = t.solid ? Look.onSolid : Look.ink
+        let solid = t.solid ? Paint.solid(block, in: s) : nil
+        let words = solid?.words ?? Look.ink
         let text = Day.tileText(height: Double(height), width: Double(width), grown: Double(hundred) / 100)
         HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(t.stripe ? paint : .clear).frame(width: 3)
@@ -665,7 +666,7 @@ struct BlockTile: View {
                         .minimumScaleFactor(width < 84 ? 0.85 : 1)
                 }
                 .layoutPriority(1)
-                if height >= 44 { second(text.time).foregroundStyle(t.solid ? AnyShapeStyle(Look.onSolid.opacity(0.72)) : AnyShapeStyle(.secondary)) }
+                if height >= 44 { second(text.time).foregroundStyle(solid.map { AnyShapeStyle($0.words) } ?? AnyShapeStyle(.secondary)) }
             }
             .padding(.horizontal, 5)
             .padding(.vertical, height < 30 ? 1 : 4)
@@ -678,7 +679,7 @@ struct BlockTile: View {
             }
             if block.isWork && !past && block.look == nil && width >= 96 {  // a narrow tile's is on its card
                 Button { Task { await phone.done(block.itemId) } } label: {
-                    Image(systemName: "circle").font(.system(size: 15)).foregroundStyle(t.solid ? Look.onSolid : paint)
+                    Image(systemName: "circle").font(.system(size: 15)).foregroundStyle(solid?.words ?? paint)
                 }
                 .buttonStyle(Pressable())
                 .padding(4)
@@ -686,7 +687,7 @@ struct BlockTile: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(t.solid ? paint : t.fill ? paint.opacity(live ? 0.16 : scheme == .dark ? 0.3 : 0.18) : .clear,
+        .background(solid?.fill ?? (t.fill ? paint.opacity(live ? 0.16 : scheme == .dark ? 0.3 : 0.18) : .clear),
                     in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         .overlay {
             let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)

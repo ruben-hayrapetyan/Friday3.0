@@ -6,6 +6,7 @@ Whether a move breaks W4–W8 is decided after it is applied, by re-counting the
 
 import numpy as np
 
+from friday.engine.compile import Model
 from friday.engine.kernel import (
     DROP,
     EJECT,
@@ -372,6 +373,12 @@ def eject(M, st, protected, i, a, b, touched):
     touched[0] = i
     touched[1] = j
     return 2
+
+
+def touched_items(M: Model) -> np.ndarray:
+    """Room for the items a move touches, which can be all of them: the ones that wait on it are looked at again too (23
+    Dec, the audit: with room for 64, a to-do 70 others wait for had some of their waits broken unseen)."""
+    return np.zeros(M.I + 2, dtype=np.int64)
 
 
 @kernel

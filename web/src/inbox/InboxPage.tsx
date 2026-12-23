@@ -28,7 +28,7 @@ import { useAllItems } from "@/todo/TodoPage"
 import { AskPane } from "./AskPane"
 import { GapPane, SleepPane } from "./DayPanes"
 import { DecisionPane } from "./Decisions"
-import { type Message, nextAfter, rowOf, shownFields, taken, waitingCount } from "./messages"
+import { leftWaiting, type Message, nextAfter, rowOf, shownFields, taken, waitingCount } from "./messages"
 import { Actions, After, Pane } from "./Pane"
 import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer } from "./answers"
 import { useDuplicates, useInbox, useInboxLoaded, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
@@ -434,8 +434,9 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
     for (const b of batches) {
       const these = rest.filter((x) => x.batch === b)
       const out = await batch({ batch: b })
-      if (out) onResolved(these.map((x) => ({ s: x, accepted: true, commandId: out.command_id })), false)
-      else these.forEach((x) => unanswer(x.id))
+      const left = out ? leftWaiting(these, out.result) : these
+      if (out) onResolved(these.filter((x) => !left.includes(x)).map((x) => ({ s: x, accepted: true, commandId: out.command_id })), false)
+      left.forEach((x) => unanswer(x.id))
     }
     for (const x of rest.filter((x) => !x.batch)) {
       const out = await accept({ id: x.id, edits: {} })

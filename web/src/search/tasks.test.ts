@@ -38,3 +38,23 @@ describe("black box", () => {
     }
   })
 })
+
+// 23 Dec, the audit: a daily "Read 20 min" was listed eight times, and "Reading 16.4 for Friday" wasn't there at all
+describe("a to-do that repeats", () => {
+  const daily = (n: number, title = "Read 20 min") => ({ ...t(100 + n, title), series_id: 7, release: `2026-10-${20 + n}T04:00`, due: `2026-10-${21 + n}T04:00` })
+  const reading = { ...t(1, "Reading 16.4 for Friday"), series_id: null, release: null, due: "2026-10-29T10:00" }
+
+  it("is one row, its next open time, so the rest of what matches is there", () => {
+    const items = [daily(3), daily(1), daily(2), ...Array.from({ length: 5 }, (_, n) => daily(4 + n)), reading]
+    expect(openMatches(items, "read").map((i) => i.id)).toEqual([101, 1])
+  })
+  it("is folded before the eight are taken, whatever is typed, and its done times don't count", () => {
+    const items = [{ ...daily(0), status: "done" }, ...Array.from({ length: 9 }, (_, n) => daily(n + 1)), ...Array.from({ length: 9 }, (_, n) => ({ ...reading, id: n + 1 }))]
+    expect(openMatches(items, "").map((i) => i.id)).toEqual([101, 1, 2, 3, 4, 5, 6, 7])
+  })
+  it("goes by when it's planned next, and one time you renamed is found by its own name", () => {
+    const next = new Map([[102, { start: "2026-10-20T09:00" }]])
+    expect(openMatches([daily(1), daily(2)], "read", 8, next).map((i) => i.id)).toEqual([102])
+    expect(openMatches([daily(1), daily(2, "Read the preface")], "preface").map((i) => i.id)).toEqual([102])
+  })
+})

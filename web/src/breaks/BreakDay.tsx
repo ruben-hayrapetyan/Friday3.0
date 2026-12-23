@@ -3,7 +3,7 @@
 // ("i really liked the timer"): what you time shows on the calendar where you worked. What's left moves on.
 
 import { type QueryClient, useQuery } from "@tanstack/react-query"
-import { query, type Schemas } from "@/api/client"
+import { errorWords, query, type Schemas } from "@/api/client"
 import { Check, H, Icon } from "@/components/fr/controls"
 import { useStatus } from "@/hooks/queries"
 import { sittingOf, useElapsed } from "@/hooks/useClock"
@@ -40,7 +40,8 @@ export function tickedNow(client: QueryClient, input: { date: string; item_id: n
  * calendar (breaks/BreakLane.tsx), always open (20 Dec: it was a drawer beside the calendar). */
 export function BreakDayList({ date, onClose }: { date: string; onClose?: () => void }) {
   const { setBreakEdit, today } = useShell()
-  const day = useBreakDay(date).data
+  const read = useBreakDay(date)
+  const day = read.data
   const v = day?.vacation
   const items = day?.items ?? []
   const done = items.filter((t) => t.ticked).length
@@ -48,7 +49,7 @@ export function BreakDayList({ date, onClose }: { date: string; onClose?: () => 
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 32 }}>
         <span className="fr-kicker" style={{ color: "var(--fr-break)", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-          {v ? `${v.name} · day ${v.day_n} of ${v.days}` : "Not on a break"}
+          {v ? `${v.name} · day ${v.day_n} of ${v.days}` : day ? "Not on a break" : "A break day"}
         </span>
         {v && (
           <button className="btn btn-ghost" onClick={() => setBreakEdit({ id: v.id })} style={{ fontSize: 12.5, color: "var(--color-neutral-300)" }}>
@@ -64,8 +65,18 @@ export function BreakDayList({ date, onClose }: { date: string; onClose?: () => 
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <H size={24}>{date === today ? `Today, ${dayWords(date)}` : dayWords(date)}</H>
         <span style={{ fontSize: 12.5, color: "var(--color-neutral-400)" }}>
-          {!v ? "" : v.mode === "off" ? "Off: nothing to do" : items.length ? `${done} of ${things(items.length)} done · whenever suits, no set times` : "Nothing to do today"}
+          {!v ? "" : v.mode === "off" ? "Off: nothing to do" : items.length ? `${done} of ${things(items.length)} done · whenever suits, no set times` : date === today ? "Nothing to do today" : "Nothing to do this day"}
+          {/* while it's read, or can't be, it says so (23 Dec, the audit: it said "Not on a break") */}
+          {!day && !read.isError && "Reading the day’s list…"}
         </span>
+        {!day && read.isError && (
+          <span role="alert" style={{ fontSize: 12.5, color: "var(--fr-due)" }}>
+            The day’s list couldn’t be read. {errorWords(read.error)}{" "}
+            <button className="fr-link" onClick={() => read.refetch()}>
+              Try again
+            </button>
+          </span>
+        )}
         {v && items.length > 0 && (
           <span className="fr-break-bar" aria-hidden style={{ flex: "none", marginTop: 4 }}>
             <span style={{ width: `${Math.round((done / items.length) * 100)}%` }} />

@@ -10,6 +10,7 @@ from typing import Any
 from friday.api.commands import CalendarSetInput, Changed
 from friday.api.types import Empty
 from friday.api.views import GoogleCalendarOut
+from friday.commands import copies
 from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import nearest_pigment
 from friday.core.db import one, rows
@@ -67,6 +68,7 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
     if gone is not None:  # read once, gone since (12 Dec: "Gmail can't be read: No longer on your Mac"): it can stop
         config = leave_show(ctx, gone, json.loads(gone["config"]))
         config = put_away(ctx, gone["id"], config) if gone["enabled"] else config
+        config["went_away"] = ctx.actor == "job"  # by itself: read again once it's back (fetching.returned_calendars)
         ctx.db.update("sources", {"id": gone["id"]}, {"enabled": 0, "config": json.dumps(config)})
         forget_unanswered(ctx, gone["id"])
         where = "on your Mac" if inp.mac else "in your Google account"
@@ -96,6 +98,7 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
         changes["config"] = json.dumps(json.loads(changes.get("config") or source["config"]) | {"kind": kind})
     if inp.on is False or (inp.on and not source["enabled"]):
         config = json.loads(changes.get("config") or source["config"])
+        config.pop("went_away", None)
         if inp.on:
             changes["config"] = json.dumps(back_on_show(ctx, source, bring_back(ctx, config)))
         else:
@@ -107,6 +110,20 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
     return Changed(
         message=f"Reading {name}" if inp.on else f"Stopped reading {name}" if inp.on is False else f"Saved {name}"
     )
+
+
+def read_as_undone(ctx: Ctx, changes: list[dict[str, Any]]) -> None:
+    """Switching a calendar on undone: what has come in from it since goes too, as when you switch it off (23 Dec, the
+    audit)."""
+    for c in changes:
+        if c["table"] != "sources" or c["op"] != "update":
+            continue
+        source = ctx.db.fetch("sources", c["key"])
+        if source is None or source["enabled"] or not c["after"]["enabled"] or source["kind"] not in ("gcal", "mac"):
+            continue
+        config = json.dumps(put_away(ctx, source["id"], json.loads(source["config"])))
+        ctx.db.update("sources", {"id": source["id"]}, {"config": config})
+        forget_unanswered(ctx, source["id"])
 
 
 def editable(config: dict[str, Any], listed: dict[str, Any]) -> bool:
@@ -160,7 +177,8 @@ def reread_calendars(ctx: Ctx) -> None:
 def put_away(ctx: Ctx, source_id: int, config: dict[str, Any]) -> dict[str, Any]:
     """A calendar you stop reading leaves your calendar and planning: its events from now on are put away and its
     repeats paused, and which is kept in its config so switching it back on brings them back. Switching off one
-    that's already off puts away what's still out."""
+    that's already off puts away what's still out. One another calendar Friday reads has too stays, read from that one
+    (23 Dec, the audit: the Mac's copy of a Google calendar switched off took every event of it away for good)."""
     linked = [item_id for item_id, link in event_links(ctx.conn, ctx.user_id).items() if link.source_id == source_id]
     marks = ", ".join("?" * len(linked)) or "NULL"
     items = [
@@ -171,6 +189,7 @@ def put_away(ctx: Ctx, source_id: int, config: dict[str, Any]) -> dict[str, Any]
             [*linked, format_utc(ctx.now_utc)],
         )
     ]
+    items = [i for i in items if not kept_elsewhere(ctx, i, source_id)]
     series = [
         r["id"]
         for r in rows(
@@ -185,6 +204,19 @@ def put_away(ctx: Ctx, source_id: int, config: dict[str, Any]) -> dict[str, Any]
         ctx.db.update("series", {"id": series_id}, {"active": 0})
     away = config.get("put_away") or {}
     return config | {"put_away": {"items": away.get("items", []) + items, "series": away.get("series", []) + series}}
+
+
+def kept_elsewhere(ctx: Ctx, item_id: int, source_id: int) -> bool:
+    """An event of a calendar switched off that another one Friday reads has too: that one's from now on, its repeat
+    too, and read there again next, for what it says differently."""
+    copy = copies.other_copy(ctx.conn, item_id, besides=source_id)
+    if copy is None:
+        return False
+    copies.tie(ctx.conn, item_id, copy["raw_input_id"], copies.writer(ctx))
+    if copy["batch"] != copies.calendars_repeat(ctx.conn, item_id):
+        copies.join_repeat(ctx, item_id, copy["batch"])
+    ctx.db.update("raw_inputs", {"id": copy["raw_input_id"]}, {"content_hash": ""})
+    return True
 
 
 def leave_show(ctx: Ctx, source: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:

@@ -23,6 +23,7 @@ from friday.api.commands import (
 from friday.api.types import ChangeOut, Empty
 from friday.commands.fields import require_item
 from friday.commands.horizon import saved_plan
+from friday.commands.owners import shown
 from friday.commands.progress import parse_block_key
 from friday.commands.registry import Ctx, query
 from friday.commands.rules import readings, words
@@ -36,7 +37,7 @@ from friday.engine.rules import RULE_TYPES, build_rules
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
 from friday.planner.store import current_plan, kv_get, load_item
-from friday.planner.views import UnderWay, change_list, why_not_view
+from friday.planner.views import UnderWay, by_title, change_list, help_until, why_not_view
 from friday.planner.views import lighten as run_lighten
 from friday.planner.views import preview_weights as run_preview
 from friday.planner.views import triage as run_triage
@@ -227,10 +228,11 @@ def and_list(names: list[str]) -> str:
 
 def change_out(ctx: Ctx, report: dict[str, Any], before: dict[str, int] | None = None) -> ChangeOut:
     # An item the plan placed and you then took back (undo of its add) is gone from the database until the next
-    # replan: said as such, not refused (12 Nov: "changes" failed with "That item isn't there any more").
+    # replan: said as such, not refused (12 Nov: "changes" failed with "That item isn't there any more"). A step or an
+    # exam's prep is said with whose it is, as everywhere (23 Dec, the audit: "Prep" for two projects).
     def title(item_id: int) -> str:
         found = load_item(ctx.conn, item_id, ctx.user_id)
-        return found.title if found else "something since taken back"
+        return shown(ctx, found) if found else "something since taken back"
 
     return change_list(report, before or {}, ctx.tz, title)
 
@@ -298,7 +300,7 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
         for r in rows(ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo'", [ctx.user_id])
     }
     return TriageOut(
-        late={todo[k]: v for k, v in late.items() if k in todo},
+        late=by_title({k: v for k, v in late.items() if k in todo}, todo.__getitem__),
         late_ids=[k for k in late if k in todo],
         events=pickable_events(ctx, snapshot, late),
         options=[
@@ -354,14 +356,14 @@ def events_before(ctx: Ctx) -> dict[str, str]:
 
 def pickable_events(ctx: Ctx, snapshot: Any, late: dict[int, float]) -> list[TriageEvent]:
     """Events from now to the latest late due that keep work off: "Pick an event to work through…" (30 Nov)."""
-    dues = [parse_utc(i.due_utc) for i in snapshot.items if i.id in late and i.due_utc]
-    if not dues:
+    until = help_until(snapshot, late)
+    if until is None:
         return []
     found = [
         e
         for e in snapshot.items
         if e.when == "fixed" and e.blocks_time and e.status == "todo" and e.start_utc and e.end_utc
-        and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < max(dues)
+        and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < until
     ]  # fmt: skip
     found.sort(key=lambda e: e.start_utc or "")
     return [

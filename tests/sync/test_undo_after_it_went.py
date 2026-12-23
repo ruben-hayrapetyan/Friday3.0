@@ -163,7 +163,7 @@ def test_a_failed_try_doesnt_stop_an_undo(app: App) -> None:
             raise ConnectionError("offline")
 
     write_events(app.conn, app.now_utc, google=Down())
-    assert app.table("event_writes")[0]["tries"] == 1
+    assert "couldn't be reached" in app.table("event_writes")[0]["error"]  # noted, no try used up: it waits
     app.do("undo", command_id=moved)
     assert app.table("event_writes") == [] and row(app, item)["start_utc"] == "2026-10-22T13:00Z"
     send(app, google)
@@ -276,7 +276,8 @@ def test_a_later_change_is_still_undone_first(app: App) -> None:
         app.do("undo", command_id=first)
 
 
-# A calendar switched off, read as another kind: Friday's own notes to read it are no change of yours.
+# A calendar switched off, read as another kind: Friday's own notes to read it are no change of yours. (Switched on,
+# and read since: tests/commands/test_undo_a_calendar_switch.py.)
 
 
 def test_a_calendar_switched_off_comes_back_after_a_sync(app: App) -> None:
@@ -299,13 +300,3 @@ def test_a_calendars_kind_goes_back_after_a_sync(app: App) -> None:
     after = next(s for s in app.table("sources") if s["name"] == "Work")
     assert json.loads(after["config"]).get("kind") is None
     assert after["last_sync_utc"] == source["last_sync_utc"]  # when it was read is Friday's, not yours to undo
-
-
-def test_a_calendar_read_since_you_switched_it_on_says_to_switch_it_off(app: App) -> None:
-    """Undone, its events would have stayed on the plan with no calendar read for them."""
-    google, _ = dentist(app)
-    app.do("calendar_set", id=WORK, on=False)
-    on = change(app, "calendar_set", id=WORK, on=True)
-    sync(app.conn, app.now_utc + 5, google=google)
-    with pytest.raises(FieldError, match="read Work since: switch it off"):
-        app.do("undo", command_id=on)

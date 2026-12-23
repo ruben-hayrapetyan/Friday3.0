@@ -37,12 +37,19 @@ export function dayLabel(date: string, { long = false }: { long?: boolean } = {}
   return `${long ? weekdayLong(date) : weekday(date)}, ${monthDay(date, { long })}`
 }
 
-/** "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off; a bare date has no time ("Tue", "Fri, Nov 6"). */
+/** "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off; a bare date has no time ("Tue", "Fri, Nov 6").
+ * For a due or an end; when something starts is `startWhen`. */
 export function when(local: string, today: string): string {
+  // A repeat's window ends as the next planning day starts (your day start): that is the end of the day before.
+  if (local.slice(11, 16) === dayStartClock()) return `${startWhen(fromMin(toMin(local.slice(0, 10)) - 1440).slice(0, 10), today)}, end of day`
+  return startWhen(local, today)
+}
+
+/** When something starts, in the same words: at your day start too, a flight Thursday at 4am is "Thu 4am" (23 Dec, the
+ * audit: Search and the Now bar said "Wed, end of day"). The phone's Words.at. */
+export function startWhen(local: string, today: string): string {
   const date = local.slice(0, 10)
   const time = local.length > 10 ? clock(local) : ""
-  // A repeat's window ends as the next planning day starts (your day start): that is the end of the day before.
-  if (local.slice(11, 16) === dayStartClock()) return `${when(new Date((toMin(date) - 1440) * 60000).toISOString().slice(0, 10), today)}, end of day`
   if (local.startsWith(today) && time) return time
   // a weekday alone only for the days ahead: a Monday gone and the Monday coming read alike (24 Nov, the late list)
   const days = (toMin(date) - toMin(today)) / 1440

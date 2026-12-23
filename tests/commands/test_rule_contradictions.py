@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from friday.core.rule_text import DAYS
-from friday.planner.contradictions import Conflict, against, contradictions, no_time
+from friday.planner.contradictions import Conflict, against, contradictions, no_time, words
 from tests.commands.helpers import App, new_app
 
 
@@ -193,3 +193,14 @@ def test_an_amount_rule_without_its_amount_is_compared_with_nothing() -> None:
     cap = {"type": "daily_load", "name": "cap", "params": {"threshold": "8h"}}
     unsaid = {"type": "daily_load", "name": "unsaid", "params": {}}
     assert against(unsaid, [cap]) == [] and contradictions([cap, unsaid], []) == {}
+
+
+def test_work_named_by_a_word_and_its_singular_is_said_once(app: App) -> None:
+    """23 Dec, the audit: a rule finds "groceries" by either form, and the page said "no time for groceries or
+    grocery"."""
+    assert words({"title": ["groceries", "grocery"]}) == "groceries"
+    assert words({"title": ["grocery", "groceries"]}) == "groceries"  # whichever way it was kept
+    assert words({"title": ["essays", "essay", "lab"]}) == "essays or lab"
+    assert words({"title": ["class", "gym"]}) == "class or gym"  # its own singular: said
+    app.do("rule_add", text="groceries in the morning", strength="Prefer")
+    assert [why for _, why, _ in said(app, "no work before noon")] == ["together they leave no time for groceries"]

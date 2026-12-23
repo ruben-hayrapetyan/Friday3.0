@@ -7,6 +7,7 @@ import json
 import sqlite3
 import traceback
 
+from friday.core.db import joined
 from friday.core.time import format_utc
 
 KEY = "problems"
@@ -14,14 +15,13 @@ KEPT = 100
 
 
 def note(conn: sqlite3.Connection, user_id: int, now_utc: int, where: str, what: str, detail: str = "") -> None:
-    found = conn.execute("SELECT value FROM kv WHERE user_id = ? AND key = ?", [user_id, KEY]).fetchone()
-    kept = json.loads(found[0]) if found else []
-    kept = [*kept, {"at": format_utc(now_utc), "where": where, "what": what, "detail": detail[-4000:]}][-KEPT:]
-    conn.execute(
-        "INSERT INTO kv (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT (user_id, key) DO UPDATE SET value = "
-        "excluded.value",
-        [user_id, KEY, json.dumps(kept)],
-    )
+    new = {"at": format_utc(now_utc), "where": where, "what": what, "detail": detail[-4000:]}
+    with joined(conn):  # one at a time: two noted at once lost one (23 Dec, the audit)
+        conn.execute(
+            "INSERT INTO kv (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT (user_id, key) DO UPDATE SET value = "
+            "excluded.value",
+            [user_id, KEY, json.dumps([*kept(conn, user_id), new][-KEPT:])],
+        )
 
 
 def kept(conn: sqlite3.Connection, user_id: int) -> list[dict[str, str]]:

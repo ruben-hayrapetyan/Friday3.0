@@ -177,8 +177,9 @@ def test_held_and_locked_by_you_is_your_lock(app: App) -> None:
 def test_a_held_task_that_fits_before_what_it_waits_on_is_done_is_said_as_the_class(app: App) -> None:
     """A 30-minute step held by a class that comes before the step above it can be done: the class keeps it, and the
     plan says so in the class's name ("comes before … is done"), not "your lock"."""
+    # 6 hours: since 23 Dec what a held step waits for is due by it, and 5 hours went in on the evening before the class
     pid = app.do("add", title="Portfolio", preset="Project", due="2026-12-11T17:00", duration_min=60)["item"]["id"]
-    first = app.do("add", title="Revise A", parent_id=pid, duration_min=300, due="2026-12-04T17:00", firmness="hard")
+    first = app.do("add", title="Revise A", parent_id=pid, duration_min=360, due="2026-12-04T17:00", firmness="hard")
     second = app.do("add", title="Sign off", parent_id=pid, duration_min=30, due="2026-12-04T17:00", firmness="hard")
     assert first["item"]["id"] and second["item"]["id"]
     held = app.do("add", title="PSYCH 1130", when="fixed", start="2026-11-30T08:00", end="2026-11-30T08:50")["item"]

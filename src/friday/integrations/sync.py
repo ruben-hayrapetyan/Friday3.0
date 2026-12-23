@@ -182,7 +182,9 @@ def sync_source(
     now_utc: int,
     user_id: int = 1,
 ) -> int:
-    """Read one integration and bring in what's new, changed or done there; returns the suggestions made."""
+    """Read one integration and bring in what's new, changed or done there; returns how much changed here: suggestions
+    made or withdrawn, and to-dos ticked off, let go of or put back (23 Dec, the audit: only those made were counted,
+    so one ticked off there was done here with the page and the plan not told)."""
     config = json.loads(source["config"] or "{}")
     if hasattr(connector, "load"):  # one the Mac app feeds (Apple Reminders): what it last sent
         connector.load(conn, user_id)
@@ -199,14 +201,14 @@ def sync_source(
     )
     if hasattr(connector, "adopt"):  # what another source already brought (the Canvas feed's assignments)
         connector.adopt(conn, source)
+    made = 0
     held = connector.held_back() if hasattr(connector, "held_back") else set()  # in a list you switched off
     if connector.caps.off_removes:  # what a list switched off took out, read again: back first, then in step
-        put_back(conn, source, {r.external_id for r in remotes}, held, now_utc, user_id)
+        made += put_back(conn, source, {r.external_id for r in remotes}, held, now_utc, user_id)
     first = not config.get("synced")
     arrival = config.get("arrival", "inbox_first")
     straight = arrival == "straight" or (arrival == "inbox_first" and not first)
     batch = f"integration:{source['id']}:first" if first and not straight else None
-    made = 0
     for r in remotes:
         r = dataclasses.replace(r, due=local_due(r.due, settings["time"].timezone))
         f = found_of(r, kind_for(r, connector, settings))
@@ -226,9 +228,9 @@ def sync_source(
             for s in rows(conn, "SELECT id FROM suggestions WHERE raw_input_id = ? AND status = 'pending'", [raw_id]):
                 accept_trusted(conn, now_utc, user_id, int(s["id"]), source["name"])
     if held:
-        let_go(conn, source, held, now_utc, user_id)
+        made += let_go(conn, source, held, now_utc, user_id)
     if connector.caps.gone_is_done:
-        done_there(conn, source, {r.external_id for r in remotes} | held, now_utc, user_id)
+        made += done_there(conn, source, {r.external_id for r in remotes} | held, now_utc, user_id)
     if first:  # onto its config as it is now: the one read before the read undid a choice made in its box meanwhile
         now = one(conn, "SELECT config FROM sources WHERE id = ?", [source["id"]])
         synced = json.dumps(json.loads((now or {}).get("config") or "{}") | {"synced": True})
@@ -243,22 +245,30 @@ def failed(conn: sqlite3.Connection, source: dict[str, Any], said: str, now_utc:
     )
 
 
-def done_there(
-    conn: sqlite3.Connection, source: dict[str, Any], open_now: set[str], now_utc: int, user_id: int
-) -> None:
-    """To-dos no longer open there were done (or deleted) there: their suggestions withdrawn, their items done here."""
+def done_there(conn: sqlite3.Connection, source: dict[str, Any], open_now: set[str], now_utc: int, user_id: int) -> int:
+    """To-dos no longer open there were done (or deleted) there: their suggestions withdrawn, their items done here;
+    returns how many of both."""
+    changed = 0
     for r in rows(
         conn, "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status != 'ignored'", [source["id"]]
     ):
         if r["external_id"] in open_now:
             continue
-        conn.execute(
-            "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [r["id"]]
-        )
-        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [r["id"]])
+        changed += withdraw(conn, r["id"])
         for item in made_items(conn, int(r["id"])):
             run(conn, "done", {"id": item["id"]}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
+            changed += 1
+    return changed
+
+
+def withdraw(conn: sqlite3.Connection, raw_id: int) -> int:
+    """An input no longer to be read: its suggestions still waiting withdrawn; returns how many."""
+    gone = conn.execute(
+        "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [raw_id]
+    ).rowcount
+    conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [raw_id])
+    return gone
 
 
 HELD = "held"  # in a source's config: the items Friday took out because their list was off, to put back
@@ -299,47 +309,49 @@ def brought_from(conn: sqlite3.Connection, source_id: int, items: set[int]) -> l
     return [(int(r["item_id"]), str(r["external_id"])) for r in found]
 
 
-def let_go(conn: sqlite3.Connection, source: dict[str, Any], held: set[str], now_utc: int, user_id: int) -> None:
+def let_go(conn: sqlite3.Connection, source: dict[str, Any], held: set[str], now_utc: int, user_id: int) -> int:
     """Still open there but in a list you switched off (one moved into it there, say): out of Friday, not done, so
-    nothing goes back; held, to be put back once it's read again."""
+    nothing goes back; held, to be put back once it's read again. Returns how many went, suggestions too."""
     gone: set[int] = set()
+    withdrawn = 0
     for r in rows(
         conn, "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status != 'ignored'", [source["id"]]
     ):
         if r["external_id"] not in held:
             continue
-        conn.execute(
-            "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [r["id"]]
-        )
-        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [r["id"]])
+        withdrawn += withdraw(conn, r["id"])
         for item in brought(conn, int(r["id"])):  # only what it brought in: never a to-do of yours it matched
             run(conn, "drop", {"id": item}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             gone.add(item)
     if gone:
         hold(conn, int(source["id"]), gone, set())
+    return withdrawn + len(gone)
 
 
 def put_back(
     conn: sqlite3.Connection, source: dict[str, Any], read: set[str], off: set[str], now_utc: int, user_id: int
-) -> None:
+) -> int:
     """What letting go of a list took out (dropped, not by you), read again: open once more, so the read that follows
     puts it in step (a new add would be set aside as the same as the one dropped). Its list switched on, or the
     to-do moved back to one that's on. One no longer open there (`read`, `off`: open in a list that's off) is let
-    go of for good: done or deleted in Reminders meanwhile."""
+    go of for good: done or deleted in Reminders meanwhile. Returns how many were opened again."""
     now = one(conn, "SELECT config FROM sources WHERE id = ?", [source["id"]])
     held = held_of(json.loads((now or {}).get("config") or "{}"))
     if not held:
-        return
+        return 0
     whence = dict(brought_from(conn, int(source["id"]), held))
     back = {item for item, external in whence.items() if external in read}
+    opened = 0
     for item in back:
         if (one(conn, "SELECT status FROM items WHERE id = ?", [item]) or {}).get("status") == "dropped":
             run(conn, "reopen", {"id": item}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
+            opened += 1
     over = {item for item in held if whence.get(item) not in read | off}
     if back or over:
         hold(conn, int(source["id"]), set(), back | over)
+    return opened
 
 
 def brought(conn: sqlite3.Connection, raw_id: int) -> list[int]:

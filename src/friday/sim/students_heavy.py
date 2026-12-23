@@ -153,7 +153,7 @@ DANIEL = Student(
         "Gym every mon,wed,fri ~1h /habit",
         "Groceries every sun ~1h /errand",
     ),  # fmt: skip
-    rules=("no work after 10pm", "at most 8 hours a day", "keep sunday mornings free", "no orgo after 9pm"),
+    rules=("no work after 10pm", "at most 7 hours a day", "keep sunday mornings free", "no orgo after 9pm"),
     routines=meals(lunch=("11:00", "13:00"), dinner=("17:30", "20:00"), breakfast=("07:00", "08:30")),
     project=Project(
         "Presentation",

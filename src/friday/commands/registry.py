@@ -22,6 +22,7 @@ from friday.core import zones as zones_module
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, one, waited
 from friday.core.items import FieldError
+from friday.core.plain import without_links
 from friday.core.settings import minutes_of
 from friday.core.time import (
     CLOCK,
@@ -202,7 +203,9 @@ def run(
         given = payload.model_dump(mode="json", exclude_none=True) if isinstance(payload, BaseModel) else payload or {}
         said = f"C{out.command_id}" if out.command_id is not None else "preview" if preview else "repeat"
         behind = f" (waited {wait:.0f} ms)" if wait >= 50 else ""
-        log.info("%s by %s: %s, %.0f ms%s, %s", name, actor, said, ms, behind, json.dumps(given)[:120])
+        # a link's address is its key: left out before it's cut to length (23 Dec, the audit)
+        shown = without_links(json.dumps(given))[:120]
+        log.info("%s by %s: %s, %.0f ms%s, %s", name, actor, said, ms, behind, shown)
     else:
         log.debug("%s by %s: %.0f ms", name, actor, ms)
     return out
@@ -419,6 +422,13 @@ def run_in_transaction(
         if conn.in_transaction:  # a full preview's solve fails after its rollback: its own error, not "no transaction"
             conn.execute("ROLLBACK")
         raise
+    if spec.name != "undo":  # what's done again by taking back a change was told when it was first done
+        from friday.commands.telling import tell_done  # noqa: PLC0415 (it reads items by this module)
+
+        try:
+            tell_done(ctx)
+        except Exception:  # the change is saved: said as done, not as failed
+            log.exception("telling what %s finished", spec.name)
     out = CommandResult(command_id=command_id, result=result, provisional=ghosts, generation=made)
     out._placing = placing
     return out
@@ -518,7 +528,8 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     Tue 1 Dec. The solve was compared with the saved plan however old: one made before the day turned over had a
     horizon a day shorter, and work leaning as late as its pacing allows spread into the new day. A pace that changes
     nothing said the same, so the preview showed the day passing as the pace's doing."""
-    from friday.commands.whatif import planned_from, without  # noqa: PLC0415 (a command module, made with this registry)
+    from friday.commands.owners import named, owner_of  # noqa: PLC0415 (command modules, made with this registry)
+    from friday.commands.whatif import planned_from, without  # noqa: PLC0415
 
     conn = ctx.conn
     was = without(ctx, before)
@@ -527,9 +538,11 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     titles = {item.id: item.title for item in snapshot.items}
 
     def title(item_id: int) -> str:
-        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot.
-        found = titles.get(item_id) or load_item(conn, item_id, snapshot.user_id)
-        return found if isinstance(found, str) else found.title if found else f"T{item_id}"
+        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot; one
+        # it makes is only in the snapshot. Said with whose it is, as everywhere (commands/owners.py).
+        found = load_item(conn, item_id, snapshot.user_id)
+        name = titles.get(item_id) or (found.title if found else f"T{item_id}")
+        return named(name, owner_of(ctx, found)) if found else name
 
     return change_list(plan.report, rule_totals, ctx.tz, title, was.report.get("late_hours", {}))
 

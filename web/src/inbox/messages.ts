@@ -157,3 +157,9 @@ export function shownFields(fields: Record<string, unknown>, command: string, ed
   const work = fields.start == null && command === "add"
   return FIELDS.filter(([k]) => fields[k] != null || (k === "duration_min" && work) || (editing && (["preset", "area", "due", "duration_min"].includes(k) || k in edits)))
 }
+
+/** Of a source's suggestions accepted in one go, those Friday couldn't add (its answer names them and says why): they
+ * still wait (23 Dec, the audit: one wrong refused them all). */
+export function leftWaiting<T extends { id: number }>(these: T[], answer: { message: string; waiting?: number[] }): T[] {
+  return these.filter((x) => answer.waiting?.includes(x.id))
+}

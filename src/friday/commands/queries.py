@@ -260,7 +260,8 @@ def plan(ctx: Ctx, inp: RangeInput) -> PlanOut:
     lo = parse_utc(ctx.utc(inp.start, "start")) if inp.start else ctx.now_utc
     hi = parse_utc(ctx.utc(inp.end, "end")) if inp.end else lo + ctx.settings["time"].horizon_days * 1440
     saved = current_plan(ctx.conn, ctx.user_id)
-    coming = ahead(ctx.conn, ctx.user_id, saved)
+    placed = ahead(ctx.conn, ctx.user_id, saved)
+    seen, coming = placed if placed is not None else (saved["generation"] if saved else 0, None)
     pins = rows(ctx.conn, "SELECT * FROM pins WHERE user_id = ? ORDER BY created_utc DESC", [ctx.user_id])
     blocks = []
     going: list[tuple[int, int, int]] = []  # the saved plan's blocks under way now: item, start, end
@@ -316,7 +317,7 @@ def plan(ctx: Ctx, inp: RangeInput) -> PlanOut:
         fixed=fixed,
         day_hours=hours,
         provisional=coming is not None,
-        generation=generation(ctx.conn, ctx.user_id) if coming is not None else saved["generation"] if saved else 0,
+        generation=seen,
         sessions=sittings(ctx, lo, hi),
         paused=paused,
     )
@@ -660,7 +661,8 @@ def parse_line(ctx: Ctx, inp: ParseInput) -> ParseOutput:
             preset := guess_preset(title, in_use(ctx.settings["presets"], ctx.settings["school"]))
         ):
             fields["preset"] = preset
-        if not fields.get("area") and (course := course_of(title)):
+        tags = area_names(ctx.conn, ctx.user_id).values()
+        if not fields.get("area") and (course := course_of(title, ctx.today.year, tags)):
             fields["area"] = course
     return ParseOutput(fields=fields, spans=spans, warnings=result.warnings)
 

@@ -4,7 +4,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { query } from "@/api/client"
+import { errorWords, query } from "@/api/client"
 import { Box, Chip, Icon } from "@/components/fr/controls"
 import { allCalendars, calendarPaused, type Choices, EVERYTHING, flipCalendar, flipSeries, listed, type Pause, pauses } from "./words"
 
@@ -13,9 +13,19 @@ export const useBreakChoices = () => useQuery({ queryKey: ["break_choices"], que
 type Group = "calendars" | "tags" | "series"
 
 export function PauseChooser({ pause, onChange }: { pause: Pause; onChange: (pause: Pause) => void }) {
-  const choices = useBreakChoices().data
+  const read = useBreakChoices()
+  const choices = read.data
   const [search, setSearch] = useState("")
   const [open, setOpen] = useState<Group | null>("calendars")
+  if (!choices && read.isError)
+    return (
+      <span role="alert" style={{ fontSize: 12.5, color: "var(--fr-due)" }}>
+        Your calendars couldn’t be read. {errorWords(read.error)}{" "}
+        <button className="fr-link" onClick={() => read.refetch()}>
+          Try again
+        </button>
+      </span>
+    )
   if (!choices) return <span className="fr-kicker">Reading your calendars…</span>
   const q = search.trim().toLowerCase()
   const match = (...words: string[]) => !q || words.some((w) => w.toLowerCase().includes(q))
@@ -23,14 +33,16 @@ export function PauseChooser({ pause, onChange }: { pause: Pause; onChange: (pau
   const calendars = choices.calendars.filter((c) => match(c.name))
   const tags = choices.tags.filter((t) => match(t))
   const series = choices.series.filter((s) => match(s.title, s.calendar))
+  // the choice that's on, pressed again, changes nothing (23 Dec, the audit: "Only what I pick" cleared what you picked)
+  const startFrom = (repeating: Pause["repeating"], as: Pause) => pause.repeating !== repeating && onChange({ ...as, tags: pause.tags })
   const nothing = q && !calendars.length && !tags.length && !series.length
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <Chip on={pause.repeating === "all"} onClick={() => onChange({ ...EVERYTHING, tags: pause.tags })}>
+        <Chip on={pause.repeating === "all"} onClick={() => startFrom("all", EVERYTHING)}>
           Everything that repeats
         </Chip>
-        <Chip on={pause.repeating === "only"} onClick={() => onChange({ ...allCalendars(pause, false), tags: pause.tags })}>
+        <Chip on={pause.repeating === "only"} onClick={() => startFrom("only", allCalendars(pause, false))}>
           Only what I pick
         </Chip>
       </div>
@@ -44,6 +56,7 @@ export function PauseChooser({ pause, onChange }: { pause: Pause; onChange: (pau
       <Section
         title="Calendars"
         count={`${choices.calendars.filter((c) => calendarPaused(pause, c.name)).length} of ${choices.calendars.length} paused`}
+        searching={!!q}
         open={!!q || open === "calendars"}
         hidden={!!q && !calendars.length}
         onOpen={() => setOpen(open === "calendars" ? null : "calendars")}
@@ -58,6 +71,7 @@ export function PauseChooser({ pause, onChange }: { pause: Pause; onChange: (pau
       <Section
         title="Tasks by tag"
         count={`${pause.tags.length} of ${choices.tags.length} wait`}
+        searching={!!q}
         open={!!q || open === "tags"}
         hidden={(!!q && !tags.length) || !choices.tags.length}
         onOpen={() => setOpen(open === "tags" ? null : "tags")}
@@ -72,6 +86,7 @@ export function PauseChooser({ pause, onChange }: { pause: Pause; onChange: (pau
       <Section
         title="Repeating events"
         count={`${paused.length} of ${choices.series.length} paused`}
+        searching={!!q}
         open={!!q || open === "series"}
         hidden={(!!q && !series.length) || !choices.series.length}
         onOpen={() => setOpen(open === "series" ? null : "series")}
@@ -96,7 +111,7 @@ export function effect(pause: Pause, choices: Choices, titles: string[]): string
   return `This pauses ${events}${tags}. One-off events stay.${none}`
 }
 
-function Section(props: { title: string; count: string; open: boolean; hidden?: boolean; onOpen: () => void; onAll: (on: boolean) => void; children: React.ReactNode }) {
+function Section(props: { title: string; count: string; searching: boolean; open: boolean; hidden?: boolean; onOpen: () => void; onAll: (on: boolean) => void; children: React.ReactNode }) {
   if (props.hidden) return null
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 6, boxShadow: "inset 0 1px 0 color-mix(in srgb, var(--color-text) 7%, transparent)" }}>
@@ -109,12 +124,17 @@ function Section(props: { title: string; count: string; open: boolean; hidden?: 
           </span>
         </button>
         <span style={{ flex: 1 }} />
-        <button className="fr-plain fr-link" onClick={() => props.onAll(true)} style={{ fontSize: 12 }}>
-          Pause all
-        </button>
-        <button className="fr-plain fr-link" onClick={() => props.onAll(false)} style={{ fontSize: 12 }}>
-          Keep all
-        </button>
+        {/* not while a search shows only some of them: "all" would change the rest unseen (23 Dec, the audit) */}
+        {!props.searching && (
+          <>
+            <button className="fr-plain fr-link" onClick={() => props.onAll(true)} style={{ fontSize: 12 }}>
+              Pause all
+            </button>
+            <button className="fr-plain fr-link" onClick={() => props.onAll(false)} style={{ fontSize: 12 }}>
+              Keep all
+            </button>
+          </>
+        )}
       </div>
       {props.open && <div style={{ maxHeight: 220, overflowY: "auto", display: "flex", flexDirection: "column", paddingLeft: 17 }}>{props.children}</div>}
     </div>

@@ -4,6 +4,45 @@ import Foundation
 /// how far apart two colors read. Kept apart from the views, so the logic tests check them (17 Dec: the phone wears
 /// the Mac's look).
 enum Ink {
+    /// Chroma's paints, as the Mac's pages mix them (web/src/lib/pigments.ts): each named after a real paint, a lighter
+    /// mix on the dark page. Red is kept for now and overdue.
+    static let pigments: [String: (light: UInt32, dark: UInt32)] = [
+        "red": (0xc2402d, 0xe0715f), "orange": (0xd07758, 0xec9c7c), "yellow": (0xbe9a1f, 0xd9b84f),
+        "sapgreen": (0x52a85b, 0x80d27f), "green": (0x34877a, 0x5fb3a5), "blue": (0x2a6c9c, 0x5f9ccb),
+        "purple": (0x4a48a0, 0x8381d6), "violet": (0x8a4cb5, 0xb689d8), "pink": (0xa63f76, 0xd27aa8),
+        "graphite": (0x6e7a8c, 0x9aa5b5), "manganese": (0x17a7d2, 0x19c4ec),
+    ]
+
+    /// A shade's color on the light page and on the dark one.
+    static func paint(_ shade: Shade, accentHue: Int) -> (light: UInt32, dark: UInt32) {
+        switch shade {
+        case .pigment(let id): return pigments[id] ?? pigments["graphite"]!
+        case .ink: return (accentHex(accentHue, light: true), accentHex(accentHue, light: false))
+        case .hue, .neutral: return (shade.hex(dark: false) ?? 0, shade.hex(dark: true) ?? 0)
+        }
+    }
+
+    /// A block filled with its paint, and its words in whichever of paper and ink reads on it (4.5 to 1); on paper, a
+    /// paint neither reads on is a little deeper. As the Mac's Solid blocks (web/src/theme/skin.ts `solid`).
+    static func solid(_ paint: UInt32, light: Bool) -> (fill: UInt32, words: UInt32) {
+        let (paper, ink, night) = (0xfbfbf8, 0x1a1d1c, 0x0f1113) as (UInt32, UInt32, UInt32)
+        if !light { return (paint, night) }  // the dark page's paints are all light enough for its own dark
+        if contrast(paper, paint) >= reads { return (paint, paper) }
+        if contrast(ink, paint) >= reads { return (paint, ink) }
+        let deeper = [92, 84, 76, 68].map { mix(paint, ink, $0) }.first { contrast(paper, $0) >= reads }
+        return (deeper ?? mix(paint, ink, 60), paper)
+    }
+
+    static let reads = 4.5  // to 1, as every word
+
+    /// `share` (0–100) of `a` over `b`, as CSS's color-mix(in srgb, …) does.
+    static func mix(_ a: UInt32, _ b: UInt32, _ share: Int) -> UInt32 {
+        [16, 8, 0].reduce(UInt32(0)) { hex, shift in
+            let (x, y) = (Double(a >> shift & 0xff), Double(b >> shift & 0xff))
+            return hex << 8 | UInt32((x * Double(share) / 100 + y * (1 - Double(share) / 100)).rounded())
+        }
+    }
+
     /// OKLCH to sRGB, clipped: 0xRRGGBB, as look.ts's oklch().
     static func oklch(_ L: Double, _ C: Double, _ h: Double) -> UInt32 {
         let a = C * cos(h * .pi / 180), b = C * sin(h * .pi / 180)
