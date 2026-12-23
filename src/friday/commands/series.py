@@ -44,17 +44,32 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError, validate, with_defaults
 from friday.core.recurrence import (
     counted_on,
+    days_shifted,
     describe,
     ending_before,
     last_day,
+    local_rule,
     next_occurrence,
     read_repeat,
+    rule_parts,
     with_end,
 )
 from friday.core.rows import item_to_row
 from friday.core.series import Series, make_occurrence, materialize, occurrence_timing
 from friday.core.settings import minutes_of
-from friday.core.time import clock_time, format_local, local_midnight, parse_local, parse_utc, planning_date, to_local
+from friday.core.time import (
+    all_day_dates,
+    clock_time,
+    event_local,
+    format_local,
+    lasts,
+    local_midnight,
+    parse_local,
+    parse_utc,
+    planning_date,
+    to_local,
+    to_utc,
+)
 from friday.planner.hidden import hidden_series
 from friday.planner.store import area_names, event_links, kv_get, load_item
 
@@ -125,14 +140,24 @@ def keep_calendar(ctx: Ctx, series_id: int, calendar: str | None) -> None:
     )
 
 
+def forget_calendar(ctx: Ctx, series_id: int) -> None:
+    """The calendar named for a repeat, let go with it: the database gives a deleted repeat's number to the next one
+    (23 Dec, the audit: a new event that repeats stayed only in Friday, as one deleted before it had)."""
+    kept = kv_get(ctx.conn, "series_calendars", {}, ctx.user_id) or {}
+    if str(series_id) in kept:
+        left = {k: v for k, v in kept.items() if k != str(series_id)}
+        ctx.db.update("kv", {"user_id": ctx.user_id, "key": "series_calendars"}, {"value": json.dumps(left)})
+
+
 def new_series(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> int:
     """The series row for item values and a repeat, its occurrences not made yet."""
     rule = repeat.get("rrule") or rule_from(ctx, repeat["every"])
     values = dict(values)
     start = values.get("start_utc")
     if start:
-        dtstart = format_local(to_local(parse_utc(start), ctx.tz))
-        length = (parse_utc(values["end_utc"]) - parse_utc(start)) if values.get("end_utc") else 60
+        begins = parse_utc(start)
+        ends = parse_utc(values["end_utc"]) if values.get("end_utc") else begins + 60
+        dtstart, length = event_local(begins, ends, ctx.tz)[0], lasts(begins, ends, ctx.tz)
         values |= {"when": "fixed", "length_min": length}
     else:
         # a task with a due repeats from its due's day (8 Nov: "pay rent" due the 1st came due the 1st, the 31st, …
@@ -161,6 +186,7 @@ def new_series(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> int:
             "updated_utc": ctx.now_text,
         },
     )
+    forget_calendar(ctx, series_id)  # left by one deleted before Friday forgot it with the repeat
     return series_id
 
 
@@ -214,6 +240,12 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
     series = as_series(load_series(ctx, series_id))
     times = materialize(series, ctx.today, ctx.settings["time"].materialize_days, ctx.tz, set())
     mine = next((t for t in times if (t.start_utc or t.due_utc) == (item.start_utc or item.due_utc)), None)
+    if mine is None and times and not item.start_utc and not item.due_utc:
+        # a to-do with no day of its own is the repeat's first, on that one's days (23 Dec, the audit: it stayed as it
+        # was, beside a first one of the repeat's own)
+        mine = times[0]
+        window = {"release_utc": mine.release_utc, "due_utc": mine.due_utc, "firmness": mine.firmness}
+        ctx.db.update("items", {"id": item.id}, window)
     if mine is not None:  # this one is the first time; the series makes the rest
         ctx.db.update("items", {"id": item.id}, {"series_id": series_id, "occurrence_date": mine.occurrence_date,
                                                  "occurrence_n": mine.occurrence_n})  # fmt: skip
@@ -400,56 +432,116 @@ def edit_series_from(
     offsets: dict[str, int] | None = None,
     zone: str | None = None,
 ) -> int:
-    """End the series the day before `from_date` and start a changed copy on it; returns the new series id. `offsets`:
-    a new window (`release_offset_min`, `due_offset_min` from the day's start), as a meal's learned time gives, on
-    `zone`'s clock when given (the copy is then on it), else on the repeat's own."""
+    """End the series the day before `from_date` and start a changed copy on it; returns the new series id. One that
+    hasn't begun yet, changed from its first time on, changes itself. The times you did, skipped, dropped, are on now
+    or changed alone go along as they are, so none of them is made again (23 Dec, the audit). `offsets`: a new window
+    (`release_offset_min`, `due_offset_min` from the day's start), as a meal's learned time gives, on `zone`'s clock
+    when given (the copy is then on it), else on the repeat's own."""
     old = load_series(ctx, series_id)
-    day = date.fromisoformat(from_date)
+    shown = date.fromisoformat(from_date)
+    day = own_day(ctx, old, shown)
     at = parse_local(old["dtstart_local"]).time()
     values = to_item_values(ctx, given)
     template_times = {}
+    begins_on, apart = day, day - shown  # where a new pattern starts, and how far its days are from those you see
     if values.get("start_utc"):
         # a new pattern with its time (8 Nov: the editor sent the time as an edit first, which split the repeat once,
         # and the pattern split it again: every Wednesday twice): one split, at the new time and length
-        moved = to_local(parse_utc(values["start_utc"]), clock_of(ctx, old, values["start_utc"], values.get("end_utc")))
+        clock = clock_of(ctx, old, values["start_utc"], values.get("end_utc"))
+        moved = to_local(parse_utc(values["start_utc"]), clock)
         at = moved.time()
+        seen = to_local(parse_utc(values["start_utc"]), ctx.tz).date()
+        begins_on, apart = max(day, moved.date()), moved.date() - seen
         if values.get("end_utc"):
-            template_times["length_min"] = parse_utc(values["end_utc"]) - parse_utc(values["start_utc"])
+            begins_utc, ends_utc = parse_utc(values["start_utc"]), parse_utc(values["end_utc"])
+            at = parse_local(event_local(begins_utc, ends_utc, clock)[0]).time()
+            template_times["length_min"] = lasts(begins_utc, ends_utc, clock)
     if every is None:
         first = continued_from(old, day)
         if values.get("start_utc"):
             first = datetime.combine(first.date(), at)  # the same days, at the time you gave
     else:  # a new rule starts on its first day from then (a start on a day it leaves out would be kept as placed)
-        begins = datetime.combine(day, at)
-        first = next_occurrence(rule_from(ctx, every), begins, begins - timedelta(seconds=1)) or begins
-    ctx.db.update("series", {"id": series_id}, {"rrule": ending_before(old["rrule"], day), "updated_utc": ctx.now_text})
+        begins = datetime.combine(begins_on, at)
+        rule = days_shifted(rule_from(ctx, every), apart)
+        first = next_occurrence(rule, begins, begins - timedelta(seconds=1)) or begins
+    begun = day <= ctx.today or one(
+        ctx.conn, "SELECT 1 FROM items WHERE series_id = ? AND occurrence_date < ?", [series_id, day.isoformat()]
+    )
+    whole = not begun and day <= parse_local(old["dtstart_local"]).date()
+    dealt = dealt_with(ctx, series_id, day)
     remove_future_occurrences(ctx, series_id, day)
     template = json.loads(old["template"])
     if "duration_min" in given and template.get("when") != "fixed":
         values |= whose_length(given) | {"duration_units": values["duration_units"] or template.get("duration_units")}
     template |= without_times(values) | template_times
-    new_id = ctx.db.insert(
-        "series",
-        {
-            "template": json.dumps(template),
-            "zone": zone or old["zone"] or ctx.tz,  # the later part of a repeat keeps its zone, unless given another
-            "rrule": counted_on(
-                rule_from(ctx, every) if every else old["rrule"], old["rrule"], parse_local(old["dtstart_local"]), day
-            ),  # fmt: skip
-            "dtstart_local": format_local(first),
-            "per_window": per_window or old["per_window"],
-            "active": old["active"],  # a stopped repeat changed stays stopped (audit, 12 Nov: it started again)
-            "release_offset_min": old["release_offset_min"],
-            "due_offset_min": old["due_offset_min"],
-            **(offsets or {}),
-            "created_utc": ctx.now_text,
-            "updated_utc": ctx.now_text,
-        },
-    )
+    changed = {
+        "template": json.dumps(template),
+        "zone": zone or old["zone"] or ctx.tz,  # the later part of a repeat keeps its zone, unless given another
+        "rrule": counted_on(rule if every else old["rrule"], old["rrule"], parse_local(old["dtstart_local"]), day),
+        "dtstart_local": format_local(first),
+        "per_window": per_window or old["per_window"],
+        "release_offset_min": old["release_offset_min"],
+        "due_offset_min": old["due_offset_min"],
+        **(offsets or {}),
+        "updated_utc": ctx.now_text,
+    }
+    if whole:
+        # nothing came before: ended the day before it began, it stayed as an empty row in Settings until that day, and
+        # set to go on there it had every time twice (23 Dec, the audit)
+        stay = {r["id"] for r in dealt} | set(put_away(old))
+        for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND status = 'dropped'", [series_id]):
+            if r["id"] not in stay:  # taken off its calendar just now: its day is made again as the repeat is now
+                ctx.db.update("items", {"id": r["id"]}, {"series_id": None})
+        ctx.db.update("series", {"id": series_id}, changed)
+        check_changed(ctx, series_id, series_id)
+        materialize_series(ctx, series_id)
+        return series_id
+    ending = {"rrule": ending_before(old["rrule"], day), "updated_utc": ctx.now_text}
+    ctx.db.update("series", {"id": series_id}, ending)
+    # a stopped repeat changed stays stopped (audit, 12 Nov: it started again)
+    stopped = {"active": old["active"], "stopped_items": None if old["stopped_items"] is None else "[]"}
+    new_id = ctx.db.insert("series", changed | stopped | {"created_utc": ctx.now_text})
     check_changed(ctx, new_id, series_id)
     keep_calendar(ctx, new_id, calendar_of(ctx, series_id))  # the changed copy goes where the series went
+    for r in dealt:
+        stand_in(ctx, r["id"], new_id, r["occurrence_date"], r["occurrence_n"])
     materialize_series(ctx, new_id)
     return new_id
+
+
+def own_day(ctx: Ctx, row: dict[str, Any], shown: date) -> date:
+    """The day a repeat itself has for its time you see on `shown`: a New York 8pm on a Tuesday is Wednesday 1am or
+    2am in Vienna (23 Dec, the audit)."""
+    first, template = parse_local(row["dtstart_local"]), json.loads(row["template"])
+    all_day = first.time() == time.min and (template.get("length_min") or 0) % 1440 == 0
+    if template.get("when") != "fixed" or all_day or (row["zone"] or ctx.tz) == ctx.tz:
+        return shown
+    near = [shown + timedelta(days=n) for n in (-1, 0, 1)]
+    seen = {to_local(to_utc(datetime.combine(d, first.time()), row["zone"]), ctx.tz).date(): d for d in near}
+    return seen.get(shown, shown)
+
+
+def dealt_with(ctx: Ctx, series_id: int, day: date) -> list[dict[str, Any]]:
+    """The times of a repeat from `day` on that are settled: done, skipped or dropped by you, changed alone, or being
+    timed now. Not those an end or a stop put away, which come back when it goes on."""
+    timed = {r["item_id"] for r in rows(ctx.conn, "SELECT item_id FROM timer WHERE user_id = ?", [ctx.user_id])}
+    away = put_away(load_series(ctx, series_id))
+    held = "SELECT id, status, detached, occurrence_date, occurrence_n FROM items WHERE series_id = ? "
+    found = rows(ctx.conn, held + "AND occurrence_date >= ? ORDER BY occurrence_date, id", [series_id, day.isoformat()])
+    return [r for r in found if r["id"] not in away and (r["status"] != "todo" or r["detached"] or r["id"] in timed)]
+
+
+def put_away(row: dict[str, Any]) -> set[int]:
+    """The times ending or stopping a repeat took off a calendar."""
+    return {i for key in ("ended_items", "stopped_items") for i in json.loads(row[key] or "[]")}
+
+
+def stand_in(ctx: Ctx, item_id: int, series_id: int, day: str, n: int) -> None:
+    """A settled time as the repeat's one of `day`, whatever day it's on itself; beside one already there."""
+    taken = {r["occurrence_n"] for r in rows(ctx.conn, "SELECT occurrence_n FROM items WHERE series_id = ? AND "
+                                             "occurrence_date = ? AND id != ?", [series_id, day, item_id])}  # fmt: skip
+    n = n if n not in taken else max(taken) + 1
+    ctx.db.update("items", {"id": item_id}, {"series_id": series_id, "occurrence_date": day, "occurrence_n": n})
 
 
 def check_changed(ctx: Ctx, series_id: int, was: int) -> None:
@@ -480,10 +572,8 @@ def clock_of(ctx: Ctx, row: dict[str, Any], start_utc: str | None = None, end_ut
     lecture is 2pm New York time after a move); a whole-day time, yours wherever you are, as its times are made
     (C70). A time you give it is written on this clock (20 Dec: after a move to Vienna, a time read on Vienna's clock
     went into a New York repeat as it was, six hours off)."""
-    if start_utc and end_utc:
-        start, end = to_local(parse_utc(start_utc), ctx.tz), to_local(parse_utc(end_utc), ctx.tz)
-        if start.time() == time.min and (end - start) % timedelta(days=1) == timedelta(0):
-            return ctx.tz
+    if start_utc and end_utc and all_day_dates(parse_utc(start_utc), parse_utc(end_utc), ctx.tz) is not None:
+        return ctx.tz
     return row.get("zone") or ctx.tz
 
 
@@ -502,7 +592,7 @@ def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str]) -> 
     if template.get("when") == "fixed":
         new_start, new_end = times.get("start_utc", item.start_utc), times.get("end_utc", item.end_utc)
         zone = clock_of(ctx, row, new_start, new_end)
-        was = to_local(parse_utc(item.start_utc), zone)
+        was = to_local(parse_utc(item.start_utc), clock_of(ctx, row, item.start_utc, item.end_utc))
         start, end = to_local(parse_utc(new_start), zone), to_local(parse_utc(new_end), zone)
         if start.date() != was.date():
             raise FieldError("start", f"{item.title} moves to another day by changing how it repeats")
@@ -518,6 +608,10 @@ def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str]) -> 
     for key, offset in (("release_utc", "release_offset_min"), ("due_utc", "due_offset_min")):
         if key in times:
             out[offset] = (to_local(parse_utc(times[key]), clock_of(ctx, row)) - opens) // timedelta(minutes=1)
+    if row["release_offset_min"] is None and row["due_offset_min"] is None and "due_utc" not in times and item.due_utc:
+        # its due was the next time's start until now; with an opening of its own it had none (23 Dec, the audit), so
+        # it keeps the one this time has
+        out["due_offset_min"] = (to_local(parse_utc(item.due_utc), clock_of(ctx, row)) - opens) // timedelta(minutes=1)
     return out
 
 
@@ -532,8 +626,20 @@ def series_out(ctx: Ctx, series_id: int) -> SeriesOut:
     row = load_series(ctx, series_id)
     count = one(ctx.conn, "SELECT count(*) AS n FROM items WHERE series_id = ? AND status = 'todo'", [series_id])
     return SeriesOut(
-        id=series_id, rule=row["rrule"], description=describe(row["rrule"]), occurrences=int(count["n"]) if count else 0
+        id=series_id, rule=row["rrule"], description=pattern(ctx, row), occurrences=int(count["n"]) if count else 0
     )
+
+
+def pattern(ctx: Ctx, row: dict[str, Any]) -> str:
+    """How a repeat goes in words, to the end it has: a calendar's own, to the end you gave it here when that's
+    earlier (23 Dec, the audit: ended on 5 Nov, it was said to go on until December)."""
+    last = ends_of(ctx, row) if row["external_id"] else None
+    return describe(with_end(row["rrule"], last) if last else row["rrule"])
+
+
+def its_rule(ctx: Ctx, row: dict[str, Any]) -> str:
+    """A repeat's rule on its own clock; a calendar's is kept as the calendar writes it, its end in UTC."""
+    return local_rule(row["rrule"], row["zone"] or ctx.tz)
 
 
 @command("series_add", affects_plan=True)
@@ -716,10 +822,15 @@ def template_title(row: dict[str, Any]) -> str:
     return json.loads(row["template"]).get("title", "It")
 
 
-def ends_of(row: dict[str, Any]) -> date | None:
-    """The day a repeat's last time is on: Friday's stop date for a calendar's repeat, else its rule's end."""
+def ends_of(ctx: Ctx, row: dict[str, Any]) -> date | None:
+    """The day a repeat's last time is on: its rule's end; for a calendar's own, the earlier of the day its calendar
+    ends it and the one you gave it here (23 Dec, the audit: one its calendar ended said Never, and stayed in the list
+    for good). A calendar's count isn't one: its repeat may have begun before Friday first saw it."""
     if row["external_id"]:
-        return date.fromisoformat(row["ends_on"]) if row["ends_on"] else None
+        known = [date.fromisoformat(row["ends_on"])] if row["ends_on"] else []
+        if "UNTIL" in rule_parts(row["rrule"]):
+            known.append(last_day(its_rule(ctx, row), parse_local(row["dtstart_local"])) or date.max)
+        return min(known, default=None)
     return last_day(row["rrule"], parse_local(row["dtstart_local"]))
 
 
@@ -761,6 +872,7 @@ def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
     for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ?", [inp.id]):
         ctx.db.update("items", {"id": r["id"]}, {"series_id": None, "updated_utc": ctx.now_text})
     ctx.db.delete("series", {"id": inp.id})
+    forget_calendar(ctx, inp.id)
     return Changed(message=f"{title} deleted; what you did stays in your history")
 
 
@@ -947,7 +1059,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
         if row["id"] in unnamed:
             continue
         template = json.loads(row["template"])
-        ends = ends_of(row)
+        ends = ends_of(ctx, row)
         nxt = one(
             ctx.conn,
             "SELECT id, COALESCE(start_utc, due_utc, release_utc) AS at FROM items WHERE series_id = ? "
@@ -969,12 +1081,12 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 title=template.get("title", ""),
                 area=areas.get(template.get("area_id")),
                 fixed=template.get("when_kind", template.get("when")) == "fixed",  # `add` keeps it as "when"
-                pattern=describe(row["rrule"])
+                pattern=pattern(ctx, row)
                 + (f", {row['per_window']} times" if row["per_window"] > 1 else "")
                 + (imported_times(row) if row["external_id"] else ""),
                 next=ctx.local(nxt["at"]) if nxt and nxt["at"] else None,
                 next_id=nxt["id"] if nxt else None,
-                rule=row["rrule"],
+                rule=its_rule(ctx, row),
                 source=source["name"] if source else "you",
                 active=bool(row["active"]),
                 external=bool(row["external_id"]),
@@ -1086,7 +1198,7 @@ def mirror(ctx: Ctx, item: dict[str, Any], batch: str, external: str, rule: str 
     ]
     template = {k: v for k, v in item.items() if k in TEMPLATE_KEYS and v is not None}
     if item["start_utc"] and item["end_utc"]:  # for saying its times, even once its occurrences are gone
-        template["length_min"] = parse_utc(item["end_utc"]) - parse_utc(item["start_utc"])
+        template["length_min"] = lasts(parse_utc(item["start_utc"]), parse_utc(item["end_utc"]), ctx.tz)
     first = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))
     return ctx.db.insert(
         "series",

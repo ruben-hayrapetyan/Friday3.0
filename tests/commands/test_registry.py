@@ -701,7 +701,7 @@ def test_undo_is_refused_when_a_later_command_changed_the_rows(app: App) -> None
     item_id = essay(app)
     first = app.full("edit", payload={"id": item_id, "title": "draft"}, provisional=False)
     later = app.full("edit", payload={"id": item_id, "title": "final"}, provisional=False)
-    with pytest.raises(FieldError, match=f"undo C{later.command_id} \\(edit\\) first"):
+    with pytest.raises(FieldError, match=r"final was edited since\. Undo that first$"):  # its number: test_writer.py
         app.do("undo", command_id=first.command_id)
     app.do("undo", command_id=later.command_id)
     app.do("undo", command_id=first.command_id)
