@@ -5,7 +5,10 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { contrast, mix, rgb } from "./contrast"
-import { NEUTRAL, PAPER } from "./look"
+import { PIGMENTS, UNMARKED, WORK_PIGMENTS } from "@/lib/pigments"
+import { accentHex, areaHex, DEFAULT_LOOK, NEUTRAL, NOW, PAPER } from "./look"
+import { AUTO_HUES } from "./LookProvider"
+import { type Kind, skin } from "./skin"
 
 // Read from disk: vitest hands CSS imports over empty.
 const ROOT = join(__dirname, "..")
@@ -87,5 +90,80 @@ describe("every screen (the whole app's source)", () => {
     // `color:` (not background or border) in 600 or darker, other than on an icon
     const faint = lines.filter(({ line }) => /[^-]color: ?"var\(--color-neutral-[6-9]00\)"/.test(line) && !/<Icon|ph ph-/.test(line))
     expect(faint.map((f) => f.at)).toEqual([])
+  })
+})
+
+// 23 Dec, the audit: a block's time was its own paint on a wash of that paint (2.8:1 on Ultramarine in the dark), and
+// Solid blocks on paper had near-white words on mid-tone paint (2.6:1 on meals' Ochre).
+type Rgb = [number, number, number]
+type Painted = { color: Rgb; alpha: number }
+
+/** A color as skin.ts writes it, worked out as the browser would: a hex, a theme color, or one mixed in sRGB. */
+function painted(css: string, light: boolean): Painted {
+  const [page, card, text] = light ? PAPER.light : PAPER.dark
+  if (css === "transparent") return { color: [0, 0, 0], alpha: 0 }
+  if (css.startsWith("#")) return { color: rgb(css), alpha: 1 }
+  const named = /^var\(--([\w-]+)\)$/.exec(css)?.[1]
+  if (named) {
+    const gray = /^color-neutral-(\d+)$/.exec(named)?.[1]
+    if (gray) return { color: mix(text, page, NEUTRAL[Number(gray) as keyof typeof NEUTRAL]) as Rgb, alpha: 1 }
+    const theme: Record<string, string> = { "color-bg": page, "color-surface": card, "color-text": text, "fr-ink": light ? card : page, "color-accent": accentHex(255, light) }
+    return { color: rgb(theme[named]), alpha: 1 }
+  }
+  const mixed = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(css)
+  if (!mixed) throw new Error(`can't read the color ${css}`)
+  const [a, b, share] = [painted(mixed[1], light), painted(mixed[3], light), Number(mixed[2]) / 100]
+  const alpha = a.alpha * share + b.alpha * (1 - share)
+  return { color: a.color.map((x, i) => (x * a.alpha * share + b.color[i] * b.alpha * (1 - share)) / (alpha || 1)) as Rgb, alpha }
+}
+const over = (top: Painted, under: Rgb) => top.color.map((x, i) => x * top.alpha + under[i] * (1 - top.alpha)) as Rgb
+
+describe("words on a block", () => {
+  const paints = (light: boolean): [string, string][] => [
+    ...[...PIGMENTS, ...WORK_PIGMENTS].map((p): [string, string] => [p.name, light ? p.light : p.dark]),
+    ...[...AUTO_HUES, ...Array.from({ length: 24 }, (_, i) => i * 15)].map((h): [string, string] => [`hue ${h}`, areaHex(h, light)]),
+    ["a tag's gray", areaHex("n", light)],
+    ["the unmarked slate", UNMARKED],
+    ["Friday's ink", "var(--color-accent)"],
+  ]
+  for (const light of [true, false])
+    for (const blocks of ["Soft", "Solid"] as const)
+      it(`${light ? "light" : "dark"}, ${blocks}: the title and the time are at least 4.5:1 in every paint`, () => {
+        const page = rgb((light ? PAPER.light : PAPER.dark)[0])
+        const faint = paints(light).flatMap(([name, col]) =>
+          (["planned", "preferred", "locked"] as Kind[]).flatMap((kind) => {
+            const s = skin(kind, col, { ...DEFAULT_LOOK, blocks }, light)
+            const bg = over(painted(s.bg, light), page)
+            return [["title", s.fg], ["time", s.sub]].flatMap(([what, ink]) => {
+              const reads = contrast(over(painted(ink, light), bg), bg)
+              return reads < 4.5 ? [`${name}, ${kind}: ${what} ${reads.toFixed(2)}`] : []
+            })
+          }),
+        )
+        expect(faint).toEqual([])
+      })
+  it("the preview in Appearance is painted by the same rules, with no copy of them", () => {
+    expect(sources["../settings/Appearance.tsx"]).not.toMatch(/--fr-ink|color-mix\(in srgb, \$\{col\}/)
+  })
+})
+
+describe("red words on a red wash, on a card (a day's deadlines, a due or late tag)", () => {
+  // 23 Dec, the audit: 4.2:1 on paper, 3.6 open
+  const css = sources["../theme/friday.css"]
+  const rule = (selector: string) => css.slice(css.indexOf(`\n${selector}`)).split("}")[0]
+  const washes = { "a day's count": rule(".fr-due-count {"), "the count, open": rule(".fr-due-count:hover,"), "a due tag": rule(".fr-tag.due {") }
+  for (const [name, text] of Object.entries(washes))
+    it(`${name} is at least 4.5:1 in light and dark`, () => {
+      const share = Number(/background: color-mix\(in srgb, var\(--fr-now\) (\d+)%/.exec(text)?.[1])
+      expect(share).toBeGreaterThan(0)
+      for (const light of [true, false]) {
+        const [red, card] = [rgb(light ? NOW.light : NOW.dark), rgb((light ? PAPER.light : PAPER.dark)[1])]
+        expect(contrast(red, over({ color: red, alpha: share / 100 }, card))).toBeGreaterThanOrEqual(4.5)
+      }
+    })
+  it("work that will be late wears that tag, not a wash of its own", () => {
+    const late = sources["../todo/TodoPage.tsx"].split("function LateTag")[1].split("\n}")[0]
+    expect(late).toContain("fr-tag due")
+    expect(late).not.toContain("--fr-now")
   })
 })

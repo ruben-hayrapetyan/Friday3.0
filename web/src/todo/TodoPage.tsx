@@ -487,7 +487,7 @@ function InlineEditor({ children, onClose }: { children: React.ReactNode; onClos
 /** The plan finishes it after its due, by about this much. */
 function LateTag({ hours }: { hours: number }) {
   return (
-    <span className="fr-tag" title={`The plan finishes this about ${lateBy(hours)} after it's due`} style={{ color: "var(--fr-due)", background: "color-mix(in srgb, var(--fr-now) 14%, transparent)", flex: "none", alignSelf: "flex-start" }}>
+    <span className="fr-tag due" title={`The plan finishes this about ${lateBy(hours)} after it's due`} style={{ flex: "none", alignSelf: "flex-start" }}>
       {lateBy(hours)} late
     </span>
   )
