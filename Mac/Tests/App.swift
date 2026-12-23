@@ -161,6 +161,35 @@ func linkTests() {
     }
     let added: (Int, [String: Any]) = (200, ["result": ["id": 7]])
 
+    test("a link's to-do waits as long as Friday takes to start (23 Dec)") {
+        let slow = add(Array(repeating: .starting, count: 100) + [.ready], [added])
+        check(slow.why == nil && slow.keys.count == 1, "sent once it's ready, however long: \(slow.keys.count)")
+        let never = add([.starting, .starting, .failed("no")], [added])
+        check(never.keys.isEmpty && never.why?.contains("read ch. 4") == true, "never started: said, not dropped: \(never.why ?? "nil")")
+    }
+
+    test("a link's to-do Friday refuses is said, with the reason (23 Dec: it was lost without a word)") {
+        let refused = add([.ready], [(422, ["field": "after", "message": "after: no item called 'nothing'"])])
+        check(refused.why == "“read ch. 4” wasn't added. No item called 'nothing'", refused.why ?? "nothing said")
+        check(refused.keys.count == 1, "a refusal is an answer: not asked again")
+        let broken = add([.ready], [(500, ["message": "Something went wrong inside Friday"]), added])
+        check(broken.why == nil && broken.keys.count == 2, "a failure is tried again")
+        let gone = add([.ready], [nil])
+        check(gone.why?.contains("read ch. 4") == true && (2 ... 20).contains(gone.keys.count), "never answered: said, after a few tries")
+        check(add([.ready], [(200, [:]), added]).keys.count == 2, "an answer without a result isn't one")
+    }
+
+    test("a link's to-do is added once, however slow the answer (23 Dec: up to twenty copies)") {
+        let slow = add([.ready], [nil, nil, added])
+        check(slow.why == nil && slow.keys.count == 3 && Set(slow.keys).count == 1, "every try is the same one: \(slow.keys)")
+        check(add([.ready], [added]).keys != add([.ready], [added]).keys, "another link is another to-do")
+    }
+
+    test("the to-do that wasn't added goes back to the add box, with the reason (23 Dec)") {
+        check(detail(.notAdded("due fri", why: "“due fri” wasn't added. Give it a title"))
+              == ["action": "newTodo", "argument": "due fri", "why": "“due fri” wasn't added. Give it a title"],
+              String(describing: detail(.notAdded("due fri", why: "x"))))
+    }
 }
 
 func menuBarTests() {

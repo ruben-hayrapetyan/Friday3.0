@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for url in urls {
             switch FridayLink.of(url, scheme: scheme) {
             case .add(let text):
-                Task { await Self.add(text) }
+                Task { await add(text) }
             case .open(let action):
                 show(then: action)
             case nil:
@@ -82,12 +82,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A to-do from a link, read the way the add box reads it; tried for a while if Friday is still starting.
-    private static func add(_ text: String) async {
-        for _ in 0 ..< 20 {
-            if await Server.post("add", ["text": text]) != nil { return }
-            try? await Task.sleep(for: .seconds(1))
+    /// A to-do from a link, read the way the add box reads it. One that isn't added brings Friday forward, with the
+    /// words in the add box and why (AddLink).
+    private func add(_ text: String) async {
+        let why = await AddLink.send(text, state: { await MainActor.run { Server.shared.state } },
+                                     pause: { try? await Task.sleep(for: .seconds(1)) }) { key in
+            await Server.send("add", ["text": text], key: key)
         }
+        if let why { show(then: .notAdded(text, why: why)) }
     }
 
     func show(then action: HostAction?) {
@@ -184,12 +186,12 @@ struct MacSettings: View {
     @AppStorage("macCalendars") private var macCalendars = CalendarBridge.sends(stored: nil)
     @AppStorage("fridaydPath") private var fridaydPath = ""
     @State private var opensAtLogin = LoginItem.isEnabled
+    @State private var whyNot: String?  // what kept Open at login as it was
 
     var body: some View {
         Form {
             if TestUser.isTest {
                 Text("Friday Test leaves the shortcuts from any app and opening at login to your Friday, and never changes a "
-    @State private var whyNot: String?  // what kept Open at login as it was
                      + "real calendar: this Mac's and Google's are only read. It doesn't read this Mac's calendars "
                      + "unless you switch them on below.")
                     .font(.caption).foregroundStyle(.secondary)
