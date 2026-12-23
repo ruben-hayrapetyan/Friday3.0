@@ -202,6 +202,39 @@ def test_the_iphone_app_as_shipped_test_users_only_with_its_apple_id() -> None:
     isn't there. Offered to test users only until the user's word ("launch to everyone"), with the website."""
     assert re.fullmatch(r"[0-9]+", phones.IPHONE_APP_ID), phones.IPHONE_APP_ID
     assert phones.IPHONE_APP_FOR_EVERYONE is False
+
+
+# 23 Dec, the audit: one report of "iCloud isn't ready" took the offer away for good, with no phone ever linked
+
+
+@pytest.mark.parametrize("state", ["unlinked", "failed"])
+def test_a_link_that_never_was_doesnt_end_the_offer(app: App, mac: None, state: str) -> None:
+    joined(app, known=True)
+    app.do("phone_link_report", state=state, said="iCloud isn't ready on this Mac.")
+    assert offered(app) is not None
+    app.at("2026-10-20T09:00")  # the Mac app has said nothing since: there's no phone to say anything about
+    assert offered(app) is not None and app.do("phone_status")["iphone"]["state"] == "stopped"
+    app.do("phone_link_report", state="linked")
+    assert offered(app) is None
+    app.do("phone_link_report", state=state, said="iCloud isn't ready on this Mac.")  # linked before: how it's going
+    assert offered(app) is None
+
+
+# 23 Dec, the audit: every request of a paired phone's, reads too, waited for whatever Friday was saving, and failed
+# after 5 seconds of it; the same question asked on the computer was answered at once
+
+
+def sessions(app: App) -> str:
+    return phones.pair(app.conn, 1, code(app), "iPhone", app.now_utc) or ""
+
+
+def held_by_another(app: App) -> sqlite3.Connection:
+    path = app.conn.execute("PRAGMA database_list").fetchone()["file"]
+    other = connect(path)
+    other.execute("BEGIN IMMEDIATE")
+    return other
+
+
 def test_a_phone_is_let_in_while_friday_is_saving(app: App) -> None:
     session = sessions(app)
     assert phones.known(app.conn, 1, session, app.now_utc)  # noted this minute

@@ -224,5 +224,8 @@ def phone_status(ctx: Ctx, inp: Empty) -> PhoneStatus:
         for k, p in stored(ctx.conn, ctx.user_id, "phones").items()
     ]
     iphone = iphone_link_of(ctx)
+    # linked once a round has gone through: the Mac app also says when iCloud isn't ready, before any phone (23 Dec, the
+    # audit: one such word took the offer away for good)
+    linked = iphone is not None and iphone.synced is not None
     return PhoneStatus(on=ctx.settings["phone"].on, address=address(), name=name(), phones=phones, iphone=iphone,
-                       iphone_app=iphone_app_of(ctx, linked=iphone is not None))  # fmt: skip
+                       iphone_app=iphone_app_of(ctx, linked=linked))  # fmt: skip
