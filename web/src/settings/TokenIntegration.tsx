@@ -11,6 +11,7 @@ import { Icon, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
+import { AskRemove } from "./AskRemove"
 import type { Entry } from "./gallery"
 import { type MailAccount, MailboxLine } from "./MailIntegration"
 import { SCRIPT_LINK, scriptKey, scriptToken, tasksScript } from "./tasksScript"
@@ -104,11 +105,12 @@ export function OutlookMail({ entry }: { entry: Entry }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {mine.map((b) => (
-        <div key={b.address} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div key={b.address} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <MailboxLine a={b} />
-          <button className="btn btn-secondary" onClick={() => forget({ address: b.address })} style={{ fontSize: 12 }}>
-            Remove
-          </button>
+          <AskRemove
+            says={`Remove ${b.address}? Friday stops reading its mail and deletes its sign-in: to read it again you'd sign in again. What it already brought in stays.`}
+            onYes={() => forget({ address: b.address })}
+          />
         </div>
       ))}
       <SignInConnect entry={entry} waiting={waiting} onWaiting={setWaiting} />
@@ -121,9 +123,12 @@ export function TokenIntegration({ entry }: { entry: Entry }) {
   // while a sign-in page is open in the browser, asked every few seconds: the box turns connected once you're back
   const all = useQuery({ queryKey: ["integrations"], queryFn: () => query("integrations") as Promise<Connected[]>, refetchInterval: pollWhile(waiting) })
   const mine = (all.data ?? []).filter((c) => c.kind === entry.id)
+  // connected: stop asking. Not while a row asks to sign in again, which is what's waited for (23 Dec, the audit: a
+  // disconnect undone, the wait for its sign-in ended as it began)
+  const signedIn = mine.length > 0 && !mine.some((c) => c.needs_sign_in)
   useEffect(() => {
-    if (waiting && mine.length > 0) setWaiting(false) // connected: stop asking
-  }, [waiting, mine.length])
+    if (waiting && signedIn) setWaiting(false)
+  }, [waiting, signedIn])
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {mine.map((c) => (
@@ -373,6 +378,7 @@ function ScriptConnect({ entry }: { entry: Entry }) {
 /** One read by the Mac app itself (Apple Reminders): its steps and Connect; macOS asks the rest. */
 function MacConnect({ entry }: { entry: Entry }) {
   const connect = useCommand("integration_connect", { label: (o) => o.result.message })
+  const [busy, once] = useOnce() // pressed twice, a second of the same (23 Dec, the audit: "Apple Reminders 2")
   const here = inMacApp()
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -381,7 +387,7 @@ function MacConnect({ entry }: { entry: Entry }) {
           <li key={s}>{s}</li>
         ))}
       </ol>
-      <button className="btn btn-primary" onClick={() => connect({ kind: entry.id, token: "" })} disabled={!here} style={{ fontSize: 12, alignSelf: "flex-start" }}>
+      <button className="btn btn-primary" onClick={() => once(() => connect({ kind: entry.id, token: "" }))} disabled={!here || busy} style={{ fontSize: 12, alignSelf: "flex-start" }}>
         Connect
       </button>
       <span className="fr-kicker">

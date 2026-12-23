@@ -389,7 +389,7 @@ def apply(
     if before:
         exam = find_item(ctx, before)
         fields["before"] = [exam] if exam else []
-    if not fields.get("area"):  # "CS 2110 A5" goes under the CS 2110 tag, once there is one
+    if fields.get("area") is None:  # "CS 2110 A5" goes under the CS 2110 tag, once there is one; "" is No tag, picked
         tags = list(area_names(ctx.conn, ctx.user_id).values())
         found = course_tag(str(fields.get("title", "")), tags)
         fields["area"] = found if found in tags else None
@@ -501,13 +501,17 @@ def suggestion_reject(ctx: Ctx, inp: SuggestionInput) -> Changed:
 @command("batch_accept", affects_plan=True)
 def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
     """Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so
-    prep can come before them. One that can't be added stays waiting, and is named."""
+    prep can come before them. One that can't be added stays waiting, and is named; so does one whose date the words it
+    was read from don't say (24 Dec: the card said so, and all of them were taken unread), unless you give the date."""
     found = pending_batch(ctx, inp.batch)
     found.sort(key=lambda s: (json.loads(s["input"]) | inp.edits).get("preset") not in FIXED_FIRST)
     refused: dict[int, str] = {}
     for s in found:
         fields = json.loads(s["input"]) | inp.edits
         name = str(fields.get("title") or "One")
+        if (doubt := json.loads(s["quotes"] or "{}").get("doubt")) and not set(extract.DATE_FIELDS) & set(inp.edits):
+            refused[s["id"]] = f"{name} waits for you: {doubt}"
+            continue
         try:
             with ctx.db.together():
                 item_id = apply(ctx, s, fields, inp.edits)
@@ -742,6 +746,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             last_sync=ctx.local(r["last_sync_utc"]),
             last_error=r["last_error"],
             service=json.loads(r["config"] or "{}").get("service"),
+            account=json.loads(r["config"] or "{}").get("account"),
         )
         for r in rows(ctx.conn, "SELECT * FROM sources WHERE user_id = ? ORDER BY id", [ctx.user_id])
     ]

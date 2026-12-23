@@ -17,8 +17,9 @@ import { useShell } from "@/shell/ShellContext"
 import { Accounts, ACCOUNTS, inMacApp, LibraryNeeded, PRIVACY } from "./MacAccounts"
 import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
 import { AccountList, signInAgain } from "./GoogleAccounts"
-import { APP_PASSWORDS, GmailAppForm } from "./GmailAppForm"
-import { ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offline, readable, useGoogleAccess, wantsSignIn } from "./GoogleConnect"
+import { AskRemove } from "./AskRemove"
+import { APP_PASSWORDS, GmailAppForm, useGmailAppAccounts } from "./GmailAppForm"
+import { accountName, ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offline, readable, useGoogleAccess, useMailAsked, wantsSignIn } from "./GoogleConnect"
 import { MailLog } from "./MailLog"
 import { AiConnect, useAi } from "./AiConnect"
 import { SectionHead } from "./SettingsPage"
@@ -39,7 +40,11 @@ export function Integrations() {
         <Icon name="download-simple" size={18} />
         <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
           <span style={{ fontWeight: 500 }}>Back up</span>
-          <span className="fr-kicker">Your tasks, tags, rules and history in one file. To restore, copy it into Friday’s data folder.</span>
+          <span className="fr-kicker">Your tasks, tags, rules and history in one file.</span>
+          {/* the steps that do it (23 Dec, the audit: "copy it into Friday's data folder", where a file of that name is never read) */}
+          <span className="fr-kicker" style={{ textWrap: "pretty" }}>
+            To restore one: quit Friday, open its data folder (~/Library/Application Support/Friday on a Mac), move friday.db, friday.db-wal and friday.db-shm out of it, put the backup there, named friday.db, then open Friday.
+          </span>
         </span>
         <a className="btn btn-secondary" href="/api/backup" download style={{ fontSize: 12, color: "var(--color-text)" }}>
           Download
@@ -207,11 +212,23 @@ function Panel({ entry, from, status, onClose, onOpen }: { entry: Entry; from: s
 
 /** What each box opens: the card it has always had, or, for one connected by token, its connect form and settings. */
 function PanelBody({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => void }) {
-  if (entry.id === "outlook_mail") return <OutlookMail entry={entry} />
+  if (entry.id === "outlook_mail")
+    return (
+      <>
+        <OutlookMail entry={entry} />
+        <BoxFilters provider="outlook" />
+      </>
+    )
   if (entry.howTo) return <HowTo entry={entry} />
   if (entry.token || entry.onMac || entry.signIn || entry.script) return <TokenIntegration entry={entry} />
   if (entry.link) return <LinkIntegration entry={entry} />
-  if (entry.mail) return <MailIntegration entry={entry} />
+  if (entry.mail)
+    return (
+      <>
+        <MailIntegration entry={entry} />
+        <BoxFilters provider={entry.mail.provider} />
+      </>
+    )
   if (entry.viaMac) return <ViaMac entry={entry} onOpen={onOpen} />
   switch (entry.id) {
     case "mac-calendars":
@@ -223,7 +240,7 @@ function PanelBody({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => vo
     case "google":
       return <GoogleDirect />
     case "gmail":
-      return <GmailApp />
+      return <GmailApp onOpen={onOpen} />
     case "ai":
       return <Ai />
     case "ask-ai":
@@ -312,7 +329,7 @@ function MacCalendars() {
     )
   if (!onMac)
     return (
-      <Card icon="calendar-dots" title="Your calendars" note="The Mac app reads every calendar on your Mac, with nothing to connect. In a browser, paste a calendar’s private link under Course feeds.">
+      <Card icon="calendar-dots" title="Your calendars" note="The Mac app reads every calendar on your Mac, with nothing to connect. In a browser, paste a calendar’s private link under Calendar links.">
         <a className="fr-link" href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
           Find your Google calendar's private link (“Secret address in iCal format”)
         </a>
@@ -480,7 +497,7 @@ function Google() {
         </span>
       )}
       <LibraryNeeded className="fr-kicker" />
-      {connected && <AccountList accounts={accounts} calendars={calendars} demo={!!status?.demo} />}
+      {connected && <AccountList accounts={accounts} calendars={calendars} demo={!!status?.demo} justNow={access?.justNow} />}
       {access && !status?.demo && <ConnectGoogle why={connected ? another : undefined} done="Switch on the calendars Friday should read below." />}
       {connected && <Calendars />}
       {connected && gcal && (
@@ -513,7 +530,9 @@ function Gmail() {
   const expired = !access?.justNow && allowed.some((a) => wantsSignIn(a.mail_error))
   const trouble = allowed.some((a) => a.mail_error && !offline(a.mail_error))
   const away = allowed.some((a) => offline(a.mail_error))
-  const state: [string, string] = !gmail?.enabled ? ["Off", "var(--color-neutral-500)"] : !granted ? ["Needs Google's OK", "var(--fr-warn)"] : expired ? ["Connect again", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : away ? ["Offline", "var(--fr-warn)"] : ["Reading", "var(--color-accent-300)"]
+  const asked = useMailAsked(access?.accounts ?? [])
+  const notAllowed: [string, string] | undefined = asked === undefined ? undefined : asked ? ["Needs Google's OK", "var(--fr-warn)"] : ["Not used", "var(--color-neutral-500)"]
+  const state: [string, string] | undefined = !gmail?.enabled ? ["Off", "var(--color-neutral-500)"] : !granted ? notAllowed : expired ? ["Connect again", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : away ? ["Offline", "var(--fr-warn)"] : ["Reading", "var(--color-accent-300)"]
   return (
     <Card icon="envelope-simple" title="Gmail through Google's connection" status={state} note="Friday suggests due dates and events from new mail; it never sends or deletes. Works only for accounts Google allows; an app password works for any Gmail.">
       <GmailSwitch />
@@ -523,23 +542,40 @@ function Gmail() {
   )
 }
 
-/** Which mail the AI reads, and what it read lately, however the mail comes in. */
-function MailFilters() {
+/** The filters in the box of mail that isn't Gmail, once a mailbox is read there (23 Dec, the audit: with only iCloud or
+ * Outlook its box sent you to Gmail's for them, which didn't show them). */
+function BoxFilters({ provider }: { provider: string }) {
+  const read = (useMailAccounts().data ?? []).some((a) => a.provider === provider)
+  if (!read) return null
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <MailFilters search={false} />
+    </div>
+  )
+}
+
+/** Which mail the AI reads, and what it read lately, however the mail comes in; `search`, with the Gmail search it's
+ * found by. */
+function MailFilters({ search = true }: { search?: boolean }) {
   const status = useStatus().data
   const gmail = usePart<{ enabled: boolean; query: string; sender_domains: string[]; keywords: string[] }>("gmail")
   const owned = status?.config_keys ?? []
   const save = useCommand("settings_set", { label: () => "Saved" })
   const { today } = useShell()
-  const read = (useInbox().data?.sources ?? []).filter((s) => s.kind === "gmail" && s.enabled) // one for each account
+  const read = (useInbox().data?.sources ?? []).filter((s) => (s.kind === "gmail" || s.kind === "mail") && s.enabled) // one for each account
   const last = read.map((s) => s.last_sync).filter(Boolean).sort().at(-1)
   const sync = useCommand("sync_now", { label: (o) => o.result.message ?? "Syncing" })
   if (!gmail) return null
   return (
         <>
-          <span className="fr-kicker">Mail it looks at</span>
-          <span style={{ fontSize: 12 }}>
-            <Command text={gmail.query} />
-          </span>
+          {search && (
+            <>
+              <span className="fr-kicker">Mail it looks at</span>
+              <span style={{ fontSize: 12 }}>
+                <Command text={gmail.query} />
+              </span>
+            </>
+          )}
           <span className="fr-kicker" style={{ textWrap: "pretty" }}>
             The AI reads mail with these words, from these senders, or from a person asking for something by a date. Bulk mail only when its subject has one of the words.
           </span>
@@ -559,27 +595,47 @@ function MailFilters() {
 
 /** Gmail with an app password (8 Nov: users "can add their own gmails - right now it just errors out for them"): any
  * Gmail with 2-Step Verification on, no Google Cloud project. The password goes to secrets.toml and never comes back. */
-function GmailApp() {
-  const accounts = useQuery({ queryKey: ["gmail_app_accounts"], queryFn: () => query("gmail_app_accounts") })
+function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
+  const accounts = useGmailAppAccounts()
   const ai = useAi()
   const sources = (useInbox().data?.sources ?? []).filter((s) => s.kind === "gmail")
   const connect = useCommand("gmail_app_set", { label: (o) => o.result.message ?? "Connected" })
   const list = accounts.data ?? []
-  // its source is named with its address once there are several, else it's the one "Gmail"
-  const errorOf = (a: string) => (sources.find((s) => s.name.includes(a)) ?? (sources.length === 1 ? sources[0] : undefined))?.last_error
+  // its own source, by its account (23 Dec, the audit: by its name, the first of two, called plain "Gmail", said
+  // nothing, and ann@ got joann@'s trouble); one from before accounts were kept is the only mailbox's
+  const mine = sources.filter((s) => s.enabled)
+  const errorOf = (a: string) => (mine.find((s) => s.account?.toLowerCase() === a) ?? (list.length === 1 ? mine.find((s) => !s.account) : undefined))?.last_error
+  const through = useThroughGoogle(list)
   const trouble = list.some((a) => errorOf(a))
   const state: [string, string] = !list.length ? ["Off", "var(--color-neutral-500)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : ["Reading", "var(--color-accent-300)"]
+  // until both are read, no word on it: "Off" flashed over one being read
+  const says = !accounts.data || !through ? undefined : list.length || !through.length ? state : throughSays(through)
   return (
-    <Card icon="envelope-simple" title="Gmail" status={state} note="Friday suggests assignments, due dates and events from new mail. It never sends, moves, deletes or marks anything read.">
+    <Card icon="envelope-simple" title="Gmail" status={says} note="Friday suggests assignments, due dates and events from new mail. It never sends, moves, deletes or marks anything read.">
       {list.map((a) => (
-        <div key={a} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div key={a} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <Icon name="google-logo" size={14} />
           <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             <span>{a}</span>
-            {errorOf(a) && <span className="fr-kicker" style={{ color: "var(--fr-due)", textWrap: "pretty" }}>{errorOf(a)}</span>}
+            <Trouble error={errorOf(a)} />
           </span>
-          <button className="btn btn-ghost" onClick={async () => (await connect({ address: a, password: "" })) && accounts.refetch()} style={{ fontSize: 12, color: "var(--fr-due)" }}>
-            Remove
+          <AskRemove
+            className="btn btn-ghost"
+            style={{ color: "var(--fr-due)" }}
+            says={`Remove ${a}? Friday stops reading its mail and deletes its app password: to read it again you'd make a new one. What it already brought in stays.`}
+            onYes={async () => (await connect({ address: a, password: "" })) && accounts.refetch()}
+          />
+        </div>
+      ))}
+      {through?.map((a) => (
+        <div key={a.email} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+          <Icon name="google-logo" size={14} />
+          <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <span>{accountName(a.email)}</span>
+            <Trouble error={wantsSignIn(a.mail_error) ? "Google stopped letting Friday read its mail" : a.mail_error} />
+          </span>
+          <button className="fr-link" onClick={() => onOpen("google")} style={{ fontSize: 12 }}>
+            Read through Google’s connection
           </button>
         </div>
       ))}
@@ -594,7 +650,10 @@ function GmailApp() {
       {!ai.ready && (
         // Mail is read by the AI: without one it waits, unread (9 Nov: what a new user lacks that you have)
         <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>
-          Friday reads mail with an AI, and none is set up yet: choose one in the AI card below. Until then, mail waits unread.
+          Friday reads mail with an AI, and none is set up yet: until then, mail waits unread.{" "}
+          <button className="fr-link" onClick={() => onOpen("ai")}>
+            Choose one in the AI box
+          </button>
         </span>
       )}
       {list.length > 0 && <MailFilters />}
@@ -602,8 +661,26 @@ function GmailApp() {
   )
 }
 
+/** Why a mailbox can't be read, in words: no internet as that, not the program's error (23 Dec, the audit). */
+function Trouble({ error }: { error?: string | null }) {
+  if (!error) return null
+  return <span className="fr-kicker" style={{ color: offline(error) ? "var(--fr-warn)" : "var(--fr-due)", textWrap: "pretty" }}>{readable(error)}</span>
+}
+
+/** The Gmails read through Google's own connection, not by one of these app passwords (23 Dec, the audit: with one, the
+ * gallery said Connected and the box Off); undefined until Google's accounts are read. */
+function useThroughGoogle(byPassword: string[]) {
+  const access = useGoogleAccess()
+  const on = usePart<{ enabled: boolean }>("gmail")?.enabled
+  return !access ? undefined : on ? (access.accounts ?? []).filter((a) => a.gmail && !byPassword.includes((a.email ?? "").toLowerCase())) : []
+}
+
+const throughSays = (through: { mail_error?: string | null }[]): [string, string] =>
+  through.some((a) => a.mail_error && !offline(a.mail_error)) ? ["Trouble reading", "var(--fr-due)"] : through.some((a) => a.mail_error) ? ["Offline", "var(--fr-warn)"] : ["Reading", "var(--color-accent-300)"]
+
 /** The AI Friday reads with (28 Oct): which, its key and model, a check, and the day's limit. */
 function Ai() {
+  const [held, setHeld] = useState<number | null>(null)
   const ai = useAi()
   const llm = useInbox().data?.llm as { calls: number; daily_calls: number; tokens: number } | undefined
   const llmSettings = usePart<{ daily_calls: number }>("llm")
@@ -618,9 +695,9 @@ function Ai() {
             Daily limit
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <HeldRange min={5} max={200} step={5} value={llmSettings.daily_calls} disabled={owned.includes("llm")} onSave={(daily_calls) => save({ key: "llm", value: { daily_calls } })} aria-label="Daily reads" style={{ flex: 1, maxWidth: 300, accentColor: "var(--color-accent)" }} />
+            <HeldRange min={5} max={200} step={5} value={llmSettings.daily_calls} disabled={owned.includes("llm")} onSave={(daily_calls) => save({ key: "llm", value: { daily_calls } })} onHold={setHeld} aria-label="Daily reads" style={{ flex: 1, maxWidth: 300, accentColor: "var(--color-accent)" }} />
             <span className="fr-h tnum" style={{ fontSize: 20 }}>
-              {llmSettings.daily_calls} reads
+              {held ?? llmSettings.daily_calls} reads
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, maxWidth: 420 }}>
@@ -641,10 +718,10 @@ function Ai() {
 function Feeds() {
   const { today } = useShell()
   const sources = (useInbox().data?.sources ?? []).filter((s) => s.kind === "ics" && !s.service) // a service's own links are in its box (C96)
-  const edit = useCommand("source_edit", { label: () => "Saved" })
+  const [pasting, setPasting] = useState<number | null>(null) // the broken link whose new one is asked for
   const remove = useCommand("source_remove", { label: () => "Removed" })
   return (
-    <Card icon="rss" title="Course feeds" note="Calendar links from Canvas or your school. New dates go to your Inbox.">
+    <Card icon="rss" title="Calendar links" note="From Canvas or your school. New dates go to your Inbox.">
       {sources.map((f) => (
         <div key={f.id} className="fr-row" style={{ display: "grid", gridTemplateColumns: "10px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: "10px 0" }}>
           <span style={{ width: 10, height: 10, borderRadius: 3, background: "var(--color-neutral-400)" }} />
@@ -653,8 +730,8 @@ function Feeds() {
             <span style={{ fontSize: 12, color: f.last_error ? (offline(f.last_error) ? "var(--fr-warn)" : "var(--fr-due)") : "var(--color-neutral-500)" }}>{f.last_error ? readable(f.last_error) : (f.last_sync ? `Read ${when(f.last_sync, today)}` : "Not read yet")}</span>
           </span>
           <span style={{ display: "flex", gap: 6 }}>
-            {f.last_error && !offline(f.last_error) && (
-              <button className="btn btn-secondary" onClick={() => { const next = window.prompt("New calendar link"); if (next) edit({ id: f.id, url: feedUrl(next) }) }} style={{ fontSize: 12 }}>
+            {f.last_error && !offline(f.last_error) && pasting !== f.id && (
+              <button className="btn btn-secondary" onClick={() => setPasting(f.id)} style={{ fontSize: 12 }}>
                 Paste new link
               </button>
             )}
@@ -662,6 +739,7 @@ function Feeds() {
               Remove
             </button>
           </span>
+          {pasting === f.id && <NewLink id={f.id} name={f.name} onDone={() => setPasting(null)} />}
         </div>
       ))}
       <div className="fr-row" style={{ paddingTop: 10 }}>
@@ -671,7 +749,44 @@ function Feeds() {
   )
 }
 
-/** A box to paste a calendar feed's link into, named after its site ("canvas"). */
+/** The new link of one that stopped working, asked for in its row (23 Dec, the audit: the browser's own prompt, which the
+ * Mac app's window doesn't have, so nothing happened there). */
+function NewLink({ id, name, onDone }: { id: number; name: string; onDone: () => void }) {
+  const edit = useCommand("source_edit", { label: () => "Saved" })
+  const [busy, once] = useOnce()
+  const [url, setUrl] = useState("")
+  const save = () => once(async () => isFeedLink(url) && (await edit({ id, url: feedUrl(url) })) && onDone())
+  return (
+    <span style={{ gridColumn: "2 / -1", display: "flex", gap: 6 }}>
+      <input
+        className="input"
+        autoFocus
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save()
+          if (e.key !== "Escape") return
+          e.preventDefault() // closes this box, not the popup it's in
+          onDone()
+        }}
+        placeholder="New calendar link"
+        aria-label={`New link for ${name}`}
+        spellCheck={false}
+        style={{ flex: 1, maxWidth: 380, padding: "5px 8px", minHeight: 0 }}
+      />
+      <button className="btn btn-secondary" disabled={!isFeedLink(url) || busy} onClick={save} style={{ fontSize: 12 }}>
+        Save
+      </button>
+      <button className="btn btn-ghost" onClick={onDone} style={{ fontSize: 12 }}>
+        Cancel
+      </button>
+    </span>
+  )
+}
+
+/** Whether a box holds a link at all. */
+const isFeedLink = (link: string) => /^(https?|webcal):\/\//i.test(link.trim())
+
 /** A calendar link as Friday fetches it: a webcal:// link (Canvas's, Outlook's) is the same address over https. */
 export function feedUrl(link: string): string {
   return link.trim().replace(/^webcal:\/\//i, "https://")
@@ -699,7 +814,7 @@ export function AddFeed({ trusted = false }: { trusted?: boolean }) {
   return (
     <div style={{ display: "flex", gap: 6 }}>
       <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Calendar link" aria-label="Calendar link" style={{ flex: 1, maxWidth: 380, padding: "5px 8px", minHeight: 0 }} />
-      <button className="btn btn-secondary" disabled={!/^(https?|webcal):\/\//i.test(url.trim()) || busy} onClick={() => once(async () => (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))} style={{ fontSize: 12 }}>
+      <button className="btn btn-secondary" disabled={!isFeedLink(url) || busy} onClick={() => once(async () => (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))} style={{ fontSize: 12 }}>
         Add feed
       </button>
     </div>

@@ -12,6 +12,8 @@ import { command, errorWords, query, type Schemas } from "@/api/client"
 import { Icon, Switch } from "@/components/fr/controls"
 import { useSettings, useStatus } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { useGmailAppAccounts } from "./GmailAppForm"
+import { useMailAccounts } from "./MailIntegration"
 
 export type GoogleAccess = Schemas["GoogleConnectOut"]
 export type GoogleAccount = Schemas["GoogleAccountOut"]
@@ -321,6 +323,16 @@ export function GmailSwitch({ text = "Read my Gmail", note }: { text?: string; n
   )
 }
 
+/** Whether mail is Google's to allow: an account of its is read already, or no other mailbox is. The mail setting is
+ * every mailbox's, so one read by app password, or Outlook, needs nothing of Google, as server/jobs.py google_problem
+ * has it (23 Dec, the audit: with iCloud read, an account connected for its calendars "Needs Google's OK"). Undefined
+ * until it's known. */
+export function useMailAsked(accounts: GoogleAccount[]): boolean | undefined {
+  const [gmail, others] = [useGmailAppAccounts().data, useMailAccounts().data]
+  if (accounts.some((a) => a.gmail)) return true
+  return gmail && others && !gmail.length && !others.length
+}
+
 /** With Gmail on: before any account is connected, that connecting asks about mail too; after, each account's mail,
  * with Allow Gmail beside one that hasn't allowed it yet. */
 export function GmailConnect({ done }: { done?: string }) {
@@ -333,18 +345,21 @@ export function GmailConnect({ done }: { done?: string }) {
 
 /** Each account's mail: read, waiting for your OK (Allow Gmail), or turned away by Google (Connect again). */
 export function MailAccounts({ accounts, done }: { accounts: GoogleAccount[]; done?: string }) {
+  const byPassword = useGmailAppAccounts().data ?? [] // these need nothing from Google
+  const asked = useMailAsked(accounts)
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {accounts.map((a) => {
         const expired = a.gmail && wantsSignIn(a.mail_error)
-        const [text, tone] = !a.gmail ? ["Its mail isn't allowed yet", "var(--fr-warn)"] : expired ? ["Google stopped letting Friday read its mail", "var(--fr-warn)"] : a.mail_error ? [readable(a.mail_error), offline(a.mail_error) ? "var(--fr-warn)" : "var(--fr-due)"] : ["Its mail is read", "var(--color-accent-300)"]
+        const already = !a.gmail && byPassword.includes((a.email ?? "").toLowerCase())
+        const [text, tone] = already ? ["Its mail is read with an app password", "var(--color-accent-300)"] : !a.gmail ? (asked ? ["Its mail isn't allowed yet", "var(--fr-warn)"] : ["Its mail isn't read", "var(--color-neutral-400)"]) : expired ? ["Google stopped letting Friday read its mail", "var(--fr-warn)"] : a.mail_error ? [readable(a.mail_error), offline(a.mail_error) ? "var(--fr-warn)" : "var(--fr-due)"] : ["Its mail is read", "var(--color-accent-300)"]
         return (
           <div key={a.email} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px" }}>
             <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, flex: "1 1 200px" }}>
               <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{accountName(a.email)}</span>
               <span style={{ fontSize: 12, color: tone, textWrap: "pretty" }}>{text}</span>
             </span>
-            {(!a.gmail || expired) && <ConnectGoogle need="gmail" account={a.email} again={expired} small done={done} />}
+            {((!a.gmail && !already) || expired) && <ConnectGoogle need="gmail" account={a.email} again={expired} small done={done} />}
           </div>
         )
       })}

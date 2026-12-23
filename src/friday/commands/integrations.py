@@ -41,6 +41,12 @@ def integration_connect(ctx: Ctx, inp: ConnectInput) -> ConnectOutput:
     if not sync.is_integration(inp.kind):
         raise FieldError("kind", f"Friday doesn't connect to “{inp.kind}”")
     make = sync.CONNECTORS[inp.kind]
+    if make.caps.on_mac:  # one Mac has one of each: connected again, it's the one there is (23 Dec, the audit: pressed
+        # twice, a second one, and what you finished was ticked by neither)
+        one_there = "SELECT id FROM sources WHERE user_id = ? AND kind = ? AND enabled = 1 ORDER BY id LIMIT 1"
+        have = one(ctx.conn, one_there, [ctx.user_id, inp.kind])
+        if have:
+            return ConnectOutput(message=f"{make.name} is connected", source=connected(ctx, have["id"]))
     wanted = getattr(make, "fields", ())
     given = {k: v.strip() for k, v in inp.fields.items() if k in wanted}
     typed_plainly(inp.token, "token")

@@ -649,6 +649,7 @@ class SourceOut(Model):
     last_sync: str | None
     last_error: str | None
     service: str | None = None  # the gallery box it was added from (integrations/links.py), if any
+    account: str | None = None  # the mailbox it reads, for the box to say its trouble beside it
 
 
 class SetAsideOut(Model):

@@ -67,6 +67,14 @@ export function Shortcuts() {
     return keep({ keys: inApp({ ...map, [c.action]: c.key, ...(other ? { [other]: was } : {}) }) })
   }
 
+  /** Friday's own, and nothing left asked on a row (23 Dec, the audit: "swap them?" stayed, and Swap then swapped them). */
+  const putBack = () => {
+    setAsked(null)
+    setHint(null)
+    setChanging(null)
+    void keep({ ...DEFAULTS, keys: {} })
+  }
+
   // Changing one: the next keys pressed (Esc lets it be), before anything else on the page can take them
   useEffect(() => {
     if (!changing) return
@@ -176,7 +184,7 @@ export function Shortcuts() {
           ))}
         </div>
       </Field>
-      <button className="fr-plain fr-link" onClick={() => void keep({ ...DEFAULTS, keys: {} })} style={{ ...change, marginTop: 14 }}>
+      <button className="fr-plain fr-link" onClick={putBack} style={{ ...change, marginTop: 14 }}>
         Put back Friday’s shortcuts
       </button>
     </>
@@ -218,5 +226,5 @@ const rowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "m
 const recordingStyle: React.CSSProperties = { background: "color-mix(in oklab, var(--color-accent) 10%, transparent)", boxShadow: "inset 0 0 0 1.5px var(--color-accent)" }
 const clashStyle: React.CSSProperties = { background: "color-mix(in oklab, var(--fr-mark) 8%, transparent)", boxShadow: "inset 3px 0 0 var(--fr-mark)" }
 const small: React.CSSProperties = { display: "block", fontSize: 12, color: "var(--color-neutral-500)" }
-const note: React.CSSProperties = { ...small, gridColumn: "1 / -1", color: "var(--fr-mark)" }
+const note: React.CSSProperties = { ...small, gridColumn: "1 / -1", color: "var(--fr-warn)" } // --fr-mark is a fill: too faint for words in the light
 const change: React.CSSProperties = { fontSize: 13, fontWeight: 600, padding: "2px 4px" }

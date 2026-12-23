@@ -266,6 +266,7 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
   const presets = usePresets()
   const [area, setArea] = useState(found.tag ?? "")
   const [kind, setKind] = useState(found.kind)
+  const tag = area || (found.tag ? "" : null) // "" is No tag, picked over one, which null let Friday tag again (23 Dec, the audit)
   const facts: [string, string | null | undefined][] = [
     ["When", found.pattern],
     ["Where", found.location],
@@ -295,7 +296,7 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
         <Menu options={[{ value: "", label: "No tag" }, ...areas.map((a) => ({ value: a, label: a }))]} value={area} onPick={setArea} label={`Tag for ${found.title}`} />
       </div>
       <Actions>
-        <button className="btn btn-primary" onClick={() => onDone(go({ repeats: [{ batch: found.batch, area: area || null, kind: kind === found.kind ? null : kind }] }))}>
+        <button className="btn btn-primary" onClick={() => onDone(go({ repeats: [{ batch: found.batch, area: tag, kind: kind === found.kind ? null : kind }] }))}>
           <Icon name="check" />I go: plan around it
         </button>
         <button className="btn btn-secondary" onClick={() => onDone(skip({ batch: found.batch }))}>
@@ -418,18 +419,19 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
    * document's in one go and the others one by one. Each is answered at once, as one Accept is, and back if Friday
    * refuses it (20 Dec, goal 3: each was shown answered only as Friday answered it, one after another). A changed one
    * refused, those after it wait too: its document would go in with it as it was read (23 Dec, the audit: your changes
-   * to the open one were left out, with no word). */
+   * to the open one were left out, with no word). Not those whose date Friday doubts, until you've looked (24 Dec). */
+  const sure = waiting.filter((x) => !x.quotes.doubt || Object.keys(editsOf(x.id)).length > 0)
   const acceptAll = async () => {
-    onResolved(waiting.map((x) => ({ s: asEdited(x), accepted: true, commandId: null })))
-    const changed = waiting.filter((x) => Object.keys(editsOf(x.id)).length)
+    onResolved(sure.map((x) => ({ s: asEdited(x), accepted: true, commandId: null })))
+    const changed = sure.filter((x) => Object.keys(editsOf(x.id)).length)
     for (const [n, x] of changed.entries()) {
       const mine = asEdited(x)
       const out = await accept({ id: x.id, edits: editsOf(x.id) as Record<string, never> })
-      if (!out) return waiting.filter((w) => !changed.slice(0, n).includes(w)).forEach((w) => unanswer(w.id))
+      if (!out) return sure.filter((w) => !changed.slice(0, n).includes(w)).forEach((w) => unanswer(w.id))
       forgetEdits(x.id)
       onResolved([{ s: mine, accepted: true, commandId: out.command_id }], false)
     }
-    const rest = waiting.filter((x) => !changed.includes(x))
+    const rest = sure.filter((x) => !changed.includes(x))
     const batches = [...new Set(rest.map((x) => x.batch).filter((b): b is string => !!b))]
     for (const b of batches) {
       const these = rest.filter((x) => x.batch === b)
@@ -558,9 +560,11 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
             {waiting.length > 1 && (
               <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: "var(--color-neutral-400)" }}>
                 {waiting.length - 1} more from {s.source}.
-                <button className="fr-plain fr-link" style={{ fontSize: 12 }} onClick={acceptAll}>
-                  Accept all {waiting.length}
-                </button>
+                {sure.length > 0 && (
+                  <button className="fr-plain fr-link" style={{ fontSize: 12 }} onClick={acceptAll}>
+                    {sure.length === waiting.length ? `Accept all ${sure.length}` : `Accept the ${sure.length} Friday is sure of`}
+                  </button>
+                )}
               </span>
             )}
           </>
@@ -614,7 +618,7 @@ function Effects({ id, start, end }: { id: number; start: string; end: string })
           e.later.map((l) =>
             line("clock-countdown", "var(--fr-due)", <><b style={{ fontWeight: 500 }}>{l.title}</b> finishes about {lateBy(l.hours)} later{l.due ? ` (due ${when(l.due, today)})` : ""}</>),
           )}
-        {quiet && line("check-circle", "var(--color-accent-300)", "Nothing else changes: the time is free and no work finishes later.")}
+        {quiet && line("check-circle", "var(--color-accent-300)", "Nothing else changes.")}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <span className="fr-kicker">If you decline</span>

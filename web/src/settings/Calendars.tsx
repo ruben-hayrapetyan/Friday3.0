@@ -40,7 +40,7 @@ export function Calendars({ mac = false }: { mac?: boolean }) {
             .
           </>
         ) : (
-          "Google's calendars appear after the first sync once Google is connected (Settings → Integrations → More), or through the Mac app above."
+          "Google's calendars appear after the first sync once Google is connected (Settings → Integrations → Google Calendar), or through the Mac app above."
         )}
       </span>
     )

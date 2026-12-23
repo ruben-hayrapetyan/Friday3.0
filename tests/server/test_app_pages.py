@@ -43,3 +43,17 @@ def test_a_change_kept_from_what_if_that_a_command_wouldnt_take_names_its_field(
     kept = client.post("/api/c/whatif_keep", json={"changes": [{"command": "edit", "input": {"title": "x"}}]})
     assert kept.status_code == 422
     assert kept.json() == {"field": "id", "message": "id: Field required"}
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_sign_in_that_connected_is_told_to_the_app(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ok: bool
+) -> None:
+    """23 Dec, the audit: signed in on the service's page, the app wasn't told, and its box went on asking you to."""
+    monkeypatch.setattr("friday.server.app.signed_in", lambda *_: (ok, "Microsoft To Do connected"))
+    served = create_app(tmp_path / "friday.db", clock=lambda: app.now_utc, background=False, plugin_dir=tmp_path)
+    events: list[str] = []
+    served.state.services.hub.publish = lambda event, data=None: events.append(event)
+    with TestClient(served) as client:
+        assert client.get("/oauth/callback", params={"state": "s", "code": "c"}).status_code == (200 if ok else 400)
+    assert ("items.changed" in events) is ok

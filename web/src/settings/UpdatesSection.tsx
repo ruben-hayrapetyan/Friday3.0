@@ -21,7 +21,7 @@ const RESTART = [
 const RESTART_LINUX = [RESTART[0], { value: "quit" as const, label: "When Friday next starts" }]
 
 export function UpdatesSection() {
-  const status = useUpdates().data
+  const { data: status, isError } = useUpdates()
   const act = useUpdateAct()
   const { setDialog } = useShell()
   const updates = (useSettings().data as Record<string, unknown> | undefined)?.updates as { restart: "now" | "quit" } | undefined
@@ -32,7 +32,7 @@ export function UpdatesSection() {
   return (
     <>
       <SectionHead title="Updates" note="Friday looks for a new version when it opens, when you come back to it after six hours or more, and once a day, and asks before updating." />
-      <Field name="Version" note={status?.checks ? undefined : "This copy doesn't check for updates; Friday Test and copies run from code never do."}>
+      <Field name="Version" note={status && !status.checks ? "This copy doesn't check for updates; Friday Test and copies run from code never do." : undefined}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           {status?.checks && (
             <button className="btn btn-secondary" onClick={() => act("update_check")} disabled={busy}>
@@ -45,11 +45,14 @@ export function UpdatesSection() {
             </button>
           )}
           <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <span style={{ fontWeight: 500 }}>{status ? headline(status) : "…"}</span>
-            <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
-              You have {status?.have_shown ?? status?.have ?? "a build from here"}
-              {status?.checks ? ` · ${lookedAgo(status.last_checked, new Date())}` : ""}
-            </span>
+            {/* until Friday has answered, nothing about this copy (23 Dec, the audit: "a build from here", of any) */}
+            <span style={{ fontWeight: 500 }}>{status ? headline(status) : isError ? "Friday couldn't be asked about updates. Reload the page to try again." : "…"}</span>
+            {status && (
+              <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
+                You have {status.have_shown ?? status.have ?? "a build from here"}
+                {status.checks ? ` · ${lookedAgo(status.last_checked, new Date())}` : ""}
+              </span>
+            )}
           </span>
         </div>
         {status?.message && <span style={{ color: "var(--fr-warn)" }}>{status.message}</span>}

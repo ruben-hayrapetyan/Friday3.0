@@ -3,10 +3,11 @@
 // button in the title row (under its Google account's address when there are several), and the categories that color
 // events by their titles, with the filter that hides the ones you'd rather not see (office hours).
 
-import { Fragment, useEffect, useRef, useState } from "react"
+import { Fragment, useRef, useState } from "react"
 import { CalendarName } from "@/components/fr/CalendarName"
 import { Chip, Icon, Menu, MenuChoice, Switch, useMenuClose } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
+import { useTogether } from "./together"
 import { useSettings } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
 import { mergeTargets } from "@/lib/categories"
@@ -98,6 +99,7 @@ export function CalendarsSection() {
   const here = useMacCalendars().data ?? [] // the computer's own: the Mac's, or a Linux desktop's where it has them (host.ts)
   const { light } = useLook()
   const save = useCommand("settings_set", { label: () => "Saved" })
+  const together = useTogether("settings_set")
   const toCalendar = useCommand("events_to_calendar", { label: (o) => o.result.message ?? "Done" })
   // Every calendar a new event can go to: Google's and the Mac's, each once, the way Friday reads it (lib/calendars.ts).
   const targets = newEventTargets(useCalendars().data ?? [], here)
@@ -139,8 +141,16 @@ export function CalendarsSection() {
                 const shown = !look.toolbar.includes(c.name)
                 const busyNow = counts(c.name, busy)
                 const pick = (to: { shown: boolean; busy: boolean }) => {
-                  if (to.shown !== shown) setLook({ toolbar: to.shown ? look.toolbar.filter((n) => n !== c.name) : [...look.toolbar, c.name] })
-                  if (to.busy !== busyNow) setBusy({ calendars: { ...busy.calendars, [c.name]: to.busy } })
+                  const toolbar = to.shown ? look.toolbar.filter((n) => n !== c.name) : [...look.toolbar, c.name]
+                  const calendars = { ...busy.calendars, [c.name]: to.busy }
+                  if (to.shown === shown || to.busy === busyNow) {
+                    if (to.shown !== shown) setLook({ toolbar })
+                    if (to.busy !== busyNow) setBusy({ calendars })
+                    return
+                  }
+                  // hidden and kept clear are two settings: one choice changing both is one change to undo
+                  const both = [{ key: "calendar_look", value: { ...look, toolbar } }, { key: "busy", value: { ...busy, calendars } }]
+                  void together(both, to.shown ? `${c.name} shown` : `${c.name} hidden`)
                 }
                 return (
                   <div key={c.id} className="fr-row" style={{ display: "flex", flexWrap: "wrap", gap: "8px 14px", alignItems: "center", padding: "8px 0" }}>
@@ -259,14 +269,34 @@ function Pigment({ id, own = null, light, gap }: { id: string | null; own?: stri
   )
 }
 
+// Python's way to switch letter case on or off for a part of a pattern, (?-i:…), as the starter categories have it: a
+// browser older than 2025's can't read that, and it changes nothing about whether the rest reads.
+const CASE_PART = /\(\?-?i:/g
+
+function reads(pattern: string): boolean {
+  try {
+    new RegExp(pattern.replace(CASE_PART, "(?:"), "i")
+    return true
+  } catch {
+    return false
+  }
+}
+
+const MARKED = "0 0 0 1px var(--fr-due)"
+
 /** The categories and the filter, saved together. A category's words are optional (31 Oct): an event no one's words
  * find is placed by what it shares with events you know, and Claude, and your choice on its card wins. */
-function Categories({ value, onSave }: { value: CategorySettings; onSave: (value: CategorySettings) => void }) {
-  const [draft, setDraft] = useState(value)
+function Categories({ value, onSave }: { value: CategorySettings; onSave: (value: CategorySettings) => Promise<unknown> }) {
+  // Yours only while you're changing it, and until it's saved: refused, what you typed stays to correct (23 Dec, the
+  // audit: it went back to the saved ones with the error)
+  const [mine, setDraft] = useState<CategorySettings | null>(null)
+  const draft = mine ?? value
+  const saveMine = async () => {
+    if (await onSave(draft)) setDraft((now) => (now === mine ? null : now)) // typed meanwhile: that stays
+  }
   // One category folded into another, its events and words going with it (3 Nov: `category_merge` had no button)
   const merge = useCommand("category_merge", { label: (o) => o.result.message ?? "Merged" })
   const ai = useAi().name
-  useEffect(() => setDraft(value), [value])
   const changed = JSON.stringify(draft) !== JSON.stringify(value)
   const set = (i: number, change: Partial<Category>) => setDraft({ ...draft, categories: draft.categories.map((c, j) => (j === i ? { ...c, ...change } : c)) })
   const move = (i: number, by: number) => {
@@ -275,15 +305,18 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
     list.splice(Math.max(0, Math.min(list.length, i + by)), 0, taken)
     setDraft({ ...draft, categories: list })
   }
-  const broken = (pattern: string) => {
-    try {
-      new RegExp(pattern, "i")
-      return false
-    } catch {
-      return true
-    }
-  }
-  const valid = draft.categories.every((c) => c.name.trim() && !broken(c.pattern)) && (!draft.filter || !broken(draft.filter.pattern))
+  // One you didn't change is no reason not to save: Friday reads the patterns, not this page, and says which it can't
+  // (23 Dec, the audit: on macOS 14 the starter set's own were marked broken, and nothing about categories could be saved)
+  const saved = new Set([...value.categories.map((c) => c.pattern), value.filter?.pattern])
+  const broken = (pattern: string) => !saved.has(pattern) && !reads(pattern)
+  const unread = draft.categories.find((c) => broken(c.pattern))
+  const missing = !draft.categories.every((c) => c.name.trim())
+    ? "A category needs a name."
+    : unread
+      ? `The pattern of ${unread.name} can’t be read.`
+      : draft.filter && broken(draft.filter.pattern)
+        ? "The filter’s pattern can’t be read."
+        : null
   return (
     <Field
       name="Categories"
@@ -291,8 +324,8 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
     >
       {draft.categories.map((c, i) => (
         <div key={i} className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(0,0.8fr) minmax(0,1.2fr) auto auto", gap: 8, alignItems: "center", padding: "8px 0" }}>
-          <input className="input" value={c.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Category name" style={{ minHeight: 0, padding: "4px 8px", fontSize: 13 }} />
-          <input className="input fr-mono" value={c.pattern} onChange={(e) => set(i, { pattern: e.target.value })} placeholder="Always when its title has… (optional)" aria-label={`${c.name}: always when its title has`} style={{ minHeight: 0, padding: "4px 8px", fontSize: 12, boxShadow: broken(c.pattern) ? "0 0 0 1px var(--fr-due)" : undefined }} />
+          <input className="input" value={c.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Category name" style={{ minHeight: 0, padding: "4px 8px", fontSize: 13, boxShadow: c.name.trim() ? undefined : MARKED }} />
+          <input className="input fr-mono" value={c.pattern} onChange={(e) => set(i, { pattern: e.target.value })} placeholder="Always when its title has… (optional)" aria-label={`${c.name}: always when its title has`} style={{ minHeight: 0, padding: "4px 8px", fontSize: 12, boxShadow: broken(c.pattern) ? MARKED : undefined }} />
           <PigmentMenu value={c.color} onPick={(id) => id && set(i, { color: id })} />
           <span style={{ display: "flex", alignItems: "center" }}>
             {!changed && mergeTargets(value, c.name).length > 0 && (
@@ -319,7 +352,7 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
         {draft.filter ? (
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,0.8fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "center" }}>
             <input className="input" value={draft.filter.label} onChange={(e) => setDraft({ ...draft, filter: { ...draft.filter!, label: e.target.value } })} aria-label="Filter label" style={{ minHeight: 0, padding: "4px 8px", fontSize: 13 }} />
-            <input className="input fr-mono" value={draft.filter.pattern} onChange={(e) => setDraft({ ...draft, filter: { ...draft.filter!, pattern: e.target.value } })} aria-label="Filter pattern" style={{ minHeight: 0, padding: "4px 8px", fontSize: 12 }} />
+            <input className="input fr-mono" value={draft.filter.pattern} onChange={(e) => setDraft({ ...draft, filter: { ...draft.filter!, pattern: e.target.value } })} aria-label="Filter pattern" style={{ minHeight: 0, padding: "4px 8px", fontSize: 12, boxShadow: broken(draft.filter.pattern) ? MARKED : undefined }} />
             <button className="btn btn-ghost" onClick={() => setDraft({ ...draft, filter: null })} style={{ color: "var(--fr-due)" }}>
               Remove
             </button>
@@ -339,13 +372,18 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
         )}
       </div>
       {changed && (
-        <span style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-primary" onClick={() => onSave(draft)} disabled={!valid}>
+        <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <button className="btn btn-primary" onClick={saveMine} disabled={!!missing}>
             Save categories
           </button>
-          <button className="btn btn-secondary" onClick={() => setDraft(value)}>
+          <button className="btn btn-secondary" onClick={() => setDraft(null)}>
             Undo changes
           </button>
+          {missing && (
+            <span role="status" style={{ fontSize: 12, color: "var(--fr-due)" }}>
+              {missing}
+            </span>
+          )}
         </span>
       )}
     </Field>

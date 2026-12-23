@@ -206,6 +206,8 @@ def create_app(
                 return signed_in(conn, state, code, error)
 
         ok, words = finish()  # connected: its first read is due within the minute (integrations_now)
+        if ok:  # the app is told, so its box stops asking you to sign in (23 Dec, the audit)
+            services.hub.publish("items.changed")
         head = "Connected" if ok else "Not connected"
         page = (
             "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Friday</title>"

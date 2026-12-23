@@ -100,7 +100,7 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
   }, [loaded, JSON.stringify(kept), refused]) // eslint-disable-line react-hooks/exhaustive-deps
   return useCallback(
     (change: Partial<Look> | null) => {
-      const next = change === null ? DEFAULT_LOOK : { ...current.current, ...change } // reset: the default, everywhere
+      const next = change === null ? resetOf(current.current) : { ...current.current, ...change } // reset: the default, everywhere
       const shared = sharedOf(next)
       const waits = resting.current !== null
       if (!waits && change !== null && JSON.stringify(shared) === JSON.stringify(sharedOf(current.current))) return
@@ -118,9 +118,9 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
   )
 }
 
-/** The default look; the calendars you switched on under Show stay on, since Appearance doesn't show them (23 Dec, the
- * audit: a reset took their events off the Plan page). */
-const resetOf = (look: Look): Look => ({ ...DEFAULT_LOOK, showing: look.showing, showFiltered: look.showFiltered })
+/** The default look; what Appearance doesn't show stays: the calendars you switched on under Show, and how the To-do
+ * page's rows are drawn (23 Dec, the audit: a reset took the calendars' events off the Plan page). */
+const resetOf = (look: Look): Look => ({ ...DEFAULT_LOOK, showing: look.showing, showFiltered: look.showFiltered, todoRows: look.todoRows })
 
 export function useLook(): LookContext {
   const value = useContext(Ctx)

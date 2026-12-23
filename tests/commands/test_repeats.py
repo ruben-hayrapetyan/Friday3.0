@@ -1,5 +1,6 @@
 """Making something you have repeat: an event or a task, from its own date and time, kept as the first time."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -37,3 +38,28 @@ def test_a_repeating_calendar_event_no_longer_waiting_is_said_so(tmp_path: Path)
         app.do("repeats_import", repeats=[{"batch": "repeat:gone"}])
     with pytest.raises(FieldError, match="isn't waiting any more"):
         app.do("repeats_leave_out", batch="repeat:gone")
+
+
+def test_no_tag_picked_for_a_repeating_event_is_kept_and_one_left_alone_goes_under_its_course(tmp_path: Path) -> None:
+    """23 Dec, the audit: "No tag" picked as a class was brought in came in under its course's tag all the same."""
+    app = new_app(tmp_path)
+    app.do("area_add", name="MATH 1910")
+    source = app.conn.execute("INSERT INTO sources (user_id, kind, name) VALUES (1, 'gcal', 'School')").lastrowid
+    for batch, title, day in (("a", "MATH 1910 Lecture", "20"), ("b", "MATH 1910 Discussion", "21")):
+        raw = app.conn.execute(
+            "INSERT INTO raw_inputs (user_id, source_id, external_id, received_utc, content_hash, content, status) "
+            "VALUES (1, ?, ?, '2026-10-19T12:00Z', ?, '{}', 'extracted')",
+            [source, f"{batch}_1", batch],
+        ).lastrowid
+        read = {"title": title, "preset": "Class", "start": f"2026-10-{day}T12:20", "end": f"2026-10-{day}T13:10"}
+        app.conn.execute(
+            "INSERT INTO suggestions (user_id, raw_input_id, batch, command, input, quotes, created_utc) "
+            "VALUES (1, ?, ?, 'add', ?, '{}', '2026-10-19T12:00Z')",
+            [raw, f"repeat:{batch}", json.dumps(read)],
+        )
+    app.do("repeats_import", repeats=[{"batch": "repeat:a", "area": ""}, {"batch": "repeat:b"}])
+    tags = {a["id"]: a["name"] for a in app.table("areas")}
+    assert {i["title"]: tags.get(i["area_id"]) for i in app.table("items")} == {
+        "MATH 1910 Lecture": None,
+        "MATH 1910 Discussion": "MATH 1910",
+    }

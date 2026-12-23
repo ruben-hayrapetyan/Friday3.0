@@ -10,9 +10,10 @@ import { useAreas, useSettings } from "@/hooks/queries"
 import { usePresets } from "@/todo/AddBox"
 import { PIGMENTS } from "@/lib/pigments"
 import { AUTO_PAINTS, hueOf, paintOf, useLook } from "@/theme/LookProvider"
-import { BUFFER_OPTIONS, bufferLabel, useBuffers } from "./buffers"
+import { BUFFER_OPTIONS, bufferChoices, bufferLabel, useBuffers } from "./buffers"
 import { SectionHead } from "./SettingsPage"
 import { fitHint } from "@/lib/fitHint"
+import { useTogether } from "./together"
 
 // Chroma's paints, and the neutral gray.
 const SWATCHES: { id: string; name: string }[] = [...PIGMENTS.map((p) => ({ id: p.id, name: p.name })), { id: "n", name: "Gray" }]
@@ -20,10 +21,17 @@ const SWATCHES: { id: string; name: string }[] = [...PIGMENTS.map((p) => ({ id: 
 export function TagsKinds() {
   const all = useAreas().data ?? []
   const areas = all.filter((a) => !a.archived)
+  const archived = all.filter((a) => a.archived)
   const { light } = useLook()
   const { buffers, set } = useBuffers()
   const add = useCommand("area_add", { label: () => "Tag added" })
   const edit = useCommand("area_edit", { label: () => "Saved" })
+  const archive = useCommand("area_edit", { label: (o) => (o.result.archived ? `${o.result.name} archived` : `${o.result.name} is back`) })
+  const bringBack = (id: number) => archive({ id, archived: false })
+  const paint = useTogether("area_edit")
+  const dealt = (i: number) => AUTO_PAINTS[i % AUTO_PAINTS.length]
+  // one change to undo, and the ones already in their paint left alone
+  const deal = () => paint(areas.flatMap((a, i) => (a.color === dealt(i) ? [] : [{ id: a.id, color: dealt(i) }])), "Colors assigned")
   const week = useQuery({ queryKey: ["week_review", "settings"], queryFn: () => query("week_review", {}) }).data
   const hours = new Map((week?.areas ?? []).map((a) => [a.area, a.actual_h]))
   return (
@@ -35,7 +43,7 @@ export function TagsKinds() {
           <div key={a.id} className="fr-row fr-tag-row" style={{ display: "grid", gridTemplateColumns: "28px minmax(0,180px) minmax(0,1fr)", gap: "10px 16px", alignItems: "center", padding: "14px 0" }}>
             <span style={{ width: 28, height: 28, borderRadius: 8, background: paintOf(hue, light) }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, gridColumn: "2" }}>
-              <NameInput key={a.name} name={a.name} onSave={(name) => edit({ id: a.id, name })} />
+              <NameInput key={a.name} name={a.name} archived={archived} onSave={(name) => edit({ id: a.id, name })} onBringBack={bringBack} />
               <span className="tnum fr-kicker">{hours.get(a.name) ?? 0} h this week</span>
             </div>
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
@@ -50,13 +58,13 @@ export function TagsKinds() {
                 />
               ))}
             </div>
-            <button className="fr-link" onClick={() => edit({ id: a.id, archived: true })} style={{ fontSize: 11, color: "var(--color-neutral-500)", justifySelf: "start" }}>
+            <button className="fr-link" onClick={() => archive({ id: a.id, archived: true })} style={{ fontSize: 11, color: "var(--color-neutral-500)", justifySelf: "start" }}>
               Archive
             </button>
             <span style={{ gridColumn: 3, display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Buffer</span>
               <Seg
-                options={[{ value: "default", label: "Default" }, ...BUFFER_OPTIONS.slice(1).map((v) => ({ value: v, label: bufferLabel(v) }))]}
+                options={[{ value: "default", label: "Default" }, ...bufferChoices(buffers.by_area[a.name], BUFFER_OPTIONS.slice(1)).map((v) => ({ value: v, label: bufferLabel(v) }))]}
                 value={buffers.by_area[a.name] ?? "default"}
                 onPick={(v) => {
                   const { [a.name]: _, ...rest } = buffers.by_area
@@ -70,17 +78,41 @@ export function TagsKinds() {
         )
       })}
       <div className="fr-row" style={{ display: "flex", gap: 8, paddingTop: 16 }}>
-        <button className="btn btn-secondary" onClick={() => add({ name: tagName(areas.length + 1, all.map((a) => a.name)), color: AUTO_PAINTS[areas.length % AUTO_PAINTS.length] })}>
+        <button className="btn btn-secondary" onClick={() => add({ name: tagName(areas.length + 1, all.map((a) => a.name)), color: dealt(areas.length) })}>
           <Icon name="plus" size={15} />
           Add tag
         </button>
-        <button className="btn btn-ghost" onClick={() => areas.forEach((a, i) => edit({ id: a.id, color: AUTO_PAINTS[i % AUTO_PAINTS.length] }))}>
+        <button className="btn btn-ghost" onClick={deal}>
           <Icon name="arrow-counter-clockwise" size={15} />
           Auto-assign colors
         </button>
       </div>
+      {archived.length > 0 && <Archived tags={archived} onBringBack={bringBack} />}
       <Kinds />
     </>
+  )
+}
+
+/** The tags you archived, folded, each to bring back (23 Dec, the audit: once its toast had gone, nothing listed one, and
+ * making it again was refused because it exists). */
+function Archived({ tags, onBringBack }: { tags: { id: number; name: string }[]; onBringBack: (id: number) => Promise<unknown> }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div style={{ display: "flex", flexDirection: "column", paddingTop: 10 }}>
+      <button className="fr-plain fr-hover" onClick={() => setOpen(!open)} aria-expanded={open} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", margin: "0 -10px", borderRadius: "var(--radius-md)", textAlign: "left", fontSize: 13, color: "var(--color-neutral-400)" }}>
+        <Icon name={open ? "caret-down" : "caret-right"} size={13} />
+        Archived ({tags.length})
+      </button>
+      {open &&
+        tags.map((t) => (
+          <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 14, padding: "6px 0 6px 21px" }}>
+            <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{t.name}</span>
+            <button className="fr-link" onClick={() => onBringBack(t.id)} aria-label={`Bring back ${t.name}`} style={{ fontSize: 12 }}>
+              Bring back
+            </button>
+          </div>
+        ))}
+    </div>
   )
 }
 
@@ -93,22 +125,38 @@ export function tagName(from: number, taken: string[]): string {
   return `Tag ${n}`
 }
 
-/** A tag's name, saved as you leave it; a name Friday refuses goes back (keyed on the name, so Undo shows too). */
-function NameInput({ name, onSave }: { name: string; onSave: (name: string) => Promise<unknown> }) {
+/** A tag's name, saved as you leave it; a name Friday refuses goes back (keyed on the name, so Undo shows too), and one
+ * you archived is offered back. */
+function NameInput(props: { name: string; archived: { id: number; name: string }[]; onSave: (name: string) => Promise<unknown>; onBringBack: (id: number) => Promise<unknown> }) {
+  const { name, archived, onSave, onBringBack } = props
   const [value, setValue] = useState(name)
+  const [typed, setTyped] = useState<number | null>(null) // the archived tag whose name you typed
+  const kept = archived.find((a) => a.id === typed)
   const save = async () => {
-    if (!value.trim() || value === name) return setValue(name)
+    const same = value === name ? undefined : archived.find((a) => a.name.toLowerCase() === value.trim().toLowerCase())
+    setTyped(same?.id ?? null)
+    if (!value.trim() || value === name || same) return setValue(name)
     if (!(await onSave(value.trim()))) setValue(name)
   }
   return (
-    <input
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      aria-label="Tag name"
-      style={{ border: 0, outline: 0, background: "transparent", color: "var(--color-text)", font: "inherit", fontWeight: 500, padding: 0 }}
-    />
+    <>
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        aria-label="Tag name"
+        style={{ border: 0, outline: 0, background: "transparent", color: "var(--color-text)", font: "inherit", fontWeight: 500, padding: 0 }}
+      />
+      {kept && (
+        <span role="status" style={{ display: "flex", flexWrap: "wrap", gap: "0 6px", fontSize: 12, color: "var(--fr-warn)" }}>
+          <span>“{kept.name}” is archived.</span>
+          <button className="fr-link" onClick={() => onBringBack(kept.id)}>
+            Bring it back
+          </button>
+        </span>
+      )}
+    </>
   )
 }
 
@@ -135,12 +183,14 @@ function RemoveKind({ kind, others, onDone }: { kind: string; others: string[]; 
 function AddKind({ presets }: { presets: string[] }) {
   const add = useCommand("kind_add", { label: (o) => o.result.message ?? "Added" })
   const [name, setName] = useState("")
-  const [like, setLike] = useState("Assignment")
+  const [picked, setPicked] = useState<string | null>(null)
+  // of the kinds you have: out of school there are no assignments (23 Dec, the audit)
+  const like = picked ?? (presets.includes("Assignment") ? "Assignment" : presets.includes("Task") ? "Task" : (presets[0] ?? ""))
   return (
     <div className="fr-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 0", flexWrap: "wrap" }}>
       <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="New kind, e.g. Lab report" aria-label="New kind" ref={fitHint} style={{ width: 200, padding: "5px 8px", minHeight: 0 }} />
       <span className="fr-kicker">works like</span>
-      <Menu options={presets.map((p) => ({ value: p, label: p }))} value={like} onPick={setLike} label="Starts as a copy of" />
+      <Menu options={presets.map((p) => ({ value: p, label: p }))} value={like} onPick={setPicked} label="Starts as a copy of" />
       <button className="btn btn-secondary" disabled={!name.trim()} onClick={async () => (await add({ name: name.trim(), like })) && setName("")} style={{ fontSize: 12 }}>
         Add kind
       </button>
@@ -207,7 +257,7 @@ function Kinds() {
           <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
             <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Buffer</span>
             <Seg
-              options={[{ value: "default", label: "Default" }, ...BUFFER_OPTIONS.slice(1).map((v) => ({ value: v, label: bufferLabel(v) }))]}
+              options={[{ value: "default", label: "Default" }, ...bufferChoices(buffers.by_preset[k], BUFFER_OPTIONS.slice(1)).map((v) => ({ value: v, label: bufferLabel(v) }))]}
               value={buffers.by_preset[k] ?? "default"}
               onPick={(v) => {
                 const { [k]: _, ...rest } = buffers.by_preset

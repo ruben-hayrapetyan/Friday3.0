@@ -13,7 +13,8 @@ import { Field, SectionHead } from "./SettingsPage"
 
 export function Tokens() {
   const { today } = useShell()
-  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => query("tokens") }).data ?? []
+  const asked = useQuery({ queryKey: ["tokens"], queryFn: () => query("tokens") }).data
+  const tokens = asked ?? []
   const add = useCommand("token_add", { label: () => "Token made" })
   const remove = useCommand("token_remove", { label: (o) => o.result.message ?? "Deleted" })
   const [name, setName] = useState("")
@@ -56,7 +57,8 @@ export function Tokens() {
         }
       />
       <Field name="Your tokens" note={tokens.length ? `${tokens.length} in use` : undefined}>
-        {tokens.length === 0 && <span className="fr-kicker">No tokens. Nothing outside this app can get in.</span>}
+        {/* only that: a paired phone gets in without one (23 Dec, the audit: "Nothing outside this app can get in") */}
+        {asked?.length === 0 && <span className="fr-kicker">No tokens yet.</span>}
         {tokens.map((t) => (
           <div key={t.name} className="fr-row" style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", alignItems: "center", padding: "10px 0" }}>
             <Icon name="key" size={14} style={{ color: "var(--color-neutral-400)" }} />

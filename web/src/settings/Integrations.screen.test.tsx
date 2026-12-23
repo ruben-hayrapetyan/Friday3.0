@@ -168,6 +168,8 @@ describe("your plan on your iPhone", () => {
   // 23 Dec, the audit: with this Mac's calendars refused the switch said On, no calendar came, and nothing said why
   it("says why the calendar isn't there, in the Mac app's words, and stops once it is", async () => {
     const { dialog, client } = await openBox("Your plan on your iPhone, On")
+    // the box's first read is in: one still on its way is joined by the read below, and answers from before the report
+    await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(within(dialog).queryByText(/macOS didn't let Friday/)).toBeNull()
     await friday.c("mac_plan_report", { problem: "macOS didn't let Friday use your calendars" })
     await client.invalidateQueries()
@@ -343,6 +345,14 @@ describe("mail by app password (C99)", () => {
     expect(within(dialog).queryByText("Reading alex@icloud.com")).toBeNull()
     expect(within(dialog).getByText("alex@icloud.com")).toBeTruthy()
     expect(within(dialog).getByRole("button", { name: "Stop reading" })).toBeTruthy()
+  })
+
+  it("says a mailbox can't be read for no internet in Friday's words, as the calendars do (23 Dec, the audit)", async () => {
+    const raw = "gaierror: [Errno 8] nodename nor servname provided, or not known"
+    undo.push(answer("mail_app_accounts", () => ({ json: [{ provider: "icloud", name: "iCloud Mail", address: "alex@icloud.com", last_sync: null, last_error: raw }] })))
+    const { dialog } = await openBox("iCloud Mail, Needs a look")
+    expect(within(dialog).getByText("Couldn't reach the internet; reads again once you're online")).toBeTruthy()
+    expect(within(dialog).queryByText(/nodename/)).toBeNull()
   })
 
   it("iCloud Mail says its steps and connects only with an address and a password", async () => {

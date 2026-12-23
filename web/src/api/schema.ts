@@ -12454,6 +12454,8 @@ export interface components {
             last_error: string | null;
             /** Service */
             service?: string | null;
+            /** Account */
+            account?: string | null;
         };
         /** SourceRemoveInput */
         SourceRemoveInput: {

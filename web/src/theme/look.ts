@@ -1,5 +1,6 @@
-// How Friday looks on this device (Settings → Appearance): theme, ink, block style, glow, panel chrome, Now bar and
-// heading face. Kept in localStorage, applied as CSS variables on <html>.
+// How Friday looks (Settings → Appearance): theme, ink, block style, glow, panel chrome, Now bar and heading face. Kept
+// with your settings but for this window's own (SHARED below), and in localStorage to open with; applied as CSS variables
+// on <html>.
 //
 // The look is personal's paper and ink (from UI/Sources/Design/Theme.swift): a cool desk with
 // pages on it, color spent on content and never on chrome, one red kept for now and overdue. The accent is the ink
