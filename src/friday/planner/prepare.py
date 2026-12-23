@@ -263,6 +263,22 @@ def break_tags(snapshot: Snapshot) -> dict[tuple[str, ...], list[str]]:
     return breaks.paused_tags(snapshot.vacations, *break_days(snapshot)) if snapshot.vacations else {}
 
 
+def running(snapshot: Snapshot, done: dict[int, int]) -> dict[int, tuple[int, int]]:
+    """What runs by itself and has begun, not yet marked done: when it began, and how long it runs, in minutes. It's in
+    no plan any more, but what waits for it still does until it's over (`build.hold_while_running`)."""
+    starts: list[tuple[int, int]] = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    starts += [(b.item_id, b.start_utc) for b in assumed_blocks(snapshot)]
+    out = {}
+    for i in snapshot.items:
+        if i.id is None or not i.background or not i.duration_units or done.get(i.id, 0) < UNIT_MIN:
+            continue  # begun as the plan sees it: a quarter hour of it done, all it asks of you
+        began = [parse_utc(r["start_utc"]) for r in snapshot.progress.get(i.id, ()) if r["start_utc"]]
+        began += [start for item_id, start in starts if item_id == i.id]
+        if began:
+            out[i.id] = (min(began), i.duration_units * UNIT_MIN)
+    return out
+
+
 def off_repeats(snapshot: Snapshot) -> frozenset[int]:
     """Times of repeating tasks that an Off break plans as usual, on its days with no hours for work."""
     if not snapshot.vacations:
@@ -316,6 +332,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         paused_tags=break_tags(snapshot),
         off_repeats=off_repeats(snapshot),
         finished=snapshot.finished,
+        running=running(snapshot, done),
         last_quotas=snapshot.last_quotas,
         end_utc=end_utc,
         multipliers=snapshot.multipliers,

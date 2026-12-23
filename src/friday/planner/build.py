@@ -163,6 +163,7 @@ class BuildInput:
     paused_tags: Mapping[tuple[str, ...], Sequence[str]] = field(default_factory=dict)  # a break's tags: their days
     off_repeats: frozenset[int] = frozenset()  # times of repeating tasks an Off break plans all the same
     finished: Sequence[Item] = ()  # worked on today and no longer to do: today's limits still count that time
+    running: Mapping[int, tuple[int, int]] = field(default_factory=dict)  # by itself now: when it began, minutes long
     last_quotas: Mapping[int, Mapping[int, int]] = field(default_factory=dict)  # the current plan's weekly shares
     spacing: Spacing | None = None  # how spaced times were brought closer; None: no repeat is spaced
 
@@ -374,7 +375,27 @@ def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> di
     steps = open_steps(inp, out)
     for engine_item in out.values():
         engine_item.depends_on = dependency_specs(id_of(engine_item.key), dependencies, out, steps)
+    hold_while_running(inp, out, dependencies, steps)
     return out
+
+
+def hold_while_running(
+    inp: BuildInput, items: Mapping[str, EngineItem], dependencies: Sequence[Dependency],
+    steps: Mapping[int, list[int]],
+) -> None:  # fmt: skip
+    """What waits for something that runs by itself starts once it's over, or the part it waits for is. Not started,
+    that's the wait's lag (`dependency_specs`); started, it has left the plan, so here (23 Dec, the audit: clothes were
+    folded at 9:45 with the laundry on until 11:20)."""
+    if not inp.running:
+        return
+    locked = {p.item_id for p in inp.pins if p.kind == "locked"}  # your lock stands, as it does over any wait
+    for dep in dependencies:
+        waiting = items.get(key_of(dep.item_id)) if dep.item_id not in locked else None
+        for source in steps.get(dep.depends_on_id) or [dep.depends_on_id]:
+            if waiting is not None and source in inp.running and source != dep.item_id:
+                began, length = inp.running[source]
+                over = began + math.ceil(dep.fraction * length) + dep.lag_min
+                waiting.release_utc = max(waiting.release_utc or over, over)
 
 
 def open_steps(inp: BuildInput, items: Mapping[str, EngineItem]) -> dict[int, list[int]]:
@@ -388,7 +409,7 @@ def open_steps(inp: BuildInput, items: Mapping[str, EngineItem]) -> dict[int, li
         stack, found = list(kids[parent]), []
         while stack:
             i = stack.pop()
-            if key_of(i) in items:
+            if key_of(i) in items or i in inp.running:
                 found.append(i)
             stack += kids.get(i, [])
         out[parent] = sorted(found)
@@ -480,14 +501,17 @@ def in_listed_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[De
     Waits you'd set between a project's own steps before are its order's now; "More on" is any time."""
     steps: dict[int, list[int]] = {}
     for item in inp.items:
-        if item.parent_id is not None and item.id is not None and key_of(item.id) in items:
+        if item.parent_id is not None and item.id is not None and (key_of(item.id) in items or item.id in inp.running):
             steps.setdefault(item.parent_id, []).append(item.id)
     out = []
     for parent, kids in steps.items():
         order = listed(kids, inp.project_order.get(parent, ()))
-        for step, waits in waits_of(order, inp.step_waits, inp.any_time).items():
-            out += [Dependency(step, before, why="step") for before in waits]
-    return out
+        # a step running by itself now has left the plan but isn't over: what waits for it does, and for what's still
+        # open above it too
+        for among in ([k for k in order if k not in inp.running], order):
+            for step, waits in waits_of(among, inp.step_waits, inp.any_time).items():
+                out += [Dependency(step, before, why="step") for before in waits]
+    return list(dict.fromkeys(out))
 
 
 def same_project(dep: Dependency, by_id: Mapping[int, Item]) -> bool:
@@ -907,8 +931,17 @@ def dependency_specs(
         for source in inside or [dep.depends_on_id]:
             other = items.get(key_of(source))
             if other is not None and source != item_id:
-                out.append(DepSpec(other.key, dep.fraction, dep.lag_min, other.total_units, other.progress, dep.why))
+                lag = dep.lag_min + running_min(other, dep.fraction)
+                out.append(DepSpec(other.key, dep.fraction, lag, other.total_units, other.progress, dep.why))
     return tuple(out)
+
+
+def running_min(source: EngineItem, fraction: float) -> int:
+    """How long work that runs by itself runs on after its first quarter hour, the only one planned, until `fraction`
+    of it is over (23 Dec, the audit: folding was planned a quarter hour into a two-hour laundry)."""
+    if not source.runs_units:
+        return 0
+    return max(0, math.ceil(fraction * (source.runs_units + 1)) - 1) * UNIT_MIN
 
 
 def nights(inp: BuildInput, spec: GridSpec, first: date, days: int) -> dict[date, Night]:
