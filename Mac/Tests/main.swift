@@ -1776,5 +1776,13 @@ test("phone link: a snapshot packed and unpacked is the same, and smaller") {
     check(LinkZone.unpacked("not base64!") == nil, "not a packed one: nothing")
 }
 
+test("what's asked before the page has loaded waits for it, in order, once (23 Dec)") {
+    var asked = EarlyActions()
+    check(asked.now(.go("/inbox")).isEmpty && asked.now(.newEvent).isEmpty, "a friday:// link that started Friday: nothing there to hear it")
+    check(asked.loaded() == [.go("/inbox"), .newEvent], "told once it's there")
+    check(asked.loaded().isEmpty, "not again when the page is loaded again")
+    check(asked.now(.today) == [.today], "from then on, at once")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

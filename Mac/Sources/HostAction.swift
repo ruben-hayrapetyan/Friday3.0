@@ -58,3 +58,22 @@ enum HostAction: Equatable {
         return "window.dispatchEvent(new CustomEvent('friday:host', { detail: \(json) }))"
     }
 }
+
+/// What's asked before the page has loaded waits for it: a friday:// link that started Friday was asked of a page still
+/// empty, and lost (23 Dec). From then on the page keeps what comes before it can do it (web/src/shell/host.ts).
+struct EarlyActions {
+    private var waiting: [HostAction]? = []
+
+    /// What to ask of the page now: this, or nothing yet.
+    mutating func now(_ action: HostAction) -> [HostAction] {
+        guard waiting != nil else { return [action] }
+        waiting?.append(action)
+        return []
+    }
+
+    /// The page has loaded: what waited for it.
+    mutating func loaded() -> [HostAction] {
+        defer { waiting = nil }
+        return waiting ?? []
+    }
+}

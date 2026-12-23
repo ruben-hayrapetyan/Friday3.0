@@ -9,6 +9,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     static let shared = Page()
     let view: WKWebView
     private var loaded = false
+    private var early = EarlyActions()
     /// The app has drawn itself: the start's ring can close (`LaunchView`).
     @Published private(set) var shown = false
 
@@ -32,7 +33,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     }
 
     func send(_ action: HostAction) {
-        view.evaluateJavaScript(action.script)
+        for action in early.now(action) { view.evaluateJavaScript(action.script) }
     }
 
     /// The page again from the server, past any cache (3 Nov: "cmd R did nothing"): a deploy's new web app at once.
@@ -100,6 +101,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
 
     /// Loaded, then drawn: the page's script fills `#root` once React has run, a moment after the load itself.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        for action in early.loaded() { view.evaluateJavaScript(action.script) }
         waitForApp()
     }
 
