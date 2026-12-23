@@ -4,6 +4,7 @@ import contextlib
 import json
 import re
 import sqlite3
+from calendar import monthrange
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -48,6 +49,7 @@ from friday.core.recurrence import (
     ending_before,
     last_day,
     next_occurrence,
+    ordinal,
     read_repeat,
     with_end,
 )
@@ -198,6 +200,12 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
             days = next((p.removeprefix("BYDAY=") for p in rule.split(";") if p.startswith("BYDAY=")), "")
             if days and day not in [d[-2:] for d in days.split(",")]:
                 raise FieldError("every", f"{item.title} is on a {local:%A}: repeat it from there, or move it first")
+            dates = next((p.removeprefix("BYMONTHDAY=") for p in rule.split(";") if p.startswith("BYMONTHDAY=")), "")
+            from_the_end = local.day - monthrange(local.year, local.month)[1] - 1  # -1: the month's last day
+            if dates and not {str(local.day), str(from_the_end)} & set(dates.split(",")):
+                # 23 Dec, the audit: "month 15" for one on the 20th was taken
+                own = ordinal(local.day)
+                raise FieldError("every", f"{item.title} is on the {own}: repeat it from there, or move it first")
         return repeat_in_calendar(ctx, item, found[1] if found else link.event_id, rule)
     values = {k: v for k, v in vars(item).items() if v is not None and k not in NOT_REPEATED}
     repeat_of: dict[str, Any] = {"every": inp.every}

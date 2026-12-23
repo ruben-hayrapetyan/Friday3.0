@@ -111,6 +111,16 @@ func calendarTests() {
         check(MacPayload.alertMinutes(timed) == 0, "a timed event's is never after its start")
     }
 
+    test("a repeat goes to the calendar whole: its month days, months, which of them, numbered weekdays (23 Dec)") {
+        for rule in ["FREQ=MONTHLY;BYMONTHDAY=15", "FREQ=MONTHLY;BYDAY=2TU", "FREQ=MONTHLY;BYDAY=-1FR",
+                     "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1,-1", "FREQ=YEARLY;BYDAY=4TH;BYMONTH=11",
+                     "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=DAILY;COUNT=5"] {
+            let back = MacWriter.recurrence(rule).map(MacPayload.rrule)
+            check(back == rule, "\(rule) read back: \(back ?? "nothing")")
+        }
+        check(MacWriter.recurrence("FREQ=MONTHLY;BYDAY=XX") != nil, "a weekday it can't read is left out, as before")
+    }
+
     test("what Friday had made is remembered only until Friday knows (23 Dec)") {
         let name = "friday-tests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

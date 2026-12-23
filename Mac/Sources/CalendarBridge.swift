@@ -245,6 +245,8 @@ enum MacWriter {
               let occurrence = job["event"] as? String else {
             return ["id": id, "ok": false, "error": "Friday's change didn't say which event"]
         }
+        // a move already made, its answer lost: gone from where it was, it isn't to be made a second time
+        if op == "move", let answer = again(id, made: made, find: { find($0, calendar: $1, in: store) }) { return answer }
         guard let event = find(occurrence, calendar: calendar, in: store) else {
             if op == "delete" || op == "delete_from" { return ["id": id, "ok": true] }  // gone already
             if op == "move" { return ["id": id, "ok": true] }  // nothing to move: Friday makes it where it's going
@@ -278,7 +280,10 @@ enum MacWriter {
                 event.calendar = calendar
                 try store.save(event, span: .thisEvent, commit: true)
                 var answer: [String: Any] = ["id": id, "ok": true]
-                if let now = MacPayload.event(event) { answer["event"] = now }
+                if let now = MacPayload.event(event) {
+                    answer["event"] = now
+                    made.keep(id, occurrence: now["id"] as? String ?? "", calendar: to)
+                }
                 return answer
             }
             if op == "repeat" {
@@ -288,10 +293,7 @@ enum MacWriter {
                 event.recurrenceRules = [rule]
                 try store.save(event, span: .futureEvents, commit: true)
                 var answer: [String: Any] = ["id": id, "ok": true]
-                if let now = MacPayload.event(event) {
-                    answer["event"] = now
-                    made.keep(id, occurrence: now["id"] as? String ?? "", calendar: to)
-                }
+                if let now = MacPayload.event(event) { answer["event"] = now }
                 return answer
             }
             if change(event, to: job) { try store.save(event, span: .thisEvent, commit: true) }
@@ -350,8 +352,6 @@ enum MacWriter {
         // a one-off moved in Calendar since Friday read it is the same event at its new time, not gone (which Friday
         // would make again)
         guard let one = store.event(withIdentifier: identifier), !one.hasRecurrenceRules,
-        // a move already made, its answer lost: gone from where it was, it isn't to be made a second time
-        if op == "move", let answer = again(id, made: made, find: { find($0, calendar: $1, in: store) }) { return answer }
               one.calendar?.calendarIdentifier == calendar else { return nil }
         return one
     }
@@ -375,7 +375,15 @@ enum MacWriter {
         let frequencies: [String: EKRecurrenceFrequency] = ["DAILY": .daily, "WEEKLY": .weekly, "MONTHLY": .monthly, "YEARLY": .yearly]
         guard let frequency = parts["FREQ"].flatMap({ frequencies[$0] }) else { return nil }
         let weekdays: [String: EKWeekday] = ["SU": .sunday, "MO": .monday, "TU": .tuesday, "WE": .wednesday, "TH": .thursday, "FR": .friday, "SA": .saturday]
-        let days = (parts["BYDAY"] ?? "").split(separator: ",").compactMap { day in weekdays[String(day.suffix(2))].map { EKRecurrenceDayOfWeek($0) } }
+        // "MO", or numbered in its month: "2TU" the second, "-1FR" the last (23 Dec, the audit: the number was lost, and
+        // so were the month's days, its months and BYSETPOS, so Calendar had other days than Friday)
+        let days = (parts["BYDAY"] ?? "").split(separator: ",").compactMap { day in
+            weekdays[String(day.suffix(2))].map { EKRecurrenceDayOfWeek($0, weekNumber: Int(day.dropLast(2)) ?? 0) }
+        }
+        let numbers = { (name: String) -> [NSNumber]? in
+            let found = (parts[name] ?? "").split(separator: ",").compactMap { Int($0).map(NSNumber.init(value:)) }
+            return found.isEmpty ? nil : found
+        }
         var end: EKRecurrenceEnd?
         if let count = parts["COUNT"].flatMap(Int.init) {
             end = EKRecurrenceEnd(occurrenceCount: count)
@@ -388,8 +396,8 @@ enum MacWriter {
         }
         return EKRecurrenceRule(
             recurrenceWith: frequency, interval: max(1, Int(parts["INTERVAL"] ?? "1") ?? 1),
-            daysOfTheWeek: days.isEmpty ? nil : days, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil,
-            daysOfTheYear: nil, setPositions: nil, end: end
+            daysOfTheWeek: days.isEmpty ? nil : days, daysOfTheMonth: numbers("BYMONTHDAY"),
+            monthsOfTheYear: numbers("BYMONTH"), weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: numbers("BYSETPOS"), end: end
         )
     }
 
@@ -502,6 +510,8 @@ final class Made: @unchecked Sendable {
         guard let pair = kept[String(job)], pair.count == 2 else { return nil }
         return (pair[0], pair[1])
     }
+
+    private var kept: [String: [String]] { defaults.dictionary(forKey: key) as? [String: [String]] ?? [:] }
 }
 
 /// What `mac_sync` takes (api/commands.py MacSyncInput), from EventKit's objects.
@@ -547,6 +557,8 @@ enum MacPayload {
         return allDay ? max(1 - 24 * 60, minutes) : max(0, minutes)
     }
 
+    /// An event as Friday takes it; nil for one called off, which takes no time of yours, as Google's are left out, and
+    /// for one of the plan's own on whatever calendar (23 Dec, the audit).
     static func event(_ e: EKEvent, seriesStart: Date? = nil) -> [String: Any]? {
         guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate, e.status != .canceled,
               e.url?.absoluteString.hasPrefix(PlanCalendar.scheme) != true else { return nil }
@@ -558,8 +570,6 @@ enum MacPayload {
             "all_day": e.isAllDay,
             "free": e.availability == .free,
             "declined": e.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined,
-    /// An event as Friday takes it; nil for one called off, which takes no time of yours, as Google's are left out, and
-    /// for one of the plan's own on whatever calendar (23 Dec, the audit).
         ]
         if let location = e.location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty {
             out["location"] = location
@@ -623,8 +633,6 @@ enum MacPayload {
         if rule.frequency == .weekly, rule.interval > 1, (1...7).contains(rule.firstDayOfTheWeek) {
             out += ";WKST=" + names[rule.firstDayOfTheWeek - 1]
         }
-
-    private var kept: [String: [String]] { defaults.dictionary(forKey: key) as? [String: [String]] ?? [:] }
         return out
     }
 
