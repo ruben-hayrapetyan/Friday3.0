@@ -55,7 +55,7 @@ def test_a_time_range_is_one_time_however_its_said(said: str, line: str) -> None
         ("10:30 to 11:45am", "24T10:30", "24T11:45"),
         ("6:15 to 7:30", "24T18:15", "24T19:30"),
         ("3 to 4:30", "24T15:00", "24T16:30"),
-        ("9pm to midnight", "24T21:00", "24T23:59"),
+        ("9pm to midnight", "24T21:00", "25T00:00"),  # 23 Dec, two fixes became one: midnight itself, not 11:59pm
         ("11pm to 1am", "24T23:00", "25T01:00"),  # past midnight: the end is the next day's
         ("11pm-1am", "24T23:00", "25T01:00"),
         ("between 3 and 4pm", "24T15:00", "24T16:00"),
@@ -398,3 +398,41 @@ def test_a_setting_word_in_a_sentence_is_only_a_word(text: str) -> None:
 def test_a_setting_word_beside_the_others_is_a_setting(text: str, title: str, name: str, value: object) -> None:
     fields = quick(text)
     assert (fields["title"], fields.get(name)) == (title, value)
+
+
+# Two fixes of the same day became one reader (23 Dec): what one read is read where the other reads it too
+@pytest.mark.parametrize(
+    ("text", "title", "read"),
+    [
+        ("shift between 3 PM and 4 p.m. fri", "shift",
+         {"start_local": "2026-12-25T15:00", "end_local": "2026-12-25T16:00"}),
+        ("shift 10 PM to 1 AM fri", "shift", {"start_local": "2026-12-25T22:00", "end_local": "2026-12-26T01:00"}),
+        ("essay due 5 PM fri", "essay", {"due_local": "2026-12-25T17:00"}),
+        ("essay due by 11:59 fri", "essay", {"due_local": "2026-12-25T23:59"}),
+        ("essay due every fri 11:59", "essay", {"rrule": "FREQ=WEEKLY;BYDAY=FR", "due_local": "2026-12-23T23:59"}),
+        ("gym mon-fri 7 AM until jan 15th", "gym",
+         {"rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20270115T235959", "start_local": "2026-12-23T07:00"}),
+        ("lab tue and thu 3 PM - 4 PM until jan 15", "lab",
+         {"rrule": "FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270115T235959", "end_local": "2026-12-24T16:00"}),
+        ("club every other mon-wed, fri 5pm", "club", {"rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,FR"}),
+        ("trash every 2nd and 4th tuesday 7am", "trash", {"rrule": "FREQ=MONTHLY;BYDAY=2TU,4TU"}),
+        ("dinner with Sam 7:30 to 9:00 fri", "dinner with Sam",
+         {"start_local": "2026-12-25T19:30", "end_local": "2026-12-25T21:00"}),
+    ],
+)  # fmt: skip
+def test_what_two_fixes_read_is_read_together(text: str, title: str, read: dict[str, str]) -> None:
+    fields = quick(text)
+    assert fields["title"] == title and {name: fields.get(name) for name in read} == read
+
+
+@pytest.mark.parametrize("text", ["essay due every flurbday 5pm", "essay due every flurbday at 5 PM"])
+def test_a_due_whose_repeat_isnt_read_is_no_event(text: str) -> None:
+    found = parse(text, WEDNESDAY, presets=DEFAULT_PRESETS)
+    assert found.fields["title"] == text and not {"start_local", "due_local", "rrule"} & set(found.fields)
+    assert found.warnings == ["“every flurbday” isn't a repeat Friday knows, so it won't repeat"]
+
+
+@pytest.mark.parametrize("text", ["read every fifth chapter", "read every last page", "read every second chapter"])
+def test_every_so_many_things_is_no_day_of_the_month(text: str) -> None:
+    fields = quick(text)
+    assert fields["title"] == text and "rrule" not in fields

@@ -24,17 +24,20 @@ struct GlanceEntry: TimelineEntry {
 }
 
 struct GlanceProvider: TimelineProvider {
+    /// Before Friday has left a plan: that, never the gallery's made-up one (23 Dec, the audit).
+    private var noPlan: GlanceEntry { GlanceEntry(date: Date(), glance: .noPlan, look: .standard) }
+
     func placeholder(in context: Context) -> GlanceEntry {
         GlanceEntry(date: Date(), glance: Glance(kind: .next, title: "Your next block", preset: "Task"), look: .standard)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (GlanceEntry) -> Void) {
-        completion(timeline(from: Date()).entries.first ?? placeholder(in: context))
+        completion(timeline(from: Date()).entries.first ?? (context.isPreview ? placeholder(in: context) : noPlan))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GlanceEntry>) -> Void) {
         let (entries, again) = timeline(from: Date())
-        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: .after(again)))
+        completion(Timeline(entries: entries.isEmpty ? [noPlan] : entries, policy: .after(again)))
     }
 
     /// The app's timeline from `now`, and when to ask again (GlanceFeed.timeline; the app reloads them as it changes).
@@ -62,7 +65,7 @@ struct NowWidgetView: View {
 
     var body: some View {
         Themed(look: entry.look) {
-            GlanceEntryView(glance: entry.glance, size: size)
+            GlanceEntryView(glance: entry.glance, at: entry.date, size: size)
                 .containerBackground(for: .widget) { GlanceTheme.leaf(entry.look) }
         }
         .widgetURL(url)
@@ -100,6 +103,7 @@ struct LiveTimerWidget: Widget {
             .widgetURL(URL(string: "friday://now"))
         } dynamicIsland: { context in
             let state = context.state
+            let _ = Look.wear(state.look)  // as the Lock Screen's (Themed): whichever iOS draws first (23 Dec, the audit)
             let color = Paint.color(state.shade)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -110,9 +114,7 @@ struct LiveTimerWidget: Widget {
                     Text(state.title).font(Look.head(.headline)).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(state.sittingFrom, style: .timer)
-                        .font(.system(size: 24, weight: .medium, design: .monospaced)).monospacedDigit()
-                        .foregroundStyle(context.isStale ? Look.now : color).frame(width: 96, alignment: .trailing)
+                    TimerCount(from: state.sittingFrom, color: context.isStale ? Look.now : color)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     TimerMore(state: state)
@@ -121,8 +123,8 @@ struct LiveTimerWidget: Widget {
                 LiveRing(from: state.ringFrom, to: state.ringTo, color: color, width: 3, past: context.isStale)
                     .frame(width: 20, height: 20)
             } compactTrailing: {
-                Text(state.sittingFrom, style: .timer).font(.system(.callout, design: .monospaced).weight(.semibold))
-                    .monospacedDigit().foregroundStyle(context.isStale ? Look.now : color).frame(width: 58)
+                TimerCount(from: state.sittingFrom, font: .system(.callout, design: .monospaced).weight(.semibold), width: 58,
+                           color: context.isStale ? Look.now : color)
             } minimal: {
                 LiveRing(from: state.ringFrom, to: state.ringTo, color: color, width: 3, past: context.isStale)
                     .frame(width: 20, height: 20)

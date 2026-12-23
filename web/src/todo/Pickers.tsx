@@ -10,6 +10,7 @@ import { clockTime, dayLabel, dur, parseLength, weekday } from "@/lib/format"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { addDays, fromMin, toMin } from "@/lib/time"
 import { fitHint } from "@/lib/fitHint"
+import { timesSaid } from "@/shell/repeats"
 
 const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -341,7 +342,7 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
           <button className="btn btn-icon btn-secondary" onClick={() => onPick({ every: withEnd("week", ends), perWindow: Math.max(1, times - 1) })} aria-label="Fewer" style={{ width: 26, height: 26 }}>
             <Icon name="minus" />
           </button>
-          <span style={{ width: 104, flex: "none", whiteSpace: "nowrap", textAlign: "center" }}>{times} times a week</span>
+          <span style={{ width: 104, flex: "none", whiteSpace: "nowrap", textAlign: "center" }}>{timesSaid(times)} a week</span>
           <button className="btn btn-icon btn-secondary" onClick={() => onPick({ every: withEnd("week", ends), perWindow: Math.min(7, times + 1) })} aria-label="More" style={{ width: 26, height: 26 }}>
             <Icon name="plus" />
           </button>
@@ -405,8 +406,8 @@ function daysOf(every: string | null): number[] {
 export function repeatSummary(r: Repeat): string {
   if (!r.every) return "Once."
   const count = countOf(r.every)
-  const end = count ? `, ${count} times` : ""
-  if (r.perWindow) return `${r.perWindow} times a week${end}. Friday picks the days.`
+  const end = count ? `, ${timesSaid(count)}` : ""
+  if (r.perWindow) return `${timesSaid(r.perWindow)} a week${end}. Friday picks the days.`
   const plain = stripCount(r.every)
   if (plain === "day") return `Every day${end}.`
   if (plain === "week") return `Every week${end}.`

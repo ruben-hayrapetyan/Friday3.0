@@ -152,3 +152,11 @@ A fault is cut down to the fewest steps that still cause it and written as a sto
 `tests/stress/stories/` under a name that says what happened, and `tests/test_crowd.py` lives it (and a few people) in
 every check. Run a few hundred people before each release; a new command must be in some life (`tests/stress/steps.py`
 makes its input) or in `LEFT_OUT` there with the reason.
+
+### How long a plan may search in a test
+
+Tests of what must hold in any plan search briefly (`QUICK_ENGINE`, tests/commands/helpers.py), and every Python test
+stops an overloaded week's search after a set amount of work, not some seconds (`FRIDAY_FIXED_EFFORT`, tests/conftest.py),
+so a busy computer changes nothing. Before a release the same tests also run with `FRIDAY_FULL_PLANS=1`: people's weeks
+planned on the budget their own Friday has. A test never asserts that something took under so many seconds unless what
+it guards against takes many times longer; check the fact instead (what was cancelled, what the server's log says).

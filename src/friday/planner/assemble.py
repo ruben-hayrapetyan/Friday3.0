@@ -167,6 +167,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "stage_values": evaluation.stage_values,
         "rule_totals": evaluation.rule_totals,
         "rule_totals_by_day": totals_by_day(problem, blocks, other),
+        "weighed": snapshot.weighed,  # what those points' weights were multiplied by (planner/snapshot.py)
         # a rule for some work that this plan has none of: "Covers nothing", not "Kept" (30 Nov: the user's misread
         # exam prep rule said "Kept throughout this plan" while it held no exam prep at all)
         "covers_nothing": covers_nothing(problem),

@@ -1,5 +1,6 @@
 """Black box: the forty-three people of the hosted Friday's test profiles, each set up on their
-first evening as the app would be (calendars, mail, quick-add, routines, rules) and planned on the default budget.
+first evening as the app would be (calendars, mail, quick-add, routines, rules) and planned (the seven students of
+test_cornell.py are planned on the default budget; these too with FRIDAY_FULL_PLANS=1).
 Whatever they do for a living, what came in lands once as itself and the plan never puts work in their meetings,
 shifts, classes or the children's activities.
 
@@ -19,6 +20,7 @@ from friday.planner.service import replan
 from friday.sim.cornell import ZONE, Student
 from friday.sim.first_evening import hours_by_title, open_student
 from friday.sim.people import PEOPLE
+from tests.commands.helpers import FULL_PLANS, QUICK_ENGINE
 
 MONDAY = date(2026, 10, 19)
 NOW = to_utc(parse_local(f"{MONDAY}T09:00"), ZONE.key)
@@ -40,6 +42,8 @@ def planned(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Plan
         env.delenv("ANTHROPIC_API_KEY", raising=False)
         for key, person in PEOPLE.items():
             conn = open_student(tmp_path_factory.mktemp(key) / "friday.db", person, NOW)
+            if not FULL_PLANS:
+                run(conn, "settings_set", {"key": "engine", "value": QUICK_ENGINE}, now_utc=NOW, provisional=False)
             replan(conn, NOW)
             out[key] = Planned(person, conn)
         yield out

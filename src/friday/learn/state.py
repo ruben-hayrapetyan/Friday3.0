@@ -108,8 +108,10 @@ class StateModel:
         if not len(week.diffs):
             return
         self.ll_units += self.week_ll(self.theta, h, Week(week.diffs, week.weights, 0, 0, None, None))
+        # weighed alike (23 Dec, the audit: a drag counted three times for the units and once for taste, and as a
+        # likelihood only takes away, the units could hardly win once you dragged)
         for s in self.ll_taste:
-            self.ll_taste[s] -= float(np.logaddexp(0, (week.diffs @ taste) / s).sum())
+            self.ll_taste[s] -= float((week.weights * np.logaddexp(0, (week.diffs @ taste) / s)).sum())
 
     def add(self, week: Week, iters: int = 200) -> None:
         self.weeks.append(week)

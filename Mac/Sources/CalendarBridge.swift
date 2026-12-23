@@ -10,14 +10,18 @@ import EventKit
 @MainActor
 final class CalendarBridge {
     private let store = EKEventStore()
-    private var poll: Timer?
-    private var writes: Timer?
-    private var writing = false
     private var pending: Task<Void, Never>?
     private var lastSent: (body: Data, at: Date)?
     private var lastPlan: Int?  // the plan the "Friday" calendar holds (C113)
-    private var planning = false
+    private var sending = false  // this Mac's calendars go to Friday (read once, as Friday opens)
+    private var watching = false
+    private var asked = false  // macOS asked this launch: it answers once, from System Settings after that
+    private var refused = false
+    private let turns = InTurn()  // a reading, a change or the plan, one at a time
     static let weeks = 52  // a year: Friday makes its own weeks' events its own, and shows the rest (commands/ahead.py)
+    static let denied = "macOS didn't let Friday use your calendars: System Settings → Privacy & Security → Calendars → Friday"
+    static let noAccount = "None of this Mac's calendar accounts let Friday add a calendar: in System Settings, switch "
+        + "Calendars on for iCloud. Friday tries again by itself."
 
     /// Whether this Mac's calendars go to Friday: as you set it in Friday's settings, else yes in your Friday and no in
     /// Friday Test (23 Nov: Friday Test is a demo to show people, "i don't like how it automatically connects to my
@@ -26,58 +30,111 @@ final class CalendarBridge {
         stored as? Bool ?? !isTest
     }
 
+    /// macOS is asked for your calendars at once when they go to Friday, and for the plan's calendar once you switch
+    /// that on. Refused, what it says now is looked at again every twenty seconds and as you come back to Friday, so
+    /// calendars allowed later in System Settings come in then (23 Dec, the audit: only after opening Friday again).
     func start() {
-        guard CalendarBridge.sends(stored: UserDefaults.standard.object(forKey: "macCalendars")) else { return }
-        store.requestFullAccessToEvents { granted, _ in
-            guard granted else { return }
-            Task { @MainActor in self.watch() }
+        sending = CalendarBridge.sends(stored: UserDefaults.standard.object(forKey: "macCalendars"))
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { _ = Task { await self.look() } }
         }
-    }
-
-    private func watch() {
-        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
-            MainActor.assumeIsolated { self.soon() }
+        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+            _ = Task { @MainActor in await self.look() }
         }
-        poll = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { _ in
-            MainActor.assumeIsolated { self.soon() }
-        }
-        writes = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
-            _ = Task { @MainActor in await self.write() }
-        }
+        // the plan's calendar by itself: wanted, and taken away again, whether or not your calendars go to Friday (23
+        // Dec, the audit: with them off its switch said On and did nothing, and off left the calendar behind)
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
             _ = Task { @MainActor in await self.plan() }
         }
+        Task {
+            await look()
+            await plan()
+        }
+    }
+
+    /// Reads and writes your calendars once macOS lets it: from then on, every change of theirs and every ten minutes.
+    private func look() async {
+        guard sending, !watching, await allowed(), !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
+            MainActor.assumeIsolated { self.soon() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { _ in
+            MainActor.assumeIsolated { self.soon() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+            _ = Task { @MainActor in await self.write() }
+        }
         soon()
-        Task { await plan() }
+    }
+
+    /// Whether macOS lets Friday use your calendars now; asks, the first time.
+    private func allowed() async -> Bool {
+        switch CalendarAccess.step(EKEventStore.authorizationStatus(for: .event), asked) {
+        case .go:
+            if refused { store.reset() }  // it was opened without them: what it knows is nothing
+            refused = false
+            return true
+        case .wait:
+            return false
+        case .refused:
+            refused = true
+            return false
+        case .ask:
+            asked = true
+            let granted = await withCheckedContinuation { done in
+                store.requestFullAccessToEvents { granted, _ in done.resume(returning: granted) }
+            }
+            refused = !granted
+            return granted
+        }
     }
 
     /// Friday's waiting changes, one at a time; each answer goes back before the next (and before the change's own
     /// EKEventStoreChanged sends the calendars again), so the server knows the event's new id when it reads them.
     private func write() async {
-        guard !writing else { return }
-        writing = true
-        defer { writing = false }
-        guard let jobs = await Server.get("api/q/mac_writes") as? [[String: Any]] else { return }
-        for job in jobs {
-            let answer = TestUser.isTest ? TestCalendars.refuse(job) : MacWriter.apply(job, in: store)
-            if answer["id"] != nil { await Server.post("mac_written", answer) }
+        await turns.run {
+            guard let jobs = await Server.get("api/q/mac_writes") as? [[String: Any]] else { return }
+            for job in jobs {
+                let answer = TestUser.isTest ? TestCalendars.refuse(job) : MacWriter.apply(job, in: self.store)
+                if let id = answer["id"] as? Int, await Server.took("mac_written", answer) { Made.shared.forget(id) }
+            }
         }
     }
 
-    /// Your plan as the "Friday" calendar (C113), when you've switched it on: changed only when the plan has.
+    /// Your plan as the "Friday" calendar (C113), when you've switched it on: changed only when the plan has. Why it
+    /// isn't there is told to Friday, which says it by the switch.
     private func plan() async {
-        guard !planning, !TestUser.isTest else { return }  // Friday Test makes no calendar of yours
-        planning = true
-        defer { planning = false }
-        guard let said = await Server.get("api/q/mac_plan") as? [String: Any] else { return }
-        guard said["wanted"] as? Bool == true else {
-            if PlanCalendar.identifier != nil { PlanCalendar.remove(in: store) }
-            lastPlan = nil
-            return
+        guard !TestUser.isTest else { return }  // Friday Test makes no calendar of yours
+        await turns.run {
+            guard let said = await Server.get("api/q/mac_plan") as? [String: Any] else { return }
+            let wanted = said["wanted"] as? Bool == true
+            guard wanted || PlanCalendar.identifier != nil else { return }
+            guard await self.allowed() else {
+                if wanted, self.refused { await self.tell(Self.denied, known: said["problem"]) }
+                return
+            }
+            guard wanted else {
+                PlanCalendar.remove(in: self.store)
+                self.lastPlan = nil
+                return
+            }
+            guard let plan = said["plan"] as? Int, plan != self.lastPlan || said["problem"] is String else { return }
+            let name = said["name"] as? String ?? "Friday"
+            switch PlanCalendar.sync(said["blocks"] as? [[String: Any]] ?? [], name: name, in: self.store) {
+            case .held:
+                self.lastPlan = plan
+                await self.tell(nil, known: said["problem"])
+            case .noPlace: await self.tell(Self.noAccount, known: said["problem"])
+            case .failed: break  // tried again in a minute
+            }
         }
-        guard let plan = said["plan"] as? Int, plan != lastPlan else { return }
-        let name = said["name"] as? String ?? "Friday"
-        if PlanCalendar.sync(said["blocks"] as? [[String: Any]] ?? [], name: name, in: store) { lastPlan = plan }
+    }
+
+    /// Says why the plan's calendar isn't there, or that it is, when Friday doesn't have that already.
+    private func tell(_ problem: String?, known: Any?) async {
+        guard problem != known as? String else { return }
+        await Server.took("mac_plan_report", ["problem": problem.map { $0 as Any } ?? NSNull()])
     }
 
     /// A burst of changes (a calendar syncing) sends once, two seconds after the last.
@@ -85,7 +142,7 @@ final class CalendarBridge {
         pending?.cancel()
         pending = Task {
             try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { await send() }
+            if !Task.isCancelled { await turns.run { await self.send() } }
         }
     }
 
@@ -121,7 +178,53 @@ final class CalendarBridge {
         // same header here, so an event moved an hour counted as nothing changed (audit, 12 Nov).
         let sent = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
         if let lastSent, MacPayload.unchanged(sent, since: lastSent, now: now) { return }
-        if await Server.post("mac_sync", body) != nil { lastSent = (sent, now) }
+        if await Server.took("mac_sync", body) { lastSent = (sent, now) }
+    }
+}
+
+/// What to do about macOS's say over your calendars, asked for once a launch: a no can change in System Settings while
+/// Friday is open, so it's looked at again.
+enum CalendarAccess {
+    enum Step {
+        case go
+        case ask
+        case wait  // its question is up
+        case refused
+    }
+
+    static func step(_ status: EKAuthorizationStatus, _ asked: Bool) -> Step {
+        switch status {
+        case .fullAccess: return .go
+        case .notDetermined: return asked ? .wait : .ask
+        default: return .refused
+        }
+    }
+}
+
+/// Work done in turn, each once the one before has ended (23 Dec, the audit: a reading taken before Friday's new event
+/// was made could reach the server after it, which then took the event for deleted).
+@MainActor
+final class InTurn {
+    private var last: Task<Void, Never>?
+
+    func run(_ work: @escaping @MainActor () async -> Void) async {
+        let before = last
+        let mine = Task {
+            await before?.value
+            await work()
+        }
+        last = mine
+        await mine.value
+    }
+}
+
+extension Calendar {
+    /// The calendar Friday's days are written in, in this Mac's time zone: `current` follows Language & Region, and
+    /// says 2569 for 2026 on a Buddhist one (23 Dec, the audit).
+    static var gregorian: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
     }
 }
 
@@ -135,12 +238,15 @@ enum MacWriter {
     static func apply(_ job: [String: Any], in store: EKEventStore, made: Made = .shared) -> [String: Any] {
         guard let id = job["id"] as? Int else { return [:] }
         if job["op"] as? String == "create", let calendar = job["calendar"] as? String {
-            return create(job, id: id, calendar: calendar, in: store, made: made)
+            return again(id, made: made) { find($0, calendar: $1, in: store) }
+                ?? create(job, id: id, calendar: calendar, in: store, made: made)
         }
         guard let op = job["op"] as? String, let calendar = job["calendar"] as? String,
               let occurrence = job["event"] as? String else {
             return ["id": id, "ok": false, "error": "Friday's change didn't say which event"]
         }
+        // a move already made, its answer lost: gone from where it was, it isn't to be made a second time
+        if op == "move", let answer = again(id, made: made, find: { find($0, calendar: $1, in: store) }) { return answer }
         guard let event = find(occurrence, calendar: calendar, in: store) else {
             if op == "delete" || op == "delete_from" { return ["id": id, "ok": true] }  // gone already
             if op == "move" { return ["id": id, "ok": true] }  // nothing to move: Friday makes it where it's going
@@ -174,7 +280,10 @@ enum MacWriter {
                 event.calendar = calendar
                 try store.save(event, span: .thisEvent, commit: true)
                 var answer: [String: Any] = ["id": id, "ok": true]
-                if let now = MacPayload.event(event) { answer["event"] = now }
+                if let now = MacPayload.event(event) {
+                    answer["event"] = now
+                    made.keep(id, occurrence: now["id"] as? String ?? "", calendar: to)
+                }
                 return answer
             }
             if op == "repeat" {
@@ -197,13 +306,16 @@ enum MacWriter {
         }
     }
 
-    /// A new event on the calendar, as Friday has it. Made once: the job's id and the event are kept until Friday has
-    /// the answer, so a job asked for again (the answer lost on its way) answers with the event made the first time.
+    /// A job made once, asked for again (its answer lost on its way): answered with the event it made or moved, while
+    /// that's still where it was put.
+    static func again(_ id: Int, made: Made, find: (String, String) -> EKEvent?) -> [String: Any]? {
+        guard let before = made.event(for: id), let found = find(before.occurrence, before.calendar),
+              let now = MacPayload.event(found) else { return nil }
+        return ["id": id, "ok": true, "event": now]
+    }
+
+    /// A new event on the calendar, as Friday has it, kept (`Made`) until Friday has the answer.
     static func create(_ job: [String: Any], id: Int, calendar: String, in store: EKEventStore, made: Made) -> [String: Any] {
-        if let before = made.event(for: id), let found = find(before.occurrence, calendar: before.calendar, in: store),
-           let now = MacPayload.event(found) {
-            return ["id": id, "ok": true, "event": now]
-        }
         guard let place = store.calendar(withIdentifier: calendar) else {
             return ["id": id, "ok": false, "error": "That calendar isn't on this Mac any more"]
         }
@@ -236,16 +348,20 @@ enum MacWriter {
         guard let (identifier, at) = parts(occurrence), let place = store.calendar(withIdentifier: calendar) else { return nil }
         let fortnight: TimeInterval = 14 * 86400  // a repeat's occurrence moved away from its day is still found
         let near = store.predicateForEvents(withStart: at - fortnight, end: at + fortnight, calendars: [place])
-        let found = store.events(matching: near).first { e in
-            (e.eventIdentifier ?? e.calendarItemIdentifier) == identifier
-                && Int((e.occurrenceDate ?? e.startDate).timeIntervalSince1970) == Int(at.timeIntervalSince1970)
-        }
-        if let found { return found }
+        if let found = store.events(matching: near).first(where: { names($0, identifier, at: at) }) { return found }
         // a one-off moved in Calendar since Friday read it is the same event at its new time, not gone (which Friday
         // would make again)
         guard let one = store.event(withIdentifier: identifier), !one.hasRecurrenceRules,
               one.calendar?.calendarIdentifier == calendar else { return nil }
         return one
+    }
+
+    /// Whether an id's parts name this occurrence: as `MacPayload.occurrence` writes it, or, for a whole day, by the
+    /// Mac's own midnight, as it did until 23 Dec (a change asked for before Friday has read the new ids).
+    static func names(_ e: EKEvent, _ identifier: String, at: Date) -> Bool {
+        guard (e.eventIdentifier ?? e.calendarItemIdentifier) == identifier else { return false }
+        return MacPayload.occurrence(e) == MacPayload.occurrenceID(identifier, at: at)
+            || Int((e.occurrenceDate ?? e.startDate).timeIntervalSince1970) == Int(at.timeIntervalSince1970)
     }
 
     /// An RRULE as Friday writes them ("FREQ=WEEKLY;BYDAY=FR", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TH",
@@ -259,7 +375,15 @@ enum MacWriter {
         let frequencies: [String: EKRecurrenceFrequency] = ["DAILY": .daily, "WEEKLY": .weekly, "MONTHLY": .monthly, "YEARLY": .yearly]
         guard let frequency = parts["FREQ"].flatMap({ frequencies[$0] }) else { return nil }
         let weekdays: [String: EKWeekday] = ["SU": .sunday, "MO": .monday, "TU": .tuesday, "WE": .wednesday, "TH": .thursday, "FR": .friday, "SA": .saturday]
-        let days = (parts["BYDAY"] ?? "").split(separator: ",").compactMap { day in weekdays[String(day.suffix(2))].map { EKRecurrenceDayOfWeek($0) } }
+        // "MO", or numbered in its month: "2TU" the second, "-1FR" the last (23 Dec, the audit: the number was lost, and
+        // so were the month's days, its months and BYSETPOS, so Calendar had other days than Friday)
+        let days = (parts["BYDAY"] ?? "").split(separator: ",").compactMap { day in
+            weekdays[String(day.suffix(2))].map { EKRecurrenceDayOfWeek($0, weekNumber: Int(day.dropLast(2)) ?? 0) }
+        }
+        let numbers = { (name: String) -> [NSNumber]? in
+            let found = (parts[name] ?? "").split(separator: ",").compactMap { Int($0).map(NSNumber.init(value:)) }
+            return found.isEmpty ? nil : found
+        }
         var end: EKRecurrenceEnd?
         if let count = parts["COUNT"].flatMap(Int.init) {
             end = EKRecurrenceEnd(occurrenceCount: count)
@@ -272,8 +396,8 @@ enum MacWriter {
         }
         return EKRecurrenceRule(
             recurrenceWith: frequency, interval: max(1, Int(parts["INTERVAL"] ?? "1") ?? 1),
-            daysOfTheWeek: days.isEmpty ? nil : days, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil,
-            daysOfTheYear: nil, setPositions: nil, end: end
+            daysOfTheWeek: days.isEmpty ? nil : days, daysOfTheMonth: numbers("BYMONTHDAY"),
+            monthsOfTheYear: numbers("BYMONTH"), weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: numbers("BYSETPOS"), end: end
         )
     }
 
@@ -306,7 +430,7 @@ enum MacWriter {
 
     /// Puts the job's times, and its title, place and alert if it sends them, on the event; whether that changed
     /// anything.
-    static func change(_ e: EKEvent, to job: [String: Any], calendar: Calendar = .current) -> Bool {
+    static func change(_ e: EKEvent, to job: [String: Any], calendar: Calendar = .gregorian) -> Bool {
         var changed = false
         if let title = job["title"] as? String, e.title != title {
             e.title = title
@@ -320,8 +444,9 @@ enum MacWriter {
         // the nearest; [] none at all
         if let alerts = job["alerts"] as? [Int], MacPayload.alertMinutes(e) != alerts.first {
             e.alarms = alerts.first.map { alert in
-                let farther = (e.alarms ?? []).filter { (MacPayload.minutes($0, before: e.startDate) ?? 0) > alert }
-                let nearest = (e.alarms ?? []).filter { MacPayload.minutes($0, before: e.startDate) == MacPayload.alertMinutes(e) }
+                let minutes = { (a: EKAlarm) in MacPayload.minutes(a, before: e.startDate, allDay: e.isAllDay) }
+                let farther = (e.alarms ?? []).filter { (minutes($0) ?? 0) > alert }
+                let nearest = (e.alarms ?? []).filter { minutes($0) == MacPayload.alertMinutes(e) }
                 return [EKAlarm(relativeOffset: TimeInterval(-alert * 60))] + farther.filter { !nearest.contains($0) }
             }
             changed = true
@@ -346,7 +471,7 @@ enum MacWriter {
     }
 
     /// "2026-10-25T19:30:00Z", or a whole day's "2026-10-25" (its start, on this Mac's calendar).
-    static func moment(_ value: Any?, allDay: Bool, calendar: Calendar = .current) -> Date? {
+    static func moment(_ value: Any?, allDay: Bool, calendar: Calendar = .gregorian) -> Date? {
         guard let text = value as? String else { return nil }
         if allDay {
             let parts = text.split(separator: "-").compactMap { Int($0) }
@@ -359,27 +484,34 @@ enum MacWriter {
     }
 }
 
-/// The new events made for Friday, by the job that asked for each, until Friday has the answer: the Mac app asks for
-/// waiting changes every twenty seconds, and one asked for again mustn't make its event twice.
+/// The events made or moved for Friday, by the job that asked for each, until Friday has the answer: the Mac app asks
+/// for waiting changes every twenty seconds, and one asked for again mustn't make its event twice. Forgotten then: a new
+/// Friday counts its jobs from 1 again, and its first new event was taken for one made long ago (23 Dec, the audit).
 final class Made: @unchecked Sendable {
     static let shared = Made(defaults: .standard)
     private let defaults: UserDefaults
-    private let key = "fridayMadeEvents"
+    private let key = "fridayMadeUnanswered"
 
-    init(defaults: UserDefaults) { self.defaults = defaults }
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        defaults.removeObject(forKey: "fridayMadeEvents")  // where they were kept for good
+    }
 
     func keep(_ job: Int, occurrence: String, calendar: String) {
-        var kept = defaults.dictionary(forKey: key) as? [String: [String]] ?? [:]
-        kept[String(job)] = [occurrence, calendar]
-        defaults.set(kept, forKey: key)
+        defaults.set(kept.merging([String(job): [occurrence, calendar]]) { $1 }, forKey: key)
+    }
+
+    func forget(_ job: Int) {
+        guard kept[String(job)] != nil else { return }
+        defaults.set(kept.filter { $0.key != String(job) }, forKey: key)
     }
 
     func event(for job: Int) -> (occurrence: String, calendar: String)? {
-        guard let pair = (defaults.dictionary(forKey: key) as? [String: [String]])?[String(job)], pair.count == 2 else {
-            return nil
-        }
+        guard let pair = kept[String(job)], pair.count == 2 else { return nil }
         return (pair[0], pair[1])
     }
+
+    private var kept: [String: [String]] { defaults.dictionary(forKey: key) as? [String: [String]] ?? [:] }
 }
 
 /// What `mac_sync` takes (api/commands.py MacSyncInput), from EventKit's objects.
@@ -410,24 +542,29 @@ enum MacPayload {
     /// Its alert (21 Dec): its alarm nearest it, minutes before it starts (EventKit keeps no order of them); nil for
     /// none.
     static func alertMinutes(_ e: EKEvent) -> Int? {
-        (e.alarms ?? []).compactMap { minutes($0, before: e.startDate) }.min()
+        (e.alarms ?? []).compactMap { minutes($0, before: e.startDate, allDay: e.isAllDay) }.min()
     }
 
     /// An alarm's minutes before the start: one at a moment counts from it; an all-day event's from its midnight, as
-    /// Calendar sets them.
-    static func minutes(_ alarm: EKAlarm, before start: Date?) -> Int? {
+    /// Calendar sets them, below 0 on the day itself (-540: 9am; 23 Dec, the audit: it read "On the day at 12am").
+    static func minutes(_ alarm: EKAlarm, before start: Date?, allDay: Bool) -> Int? {
+        var before = -alarm.relativeOffset
         if let at = alarm.absoluteDate {
             guard let start else { return nil }
-            return max(0, Int((start.timeIntervalSince(at) / 60).rounded()))
+            before = start.timeIntervalSince(at)
         }
-        return max(0, Int((-alarm.relativeOffset / 60).rounded()))
+        let minutes = Int((before / 60).rounded())
+        return allDay ? max(1 - 24 * 60, minutes) : max(0, minutes)
     }
 
+    /// An event as Friday takes it; nil for one called off, which takes no time of yours, as Google's are left out, and
+    /// for one of the plan's own on whatever calendar (23 Dec, the audit).
     static func event(_ e: EKEvent, seriesStart: Date? = nil) -> [String: Any]? {
-        guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate else { return nil }
+        guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate, e.status != .canceled,
+              e.url?.absoluteString.hasPrefix(PlanCalendar.scheme) != true else { return nil }
         let identifier = e.eventIdentifier ?? e.calendarItemIdentifier
         var out: [String: Any] = [
-            "id": occurrenceID(identifier, at: e.occurrenceDate ?? start),
+            "id": occurrence(e),
             "calendar": calendar.calendarIdentifier,
             "title": e.title ?? "",
             "all_day": e.isAllDay,
@@ -499,18 +636,30 @@ enum MacPayload {
         return out
     }
 
-    /// Every occurrence of a repeating event shares EventKit's identifier; Friday needs one per occurrence.
-    static func occurrenceID(_ identifier: String, at start: Date) -> String {
-        "\(identifier)@\(Int(start.timeIntervalSince1970))"
+    /// Every occurrence of a repeating event shares EventKit's identifier; Friday needs one per occurrence: its start,
+    /// or a whole day's date (its midnight in UTC), the same wherever the Mac goes. Its own midnight, which EventKit
+    /// gives, changes with the time zone, and every birthday was lost on a trip (23 Dec, the audit).
+    static func occurrence(_ e: EKEvent) -> String {
+        occurrenceID(e.eventIdentifier ?? e.calendarItemIdentifier, at: e.occurrenceDate ?? e.startDate, allDay: e.isAllDay)
+    }
+
+    static func occurrenceID(_ identifier: String, at start: Date, allDay: Bool = false, calendar: Calendar = .gregorian) -> String {
+        var at = start
+        if allDay {
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(identifier: "UTC")!
+            at = utc.date(from: calendar.dateComponents([.year, .month, .day], from: start)) ?? start
+        }
+        return "\(identifier)@\(Int(at.timeIntervalSince1970))"
     }
 
     /// EventKit ends an all-day event at the end of its last day; Google (and Friday) at the start of the next.
-    static func allDayEnd(start: Date, end: Date, calendar: Calendar = .current) -> Date {
+    static func allDayEnd(start: Date, end: Date, calendar: Calendar = .gregorian) -> Date {
         let last = calendar.startOfDay(for: end == start ? end : end.addingTimeInterval(-1))
         return calendar.date(byAdding: .day, value: 1, to: last)!
     }
 
-    static func day(_ date: Date, calendar: Calendar = .current) -> String {
+    static func day(_ date: Date, calendar: Calendar = .gregorian) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
     }

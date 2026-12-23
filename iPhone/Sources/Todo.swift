@@ -30,42 +30,16 @@ struct TodoView: View {
     @EnvironmentObject var lists: ListStore
     let s: Snapshot
     @State private var query = ""
-    @State private var opened: Snapshot.Todo?  // tapped: its card (TodoDetail)
 
     var body: some View {
         NavigationStack {
-            let now = Words.localNow(s.timezone, at: Clock.now())
-            let today = Words.calendarDay(now)
             let view = lists.view.effective(s.todoView)
-            let sections = s.todoGroups(view, today: today, now: now, query: query)
-            List {
-                ForEach(sections, id: \.name) { section in
-                    Section {
-                        ForEach(section.todos) { todo in
-                            TodoRow(todo: todo, s: s, today: today, now: now) { opened = todo }
-                        }
-                    } header: {
-                        if !section.name.isEmpty {
-                            Text(section.name).font(Look.head(.subheadline)).textCase(nil)
-                                .foregroundStyle(section.red ? Look.now : .secondary)  // red: overdue, as the Mac's
-                        }
-                    }
-                    .listRowBackground(Look.leaf)
-                }
+            // by the clock, as the other tabs (23 Dec, the audit: left open overnight, "Tomorrow" was today)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                list(view, now: Words.localNow(s.timezone, at: Clock.now(context.date)))
             }
-            .listStyle(.insetGrouped)
-            .onPaper()
-            .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }  // the sample's, iCloud's: on each tab
-            .sheet(item: $opened) { todo in TodoDetail(id: todo.id, s: phone.shown ?? s, now: now).toasted() }
-            .overlay {
-                if sections.isEmpty {
-                    if query.isEmpty {
-                        ContentUnavailableView("Nothing to do", systemImage: "checkmark.circle",
-                                               description: Text("Add a to-do with +, as you would on your Mac."))
-                    } else {
-                        ContentUnavailableView.search(text: query)
-                    }
-                }
+            .sheet(item: $place.todo) { todo in
+                TodoDetail(id: todo.id, s: phone.shown ?? s, now: Words.localNow(s.timezone, at: Clock.now())).toasted()
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search to-dos")
             .navigationTitle("To-do")
@@ -81,6 +55,47 @@ struct TodoView: View {
 }
 
 extension TodoView {
+    private func list(_ view: ListView, now: String) -> some View {
+        let today = Words.calendarDay(now)
+        let sections = s.todoGroups(view, today: today, now: now, query: query)
+        return List {
+            ForEach(sections, id: \.name) { section in
+                Section {
+                    ForEach(section.todos) { todo in
+                        TodoRow(todo: todo, s: s, today: today, now: now) { place.todo = todo }
+                    }
+                } header: {
+                    if !section.name.isEmpty {
+                        Text(section.name).font(Look.head(.subheadline)).textCase(nil)
+                            .foregroundStyle(section.red ? Look.now : .secondary)  // red: overdue, as the Mac's
+                    }
+                }
+                .listRowBackground(Look.leaf)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .onPaper()
+        .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }  // the sample's, iCloud's: on each tab
+        .overlay {
+            if sections.isEmpty {
+                if query.isEmpty {
+                    let empty = s.todoEmpty(view, today: today, now: now)
+                    ContentUnavailableView {
+                        Label(empty.title, systemImage: "checkmark.circle")
+                    } description: {
+                        if let words = empty.words { Text(words) }
+                    } actions: {
+                        if empty.showsOverdue {
+                            Button("Show overdue") { lists.view.hideOverdue = false }.buttonStyle(.bordered).tapFeedback()
+                        }
+                    }
+                } else {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+        }
+    }
+
     /// How the list is grouped and sorted, in your Mac's To-do words; the same as your Mac's until you pick your own.
     @ViewBuilder func viewMenu(_ view: ListView) -> some View {
         Menu {
@@ -187,10 +202,14 @@ struct TodoRow: View {
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens it")
-        .accessibilityAction(named: isDone ? "Reopen" : "Mark done") {
-            Task { isDone ? await phone.reopen(todo.id) : await phone.done(todo.id) }
+        .accessibilityActions {  // its swipes, when it has them (23 Dec, the audit: the Mac refused one still being sent)
+            if !sending {
+                Button(isDone ? "Reopen" : "Mark done") {
+                    Task { isDone ? await phone.reopen(todo.id) : await phone.done(todo.id) }
+                }
+                if !isDone { Button("Start the timer") { Task { await phone.start(todo.id, todo.title) } } }
+            }
         }
-        .accessibilityAction(named: "Start the timer") { Task { await phone.start(todo.id, todo.title) } }
         .accessibilityIdentifier("todo.row")
         .swipeActions(edge: .leading) {
             if !sending && !isDone {
@@ -239,10 +258,10 @@ struct AddSheet: View {
                     .autocorrectionDisabled()  // quick add's shorthand ("~20m", "hw 3 due fri") stays as typed
                     .submitLabel(.done)
                     .onSubmit(add)
-                    .onChange(of: typed) { _, now in  // Return adds it, as on the Mac (a line that grows has no submit)
-                        guard now.contains("\n") else { return }
-                        typed = now.replacingOccurrences(of: "\n", with: "")
-                        add()
+                    .onChange(of: typed) { was, now in  // Return adds it, as on the Mac (a line that grows has no submit)
+                        let (text, adds) = Lists.typed(was, now)
+                        if text != now { typed = text }
+                        if adds { add() }
                     }
                     .accessibilityIdentifier("todo.add")
                 Text("Type it as on your Mac: “Essay ~2h due fri” is two hours of essay, due Friday.")

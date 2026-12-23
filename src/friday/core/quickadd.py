@@ -1,6 +1,5 @@
 """Quick-add: one line → the fields of an `add` (DESIGN §9.4). Times come out local, as the API speaks."""
 
-import calendar
 import math
 import re
 from collections.abc import Callable, Iterable
@@ -9,23 +8,25 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from friday.core.dates import (
+    ISO_DATE,
     MONTH_DAY,
     OFFSET_DAYS,
     UNITS_AHEAD,
     WEEKDAY_NAMES,
-    clock_span,
     month_day,
     next_weekday,
     parse_duration,
+    parse_time_range,
     read_ahead,
     read_date,
     read_moment,
     time_start,
+    word_said,
 )
 from friday.core.guess import fallback_kind, guess_preset, kind_there
-from friday.core.recurrence import RRULE_DAYS, byday, month_days, nth, read_repeat
+from friday.core.recurrence import RRULE_DAYS, byday, days_said, month_days, next_occurrence, nth, read_end, read_repeat
 from friday.core.textnorm import plain_words
-from friday.core.time import UNIT_MIN, clock_time, format_local, local_midnight
+from friday.core.time import CLOCK, UNIT_MIN, clock_time, format_local, local_midnight
 
 # A repeat at a set time is a class only when it says so; "club meeting every tue 7pm" is an event.
 CLASSLIKE = re.compile(
@@ -46,6 +47,8 @@ REPEAT_WORDS = {
     "yearly": "FREQ=YEARLY",
     "annually": "FREQ=YEARLY",
 }
+DINNER = re.compile(r"\b(dinner|supper)s?\b", re.IGNORECASE)
+MORNING_OR_NOT = re.compile(r"^([7-9]|1[01]):(\d{2})(?![\dap])")  # 7:30, 7:30-9:00: no am or pm, and no 07:30
 # Meals are routines, and their time range is when they may happen, not a fixed sitting.
 MEAL = re.compile(r"\b(breakfast|brunch|lunch|dinner|supper|meal)s?\b", re.IGNORECASE)
 # A meal with someone, or out, is a plan at a time, not your meal routine: "dinner with Sam thu 6-9pm".
@@ -144,19 +147,16 @@ class Token:
 
     @property
     def word(self) -> str:
-        return self.said or DASHES.sub("-", self.text.lower())
+        return self.said or word_said(self.text)
 
 
-DASHES = re.compile("[–—]")
-
-
-def joined(tokens: list[Token]) -> list[Token]:
-    """A range said in words ("3pm to 4pm", "between 6 and 8pm", "monday through friday") as the one word it is with
-    a dash, so it's read wherever that is. The audit, 23 Dec: "meeting tomorrow 3pm to 4pm" was "meeting to", today at
-    4pm; only "from" and "between" had a reading of their own."""
+def joined(tokens: list[Token], said_as: Callable[[list[str]], tuple[int, str]]) -> list[Token]:
+    """The tokens with each phrase `said_as` knows ("3 PM", "3pm to 4pm") as the one word it is, so it's read wherever
+    that is. The audit, 23 Dec: "meeting tomorrow 3pm to 4pm" was "meeting to", today at 4pm; only "from" and
+    "between" had a reading of their own."""
     out, i = [], 0
     while i < len(tokens):
-        used, said = range_said([t.word for t in tokens[i : i + 4]])
+        used, said = said_as([t.word for t in tokens[i : i + 4]])
         first, last = tokens[i], tokens[i + used - 1]
         words = " ".join(t.text for t in tokens[i : i + used])
         out.append(Token(words, first.start, last.end, said) if used > 1 else first)
@@ -164,19 +164,30 @@ def joined(tokens: list[Token]) -> list[Token]:
     return out
 
 
+def time_said(words: list[str]) -> tuple[int, str]:
+    """How many of these words are one time or range with its am or pm apart ("3 PM", "3-4 p.m."), and it without the
+    space; (1, "") for none: "13 pm" and "I am" are only words."""
+    if len(words) > 1 and words[1] in ("am", "pm") and words[0][-1:].isdecimal():
+        said = words[0] + words[1]
+        if time_start(said) is not None:
+            return 2, said
+    return 1, ""
+
+
 def range_said(words: list[str]) -> tuple[int, str]:
-    """How many of these words are a range, from the first on, and the range with its dash; (1, "") for none."""
+    """How many of these words are a range, from the first on ("3pm to 4pm", "between 6 and 8pm", "monday through
+    friday"), and the range with its dash; (1, "") for none."""
     if len(words) == 4 and words[0] == "between" and words[2] == "and":
         said = f"{words[1]}-{words[3]}"
-        if clock_span(said) or days_between(said):
+        if parse_time_range(said) or days_between(said):
             return 4, said
-    if len(words) > 1 and words[0] == "between" and clock_span(words[1]):
+    if len(words) > 1 and words[0] == "between" and parse_time_range(words[1]):
         return 2, words[1]
     if len(words) > 2 and words[1] in TO + THROUGH:
         said = f"{words[0]}-{words[2]}"
-        if (words[1] in TO and clock_span(said)) or (words[1] in THROUGH and days_between(said)):
+        if (words[1] in TO and parse_time_range(said)) or (words[1] in THROUGH and days_between(said)):
             return 3, said
-    if len(words) > 1 and words[0].endswith("-") != words[1].startswith("-") and clock_span(words[0] + words[1]):
+    if len(words) > 1 and words[0].endswith("-") != words[1].startswith("-") and parse_time_range(words[0] + words[1]):
         return 2, words[0] + words[1]  # "3pm- 4pm"
     return 1, ""
 
@@ -208,7 +219,9 @@ def parse(
 ) -> ParseResult:
     """Parse against the server's local `now`. `find_item` resolves `after:`/`before:` titles when given."""
     tokens = [Token(m[0], m.start(), m.end()) for m in TOKEN.finditer(text)]
-    parser = Parser(joined(tokens), now, day_start, list(areas), list(presets), find_item)
+    parser = Parser(
+        joined(joined(tokens, time_said), range_said), now, day_start, list(areas), list(presets), find_item
+    )
     parser.run()
     return parser.result
 
@@ -257,6 +270,8 @@ class Parser:
                    "every": self.read_every}  # fmt: skip
         if word in readers:
             return readers[word](i)
+        if used := self.read_until(i):
+            return used
         if word in REPEAT_WORDS:
             return self.read_repeat_word(i)
         if word == "on" and i + 1 < len(self.words) and (used := self.read_repeating_days(i + 1, before=1)):
@@ -327,11 +342,11 @@ class Parser:
             return None
         day, minute, used = found
         if time_start(self.words[i]) is None:
-            return When(day, minute, used, self.words[i].partition("@")[0])
+            return When(day, minute, used, self.words[i + (self.words[i] == "this")].partition("@")[0])
         # "6:15-7:30 friday": a range and its day are read one after the other
         j = i + 1
         after = None
-        if not clock_span(self.words[i]) and j < len(self.words) and not self.is_count(j):
+        if not parse_time_range(self.words[i]) and j < len(self.words) and not self.is_count(j):
             after = read_date(self.words, j, self.today)
         return When(after[0], minute, 1 + after[1], self.words[j]) if after else When(None, minute, 1)
 
@@ -341,6 +356,18 @@ class Parser:
         if when and when.day:
             self.warn_if_ambiguous(self.words[i + 1], when.day)
         return when
+
+    def due_after(self, i: int) -> When | None:
+        """What a due says after words[i]. "Due 11:59" is that night, as assignment pages write it (the audit, 23 Dec),
+        but not on a 24-hour clock, where 11:59 is before noon."""
+        when = self.moment_after(i)
+        if when and CLOCK.get() == "12h" and any(self.typed_bare(i + 1 + n, "11:59") for n in range(when.used)):
+            return replace(when, minute=END_OF_DAY)
+        return when
+
+    def typed_bare(self, i: int, time: str) -> bool:
+        """Whether words[i] is this time as someone types it, not one written out after a full date (`format_line`)."""
+        return self.words[i].rpartition("@")[2] == time and not (i > 0 and ISO_DATE.match(self.words[i - 1]))
 
     def is_count(self, i: int) -> bool:
         """Whether words[i] is two numbers of things ("2-3 pages", "3-4 more problems"), not a day."""
@@ -374,16 +401,32 @@ class Parser:
             # "finish essay in 2 hours" may be how long it takes. Days and weeks are dates (read_date).
             ahead = read_ahead(self.words[at + 2 : at + 4])
             if ahead and ahead[1] in "mh":
-                due = self.now + timedelta(minutes=round(ahead[0] * (60 if ahead[1] == "h" else 1)))
+                try:
+                    due = self.now + timedelta(minutes=round(ahead[0] * (60 if ahead[1] == "h" else 1)))
+                except OverflowError:  # past the year 9999: no due, left in the title
+                    return 0
                 self.due_day, self.due_minute, self.due_word = due.date(), due.hour * 60 + due.minute, "in"
                 return self.due_said(i, at - i + 2 + ahead[2])
         if used := self.read_due_repeat(i, at):
             return used
-        when = self.moment_after(at)
+        when = self.due_after(at)
         if not when:
-            return 0
+            return self.due_unread(i, at)
         self.keep_due(when)
         return self.due_said(i, at - i + 1 + when.used)
+
+    def due_unread(self, i: int, at: int) -> int:
+        """`due flurbday 5pm`, `due every flurbday 5pm`: a day that isn't one, then a time. All left in the title, with
+        a word on why, and no event at 5pm today (the audit, 23 Dec)."""
+        every = self.words[at + 1 : at + 2] == ["every"]  # read_every has said why
+        time = at + 2 + every
+        time += self.words[time : time + 1] in (["at"], ["by"])
+        if self.words[i] != "due" or time >= len(self.words) or time_start(self.words[time]) is None:
+            return 0
+        if not every:
+            self.result.warnings.append(f"“{self.words[at + 1]}” isn't a day Friday knows, so it has no due")
+        self.title_at += range(i, time + 1)
+        return time + 1 - i
 
     def read_due_repeat(self, i: int, at: int) -> int:
         """`due every friday 5pm`, `due fridays`: work due at that time on each of those days (the audit, 23 Dec: it
@@ -393,7 +436,7 @@ class Parser:
             return 0
         after = at + 1 + used
         joined_by = self.words[after : after + 1] in (["at"], ["by"])
-        when = self.read_when(after + joined_by)
+        when = self.due_after(after + joined_by - 1)
         if when and (when.minute is not None or when.word in WEEKDAY_NAMES):
             self.keep_due(when)
             after += joined_by + when.used
@@ -443,7 +486,7 @@ class Parser:
         when = self.moment_after(i)
         if not when:
             return 0
-        if clock_span(self.words[i + when.used]):
+        if parse_time_range(self.words[i + when.used]):
             return self.fixed_at(i, when, when.used + 1)
         minute = self.day_start if when.minute is None else when.minute
         release = on_clock(self.day_for(when.day, when.word, minute), minute)
@@ -484,7 +527,7 @@ class Parser:
     def is_the_test(self, i: int) -> bool:
         """`register for SAT`: the test, unless "on" or a time is beside it or the whole line is in capitals."""
         shouted = all(t.text == t.text.upper() for t in self.tokens)
-        return self.tokens[i].text == "SAT" and not shouted and self.words[max(0, i - 1)] != "on"
+        return self.tokens[i].text.rstrip(",.;!") == "SAT" and not shouted and self.words[max(0, i - 1)] != "on"
 
     def read_times_a_week(self, i: int) -> int:
         """`3x a week`, `3 times a week`, `twice a week`: that many each week."""
@@ -504,7 +547,7 @@ class Parser:
         if self.timed or when.minute is None:
             return 0
         length = None
-        if span := clock_span(self.words[i + used - 1]):
+        if span := parse_time_range(self.words[i + used - 1]):
             length = span[1] - span[0]
         elif i + used + 1 < len(self.words) and self.words[i + used] == "for":
             length = parse_duration(self.words[i + used + 1])
@@ -561,11 +604,24 @@ class Parser:
         self.fields["rrule"] = (rule or "FREQ=WEEKLY") + ";BYDAY=" + ",".join(days)
         return self.span(i - before, used + before, "repeat", self.fields["rrule"])
 
+    def read_until(self, i: int) -> int:
+        """`chess every wed 7pm-9pm until dec 10`: the repeat's end, wherever it's said (the audit, 23 Dec: it had none,
+        and began two months late)."""
+        if self.words[i] not in ("until", "till"):
+            return 0
+        if any(time_start(w) is not None for w in self.words):
+            self.repeat_on_the_week()  # "gym mon-fri 7am until dec 10"
+        ended = read_end(self.words, i, self.today, self.fields["rrule"]) if "rrule" in self.fields else None
+        return self.mark(i, ended[1], "rrule", ended[0]) if ended else 0
+
     def read_every(self, i: int) -> int:
         if i + 1 >= len(self.words):
             return 0
         found = read_repeat(self.words, i + 1, self.today)
         if not found:
+            said = f"“every {self.words[i + 1]}” isn't a repeat Friday knows, so it won't repeat"
+            if said not in self.result.warnings:
+                self.result.warnings.append(said)
             return 0
         rule, used = found
         used += 1
@@ -680,9 +736,11 @@ class Parser:
             self.event_word = self.due_word
             self.move_to(datetime.fromisoformat(self.fields.pop("due_local")).date())
             self.bare_day = False
-        self.repeat_on_the_week()
-        self.next_time_it_comes()
+        if self.timed:
+            self.repeat_on_the_week()
         self.settle_lone_words()
+        self.dinner_in_the_evening()
+        self.next_time_it_comes()
         self.result.spans.sort(key=lambda s: s.start)
         self.fields["title"] = " ".join(self.tokens[i].text for i in self.title_at)
         if not self.title_at:
@@ -710,7 +768,7 @@ class Parser:
         """`gym mon-fri 7am`: every one of those days at that time, as "gym mon wed fri 7am" is (the audit, 23 Dec: it
         was one event, that morning)."""
         rule = self.fields.get("rrule")
-        if not self.week_days or not self.timed or rule not in (None, "FREQ=WEEKLY", "FREQ=DAILY"):
+        if not self.week_days or rule not in (None, "FREQ=WEEKLY", "FREQ=DAILY"):
             return
         self.fields["rrule"] = f"FREQ=WEEKLY;BYDAY={self.week_days}"
         for name in ("release_local", "due_local"):
@@ -719,6 +777,18 @@ class Parser:
             replace(s, kind="repeat", value=self.fields["rrule"]) if s.kind == "window" else s
             for s in self.result.spans
         ]
+
+    def dinner_in_the_evening(self) -> None:
+        """Dinner at 7:30, with no am or pm, is the evening's, as 6:15 is anything's (the audit, 23 Dec)."""
+        start = self.fields.get("start_local")
+        if start is None or not DINNER.search(" ".join(self.tokens[i].text for i in self.title_at)):
+            return
+        for i, word in enumerate(self.words):
+            typed = MORNING_OR_NOT.match(word)
+            if typed and f"{int(typed[1]):02d}:{typed[2]}" == start[11:] and self.typed_bare(i, word):
+                for side in ("start_local", "end_local"):
+                    self.fields[side] = format_local(datetime.fromisoformat(self.fields[side]) + timedelta(hours=12))
+                return
 
     def next_time_it_comes(self) -> None:
         """A weekday whose time is over today is next week's ("call mom wed 2pm", said that Wednesday at 3), and a
@@ -796,8 +866,14 @@ class Parser:
 
     def start_on_its_day(self) -> None:
         """A repeat on certain weekdays begins on the first of them: "piano mondays 4pm" said on a Sunday starts
-        Monday, not that Sunday, and "every other thursday" counts its weeks from this Thursday, not the next."""
-        days = re.search(r"BYDAY=([A-Z,]+)", self.fields.get("rrule", ""))
+        Monday, not that Sunday, and "every other thursday" counts its weeks from this Thursday, not the next. One on
+        a day of the month begins on it."""
+        rule = self.fields.get("rrule", "")
+        if rule.startswith("FREQ=MONTHLY;BY") and "start_local" in self.fields:
+            begins = datetime.fromisoformat(self.fields["start_local"])
+            first = next_occurrence(rule, begins, begins - timedelta(minutes=1))
+            return self.move_to(first.date()) if first else None
+        days = re.search(r"BYDAY=([A-Z,]+)", rule)
         if not days or "start_local" not in self.fields:
             return
         wanted = {RRULE_DAYS.index(d) for d in days[1].split(",") if d in RRULE_DAYS}
@@ -818,39 +894,6 @@ def on_clock(day: date, minute: int) -> datetime:
 def named(word: str) -> bool:
     """Whether a word has a letter in it: "#3" and "+1" are numbers, not names."""
     return any(c.isalpha() for c in word)
-
-
-FULL_DAYS = {name.lower(): i for i, name in enumerate(calendar.day_name)}
-
-
-def days_said(words: list[str], i: int) -> tuple[list[str], int, bool]:
-    """Weekdays from words[i] on ("mon wed fri", "tuesdays and thursdays", "mon,wed"): as RRULE days, how many words,
-    and whether any was plural ("mondays")."""
-    days: list[str] = []
-    used, plural = 0, False
-    while i + used < len(words):
-        word = words[i + used]
-        if word == "and" and days and i + used + 1 < len(words):
-            used += 1
-            continue
-        names = [n for n in word.rstrip(",").split(",") if n]
-        found = []
-        for name in names:
-            if name in WEEKDAY_NAMES:
-                found.append(WEEKDAY_NAMES[name])
-            elif name.endswith("s") and name[:-1] in FULL_DAYS:
-                found.append(FULL_DAYS[name[:-1]])
-                plural = True
-            else:
-                found = []
-                break
-        if not found:
-            if used and words[i + used - 1] == "and":  # "mon and" then something else: the "and" isn't a day's
-                used -= 1
-            break
-        days += [RRULE_DAYS[d] for d in found if RRULE_DAYS[d] not in days]
-        used += 1
-    return days, used, plural
 
 
 def units(minutes: int) -> int:

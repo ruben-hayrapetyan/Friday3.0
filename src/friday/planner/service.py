@@ -23,7 +23,7 @@ from friday.planner.build import BuildInput, build_problem, key_of, scheduler_co
 from friday.planner.learning import learnable
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
-from friday.planner.snapshot import Snapshot, read_snapshot, take_snapshot
+from friday.planner.snapshot import Snapshot, at_your_weights, read_snapshot, take_snapshot
 from friday.planner.solve import solve
 from friday.planner.store import current_plan, generation, kv_get, kv_set
 
@@ -165,8 +165,8 @@ def record_drag(conn: sqlite3.Connection, snapshot: Snapshot, before: dict, afte
     rules = learnable(snapshot.settings)
 
     def features(report: dict) -> str:
-        totals = report.get("rule_totals", {})
-        return json.dumps({"rules": {r: totals.get(r, 0) / scale for r in rules}})
+        times = report.get("weighed", after.get("weighed", {}))  # one saved before 23 Dec doesn't say: as now
+        return json.dumps({"rules": at_your_weights(report.get("rule_totals", {}), rules, scale, times)})
 
     conn.execute(
         "INSERT INTO comparisons (user_id, asked_utc, plan_a, plan_b, features_a, features_b, answer, answered_utc, "

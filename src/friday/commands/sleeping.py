@@ -76,9 +76,9 @@ def sleep_mark_remove(ctx: Ctx, inp: SleepMarkRef) -> Changed:
     """A tap you didn't mean."""
     found = mark_row(ctx, inp.id)
     ctx.db.delete("sleep_marks", {"id": inp.id})
-    return Changed(
-        message=f"Removed {SAID[found['kind']].lower()} at {clock_time(to_local(parse_utc(found['at_utc']), ctx.tz))}"
-    )
+    # on the clock it was shown on (23 Dec, the audit: 11pm in New York was removed "at 8pm" from Los Angeles)
+    shown = to_local(parse_utc(found["at_utc"]), ctx.zone_written(found, found["at_utc"]))
+    return Changed(message=f"Removed {SAID[found['kind']].lower()} at {clock_time(shown)}")
 
 
 @command("sleep_skip")

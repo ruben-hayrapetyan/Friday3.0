@@ -18,7 +18,7 @@ from friday.learn.proposals import template_features
 from friday.planner.assemble import PlannedBlock, planned_blocks, totals_by_day
 from friday.planner.build import build_problem
 from friday.planner.prepare import build_input
-from friday.planner.snapshot import Snapshot
+from friday.planner.snapshot import Snapshot, at_your_weights
 
 # Stability is the planner's own concern, not a taste; travel time around events isn't weighed at all.
 NOT_LEARNED = NEVER_LEARNED | {"minimize_changes", "travel", "meal_learned", "exam_focus", "even_cut"}
@@ -63,7 +63,7 @@ def day_versions(snapshot: Snapshot, day: date, n: int = 6, seed: int = 0) -> li
         out.append(
             DayVersion(
                 [view(b, titles, tz) for b in on_day],
-                {r: totals.get(r, 0) / problem.scale for r in rules},
+                at_your_weights(totals, rules, problem.scale, snapshot.weighed),
                 template_features(
                     [(local(b.start_utc, tz), local(b.end_utc, tz), energy.get(b.item_id)) for b in on_day]
                 ),

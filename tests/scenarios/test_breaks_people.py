@@ -31,6 +31,7 @@ from friday.planner.snapshot import break_calendars
 from friday.sim.cornell import ZONE
 from friday.sim.first_evening import open_student
 from friday.sim.people import PEOPLE
+from tests.commands.helpers import FULL_PLANS, QUICK_ENGINE
 
 MONDAY = date(2026, 10, 19)
 NOW = to_utc(parse_local(f"{MONDAY}T09:00"), ZONE.key)
@@ -75,6 +76,8 @@ def person_with(folder: Path, key: str, tmp: Path, now: int = NOW) -> Person:
     base = folder / f"{key}.db"
     if not base.exists():
         conn = open_student(base, PEOPLE[key], NOW)
+        if not FULL_PLANS:
+            run(conn, "settings_set", {"key": "engine", "value": QUICK_ENGINE}, now_utc=NOW, provisional=False)
         replan(conn, NOW)
         conn.close()
     conn = sqlite3.connect(tmp / "friday.db")

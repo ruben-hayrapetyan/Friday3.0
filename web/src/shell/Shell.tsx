@@ -230,7 +230,8 @@ function useHostActions() {
         toPlan()
         return setEvent(draftAt(nextHour(nowMin())))
       case "newTodo":
-        return location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd()
+        if (request.why) toast({ message: request.why, tone: "error" })
+        return location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd(request.argument)
       case "search":
         return setDialog(again("search") ? null : "search")
       case "ask":
