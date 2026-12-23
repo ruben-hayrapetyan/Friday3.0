@@ -33,6 +33,14 @@ class StaleUndo(ValueError):
         self.table, self.key, self.by = table, key, by
 
 
+class PartOfIt(StaleUndo):
+    """Undoing the adding of a project that steps were added to since: they're in it."""
+
+    def __init__(self, table: str, key: Key, title: str):
+        super().__init__(table, key, None)
+        self.args = (f"you've added to {title} since: undo that first, or delete {title} instead",)
+
+
 class WorkSince(StaleUndo):
     def __init__(self, table: str, key: Key, by: str | None):
         super().__init__(table, key, by)
@@ -99,6 +107,8 @@ class Writer:
     def revert(self, changes: list[dict[str, Any]], later_writer: "LaterCommands") -> None:
         """Undo `changes`, newest first, through this writer so the undo can itself be undone."""
         changes = [self.as_now(c) for c in changes]
+        kept = self.categories_kept(changes)
+        changes = [c for c in changes if not (c["table"] == "areas" and c["key"].get("id") in kept)]
         final: dict[str, dict[str, Any]] = {}  # a command may write one row twice; its last write is what to find
         for change in changes:
             final[json.dumps([change["table"], change["key"]], sort_keys=True)] = change
@@ -110,6 +120,8 @@ class Writer:
         # along with the item and no undo gives back (audit, 8 Nov).
         made = {c["key"].get("id") for c in changes if c["op"] == "insert" and c["table"] == "items"}
         mine = {json.dumps(c["key"], sort_keys=True) for c in changes if c["table"] in ("progress", "timer")}
+        for item_id in made:
+            self.check_nothing_in(item_id, changes)
         for table in ("progress", "timer"):
             for item_id in made:
                 for row in self.conn.execute(f"SELECT * FROM {table} WHERE item_id = ?", [item_id]).fetchall():
@@ -124,6 +136,28 @@ class Writer:
                 self.update(table, key, {k: v for k, v in change["before"].items() if k not in key})
             else:
                 self.insert(table, {k: v for k, v in change["before"].items() if k != "user_id"})
+
+    def categories_kept(self, changes: list[dict[str, Any]]) -> set[int]:
+        """The categories these changes made that stay: something else is in one, or you've changed it since (22 Dec:
+        "One" made Physics, "Two" went in it, and undoing "One" broke in the database, with nothing undone)."""
+        made = {c["key"]["id"]: c["after"] for c in changes if c["op"] == "insert" and c["table"] == "areas"}
+        mine = {(c["table"], c["key"].get("id")) for c in changes}
+        kept = {area for area, after in made.items() if self.fetch("areas", {"id": area}) != after}
+        for table, area_of in (("items", "area_id"), ("series", "json_extract(template, '$.area_id')")):
+            for area in made:
+                found = self.conn.execute(f"SELECT id FROM {table} WHERE {area_of} = ?", [area]).fetchall()
+                if any((table, r["id"]) not in mine for r in found):
+                    kept.add(area)
+        return kept
+
+    def check_nothing_in(self, item_id: int, changes: list[dict[str, Any]]) -> None:
+        """Nothing made since is a step of an item whose adding is undone."""
+        mine = {(c["table"], c["key"].get("id")) for c in changes}
+        for table, parent_of in (("items", "parent_id"), ("series", "json_extract(template, '$.parent_id')")):
+            for row in self.conn.execute(f"SELECT id FROM {table} WHERE {parent_of} = ?", [item_id]).fetchall():
+                if (table, row["id"]) not in mine:
+                    title = (self.fetch("items", {"id": item_id}) or {}).get("title", "it")
+                    raise PartOfIt(table, {"id": row["id"]}, title)
 
     def as_now(self, change: dict[str, Any]) -> dict[str, Any]:
         """A change with only the columns its table has now: a column dropped since (items' `spread`, 14 Nov) isn't
