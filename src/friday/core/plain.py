@@ -8,6 +8,7 @@ raise them (httpx, Google's client, the AI providers' SDKs)."""
 
 import logging
 import re
+import subprocess
 from http import HTTPStatus
 
 log = logging.getLogger("friday.sources")
@@ -88,12 +89,13 @@ def plain(error: BaseException, who: str = "It", again: bool = True) -> str:
     if NOT_SIGNED_IN.search(said):
         then = "Friday tries again by itself" if again else "then ask again"
         return f"Claude Code isn't signed in. Run `claude` in a terminal and sign in; {then}."
+    then = "Friday tries again by itself" if again else "Try again in a moment"
     # Friday's own words (raised as LookupError, or one of Friday's own errors): just the words
     if said and (kind == "LookupError" or type(error).__module__.startswith("friday.")):
-        return said[0].upper() + said[1:]
+        slow = isinstance(error.__cause__, subprocess.TimeoutExpired)  # Claude's command, given its three minutes
+        return said[0].upper() + said[1:] + (f". {then}." if slow else "")
     if status is not None:
         return by_status(status, who, said, again)
-    then = "Friday tries again by itself" if again else "Try again in a moment"
     if "Timeout" in kind or isinstance(error, TimeoutError):
         return f"{who} didn't answer in time. {then}."
     if kind in ("ConnectError", "ConnectionError", "RemoteProtocolError", "APIConnectionError") or isinstance(
