@@ -54,3 +54,9 @@ def test_an_empty_days_words_are_where_you_look() -> None:
     said = day.split(".overlay {\n                if let words = s.nothingOn(")
     assert len(said) == 2, "not over the hours"
     assert ".allowsHitTesting(false)" in said[1], "a hold on the words still makes an event"
+
+
+def test_a_headings_own_face_grows_once() -> None:
+    """Its size was read at the phone's text size already, and `relativeTo` grew it again."""
+    head = piece("Sources/Look.swift", "static func head(", "\n    }\n")
+    assert "UITraitCollection(preferredContentSizeCategory: .large)" in head
