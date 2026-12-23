@@ -25680,6 +25680,17 @@
       ],
       "title": "Series Start"
      },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
+     },
      "free": {
       "type": "boolean",
       "title": "Free",

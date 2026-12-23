@@ -490,6 +490,8 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["recurrence"] = e.rule  # kept with the event, read as Google's is (commands/fetching.py)
     if e.series and e.series_start:
         shaped["seriesStart"] = {when: e.series_start}  # where its rule counts from (commands/ahead.from_mac)
+    if e.series and e.zone:
+        shaped["start"]["timeZone"] = e.zone  # as Google names it: whose clock its rule is in
     if e.free:
         shaped["transparency"] = "transparent"
     if e.declined:

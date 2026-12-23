@@ -105,7 +105,7 @@ def by_its_clock(r: dict[str, Any], tz: str, stop: str) -> list[str] | None:
 
 
 def own_clock(when: dict[str, Any], tz: str) -> list[str] | None:
-    """A repeat's first time by its own zone's clock, and that zone, when Google names another than yours."""
+    """A repeat's first time by its own zone's clock, and that zone, when its calendar names another than yours."""
     zone = when.get("timeZone")
     if not zone or zone == tz or not when.get("dateTime"):
         return None
@@ -210,7 +210,9 @@ def from_mac(posted: list[dict[str, Any]], tz: str, way: ics.Reading, after: str
             datetime.strptime(shapes[0]["end"], LOCAL) - datetime.strptime(shapes[0]["start"], LOCAL))).strftime(LOCAL)}
             if first else {})  # fmt: skip
         if rule:
-            found.append(repeat_of(shape, rule, [], after))
+            began = times[0].get("seriesStart") or min((g["start"] for g in times), key=str)
+            own = own_clock(began | {"timeZone": times[0]["start"].get("timeZone")}, tz)
+            found.append(repeat_of(shape, rule, [], after, own))
     return found
 
 

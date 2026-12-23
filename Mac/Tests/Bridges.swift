@@ -44,6 +44,19 @@ func onAnotherCalendar() {
 func calendarTests() {
     let store = EKEventStore()
 
+    test("a repeat says whose clock it keeps, for its days far ahead (24 Dec)") {
+        let nine = gregorian("Asia/Tokyo").date(from: DateComponents(year: 2026, month: 10, day: 19, hour: 9))!
+        let standup = madeUp(store, "Standup", nine, nine.addingTimeInterval(3600))
+        standup.timeZone = TimeZone(identifier: "Asia/Tokyo")
+        check(MacPayload.event(standup)?["zone"] == nil, "once: its moment says it all")
+        standup.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil))
+        check(MacPayload.event(standup)?["zone"] as? String == "Asia/Tokyo", "its own zone: \(MacPayload.event(standup) ?? [:])")
+        standup.timeZone = nil
+        check(MacPayload.event(standup)?["zone"] == nil, "one that keeps the time wherever you are has none")
+        standup.isAllDay = true
+        check(MacPayload.event(standup)?["zone"] == nil, "nor has a whole day")
+    }
+
     test("a whole day of a repeat is the same event in every time zone (23 Dec)") {
         let midnight = { (zone: String) in gregorian(zone).date(from: DateComponents(year: 2026, month: 10, day: 23))! }
         let ids = ["America/New_York", "America/Chicago", "Europe/Vienna", "Asia/Tokyo", "UTC"].map {

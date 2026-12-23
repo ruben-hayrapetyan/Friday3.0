@@ -328,3 +328,23 @@ def test_your_home_class_seen_from_vienna_is_on_the_day_it_is_there(app: App, mo
     kept_by_google(monkeypatch, club)
     read(app, classes())
     assert far(app, "Late class")[:2] == ["2027-10-20T02:00", "2027-10-27T02:00"]  # Wednesdays, 2am there
+
+
+# 24 Dec: the Mac's said nothing of their own zone, so the same meeting read from Calendar was still drawn a day late
+
+
+@pytest.mark.parametrize("first", [{"series_start": "2026-10-18T20:00:00-04:00"}, {}])
+def test_the_macs_repeat_kept_in_another_zone_is_on_its_own_days(app: App, first: dict) -> None:
+    standup = mac_event("s1", "home", "Standup", "2026-10-18T20:00", "2026-10-18T21:00", series="s", zone="Asia/Tokyo",
+                        rule="FREQ=WEEKLY;BYDAY=MO", **first)  # fmt: skip
+    post(app, [HOME], [standup])
+    assert "Standup" not in repeats_of(app)
+    assert far(app, "Standup")[:4] == ["2027-10-24T20:00", "2027-10-31T20:00", "2027-11-07T19:00", "2027-11-14T19:00"]
+
+
+@pytest.mark.parametrize("zone", ["America/New_York", "America/Toronto", None, "Nowhere/AtAll"])
+def test_the_macs_repeat_by_your_own_clock_is_still_sent_once(app: App, zone: str | None) -> None:
+    club = mac_event("c1", "home", "Club", "2026-10-20T19:00", "2026-10-20T20:00", series="c", zone=zone,
+                     rule="FREQ=WEEKLY;BYDAY=TU", series_start="2026-10-20T19:00:00-04:00")  # fmt: skip
+    post(app, [HOME], [club])
+    assert repeats_of(app)["Club"]["rule"]["by_day"] == ["TU"] and far(app, "Club") == []

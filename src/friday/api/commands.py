@@ -1138,6 +1138,7 @@ class MacEvent(Model):
     series: str | None = None  # the repeating event it is an occurrence of
     rule: str | None = None  # its repeat, as an RRULE ("FREQ=YEARLY"): Calendar's own, as Google gives its with them
     series_start: str | None = None  # the repeat's first time, as start is written: where its rule counts from
+    zone: str | None = None  # whose clock the repeat keeps ("Asia/Tokyo"); none: the time wherever you are
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
     location: str = ""  # where it is, as Calendar has it

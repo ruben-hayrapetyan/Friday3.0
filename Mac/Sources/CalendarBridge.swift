@@ -585,6 +585,8 @@ enum MacPayload {
         if e.hasRecurrenceRules {
             out["series"] = identifier
             if let first = seriesStart { out["series_start"] = e.isAllDay ? day(first) : timestamp(first) }
+            // whose clock it keeps: Tokyo's "Mondays 9am" are Sundays in New York, however far ahead (24 Dec)
+            if !e.isAllDay, let zone = e.timeZone { out["zone"] = zone.identifier }
             // its repeat, as Google gives one with its events (27 Nov, a user's notes: every birthday read "Repeats
             // every Tuesday": without it, Friday took a yearly event seen once for a weekly one)
             if let rule = e.recurrenceRules?.first { out["rule"] = Self.rrule(rule) }

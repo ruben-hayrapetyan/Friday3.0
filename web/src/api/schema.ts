@@ -7930,6 +7930,8 @@ export interface components {
             rule?: string | null;
             /** Series Start */
             series_start?: string | null;
+            /** Zone */
+            zone?: string | null;
             /**
              * Free
              * @default false
