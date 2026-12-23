@@ -282,6 +282,7 @@ export interface Repeat {
 
 const RRULE_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 const NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+const IN_FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 /** How often it comes back: a few quick picks, chosen days, or a number of times a week. */
 export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Repeat) => void }) {
@@ -329,6 +330,8 @@ export function RepeatPicker({ value, onPick }: { value: Repeat; onPick: (v: Rep
             return (
               <button
                 key={d}
+                aria-label={IN_FULL[i]}
+                aria-pressed={on}
                 onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i].sort())}
                 style={{ width: 32, height: 32, border: 0, borderRadius: "50%", background: on ? "var(--color-accent)" : "transparent", color: on ? "var(--fr-ink)" : "var(--color-text)", boxShadow: on ? "none" : "inset 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent)", font: "inherit", fontSize: 12, cursor: "pointer" }}
               >

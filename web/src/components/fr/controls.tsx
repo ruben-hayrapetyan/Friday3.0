@@ -185,10 +185,11 @@ export function Check({ done, onToggle, small, label }: { done: boolean; onToggl
   )
 }
 
-/** A square check inside a list of choices. */
+/** A square check inside a list of choices: only its picture. The button it's in says it, with aria-pressed (23 Dec, the
+ * audit: a checkbox inside a button is read by nobody). */
 export function Box({ on }: { on: boolean }) {
   return (
-    <span className="fr-box" role="checkbox" aria-checked={on}>
+    <span className="fr-box" aria-hidden="true" data-on={on || undefined}>
       {on && <Icon name="check" size={11} />}
     </span>
   )

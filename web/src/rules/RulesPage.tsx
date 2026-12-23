@@ -481,6 +481,7 @@ function ClaudeRules({ claude, onTick }: { claude: ClaudeReading; onTick: (kept:
             key={i}
             className="fr-plain fr-hover"
             disabled={!!a.error}
+            aria-pressed={on}
             onClick={() => onTick(on ? claude.kept.filter((k) => k !== i) : [...claude.kept, i])}
             style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr)", gap: 10, alignItems: "start", padding: "6px 8px", borderRadius: "var(--radius-md)", opacity: a.error ? 0.6 : 1, textAlign: "left" }}
           >

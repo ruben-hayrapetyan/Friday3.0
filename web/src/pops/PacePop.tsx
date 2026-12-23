@@ -50,13 +50,14 @@ export function PacePop() {
             <button
               key={p}
               className="btn btn-primary"
+              aria-pressed
               onClick={() => setName(p)}
               style={{ background: "color-mix(in srgb, var(--color-accent) 16%, transparent)", boxShadow: "0 0 calc(16px * var(--g-accent)) color-mix(in srgb, var(--color-accent) 30%, transparent)" }}
             >
               {p}
             </button>
           ) : (
-            <button key={p} className="btn btn-secondary" onClick={() => setName(p)}>
+            <button key={p} className="btn btn-secondary" aria-pressed={false} onClick={() => setName(p)}>
               {p}
             </button>
           ),
@@ -68,6 +69,7 @@ export function PacePop() {
           <button
             key={text}
             className="fr-plain fr-hover-text"
+            aria-pressed={duration === i}
             onClick={() => setDuration(i)}
             style={{ fontSize: 12, padding: "4px 10px", borderRadius: 6, background: duration === i ? "var(--color-neutral-800)" : undefined, color: duration === i ? "var(--color-text)" : "var(--color-neutral-400)" }}
           >

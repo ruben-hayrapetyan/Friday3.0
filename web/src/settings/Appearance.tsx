@@ -89,6 +89,7 @@ export function Appearance() {
               key={h}
               onClick={() => setLook({ accentHue: h })}
               aria-label={`Hue ${h}`}
+              aria-pressed={Math.abs(look.accentHue - h) < 12}
               title={`Hue ${h}`}
               style={{ aspectRatio: "1", border: 0, borderRadius: 6, background: accentHex(h, light), boxShadow: Math.abs(look.accentHue - h) < 12 ? "0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-text)" : "none", cursor: "pointer" }}
             />
