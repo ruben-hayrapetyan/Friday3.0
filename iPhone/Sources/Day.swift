@@ -497,11 +497,14 @@ struct EventDraft: Equatable {
         end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"
     }
 
-    /// Starts moved: ends with it, keeping the length (as Calendar does).
+    /// Starts moved: ends with it, keeping the length (as Calendar does); a repeat goes to the new day, as the Mac's pane
+    /// moves it (23 Dec, the audit: "Every week on Wednesday" moved to a Thursday still repeated on Wednesdays).
     mutating func move(to newStart: String) {
         let length = Words.minutes(from: start, to: end) ?? 60
+        let row = repeatChoices.firstIndex { $0.value == every }
         start = newStart
         end = Words.shifted(newStart, by: max(length, allDay ? 1440 : 15))
+        if let row { every = repeatChoices[row].value }
     }
 
     var valid: Bool { !title.trimmingCharacters(in: .whitespaces).isEmpty && end > start }

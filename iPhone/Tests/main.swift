@@ -3498,5 +3498,32 @@ await test("a break day's work is never named with a time as next (23 Dec, the a
     check(snapshotOf(fixture).nextAfter("2026-10-19T09:39", besides: [1])?.title == "Call the bank", "no break: its work, as before")
 }
 
+await test("a new event's day changed after its repeat: it repeats on the new day (23 Dec, the audit)") {
+    // "Every week on Wednesday", then Starts to Thursday: on Thursday once and on Wednesdays after, the row left blank
+    func moved(_ row: Int, _ to: String) -> EventDraft {
+        var d = EventDraft(title: "Club", start: "2026-10-21T15:00", end: "2026-10-21T16:00")
+        d.every = d.repeatChoices[row].value
+        d.move(to: to)
+        return d
+    }
+    for row in 0..<6 {
+        let d = moved(row, "2026-10-22T15:00")
+        check(d.every == d.repeatChoices[row].value, "row \(row): \(d.every)")
+        check(moved(row, "2026-10-21T18:00").every == EventDraft(start: "2026-10-21T18:00", end: "2026-10-21T19:00").repeatChoices[row].value, "row \(row), its time alone changed")
+    }
+    check(moved(2, "2026-10-22T15:00").every == "rrule:FREQ=WEEKLY;BYDAY=TH", "weekly: \(moved(2, "2026-10-22T15:00").every)")
+    check(moved(3, "2026-10-24T15:00").every == "rrule:FREQ=WEEKLY;INTERVAL=2;BYDAY=SA", "every other week")
+    check(moved(5, "2026-11-03T15:00").every == "rrule:FREQ=MONTHLY;BYMONTHDAY=3", "monthly, another month")
+    check(moved(1, "2026-10-22T15:00").every == "rrule:FREQ=DAILY" && moved(0, "2026-10-22T15:00").every.isEmpty, "every day, or never: as they are")
+    var own = EventDraft(title: "Club", start: "2026-10-21T15:00", end: "2026-10-21T16:00")
+    own.every = "rrule:FREQ=YEARLY"
+    own.move(to: "2026-10-22T15:00")
+    check(own.every == "rrule:FREQ=YEARLY", "a rule none of the choices has: left alone")
+    var day = moved(2, "2026-10-22T15:00")
+    day.setAllDay(true)
+    day.move(to: "2026-10-23T00:00")
+    check(day.every == "rrule:FREQ=WEEKLY;BYDAY=FR", "all day, its day changed: \(day.every)")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
