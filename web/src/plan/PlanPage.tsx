@@ -4,6 +4,7 @@
 import { useAi } from "@/settings/AiConnect"
 import { useShownPlan } from "@/plan/shown"
 import { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useNavigate } from "react-router"
 import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
@@ -173,7 +174,7 @@ function Header(props: { view: View; first: string; onView: (v: View) => void; o
           )}
         </div>
         <div style={{ flex: 1, minWidth: 0 }} />
-        <Attention first={first} days={view === "month" ? 7 : view} />
+        <Attention first={view === "month" ? today : first} days={view === "month" ? 7 : view} />
         {!folded && (
           <span data-tour="views" style={{ flex: "none", display: "flex" }}>
             <Seg options={views} value={view} onPick={onView} label="View" />
@@ -388,8 +389,9 @@ function Attention({ first, days }: { first: string; days: number }) {
     notes.push({ tone: "mark", icon: "clock-countdown", text, action: { label: "See options", run: () => setDialog("triage") }, list })
   }
   // A day past its most isn't late work: said plainly, as the Load ahead says a week, with ways to lighten it (15 Nov:
-  // its "See options" opened what gives when work is late, which said everything fits).
-  const over = calendar?.days.map((d) => ({ date: d.date, planned: plan?.day_hours[d.date] ?? 0, usual: d.cap_hours })).find((d) => d.planned - d.usual > 0.05)
+  // its "See options" opened what gives when work is late, which said everything fits). Only today and later: a day gone
+  // can't be lightened, and it hid the one coming that could (23 Dec, the audit).
+  const over = calendar?.days.map((d) => ({ date: d.date, planned: plan?.day_hours[d.date] ?? 0, usual: d.cap_hours })).find((d) => d.date >= today && d.planned - d.usual > 0.05)
   const [lighten, setLighten] = useState(false)
   if (over) notes.push({ tone: "mark", icon: "warning", text: overSentence(FULL_DAY[weekday(over.date)], over.planned, over.usual, late.length), action: { label: "Lighten that day", run: () => setLighten(true) } })
   const [open, setOpen] = useState(false)
@@ -398,8 +400,10 @@ function Attention({ first, days }: { first: string; days: number }) {
     if (!open) return
     // pointerdown: a block's press prevents the mousedown that would follow (the audit, 31 Oct)
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (setOpen(false), box.current?.querySelector("button")?.focus({ preventScroll: true }))
     document.addEventListener("pointerdown", away)
-    return () => document.removeEventListener("pointerdown", away)
+    window.addEventListener("keydown", esc)
+    return () => (document.removeEventListener("pointerdown", away), window.removeEventListener("keydown", esc))
   }, [open])
   // on a narrow window the list is moved left until it fits, rather than running off the right edge
   const pillAt = open ? box.current?.getBoundingClientRect() : undefined
@@ -422,7 +426,8 @@ function Attention({ first, days }: { first: string; days: number }) {
         {solving && layout.tight && <span aria-hidden style={{ ...DOT, position: "absolute", top: -2, right: -2 }} />}
       </button>
       {solving && (layout.tight ? <span role="status" className="sr-only">Replanning…</span> : <Replanning tight={false} />)}
-      {over && lighten && <LightenDialog start={over.date} days={1} label={FULL_DAY[weekday(over.date)]} planned={over.planned} usual={over.usual} late={late.length} onClose={() => setLighten(false)} />}
+      {/* over the page: a dialog fills the box it's in, and in this pill's it was crushed to the pill's height (23 Dec) */}
+      {over && lighten && createPortal(<LightenDialog start={over.date} days={1} label={FULL_DAY[weekday(over.date)]} planned={over.planned} usual={over.usual} late={late.length} onClose={() => setLighten(false)} />, document.body)}
       {open && (
         <div className="fr-float" style={{ position: "absolute", top: "calc(100% + 6px)", left: shift, zIndex: 20, width: "min(380px, calc(100vw - 24px))", maxHeight: "60vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
           {notes.map((n, i) => (

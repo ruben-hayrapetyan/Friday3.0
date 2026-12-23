@@ -1,0 +1,89 @@
+// @vitest-environment happy-dom
+// The Plan page's title row and its days with no server (23 Dec, the audit): what "What needs you" says and opens, the
+// Show menu, the arrow keys on a block that's over, days that can't be read, and whose clock the page follows.
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Block, Item, Schemas } from "@/api/client"
+import { noteResponse } from "@/api/offline"
+import { followServer, nowMin } from "@/hooks/useClock"
+import { setDayStart } from "@/lib/dayStart"
+import { addDays, toMin } from "@/lib/time"
+import { never, onePage, refused } from "@/test/onePage"
+import { PlanPage } from "./PlanPage"
+
+const TODAY = "2026-12-22" // a Tuesday; it's 3pm
+const NOW = `${TODAY}T15:00`
+type Asked = { params: URLSearchParams }
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date(2026, 11, 22, 15, 0))
+  followServer(NOW)
+  setDayStart("04:00")
+  window.innerWidth = 1600
+})
+afterEach(() => {
+  cleanup()
+  noteResponse(new Response())
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const status = { ready: true, timer: null, alongside: [], generation: 1, plan_generation: 1, decisions: [], late_items: [], slipping: [], problems: [] }
+/** The days asked for, each with its usual of 4 h. */
+const calendar = ({ params }: Asked, now = NOW) => ({
+  now,
+  today: TODAY,
+  axis_start_min: 450,
+  axis_end_min: 1425,
+  days: Array.from({ length: Number(params.get("days")) }, (_, i) => addDays(params.get("start") as string, i)).map((date) => ({ date, cap_hours: 4, pace: null, bedtime: `${date}T23:30`, core: `${date}T23:45`, wake: `${addDays(date, 1)}T07:00` })),
+  dues: [],
+})
+async function open({ hours = {} as Record<string, number>, blocks = [] as Block[], fixed = [] as Item[], view = 7 as 1 | 3 | 7 | "month", answers = {} as Record<string, unknown> } = {}) {
+  const plan = { plan_id: 1, blocks, fixed, sessions: [], day_hours: hours } as unknown as Schemas["PlanOut"]
+  const page = onePage(TODAY, <PlanPage />, { status, calendar, plan, settings: {}, meals: { on: false }, items: [], ...answers })
+  act(() => page.shell().setPlace({ view, first: null }))
+  await act(() => new Promise((r) => setTimeout(r, 40)))
+  return page
+}
+const pill = () => document.querySelector<HTMLElement>('[data-tour="attention"]')
+
+describe("what needs you", () => {
+  it("names the first day still to come that's over your usual, not one already gone", async () => {
+    await open({ hours: { "2026-12-20": 9, "2026-12-21": 7, "2026-12-23": 6 } })
+    expect(pill()?.textContent).toContain("Wednesday: 6 h planned, 2 h past your usual 4 h.")
+  })
+  it("today counts, and past days alone say nothing", async () => {
+    await open({ hours: { "2026-12-20": 9, [TODAY]: 6 } })
+    expect(pill()?.textContent).toContain("Tuesday: 6 h planned")
+    cleanup()
+    await open({ hours: { "2026-12-20": 9 } })
+    expect(pill()).toBeNull()
+  })
+  it("in the month, looks at the week ahead, not at the month's first seven days", async () => {
+    await open({ view: "month", hours: { "2026-12-03": 9, "2026-12-24": 6 } })
+    expect(pill()?.textContent).toContain("Thursday: 6 h planned")
+  })
+  it("opens Lighten that day over the page, not inside its own pill", async () => {
+    await open({ hours: { "2026-12-23": 6 } })
+    fireEvent.click(pill() as HTMLElement)
+    fireEvent.click(screen.getByRole("button", { name: "Lighten that day" }))
+    const dialog = await screen.findByRole("dialog", { name: "Lighten Wednesday" })
+    // .fr-scrim fills the nearest box with a position of its own: none may be between it and the page
+    const around: string[] = []
+    for (let at = dialog.closest(".fr-scrim")?.parentElement; at && at !== document.body; at = at.parentElement) if (at.style.position) around.push(at.style.position)
+    expect(around).toEqual([])
+    expect((pill()?.parentElement as HTMLElement).contains(dialog)).toBe(false)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("dialog", { name: "Lighten Wednesday" })).toBeNull()
+  })
+  it("closes with Escape, giving the focus back to its pill", async () => {
+    await open({ hours: { "2026-12-23": 6 } })
+    fireEvent.click(pill() as HTMLElement)
+    expect(pill()?.getAttribute("aria-expanded")).toBe("true")
+    screen.getByRole("button", { name: "Lighten that day" }).focus()
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" })
+    expect(pill()?.getAttribute("aria-expanded")).toBe("false")
+    expect(document.activeElement).toBe(pill())
+  })
+})
