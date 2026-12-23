@@ -3,7 +3,7 @@
 // sinks and turns while Friday works; then the panel says what was cleared, and the time glows on the calendar.
 
 import { useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useCallback, useEffect, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router"
 import type { Schemas } from "@/api/client"
 import { Icon, Menu } from "@/components/fr/controls"
@@ -12,7 +12,8 @@ import { runCommand, undoAll } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
 import { useClock } from "@/hooks/useClock"
 import { clockTime, weekday } from "@/lib/format"
-import { addDays, fromMin } from "@/lib/time"
+import { dayStartMin, minutesOf } from "@/lib/dayStart"
+import { addDays, fromMin, toMin } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
 import { markShoved } from "./shoved"
 import { TimeInput } from "@/components/fr/TimeInput"
@@ -27,16 +28,41 @@ interface Done {
 }
 
 const CLOSE_AFTER_MS = 4000
+
+/** A stretch from one time to another on a planning day, as the command takes it, or what's wrong with it. The day runs
+ * to its next start (4am): a start before that is on the calendar's next date, tonight's; an end by then runs into that
+ * night (23 Dec, the audit: at 11:10pm the panel opened on "The end comes after the start", and after midnight on "That
+ * day has ended"). The command counts "+Nd" from the calendar's date, which after midnight is a day on (8 Nov, the
+ * audit: at 1am "Tomorrow" cleared the day after). */
+export function stretchOf(day: string, from: string, until: string, now: number): { range: string } | { wrong: string } {
+  if (!from || !until) return { wrong: "Give both times" }
+  const [start, end] = [minutesOf(from), minutesOf(until)]
+  const late = start < dayStartMin() // tonight, past midnight
+  const intoNight = end < start && end <= dayStartMin() && !late
+  if (end <= start && !intoNight) return { wrong: "The end comes after the start" }
+  const on = late ? addDays(day, 1) : day
+  const calendarToday = fromMin(now).slice(0, 10)
+  const ahead = Math.round((Date.parse(on) - Date.parse(calendarToday)) / 86_400_000)
+  if (toMin(`${on}T${until}`) + (intoNight ? 1440 : 0) <= now || ahead < 0) return { wrong: "That time has passed" }
+  return { range: `${from}-${until} +${ahead}d` }
+}
+
 /** A stretch of the day on your clock: "8am–12pm", "08:00–12:00". */
 const stretch = (from: string, to: string) => `${clockTime(from)}–${clockTime(to)}`
 
 export function ShovePop() {
-  const { today, setPop } = useShell()
+  const { today, setPop, shoveAsk, setShoveAsk } = useShell()
   const client = useQueryClient()
   const toast = useToast()
   const now = useClock()
   const [hours, setHours] = useState(1)
-  const [mustDo, setMustDo] = useState<{ range: string; list: Schemas["MustDo"][] } | null>(null)
+  const [mustDo, setMustDo] = useState(shoveAsk) // the question it was closed before being asked, "Choose" in its toast
+  const open = useRef(false)
+  useEffect(() => {
+    open.current = true
+    setShoveAsk(null) // asked now: not again the next time it's opened
+    return () => void (open.current = false)
+  }, [setShoveAsk])
   const [busy, setBusy] = useState<string | null>(null) // the choice being shoved
   const [done, setDone] = useState<Done | null>(null)
   const close = useCallback(() => setPop(null), [setPop]) // steady, so the clock's ticks don't restart its timer
@@ -49,24 +75,30 @@ export function ShovePop() {
     const d = addDays(today, n)
     return { value: String(n), label: n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${weekday(d)} ${Number(d.slice(8, 10))}` }
   })
-  // The days are planning days (they start at 4am); the server reads "+Nd" from the calendar's date, which after
-  // midnight is a day on (audit, 8 Nov: at 1am "Tomorrow" cleared the day after).
-  const calendarToday = fromMin(now).slice(0, 10)
-  const ahead = Math.round((Date.parse(addDays(today, on)) - Date.parse(calendarToday)) / 86_400_000)
-  const wrong = !from || !until ? "Give both times" : until <= from ? "The end comes after the start" : ahead < 0 ? "That day has ended" : ahead === 0 && until <= nowClock ? "That time has passed" : null
+  const chosen = stretchOf(addDays(today, on), from, until, now)
+  const wrong = "wrong" in chosen ? chosen.wrong : null
   const shove = async (key: string, range: string, decision: Decision = "ask") => {
     if (busy) return
     setBusy(key)
     const out = await runCommand(client, toast, "shove", { range, decision }, { label: (o) => o.result.message ?? "Shoved", quiet: true })
     setBusy(null)
-    const list = out?.result.must_do ?? []
-    const created = out?.result.created ?? []
-    if (out && !created.length && list.length) setMustDo({ range, list })
-    else if (out) {
-      markShoved(created)
-      setMustDo(null)
-      setDone({ message: out.result.message ?? "Shoved", day: out.result.day ?? null, created, commandId: out.command_id })
+    if (!out) return
+    const list = out.result.must_do ?? []
+    const created = out.result.created ?? []
+    const message = out.result.message ?? "Shoved"
+    // Asked, it's still yours to choose; must-dos kept, there's nothing left to ask, whatever was cleared (23 Dec, the
+    // audit: kept must-dos that filled the time were asked about again, as if the button had done nothing).
+    const question = decision === "ask" && !created.length && list.length ? { range, list } : null
+    markShoved(created)
+    // Closed before Friday had answered: a toast says it (23 Dec, the audit: neither what was cleared nor what it needed
+    // to know was ever seen).
+    if (!open.current) {
+      const undo = { label: "Undo", run: () => void undoAll(client, toast, [out.command_id as number]) }
+      const choose = { label: "Choose", run: () => (setShoveAsk(question), setPop("shove")) }
+      return toast({ message, action: question ? choose : created.length && out.command_id !== null ? undo : undefined })
     }
+    setMustDo(question)
+    if (!question) setDone({ message, day: out.result.day ?? null, created, commandId: out.command_id })
   }
   const tomorrow = addDays(today, 1)
   const day = weekday(tomorrow).toLowerCase()
@@ -85,7 +117,7 @@ export function ShovePop() {
   return (
     <div className="fr-float" style={{ position: "absolute", right: 12, top: 56, width: "min(340px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 12, display: "flex", flexDirection: "column", gap: 2 }}>
       {done ? (
-        <Shoved done={done} onClose={close} />
+        done.created.length ? <Shoved done={done} onClose={close} /> : <NothingCleared message={done.message} onBack={() => setDone(null)} />
       ) : (
         <>
           <div style={{ fontWeight: 500, padding: "2px 6px" }}>Shove: take time back</div>
@@ -130,7 +162,7 @@ export function ShovePop() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Menu options={days} value={String(on)} onPick={(v) => setOn(Number(v))} label="Which day" />
                     <div style={{ flex: 1 }} />
-                    <button className="btn btn-secondary fr-press" disabled={!!wrong || !!busy} title={wrong ?? undefined} onClick={() => shove("range", `${from}-${until} +${ahead}d`)} style={{ padding: "4px 10px", ...pressed(busy === "range") }}>
+                    <button className="btn btn-secondary fr-press" disabled={!!wrong || !!busy} title={wrong ?? undefined} onClick={() => "range" in chosen && shove("range", chosen.range)} style={{ padding: "4px 10px", ...pressed(busy === "range") }}>
                       {working("range", "Shove")}
                     </button>
                   </div>
@@ -169,6 +201,19 @@ function Working() {
       <span className="fr-spinner" />
       Shoving…
     </span>
+  )
+}
+
+/** Nothing to clear, its must-dos kept: why, and back to choose another time. */
+function NothingCleared({ message, onBack }: { message: string; onBack: () => void }) {
+  return (
+    <div role="status" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "14px 6px 6px", textAlign: "center" }}>
+      <span style={{ fontWeight: 500, fontSize: 15 }}>Nothing cleared</span>
+      <span style={{ fontSize: 13, color: "var(--color-neutral-300)", textWrap: "pretty" }}>{message}</span>
+      <button className="btn btn-secondary fr-press" onClick={onBack} style={{ padding: "4px 10px", marginTop: 6 }}>
+        Back
+      </button>
+    </div>
   )
 }
 

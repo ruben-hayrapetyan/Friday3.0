@@ -42,10 +42,15 @@ export interface CalendarPlace {
   first: string | null
 }
 
+/** What Shove asks before it clears a time that holds work: which time, and what would be late. */
+export type ShoveAsk = { range: string; list: Schemas["MustDo"][] }
+
 interface Shell {
   today: string
   pop: Pop
   setPop: (pop: Pop) => void
+  shoveAsk: ShoveAsk | null // the question Shove opens on, when it was closed before Friday asked it
+  setShoveAsk: (ask: ShoveAsk | null) => void
   selected: Block | null
   select: (block: Block | null) => void
   drawer: boolean // the to-do list is showing: an event open takes its place
@@ -96,6 +101,7 @@ function loadWidth(): number {
 
 export function ShellProvider({ today, children }: { today: string; children: ReactNode }) {
   const [pop, setPop] = useState<Pop>(null)
+  const [shoveAsk, setShoveAsk] = useState<ShoveAsk | null>(null)
   const [selected, select] = useState<Block | null>(null)
   const [list, setList] = useState(false)
   const [dialog, showDialog] = useState<Dialog>(null)
@@ -153,8 +159,8 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   }, [])
   const over = drawerOver(layout, drawerWidth)
   const value = useMemo(
-    () => ({ today, pop, setPop, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
-    [today, pop, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setDrawer, setPlace],
+    () => ({ today, pop, setPop, shoveAsk, setShoveAsk, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
+    [today, pop, shoveAsk, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setDrawer, setPlace],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
