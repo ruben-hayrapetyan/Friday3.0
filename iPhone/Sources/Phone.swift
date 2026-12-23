@@ -110,9 +110,13 @@ final class FileKeep: PhoneKeep {
 /// What came of a change, in Friday's words, with Undo when it can be undone (UI principles §1: anything that can be
 /// undone just happens, with Undo in its toast).
 struct Said: Equatable {
+    let id = UUID()  // each time something's said, for its own six seconds: the same words twice are two
     let message: String
     let ok: Bool
     let undo: Int?  // the command to undo: the Mac's id for it
+
+    init(message: String, ok: Bool, undo: Int?) { (self.message, self.ok, self.undo) = (message, ok, undo) }
+    static func == (a: Said, b: Said) -> Bool { (a.message, a.ok, a.undo) == (b.message, b.ok, b.undo) }
 }
 
 /// Friday on your iPhone: the snapshot the Mac saved, the changes made here on top of it, and what came of them.
@@ -128,6 +132,16 @@ final class Phone: ObservableObject {
     @Published private(set) var unreadable = false  // a snapshot this phone can't read: update the phone
     @Published private(set) var unsent: String?  // why a change couldn't be saved to iCloud, in its words; nil: all sent
     @Published private(set) var failed: String?  // why the zone couldn't be read, when it couldn't
+
+    private var aloud: UUID?  // the last thing said aloud
+
+    /// Whether this toast is still to be said aloud: once, though a sheet's toast is up over the calendar's (23 Dec, the
+    /// audit: VoiceOver said each twice).
+    func saysAloud(_ what: Said) -> Bool {
+        guard aloud != what.id else { return false }
+        aloud = what.id
+        return true
+    }
 
     /// What's said now: the toast.
     var said: Said? { saying.first }

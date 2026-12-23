@@ -144,6 +144,13 @@ def test_to_do_and_the_inbox_go_by_the_clock() -> None:
     )
 
 
+def test_a_toast_ends_only_itself() -> None:
+    """Its sleep cut short (the next one said, a sheet closed) dismissed whatever was being said by then."""
+    toast = piece("Sources/Screens.swift", "struct Toast: View")
+    assert ".task(id: said.id)" in toast and "if phone.saysAloud(said)" in toast
+    assert "do { try await Task.sleep(nanoseconds: 6_000_000_000) } catch { return }" in toast
+
+
 def test_the_other_meals_wrap_when_they_dont_fit() -> None:
     meals = piece("Sources/MealsSleep.swift", "private func mealsCard(")
     wraps = after(meals, "ViewThatFits(in: .horizontal)")

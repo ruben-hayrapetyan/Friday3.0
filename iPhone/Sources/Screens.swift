@@ -415,10 +415,12 @@ struct Toast: View {
             .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal, 12)
             .accessibilityIdentifier("toast")
-            .task(id: said.message) {
+            .task(id: said.id) {  // each its own six seconds
                 // said aloud too (13 Dec, the review: VoiceOver heard nothing of what came of a change)
-                AccessibilityNotification.Announcement(said.message).post()
-                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if phone.saysAloud(said) { AccessibilityNotification.Announcement(said.message).post() }
+                // stopped, as the next is said or the sheet it was over closes: what's said now isn't this one's to end
+                // (23 Dec, the audit: a second answer's toast, or the calendar's under the sheet, went at once with its Undo)
+                do { try await Task.sleep(nanoseconds: 6_000_000_000) } catch { return }
                 phone.dismiss(said)
             }
         }

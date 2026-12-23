@@ -3694,6 +3694,24 @@ await test("the Inbox says what waits in the Mac's, as its alert did (23 Dec, th
     check(inbox(true, 0) == nil, "questions alone")
 }
 
+await test("each thing said is its own: the same words twice are two, and said aloud once each (23 Dec, the audit)") {
+    // the toast's six seconds went by its words: a second answer's toast went at once, its Undo with it
+    let (phone, zone) = await linked()
+    await phone.add("Milk")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added Milk", id: 1)
+    await phone.refresh()
+    let first = phone.said!
+    check(phone.saysAloud(first), "said aloud")
+    check(!phone.saysAloud(first), "not again by the sheet's toast over it")
+    await phone.add("Milk")
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added Milk", id: 2)
+    await phone.refresh()
+    let second = phone.said!
+    check(second.id != first.id, "its own six seconds")
+    check(phone.saysAloud(second), "and said aloud")
+    check(phone.said?.id == second.id && phone.saysAloud(phone.said!) == false, "read again: the same one")
+}
+
 await test("an empty To-do says what the view leaves out (23 Dec, the audit)") {
     // grouped by Due with nothing due this week, or everything left overdue and hidden: "Nothing to do", with a tick
     let now = "2026-10-19T09:00", today = "2026-10-19"
