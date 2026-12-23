@@ -187,7 +187,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           <Choices
             label="Paused"
             value={o.paused_until ? "date" : o.active ? "no" : "resume"}
-            onPick={pick((v: string) => (v === "no" ? (!o.active || o.paused_until) && set({ id: o.id, paused_until: "" }) : v === "resume" ? o.active && set({ id: o.id, paused_until: "resume" }) : v !== "date" && set({ id: o.id, paused_until: v })))}
+            onPick={pick((v: string) => (v === "no" ? (!o.active || o.paused_until) && set({ id: o.id, paused_until: "" }) : v === "resume" ? (o.active || o.paused_until) && set({ id: o.id, paused_until: "resume" }) : v !== "date" && set({ id: o.id, paused_until: v })))}
             options={[
               { value: "no", label: "No", desc: "Friday plans its hours every week" },
               { value: "resume", label: "Until I resume it", desc: "No time planned until you set this back to No" },
