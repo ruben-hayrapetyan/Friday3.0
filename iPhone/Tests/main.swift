@@ -2943,6 +2943,20 @@ await test("a meal skipped on the phone is that day's, however late the Mac gets
     }
 }
 
+await test("a Mac still on Friday 0.8.0 takes Start: the tap's time goes only to one that knows it (23 Dec, the audit)") {
+    // 0.8.0's Start refuses `at`: with the newest phone every Start was refused. Its snapshot has none of these three
+    let zone = MemoryZone()
+    zone.macSaves(changed { $0["look"] = nil; $0["week_start"] = nil; $0["past_from"] = nil })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    await phone.start(5, "Call the bank")
+    await phone.startAlongside(4, "Huge report")
+    let starts = zone.commands.filter { $0.fields["name"] == "start" }.map(input)
+    check(starts.count == 2 && starts.allSatisfy { $0["at"] == nil }, "no time with either: \(starts)")
+    await phone.stop(done: false)
+    check(input(zone.commands.first { $0.fields["name"] == "stop" }!)["at"] != nil, "Stop took one then already")
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment

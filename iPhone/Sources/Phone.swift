@@ -369,11 +369,17 @@ final class Phone: ObservableObject {
         await send("nap_end", ["at": tapped], shows: .napEnded)
     }
 
+    /// A Start with the tap's time, when the Mac takes one: 0.8.0's refused the whole Start for it (23 Dec, the audit).
+    /// `week_start` came to the snapshot with it.
+    private func timed(_ start: [String: Any]) -> [String: Any] {
+        snapshot?.weekStart == nil ? start : start.merging(["at": tapped]) { given, _ in given }
+    }
+
     func start(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
         // a meal's routine started is that meal eaten, as the Mac takes it (progress.py meal_of): shown so at once (18 Dec)
         let meal = snapshot?.meals.flatMap { $0.on ? $0.routines?.first { $0.value == itemId }?.key : nil }
-        await send("start", ["id": itemId, "at": tapped],
+        await send("start", timed(["id": itemId]),
                    shows: meal.map { .mealStarted(kind: $0, at: at) } ?? .started(itemId: itemId, title: title, at: at))
     }
 
@@ -417,7 +423,7 @@ final class Phone: ObservableObject {
             return
         }
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
-        await send("start", ["id": itemId, "alongside": true, "at": tapped],
+        await send("start", timed(["id": itemId, "alongside": true]),
                    shows: .startedAlongside(itemId: itemId, title: title, at: at))
     }
 
