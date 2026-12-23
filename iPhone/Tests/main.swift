@@ -3328,5 +3328,46 @@ await test("live timer: started only while Friday is open, kept as what's timed 
     check(LiveTimerStep.of(running: nil, wanted: nil, open: true) == .none, "nothing either way")
 }
 
+// MARK: - the audit of 23 Dec: the calendar's screens
+
+await test("a hold or a touch with no drag moves nothing, a block over midnight on either day too (23 Dec, the audit)") {
+    // an event 10pm–1am held on its second day went to 12–3am, and a touch on its first day's bottom dot cut it at
+    // midnight, both saved to its calendar: the day's hours pushed it, not only stopped it
+    let day = Day.Axis(start: 0, end: 1440), late = Day.Axis(start: 420, end: 1440)
+    let seen: [(String, Int, Int, Day.Axis)] = [
+        ("its second day", -120, 60, day), ("its first day", 1320, 1500, late), ("a middle day", -300, 1800, day),
+        ("a 10-minute event", 600, 610, late), ("a day's own block", 600, 660, late)]
+    for (what, start, end, axis) in seen {
+        check(Day.clamped(0, start: start, end: end, axis: axis) == 0, "\(what), held: \(Day.clamped(0, start: start, end: end, axis: axis))")
+        for (name, edge) in [("top", Day.Edge.top), ("bottom", .bottom)] {
+            let by = Day.clamped(0, edge: edge, start: start, end: end, axis: axis)
+            check(by == 0, "\(what), its \(name) touched: \(by)")
+        }
+    }
+    // dragged for real, the day's hours stop it and never push it the other way
+    check(Day.clamped(-60, start: -120, end: 60, axis: day) == 0, "earlier, from its second day: stays, never later")
+    check(Day.clamped(60, start: -120, end: 60, axis: day) == 60, "later: as dragged")
+    check(Day.clamped(60, start: 1320, end: 1500, axis: late) == 0, "later, from its first day: stays, never earlier")
+    check(Day.clamped(-60, start: 1320, end: 1500, axis: late) == -60, "earlier: as dragged")
+    check(Day.clamped(-60, edge: .top, start: -120, end: 60, axis: day) == 0 && Day.clamped(30, edge: .top, start: -120, end: 60, axis: day) == 30,
+          "its start, from its second day")
+    check(Day.clamped(60, edge: .bottom, start: 1320, end: 1500, axis: late) == 0 && Day.clamped(-30, edge: .bottom, start: 1320, end: 1500, axis: late) == -30,
+          "its end, from its first day")
+    check(Day.clamped(-15, edge: .bottom, start: 600, end: 610, axis: late) == 0 && Day.clamped(15, edge: .bottom, start: 600, end: 610, axis: late) == 15,
+          "a 10-minute event's end: never shorter still, longer as dragged")
+    // an edge to drag is on the day it falls on: at midnight there's none
+    check(Day.has(.top, start: 1320, end: 1500) && !Day.has(.bottom, start: 1320, end: 1500), "its first day has its start alone")
+    check(!Day.has(.top, start: -120, end: 60) && Day.has(.bottom, start: -120, end: 60), "its second day its end alone")
+    check(Day.has(.top, start: 0, end: 1440) && Day.has(.bottom, start: 0, end: 1440), "midnight to midnight: both")
+}
+
+await test("an event under 15 minutes moves, its length kept; an edge still stops at a quarter hour (23 Dec, the audit)") {
+    // a 10-minute event dragged an hour later snapped back with no word: the least length was asked of a move too
+    check(Day.saves(start: 60, end: 60, length: 10), "moved")
+    check(Day.saves(start: -15, end: -15, length: 5), "earlier by 15 minutes, as VoiceOver moves it")
+    check(!Day.saves(start: 0, end: -15, length: 10) && !Day.saves(start: 15, end: 0, length: 5), "made shorter than that: no")
+    check(Day.saves(start: 0, end: 15, length: 25) && Day.saves(start: 15, end: 0, length: 15), "an edge, long enough")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

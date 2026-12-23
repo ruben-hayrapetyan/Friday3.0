@@ -278,6 +278,12 @@ struct DayTimeline: View {
         }
     }
 
+    /// Whether a block's edge is on `day`, for its dot (Day.has).
+    static func has(_ edge: Day.Edge, _ b: Snapshot.Block, on day: String) -> Bool {
+        guard let start = Day.minutes(b.start, on: day), let end = Day.minutes(b.end, on: day) else { return true }
+        return Day.has(edge, start: start, end: end)
+    }
+
     /// Minutes a drag of `dy` points comes to, in quarter hours, as the Mac's drag snaps.
     static func snapped(_ dy: CGFloat) -> Int { Day.quarterHours(Double(dy), perHour: Double(hour)) }
 
@@ -399,8 +405,8 @@ struct DayTimeline: View {
                 if moved != 0 { lifted = nil; commit(from, start: moved, end: moved) }  // let go elsewhere: moved
             }
             .overlay { if held { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Look.accent, lineWidth: 1.5) } }
-            .overlay(alignment: .top) { if held && canMove { handle(b, .top, on: day, axis: axis).offset(y: -7) } }
-            .overlay(alignment: .bottom) { if held && canMove { handle(b, .bottom, on: day, axis: axis).offset(y: 7) } }
+            .overlay(alignment: .top) { if held && canMove && Self.has(.top, b, on: day) { handle(b, .top, on: day, axis: axis).offset(y: -7) } }
+            .overlay(alignment: .bottom) { if held && canMove && Self.has(.bottom, b, on: day) { handle(b, .bottom, on: day, axis: axis).offset(y: 7) } }
             .overlay(alignment: .topLeading) {
                 if mine != nil {  // where it'll be, as you drag: the time in Friday's print
                     Text(s.words.span(Repeat.later(b.start, by: mine?.grab == .bottom ? 0 : by),
@@ -458,7 +464,7 @@ struct DayTimeline: View {
     /// A block's new time saved as the Mac saves a drag: work pinned there (locked if it was), an event given it.
     private func commit(_ b: Snapshot.Block, start: Int, end: Int) {
         let from = Repeat.later(b.start, by: start), to = Repeat.later(b.end, by: end)
-        guard (Words.minutes(from: from, to: to) ?? 0) >= 15 else { return }
+        guard Day.saves(start: start, end: end, length: Words.minutes(from: from, to: to) ?? 0) else { return }
         if let held = lifted, Day.same(held, b) { lifted = Day.retimed(b, from, to) }  // still selected, at its new time
         Task { b.isFixed ? await phone.retime(b.itemId, title: b.title, to: from, to) : await phone.move(b, to: from, to) }
     }

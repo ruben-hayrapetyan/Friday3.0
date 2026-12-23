@@ -187,18 +187,33 @@ enum Day {
     enum Edge { case top, bottom }
 
     /// A move of `by` minutes kept within the day's hours, as the Mac's column keeps a drag (18 Dec: the paper at
-    /// 11–11:30pm dragged an hour later went past midnight, off the day, pinned in the night).
+    /// 11–11:30pm dragged an hour later went past midnight, off the day, pinned in the night). The hours only stop a move,
+    /// never make one: one already past them (over midnight) stays where it is (23 Dec, the audit: held on its second day
+    /// and let go, 10pm–1am went to 12–3am).
     static func clamped(_ by: Int, start: Int, end: Int, axis: Axis) -> Int {
-        min(max(by, axis.start - start), max(0, axis.end - end))
+        min(max(by, min(0, axis.start - start)), max(0, axis.end - end))
     }
 
-    /// An edge dragged `by` minutes, kept within the day's hours and a quarter hour from the other edge.
+    /// An edge dragged `by` minutes, kept within the day's hours and a quarter hour from the other edge; touched and not
+    /// dragged, where it is (23 Dec, the audit: a touch cut an event at midnight).
     static func clamped(_ by: Int, edge: Edge, start: Int, end: Int, axis: Axis) -> Int {
         switch edge {
-        case .top: return min(max(by, axis.start - start), end - 15 - start)
-        case .bottom: return max(min(by, axis.end - end), start + 15 - end)
+        case .top: return min(max(by, min(0, axis.start - start)), max(0, end - 15 - start))
+        case .bottom: return max(min(by, max(0, axis.end - end)), min(0, start + 15 - end))
         }
     }
+
+    /// Whether a new time given by hand is one to save, its start and end moved by so many minutes: a length changed is a
+    /// quarter hour at least; one moved keeps its own (23 Dec, the audit: a 10-minute event snapped back).
+    static func saves(start: Int, end: Int, length: Int) -> Bool { start == end || length >= 15 }
+
+    /// Whether a block's edge falls on this day, to be dragged there: over midnight, its start is on the first day and its
+    /// end on the last (23 Dec, the audit).
+    static func has(_ edge: Edge, start: Int, end: Int) -> Bool { edge == .top ? start >= 0 : end <= 1440 }
+
+    /// The day chosen, as Place keeps it: today as none, so it follows the clock past midnight (13 Dec, the review: open
+    /// overnight, the day shown stayed yesterday; 23 Dec, the audit: chosen in Month or by a glance it still did).
+    static func keeping(_ day: String, today: String) -> String? { day == today ? nil : day }
 
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
