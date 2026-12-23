@@ -10,8 +10,6 @@ struct CalendarView: View {
     @EnvironmentObject var store: ShowStore
     let s: Snapshot
     @AppStorage("friday.calendarView") private var mode = "Day"  // Day, 2 days, Month or List, as Calendar keeps its view
-    @State private var opened: Snapshot.Block?
-    @State private var dueOpen: DueMarks.Opened?  // a deadline's to-do, opened from under the date
     @State private var choosing = false
     @State private var forward = true  // the way the last day change went: the next day slides in from the right
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,7 +40,7 @@ struct CalendarView: View {
                 VStack(spacing: 0) {
                     Banners(s: s, now: now)
                     if mode == "Month" {
-                        MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $opened,
+                        MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $place.block,
                                   open: { day in place.show(day, today: today); mode = "Day" }) { place.show($0, today: today) }
                     } else {
                     if listed {
@@ -71,13 +69,13 @@ struct CalendarView: View {
                             place.breakOpen = .init(id: $0)
                         }
                         // the day's deadlines as the Mac marks them: a count to open, or a row (17 Dec)
-                        DueMarks(s: s, days: days, now: now, lanes: Look.worn.deadlines == "Lanes") { dueOpen = .init(id: $0) }
-                        AllDayRow(s: s, days: days, showing: store.showing, opened: $opened)
+                        DueMarks(s: s, days: days, now: now, lanes: Look.worn.deadlines == "Lanes") { place.due = .init(id: $0) }
+                        AllDayRow(s: s, days: days, showing: store.showing, opened: $place.block)
                     }
                     if listed {
-                        Agenda(s: s, today: today, now: now, showing: store.showing, opened: $opened)
+                        Agenda(s: s, today: today, now: now, showing: store.showing, opened: $place.block)
                     } else {
-                        DayTimeline(s: s, days: days, now: now, showing: store.showing, opened: $opened)
+                        DayTimeline(s: s, days: days, now: now, showing: store.showing, opened: $place.block)
                             .id(chosen)
                             // the day turns as a page does, from the side it came from: never a switch unseen
                             .transition(reduceMotion ? .opacity : .push(from: forward ? .trailing : .leading))
@@ -134,8 +132,8 @@ struct CalendarView: View {
                     }
                 }
                 .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
-                .sheet(item: $dueOpen) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
-                .sheet(item: $opened) { block in
+                .sheet(item: $place.due) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
+                .sheet(item: $place.block) { block in
                     BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])
                         .toasted()  // what came of a change made here, above the card (it was under it)
                 }

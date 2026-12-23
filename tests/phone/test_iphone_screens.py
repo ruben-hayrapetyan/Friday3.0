@@ -179,3 +179,14 @@ def test_the_island_wears_fridays_appearance_whichever_is_drawn_first() -> None:
     island = source("Glances/FridayGlances.swift").split("dynamicIsland: { context in")[1]
     assert "Look.wear(state.look)" in island.split("return DynamicIsland")[0]
     assert "Look.wear(state.look)" in piece("Glances/Shared/GlanceViews.swift", "struct TimerMore: View")
+
+
+def test_a_glances_tap_closes_what_covers_it() -> None:
+    """The Now sheet, or a card, stayed over the day the widget asked for: Place holds what's open, and closes it."""
+    place = piece("Sources/Screens.swift", "final class Place")
+    for opened in ("nowOpen", "otherWays", "breakOpen", "block", "due", "todo"):
+        assert re.search(rf"@Published var {opened}\b", place), opened
+    assert "(nowOpen, otherWays, breakOpen, block, due, todo) = (false, false, nil, nil, nil, nil)" in place
+    assert "place.follow(link" in source("Sources/Screens.swift")
+    for name, card in (("Calendar", "block"), ("Calendar", "due"), ("Todo", "todo")):
+        assert f".sheet(item: $place.{card})" in source(f"Sources/{name}.swift"), f"{card}: a card of the view's own"

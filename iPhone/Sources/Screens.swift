@@ -12,7 +12,39 @@ final class Place: ObservableObject {
     @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
     @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
 
-    @Published var todo: Snapshot.Todo?  // the to-do whose card is open (TodoDetail)
+    // the cards opened over a tab, kept here so a glance's tap can close them
+    @Published var block: Snapshot.Block?  // on the calendar (BlockDetail)
+    @Published var due: DueMarks.Opened?  // a deadline's to-do, opened from under the date
+    @Published var todo: Snapshot.Todo?  // in To-do (TodoDetail)
+
+    /// Closes what's open over the tabs, but a to-do or an event being written; whether anything was.
+    @discardableResult
+    func uncover() -> Bool {
+        let covered = nowOpen || otherWays || breakOpen != nil || block != nil || due != nil || todo != nil
+        (nowOpen, otherWays, breakOpen, block, due, todo) = (false, false, nil, nil, nil, nil)
+        return covered
+    }
+
+    /// A glance tapped: what it says, with nothing left open over it (23 Dec, the audit: the Now sheet stayed over the
+    /// day asked for). The Now sheet comes once what was open has gone: iOS shows one sheet at a time.
+    func follow(_ link: GlanceLink, today: String) {
+        tab = .calendar
+        switch link {
+        case .now:
+            guard !nowOpen else { return }
+            let covered = uncover()
+            Task {
+                if covered { try? await Task.sleep(nanoseconds: 600_000_000) }
+                nowOpen = true
+            }
+        case .day(let day):
+            uncover()
+            show(day, today: today)
+        case .today:
+            uncover()
+            day = nil
+        }
+    }
 
     /// The calendar on `day`: the one way every screen and glance sets it, so today stays today (Day.keeping).
     func show(_ day: String, today: String) { self.day = Day.keeping(day, today: today) }
@@ -67,21 +99,9 @@ struct RootView: View {
             .onOpenURL { url in open(url) }
     }
 
-    /// A glance tapped (20 Dec): friday://now opens the Now sheet, friday://day/<date> that day's calendar,
-    /// friday://today today's.
     private func open(_ url: URL) {
-        guard url.scheme == "friday" else { return }
-        switch url.host() {
-        case "now":
-            place.tab = .calendar
-            place.nowOpen = true
-        case "day":
-            place.tab = .calendar
-            place.show(url.lastPathComponent, today: Words.calendarDay(Words.localNow(phone.shown?.timezone ?? TimeZone.current.identifier, at: Clock.now())))
-        default:
-            place.tab = .calendar
-            place.day = nil
-        }
+        guard let link = GlanceLink(url) else { return }
+        place.follow(link, today: Words.calendarDay(Words.localNow(phone.shown?.timezone ?? TimeZone.current.identifier, at: Clock.now())))
     }
 
     @ViewBuilder private var content: some View {

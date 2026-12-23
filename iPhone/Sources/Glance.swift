@@ -127,6 +127,21 @@ struct Glance: Codable, Equatable {
     static func dark(_ s: Snapshot) -> Bool? { s.look.flatMap { Ink.dark($0.theme) } }
 }
 
+/// Where a glance's tap goes in the app (20 Dec): friday://now, the Now sheet; friday://day/<date>, that day's calendar;
+/// friday://today, or a day that isn't one, today's.
+enum GlanceLink: Equatable {
+    case now, today, day(String)
+
+    init?(_ url: URL) {
+        guard url.scheme == "friday" else { return nil }
+        switch url.host() {
+        case "now": self = .now
+        case "day" where Words.adding(0, to: url.lastPathComponent) == url.lastPathComponent: self = .day(url.lastPathComponent)
+        default: self = .today
+        }
+    }
+}
+
 /// What the Lock Screen's live timer carries (20 Dec): what's timed and its paint, the count's and the ring's moments,
 /// how many more, what's next, and Friday's Appearance to wear. Plain values: the live timer's view has no snapshot.
 struct TimerState: Codable, Hashable {

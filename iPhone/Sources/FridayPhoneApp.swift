@@ -126,7 +126,7 @@ struct FridayPhoneApp: App {
                     // (13 Dec, the review: left, the calendar stayed on the sample's Thursday in November)
                     place.day = nil
                     place.adding = nil
-                    place.nowOpen = false
+                    place.uncover()
                     GlanceSync.update(phone.shown)  // left: the widgets hear what came meanwhile
                 }
                 .task(id: samples.phone.map(ObjectIdentifier.init)) {  // the sample answers at once

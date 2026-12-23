@@ -30,7 +30,6 @@ struct TodoView: View {
     @EnvironmentObject var lists: ListStore
     let s: Snapshot
     @State private var query = ""
-    @State private var opened: Snapshot.Todo?  // tapped: its card (TodoDetail)
 
     var body: some View {
         NavigationStack {

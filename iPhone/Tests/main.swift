@@ -3789,5 +3789,12 @@ await test("a widget's ring is drawn as of its own moment, red past the estimate
     check(Glance.ring(from: from, to: nil, at: Date()) == .still(nil) && Glance.ring(from: nil, to: nil, at: Date()) == .still(nil), "no estimate")
 }
 
+await test("a glance's tap goes to what it says, or today (23 Dec, the audit)") {
+    let link = { GlanceLink(URL(string: $0)!) }
+    check(link("friday://now") == .now && link("friday://today") == .today && link("friday://day/2026-10-20") == .day("2026-10-20"), "each")
+    check(link("friday://day/soon") == .today && link("friday://day") == .today, "no such day: today")
+    check(link("https://friday-scheduler.com") == nil, "not one of ours")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
