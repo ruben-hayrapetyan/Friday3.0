@@ -601,7 +601,7 @@ class Parser:
             return 0  # "lab 2-5" in October isn't next February (audit, 8 Nov)
         if self.timed and not self.bare_day and not self.event_word:  # "salsa 6:15-7:30 friday": the times' day
             self.event_word = when.word
-            self.move_to(when.day)
+            self.move_to(when.day, when.word)
             return self.span(i, when.used, "on", when.day.isoformat())
         if self.is_the_test(i):
             return 0
@@ -810,13 +810,13 @@ class Parser:
         if match and int(match[1]) <= 12 and int(match[2]) <= 12 and match[1] != match[2]:
             self.result.warnings.append(f"{word} read as {month_day(day)}")
 
-    def move_to(self, day: date) -> None:
+    def move_to(self, day: date, word: str = "") -> None:
         """An event's times, on this day, its length kept: `party 11pm 2h sat` ends at 1am Sunday, not 1am Saturday
-        (it ended before it began, 27 Oct)."""
+        (it ended before it began, 27 Oct). `word`: how the day was said, if it was (`day_for`)."""
         if "start_local" not in self.fields:
             return
         start = datetime.fromisoformat(self.fields["start_local"])
-        day = self.day_for(day, self.event_word, start.hour * 60 + start.minute)
+        day = self.day_for(day, word, start.hour * 60 + start.minute)
         moved = datetime.combine(day, start.time())
         try:
             end = moved + (datetime.fromisoformat(self.fields.get("end_local") or self.fields["start_local"]) - start)
@@ -834,7 +834,7 @@ class Parser:
         # "salsa on friday from 6:15 to 7:30": the day was read before its times, as a due; it's the event's day.
         if self.bare_day and "start_local" in self.fields and "due_local" in self.fields:
             self.event_word = self.due_word
-            self.move_to(datetime.fromisoformat(self.fields.pop("due_local")).date())
+            self.move_to(datetime.fromisoformat(self.fields.pop("due_local")).date(), self.due_word)
             self.bare_day = False
         if self.timed:
             self.repeat_on_the_week()

@@ -94,6 +94,22 @@ def test_a_second_times_length_stays_with_it(text: str, title: str, end: str) ->
     assert (fields["title"], fields.get("end_local")) == (title, end) and "duration_units" not in fields
 
 
+@pytest.mark.parametrize(
+    ("text", "start"),
+    [
+        ("gym at today 5pm every mon,fri", "2026-12-25T17:00"),
+        ("gym every mon,fri today 5pm", "2026-12-25T17:00"),
+        ("gym tonight 9pm every fri", "2026-12-25T21:00"),
+        ("gym today 5pm every wed", "2026-12-23T17:00"),
+        ("rent today 5pm every month on the 1st", "2027-01-01T17:00"),
+    ],
+)
+def test_today_beside_a_repeats_days_is_only_when_its_said(text: str, start: str) -> None:
+    """23 Dec, a generated line: it began today, a day the repeat doesn't have."""
+    fields = quick(text)
+    assert (fields["start_local"], fields["dtstart_local"]) == (start, start)
+
+
 @pytest.mark.parametrize("day", ["tomorrow", "fri", "12/30"])
 def test_a_time_with_its_own_day_keeps_it(day: str) -> None:
     """23 Dec: the day said before took it: the party was tomorrow, and "sat" gone without a word."""
