@@ -35,6 +35,11 @@ export interface Ask {
 }
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+// A kind inside a sentence: "Assignment" as "an assignment" and "assignments", "Exam prep" as "exam prep"; one you
+// named in capitals keeps them.
+const kindWord = (kind: string) => (/^[A-Z][a-z]/.test(kind) ? lowerFirst(kind) : kind)
+const oneOf = (kind: string) => (/prep$/i.test(kind) ? kindWord(kind) : `${/^[aeiou]/i.test(kind) ? "an" : "a"} ${kindWord(kind)}`)
+const severalOf = (kind: string) => (/(s|prep)$/i.test(kind) ? kindWord(kind) : `${kindWord(kind)}s`)
 const named = (kind: string) => kind[0].toUpperCase() + kind.slice(1)
 type Meal = "breakfast" | "lunch" | "dinner"
 
@@ -164,14 +169,13 @@ function useAllAsks(): Ask[] {
   }
   const first = learning?.order
   if (first) {
-    const plural = (kind: string) => (kind.endsWith("s") ? kind : `${kind}s`)
     out.push({
       key: `order:${first.first}>${first.then}`,
       evidence: `${first.chose}/${first.of}`,
       icon: "sort-ascending",
       kicker: learnedKicker,
-      title: `Plan ${plural(first.first)} before ${plural(first.then)}`,
-      why: `You started a ${first.first} instead of the ${first.then} planned then ${first.chose} of ${first.of} times.`,
+      title: `Plan ${severalOf(first.first)} before ${severalOf(first.then)}`,
+      why: `You started ${oneOf(first.first)} instead of the ${kindWord(first.then)} planned then ${first.chose} of ${first.of} times.`,
       yes: { label: "Plan them first", run: () => order({ first: first.first, then: first.then, use: true }) },
       no: { label: "No", run: () => order({ first: first.first, then: first.then, use: false }) },
       learned: true,

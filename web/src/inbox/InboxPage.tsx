@@ -9,6 +9,7 @@
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { Link } from "react-router"
 import { query, type Schemas } from "@/api/client"
 import { Chip, H, Icon, Menu } from "@/components/fr/controls"
 import { DateTimeInput } from "@/components/fr/TimeInput"
@@ -27,7 +28,7 @@ import { useAllItems } from "@/todo/TodoPage"
 import { AskPane } from "./AskPane"
 import { GapPane, SleepPane } from "./DayPanes"
 import { DecisionPane } from "./Decisions"
-import { type Message, nextAfter, rowOf, shownFields, waitingCount } from "./messages"
+import { type Message, nextAfter, rowOf, shownFields, taken, waitingCount } from "./messages"
 import { Actions, After, Pane } from "./Pane"
 import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer } from "./answers"
 import { useDuplicates, useInbox, useInboxLoaded, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
@@ -74,7 +75,8 @@ export function InboxPage() {
   const hold = () => current && setSelected(current.key)
   const loaded = useInboxLoaded()
   if (loaded && current && current.key !== selected) setSelected(current.key)
-  const count = waitingCount(list)
+  const archived = inbox?.archived?.length ?? 0 // waits for your OK, so it counts, as the sidebar's badge does
+  const count = waitingCount(list) + archived
   const tight = useShell().layout.tight // a narrow window: the list, then one message with a way back
   const [reading, setReading] = useState(false)
   const showList = !tight || !reading
@@ -174,11 +176,11 @@ export function InboxPage() {
       <div className="fr-panel" style={{ display: "grid", gridTemplateColumns: tight ? "minmax(0,1fr)" : "320px minmax(0,1fr)", overflow: "hidden" }}>
         {showList && (
           <div role="list" aria-label="Waiting for you" data-tour="inbox" className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, padding: `10px 8px ${dockRoom(40)}`, boxShadow: "inset -1px 0 0 color-mix(in srgb, var(--color-text) 7%, transparent)", display: "flex", flexDirection: "column", gap: 2 }}>
-            {!!inbox?.archived?.length && <Archived items={inbox.archived} />}
+            {!!archived && <Archived items={inbox?.archived ?? []} />}
             {list.map((m) => (
               <Row key={m.key} m={m} on={m.key === current?.key} answered={resolved.find((r) => m.kind === "suggestion" && r.s.id === m.s.id)} onClick={() => open(m.key)} />
             ))}
-            {!list.length && !inbox?.archived?.length && <span style={{ padding: 10, color: "var(--color-neutral-500)" }}>Nothing waiting.</span>}
+            {!list.length && !archived && <span style={{ padding: 10, color: "var(--color-neutral-500)" }}>Nothing waiting.</span>}
             {!!inbox?.set_aside?.length && <SetAside items={inbox.set_aside} />}
           </div>
         )}
@@ -194,8 +196,12 @@ export function InboxPage() {
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "60px 40px", maxWidth: 460 }}>
                 <Icon name="tray" size={28} style={{ color: "var(--color-neutral-400)" }} />
-                <H size={26}>Inbox is clear</H>
-                <span style={{ color: "var(--color-neutral-400)" }}>What needs you lands here, a message each: what only you can decide, planned time Friday can't account for, and what it finds in your mail, calendars and syllabi.</span>
+                <H size={26}>{archived ? "Only archived work is left" : "Inbox is clear"}</H>
+                <span style={{ color: "var(--color-neutral-400)" }}>
+                  {archived
+                    ? "It's in the list: work Friday put away when its time passed. OK lets it go, Bring back opens it again."
+                    : "What needs you lands here, a message each: what only you can decide, planned time Friday can't account for, and what it finds in your mail, calendars and syllabi."}
+                </span>
               </div>
             )}
           </div>
@@ -242,7 +248,7 @@ function Row({ m, on, answered, onClick }: { m: Message; on: boolean; answered?:
         </span>
       </span>
       <span style={{ fontSize: 11, color: answered ? "var(--color-accent-300)" : "var(--color-neutral-500)", whiteSpace: "nowrap", maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis", paddingTop: 2 }}>
-        {answered ? (answered.accepted ? "Accepted" : "Rejected") : r.meta}
+        {answered ? (answered.accepted ? taken(answered.s).word : "Rejected") : r.meta}
       </span>
     </button>
   )
@@ -514,7 +520,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
         {resolved ? (
           <div className="fr-well" style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px" }}>
             <Icon name={resolved.accepted ? "check-circle" : "x-circle"} size={18} style={{ color: resolved.accepted ? "var(--color-accent-300)" : "var(--color-neutral-500)" }} />
-            <span style={{ flex: 1 }}>{resolved.accepted ? "Accepted. It's in your plan." : "Rejected. It won't come back unless the source changes."}</span>
+            <span style={{ flex: 1 }}>{resolved.accepted ? taken(s).line : "Rejected. It won't come back unless the source changes."}</span>
             {resolved.commandId !== null && (
               // it waits again once Friday's list has it (answers.ts `settled`), and those answered with it
               <button className="btn btn-ghost" onClick={() => void undoAll(client, toast, [resolved.commandId as number])}>
@@ -616,15 +622,20 @@ function Effects({ id, start, end }: { id: number; start: string; end: string })
   )
 }
 
-/** After a reject: say why once, and Friday reads everything after with it (Settings → About you). */
+/** After a reject: say why once, and Friday reads everything after with it (the Rules page keeps it, About you). */
 function TellWhy({ title }: { title: string }) {
   const { add } = useNotes()
   const [text, setText] = useState("")
   const [saved, setSaved] = useState(false)
-  if (saved) return <span className="fr-kicker">Friday will remember that. Edit it in Settings → About you.</span>
-  const save = () => {
-    add(text)
+  if (saved)
+    return (
+      <span className="fr-kicker">
+        Friday will remember that. Edit it on <Link className="fr-link" to="/rules">the Rules page</Link>.
+      </span>
+    )
+  const save = async () => {
     setSaved(true)
+    setSaved(await add(text)) // refused, the line is back to try again
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

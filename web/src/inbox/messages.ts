@@ -95,7 +95,7 @@ export function rowOf(m: Message, today: string): Row {
     case "decision": {
       const d = m.decision
       const items = d.items ?? []
-      const line = items.length ? items.map((i) => `${i.title} (${lateBy(i.hours)} late)`).join(", ") : d.detail
+      const line = items.length ? items.map((i) => `${i.title} (${i.planned === false ? "not planned" : `${lateBy(i.hours)} late`})`).join(", ") : d.detail
       return { icon: DECISION_ICONS[d.kind] ?? "hand-pointing", title: d.title, line, meta: "Decide", warn: true }
     }
     case "gap":
@@ -105,7 +105,8 @@ export function rowOf(m: Message, today: string): Row {
     case "suggestion": {
       const f = m.s.input as Record<string, unknown>
       const at = (f.due ?? f.start) as string | undefined
-      const change = m.s.command === "edit" ? "A change · " : m.s.command === "drop" ? "Gone · " : ""
+      if (m.s.command === "drop") return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line: "Gone from its calendar", meta: m.s.source }
+      const change = m.s.command === "edit" ? "A change · " : ""
       const line = `${change}${at ? `${f.due ? "due " : ""}${when(at, today)}` : ((f.preset as string) ?? "To add")}`
       return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line, meta: m.s.source }
     }
@@ -118,6 +119,14 @@ export function rowOf(m: Message, today: string): Row {
     case "ask":
       return { icon: m.ask.icon, title: m.ask.title, line: m.ask.why, meta: "Question" }
   }
+}
+
+/** What became of a suggestion you took, in a word for its row and in a line: dropped, updated or added (23 Dec, the
+ * audit: an event taken off the plan said "Accepted. It's in your plan."). */
+export function taken(s: Pick<Schemas["SuggestionOut"], "command" | "duplicate_of">): { word: string; line: string } {
+  if (s.command === "drop") return { word: "Dropped", line: "Dropped. It's off your plan." }
+  if (s.command === "edit" || s.duplicate_of != null) return { word: "Updated", line: "Updated. The change is in your plan." }
+  return { word: "Accepted", line: "Accepted. It's in your plan." }
 }
 
 /** The message after `key` once it's dealt with: the next still waiting, else the one before, else none. */

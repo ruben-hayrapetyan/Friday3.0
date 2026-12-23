@@ -237,6 +237,53 @@ describe("Undo under an accepted one", () => {
   })
 })
 
+describe("what the Inbox says", () => {
+  it("counts archived work waiting for your OK, as the sidebar's badge does", async () => {
+    await open(inbox([], { archived: [{ id: 4, title: "Practice prelim", why: "Its exam was at 9am" }] }))
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
+    expect(screen.queryByText("All clear")).toBeNull()
+    expect(screen.queryByText("Inbox is clear")).toBeNull()
+  })
+
+  it("is clear when nothing waits at all", async () => {
+    await open({})
+    expect(screen.getByText("All clear")).toBeTruthy()
+    expect(screen.getByText("Inbox is clear")).toBeTruthy()
+  })
+
+  it.each([
+    ["drop", { title: "Club" }, "Drop it", "Dropped", "Dropped. It's off your plan."],
+    ["edit", { title: "Club", start: `${TODAY}T10:00`, end: `${TODAY}T11:00` }, "Update it", "Updated", "Updated. The change is in your plan."],
+  ])("says what became of a %s once it's taken", async (command, input, button, word, line) => {
+    const { user } = await open({ ...inbox([suggestion(1, "Club", { command, input }), suggestion(2, "Quiz 4")]), suggestion_effect: { event: false } })
+    await user.click(screen.getByRole("button", { name: new RegExp(`^${button}`) }))
+    await waitFor(() => expect(row("Club").textContent).toContain(word))
+    expect(row("Club").textContent).not.toContain("Accepted")
+    await user.click(row("Club"))
+    expect(await screen.findByText(line)).toBeTruthy()
+  })
+
+  it("points to where what you wrote is kept, once Friday has it", async () => {
+    const { user } = await open({ ...inbox([suggestion(1, "Club"), suggestion(2, "Quiz 4")]), settings_set: () => saved() })
+    await user.keyboard("r")
+    await user.click(row("Club"))
+    await user.type(screen.getByRole("textbox"), "I left the club{Enter}")
+    const link = await screen.findByRole("link", { name: "the Rules page" })
+    expect(link.getAttribute("href")).toContain("/rules")
+    expect(link.parentElement?.textContent).toBe("Friday will remember that. Edit it on the Rules page.") // it said Settings
+  })
+
+  it("keeps what you wrote when it's refused, and doesn't say it's remembered", async () => {
+    const { user } = await open({ ...inbox([suggestion(1, "Club"), suggestion(2, "Quiz 4")]), settings_set: () => refused("Too long") })
+    await user.keyboard("r")
+    await user.click(row("Club"))
+    await user.type(screen.getByRole("textbox"), "I left the club{Enter}")
+    await screen.findByText("Too long")
+    expect(screen.queryByText(/Friday will remember that/)).toBeNull()
+    expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("I left the club")
+  })
+})
+
 describe("copies of several tasks", () => {
   it("Keep one of each leaves out the ones just said to be different", async () => {
     const page = await open({ duplicates: { groups: [copies("Essay", 1, 2), copies("Lab", 3, 4), copies("Quiz", 5, 6)], sources: {} }, not_duplicates: () => saved(), duplicates_merge: () => saved() })
