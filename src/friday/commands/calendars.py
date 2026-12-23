@@ -21,7 +21,7 @@ from friday.sync.google_auth import LEGACY
 
 def natural(name: str) -> list[Any]:
     """ "2. To-Do" before "10. Later", ignoring case."""
-    return [(0, int(part), "") if part.isdigit() else (1, 0, part.lower()) for part in re.split(r"(\d+)", name)]
+    return [(0, int(part), "") if part.isdecimal() else (1, 0, part.lower()) for part in re.split(r"(\d+)", name)]
 
 
 @query("google_calendars")

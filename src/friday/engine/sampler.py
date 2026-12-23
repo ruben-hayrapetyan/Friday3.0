@@ -62,7 +62,7 @@ def performance_cores() -> int:
     """Performance cores on this machine (all cores where the platform doesn't tell them apart)."""
     try:
         out = subprocess.run(["sysctl", "-n", "hw.perflevel0.physicalcpu"], capture_output=True, text=True, timeout=2)
-        if out.returncode == 0 and out.stdout.strip().isdigit():
+        if out.returncode == 0 and out.stdout.strip().isdecimal():
             return int(out.stdout.strip())
     except (OSError, subprocess.SubprocessError):
         pass

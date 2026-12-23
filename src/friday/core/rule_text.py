@@ -1505,7 +1505,7 @@ def read_sleep(t: str, negated: bool) -> Reading | None:
     if not m or re.search(MOST_SLEEP, t):
         return None
     number, half = (m[1], m[2]) if m[1] else (m[3], m[4])
-    hours = (float(number) if number[0].isdigit() else WORD_HOURS[number]) + (0.5 if half else 0)
+    hours = (float(number) if number[0].isdecimal() else WORD_HOURS[number]) + (0.5 if half else 0)
     if not 3 <= hours <= 12:
         return None
     return Reading("sleep_min", "work", amount=hours, days=days_of(t))

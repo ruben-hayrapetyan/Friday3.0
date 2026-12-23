@@ -58,7 +58,7 @@ def normalize_numbers(words: list[str], numbered_words: frozenset[str]) -> list[
         elif word in ROMAN_NUMERALS and out and out[-1] in numbered_words:
             # Only right after a word like "part", so the "i" in "what i learned" stays a word.
             word = ROMAN_NUMERALS[word]
-        elif word.isdigit():
+        elif word.isdecimal():  # not isdigit(): it says yes to "❶" and "²", which int() can't read (23 Dec)
             word = str(int(word))
         out.append(word)
     return out
@@ -78,7 +78,7 @@ def identity_text(words: list[str]) -> str:
 
 
 def type_text(words: list[str]) -> str:
-    return " ".join(w for w in words if not w.isdigit())
+    return " ".join(w for w in words if not w.isdecimal())
 
 
 def similarity(a: str, b: str) -> float:

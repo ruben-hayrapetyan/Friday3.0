@@ -97,7 +97,7 @@ def shared_words(title_a: str, area_a: str | None, title_b: str, area_b: str | N
     """How much of the longer title the two share, their tags' words in and numbers out: "chem problem set 4" and
     "problem set 5" two of three. None when all they share is the tag: "essay" isn't like every "reading" of its
     course. Not `similarity`: that calls a title the same as any it's contained in, so "CS 5" was like all of CS."""
-    a, b = ({w for w in title.split() if not w.isdigit()} for title in (title_a, title_b))
+    a, b = ({w for w in title.split() if not w.isdecimal()} for title in (title_a, title_b))
     tags = area_words(area_a) | area_words(area_b)
     if a != b and not (a & b) - tags:
         return 0.0

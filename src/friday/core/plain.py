@@ -37,7 +37,7 @@ def status_of(error: BaseException) -> int | None:
             value = getattr(holder, name, None) if holder is not None else None
             if isinstance(value, int) and 100 <= value < 600:
                 return value
-            if isinstance(value, str) and value.isdigit():
+            if isinstance(value, str) and value.isdecimal():
                 return int(value)
     return None
 

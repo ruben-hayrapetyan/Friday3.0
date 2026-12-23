@@ -118,7 +118,7 @@ class Http:
             raise ConnectorError("access", f"{self.name} refused: the token can't see this (check its permissions)")
         if answer.status_code == 429:
             after = answer.headers.get("retry-after", "")
-            wait = int(after) if after.isdigit() else None
+            wait = int(after) if after.isdecimal() else None
             raise ConnectorError("rate", f"{self.name} asked Friday to slow down: it tries again later", wait)
         if answer.status_code >= 500:
             raise ConnectorError("down", f"{self.name} is having trouble ({answer.status_code}): Friday tries again")

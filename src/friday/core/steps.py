@@ -40,4 +40,4 @@ def read(raw: object) -> dict[int, list[int]]:
     """The kept picks ({"12": [3, 4]}), as ids; anything else is none."""
     if not isinstance(raw, dict):
         return {}
-    return {int(k): [int(x) for x in v] for k, v in raw.items() if str(k).isdigit() and isinstance(v, list)}
+    return {int(k): [int(x) for x in v] for k, v in raw.items() if str(k).isdecimal() and isinstance(v, list)}

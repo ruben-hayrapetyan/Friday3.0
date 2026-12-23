@@ -486,7 +486,7 @@ def pacing_of(item: Item, top: int | None, inp: BuildInput, by_id: Mapping[int, 
 
 def natural(title: str) -> list[tuple[int, int, str]]:
     """ "Chapter 9" before "Chapter 10"."""
-    return [(0, int(part), "") if part.isdigit() else (1, 0, part.lower()) for part in re.split(r"(\d+)", title)]
+    return [(0, int(part), "") if part.isdecimal() else (1, 0, part.lower()) for part in re.split(r"(\d+)", title)]
 
 
 def window(item: Item, inp: BuildInput, by_id: Mapping[int, Item], fixed: Mapping[int, Item],

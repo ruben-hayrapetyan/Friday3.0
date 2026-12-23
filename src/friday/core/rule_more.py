@@ -234,7 +234,7 @@ NUMBER = "|".join(WORD_HOURS)
 
 
 def hour_of(word: str) -> int:
-    return WORD_HOURS.get(word, int(word) if word.isdigit() else 0)
+    return WORD_HOURS.get(word, int(word) if word.isdecimal() else 0)
 
 
 # Clock times however they're written, put as the readers below take them.
@@ -364,7 +364,7 @@ def subject_left(words: str) -> str | None:
     subject = subject_of(" ".join(left))
     if subject in ("work", "deep work", "light work", "exam prep"):
         return subject
-    if len(left) > 3 or any(w in NOT_SUBJECT or w.isdigit() for w in left):
+    if len(left) > 3 or any(w in NOT_SUBJECT or w.isdecimal() for w in left):
         return None
     return None if re.search(JUNK_SUBJECT, subject) else subject
 

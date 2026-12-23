@@ -281,7 +281,7 @@ def parse_block_key(ctx: Ctx, key: str) -> tuple[int, int]:
     except ValueError:
         pass
     short = SHORT_START.match(start)
-    if not item_part.lstrip("Tt").isdigit() or short is None or short[1].lower() not in WEEKDAYS:
+    if not item_part.lstrip("Tt").isdecimal() or short is None or short[1].lower() not in WEEKDAYS:
         raise FieldError("block_key", f"{key!r} isn't a block like T42@2026-10-20T14:00 or T42@Tue14:00")
     # The nearest such weekday: the review looks back a few days, the plan ahead.
     weekday = WEEKDAYS.index(short[1].lower())
