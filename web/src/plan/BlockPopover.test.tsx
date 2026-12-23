@@ -131,6 +131,117 @@ describe("a sitting's times put right", () => {
   })
 })
 
+describe("what you chose for an event, undone", () => {
+  it("shows the choice until Friday's own answer, then goes by that, and can be chosen again", async () => {
+    const { server, sent, undone, client } = await openEvent()
+    expect(chosen()).toEqual(["I'm going"])
+    fireEvent.click(choice(/^Skip it/))
+    await settle()
+    expect(chosen(), "accepted, not read again yet").toEqual(["Skip it"])
+    vi.setSystemTime(Date.now() + 1000)
+    server.event = { ...EVENT, left_out: "skipped" } as Item
+    await act(async () => void (await client.invalidateQueries()))
+    await settle()
+    expect(chosen()).toEqual(["Skip it"])
+    await undone({ left_out: null }) // ⌘Z, the card open
+    expect(chosen()).toEqual(["I'm going"])
+    fireEvent.click(choice(/^Skip it/))
+    await settle()
+    expect(sent("event_choice")).toEqual([{ id: 20, choice: "skip" }, { id: 20, choice: "skip" }])
+  })
+  it("goes back even when undone before the page read the change", async () => {
+    const { undone } = await openEvent()
+    fireEvent.click(choice(/^Skip it/))
+    await settle()
+    await undone({})
+    expect(chosen()).toEqual(["I'm going"])
+  })
+  it("holds through a read made before Friday had it", async () => {
+    let answer = (_: unknown) => {}
+    const { client } = await openEvent(EVENT, { event_choice: () => new Promise((go) => (answer = go)) })
+    fireEvent.click(choice(/^Skip it/))
+    vi.setSystemTime(Date.now() + 1000)
+    await act(async () => void (await client.invalidateQueries())) // something else refreshed the page meanwhile
+    await settle()
+    expect(chosen()).toEqual(["Skip it"])
+    answer(answered)
+    await settle()
+    expect(chosen()).toEqual(["Skip it"])
+  })
+  it("a to-do its time was for, too: the plan's own answer once it has one, then nothing once undone", async () => {
+    const { undone, readAgain } = await openEvent({ ...EVENT, left_out: "through" } as Item)
+    fireEvent.click(screen.getByRole("button", { name: "Pick a to-do" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Essay/ }))
+    await settle()
+    expect(screen.getByText("Time for Essay")).toBeTruthy()
+    // read before the plan it makes: where the old plan has the essay isn't what came of it
+    await readAgain({ left_out: "through", holds: { id: 5, title: "Essay", elsewhere: "2026-12-23T10:00" } } as Partial<Item>)
+    expect(screen.getByText("Friday tries it here first; any work can have the rest.")).toBeTruthy()
+    await undone({ left_out: "through", holds: { id: 5, title: "Essay", here: [`${DAY}T16:00`, `${DAY}T17:00`] } } as Partial<Item>)
+    expect(screen.getByText(/^Planned here, 4pm–5pm/)).toBeTruthy()
+    await undone({ left_out: "through" })
+    expect(screen.queryByText("Time for Essay")).toBeNull()
+  })
+})
+
+describe("an event's color, from its card", () => {
+  const colorSaid = () => screen.getByRole("button", { name: /^Color: / }).getAttribute("aria-label")
+  const pick = (name: string) => {
+    if (!screen.queryByRole("radio", { name })) fireEvent.click(screen.getByRole("button", { name: /^Color: / }))
+    fireEvent.click(screen.getByRole("radio", { name }))
+  }
+  it("shows on the calendar with the card, before Friday answers", async () => {
+    await openEvent(EVENT, { edit: never })
+    expect(calendar()).toBe("Lecture: automatic, on")
+    pick("Ochre")
+    await settle()
+    expect(calendar()).toBe("Lecture: yellow, on")
+    expect(colorSaid()).toBe("Color: Ochre")
+  })
+  it("goes back in both when Friday refuses it, and when it's undone", async () => {
+    await openEvent(EVENT, { edit: () => refused("Friday couldn't save that", 500) })
+    pick("Ochre")
+    await settle()
+    expect([calendar(), colorSaid()]).toEqual(["Lecture: automatic, on", "Color: Unmarked"])
+    cleanup()
+    const { undone } = await openEvent()
+    pick("Ochre")
+    await settle()
+    expect(colorSaid()).toBe("Color: Ochre")
+    await undone({})
+    expect(colorSaid()).toBe("Color: Unmarked")
+  })
+})
+
+describe("an optional event's choices", () => {
+  const GYM = { ...EVENT, id: 21, title: "Gym", optional: true, going: false, gives_way_to: "Essay" } as unknown as Item
+  it("going, or not after all, is one change, so one undo takes it back", async () => {
+    const { sent } = await openEvent(GYM)
+    expect(chosen()).toEqual([])
+    fireEvent.click(choice(/^I'm going/))
+    await settle()
+    expect(calendar(), "no longer asking Skip?").toBe("Gym: automatic, on")
+    expect([sent("event_choice"), sent("event_keep")]).toEqual([[{ id: 21, choice: "going" }], []])
+    cleanup()
+    const kept = await openEvent({ ...GYM, going: true, gives_way_to: null } as unknown as Item)
+    expect(chosen()).toEqual(["I'm going"])
+    fireEvent.click(choice(/^Work through it/))
+    await settle()
+    expect([kept.sent("event_choice"), kept.sent("event_keep")]).toEqual([[{ id: 21, choice: "through" }], []])
+  })
+  it("Let Friday decide gives it back, and undone, it's yours again", async () => {
+    const { sent, undone } = await openEvent({ ...GYM, going: true, gives_way_to: null } as unknown as Item)
+    fireEvent.click(screen.getByRole("button", { name: "Let Friday decide" }))
+    await settle()
+    expect(sent("event_keep")).toEqual([{ id: 21, going: false }])
+    expect(chosen(), "at once").toEqual([])
+    await undone({ going: false } as unknown as Partial<Item>)
+    expect(chosen()).toEqual([])
+    await undone({ going: true } as unknown as Partial<Item>)
+    expect(chosen()).toEqual(["I'm going"])
+  })
+})
+
 describe("a to-do's card while it's timed", () => {
   const left = () => screen.getByTestId("estimate-text").textContent
   const timer = (item_id: number, minutes: number) => ({ item_id, title: `${item_id}`, elapsed_s: minutes * 60, started: `${DAY}T14:00` }) as unknown as Schemas["TimerOut"]
