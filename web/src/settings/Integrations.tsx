@@ -39,7 +39,11 @@ export function Integrations() {
         <Icon name="download-simple" size={18} />
         <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
           <span style={{ fontWeight: 500 }}>Back up</span>
-          <span className="fr-kicker">Your tasks, tags, rules and history in one file. To restore, copy it into Friday’s data folder.</span>
+          <span className="fr-kicker">Your tasks, tags, rules and history in one file.</span>
+          {/* the steps that do it (23 Dec, the audit: "copy it into Friday's data folder", where a file of that name is never read) */}
+          <span className="fr-kicker" style={{ textWrap: "pretty" }}>
+            To restore one: quit Friday, open its data folder (~/Library/Application Support/Friday on a Mac), move friday.db, friday.db-wal and friday.db-shm out of it, put the backup there, named friday.db, then open Friday.
+          </span>
         </span>
         <a className="btn btn-secondary" href="/api/backup" download style={{ fontSize: 12, color: "var(--color-text)" }}>
           Download
