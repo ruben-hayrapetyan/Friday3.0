@@ -123,15 +123,30 @@ function useNudge(): (by: number) => void {
 }
 
 function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; drawer: number; aside: boolean }) {
-  const calendar = useCalendar(addDays(first, -1), view + 1).data
-  const plan = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`).data
+  const days = useCalendar(addDays(first, -1), view + 1)
+  const planned = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`)
+  const calendar = days.data
+  const plan = planned.data
   const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
   useEffect(() => {
     if (calendar) followServer(calendar.now)
   }, [calendar])
   const w = useWhatIf()
   const trying = w.on
-  if (!calendar || !plan) return <div className="fr-panel" />
+  if (!calendar || !plan) {
+    return (
+      <div className="fr-panel">
+        {(days.isError || planned.isError) && (
+          <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 24 }}>
+            <span style={{ color: "var(--color-neutral-300)" }}>Couldn’t read these days.</span>
+            <button className="btn btn-secondary" onClick={() => (days.refetch(), planned.refetch())}>
+              Try again
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
   // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
   // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
   const away = view === 1 ? calendar.days.find((d) => d.date === first)?.vacation : undefined

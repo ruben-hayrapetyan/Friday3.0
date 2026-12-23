@@ -133,3 +133,20 @@ describe("the arrow keys on a selected block", () => {
     expect((await press(block("14:30", "15:30"), "ArrowUp")).pins).toHaveLength(1)
   })
 })
+
+describe("days that can't be read", () => {
+  it("say so, and read again when asked", async () => {
+    let down = true
+    const page = await open({ answers: { calendar: (a: Asked) => (down ? refused("Something went wrong inside Friday.", 500) : calendar(a)) } })
+    const said = await screen.findByText("Couldn’t read these days.")
+    down = false
+    fireEvent.click(within(said.closest(".fr-panel") as HTMLElement).getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(document.querySelector('[data-tour="calendar"]')).not.toBeNull())
+    expect(screen.queryByText("Couldn’t read these days.")).toBeNull()
+    expect(page.asked.filter((a) => a.name === "calendar").length).toBeGreaterThan(1)
+  })
+  it("say nothing while they're on their way", async () => {
+    await open({ answers: { calendar: never } })
+    expect(screen.queryByText("Couldn’t read these days.")).toBeNull()
+  })
+})
