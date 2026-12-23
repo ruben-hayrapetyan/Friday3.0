@@ -8,7 +8,7 @@ State, all arrays mutated in place:
   measure_value[m]      value of measure m's linear expression
   group_count[g]        occupied members of any-of group g
   stage_value[k]        exact integer stage values: deadlines, wellbeing, preferences
-  day_units[d]          units placed on planning day d
+  day_units[d]          units placed on planning day d that count toward its most (`capped`: a meal's don't)
   item_violations[i]    cached wall-violation count of item i, the same count `check()` gives
   log_slot, log_owner   every owner change of the current move, so it can be undone
   counters              [0] log length, [1] sum of item_violations
@@ -162,7 +162,8 @@ def leave_slot(M, st, i, s):
     old = st.placed[i]
     st.placed[i] = old - u
     placed_changed(M, st, i, old, old - u)
-    st.day_units[M.day[s]] -= u
+    if M.capped[i]:
+        st.day_units[M.day[s]] -= u
 
 
 @kernel
@@ -182,7 +183,8 @@ def enter_slot(M, st, i, s):
     old = st.placed[i]
     st.placed[i] = old + u
     placed_changed(M, st, i, old, old + u)
-    st.day_units[M.day[s]] += u
+    if M.capped[i]:
+        st.day_units[M.day[s]] += u
 
 
 @kernel

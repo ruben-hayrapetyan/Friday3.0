@@ -16,14 +16,16 @@ from friday.core.time import UNIT_MIN, format_local, format_utc, parse_utc, to_l
 from friday.engine.construct import prepare_start
 from friday.engine.evaluate import evaluate
 from friday.engine.executor import provisional_plan
+from friday.engine.problem import Problem
 from friday.engine.repair import deadline_value, repair
 from friday.engine.scheduler import deadline_fallback
 from friday.planner.assemble import AssembledPlan, PlannedBlock, assemble, late_hours, planned_blocks
 from friday.planner.build import BuildInput, build_problem, key_of, scheduler_config
+from friday.planner.build import held as slots_of
 from friday.planner.learning import learnable
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
-from friday.planner.snapshot import Snapshot, at_your_weights, read_snapshot, take_snapshot
+from friday.planner.snapshot import PinRow, Snapshot, at_your_weights, read_snapshot, take_snapshot
 from friday.planner.solve import solve
 from friday.planner.store import current_plan, generation, kv_get, kv_set
 
@@ -98,11 +100,18 @@ def write_plan(
             "UPDATE plans SET status = 'replaced' WHERE user_id = ? AND status IN ('current', 'waiting')",
             [snapshot.user_id],
         )
-        if snapshot.next_stability is not None:
-            conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'next_stability'", [snapshot.user_id])
-        if snapshot.cold_once:
-            conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'next_cold'", [snapshot.user_id])
-    report = plan.report | {"settings_version": plan.settings_version}
+        # Used, unless something changed while this was planned: the next replan is for that, and may have been asked
+        # for loosely or afresh too (23 Dec, the audit: a second rule changed as the first one's plan was about to be
+        # saved had its loosening taken away, so its plan held on to the old one).
+        if generation(conn, snapshot.user_id) == plan.generation:
+            conn.execute(
+                "DELETE FROM kv WHERE user_id = ? AND key IN ('next_stability', 'next_cold')", [snapshot.user_id]
+            )
+    # Nothing deleted while Friday planned (an add undone, a repeat's times made again) is in the plan: saving its
+    # blocks broke in the database, and the plan was lost (23 Dec). The next plan, already asked for, sees the change.
+    there = {r[0] for r in conn.execute("SELECT id FROM items WHERE user_id = ?", [snapshot.user_id])}
+    late = {k: hours for k, hours in plan.report.get("late_hours", {}).items() if int(k) in there}
+    report = plan.report | {"settings_version": plan.settings_version, "late_hours": late}
     plan_id = int(
         conn.execute(
             "INSERT INTO plans (user_id, created_utc, generation, reason, status, stage_values, solve_seconds, "
@@ -123,9 +132,6 @@ def write_plan(
     # The day's past blocks carry over: a replan mustn't lose what was planned earlier. Not while you were asleep or
     # getting ready this morning, nor since tonight's "Done with work" or "Going to bed" (`away`): that didn't happen.
     past = past_blocks(conn, saved, snapshot.now_utc, away(snapshot))
-    # Nor is anything deleted while Friday planned (an add undone, a repeat's times made again) in the plan: saving its
-    # blocks broke in the database, and the plan was lost (23 Dec). The next plan, already asked for, sees the change.
-    there = {r[0] for r in conn.execute("SELECT id FROM items WHERE user_id = ?", [snapshot.user_id])}
     conn.executemany(
         "INSERT INTO blocks (plan_id, user_id, item_id, start_utc, end_utc, cost, tentative) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -144,7 +150,7 @@ def write_plan(
         ],
     )
     if plan.status == "current":
-        remember_late(conn, snapshot.user_id, report.get("late_hours", {}), snapshot.now_utc)
+        remember_late(conn, snapshot.user_id, late, snapshot.now_utc)
     if plan.status == "current" and saved is not None:
         record_drag(conn, snapshot, json.loads(saved["report"]), report)
     return plan_id
@@ -289,7 +295,7 @@ def lock_conflicts(snapshot: Snapshot, plan: AssembledPlan) -> list[dict]:
         return []
     titles = {i.id: i.title for i in snapshot.items}
     out = []
-    for pin in locked[:MAX_PIN_CHECKS]:
+    for pin in likeliest(locked, snapshot, late):
         _, freed = quick_late(with_pins_preferred({pin.id})(inp), with_fallback=False)
         sooner = {k: v - freed.get(k, 0.0) for k, v in late.items() if k != pin.item_id}
         later = sum(v - late.get(k, 0.0) for k, v in freed.items() if k != pin.item_id and v > late.get(k, 0.0))
@@ -309,6 +315,19 @@ def lock_conflicts(snapshot: Snapshot, plan: AssembledPlan) -> list[dict]:
                 }
             )
     return out
+
+
+def likeliest(locked: list[PinRow], snapshot: Snapshot, late: dict[int, float]) -> list[PinRow]:
+    """The locks worth trying, MAX_PIN_CHECKS at most: of more, the longest of those before the late work is done, in
+    the order they were made (23 Dec, the audit: only the ten oldest were tried, so with more than that ahead, the one
+    you'd just made was never asked about, and one on another day was)."""
+    if len(locked) <= MAX_PIN_CHECKS:
+        return locked
+    dues = {i.id: parse_utc(i.due_utc) for i in snapshot.items if i.due_utc}
+    done_by = max((dues[k] + round(h * 60) for k, h in late.items() if k in dues), default=None)
+    near = [p for p in locked if done_by is None or p.start_utc < done_by]
+    tried = {p.id for p in sorted(near, key=lambda p: p.start_utc - p.end_utc)[:MAX_PIN_CHECKS]}
+    return [p for p in locked if p.id in tried]
 
 
 def provisional(
@@ -346,14 +365,30 @@ def placement(
     previous: dict[str, list[int]] = {}
     for block in snapshot.plan_blocks:
         if key_of(block.item_id) in problem.items:
-            previous.setdefault(key_of(block.item_id), []).extend(grid.slots_in(block.start_utc, block.end_utc))
+            previous.setdefault(key_of(block.item_id), []).extend(slots_of(grid, block.start_utc, block.end_utc))
     left = {
-        key_of(i): {s for lo, hi in spans for s in grid.slots_in(lo, hi)} for i, spans in (moved_from or {}).items()
+        key_of(i): {s for lo, hi in spans for s in slots_of(grid, lo, hi)} for i, spans in (moved_from or {}).items()
     }
+    first_sitting(problem, {key_of(i) for i in changed}, previous)
     plan = provisional_plan(problem, {k: tuple(v) for k, v in previous.items()}, {key_of(i) for i in changed}, left)
     blocks, _ = planned_blocks(problem, plan, priced=False)
     titles = {i.id: i.title for i in snapshot.items}
     return snapshot.generation, blocks, [block_out(snapshot.settings, b, titles.get(b.item_id, "")) for b in blocks]
+
+
+FIRST_SITTING = 8  # units, two hours: what's shown at first of work due after the plan's days
+
+
+def first_sitting(problem: Problem, changed: set[str], previous: dict[str, list[int]]) -> None:
+    """Work due after the plan's days shows as what it has already, or one sitting, until the solve gives each week its
+    share (23 Dec, the audit: 20 hours due in six weeks showed as three full days, then went)."""
+    grid = problem.grid
+    for key in sorted(changed & problem.items.keys()):
+        item = problem.items[key]
+        if item.amount != "fixed" or item.shape == "one_sitting" or (item.due_utc or 0) <= grid.horizon_end:
+            continue
+        has = sum(int(grid.units[s]) for s in {*previous.get(key, ()), *item.locked, *item.preferred, *item.held})
+        item.need = min(item.need, max(has, item.min_chunk, min(FIRST_SITTING, item.max_chunk or FIRST_SITTING)))
 
 
 def keep_provisional(conn: sqlite3.Connection, user_id: int, made_at: int, blocks: list[PlannedBlock]) -> None:
@@ -368,16 +403,15 @@ def keep_provisional(conn: sqlite3.Connection, user_id: int, made_at: int, block
     )
 
 
-def ahead(conn: sqlite3.Connection, user_id: int, saved: dict | None) -> list[PlannedBlock] | None:
-    """The quick placement made since the saved plan, while its replan hasn't landed; None when the saved plan is
-    current, or a change came from somewhere that doesn't place (a job, the command line)."""
-    now = generation(conn, user_id)
-    if saved is not None and saved["generation"] >= now:
-        return None
+def ahead(conn: sqlite3.Connection, user_id: int, saved: dict | None) -> tuple[int, list[PlannedBlock]] | None:
+    """The quick placement made since the saved plan, while its replan hasn't landed: the generation it has seen, and
+    its blocks. None when the saved plan is as new. One change behind, it's still nearer than the saved plan (23 Dec,
+    the audit: a sync or a job changing something, which places nothing itself, sent the block you'd just moved back to
+    its old place until the replan)."""
     kept = kv_get(conn, "provisional", None, user_id)
-    if not kept or kept.get("generation") != now:
+    if not kept or (saved is not None and saved["generation"] >= kept.get("generation", 0)):
         return None
-    return [
+    return kept["generation"], [
         PlannedBlock(i, start, end, {}, bool(tentative), pinned) for i, start, end, pinned, tentative in kept["blocks"]
     ]
 

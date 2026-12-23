@@ -26,9 +26,6 @@ enum Look {
     static var accent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.accentHex(worn.accentHue, light: false)) }
     /// The theme: dark, light, or the phone's own.
     static var scheme: ColorScheme? { Ink.dark(worn.theme).map { $0 ? .dark : .light } }
-    /// Words on a solid block: the page's ink (the Mac's --fr-ink).
-    static let onSolid = paper(0xfbfbf8, 0x0f1113)
-
     /// Wear `look` (none: the Mac's defaults); true, so a view can say `let _ = Look.wear(...)` as it draws.
     @discardableResult static func wear(_ look: Snapshot.LookOut?) -> Bool {
         let look = look ?? .standard

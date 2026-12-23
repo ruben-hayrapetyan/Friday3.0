@@ -13818,7 +13818,7 @@
   },
   "/api/q/mac_writes": {
    "get": {
-    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title",
+    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
     "operationId": "mac_writes",
     "responses": {
      "200": {
@@ -17091,7 +17091,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/BatchOut"
      },
      "provisional": {
       "anyOf": [
@@ -17166,6 +17166,29 @@
      "batch"
     ],
     "title": "BatchInput"
+   },
+   "BatchOut": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "waiting": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Waiting",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message"
+    ],
+    "title": "BatchOut",
+    "description": "A batch accepted: which of it couldn't be, still in your Inbox (`message` says why)."
    },
    "BeatFinish": {
     "properties": {
@@ -18072,6 +18095,14 @@
        }
       ],
       "title": "Late Hours Before"
+     },
+     "late": {
+      "items": {
+       "$ref": "#/components/schemas/LateChange"
+      },
+      "type": "array",
+      "title": "Late",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -23994,6 +24025,42 @@
      "result"
     ],
     "title": "LateAcceptResult"
+   },
+   "LateChange": {
+    "properties": {
+     "item_id": {
+      "type": "integer",
+      "title": "Item Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "hours": {
+      "type": "number",
+      "title": "Hours"
+     },
+     "before": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "item_id",
+     "title",
+     "hours"
+    ],
+    "title": "LateChange",
+    "description": "Hard work a plan finishes after its due; two can share a name, so each is told apart by its item (23 Dec)."
    },
    "LateItem": {
     "properties": {
@@ -36960,25 +37027,25 @@
      },
      "normal_hours": {
       "type": "number",
-      "maximum": 16.0,
+      "maximum": 24.0,
       "minimum": 1.0,
       "title": "Normal Hours"
      },
      "most_hours": {
       "type": "number",
-      "maximum": 16.0,
-      "minimum": 1.0,
+      "maximum": 24.0,
+      "minimum": 0.0,
       "title": "Most Hours"
      },
      "focus_hours": {
       "type": "number",
-      "maximum": 8.0,
-      "minimum": 0.5,
+      "maximum": 24.0,
+      "exclusiveMinimum": 0.0,
       "title": "Focus Hours"
      },
      "evening_free": {
       "type": "number",
-      "maximum": 6.0,
+      "maximum": 24.0,
       "minimum": 0.0,
       "title": "Evening Free"
      },
@@ -36989,13 +37056,13 @@
      },
      "weekend_free": {
       "type": "number",
-      "maximum": 13.0,
+      "maximum": 24.0,
       "minimum": 0.0,
       "title": "Weekend Free"
      },
      "finish_early_days": {
       "type": "integer",
-      "maximum": 7.0,
+      "maximum": 60.0,
       "minimum": 0.0,
       "title": "Finish Early Days"
      },
@@ -43648,6 +43715,8 @@
        "add",
        "edit",
        "series_add",
+       "series_edit",
+       "series_delete",
        "shove",
        "rule_add",
        "pin",
@@ -43809,6 +43878,31 @@
     ],
     "title": "WhatIfKeepInput"
    },
+   "WhatIfKept": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "made": {
+      "items": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "type": "array",
+      "title": "Made"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message",
+     "made"
+    ],
+    "title": "WhatIfKept"
+   },
    "WhatIfOut": {
     "properties": {
      "plan": {
@@ -43925,7 +44019,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/WhatIfKept"
      },
      "provisional": {
       "anyOf": [

@@ -70,8 +70,10 @@ export function useShownPlan(start: string, end: string, { quiet = false } = {})
   const real = usePending(fetched)
   const w = useWhatIf()
   const trial = useTrial(useShell().today)
+  // your real plan of the days a try plans: what "moved from" is said against, whatever week is on screen
+  const was = useQuery({ queryKey: ["plan", trial.start, trial.end], queryFn: () => planWithHidden(trial.start, trial.end), enabled: w.on && w.changes.length > 0 })
   if (!w.on || !w.changes.length || !real.data) return real
   // While trying: the latest answer with the changes made since drawn at once (whatif/store.trialView).
-  const view = trialView(real.data, trial.out, w.changes, trial.answered)
+  const view = trialView(real.data, trial.out, w.changes, trial.answered, { range: { start: trial.start, end: trial.end }, was: was.data ?? null })
   return { ...real, data: { ...withShown(within(view, start, end), s), tried: view.tried } }
 }

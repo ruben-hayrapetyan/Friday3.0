@@ -113,8 +113,12 @@ def switch_pace(
     pace_name: str | None,
     end_date: date | None,
     default_pace: str,
+    weekly: Mapping[str, str] | None = None,
 ) -> list[PacePeriod]:
-    """The periods after switching from today on. Switching to the default pace just ends the current one."""
+    """The periods after switching from today on. Switching to the default pace just ends the current one, unless a
+    day of it is at another pace every week (`weekly`): then it's kept for those dates like any other pace (23 Dec, the
+    audit: with Wednesdays at Easy, "Normal for today" changed nothing). With no end it's never kept: that would
+    switch the week's own paces off for good."""
     yesterday = today - timedelta(days=1)
     kept = []
     for period in periods:
@@ -122,9 +126,17 @@ def switch_pace(
             kept.append(period)
         elif period.start_date < today:
             kept.append(replace(period, end_date=yesterday))
-    if pace_name == default_pace:
+    if pace_name == default_pace and not week_differs(today, end_date, weekly or {}, default_pace):
         return kept
     return kept + [PacePeriod(pace_name, dials, today, end_date)]
+
+
+def week_differs(start: date, end: date | None, weekly: Mapping[str, str], default_pace: str) -> bool:
+    """Whether a day from `start` to `end` has a pace of its own every week, other than the default."""
+    if end is None:
+        return False
+    days = (start + timedelta(days=n) for n in range(min(7, (end - start).days + 1)))
+    return any(weekly.get(WEEKDAYS[d.weekday()], default_pace) != default_pace for d in days)
 
 
 def pace_label(dials: Dials, paces: dict[str, Dials]) -> str:

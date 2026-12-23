@@ -549,7 +549,7 @@ class CliClient:
                 args += ["--json-schema", json.dumps(schema)]
             out = asked(self.run, self.path, args, input=prompt, cwd=here)
         if out.returncode != 0:
-            raise CommandFailed(f"claude exited {out.returncode}: {(out.stderr or out.stdout).strip()[:300]}")
+            raise CommandFailed(f"claude exited {out.returncode}: {reason_given(out.stdout, out.stderr)[:300]}")
         envelope = json.loads(out.stdout)
         if not isinstance(envelope, dict) or envelope.get("is_error"):  # ended well, but said it failed
             said = envelope.get("result") if isinstance(envelope, dict) else envelope
@@ -557,6 +557,17 @@ class CliClient:
         structured = envelope.get("structured_output")
         text = json.dumps(structured) if structured is not None else str(envelope.get("result", ""))
         return answered(text, envelope.get("usage"))
+
+
+def reason_given(stdout: str, stderr: str) -> str:
+    """Why the command failed: the `result` of the JSON it prints whole, else what it wrote (23 Dec, the audit: the
+    JSON itself was shown, cut off before its reason: "Not logged in")."""
+    try:
+        envelope = json.loads(stdout)
+    except ValueError:
+        envelope = None
+    said = envelope.get("result") if isinstance(envelope, dict) else None
+    return str(said or stderr.strip() or stdout).strip()
 
 
 class CodexClient:

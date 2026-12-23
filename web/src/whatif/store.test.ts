@@ -126,3 +126,217 @@ describe("What if", () => {
     expect(seen.day_hours).toEqual({ "2026-10-19": 1 })
   })
 })
+
+// 23 Dec, the audit, on What if
+describe("taking a change out takes what was about it too", () => {
+  beforeEach(() => {
+    whatIf.stop()
+    whatIf.start()
+  })
+
+  it("the move of a tried to-do goes with it, not to the next one", () => {
+    whatIf.stage("add", { text: "essay ~3h due thu 5pm" })
+    whatIf.stage("add", { text: "laundry ~1h" })
+    whatIf.learned(staged(), answer([[500], [501]]))
+    whatIf.stage("pin", { id: 500, start: "2026-10-23T07:00" })
+    whatIf.stage("pin", { id: 501, start: "2026-10-23T12:00" })
+    whatIf.remove(0) // it was: laundry pinned at the time chosen for the essay
+    expect(staged().map((c) => [c.command, c.input.text ?? c.input.id])).toEqual([["add", "laundry ~1h"], ["pin", placeholder(0)]])
+    expect(staged()[1].input.start).toBe("2026-10-23T12:00")
+  })
+
+  it("and what depended on that, in every way a change names an item", () => {
+    whatIf.stage("add", { text: "essay" })
+    whatIf.learned(staged(), answer([[500]]))
+    whatIf.stage("add", { text: "outline", depends_on_id: 500 })
+    whatIf.learned(staged(), answer([[500], [600]]))
+    whatIf.stage("edit", { id: 600, title: "Outline" })
+    whatIf.stage("pin", { item_id: 500 })
+    whatIf.stage("edit", { ids: [7, 500] })
+    whatIf.stage("drop", { id: 7 }) // a real one: stays
+    whatIf.remove(0)
+    expect(staged().map((c) => c.command)).toEqual(["drop"])
+  })
+
+  it("⌘Z takes back only the last", () => {
+    whatIf.stage("add", { text: "essay" })
+    whatIf.learned(staged(), answer([[500]]))
+    whatIf.stage("pin", { id: 500 })
+    whatIf.undoLast()
+    expect(staged().map((c) => c.command)).toEqual(["add"])
+  })
+})
+
+describe("the whole repeat, changed or deleted, is tried too", () => {
+  beforeEach(() => {
+    whatIf.stop()
+    whatIf.start()
+    whatIf.here(true)
+  })
+  const gym = (id: number, day: string) => ({ ...event(id, "Gym", `${day}T07:00`, `${day}T08:00`), series_id: 4 }) as Plan["fixed"][number]
+
+  it("staged, never sent, and never taken off its calendar", () => {
+    expect(whatIf.stages("series_delete")).toBe(true)
+    expect(whatIf.stages("series_edit")).toBe(true)
+    whatIf.stage("series_delete", { id: 4, from_id: 81, from_calendar: true })
+    expect(staged()[0]).toEqual({ command: "series_delete", input: { id: 4, from_id: 81 } })
+  })
+
+  it("a repeat's own number is never taken for an item's", () => {
+    whatIf.stage("add", { title: "Coffee" })
+    whatIf.learned(staged(), answer([[4]]))
+    whatIf.stage("series_edit", { id: 4, every: "tue" })
+    expect(staged()[1].input.id).toBe(4)
+    whatIf.remove(0)
+    expect(staged().map((c) => c.input.id)).toEqual([4])
+  })
+
+  it("its times from that one on fade at once, and stay faded when the answer has none", () => {
+    const real = plan([gym(80, "2026-10-20"), gym(81, "2026-10-21"), gym(82, "2026-10-22"), event(9, "Club", "2026-10-22T18:00", "2026-10-22T19:00")])
+    const changes: Change[] = [{ command: "series_delete", input: { id: 4, from_id: 81 } as never }]
+    expect(trialView(real, undefined, changes, 0).tried?.gone).toEqual(new Set([81, 82]))
+    const view = trialView(real, answer([[]], { fixed: [real.fixed[0], real.fixed[3]] }), changes, 1)
+    expect(view.tried?.gone).toEqual(new Set([81, 82]))
+    expect(view.fixed.map((f) => f.id).sort()).toEqual([80, 81, 82, 9])
+    expect(view.tried?.goneBy.get(82)).toBe(0) // a click on a faded one brings the repeat back
+  })
+
+  it("a break can't be tried: it's held back with why, never saved for real", () => {
+    for (const name of ["vacation_add", "vacation_edit", "vacation_delete"]) expect(whatIf.holdsBack(name)).toMatch(/What if can’t try a break/)
+    expect(whatIf.holdsBack("add")).toBeNull()
+    expect(whatIf.holdsBack("done")).toBeNull()
+    whatIf.here(false) // on another page it saves, as everything does
+    expect(whatIf.holdsBack("vacation_add")).toBeNull()
+  })
+})
+
+describe("the calendar beside the trial", () => {
+  const RANGE = { start: "2026-10-19T00:00", end: "2026-11-10T00:00" }
+  const lecture = (id: number, day: string) => event(id, "Lecture", `${day}T09:00`, `${day}T10:00`)
+
+  it("keeps your real days outside what was planned", () => {
+    const real = { ...plan([lecture(1, "2026-10-17"), lecture(2, "2026-10-20"), lecture(3, "2027-01-18")], [block(5, "2026-10-17T10:00", "2026-10-17T11:00"), block(6, "2026-10-20T10:00", "2026-10-20T11:00")]), day_hours: { "2026-10-17": 1, "2026-10-20": 1 } } as Plan
+    const out = answer([[]], { fixed: [lecture(2, "2026-10-20")], blocks: [block(6, "2026-10-20T13:00", "2026-10-20T14:00")], day_hours: { "2026-10-20": 2 } })
+    const view = trialView(real, out, [{ command: "add", input: { text: "essay" } as never }], 1, { range: RANGE })
+    expect(view.fixed.map((f) => f.id).sort()).toEqual([1, 2, 3])
+    expect(view.blocks.map((b) => [b.item_id, b.start])).toEqual([[6, "2026-10-20T13:00"], [5, "2026-10-17T10:00"]])
+    expect(view.day_hours).toEqual({ "2026-10-17": 1, "2026-10-20": 2 })
+  })
+
+  it("one across the range's edge is drawn once", () => {
+    const trip = event(4, "Trip", "2026-10-18T12:00", "2026-10-20T12:00")
+    const view = trialView(plan([trip]), answer([[]], { fixed: [trip] }), [{ command: "add", input: { text: "x" } as never }], 1, { range: RANGE })
+    expect(view.fixed.map((f) => f.id)).toEqual([4])
+  })
+
+  it("an event tried further off than that stays drawn once the answer is in", () => {
+    const changes: Change[] = [
+      { command: "add", input: { title: "Ski trip", when: "fixed", start: "2027-01-19T09:00", end: "2027-01-19T17:00" } as never },
+      { command: "edit", input: { id: 3, start: "2027-01-20T09:00", end: "2027-01-20T10:00" } as never },
+    ]
+    const real = plan([lecture(3, "2027-01-18")])
+    const view = trialView(real, answer([[700], []], {}, [[], [3]]), changes, 2, { range: RANGE })
+    expect(view.fixed.map((f) => [f.id, f.title, f.start])).toEqual([[3, "Lecture", "2027-01-20T09:00"], [700, "Ski trip", "2027-01-19T09:00"]])
+    expect(view.tried?.made).toEqual(new Set([700]))
+    expect(view.tried?.changed.has(3)).toBe(true)
+    expect(view.tried?.pending).toBe(false)
+  })
+
+  it("one moved from further off into those days is where the answer has it, once", () => {
+    const changes: Change[] = [{ command: "edit", input: { id: 3, start: "2026-10-21T09:00", end: "2026-10-21T10:00" } as never }]
+    const view = trialView(plan([lecture(3, "2027-01-18")]), answer([[]], { fixed: [lecture(3, "2026-10-21")] }), changes, 1, { range: RANGE })
+    expect(view.fixed.map((f) => [f.id, f.start])).toEqual([[3, "2026-10-21T09:00"]])
+  })
+})
+
+describe("a tried item changed again shows at once", () => {
+  const coffee: Change = { command: "add", input: { title: "Coffee", when: "fixed", start: "2026-12-24T14:00", end: "2026-12-24T15:00" } as never }
+  const out = answer([[700, 701]], { fixed: [event(700, "Coffee", "2026-12-24T14:00", "2026-12-24T15:00")], blocks: [block(701, "2026-12-24T10:00", "2026-12-24T11:00")] })
+  it("moved, by its place among the changes", () => {
+    const view = trialView(plan(), out, [coffee, { command: "edit", input: { id: placeholder(0), start: "2026-12-24T18:00", end: "2026-12-24T19:00" } as never }], 1)
+    expect(view.fixed.map((f) => [f.id, f.start])).toEqual([[700, "2026-12-24T18:00"]])
+    expect(view.tried?.changed.has(700)).toBe(true)
+  })
+  it("a block of it placed elsewhere, and one of it deleted", () => {
+    const pinned = trialView(plan(), out, [coffee, { command: "pin", input: { id: placeholder(0, 1), start: "2026-12-24T20:00", end: "2026-12-24T21:00", from_start: "2026-12-24T10:00" } as never }], 1)
+    expect(pinned.blocks[0].start).toBe("2026-12-24T20:00")
+    expect(trialView(plan(), out, [coffee, { command: "drop", input: { id: placeholder(0) } as never }], 1).tried?.gone.has(700)).toBe(true)
+  })
+  it("before any answer, by the place it's drawn with", () => {
+    const view = trialView(plan(), undefined, [coffee, { command: "edit", input: { id: placeholder(0), start: "2026-12-24T18:00", end: "2026-12-24T19:00" } as never }], 0)
+    expect(view.fixed.map((f) => [f.id, f.start])).toEqual([[placeholder(0), "2026-12-24T18:00"]])
+  })
+})
+
+describe("moved from is said only of what moved", () => {
+  const RANGE = { start: "2026-12-22T00:00", end: "2027-01-13T00:00" }
+  const daily = (days: string[], past: string[] = []) => days.map((d) => ({ ...block(7, `${d}T14:00`, `${d}T15:00`), ...(past.includes(d) ? { state: "done" } : {}) }) as Plan["blocks"][number])
+  const all = daily(["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29"], ["2026-12-22"])
+  const changes: Change[] = [{ command: "add", input: { text: "laundry" } as never }]
+  const was = plan([], all)
+  it("nothing moved: nothing says so, on any page", () => {
+    const out = answer([[]], { blocks: all })
+    for (const page of [daily(["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23"], ["2026-12-20", "2026-12-21", "2026-12-22"]), daily(["2026-12-28", "2026-12-29"]), daily(["2027-01-18"])])
+      expect([...(trialView(plan([], page), out, changes, 1, { range: RANGE, was }).tried?.moved ?? [])]).toEqual([])
+  })
+  it("one that moved to next week says from where, on next week's page too", () => {
+    const out = answer([[]], { blocks: daily(["2026-12-22", "2026-12-28", "2026-12-29"], ["2026-12-22"]) })
+    expect(trialView(plan([], daily(["2026-12-28", "2026-12-29"])), out, changes, 1, { range: RANGE, was }).tried?.moved.get(7)).toBe("2026-12-23T14:00")
+  })
+  it("while your real plan of those days is still being read, it says nothing", () => {
+    expect(trialView(plan([], daily(["2026-12-28"])), answer([[]], { blocks: all }), changes, 1, { range: RANGE, was: null }).tried?.moved.size).toBe(0)
+  })
+  it("before the answer, a block just moved is said against the page it's on", () => {
+    const pin: Change = { command: "pin", input: { id: 7, start: "2026-12-28T18:00", end: "2026-12-28T19:00", from_start: "2026-12-28T14:00" } as never }
+    const page = daily(["2026-12-28", "2026-12-29"])
+    expect(trialView(plan([], page), undefined, [pin], 0, { range: RANGE, was }).tried?.moved.get(7)).toBe("2026-12-28T14:00")
+    expect(trialView(plan([], page), undefined, changes, 0, { range: RANGE, was }).tried?.moved.size).toBe(0)
+  })
+})
+
+describe("keeping", () => {
+  beforeEach(() => {
+    whatIf.stop()
+    whatIf.start()
+    whatIf.stage("add", { text: "coffee" })
+    whatIf.stage("add", { text: "laundry" })
+  })
+
+  it("sends the changes once however often it's pressed", async () => {
+    const answers: ((made: number[][]) => void)[] = []
+    const send = () => new Promise<number[][]>((go) => answers.push(go))
+    const first = whatIf.keep(send)
+    const second = whatIf.keep(send)
+    expect(answers).toHaveLength(1)
+    expect(whatIf.get().keeping).toBe(2)
+    answers[0]([[500], [501]])
+    await Promise.all([first, second])
+    expect(whatIf.get()).toMatchObject({ on: false, changes: [], keeping: 0 })
+  })
+
+  it("one tried meanwhile is still being tried, and names what was kept by its own number", async () => {
+    whatIf.learned(staged(), answer([[500], [501]]))
+    let give: (made: number[][]) => void = () => undefined
+    const done = whatIf.keep(() => new Promise((go) => (give = go)))
+    whatIf.stage("add", { text: "dishes" })
+    whatIf.learned(staged(), answer([[500], [501], [502]]))
+    whatIf.stage("pin", { id: 501, start: "2026-10-23T07:00" }) // the laundry just kept
+    whatIf.stage("pin", { id: 502, start: "2026-10-23T09:00" }) // the dishes, still only tried
+    whatIf.remove(0) // what's being kept can't be taken out from under it
+    whatIf.undoLast()
+    whatIf.stage("pin", { id: 502, start: "2026-10-23T09:00" })
+    expect(staged()).toHaveLength(5)
+    give([[900], [901]])
+    await done
+    expect(whatIf.get()).toMatchObject({ on: true, keeping: 0 })
+    expect(staged().map((c) => c.input.text ?? c.input.id)).toEqual(["dishes", 901, placeholder(0)])
+  })
+
+  it("refused or cut off, it can be pressed again", async () => {
+    await whatIf.keep(async () => null)
+    expect(whatIf.get()).toMatchObject({ on: true, keeping: 0 })
+    await whatIf.keep(() => Promise.reject(new Error("cut off"))).catch(() => undefined)
+    expect(whatIf.get()).toMatchObject({ on: true, keeping: 0 })
+    expect(staged()).toHaveLength(2)
+  })
+})

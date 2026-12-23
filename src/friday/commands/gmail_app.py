@@ -10,14 +10,16 @@ import tomllib
 from friday.api.commands import Changed, GmailAppInput
 from friday.api.types import Empty
 from friday.commands.ai import toml_of
+from friday.commands.connecting import data_file
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.paths import secrets_path
-from friday.planner.store import kv_set
-from friday.sync import imap_mail
-from friday.sync.google_auth import SECRETS_HELD, write_private
+from friday.integrations import outlook
+from friday.planner.store import kv_get, kv_set
+from friday.sync import imap_any, imap_mail
+from friday.sync.google_auth import GMAIL_SCOPE, SECRETS_HELD, connected, write_private
 
 
 @command("gmail_app_set", logged=False)  # the password is never logged, so there is nothing to undo with
@@ -73,13 +75,29 @@ def forget(ctx: Ctx, address: str) -> Changed:
     return Changed(message=f"Removed: Friday no longer reads {address}. What its mail brought in stays")
 
 
+def mailboxes() -> list[str]:
+    """The addresses whose mail Friday reads without Google's sign-in: a Gmail or another mailbox by app password, and
+    Outlook by Microsoft's."""
+    return [*imap_mail.accounts(), *(a.address for a in imap_any.accounts()), *(a.address for a in outlook.accounts())]
+
+
 def switch_off(ctx: Ctx, kind: str, address: str) -> None:
     """The mailbox's own source stops being read: its account, not every one with the address inside it (audit,
     12 Nov: forgetting bob@gmail.com switched off jimbob@gmail.com too). Marked as gone with its account, so it's read
-    again if the address comes back another way (commands/mail.py mail_source)."""
+    again if the address comes back another way (commands/mail.py mail_source). The last mailbox gone, so is the mail
+    setting connecting one switched on, unless a Google account reads its mail by it (23 Dec, the audit: left on, it
+    asked for Google's sign-in for good)."""
     for source in of_mailbox(ctx.conn, ctx.user_id, kind, address):
         config = json.dumps(json.loads(source["config"] or "{}") | {"account_removed": True})
         ctx.conn.execute("UPDATE sources SET enabled = 0, config = ? WHERE id = ?", [config, source["id"]])
+    gmail = ctx.settings["gmail"]
+    if (
+        gmail.enabled
+        and "gmail" not in kv_get(ctx.conn, "config_keys", [], ctx.user_id)  # friday.toml's to say
+        and not mailboxes()
+        and not connected(data_file(ctx.conn).parent, (GMAIL_SCOPE,))
+    ):
+        write_setting(ctx, "gmail", gmail.model_dump() | {"enabled": False})
 
 
 def switch_on(conn: sqlite3.Connection, user_id: int, kind: str, address: str) -> None:

@@ -106,8 +106,14 @@ class Events:
 
     def get(self, calendarId: str, eventId: str) -> Call:  # noqa: N803
         rule = self.google.rules.get(eventId)
-        held = next((e for e in self.google.calendars_by_id.get(calendarId, []) if e["id"] == eventId), {})
-        return Call(lambda: held | {"id": eventId} | ({"recurrence": [f"RRULE:{rule}"]} if rule else {}))
+
+        def held() -> dict[str, Any]:
+            found = next((e for e in self.google.calendars_by_id.get(calendarId, []) if e["id"] == eventId), None)
+            if found is None and not rule:  # as Google answers for an event it doesn't have
+                raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"Not Found")
+            return (found or {}) | {"id": eventId} | ({"recurrence": [f"RRULE:{rule}"]} if rule else {})
+
+        return Call(held)
 
     def insert(self, calendarId: str, body: dict[str, Any]) -> Call:  # noqa: N803
         event = local_times(body) | {"id": body.get("id") or f"e{next(self.google.ids)}"}
@@ -161,7 +167,7 @@ class Events:
                 return self.write("patch", body)
             if found is None:  # as Google answers for an event deleted there
                 raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"Not Found")
-            patched = found | local_times(body)
+            patched = local_times(found | body | {k: merged(found[k], body[k]) for k in ("start", "end") if k in body})
             if body.get("recurrence"):  # made to repeat: listed from now on as its times, as singleEvents gives them
                 rule = body["recurrence"][0].removeprefix("RRULE:")
                 self.google.rules[eventId] = rule
@@ -221,6 +227,15 @@ def repeated(master: dict[str, Any], rule: str, times: int = 12) -> list[dict[st
                 "end": {"dateTime": (at + (end - start)).astimezone(EASTERN).isoformat()},
             }
         )
+    return out
+
+
+def merged(had: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
+    """A start or end after a patch: what it doesn't name stays, a null takes one off, and a day and a time together
+    are refused, as Google does (23 Dec: it was replaced whole here, so no test saw what Google would say)."""
+    out = {k: v for k, v in (had | given).items() if v is not None}
+    if "date" in out and "dateTime" in out:
+        raise HttpError(SimpleNamespace(status=400, reason="Bad Request"), b"Invalid start time.")
     return out
 
 

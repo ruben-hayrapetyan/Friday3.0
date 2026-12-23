@@ -271,7 +271,7 @@ def test_ask_ai_past_the_days_budget_is_refused(friday: Friday) -> None:
     used = friday.q("inbox")["llm"]["calls"]
     friday.c("settings_set", key="llm", value={"daily_calls": used})
     out = refused(friday, "ask_ai", text="buy stamps")
-    assert "budget is spent" in out["message"]
+    assert "used today's AI reads" in out["message"] and "tomorrow" in out["message"]
     friday.c("settings_set", key="llm", value={"daily_calls": 50})
     assert friday.c("ask_ai", text="buy stamps")["title"]
 

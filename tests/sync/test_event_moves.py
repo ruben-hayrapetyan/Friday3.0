@@ -374,6 +374,26 @@ def test_the_calendars_an_event_can_be_on_as_the_macs_editor_lists_them() -> Non
                      "Home": ("MAC-HOME", "mac", "iCloud", "violet")}  # fmt: skip
 
 
+def test_two_calendars_with_one_name_are_both_listed() -> None:
+    """23 Dec, the audit: of "Calendar" in iCloud and "Calendar" in Exchange only the first was listed, so nothing could
+    be put on the other. The web's own cases (web/src/lib/calendars.test.ts)."""
+
+    def ids(google: list[tuple], mac: list[tuple]) -> list[str]:
+        def named(rows: list[tuple]) -> list[SimpleNamespace]:
+            return [SimpleNamespace(id=i, name=n, account=a, on=on, writable=True, color=None) for i, n, a, on in rows]
+
+        return [t.id for t in targets_of(named(google), named(mac))]
+
+    icloud, exchange = ("A", "Calendar (iCloud)", "iCloud", True), ("B", "Calendar (Exchange)", "Exchange", True)
+    assert ids([], [icloud, exchange]) == ["A", "B"]
+    assert ids([], [("A", "Work (iCloud)", "iCloud", True), ("B", "Work (iCloud) 2", "iCloud", True)]) == ["A", "B"]
+    for g, m in ((True, True), (True, False), (False, True), (False, False)):  # two calendars, whichever Friday reads
+        assert ids([("G", "Work", "you@gmail.com", g)], [("M", "Work", "iCloud", m)]) == ["G", "M"]
+    assert ids([("G", "Work", "you@gmail.com", False)], [("M", "Work", "You@gmail.com", True)]) == ["M"]  # one calendar
+    family = [("M1", "Family (Google)", "Google", True), ("M2", "Family (Google) 2", "Google", True)]
+    assert ids([("G", "Family", "you@gmail.com", True)], family) == ["G", "M2"]  # one stands for one, not for two
+
+
 def test_the_phone_is_sent_the_calendars_and_where_new_events_go(app: App) -> None:
     google = calendars()
     read(app, google, also=("Work",))

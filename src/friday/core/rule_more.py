@@ -8,7 +8,7 @@ has no kind for; a reading here must say what was meant (every labeled corpus in
 
 import re
 
-from friday.core.rule_text import DAYS, PACE_WORDS, Reading, days_of, titles_in
+from friday.core.rule_text import DAYS, PACE_WORDS, SOME_OF_IT, Reading, days_of, titles_in
 
 MEALS = r"\b(?:breakfast|brunch|lunch|dinner|supper|meals?|meal times?|eating|eat|food)\b"
 MEAL_NAMES = ("breakfast", "lunch", "dinner")
@@ -574,7 +574,7 @@ def read_early(t: str) -> Reading | None:
     if named and not words:
         words = [named[1]]
     subject = subject_left(" ".join(words)) if len(words) <= 1 else None
-    return Reading("early", subject, amount=round(days, 3)) if subject else None
+    return Reading("early", subject, amount=round(days, 4)) if subject else None
 
 
 FREE_SAID = r"\b(?:free|open|clear|empty|wide open|block(?:ed)? (?:out|off))\b"
@@ -590,6 +590,8 @@ def read_free(t: str) -> Reading | None:
         r"|\b(?:school|work|study|homework|screen|phone) free\b",
         t,
     ):
+        return None
+    if re.search(SOME_OF_IT, t):
         return None
     t = re.sub(r"\bevnings?\b", "evenings", t)
     for pattern, put in CLOCK_SAID:

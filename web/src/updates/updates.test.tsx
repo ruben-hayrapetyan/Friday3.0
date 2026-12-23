@@ -122,4 +122,17 @@ describe("test users", () => {
     release(new Response(JSON.stringify({ detail: { field: "updates", message: "no" } }), { status: 422 }))
     await leaving
   })
+
+  // 23 Dec, the audit: joining looks for the test users' version, and a version that's ready is ready all through a look
+  it("goes on showing a version that's ready, or downloading, while a code is checked", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})))
+    for (const state of ["ready", "downloading"] as const) {
+      const client = new QueryClient()
+      client.setQueryData(["updates"], status({ state, staged: "/tmp/Friday.app", versions: [version("0.2.0")] }))
+      void runUpdateAct(client, () => {}, "update_test_join", { code: "k7qf29xm" })
+      expect(client.getQueryData<UpdateStatus>(["updates"])).toMatchObject({ state, test_user: { code: "K7QF-29XM" } })
+      void runUpdateAct(client, () => {}, "update_test_invite", { invite: "Inv1te-abcdefghijklmnop" })
+      expect(client.getQueryData<UpdateStatus>(["updates"])).toMatchObject({ state, test_user: { device: true } })
+    }
+  })
 })

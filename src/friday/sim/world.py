@@ -289,12 +289,14 @@ class World:
             self.approve()
 
     def deadlines(self) -> None:
-        """Hard items due inside the term, and how late each finished (or still is)."""
+        """Hard items due inside the term, and how late each finished (or still is). The student never drops anything:
+        a dropped one is a step Friday made for a project's hours and let go of (23 Dec, the audit: each counted as
+        missed, late to the end of the term)."""
         end = self.now
         for r in rows(
             self.conn,
             "SELECT status, due_utc, completed_utc FROM items WHERE firmness = 'hard' AND due_utc IS NOT NULL "
-            "AND when_kind != 'fixed' AND due_utc <= ?",
+            "AND when_kind != 'fixed' AND due_utc <= ? AND status != 'dropped'",
             [format_utc(end)],
         ):
             self.metrics.hard_due += 1

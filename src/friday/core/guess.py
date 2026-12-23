@@ -8,24 +8,46 @@ from collections import Counter
 from collections.abc import Container, Iterable
 
 from friday.core.dates import MONTH_NAMES, TIME_WORDS, TOMORROW, WEEKDAY_NAMES
+from friday.core.textnorm import plain_words
 
 COURSE = re.compile(r"\b([A-Z]{2,5})\s?(\d{4})\b")
 # Study guides, review sheets and practice exams are exam prep (personal's decision 45), ahead of everything else.
 STUDY = re.compile(
     r"\b(study guide|review sheet|review packet|practice (exam|prelim|midterm|test|quiz|final)|cram|"
-    r"prep (for|quiz|exam|prelim|midterm)|study for)\b",
+    r"prep (quiz|exam|prelim|midterm)|study for)\b",
     re.IGNORECASE,
 )
+# "Prep for" is exam prep for an exam or a course, and else a plain to-do: a camping trip's prep was exam prep, so
+# never planned once its due had passed (the audit, 23 Dec).
+PREP_FOR = re.compile(r"\bprep(are)? for\b", re.IGNORECASE)
+EXAM_OR_COURSE = re.compile(
+    r"\b(exam|prelim|midterm|final|quiz|test)(s|zes)?\b|\b[a-z]{2,5}\s?(?!20[2-4]\d)\d{4}\b", re.IGNORECASE
+)
+# One exercise is a workout unless it has a number that isn't a length ("Exercise 3.2", not "exercise 30 min").
+EXERCISE = (
+    r"exercises|exercise\s*#?\s*\d+(\.\d+)*(?![\d:.]|\s*(m|min|mins|minutes?|h|hrs?|hours?|am|pm|x|times?|days?)\b)"
+)
 PROBLEM_SET = re.compile(
-    r"\b(prob\w*\s*sets?|p-?sets?|hw\s*\d*|homework|ps\s*\d+|worksheets?|exercises?)\b", re.IGNORECASE
+    rf"\b(prob\w*\s*sets?|p-?sets?|hw\s*\d*|homework|ps\s*\d+|worksheets?|{EXERCISE})\b", re.IGNORECASE
 )
 # An all-day calendar entry that reads like something due rather than a day (15 Nov: "Strip, unless it says due"):
 # homework and problem sets as a title says them, or an assignment. An exam or quiz is read as one, with its prep.
 HANDED_IN = re.compile(rf"{PROBLEM_SET.pattern}|\bassignments?\b", re.IGNORECASE)
 WORDS = (  # the first that matches wins
     ("Project", re.compile(r"\bproject\b", re.IGNORECASE)),
-    ("Assignment", re.compile(r"\b(essay|paper|draft|write[- ]?up|lab)\b", re.IGNORECASE)),
-    ("Reading", re.compile(r"\b(read|reading|chapter|ch\.)", re.IGNORECASE)),
+    (
+        "Assignment",
+        re.compile(
+            r"\b(essay|draft|write[- ]?up|paper(?! (towels?|plates?|cups?|bags?|clips?|napkins?|routes?|trail|work))"
+            r"|lab(?! (results?|coats?|goggles|tech|work|tests?)))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("Reading", re.compile(r"\b(?:read|readings?|chapters?)\b|\bch\.", re.IGNORECASE)),
+)
+# Something to buy or fetch is an errand, whatever it's called: "buy paper", "pick up lab results" (the audit, 23 Dec).
+FETCHED = re.compile(
+    r"^\s*(buy|order|grab|pick up|get(?!.*\b(done|finished|started|graded|back to)\b))\b", re.IGNORECASE
 )
 
 
@@ -56,12 +78,14 @@ def about_an_exam(title: str) -> bool:
 
 def guess_preset(title: str, presets: Container[str]) -> str | None:
     """The preset a title says it is, if you have it."""
-    if STUDY.search(title):
+    if STUDY.search(title) or (PREP_FOR.search(title) and EXAM_OR_COURSE.search(title)):
         found = "Exam prep"
     elif PROBLEM_SET.search(title):
         found = "Assignment"
     elif about_an_exam(title):
         found = "Exam prep"
+    elif FETCHED.search(title):
+        found = None
     else:
         found = next((preset for preset, words in WORDS if words.search(title)), None)
         if found is None and EXAM_NAME.search(title):
@@ -72,25 +96,37 @@ def guess_preset(title: str, presets: Container[str]) -> str | None:
 def kind_there(kind: str, presets: Container[str]) -> str:
     """A kind Friday means to give, or the nearest you have once you've deleted it (the audit, 23 Dec: with Errand
     deleted no undated to-do could be added). Assignment can't be deleted: calendars and mail are read into it."""
-    # an open-ended one is done over many sittings, so not a Task, which is one
-    near = ("Goal", "Project") if kind == "Side project" else ("Task", "Errand", "Chore")
+    near = NEAREST.get(kind, ("Task", "Errand", "Chore"))
     return next((k for k in (kind, *near, "Assignment") if k in presets), kind)
 
 
-def fallback_kind(title: str, dated: bool, presets: Container[str], school: bool = True) -> str:
+# Work done over many sittings isn't a Task, which is one; what isn't here is.
+NEAREST = {"Side project": ("Goal", "Project"), "Goal": ("Side project", "Project"), "Project": ("Work task",),
+           "Work task": ("Assignment",), "Routine": ("Habit", "Chore", "Errand", "Task")}  # fmt: skip
+
+
+def fallback_kind(title: str, dated: bool, presets: Container[str], school: bool = True,
+                  year: int | None = None, tags: Iterable[str] = ()) -> str:  # fmt: skip
     """A to-do's kind when its title names none Friday knows (C97): schoolwork only when it says so (a course code,
     for a student), else a plain Task when it's dated, an Errand when not. Kinds you deleted fall back as before."""
-    if school and dated and course_of(title) and "Assignment" in presets:
+    if school and dated and course_of(title, year, tags) and "Assignment" in presets:
         return "Assignment"
     if dated and "Task" in presets:
         return "Task"
     return "Assignment" if dated and "Assignment" in presets else kind_there("Errand", presets)
 
 
-def course_of(title: str) -> str | None:
-    """A course code in the title, like "CS 2110"."""
+def course_of(title: str, year: int | None = None, tags: Iterable[str] = ()) -> str | None:
+    """A course code in the title, like "CS 2110". From last year to three ahead of `year`, the number is a year ("File
+    FAFSA 2027"; the audit, 23 Dec: it became a tag) unless you have that course as a tag."""
     m = COURSE.search(title)
-    return f"{m.group(1)} {m.group(2)}" if m else None
+    if m is None:
+        return None
+    code = f"{m.group(1)} {m.group(2)}"
+    if year is not None and year - 1 <= int(m.group(2)) <= year + 3:
+        wanted = plain_words(code)
+        return code if any("".join(plain_words(t)) == "".join(wanted) for t in tags) else None
+    return code
 
 
 EXAM = re.compile(r"\b(exam|prelim|midterm|final|quiz)\b", re.IGNORECASE)

@@ -21,7 +21,7 @@ from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
-from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, status_of
+from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, out_of_credit, status_of
 from friday.core.settings import minutes_of, to_json
 from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.ingest import extract, ics, llm
@@ -253,16 +253,9 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
     """The Mac's calendars you switched on, from what the Mac app last posted (`mac_sync`): read as Google's are, in
     the window it posted, so an event gone from it is suggested dropped."""
     listed = {c["id"] for c in kv_get(conn, "mac_calendars", [], user_id)}
-    events = kv_get(conn, "mac_events", {}, user_id)
     window = kv_get(conn, "mac_window", None, user_id)
     if window is None:
         return 0
-    # What each calendar had here when this reading was loaded: only that can be gone from it. An event the Mac app
-    # makes while the AI sorts another calendar's isn't in it, and was dropped as deleted (23 Dec, the audit).
-    had: dict[int, set[int]] = {}
-    for r in rows(conn, "SELECT r.id, r.source_id FROM raw_inputs r JOIN sources s ON s.id = r.source_id "
-                  "WHERE s.user_id = ? AND s.kind = 'mac'", [user_id]):  # fmt: skip
-        had.setdefault(r["source_id"], set()).add(r["id"])
     tz, made = settings["time"].timezone, 0
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'mac' AND enabled = 1", [user_id]):
         config = json.loads(source["config"])
@@ -271,7 +264,8 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
         def read(calendar_id: str | None = config.get("calendar"), way: ics.Reading = way) -> list[Found]:
             if calendar_id not in listed:
                 raise LookupError("no longer on your Mac")
-            mine = events.get(calendar_id, [])
+            # as it is now, not as the sync began: what the Mac app made or moved since is in it (23 Dec, the audit)
+            mine = kv_get(conn, "mac_events", {}, user_id).get(calendar_id, [])
             rules = {
                 e["recurringEventId"]: e["recurrence"]
                 for e in mine
@@ -281,8 +275,7 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
             found = (ics.google_event(e, tz, way, e.get("recurrence")) for e in mine)
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"),
-                     had.get(source["id"], set()))  # fmt: skip
+        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"))
     return made
 
 
@@ -450,6 +443,11 @@ def read_feed(
     return take(conn, source, read, settings, now_utc, user_id, None, client)
 
 
+# The AI answered: what kept an upload or a mailbox's messages waiting is over. (One that can't be reached has
+# failures, and keeps its own reason until it's read.)
+ANSWERS = "UPDATE sources SET last_error = NULL WHERE id = ? AND failures = 0"
+
+
 def extract_pending(
     conn: sqlite3.Connection,
     settings: dict,
@@ -485,7 +483,7 @@ def extract_pending(
     for r in command.in_line(pending):
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
-            break  # the rest wait for tomorrow; Settings and the inbox show the budget
+            break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget
         try:
             proposals, syllabus, tokens = extract.extract(
                 client,
@@ -512,11 +510,11 @@ def extract_pending(
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
             if own:
                 break  # the command isn't asked again for a while
+            conn.execute(ANSWERS, [r["source_id"]])
             continue
         command.answered()
-        # It reads again, so an old reason goes (a mailbox that can't be reached has failures, and keeps its own)
-        conn.execute("UPDATE sources SET last_error = NULL WHERE id = ? AND failures = 0", [r["source_id"]])
         record_spend(conn, user_id, today.isoformat(), tokens)
+        conn.execute(ANSWERS, [r["source_id"]])
         batch = f"{r['title'] or 'document'} {uuid.uuid4().hex[:6]}" if syllabus else None
         made += suggest(conn, settings, now_utc, user_id, r["id"], proposals, bool(r["trusted"]), r["source"], batch)
         conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [r["id"]])
@@ -551,7 +549,8 @@ def provider_down(error: Exception) -> bool:
     about_model = status in (400, 404) and "model" in str(error)  # a retired model, or a request it won't take
     if isinstance(error, llm.CommandFailed):  # its limit reached, signed out, too slow (23 Dec, the audit)
         return True
-    return unreachable or about_model or status in (401, 403, 429) or (status or 0) >= 500
+    unpaid = out_of_credit(status, str(error))  # it reads the mail once the account is topped up
+    return unreachable or about_model or unpaid or status in (401, 403, 429) or (status or 0) >= 500
 
 
 def gone_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bool]]:
@@ -569,6 +568,22 @@ def gone_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bo
             if calendar and calendar not in listed:
                 gone.append((calendar, kind == "mac"))
     return gone
+
+
+def returned_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bool]]:
+    """The calendars Friday stopped reading by itself (`gone_calendars`) that their account lists again (id, whether
+    the Mac's): read again by itself (23 Dec, the audit: signed out of iCloud and in again, or missing from one of the
+    Mac's lists, they stayed off without a word). One you switched off yourself stays off (`went_away` is only for
+    Friday's own stop)."""
+    back = []
+    for kind, key in (("mac", "mac_calendars"), ("gcal", "google_calendars")):
+        listed = {c["id"] for c in kv_get(conn, key, [], user_id)}
+        for source in rows(conn, "SELECT config FROM sources WHERE user_id = ? AND kind = ? AND enabled = 0",
+                           [user_id, kind]):  # fmt: skip
+            config = json.loads(source["config"])
+            if config.get("went_away") and config.get("calendar") in listed:
+                back.append((config["calendar"], kind == "mac"))
+    return back
 
 
 def failing_sources(conn: sqlite3.Connection, user_id: int) -> list[str]:

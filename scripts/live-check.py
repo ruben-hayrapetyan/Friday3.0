@@ -15,7 +15,7 @@ Exit 0: all of it worked and the fake matches. Exit 1: a step failed or the shap
 import os
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -118,8 +118,19 @@ def todoist() -> int:
 READ_ONLY = ("notion", "asana", "linear", "jira", "github", "canvas")
 
 
+def reads(due: str | None) -> bool:
+    """Whether Friday can read this due: a day, or a day and time. Read here and not by the sync's own local_due, which
+    passes on one it can't read as it came (23 Dec, the audit: so this check could never fail)."""
+    try:
+        if due:
+            (datetime if "T" in due else date).fromisoformat(due)
+    except ValueError:
+        return False
+    return True
+
+
 def read_only(kind: str) -> int:
-    from friday.integrations.sync import CONNECTORS, local_due
+    from friday.integrations.sync import CONNECTORS
 
     make = CONNECTORS[kind]
     fields = {"site": os.environ.get("FRIDAY_LIVE_SITE", ""), "email": os.environ.get("FRIDAY_LIVE_EMAIL", "")}
@@ -130,8 +141,8 @@ def read_only(kind: str) -> int:
     print(f"  {len(found)} open to-do{'' if len(found) == 1 else 's'} read")
     bad = [r.external_id for r in found if not r.title.strip()]
     assert not bad, f"{len(bad)} read without a title"
-    for r in found:
-        local_due(r.due, "America/New_York")  # a due Friday can't read fails here, said below
+    unread = [f"{r.external_id} is due {r.due!r}" for r in found if not reads(r.due)]
+    assert not unread, f"{len(unread)} with a due Friday can't read: {'; '.join(unread)}"
     print("  each has a title, and every due reads")
     return 0
 

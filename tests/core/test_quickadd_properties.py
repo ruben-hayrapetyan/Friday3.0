@@ -103,6 +103,10 @@ def lines(draw: st.DrawFn) -> tuple[str, str, list[tuple[str, str]]]:
     title = " ".join(draw(st.lists(st.sampled_from(TITLE_WORDS), min_size=1, max_size=3, unique=True)))
     at = draw(st.integers(0, len(parts))) if draw(st.integers(0, 3)) == 0 else 0  # mostly first, as people type
     parts.insert(at, ("title", title))
+    # "split" right before the title is the title's own word, "split bill with Sam" (the audit, 23 Dec): anywhere else
+    # it's the setting, and that's where it's put here
+    if at and parts[at - 1] == ("marker", "split"):
+        parts[at - 1], parts[at] = parts[at], parts[at - 1]
     return " ".join(words for _, words in parts), title, [p for p in parts if p[0] != "title"]
 
 

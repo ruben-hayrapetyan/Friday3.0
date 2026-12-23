@@ -21,6 +21,7 @@ from friday.sim.first_evening import open_student
 from friday.sim.history import open_lived_in
 from friday.sim.people import KINDS, PEOPLE
 from friday.sim.students import STUDENTS
+from friday.sim.whole import made_whole
 
 PROFILES: dict[str, Student] = {**STUDENTS, **PEOPLE}
 LIVED = frozenset(key for n, key in enumerate(PROFILES) if n % 2 == 1)  # every other one, so each kind has both
@@ -38,14 +39,15 @@ def build(folder: Path, key: str, now_utc: int) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     os.environ["FRIDAY_CONFIG"] = str(folder / "friday.toml")  # none there: never your config or secrets
     student = PROFILES[key]
-    if key in LIVED:
-        conn = open_lived_in(db_path, student, now_utc)
-    else:
-        conn = open_student(db_path, student, now_utc)
-        replan(conn, now_utc)
-    kv_set(conn, "demo", True)  # said on every page, so the profile isn't taken for anyone's real data
-    conn.commit()
-    conn.close()
+    with made_whole(db_path) as making:
+        if key in LIVED:
+            conn = open_lived_in(making, student, now_utc)
+        else:
+            conn = open_student(making, student, now_utc)
+            replan(conn, now_utc)
+        kv_set(conn, "demo", True)  # said on every page, so the profile isn't taken for anyone's real data
+        conn.commit()
+        conn.close()
     return db_path
 
 

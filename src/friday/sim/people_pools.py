@@ -92,7 +92,7 @@ TYPED = {
 }  # fmt: skip
 RULES = {
     "any": (
-        "keep sunday mornings free", "at most 8 hours a day", "no work after 10pm", "keep saturday afternoons free",
+        "keep sunday mornings free", "at most 7 hours a day", "no work after 10pm", "keep saturday afternoons free",
         "no errands on sundays", "errands in the afternoon", "chores on sundays", "keep weekday evenings free",
         "deep work in the morning", "no work before 9am", "keep friday evenings free", "no work after 9pm",
     ),

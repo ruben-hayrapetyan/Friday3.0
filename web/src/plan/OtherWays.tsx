@@ -149,7 +149,7 @@ function WayCard({ way, n, from, onPreview, onPick }: { way: Way; n: number; fro
       <span style={{ textWrap: "pretty", minHeight: 38 }}>{way.summary}</span>
       <div className="tnum" style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
         <span className="fr-tag">{way.hours} h</span>
-        <span className="fr-tag">{way.sessions} sittings</span>
+        <span className="fr-tag">{way.sessions} sitting{way.sessions === 1 ? "" : "s"}</span>
         {late.length ? <span className="fr-tag due">{late.length} late</span> : <span className="fr-tag">nothing late</span>}
       </div>
       <WeekStrip blocks={way.blocks} from={from} />

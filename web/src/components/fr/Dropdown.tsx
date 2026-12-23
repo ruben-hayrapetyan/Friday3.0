@@ -2,6 +2,7 @@
 // words on the button when the title row has room, an icon otherwise.
 
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react"
+import { useMenuPlace } from "@/lib/menuPlace"
 import { useOnScreen } from "@/lib/onScreen"
 import { useShell } from "@/shell/ShellContext"
 import { Icon } from "./controls"
@@ -10,8 +11,11 @@ import { Icon } from "./controls"
 export function Dropdown(props: { tour?: string; icon: string; label: string; badge?: ReactNode; tone?: CSSProperties; wide?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
   const { layout } = useShell()
   const [open, setOpen] = useState(false)
-  const menu = useOnScreen<HTMLDivElement>(open) // on a phone, right-aligned it ran off the left edge
+  const menu = useOnScreen<HTMLDivElement>(open && !layout.tight) // on a phone, right-aligned it ran off the left edge
   const box = useRef<HTMLSpanElement>(null)
+  // On a phone the title row scrolls sideways, so it clips what hangs from it: the menu is drawn over the page (23 Dec,
+  // the audit: To-do's View options showed only its top few pixels).
+  useMenuPlace(open && layout.tight, box, menu, Infinity)
   useEffect(() => {
     if (!open) return
     // pointerdown, not mousedown: a calendar block's press prevents the mousedown (the audit, 31 Oct)

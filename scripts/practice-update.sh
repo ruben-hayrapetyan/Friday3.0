@@ -17,9 +17,13 @@ TEST_APP="$REPO/Mac/build/Friday Test.app"
 stop() { pkill -f "http.server $PORT --bind 127.0.0.1" 2>/dev/null || true; }
 if [ "${1:-}" = stop ]; then stop; echo "The practice feed is stopped."; exit 0; fi
 
+# Four numbers since 16 Dec. The copy is always everyone's (.0): the practice feed names no test user, and only they are
+# offered a .1. (23 Dec, the audit: read as three numbers, it failed after Friday Test was quit and built.)
 OLD="$(tr -d '[:space:]' < "$REPO/VERSION")"
-IFS=. read -r MAJOR MINOR PATCH <<< "$OLD"
-NEW="$MAJOR.$MINOR.$((PATCH + 1))"
+[[ "$OLD" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[01]$ ]] || { echo "VERSION should be a number like 0.8.0.0, not '$OLD'" >&2; exit 1; }
+IFS=. read -r MAJOR MINOR PATCH _ <<< "$OLD"
+SHOWN="$MAJOR.$MINOR.$((PATCH + 1))"  # the number people see
+NEW="$SHOWN.0"
 
 echo "==> Friday Test $OLD, looking at the practice feed"
 osascript -e 'tell application id "com.rubenhayrapetyan.friday.test" to quit' 2>/dev/null || true
@@ -29,8 +33,9 @@ echo "==> The same Friday Test as $NEW, on a disk image"
 [ -d "$WORK" ] && rm -r "$WORK"
 mkdir -p "$WORK/stage" "$WORK/site/downloads"
 ditto "$TEST_APP" "$WORK/stage/Friday.app"
-plutil -replace CFBundleShortVersionString -string "$NEW" "$WORK/stage/Friday.app/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$NEW" "$WORK/stage/Friday.app/Contents/Info.plist"
+plutil -replace FridayVersion -string "$NEW" "$WORK/stage/Friday.app/Contents/Info.plist"  # what the app goes by
+plutil -replace CFBundleShortVersionString -string "$SHOWN" "$WORK/stage/Friday.app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$SHOWN" "$WORK/stage/Friday.app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$WORK/stage/Friday.app"
 DMG="$WORK/site/downloads/Friday-$NEW.dmg"
 hdiutil create -quiet -volname "Friday Test $NEW" -srcfolder "$WORK/stage" -format ULFO "$DMG"

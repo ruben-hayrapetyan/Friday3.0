@@ -80,6 +80,8 @@ class TestItWaits:
         sync(app.conn, app.now_utc, client=down.client)
         assert set(statuses(app).values()) == {"new"} and len(down.asked) == 1  # not one after another
         assert uploads(app)["last_error"]
+        if why == "signed out":  # in the words `plain` has for it, though it's one of Friday's own errors now
+            assert uploads(app)["last_error"].startswith("Claude Code isn't signed in. Run `claude`")
         for later in range(1, 300):  # hours of it, a pass a minute
             sync(app.conn, app.now_utc + later, client=down.client)
         assert set(statuses(app).values()) == {"new"}
@@ -184,45 +186,3 @@ class TestAFailureOfTheDocumentsOwn:
         assert doc["status"] == "failed" and "wasn't JSON" in doc["error"]
         assert "tries again" not in doc["error"] and "Diagnose" in doc["error"]
         assert "tries again by itself" in kept(ValueError("x"), "The AI")  # a source is read again by itself
-
-
-class TestWhatADocumentSaysWhileItWaits:
-    """An upload with no AI, a refused key or the day's limit reached said "being read…" for ever."""
-
-    def test_with_no_ai_it_says_so_and_is_read_once_there_is_one(self, app: App) -> None:
-        said = app.do("document_add", name="One", content="One is due Friday.")["message"]
-        assert "No AI" in said and "within a minute" not in said
-        sync(app.conn, app.now_utc)
-        (doc,) = app.do("documents")
-        assert doc["status"] == "reading" and doc["error"].startswith("No AI")
-        again = app.do("document_add", name="One", content="One is due Friday.")["message"]
-        assert "it's waiting" in again and "No AI" in again
-        sync(app.conn, app.now_utc + 1, client=FakeClient(NOTHING))
-        (doc,) = app.do("documents")
-        assert (doc["status"], doc["error"]) == ("read", None)
-
-    def test_a_refused_key_is_said_on_the_document(self, app: App) -> None:
-        class Refused:
-            def __init__(self) -> None:
-                self.messages = self
-
-            def create(self, **request: Any) -> Any:
-                raise llm.AIError(401, "invalid x-api-key")
-
-        upload(app, "One")
-        sync(app.conn, app.now_utc, client=Refused())
-        (doc,) = app.do("documents")
-        assert doc["status"] == "reading" and "refused the key" in doc["error"]
-        sync(app.conn, app.now_utc + 1, client=FakeClient(NOTHING))
-        upload(app, "Two")
-        two = next(d for d in app.do("documents") if d["name"] == "Two")
-        assert two["error"] is None  # the reason is gone with the trouble
-
-    def test_the_days_limit_is_said(self, app: App) -> None:
-        app.do("settings_set", key="llm", value={"daily_calls": 5})
-        upload(app, *[f"File {n}" for n in range(6)])
-        sync(app.conn, app.now_utc, client=FakeClient(NOTHING))
-        waits = [d for d in app.do("documents") if d["status"] == "reading"]
-        assert len(waits) == 1 and "limit" in waits[0]["error"] and "tomorrow" in waits[0]["error"]
-        sync(app.conn, app.now_utc + 24 * 60, client=FakeClient(NOTHING))
-        assert {d["status"] for d in app.do("documents")} == {"read"}

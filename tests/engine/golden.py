@@ -121,6 +121,11 @@ def problem(fixture: dict[str, Any]) -> Problem:
         scale=fixture["scale"],
         minimize_changes_scale=fixture["minimize_changes_scale"],
     )
+    for one in built.items.values():
+        if one.amount == "target":
+            # The research scaled a goal by the days left of its week from its own now. Friday counts from the day the
+            # goal was made (23 Dec, the audit: measures.window_share); made at that now, the two are the same.
+            one.began_utc = grid.now
     for rule in built.rules:
         rule.prepare(built)
     return built

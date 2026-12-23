@@ -84,7 +84,8 @@ class Mac:
             (its,) = [e for e in self.held if e["id"] == job["event"].split("@")[0]]
             its |= {k: job[k] for k in ("title", "location") if job[k] is not None}
             its |= {"alert_min": (job["alerts"] or [None])[0]} if job["alerts"] is not None else {}
-        its |= {k: job[k].replace("Z", "+00:00") for k in ("start", "end")} | {"all_day": job["all_day"]}
+        if job["start"] is not None:  # since 23 Dec a change of its title, place or alert alone leaves its times
+            its |= {k: job[k].replace("Z", "+00:00") for k in ("start", "end")} | {"all_day": job["all_day"]}
         return its
 
     def say(self, job: dict[str, Any], its: dict[str, Any]) -> None:

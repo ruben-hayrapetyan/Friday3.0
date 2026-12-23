@@ -96,8 +96,17 @@ class Scope:
     subject: Any = None
     # One project and every step under it, by the project's id (a project's own rules: "finish it 3 days early").
     project: Any = None
+    # Either of several scopes, each as above: "homework or math" is a kind or a tag (23 Dec, the audit: with no way to
+    # say so, the rule covered all work).
+    any_of: Any = None
+
+    def __post_init__(self) -> None:
+        if self.any_of is not None:
+            self.any_of = [s if isinstance(s, Scope) else Scope(**s) for s in self.any_of]
 
     def matches(self, item: "EngineItem", problem: "Problem") -> bool:
+        if self.any_of is not None and not any(s.matches(item, problem) for s in self.any_of):
+            return False
         skipped = as_list(self.except_preset)
         if skipped is not None and item.preset in skipped:
             return False
@@ -142,8 +151,10 @@ class EventScope:
         kinds, titles, tags = as_list(self.event_kind), as_list(self.title), as_list(self.tags)
         if kinds is not None and event.kind not in kinds:
             return False
-        if titles is not None and event_title(event, problem) not in normalized_titles(titles, problem):
-            return False
+        if titles is not None:  # by the words in it, as a to-do's: "soccer" is "Soccer practice" (23 Dec, the audit)
+            title = event_title(event, problem)
+            if not any(within(title, t) for t in normalized_titles(titles, problem)):
+                return False
         return tags is None or any(t in event.tags for t in tags)
 
 

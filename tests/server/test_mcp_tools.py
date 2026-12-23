@@ -189,3 +189,20 @@ def test_fridayd_mcp_serves_stdio_for_the_port_in_the_settings(tmp_path: Path, m
     new_app(tmp_path).do("settings_set", key="server", value={"port": 8790})
     fridayd.main(["--data-dir", str(tmp_path), "mcp"])
     assert asked == [(8790, query_by_get)]
+
+
+def test_stdio_takes_null_as_not_given(app: App, daemon: str) -> None:
+    """23 Dec, the audit: an assistant fills what it doesn't use with null, which the tools' own schemas allow; sent on
+    as an empty value, it was refused ("'' isn't a day")."""
+    forward = mcp.forward(daemon, token(app, "claude"), query_by_get)
+
+    async def calls() -> list[Any]:
+        return [
+            await forward("log_list", {"item_id": None}, None),
+            await forward("review", {"date": None}, None),
+            await forward("fits", {"minutes": None}, None),
+            await forward("items", {"text": None, "area": None}, None),
+        ]
+
+    log, review, _, items = anyio.run(calls)
+    assert log and review["date"] == "2026-10-19" and items == []

@@ -672,8 +672,10 @@ class Look(Model):
     todo_rows: Literal["Compact", "Detailed"] = "Compact"
 
 
-# How things are shown, never what's planned: changing one doesn't replan.
-VIEW_ONLY = frozenset({"todo_view", "look", "shortcuts"})
+# How things are shown, or how mail is read: never what's planned, so changing one doesn't replan (23 Dec, the audit:
+# Outlook's sign-in switching mail on, or a local model finished downloading, left "Replanning" showing with nothing
+# to replan and nobody asked to).
+VIEW_ONLY = frozenset({"todo_view", "look", "shortcuts", "gmail", "llm"})
 
 SETTINGS_TYPES: dict[str, Any] = {
     "time": TimeSettings,

@@ -161,7 +161,8 @@ def dependency_violations(problem: Problem, solution: Solution, item: EngineItem
 def day_cap_violations(problem: Problem, solution: Solution) -> list[Violation]:
     grid = problem.grid
     per_day = [0] * grid.n_days
-    occupied = {s for slots in solution.slots.values() for s in slots if 0 <= s < grid.S}
+    counted = (slots for key, slots in solution.slots.items() if problem.items[key].capped)
+    occupied = {s for slots in counted for s in slots if 0 <= s < grid.S}
     for s in occupied:
         per_day[grid.slots[s].day] += int(grid.units[s])
     return [

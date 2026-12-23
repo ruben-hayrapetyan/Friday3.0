@@ -105,11 +105,13 @@ class TestConnectedAgain:
         assert rows_of(app)["Lab 2"][0] == "extracted"
 
     def test_an_address_read_another_way_comes_back_with_it(self, app: App, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Its app password removed, the same Gmail allowed through Google's sign-in is read again."""
+        """Its app password removed, the same Gmail allowed through Google's sign-in is read again. (The last mailbox
+        gone switches "Read my Gmail" off, and Google is asked for mail only once you switch it on.)"""
         monkeypatch.setattr(imap_mail, "CONNECT", [FakeImap([])])
         app.do("gmail_app_set", address=GMAIL, password=GMAIL_PASSWORD)
         reading(app)
         app.do("gmail_app_set", address=GMAIL, password="")
+        app.do("settings_set", key="gmail", value={"enabled": True})
         box = FakeGmail([mail("a1", PROF, "Lab 2", "<p>Due Monday.</p>")])
         sync(app.conn, app.now_utc + 60, client=FakeClient(NOTHING), mail={GMAIL: box})
         assert rows_of(app)["Lab 2"][0] == "extracted"
