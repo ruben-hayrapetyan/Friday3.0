@@ -100,6 +100,16 @@ export const whatIf = {
     whatIf.remove(state.changes.length - 1)
     return true
   },
+  /** Changes tried together taken back together (Ask's Undo), the last first; how many were still there. One put another
+   * way since is a change of your own by then, and stays. */
+  takeBack(changes: Change[]): number {
+    const before = state.changes.length
+    for (const change of [...changes].reverse()) {
+      const at = state.changes.map((c) => JSON.stringify(c)).lastIndexOf(JSON.stringify(change))
+      if (at >= 0) whatIf.remove(at)
+    }
+    return before - state.changes.length
+  },
   /** The change that made this item (a tried event), if one did. */
   madeBy(id: number | null | undefined): number | null {
     if (id == null) return null

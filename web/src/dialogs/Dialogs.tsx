@@ -6,7 +6,7 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from "rea
 import { command, errorWords, query, type Schemas } from "@/api/client"
 import { Box, H, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
-import { runTogether, undoAll, useCommand } from "@/hooks/useCommand"
+import { runTogether, undoTogether, useCommand } from "@/hooks/useCommand"
 import { useHorizon, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { ChangeList } from "@/components/ChangeList"
 import { because } from "@/lib/changes"
@@ -343,10 +343,10 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
   const apply = async () => {
     if (applying) return // a second click doesn't apply them twice
     setApplying(true)
-    const ids = await runTogether(client, toast, options.filter((x) => chosen.includes(x.action)).flatMap((o) => o.steps))
+    const did = await runTogether(client, toast, options.filter((x) => chosen.includes(x.action)).flatMap((o) => o.steps))
     setApplying(false)
-    if (!ids) return
-    toast({ message: chosen.join(", "), action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+    if (!did) return
+    toast({ message: chosen.join(", "), action: { label: "Undo", run: () => undoTogether(client, toast, did) } })
     client.invalidateQueries()
     onClose()
   }
@@ -368,10 +368,10 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
   // Skipping it this time: done at once, with an undo.
   const skip = async (o: Schemas["TriageOption"]) => {
     say(o.action, "working")
-    const ids = await runTogether(client, toast, o.steps)
-    if (!ids) return say(o.action, null)
+    const did = await runTogether(client, toast, o.steps)
+    if (!did) return say(o.action, null)
     say(o.action, "skipped")
-    toast({ message: `${o.action}: it stays on your calendar`, action: { label: "Undo", run: () => (say(o.action, null), undoAll(client, toast, ids)) } })
+    toast({ message: `${o.action}: it stays on your calendar`, action: { label: "Undo", run: () => (say(o.action, null), undoTogether(client, toast, did)) } })
     client.invalidateQueries({ queryKey: ["plan"] })
   }
   return (
@@ -476,10 +476,10 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
   const apply = async () => {
     if (applying) return // a second click doesn't apply them twice
     setApplying(true)
-    const ids = await runTogether(client, toast, picked.flatMap((o) => o.steps))
+    const did = await runTogether(client, toast, picked.flatMap((o) => o.steps))
     setApplying(false)
-    if (!ids) return
-    toast({ message: chosen.join(", "), action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+    if (!did) return
+    toast({ message: chosen.join(", "), action: { label: "Undo", run: () => undoTogether(client, toast, did) } })
     client.invalidateQueries()
     onClose()
   }

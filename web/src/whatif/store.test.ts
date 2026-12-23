@@ -61,6 +61,25 @@ describe("What if", () => {
     expect(staged().map((c) => c.input.id)).toEqual([4])
   })
 
+  // 23 Dec, the audit: an Undo of what was tried together had nothing to name it by
+  it("takes back the changes named, wherever they are by then, and the rest still point where they did", () => {
+    whatIf.start()
+    whatIf.stage("add", { text: "laundry ~1h" })
+    whatIf.stage("add", { title: "Coffee", when: "fixed" })
+    whatIf.stage("add", { title: "Lunch", when: "fixed" })
+    const together = staged()
+    whatIf.stage("add", { title: "Gym", when: "fixed" })
+    whatIf.learned(staged(), answer([[500], [501], [502], [503]]))
+    whatIf.stage("edit", { id: 503, title: "Gym with Sam" })
+    whatIf.replace(2, { title: "Lunch with Sam", when: "fixed" }) // put another way since: yours now
+    whatIf.remove(0)
+    expect(whatIf.takeBack(together)).toBe(1) // laundry was taken out already
+    expect(staged().map((c) => c.input.title)).toEqual(["Lunch with Sam", "Gym", "Gym with Sam"])
+    expect(staged()[2].input.id).toBe(placeholder(1))
+    whatIf.stop()
+    expect(whatIf.takeBack(together)).toBe(0)
+  })
+
   it("a tried event saved again stays the one change it was", () => {
     whatIf.start()
     whatIf.stage("add", { title: "Coffee", when: "fixed", start: "2026-10-20T14:00", end: "2026-10-20T15:00" })

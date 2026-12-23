@@ -10,7 +10,7 @@ import { type Toast, useToast } from "@/components/Toasts"
 import { comparisonAnswered, learnAnswered, learnModuleSet, ruleWon, stepAnyTime } from "@/now/instant"
 import { areaAdded, areaEdited, calendarSet, categoryMerged, deleted, eventCategorized, eventChosen, eventOptional, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, paceSet, pinned, progressSet, ruleSet, seriesDeleted, seriesEdited, seriesEnded, seriesResumed, seriesSpaced, seriesStopped, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted, workLogged } from "@/now/instant"
 import { pending } from "@/plan/pending"
-import { whatIf } from "@/whatif/store"
+import { type Change, whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
 
 // settings too: a look flipped on the calendar goes back when the server refuses it (audit, 8 Nov); projects and
@@ -214,15 +214,23 @@ export async function runCommand<N extends CommandName>(
   }
 }
 
+/** What several commands run together did: the ids of what they made, and what What if tried instead. */
+export interface Together {
+  ids: number[]
+  staged: Change[]
+}
+
 /** Several commands as one change (Claude's proposals, a triage option's steps), in order: in What if, those it
- * stages are staged like any other; one that fails takes back those before it; ⌘Z undoes them together. Their ids,
- * or null when one failed. */
-export async function runTogether(client: QueryClient, toast: (toast: Toast) => void, steps: { command: string; input: unknown }[]): Promise<number[] | null> {
+ * stages are staged like any other; one that fails takes back those before it; ⌘Z undoes them together. What they
+ * did, or null when one failed. */
+export async function runTogether(client: QueryClient, toast: (toast: Toast) => void, steps: { command: string; input: unknown }[]): Promise<Together | null> {
   const ids: number[] = []
+  const staged: Change[] = []
   try {
     for (const step of steps) {
       if (whatIf.stages(step.command)) {
         whatIf.stage(step.command, step.input as Record<string, unknown>)
+        staged.push(...whatIf.get().changes.slice(-1))
         continue
       }
       const out = await command(step.command as CommandName, step.input as never)
@@ -230,11 +238,25 @@ export async function runTogether(client: QueryClient, toast: (toast: Toast) => 
     }
   } catch (error) {
     toast({ message: errorWords(error), tone: "error" })
-    await undoAll(client, toast, ids)
+    whatIf.takeBack(staged)
+    if (ids.length) await undoAll(client, toast, ids)
     return null
   }
   rememberTogether(ids)
-  return ids
+  return { ids, staged }
+}
+
+/** What `runTogether` did, taken back: what it made undone, and what it tried out of What if (23 Dec, the audit: Undo
+ * said "Undone" over changes still tried). Whether it was: a refusal says so itself. */
+export async function undoTogether(client: QueryClient, toast: (toast: Toast) => void, { ids, staged }: Together): Promise<boolean> {
+  const out = whatIf.takeBack(staged)
+  if (!ids.length) {
+    toast({ message: out ? "Taken out of What if" : "Nothing to undo" })
+    return out > 0
+  }
+  let refused = false
+  await undoAll(client, (t) => ((refused ||= t.tone === "error"), toast(t)), ids)
+  return !refused
 }
 
 export function useCommand<N extends CommandName>(name: N, options: Options<N> = {}) {
