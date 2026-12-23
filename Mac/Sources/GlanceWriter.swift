@@ -47,21 +47,11 @@ final class GlanceWriter {
         return (steady, body)
     }
 
-    /// The snapshot without what only ticks: the widgets work out what's on now from the plan and the clock, and a
-    /// timer's count from when it started. macOS allows so many redraws a day, and one each minute of a timer, or of
-    /// free time before the next thing, could leave none for a real change (23 Dec, the audit).
+    /// The snapshot without what only ticks (PhoneLink.steady): the widgets work out what's on now from the plan and the
+    /// clock, and a timer's count from when it started. macOS allows so many redraws a day, and one each minute of a
+    /// timer, or of free time before the next thing, could leave none for a real change (23 Dec, the audit).
     nonisolated static func drawn(_ snapshot: [String: Any]) -> Data? {
-        func still(_ timer: Any) -> Any {
-            guard var timer = timer as? [String: Any], timer["started"] is String else { return timer }
-            timer["minutes"] = nil
-            timer["elapsed_s"] = nil
-            return timer
-        }
-        var drawn = snapshot
-        drawn["now"] = nil
-        drawn["timer"] = snapshot["timer"].map(still)
-        drawn["alongside"] = (snapshot["alongside"] as? [Any])?.map(still)
-        return PhoneLink.steady(drawn)
+        PhoneLink.steady(snapshot.filter { $0.key != "now" })
     }
 
     private func write(_ snapshot: [String: Any]) {
