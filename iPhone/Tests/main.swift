@@ -3771,6 +3771,23 @@ await test("a meal after midnight stays on the day you're living (23 Dec, the au
     check(noon.meals?.eating?.date == "2026-10-20", "by day, its own")
 }
 
+await test("other ways: stopped says so, one sitting is one, and old ones are planned afresh (23 Dec, the audit)") {
+    let began = nine
+    var finding = OtherWays.Finding(began: began)
+    let way = OtherWays.Way(weights: [:], seed: 1, summary: "Earlier", blocks: [], hours: 2, sessions: 1, late: [:], ruleTotals: [:], signature: "a")
+    check(OtherWays.heading(finding.stopped(), now: began).0 == "Stopped.", OtherWays.heading(finding.stopped(), now: began).0)
+    let one = finding.found(way, tries: 6, wanted: 2, now: began).stopped()
+    check(OtherWays.heading(one, now: began).0 == "Stopped: the ways found so far.", OtherWays.heading(one, now: began).0)
+    check(OtherWays.tags(way)[1] == "1 sitting", OtherWays.tags(way)[1])
+    let after = { began.addingTimeInterval($0 * 60) }
+    check(OtherWays.stale(nil, now: began), "none yet")
+    check(!OtherWays.stale(finding, now: after(30)), "still planning")
+    check(OtherWays.stale(finding.failed("Friday on your Mac didn't answer."), now: began), "an old failure isn't news")
+    finding.state = .done
+    check(!OtherWays.stale(finding, now: after(5)) && OtherWays.stale(finding, now: after(11)), "found over ten minutes ago: your week moved on")
+    check(OtherWays.stale(one, now: after(11)) && !OtherWays.stale(one, now: after(5)), "stopped, the same")
+}
+
 await test("a widget with no plan yet says to open Friday, never a made-up next thing (23 Dec, the audit)") {
     let none = Glance.noPlan
     check(none.kind == .nothing && none.nothingWords == "Open Friday to see your day", "\(none.kind) \(none.title)")

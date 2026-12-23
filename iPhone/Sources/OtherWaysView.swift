@@ -97,7 +97,7 @@ struct OtherWaysSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.tapFeedback() }
             }
         }
-        .onAppear { if ways.finding == nil { ways.plan(with: phone) } }
+        .onAppear { if OtherWays.stale(ways.finding, now: Date()) { ways.plan(with: phone) } }
     }
 
     private func card(_ way: OtherWays.Way, n: Int) -> some View {
