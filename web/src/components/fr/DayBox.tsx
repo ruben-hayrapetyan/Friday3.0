@@ -8,6 +8,10 @@ import { type ChangeEvent, type CSSProperties, type FocusEvent, type KeyboardEve
 
 const filled = (value: string) => value !== ""
 
+/** Words that came with no key pressed (dictated, or a menu's Paste or Cut): the browser says what kind of change it
+ * is. A day or a number picked says none (24 Dec: half of what you dictated was saved, and what you cut was put back). */
+const comesAsWords = (e: Event) => !!(e as InputEvent).inputType
+
 /** The rule, as the props of an <input> that shows `value` and hands what's finished to `onSave`: only a new value, and
  * only one `reads` takes (by default, any but blank); anything else puts back the one there was, as Escape does. */
 export function useTyped(value: string, onSave: (value: string) => void, reads: (value: string) => boolean = filled) {
@@ -24,7 +28,7 @@ export function useTyped(value: string, onSave: (value: string) => void, reads: 
   return {
     value: held ?? value,
     onPointerDown: () => (typing.current = false),
-    onChange: (e: ChangeEvent<HTMLInputElement>) => (typing.current ? setHeld(e.target.value) : save(e.target.value)),
+    onChange: (e: ChangeEvent<HTMLInputElement>) => (typing.current || comesAsWords(e.nativeEvent) ? setHeld(e.target.value) : save(e.target.value)),
     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Enter") return save(held)
       if (e.key === "Escape") {

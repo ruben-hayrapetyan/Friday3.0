@@ -133,3 +133,48 @@ describe("a day beside a time (DateTimeInput)", () => {
     expect(changed.mock.calls).toEqual([["2026-12-21T09:00"], [null]])
   })
 })
+
+describe("words that come with no key pressed", () => {
+  const Words = ({ onSave }: { onSave: (v: string) => void }) => {
+    const [value, setValue] = useState("2h")
+    return <input aria-label="Length" {...useTyped(value, (v) => (setValue(v), onSave(v)))} />
+  }
+  const open = () => {
+    const saved = vi.fn()
+    render(<Words onSave={saved} />)
+    return { saved, box: screen.getByLabelText("Length") as HTMLInputElement }
+  }
+  /** What the browser does for dictation, a menu's Paste or Cut: the change says what kind it is, and no key goes with it. */
+  const comes = (box: HTMLInputElement, value: string, inputType: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(box, value)
+    fireEvent(box, new InputEvent("input", { bubbles: true, inputType }))
+  }
+
+  it("dictated, are saved once they're finished, not half said", () => {
+    const { saved, box } = open()
+    comes(box, "1", "insertText")
+    comes(box, "1 hour", "insertDictationResult")
+    comes(box, "1 hour 30", "insertReplacementText")
+    expect([box.value, saved.mock.calls]).toEqual(["1 hour 30", []])
+    fireEvent.blur(box)
+    expect(saved.mock.calls).toEqual([["1 hour 30"]])
+  })
+
+  it("cut from a menu, leave the box empty to paste into, and it isn't put back", () => {
+    const { saved, box } = open()
+    fireEvent.pointerDown(box)
+    comes(box, "", "deleteByCut")
+    expect(box.value).toBe("")
+    comes(box, "45m", "insertFromPaste")
+    expect(saved).not.toHaveBeenCalled()
+    fireEvent.keyDown(box, { key: "Enter" })
+    expect(saved.mock.calls).toEqual([["45m"]])
+  })
+
+  it("a number's arrows still save at once: such a change says no kind", () => {
+    const { saved, box } = open()
+    fireEvent.pointerDown(box)
+    fireEvent.change(box, { target: { value: "3h" } })
+    expect(saved.mock.calls).toEqual([["3h"]])
+  })
+})
