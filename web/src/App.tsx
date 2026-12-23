@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { HashRouter } from "react-router"
+import { query } from "@/api/client"
 import { useServerEvents } from "@/api/events"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Toasts } from "@/components/Toasts"
-import { useCalendar, useSettings, useStatus } from "@/hooks/queries"
+import { useCalendar, useSettings } from "@/hooks/queries"
 import { nowMin } from "@/hooks/useClock"
 import { setClock } from "@/lib/clock"
 import { setDayStart } from "@/lib/dayStart"
@@ -14,7 +15,10 @@ import { ShellProvider } from "@/shell/ShellContext"
 import { TermsGate, useTerms } from "@/terms/TermsGate"
 import { LookProvider } from "@/theme/LookProvider"
 
-const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } })
+/** How every read is made. `networkMode`: Friday's server is on this computer, so no Wi-Fi is no reason to wait (23 Dec,
+ * the audit: with none, every read stopped, and a page showed nothing new and never finished loading). */
+export const READS = { staleTime: 30_000, retry: 1, networkMode: "always" } as const
+const client = new QueryClient({ defaultOptions: { queries: READS } })
 
 export default function App() {
   return <Friday client={client} />
@@ -55,11 +59,24 @@ function Root() {
   useServerEvents()
   useDayStart()
   useClockSetting()
-  const status = useStatus()
+  const status = useStatusUntilReady()
   const terms = useTerms()
   const today = useToday()
-  if (status.isError) return <Notice>Can't reach fridayd. Is it running?</Notice>
-  if (status.data && !status.data.ready) return <Notice>Friday isn't set up yet: run `fridayd init`.</Notice>
+  // Only when it has never answered: one failed read took the whole page away, and with it what you were writing (23
+  // Dec, the audit). With a page to show, it stays, and says it's reconnecting (shell/ReplanStatus).
+  if (!status.data && status.errorUpdateCount > 0) {
+    return (
+      <Notice>
+        <span style={{ display: "grid", gap: 14, justifyItems: "center" }}>
+          Friday isn't answering. It may be starting again.
+          <button className="btn btn-secondary" onClick={() => void status.refetch()}>
+            Try again
+          </button>
+        </span>
+      </Notice>
+    )
+  }
+  if (status.data && !status.data.ready) return <Notice>Friday is getting ready…</Notice>
   // Friday's terms come first, for everyone (C71): nothing else shows until they're accepted.
   if (terms.isPending) return <Notice>{null}</Notice>
   if (terms.data?.needed) return <TermsGate terms={terms.data} />
@@ -68,6 +85,17 @@ function Root() {
       <Shell />
     </ShellProvider>
   )
+}
+
+const ASK_AGAIN_MS = 3000
+
+/** Friday's status, asked again by itself while it doesn't answer or isn't ready: nothing else would say it's back. */
+function useStatusUntilReady() {
+  return useQuery({
+    queryKey: ["status"],
+    queryFn: () => query("status"),
+    refetchInterval: (q) => (q.state.status === "success" && q.state.data?.ready ? false : ASK_AGAIN_MS),
+  })
 }
 
 /** The planning date, which starts at `day_start`, as the server counts it. Asked again every few minutes and when
