@@ -17,7 +17,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -32,7 +32,7 @@ from friday.commands.registry import Ctx, command
 from friday.core.db import one, rows
 from friday.core.items import Item
 from friday.core.plain import kept
-from friday.core.time import format_utc, parse_utc, to_local
+from friday.core.time import all_day_dates, format_utc, parse_utc
 from friday.planner.store import event_links, kv_get, load_item, load_settings
 from friday.sync import gcal, google_auth
 
@@ -184,9 +184,9 @@ def event_body(item: Item, tz: str) -> dict[str, Any]:
     body["reminders"] = gcal.reminders(item.alert_min)  # its alert (21 Dec)
     if item.location:
         body["location"] = item.location
-    local_start, local_end = to_local(start, tz), to_local(end, tz)
-    if local_start.hour == local_start.minute == 0 and local_end.hour == local_end.minute == 0 and end > start:
-        body |= {"start": {"date": local_start.date().isoformat()}, "end": {"date": local_end.date().isoformat()}}
+    if (dates := all_day_dates(start, end, tz)) is not None:
+        after = dates[1] + timedelta(days=1)
+        body |= {"start": {"date": dates[0].isoformat()}, "end": {"date": after.isoformat()}}
     else:
         body |= {"start": {"dateTime": gcal.rfc3339(start)}, "end": {"dateTime": gcal.rfc3339(end)}}
     return body

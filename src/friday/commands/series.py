@@ -58,8 +58,11 @@ from friday.core.rows import item_to_row
 from friday.core.series import Series, make_occurrence, materialize, occurrence_timing
 from friday.core.settings import minutes_of
 from friday.core.time import (
+    all_day_dates,
     clock_time,
+    event_local,
     format_local,
+    lasts,
     local_midnight,
     parse_local,
     parse_utc,
@@ -152,8 +155,9 @@ def new_series(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> int:
     values = dict(values)
     start = values.get("start_utc")
     if start:
-        dtstart = format_local(to_local(parse_utc(start), ctx.tz))
-        length = (parse_utc(values["end_utc"]) - parse_utc(start)) if values.get("end_utc") else 60
+        begins = parse_utc(start)
+        ends = parse_utc(values["end_utc"]) if values.get("end_utc") else begins + 60
+        dtstart, length = event_local(begins, ends, ctx.tz)[0], lasts(begins, ends, ctx.tz)
         values |= {"when": "fixed", "length_min": length}
     else:
         # a task with a due repeats from its due's day (8 Nov: "pay rent" due the 1st came due the 1st, the 31st, …
@@ -434,7 +438,9 @@ def edit_series_from(
         seen = to_local(parse_utc(values["start_utc"]), ctx.tz).date()
         begins_on, apart = max(day, moved.date()), moved.date() - seen
         if values.get("end_utc"):
-            template_times["length_min"] = parse_utc(values["end_utc"]) - parse_utc(values["start_utc"])
+            begins_utc, ends_utc = parse_utc(values["start_utc"]), parse_utc(values["end_utc"])
+            at = parse_local(event_local(begins_utc, ends_utc, clock)[0]).time()
+            template_times["length_min"] = lasts(begins_utc, ends_utc, clock)
     if every is None:
         first = continued_from(old, day)
         if values.get("start_utc"):
@@ -551,10 +557,8 @@ def clock_of(ctx: Ctx, row: dict[str, Any], start_utc: str | None = None, end_ut
     lecture is 2pm New York time after a move); a whole-day time, yours wherever you are, as its times are made
     (C70). A time you give it is written on this clock (20 Dec: after a move to Vienna, a time read on Vienna's clock
     went into a New York repeat as it was, six hours off)."""
-    if start_utc and end_utc:
-        start, end = to_local(parse_utc(start_utc), ctx.tz), to_local(parse_utc(end_utc), ctx.tz)
-        if start.time() == time.min and (end - start) % timedelta(days=1) == timedelta(0):
-            return ctx.tz
+    if start_utc and end_utc and all_day_dates(parse_utc(start_utc), parse_utc(end_utc), ctx.tz) is not None:
+        return ctx.tz
     return row.get("zone") or ctx.tz
 
 
@@ -1153,7 +1157,7 @@ def mirror(ctx: Ctx, item: dict[str, Any], batch: str, external: str, rule: str 
     ]
     template = {k: v for k, v in item.items() if k in TEMPLATE_KEYS and v is not None}
     if item["start_utc"] and item["end_utc"]:  # for saying its times, even once its occurrences are gone
-        template["length_min"] = parse_utc(item["end_utc"]) - parse_utc(item["start_utc"])
+        template["length_min"] = lasts(parse_utc(item["start_utc"]), parse_utc(item["end_utc"]), ctx.tz)
     first = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))
     return ctx.db.insert(
         "series",
