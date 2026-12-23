@@ -377,7 +377,8 @@ function retype(time?: Timing) {
 /** The time as text to type over: "10–11:30", "2pm-3pm", or a start alone that keeps the length. Return saves;
  * Escape or clicking away leaves it as it was. Red while it can't be read. */
 function TimeField({ time }: { time: Timing }) {
-  const [text, setText] = useState(() => rangeText(time.span))
+  const [opened] = useState(() => rangeText(time.span))
+  const [text, setText] = useState(opened)
   const typed = readTimeRange(text, time.span)
   const field = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
@@ -400,6 +401,7 @@ function TimeField({ time }: { time: Timing }) {
         if (e.key === "Escape") time.stop()
         if (e.key !== "Enter" || !typed) return
         time.stop()
+        if (text.trim() === opened) return // left as it opened: nothing to change (23 Dec, the audit)
         if (typed.start !== time.span.start || typed.end !== time.span.end) time.save(typed)
       }}
       aria-label="Time"
