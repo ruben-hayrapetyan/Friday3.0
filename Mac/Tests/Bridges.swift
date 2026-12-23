@@ -26,7 +26,7 @@ func madeUp(_ store: EKEventStore, _ title: String, _ start: Date, _ end: Date, 
     return event
 }
 
-/// One the organiser called off: EventKit alone sets that.
+/// One the organizer called off: EventKit alone sets that.
 final class CalledOff: EKEvent {
     override var status: EKEventStatus { .canceled }
 }
@@ -81,7 +81,7 @@ func calendarTests() {
         let meeting = madeUp(store, "Budget review", start, start.addingTimeInterval(3600))
         check(MacPayload.event(meeting) != nil, "on: sent")
         object_setClass(meeting, CalledOff.self)
-        check(MacPayload.event(meeting) == nil, "called off by its organiser: it takes none of your time")
+        check(MacPayload.event(meeting) == nil, "called off by its organizer: it takes none of your time")
     }
 
     test("the plan's own events are never read back, whatever calendar they're on (23 Dec)") {
