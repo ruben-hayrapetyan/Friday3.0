@@ -31,6 +31,9 @@ export function splitCount(every: string): { base: string; count: number | null;
   }
 }
 
+/** "10 times", and "1 time" (23 Dec, the audit: "1 times"). */
+export const timesSaid = (n: number) => (n === 1 ? "1 time" : `${n} times`)
+
 /** The rule ending after `count` times, or on `until`'s day (its time that day kept), or never. */
 export function withCount(base: string, count: number | null, until: string | null = null): string {
   if (!base.startsWith("rrule:")) return base
@@ -66,22 +69,31 @@ export function repeatChoices(start: string): { value: string; label: string }[]
 export function sayRepeat(every: string | null, start: string): string {
   if (!every) return "Doesn't repeat"
   const { base, count, until } = splitCount(every)
-  const end = count ? `, ${count} times` : until ? `, until ${monthDay(until)}` : ""
+  const end = count ? `, ${timesSaid(count)}` : until ? `, until ${monthDay(until)}` : ""
   const known = repeatChoices(start).find((c) => c.value === base)
   if (known) return known.label + end
   const days = daysIn(base)
   if (days) return `Every ${days.map((d) => NAMES[d].slice(0, 3)).join(", ")}${end}`
   if (base === "rrule:FREQ=WEEKLY") return `Every week on ${NAMES[dayOf(start)]}${end}`
   if (base === "rrule:FREQ=WEEKLY;INTERVAL=2") return `Every other ${NAMES[dayOf(start)]}${end}`
+  const date = monthDate(base)
+  if (date) return `Every month on the ${ordinal(date)}${end}`
   if (base === "rrule:FREQ=MONTHLY") return `Every month on the ${ordinal(Number(start.slice(8, 10)))}${end}`
   return `Repeats${end}`
 }
 
-/** When an event moves to another day, a weekly rule on its old day moves with it ("every Friday" to "every
- * Saturday"); any other rule stays as it is. */
+/** The one day of the month a monthly rule falls on; null for any other rule. */
+function monthDate(base: string): number | null {
+  const m = /^rrule:FREQ=MONTHLY;BYMONTHDAY=(\d+)$/.exec(base)
+  return m ? Number(m[1]) : null
+}
+
+/** When an event moves to another day, a rule on its old day moves with it ("every Friday" to "every Saturday", "on
+ * the 20th" to "on the 21st"); any other rule stays as it is. */
 export function movedRule(every: string | null, from: string, to: string): string | null {
   if (!every) return every
   const { base, count, until } = splitCount(every)
+  if (monthDate(base) === Number(from.slice(8, 10))) return withCount(`rrule:FREQ=MONTHLY;BYMONTHDAY=${Number(to.slice(8, 10))}`, count, until)
   const was = RRULE_DAYS[dayOf(from)]
   const m = new RegExp(`^(rrule:FREQ=WEEKLY(?:;INTERVAL=\\d+)?);BYDAY=${was}$`).exec(base)
   return m ? withCount(`${m[1]};BYDAY=${RRULE_DAYS[dayOf(to)]}`, count, until) : every

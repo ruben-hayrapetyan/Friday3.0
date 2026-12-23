@@ -37,7 +37,7 @@ export function PacePop() {
   const shown = name ?? paces.now_label
   const changes = preview.changes
   return (
-    <div className="fr-float" style={{ position: "absolute", right: 12, top: 56, width: "min(360px, calc(100vw - 24px))", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div className="fr-float fr-scroll-column" style={{ position: "absolute", right: 12, top: 56, width: "min(360px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
       <div>
         <div className="fr-h" style={{ fontSize: 22 }}>
           Pace
@@ -50,13 +50,14 @@ export function PacePop() {
             <button
               key={p}
               className="btn btn-primary"
+              aria-pressed
               onClick={() => setName(p)}
               style={{ background: "color-mix(in srgb, var(--color-accent) 16%, transparent)", boxShadow: "0 0 calc(16px * var(--g-accent)) color-mix(in srgb, var(--color-accent) 30%, transparent)" }}
             >
               {p}
             </button>
           ) : (
-            <button key={p} className="btn btn-secondary" onClick={() => setName(p)}>
+            <button key={p} className="btn btn-secondary" aria-pressed={false} onClick={() => setName(p)}>
               {p}
             </button>
           ),
@@ -68,6 +69,7 @@ export function PacePop() {
           <button
             key={text}
             className="fr-plain fr-hover-text"
+            aria-pressed={duration === i}
             onClick={() => setDuration(i)}
             style={{ fontSize: 12, padding: "4px 10px", borderRadius: 6, background: duration === i ? "var(--color-neutral-800)" : undefined, color: duration === i ? "var(--color-text)" : "var(--color-neutral-400)" }}
           >
@@ -84,7 +86,7 @@ export function PacePop() {
             {lines(changes, today)
               .slice(0, 4)
               .map((l) => (
-                <Line key={l.title} text={`${l.title}: ${l.text}`} />
+                <Line key={l.item_id} text={`${l.title}: ${l.text}`} />
               ))}
           </>
         )}

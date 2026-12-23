@@ -1,0 +1,31 @@
+{
+ "was": "a sitting longer than the work, 23 Dec",
+ "start": "2026-10-23T22:30",
+ "steps": [
+  {
+   "do": "template_apply",
+   "input": {
+    "template": "Essay",
+    "title": "Breakfast",
+    "hours": 1,
+    "due": "2026-11-05T13:30"
+   }
+  },
+  {
+   "plan": [
+    {
+     "do": "archived_restore",
+     "input": {
+      "id": {
+       "made": [
+        0,
+        "items",
+        2
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -22,6 +22,12 @@ describe("an Inbox message as its row", () => {
     expect(row({ kind: "decision", key: "d:late", decision: late }).line).toMatch(/^PS 9 \(.+ late\), Essay \(.+ late\)$/)
   })
 
+  // 23 Dec, the audit: work with no room said "0m late" here and "not planned" once opened
+  it("says work that isn't planned so, not how late it is", () => {
+    const late = decision("late", { items: [{ item_id: 1, title: "PS 9", hours: 0, due: null, planned: false }, { item_id: 2, title: "Essay", hours: 2, due: null, planned: true }] } as never)
+    expect(row({ kind: "decision", key: "d:late", decision: late }).line).toMatch(/^PS 9 \(not planned\), Essay \(.+ late\)$/)
+  })
+
   it("says a missed sleep tap with your usual time", () => {
     const ask = { kind: "bed", date: "2026-10-28", at: "2026-10-28T23:30", question: "When did you go to bed?" } as Schemas["SleepAsk"]
     expect(row({ kind: "sleep", key: "s", ask })).toMatchObject({ icon: "moon", title: "When did you go to bed?", line: "A sleep tap you missed; usually 11:30pm", meta: "Yesterday" })
@@ -29,7 +35,8 @@ describe("an Inbox message as its row", () => {
 
   it("says a change or a removal from a calendar, and what there is to add when it has no time", () => {
     expect(row({ kind: "suggestion", key: "s:1", s: suggestion("edit", { title: "Advising", start: "2026-10-30T11:40" }) }).line).toMatch(/^A change · /)
-    expect(row({ kind: "suggestion", key: "s:1", s: suggestion("drop", { title: "Club" }) }).line).toBe("Gone · To add")
+    // "Gone · To add" until 23 Dec (the audit): it's to be taken off, not added
+    expect(row({ kind: "suggestion", key: "s:1", s: suggestion("drop", { title: "Club" }) }).line).toBe("Gone from its calendar")
     expect(row({ kind: "suggestion", key: "s:1", s: suggestion("add", { title: "Pick up keys", preset: "Errand" }) }).line).toBe("Errand")
     expect(row({ kind: "suggestion", key: "s:1", s: suggestion("add", { title: "PS 9", due: "2026-10-31T23:59" }) }).line).toMatch(/^due /)
   })

@@ -76,9 +76,10 @@ class DeadlineModel:
     def add_one_at_a_time_and_caps(self) -> None:
         by_slot: dict[int, list[Any]] = {}
         by_day: dict[int, list[Any]] = {}
-        for (_, s), v in self.x.items():
+        for (key, s), v in self.x.items():
             by_slot.setdefault(s, []).append(v)
-            by_day.setdefault(self.g.slots[s].day, []).append(int(self.g.units[s]) * v)
+            if self.p.items[key].capped:
+                by_day.setdefault(self.g.slots[s].day, []).append(int(self.g.units[s]) * v)
         for owners in by_slot.values():  # C1
             if len(owners) > 1:
                 self.m.add_at_most_one(owners)

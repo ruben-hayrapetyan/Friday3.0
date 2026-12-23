@@ -2,12 +2,14 @@
 instead, Claude asked only within the call Friday already makes, and your choice before all)."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from friday.commands.rating import rate_upcoming
 from friday.core.items import FieldError
+from friday.planner.store import kv_get, kv_set
 from tests.commands.helpers import App, new_app
 from tests.ingest.test_rating import Answering
 
@@ -193,3 +195,41 @@ def test_a_new_install_paints_events_with_the_starter_set(
     app = new_app(tmp_path)
     item = app.do("item", id=event(app, title))["item"]
     assert (item["category"], item["category_color"], item["category_by"]) == (category, color, "always")
+
+
+# 23 Dec, the audit: a category merged into another while the AI was rating new events came undone: the ratings read
+# before it answered were written over the merge, back in a category that's gone.
+class Meanwhile(Answering):
+    """An AI you do something during the answer of."""
+
+    def __init__(self, answer: dict, do: Callable[[], object]) -> None:
+        super().__init__(json.dumps(answer))
+        self.do = do
+
+    def create(self, **request: object) -> object:
+        self.do()
+        return super().create(**request)
+
+
+def test_a_merge_made_while_the_ai_answers_stands(app: App) -> None:
+    old = event(app, "Zorb gala")
+    claude_said(app, {"Zorb gala": "Club meetings"})
+    event(app, "Chess Club", 21)
+    said = {"events": [{"title": "Chess Club", "level": "likely", "reason": "a club", "category": "Club meetings"}]}
+    ai = Meanwhile(said, lambda: app.do("category_merge", name="Club meetings", into="Social"))
+    assert rate_upcoming(app.conn, app.now_utc, client=ai) == 1
+    ratings = kv_get(app.conn, "event_ratings", {})
+    assert ratings["zorb gala"]["category"] == "Social" and facts(app, old)[0] == "Social"
+    # put by the AI in the one that's gone by then: rated, and asked about again rather than kept there
+    assert ratings["chess club"]["level"] == "likely" and "category" not in ratings["chess club"]
+
+
+def test_a_rating_made_while_the_ai_answers_is_kept(app: App) -> None:
+    event(app, "Chess Club")
+
+    def also() -> None:
+        kv_set(app.conn, "event_ratings", {"poker": {"level": "optional", "reason": "a game", "category": ""}})
+
+    said = {"events": [{"title": "Chess Club", "level": "likely", "reason": "a club", "category": "Social"}]}
+    rate_upcoming(app.conn, app.now_utc, client=Meanwhile(said, also))
+    assert set(kv_get(app.conn, "event_ratings", {})) == {"poker", "chess club"}

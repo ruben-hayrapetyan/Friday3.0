@@ -66,6 +66,9 @@ async function findBox(key: string) {
   return box(key) as HTMLElement
 }
 
+/** The boxes of what you're timing, each "● its title · how long", its title and its time each their own (23 Dec). */
+const timed = (title: string) => [...document.querySelectorAll("[data-timer-lane]")].filter((l) => l.textContent?.startsWith(`● ${title} · `))
+
 /** The grid, once the week's plan has come. */
 async function gridReady() {
   await waitFor(() => expect(document.querySelector('[data-tour="calendar"] [data-block-key]')).not.toBeNull(), { timeout: 15_000 })
@@ -401,7 +404,7 @@ describe("other ways, found", () => {
       window.fetch = real
       globalThis.fetch = real
     }
-  })
+  }, 90_000) // many pages opened one after the other: past half a minute on a busy computer
 })
 
 describe("another way picked, refused", () => {
@@ -493,7 +496,7 @@ describe("what needs you", () => {
 })
 
 describe("what needs you, softly", () => {
-  it("says Friday is replanning, then what slips past its due, with the options", async () => {
+  it("says Friday is replanning, then what slips past its due, with the way to it", async () => {
     const due = `${addDays(await today(), 1)}T10:00`
     await friday.c("add", { title: "Reading response, long", when: "window", due, amount: "fixed", duration_min: 3000, firmness: "soft" })
     await openFriday("/")
@@ -507,8 +510,10 @@ describe("what needs you, softly", () => {
     const list = pill.parentElement as HTMLElement
     const item = (await within(list).findAllByRole("button", { name: /Reading response, long/ })).filter((b) => b !== pill)[0]
     expect(item.textContent).toMatch(/not planned|planned about/)
-    await user.click(within(list).getAllByRole("button", { name: "See options" })[0])
-    expect(await screen.findByRole("dialog")).toBeTruthy()
+    // to the to-do, not what gives, which said "Everything fits" of soft work (23 Dec, the audit)
+    await user.click(within(list).getByRole("button", { name: /^(Open it|See them)$/ }))
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/todo/))
+    expect(screen.queryByRole("dialog")).toBeNull()
     const slipping = await friday.q<Schemas["StatusOut"]>("status")
     for (const i of slipping.slipping ?? []) await friday.c("drop", { id: i.item_id })
   })
@@ -583,14 +588,16 @@ describe("the grid", () => {
     const location = "Physical Sciences Building, Seminar Room 401 (enter from the east courtyard)"
     const { item } = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Study group for the organic chemistry prelim", when: "fixed", start: `${day}T08:00`, end: `${day}T10:00`, location })).result
     await openFriday("/")
+    // Breakfast is beside it until Friday has planned again, and it's narrow till then
+    const lines = async () => (await findBox(`F${item.id}`)).querySelector<HTMLElement>("[data-lines]")
+    await waitFor(async () => expect(Number((await lines())?.dataset.lines)).toBeGreaterThanOrEqual(3), { timeout: 45_000 })
     const box = await findBox(`F${item.id}`)
-    const details = box.querySelector<HTMLElement>("[data-lines]") as HTMLElement
+    const details = (await lines()) as HTMLElement
     expect(details.textContent).toMatch(new RegExp(`· ${location.replace(/[()]/g, "\\$&")}$`))
     // never one cut line: it wraps, breaking a long word rather than running out, to the lines the box has left
     expect(details.style.whiteSpace).not.toBe("nowrap")
     expect(details.style.textOverflow).not.toBe("ellipsis")
     expect(details.style.overflowWrap).toBe("anywhere")
-    expect(Number(details.dataset.lines)).toBeGreaterThanOrEqual(3)
     const title = within(box).getByText("Study group for the organic chemistry prelim")
     expect(title.style.whiteSpace).toBe("normal")
     expect(Number(title.dataset.titleLines)).toBeGreaterThanOrEqual(3)
@@ -837,7 +844,7 @@ describe("the grid", () => {
     await friday.c("start", { id: tasks[0].item_id })
     await openFriday("/")
     await gridReady()
-    expect(await screen.findByText(new RegExp(`^● ${tasks[0].title} · \\d`), {}, { timeout: 10_000 })).toBeTruthy()
+    await waitFor(() => expect(timed(tasks[0].title)).toHaveLength(1), { timeout: 10_000 })
     await friday.c("stop", {})
   })
 
@@ -849,11 +856,10 @@ describe("the grid", () => {
     const { user, client } = await openFriday("/")
     await gridReady()
     await user.keyboard("w")
-    const label = new RegExp(`^● ${tasks[0].title} · \\d`)
-    expect(await screen.findByText(label, {}, { timeout: 10_000 })).toBeTruthy()
+    await waitFor(() => expect(timed(tasks[0].title)).toHaveLength(1), { timeout: 10_000 })
     // as if begun 16 hours ago, at 10pm the day before: the server's clock can't be put back, so the page is told
     client.setQueryData<{ timer: { elapsed_s: number } }>(["status"], (s) => s && { ...s, timer: { ...s.timer, elapsed_s: 16 * 3600 } })
-    await waitFor(() => expect(screen.getAllByText(label)).toHaveLength(2))
+    await waitFor(() => expect(timed(tasks[0].title)).toHaveLength(2))
     await friday.c("stop", {})
   })
 

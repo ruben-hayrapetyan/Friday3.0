@@ -6,6 +6,7 @@ import { type QueryClient, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { query } from "@/api/client"
 import { Chip, H, Icon } from "@/components/fr/controls"
+import { DayBox } from "@/components/fr/DayBox"
 import { useAreas } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { dayLabel, dur, weekday } from "@/lib/format"
@@ -47,7 +48,7 @@ export function Days({ touched, today, tint }: { touched: string[]; today: strin
   )
 }
 
-export function OngoingShelf({ ongoing, today, opened, onOpen }: { ongoing: Ongoing[]; today: string; opened: number | null; onOpen: (id: number) => void }) {
+export function OngoingShelf({ ongoing, ready, today, opened, onOpen }: { ongoing: Ongoing[]; ready: boolean; today: string; opened: number | null; onOpen: (id: number) => void }) {
   const { color } = useLook()
   return (
     <section aria-label="Ongoing" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -92,7 +93,7 @@ export function OngoingShelf({ ongoing, today, opened, onOpen }: { ongoing: Ongo
           )
         })}
       </div>
-      {!ongoing.length && <span className="fr-kicker">No ongoing projects. New ongoing adds one: hours a week for something with no deadline, like an instrument.</span>}
+      {ready && !ongoing.length && <span className="fr-kicker">No ongoing projects. New ongoing adds one: hours a week for something with no deadline, like an instrument.</span>}
     </section>
   )
 }
@@ -107,7 +108,6 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
   const [newTag, setNewTag] = useState("")
   const toggle = (k: typeof open) => setOpen(open === k ? null : k)
   const [sure, setSure] = useState(false)
-  const [until, setUntil] = useState("")
   const tint = color(o.area, "Goal")
   const w = o.week
   const weeks = [...o.past, ...(w ? [w] : [])]
@@ -147,7 +147,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           </span>
         </div>
       ) : (
-        <span className="fr-kicker">{pausedWords === "No" ? "Its first week starts soon." : `Paused ${pausedWords.toLowerCase()}: no time is planned for it.`}</span>
+        <span className="fr-kicker">{pausedWords === "No" ? "Its first week starts soon." : `Paused ${pausedWords[0].toLowerCase()}${pausedWords.slice(1)}: no time is planned for it.`}</span>
       )}
       <Rows>
         {/* a client: "can't add a tag on projects of type ongoing" */}
@@ -187,7 +187,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           <Choices
             label="Paused"
             value={o.paused_until ? "date" : o.active ? "no" : "resume"}
-            onPick={pick((v: string) => (v === "no" ? (!o.active || o.paused_until) && set({ id: o.id, paused_until: "" }) : v === "resume" ? o.active && set({ id: o.id, paused_until: "resume" }) : v !== "date" && set({ id: o.id, paused_until: v })))}
+            onPick={pick((v: string) => (v === "no" ? (!o.active || o.paused_until) && set({ id: o.id, paused_until: "" }) : v === "resume" ? (o.active || o.paused_until) && set({ id: o.id, paused_until: "resume" }) : v !== "date" && set({ id: o.id, paused_until: v })))}
             options={[
               { value: "no", label: "No", desc: "Friday plans its hours every week" },
               { value: "resume", label: "Until I resume it", desc: "No time planned until you set this back to No" },
@@ -198,8 +198,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           />
           <label style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", fontSize: 12, color: "var(--color-neutral-300)" }}>
             Or until
-            {/* a date before tomorrow is a year still being typed, not a pause */}
-            <input type="date" className="input" min={tomorrow} value={until} onChange={(e) => (setUntil(e.target.value), e.target.value >= tomorrow && (set({ id: o.id, paused_until: e.target.value }), setOpen(null)))} aria-label="Paused until a date" style={{ padding: "2px 6px", minHeight: 0, fontSize: 12, width: 140 }} />
+            <DayBox className="input" min={tomorrow} value="" onSave={pick((d: string) => set({ id: o.id, paused_until: d }))} label="Paused until a date" style={{ padding: "2px 6px", minHeight: 0, fontSize: 12, width: 140 }} />
           </label>
         </SettingRow>
         <SettingRow label="A short week" value={o.as_before ? `Each week starts fresh for now; once you change a setting here, ${carry.desc}` : `${carry.label}: ${carry.desc}`} open={open === "carry"} onToggle={() => toggle("carry")}>
@@ -263,7 +262,7 @@ export function LengthPicks({ value, amounts, label, onPick }: { value: number; 
       </div>
       <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: "var(--color-neutral-300)" }}>
         <span style={{ paddingTop: 5, flex: "none" }}>Or type</span>
-        <LengthInput value={null} onPick={(m) => m && m >= 15 && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
+        <LengthInput value={null} least={15} onPick={(m) => m && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
       </label>
     </div>
   )

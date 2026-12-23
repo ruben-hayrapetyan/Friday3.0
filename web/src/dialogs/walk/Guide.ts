@@ -214,14 +214,21 @@ export class Guide {
     this.cheering = cheer
   }
 
-  /** Off the side of the window: the way they face, or (`right`) skipping off that way, to the weekend. */
-  leave(right = false): void {
+  /** Off the side of the window: the way they face, or (`right`) skipping off that way, to the weekend; with reduced
+   * motion, gone. The seconds it can take at most: longer the wider the window (23 Dec, the audit: the tour ended four
+   * seconds in, half way across a wide one). */
+  leave(right = false): number {
     this.leaving = right || this.x > 0 ? 1 : -1
     this.goal = this.leaving * (this.width / 2 + 80) * this.meters
     this.arrived = false
-    this.skipping = right
+    this.skipping = right && !this.reduced
     this.gesture = "stand"
     this.before = null
+    if (this.reduced) {
+      this.x = this.goal
+      this.v = 0
+    }
+    return Math.abs(this.goal - this.x) / RUN + 1.5
   }
   private skipping = false
 

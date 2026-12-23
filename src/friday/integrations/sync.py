@@ -6,9 +6,11 @@ an edit when it changes, superseded when it goes):
   the one thing always.
 - Each side owns its fields (your answer): the service its title, due, notes and whether it's done; Friday the length
   (after the first read), the kind, pins and where it's planned. An edit from the service changes only its own.
-- Gone from the service's open to-dos means done there: done in Friday too, by the sync, so nothing is echoed back.
-- Done and reopen in Friday go back (two-way connectors) through source_writes, queued in the command's own
-  transaction and sent by the integrations job; a failure is retried, said on the source, never lost.
+- Gone from the service's open to-dos means done there: done in Friday too, by the sync, so nothing is echoed back;
+  opened again there, open here again.
+- Done and reopen in Friday (and undoing either) go back (two-way connectors) through source_writes, queued in the
+  command's own transaction and sent by the integrations job, one unsent for a to-do at a time: your last choice. The
+  service out of reach costs no try; one it refuses MAX_TRIES times is said on the source until it's settled.
 - Tokens live in secrets.toml (0600), one section per connected source; never in the database, a log or an error."""
 
 import dataclasses
@@ -18,10 +20,11 @@ import sqlite3
 import threading
 import tomllib
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from friday.commands.ai import toml_of
+from friday.commands.inbox import source_said
 from friday.commands.registry import run
 from friday.commands.suggesting import accept_trusted, made_items, store, suggest
 from friday.core import problems
@@ -33,7 +36,7 @@ from friday.core.presets import in_use
 from friday.core.time import format_local, format_utc, parse_utc, zone
 from friday.ingest.ics import Found, Proposed
 from friday.integrations.asana import Asana
-from friday.integrations.base import Connector, ConnectorError, Remote, Transport
+from friday.integrations.base import Connector, ConnectorError, Here, Remote, Transport
 from friday.integrations.canvas import Canvas
 from friday.integrations.github import GitHub
 from friday.integrations.google_tasks import GoogleTasks
@@ -68,7 +71,6 @@ CONNECTORS: dict[str, type] = {
 ARRIVALS = ("inbox_first", "straight", "inbox")
 # A to-do app's open task overdue by under a year still comes in, late (11 Nov, your answer); older ones stay out
 LATE_OK_MIN = 365 * 24 * 60
-SERVICE_OWNS = ("title", "due", "notes", "firmness")  # what an edit from the service may change
 MAX_TRIES = 5
 POLL_MIN = 10  # how often each integration is read, unless you ask for it now
 
@@ -97,6 +99,14 @@ def keep_token(source_id: int, kind: str, token: str) -> None:
         write_private(secrets_path(), toml_of(kept))
 
 
+def renew_token(source_id: int, kind: str, token: str) -> None:
+    """A renewed sign-in kept again, unless it was disconnected meanwhile (23 Dec, the audit: the renewal put back
+    the token of an account just removed)."""
+    with SECRETS_HELD:
+        if token_of(source_id):
+            keep_token(source_id, kind, token)
+
+
 def forget_token(source_id: int) -> None:
     with SECRETS_HELD:  # as keep_token
         kept = secrets()
@@ -116,7 +126,7 @@ def connector_for(source: dict[str, Any], transport: Transport = None) -> Connec
     config = json.loads(source["config"] or "{}")
     kind = source["kind"]
     # a signed-in service's renewed tokens are kept again (integrations/oauth.py Session)
-    config["_keep"] = lambda token: keep_token(int(source["id"]), kind, token)
+    config["_keep"] = lambda token: renew_token(int(source["id"]), kind, token)
     config["_load"] = lambda: token_of(int(source["id"]))  # read again before renewing: another read may have
     return CONNECTORS[kind](token_of(int(source["id"])), config, transport or TRANSPORTS.get(kind))
 
@@ -182,31 +192,51 @@ def sync_source(
     now_utc: int,
     user_id: int = 1,
 ) -> int:
-    """Read one integration and bring in what's new, changed or done there; returns the suggestions made."""
-    config = json.loads(source["config"] or "{}")
+    """Read one integration and bring in what's new, changed, done or opened again there; returns how much changed
+    here: suggestions made or withdrawn, and to-dos ticked off, opened, let go of or put back (23 Dec, the audit: only
+    those made were counted, so one ticked off there was done here with the page and the plan not told)."""
     if hasattr(connector, "load"):  # one the Mac app feeds (Apple Reminders): what it last sent
         connector.load(conn, user_id)
+    if hasattr(connector, "here"):  # one whose read goes by what Friday knows (Canvas's days, a day in your timezone)
+        connector.here = Here(moment(now_utc), settings["time"].timezone, known_dues(conn, int(source["id"])))
+    after, waited = taken_at(conn, source, connector)
     try:
         remotes = [r for r in connector.read() if not r.done]
     except WaitingForMac:
         return 0  # connected, the Mac app not heard from yet: nothing read, so nothing taken as done
     except ConnectorError as error:
-        failed(conn, source, str(error), now_utc)
+        failed(conn, source, str(error), now_utc, error.problem)
         return 0
+    # Its row as it is now: a command may have changed it while the service answered (23 Dec, the audit: one
+    # disconnected meanwhile still brought its to-dos in, and a list switched off had its own marked done)
+    now = one(conn, "SELECT * FROM sources WHERE id = ?", [source["id"]])
+    if now is None or not now["enabled"]:
+        return 0
+    source = now
+    config = json.loads(source["config"] or "{}")
+    off = {name for name, on in (config.get("lists") or {}).items() if not on}
+    if connector.caps.lists and not hasattr(connector, "members"):  # its ids say their list ("<list>/<to-do>")
+        remotes = [r for r in remotes if r.external_id.split("/", 1)[0] not in off]
+    held = connector.held_back() if hasattr(connector, "held_back") else set()  # in a list you switched off
+    open_now = {r.external_id for r in remotes}
+    if config.get("unsure"):
+        if_another_account(conn, source, open_now)
+    unsaid = not_said(conn, source, connector, open_now | held, off)
+    settled(conn, source, open_now, held | unsaid, after, now_utc)
     conn.execute(
-        "UPDATE sources SET last_error = NULL, failures = 0, last_sync_utc = ? WHERE id = ?",
-        [format_utc(now_utc), source["id"]],
+        "UPDATE sources SET last_error = ?, failures = 0, last_sync_utc = ? WHERE id = ?",
+        [given_up(conn, source, now_utc), format_utc(now_utc), source["id"]],
     )
     if hasattr(connector, "adopt"):  # what another source already brought (the Canvas feed's assignments)
         connector.adopt(conn, source)
-    held = connector.held_back() if hasattr(connector, "held_back") else set()  # in a list you switched off
+    made = 0
     if connector.caps.off_removes:  # what a list switched off took out, read again: back first, then in step
-        put_back(conn, source, {r.external_id for r in remotes}, held, now_utc, user_id)
+        made += put_back(conn, source, open_now, held, now_utc, user_id)
+    made += opened_again(conn, source, open_now, now_utc, user_id)
     first = not config.get("synced")
     arrival = config.get("arrival", "inbox_first")
     straight = arrival == "straight" or (arrival == "inbox_first" and not first)
     batch = f"integration:{source['id']}:first" if first and not straight else None
-    made = 0
     for r in remotes:
         r = dataclasses.replace(r, due=local_due(r.due, settings["time"].timezone))
         f = found_of(r, kind_for(r, connector, settings))
@@ -218,7 +248,8 @@ def sync_source(
         before = made_items(conn, raw_id)
         proposals = f.proposals
         if before:  # an edit: only what the service owns
-            proposals = [Proposed("add", {k: v for k, v in p.input.items() if k in SERVICE_OWNS}) for p in proposals]
+            said = source_said(conn, raw_id)
+            proposals = [Proposed("add", changed_there(p.input, said)) for p in proposals]
         made += suggest(conn, settings, now_utc, user_id, raw_id, proposals, False, source["name"], batch,
                         late_ok_min=LATE_OK_MIN if connector.caps.late_ok else 0)  # fmt: skip
         conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [raw_id])
@@ -226,39 +257,196 @@ def sync_source(
             for s in rows(conn, "SELECT id FROM suggestions WHERE raw_input_id = ? AND status = 'pending'", [raw_id]):
                 accept_trusted(conn, now_utc, user_id, int(s["id"]), source["name"])
     if held:
-        let_go(conn, source, held, now_utc, user_id)
+        made += let_go(conn, source, held, now_utc, user_id)
     if connector.caps.gone_is_done:
-        done_there(conn, source, {r.external_id for r in remotes} | held, now_utc, user_id)
-    if first:  # onto its config as it is now: the one read before the read undid a choice made in its box meanwhile
-        now = one(conn, "SELECT config FROM sources WHERE id = ?", [source["id"]])
-        synced = json.dumps(json.loads((now or {}).get("config") or "{}") | {"synced": True})
-        conn.execute("UPDATE sources SET config = ? WHERE id = ?", [synced, source["id"]])
+        made += done_there(conn, source, open_now | held | unsaid, now_utc, user_id,
+                           lambda w: after(w) or w["id"] in waited)  # fmt: skip
+    learnt = getattr(connector, "remember", {})  # what a read learnt first stays: `v | …`, the kept one's on top
+
+    def read_well(config: dict[str, Any]) -> dict[str, Any]:
+        rest = {k: v for k, v in config.items() if k not in ("problem", "unsure")}
+        return rest | {k: v | (rest.get(k) or {}) for k, v in learnt.items()} | {"synced": True}
+
+    if read_well(config) != config:
+        change_config(conn, int(source["id"]), read_well)
     return made
 
 
-def failed(conn: sqlite3.Connection, source: dict[str, Any], said: str, now_utc: int) -> None:
+def moment(now_utc: int) -> datetime:
+    return datetime.fromtimestamp(now_utc * 60, UTC)
+
+
+def known_dues(conn: sqlite3.Connection, source_id: int) -> dict[str, str | None]:
+    """Each to-do of a source still kept in step, by its id there, with the due last read (on your clock)."""
+    out: dict[str, str | None] = {}
+    for r in rows(
+        conn,
+        "SELECT r.external_id, s.input FROM raw_inputs r LEFT JOIN suggestions s ON s.raw_input_id = r.id "
+        "WHERE r.source_id = ? AND r.status != 'ignored' ORDER BY r.id, s.id",
+        [source_id],
+    ):
+        out[r["external_id"]] = json.loads(r["input"] or "{}").get("due", out.get(r["external_id"]))
+    return out
+
+
+def changed_there(now: dict[str, Any], said: dict[str, Any]) -> dict[str, Any]:
+    """An edit from what the service says `now`: its title and due; its notes and whether the due is firm where it
+    changed them since it was last read (`said`); and a due or notes it no longer has, taken away (23 Dec, the audit:
+    a due removed there stayed here, planned toward). One it never had is no word on yours."""
+    out = {k: now[k] for k in ("title", "due") if k in now}
+    if "notes" in now and now["notes"] != said.get("notes"):
+        out["notes"] = now["notes"]
+    if "firmness" in now and now["firmness"] != said.get("firmness") and ("firmness" in said or not said.get("due")):
+        out["firmness"] = now["firmness"]
+    return out | {k: None for k in ("due", "notes") if said.get(k) and k not in now}
+
+
+def change_config(conn: sqlite3.Connection, source_id: int, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+    """A source's config changed as it is now: a command (a choice made in its box) may have changed it meanwhile."""
+    begin_write(conn, "integrations")
+    try:
+        now = one(conn, "SELECT config FROM sources WHERE id = ?", [source_id])
+        config = change(json.loads((now or {}).get("config") or "{}"))
+        conn.execute("UPDATE sources SET config = ? WHERE id = ?", [json.dumps(config), source_id])
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def failed(
+    conn: sqlite3.Connection, source: dict[str, Any], said: str, now_utc: int, problem: str | None = None
+) -> None:
+    """A read that failed, said on its box; a refused token (`problem`) is kept as one, so the box asks for it again."""
     conn.execute(
         "UPDATE sources SET last_error = ?, failures = failures + 1, last_sync_utc = ? WHERE id = ?",
         [said, format_utc(now_utc), source["id"]],
     )
+    if problem == "token":
+        change_config(conn, int(source["id"]), lambda config: config | {"problem": "token"})
+
+
+def if_another_account(conn: sqlite3.Connection, source: dict[str, Any], open_now: set[str]) -> None:
+    """Connected again with a service that doesn't say whose account it is (Todoist): the same one still has something
+    of what it brought. With nothing of it, it's taken as another's: those to-dos aren't kept in step any more, or all
+    of them would be marked done."""
+    if not open_now & known_dues(conn, int(source["id"])).keys():
+        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE source_id = ? AND status != 'ignored'",
+                     [source["id"]])  # fmt: skip
+
+
+def not_said(
+    conn: sqlite3.Connection, source: dict[str, Any], connector: Connector, open_now: set[str], off: set[str]
+) -> set[str]:
+    """What this source brought, missing from the read without having been done: in a list you switched off, or what
+    the connector says it couldn't have seen."""
+    missing = known_dues(conn, int(source["id"])).keys() - open_now
+    unsaid = {i for i in missing if i.split("/", 1)[0] in off}
+    return unsaid | (connector.unsaid(missing - unsaid) if hasattr(connector, "unsaid") else set())
+
+
+def taken_at(
+    conn: sqlite3.Connection, source: dict[str, Any], connector: Connector
+) -> tuple[Callable[[dict], bool], set[int]]:
+    """Whether something queued to go there came after this read's answer was taken, so the read can't know of it; and
+    what was waiting to go as the read began, which may go while it's under way."""
+    waiting = {int(w["id"]) for w in rows(
+        conn, "SELECT id FROM source_writes WHERE source_id = ? AND done_utc IS NULL", [source["id"]]
+    )}  # fmt: skip
+    if connector.caps.on_mac:  # the Mac app's reading, taken when it sent it; it says when it made each change
+        sent = str((getattr(connector, "sent", None) or {}).get("at") or "")
+        return (lambda w: max(w["created_utc"], w["done_utc"] or "") > sent), waiting
+    last = one(conn, "SELECT MAX(id) AS id FROM source_writes")
+    began = int((last or {}).get("id") or 0)
+    return (lambda w: w["id"] > began), waiting
+
+
+def settled(
+    conn: sqlite3.Connection, source: dict[str, Any], open_now: set[str], unsaid: set[str],
+    after: Callable[[dict], bool], now_utc: int,
+) -> None:  # fmt: skip
+    """What waits to go back and is so there already (you ticked it there yourself): nothing left to send or say."""
+    for w in rows(conn, "SELECT * FROM source_writes WHERE source_id = ? AND done_utc IS NULL", [source["id"]]):
+        if after(w) or w["external_id"] in unsaid:
+            continue
+        if (w["op"] == "done") != (w["external_id"] in open_now):
+            conn.execute("UPDATE source_writes SET done_utc = ?, error = NULL WHERE id = ? AND done_utc IS NULL",
+                         [format_utc(now_utc), w["id"]])  # fmt: skip
+
+
+def given_up(conn: sqlite3.Connection, source: dict[str, Any], now_utc: int) -> str | None:
+    """The words for what couldn't go back: refused MAX_TRIES times, or failing for a day; None with nothing to say.
+    They stay until it's settled (23 Dec, the audit: the next good read took them away)."""
+    w = one(
+        conn,
+        "SELECT * FROM source_writes WHERE source_id = ? AND done_utc IS NULL AND error IS NOT NULL "
+        "AND (tries >= ? OR created_utc < ?) ORDER BY id DESC LIMIT 1",
+        [source["id"], MAX_TRIES, format_utc(now_utc - 24 * 60)],
+    )
+    if w is None:
+        return None
+    if CONNECTORS[source["kind"]].caps.on_mac:
+        return f"Couldn't change a to-do in {CONNECTORS[source['kind']].name}: {w['error']}"
+    return f"Couldn't mark it {'done' if w['op'] == 'done' else 'open'} in {source['name']}: {w['error']}"
+
+
+DONE_THERE = "done there"  # an input's note: the to-do was finished here because it was finished there
 
 
 def done_there(
-    conn: sqlite3.Connection, source: dict[str, Any], open_now: set[str], now_utc: int, user_id: int
-) -> None:
-    """To-dos no longer open there were done (or deleted) there: their suggestions withdrawn, their items done here."""
+    conn: sqlite3.Connection, source: dict[str, Any], still: set[str], now_utc: int, user_id: int,
+    after: Callable[[dict], bool],
+) -> int:  # fmt: skip
+    """To-dos no longer open there were done (or deleted) there: their suggestions withdrawn, their items done here.
+    `still`: open there, or this read can't say. One you opened again since the read began (`after`), or whose reopen
+    hasn't gone there yet, stays open: what was read is older than what you said. Returns how much changed here."""
+    changed = 0
     for r in rows(
         conn, "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status != 'ignored'", [source["id"]]
     ):
-        if r["external_id"] in open_now:
+        if r["external_id"] in still:
             continue
-        conn.execute(
-            "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [r["id"]]
-        )
-        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [r["id"]])
-        for item in made_items(conn, int(r["id"])):
+        said = one(conn, "SELECT * FROM source_writes WHERE source_id = ? AND external_id = ? ORDER BY id DESC LIMIT 1",
+                   [source["id"], r["external_id"]])  # fmt: skip
+        if said and said["op"] == "reopen" and (said["done_utc"] is None or after(said)):
+            continue
+        items = made_items(conn, int(r["id"]))
+        changed += withdraw(conn, r["id"], DONE_THERE if items else None)
+        for item in items:
             run(conn, "done", {"id": item["id"]}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
+            changed += 1
+    return changed
+
+
+def opened_again(
+    conn: sqlite3.Connection, source: dict[str, Any], open_now: set[str], now_utc: int, user_id: int
+) -> int:
+    """What the service finished here, open there again (unticked, or a completed one restored): open here again, the
+    same to-do (23 Dec, the audit: it stayed done for good). One you finished yourself is yours. Returns how many."""
+    opened = 0
+    for r in rows(
+        conn, "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status = 'ignored' AND error = ?",
+        [source["id"], DONE_THERE],
+    ):  # fmt: skip
+        if r["external_id"] not in open_now:
+            continue
+        conn.execute("UPDATE raw_inputs SET error = NULL WHERE id = ?", [r["id"]])
+        for item in made_items(conn, int(r["id"]), status="done"):
+            run(conn, "reopen", {"id": item["id"]}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
+                provisional=False)  # fmt: skip
+            opened += 1
+    return opened
+
+
+def withdraw(conn: sqlite3.Connection, raw_id: int, note: str | None = None) -> int:
+    """An input no longer to be read, with a `note` of why: its suggestions still waiting withdrawn; returns how
+    many."""
+    gone = conn.execute(
+        "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [raw_id]
+    ).rowcount
+    conn.execute("UPDATE raw_inputs SET status = 'ignored', error = ? WHERE id = ?", [note, raw_id])
+    return gone
 
 
 HELD = "held"  # in a source's config: the items Friday took out because their list was off, to put back
@@ -273,17 +461,8 @@ def with_held(config: dict[str, Any], held: set[int]) -> dict[str, Any]:
 
 
 def hold(conn: sqlite3.Connection, source_id: int, add: set[int], remove: set[int]) -> None:
-    """Change the items held out, on the source's config as it is now (a command may have changed it meanwhile)."""
-    begin_write(conn, "integrations")
-    try:
-        now = one(conn, "SELECT config FROM sources WHERE id = ?", [source_id])
-        config = json.loads((now or {}).get("config") or "{}")
-        held = (held_of(config) | add) - remove
-        conn.execute("UPDATE sources SET config = ? WHERE id = ?", [json.dumps(with_held(config, held)), source_id])
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
+    """Change the items held out, on the source's config as it is now."""
+    change_config(conn, source_id, lambda config: with_held(config, (held_of(config) | add) - remove))
 
 
 def brought_from(conn: sqlite3.Connection, source_id: int, items: set[int]) -> list[tuple[int, str]]:
@@ -299,47 +478,49 @@ def brought_from(conn: sqlite3.Connection, source_id: int, items: set[int]) -> l
     return [(int(r["item_id"]), str(r["external_id"])) for r in found]
 
 
-def let_go(conn: sqlite3.Connection, source: dict[str, Any], held: set[str], now_utc: int, user_id: int) -> None:
+def let_go(conn: sqlite3.Connection, source: dict[str, Any], held: set[str], now_utc: int, user_id: int) -> int:
     """Still open there but in a list you switched off (one moved into it there, say): out of Friday, not done, so
-    nothing goes back; held, to be put back once it's read again."""
+    nothing goes back; held, to be put back once it's read again. Returns how many went, suggestions too."""
     gone: set[int] = set()
+    withdrawn = 0
     for r in rows(
         conn, "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status != 'ignored'", [source["id"]]
     ):
         if r["external_id"] not in held:
             continue
-        conn.execute(
-            "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [r["id"]]
-        )
-        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [r["id"]])
+        withdrawn += withdraw(conn, r["id"])
         for item in brought(conn, int(r["id"])):  # only what it brought in: never a to-do of yours it matched
             run(conn, "drop", {"id": item}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             gone.add(item)
     if gone:
         hold(conn, int(source["id"]), gone, set())
+    return withdrawn + len(gone)
 
 
 def put_back(
     conn: sqlite3.Connection, source: dict[str, Any], read: set[str], off: set[str], now_utc: int, user_id: int
-) -> None:
+) -> int:
     """What letting go of a list took out (dropped, not by you), read again: open once more, so the read that follows
     puts it in step (a new add would be set aside as the same as the one dropped). Its list switched on, or the
     to-do moved back to one that's on. One no longer open there (`read`, `off`: open in a list that's off) is let
-    go of for good: done or deleted in Reminders meanwhile."""
+    go of for good: done or deleted in Reminders meanwhile. Returns how many were opened again."""
     now = one(conn, "SELECT config FROM sources WHERE id = ?", [source["id"]])
     held = held_of(json.loads((now or {}).get("config") or "{}"))
     if not held:
-        return
+        return 0
     whence = dict(brought_from(conn, int(source["id"]), held))
     back = {item for item, external in whence.items() if external in read}
+    opened = 0
     for item in back:
         if (one(conn, "SELECT status FROM items WHERE id = ?", [item]) or {}).get("status") == "dropped":
             run(conn, "reopen", {"id": item}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
+            opened += 1
     over = {item for item in held if whence.get(item) not in read | off}
     if back or over:
         hold(conn, int(source["id"]), set(), back | over)
+    return opened
 
 
 def brought(conn: sqlite3.Connection, raw_id: int) -> list[int]:
@@ -355,31 +536,45 @@ def brought(conn: sqlite3.Connection, raw_id: int) -> list[int]:
     ]
 
 
-def origin(conn: sqlite3.Connection, item_id: int) -> dict[str, Any] | None:
-    """The integration and remote id an item came from, if it came from one."""
-    found = one(
+def origins(conn: sqlite3.Connection, item_id: int) -> list[dict[str, Any]]:
+    """Each connected integration an item is known from, with its id there: the one that brought it, and one whose own
+    turned out to be a to-do you had (`made_items`' rule, the other way about)."""
+    found = rows(
         conn,
-        "SELECT so.id AS source_id, so.kind, so.enabled, r.external_id FROM suggestions s "
+        "SELECT DISTINCT so.id AS source_id, so.kind, r.external_id FROM suggestions s "
         "JOIN raw_inputs r ON r.id = s.raw_input_id JOIN sources so ON so.id = r.source_id "
-        "WHERE s.item_id = ? AND s.status = 'accepted' ORDER BY s.id DESC LIMIT 1",
-        [item_id],
+        "WHERE so.enabled = 1 AND ((s.status = 'accepted' AND s.item_id = ?) "
+        "OR (s.status = 'superseded' AND s.duplicate_of = ?)) ORDER BY so.id, r.id",
+        [item_id, item_id],
     )
-    return found if found and is_integration(found["kind"]) else None
+    return [f for f in found if is_integration(f["kind"])]
 
 
 def queue_write(conn: sqlite3.Connection, item_id: int, op: str, actor: str, now_utc: int, user_id: int) -> None:
-    """Done or reopened in Friday: the same there, sent soon. Never what the sync itself did (it came from there)."""
+    """Done or reopened in Friday: the same there, sent soon. Never what the sync itself did (it came from there).
+    One waits for a to-do at a time, your last choice: an earlier one unsent is let go of (23 Dec, the audit: a done
+    that failed was tried again after the reopen that followed it had gone). Let go of before it was ever tried, it
+    changed nothing there, and going back needs nothing sent (opening again isn't harmless: Notion's status would go
+    back to To-do). What the Mac app sends may be on its way already, so that's always sent."""
     if actor.startswith("sync:"):
         return
-    came = origin(conn, item_id)
-    if not came or not came["enabled"] or not CONNECTORS[came["kind"]].caps.two_way:
-        return
-    conn.execute(
-        "INSERT INTO source_writes (user_id, source_id, external_id, item_id, op, created_utc) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        [user_id, came["source_id"], came["external_id"], item_id, op, format_utc(now_utc)],
-    )
-    WAKE.set()
+    for came in origins(conn, item_id):
+        caps = CONNECTORS[came["kind"]].caps
+        if not caps.two_way:
+            continue
+        there = [came["source_id"], came["external_id"]]
+        unsent = one(conn, "SELECT * FROM source_writes WHERE source_id = ? AND external_id = ? AND done_utc IS NULL "
+                     "ORDER BY id DESC LIMIT 1", there)  # fmt: skip
+        conn.execute("UPDATE source_writes SET done_utc = ? WHERE source_id = ? AND external_id = ? "
+                     "AND done_utc IS NULL", [format_utc(now_utc), *there])  # fmt: skip
+        if unsent and unsent["op"] != op and not unsent["tries"] and not unsent["error"] and not caps.on_mac:
+            continue
+        conn.execute(
+            "INSERT INTO source_writes (user_id, source_id, external_id, item_id, op, created_utc) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [user_id, *there, item_id, op, format_utc(now_utc)],
+        )
+        WAKE.set()
 
 
 log = logging.getLogger("friday.integrations")
@@ -395,7 +590,7 @@ def read_soon(conn: sqlite3.Connection, user_id: int) -> None:
 
 
 WAKE = threading.Event()  # set when something is queued to go back: the sender sends it at once (your "yes", C97)
-SETTLE_S = 0.5  # the command that queued it commits first; one rolled back or undone leaves nothing to send
+SETTLE_S = 0.5  # the command that queued it commits first; one undone at once leaves nothing to send (queue_write)
 
 
 class Sender:
@@ -455,14 +650,24 @@ def send_waiting(conn: sqlite3.Connection, now_utc: int, make: Callable[[dict[st
     ):
         if CONNECTORS[w["kind"]].caps.on_mac:
             continue  # the Mac app sends these (reminder_writes)
+        # Taken before it's sent: an Undo meanwhile sees it may have gone, and one it let go of already isn't sent
+        if not conn.execute("UPDATE source_writes SET tries = tries + 1 WHERE id = ? AND done_utc IS NULL",
+                            [w["id"]]).rowcount:  # fmt: skip
+            continue
         source = {"id": w["source_id"], "kind": w["kind"], "config": w["config"], "name": w["name"]}
         try:
             make(source).write(w["external_id"], w["op"])
-        except ConnectorError as error:
-            conn.execute("UPDATE source_writes SET tries = tries + 1, error = ? WHERE id = ?", [str(error), w["id"]])
-            if w["tries"] + 1 >= MAX_TRIES:
-                said = f"Couldn't mark it {w['op'] if w['op'] == 'done' else 'open'} in {w['name']}: {error}"
-                conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [said, w["source_id"]])
+        except Exception as error:  # one that can't go mustn't hold up the others, whatever it raised
+            said = str(error)
+            if not isinstance(error, ConnectorError):
+                log.exception("sending to %s", w["name"])
+                said = f"Friday couldn't send it ({type(error).__name__})"
+            # The service out of reach, or asking to slow down, is no word on this one: it waits, however long (23
+            # Dec, the audit: five minutes offline used up its tries, and a done was never sent)
+            waits = isinstance(error, ConnectorError) and error.problem in ("down", "rate")
+            conn.execute("UPDATE source_writes SET tries = tries - ?, error = ? WHERE id = ?", [waits, said, w["id"]])
+            if (words := given_up(conn, source, now_utc)) is not None:
+                conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [words, w["source_id"]])
             continue
         conn.execute("UPDATE source_writes SET done_utc = ?, error = NULL WHERE id = ?", [format_utc(now_utc), w["id"]])
         sent += 1
@@ -484,17 +689,19 @@ def sync_all(
     asked: bool = False,
     make: Callable[[dict[str, Any]], Connector] = connector_for,
 ) -> int:
-    """Every connected integration that's due, then what waits to go back."""
+    """Every connected integration that's due, then what waits to go back; returns how much the reads changed here."""
     made = 0
-    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND enabled = 1", [user_id]):
-        if not (is_integration(source["kind"]) and due_now(source, now_utc, asked)):
+    for s in rows(conn, "SELECT id FROM sources WHERE user_id = ? AND enabled = 1", [user_id]):
+        # as it is now, not as it was before the ones ahead of it were read: a list switched off meanwhile
+        source = one(conn, "SELECT * FROM sources WHERE id = ? AND enabled = 1", [s["id"]])
+        if not (source and is_integration(source["kind"]) and due_now(source, now_utc, asked)):
             continue
         # One that can't be read (its token gone, a bug on an answer) is said on its own box; it raised out of the
         # whole sync, and every integration after it, and all that waits to go back, waited behind it.
         try:
             made += sync_source(conn, source, make(source), settings, now_utc, user_id)
         except ConnectorError as error:
-            failed(conn, source, str(error), now_utc)
+            failed(conn, source, str(error), now_utc, error.problem)
             if DETAILS in str(error):  # the words point to Diagnose: what's behind them is there
                 cause = error.__cause__ or error.__context__
                 problems.note(conn, user_id, now_utc, source["name"], str(error).split(";")[0],

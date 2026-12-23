@@ -52,6 +52,22 @@ export function pointAt(x: number, y: number): number | "todo" | { day: string }
   return null
 }
 
+/** Whether letting go on the to-do list gives it back to Friday: a whole block, or picked things with one among them.
+ * Not an edge, and not an event alone, which Friday doesn't plan. */
+export const goesBack = (drag: Pick<Drag, "kind" | "event" | "group">): boolean => drag.kind === "move" && (!drag.event || !!drag.group)
+
+/** Where what's dragged would land: what's under the pointer, as far as that means something for it. An edge changes
+ * times, so it lands only on the calendar (23 Dec, the audit: a task's top edge let go over the day's header gave the
+ * task that day as its due, and over the sidebar unpinned it); an event has no place in the to-do list. */
+function landing(drag: Drag, point: ReturnType<typeof pointAt>): Pick<Drag, "over" | "day" | "at"> {
+  const nowhere = { over: null, day: null, at: null }
+  if (point === null) return nowhere
+  if (typeof point === "number") return { over: "calendar", day: null, at: dragged(drag, point) }
+  if (drag.kind === "resize" || drag.kind === "resize-top") return nowhere
+  if (point === "todo") return drag.kind === "row" || goesBack(drag) ? { over: "todo", day: null, at: null } : nowhere
+  return { over: "day", day: point.day, at: null }
+}
+
 /** The calendar minute under a pointer event. */
 export function minuteAt(e: React.PointerEvent): number {
   const found = pointAt(e.clientX, e.clientY)
@@ -62,6 +78,34 @@ export function minuteAt(e: React.PointerEvent): number {
 let draggedAt = 0
 export const justDragged = () => Date.now() - draggedAt < 300
 
+/** How long a finger rests on a to-do's row before it picks the row up. Moved sooner, it scrolls the list. */
+export const HOLD_MS = 400
+
+/** `pickUp` once the finger that came down at `e` has been held still a moment (23 Dec, the audit: a swipe over the
+ * drawer's rows picked one up, so the list couldn't be scrolled). */
+function whenHeld(e: React.PointerEvent, pickUp: () => void) {
+  const from = { x: e.clientX, y: e.clientY }
+  let held = false
+  const wait = window.setTimeout(() => ((held = true), pickUp()), HOLD_MS)
+  const moved = (ev: PointerEvent) => !held && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > 8 && over()
+  const still = (ev: Event) => held && ev.preventDefault() // the list stays put under a row being carried
+  // the menu some systems bring up under a held finger isn't a ctrl-click's, which ends a drag
+  const menu = (ev: Event) => (ev.preventDefault(), ev.stopPropagation())
+  const over = () => {
+    window.clearTimeout(wait)
+    window.removeEventListener("pointermove", moved)
+    window.removeEventListener("touchmove", still)
+    window.removeEventListener("contextmenu", menu, true)
+    window.removeEventListener("pointerup", over)
+    window.removeEventListener("pointercancel", over)
+  }
+  window.addEventListener("pointermove", moved)
+  window.addEventListener("touchmove", still, { passive: false })
+  window.addEventListener("contextmenu", menu, true)
+  window.addEventListener("pointerup", over)
+  window.addEventListener("pointercancel", over)
+}
+
 export function DragProvider({ onDrop, children }: { onDrop: DropHandler; children: ReactNode }) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const current = useRef<Drag | null>(null)
@@ -69,7 +113,7 @@ export function DragProvider({ onDrop, children }: { onDrop: DropHandler; childr
     current.current = next
     setDrag(next)
   }
-  const begin = useCallback<DragApi["begin"]>(
+  const start = useCallback<DragApi["begin"]>(
     (e, from) => {
       if (e.button !== 0) return
       e.preventDefault()
@@ -78,14 +122,11 @@ export function DragProvider({ onDrop, children }: { onDrop: DropHandler; childr
       const move = (ev: PointerEvent) => {
         const was = current.current
         if (!was) return
-        const point = pointAt(ev.clientX, ev.clientY)
         show({
           ...was,
+          ...landing(was, pointAt(ev.clientX, ev.clientY)),
           moved: was.moved || Math.hypot(ev.clientX - origin.x, ev.clientY - origin.y) > 4,
           locked: ev.shiftKey,
-          over: point === "todo" ? "todo" : point === null ? null : typeof point === "object" ? "day" : "calendar",
-          day: point !== null && typeof point === "object" ? point.day : null,
-          at: typeof point === "number" ? dragged(was, point) : null,
           x: ev.clientX,
           y: ev.clientY,
         })
@@ -114,6 +155,8 @@ export function DragProvider({ onDrop, children }: { onDrop: DropHandler; childr
     },
     [onDrop],
   )
+  // a finger (or a pen) on a to-do's row: held first, as a swipe there scrolls; anything else picks up at once
+  const begin = useCallback<DragApi["begin"]>((e, from) => (from.kind === "row" && (e.pointerType === "touch" || e.pointerType === "pen") ? whenHeld(e, () => start(e, from)) : start(e, from)), [start])
   return <DragContext.Provider value={{ drag, begin }}>{children}</DragContext.Provider>
 }
 

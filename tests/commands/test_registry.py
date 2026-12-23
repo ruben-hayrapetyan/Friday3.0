@@ -27,6 +27,7 @@ KV_STATE = {
     "archived_restore",
     "step_any_time",  # a project's steps done any time are kept in kv
     "step_waits",  # what a project's steps wait for, picked, is kept in kv
+    "go_on_without",
     "ongoing_add",  # an ongoing project's options are kept in kv
     "ongoing_set",
     "ongoing_delete",
@@ -147,6 +148,13 @@ def occurrence(app: App) -> int:
 def a_shove(app: App) -> dict[str, Any]:
     app.do("shove", range="30m")
     return {}
+
+
+def a_step_waited_for(app: App) -> int:
+    project = essay(app)
+    outline = app.do("add", text="outline ~1h", parent_id=project)["item"]["id"]
+    app.do("add", text="draft ~2h", parent_id=project)
+    return outline
 
 
 def a_pin(app: App) -> int:
@@ -336,6 +344,7 @@ def a_batch(app: App) -> str:
 
 
 def a_skipped_mail(app: App) -> int:
+    app.do("settings_set", key="gmail", value={"enabled": True})  # off, nothing would fetch it (23 Dec, the audit)
     source = app.conn.execute("INSERT INTO sources (user_id, kind, name) VALUES (1, 'gmail', 'Gmail')").lastrowid
     return int(
         app.conn.execute(
@@ -595,6 +604,7 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
         "id": app.do("add", text="outline ~1h", parent_id=essay(app))["item"]["id"],
         "any_time": True,
     },
+    "go_on_without": lambda app: {"id": a_step_waited_for(app)},
     "step_waits": lambda app: {
         "id": app.do("add", text="draft ~2h", parent_id=essay(app))["item"]["id"],
         "after": [],
@@ -701,7 +711,7 @@ def test_undo_is_refused_when_a_later_command_changed_the_rows(app: App) -> None
     item_id = essay(app)
     first = app.full("edit", payload={"id": item_id, "title": "draft"}, provisional=False)
     later = app.full("edit", payload={"id": item_id, "title": "final"}, provisional=False)
-    with pytest.raises(FieldError, match=f"undo C{later.command_id} \\(edit\\) first"):
+    with pytest.raises(FieldError, match=r"final was edited since\. Undo that first$"):  # its number: test_writer.py
         app.do("undo", command_id=first.command_id)
     app.do("undo", command_id=later.command_id)
     app.do("undo", command_id=first.command_id)
@@ -740,6 +750,7 @@ def test_unlogged_commands_are_only_those_with_no_undo_or_a_secret_result() -> N
         "mail_app_set",  # a mailbox's app password: never logged (C99)
         "reminders_sync",  # the Mac app's reading of your reminders, like mac_sync (C100)
         "reminder_written",  # the Mac app saying a change reached Reminders (C100)
+        "mac_plan_report",  # the Mac app saying why the plan's calendar isn't there: a reading (23 Dec)
         "phone_link_report",  # the Mac app saying how its iPhone link is going, every minute: a reading (C145)
         "shortcuts_report",  # the Mac app saying which keys it couldn't take: a reading (22 Dec)
         "mail_app_forget",

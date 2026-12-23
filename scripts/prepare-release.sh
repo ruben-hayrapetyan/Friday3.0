@@ -92,6 +92,7 @@ PY
   set -- "$VERSION" "$NOTES" "${@:4}"
 fi
 [ -f "$NOTES" ] || die "no notes at '$NOTES'"
+NOTES="$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")"  # read again at the end, from the repo's folder
 python3 - "$NOTES" <<'PY' || die "the notes need a summary sentence and at least one line under new, changed or fixed"
 import json, sys
 notes = json.load(open(sys.argv[1]))
@@ -117,15 +118,37 @@ export FRIDAY_RELEASE=1  # downloads carry Friday's own app keys (Mac/app_keys.j
 [ -f "$REPO/Mac/app_keys.json" ] || { echo "No Mac/app_keys.json: downloads would have no Trello, Microsoft, TickTick or Slack" >&2; exit 1; }
 cd "$REPO"
 git diff --quiet HEAD -- || die "commit or set aside your changes first: a version is built from a commit"
+# a new file never added is built in all the same, and the commit written down for the version lacks it (23 Dec, the audit)
+UNTRACKED="$(git ls-files --others --exclude-standard -- src web Mac Linux site)"
+[ -z "$UNTRACKED" ] || die "commit or set aside these new files first, a version is built from a commit: ${UNTRACKED//$'\n'/, }"
 if [ -n "$WITH" ] && ! git merge-base --is-ancestor "$EVERYONE_BRANCH" HEAD; then
   die "merge $EVERYONE_BRANCH into this line first: test users' version of $WITH needs its fix"
 fi
 # The same as everyone's but for its number (1 Dec: 0.7.5, prepared with 0.6.13 and the same code, still asked in the
 # hub for notes for everyone after 0.6.13 went out): said in candidate.json, so the hub counts it as everyone's too.
+# Held against the commit everyone's was built from, as the hub has it waiting or main has it released; not against
+# main, which may have moved on since (23 Dec, the audit: test users' version with a later fix was called the same, so
+# nothing asked to pass that fix on). Everyone's not prepared yet will be built from main as it is now, or later.
 SAME=""
-if [ -n "$WITH" ] && git diff --quiet "$EVERYONE_BRANCH" HEAD -- . ':(exclude)VERSION' ':(exclude)pyproject.toml' \
-    ':(exclude)web/package.json' ':(exclude)uv.lock'; then
-  SAME=1
+if [ -n "$WITH" ]; then
+  ssh "$HOST" "cat friday-releases/candidates/$WITH/candidate.json 2>/dev/null || true" > "$WORK/with.json" \
+    || die "the hub couldn't be asked what $WITH was built from ($HOST didn't answer)"
+  git show "$EVERYONE_BRANCH:releases/released.json" > "$WORK/released.json" 2>/dev/null || true
+  BUILT_FROM="$(python3 -I - "$WITH" "$WORK/with.json" "$WORK/released.json" <<'PY'
+import json, sys
+version, *records = sys.argv[1:]
+for record in records:
+    said = json.loads(open(record).read() or "{}")
+    for one in said.get("versions", [said]):
+        if one.get("version") == version and one.get("commit"):
+            sys.exit(print(one["commit"]))
+PY
+)"
+  # the numbers, and what a release leaves on main (its record, the site), aren't Friday's code
+  if git diff --quiet "${BUILT_FROM:-$EVERYONE_BRANCH}" HEAD -- . ':(exclude)VERSION' ':(exclude)pyproject.toml' \
+      ':(exclude)web/package.json' ':(exclude)uv.lock' ':(exclude)releases' ':(exclude)site'; then
+    SAME=1
+  fi
 fi
 
 # Every download is signed and notarized (C88, your choice: every prepare-release build): checked before the build,

@@ -35,26 +35,45 @@ export interface Ask {
 }
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+// A kind inside a sentence: "Assignment" as "an assignment" and "assignments", "Exam prep" as "exam prep"; one you
+// named in capitals keeps them.
+const kindWord = (kind: string) => (/^[A-Z][a-z]/.test(kind) ? lowerFirst(kind) : kind)
+const oneOf = (kind: string) => (/prep$/i.test(kind) ? kindWord(kind) : `${/^[aeiou]/i.test(kind) ? "an" : "a"} ${kindWord(kind)}`)
+const severalOf = (kind: string) => (/(s|prep)$/i.test(kind) ? kindWord(kind) : `${kindWord(kind)}s`)
 const named = (kind: string) => kind[0].toUpperCase() + kind.slice(1)
 type Meal = "breakfast" | "lunch" | "dinner"
 
 /** The questions waiting, those you set aside left out until what they're based on changes. */
 export function useAsks(): Ask[] {
   const all = useAllAsks()
-  const later = useQuery({ queryKey: ["asks_later"], queryFn: () => query("asks_later") }).data?.later
+  const later = useLater().data?.later
   return useMemo(() => waiting(all, later ?? {}), [all, later]) // the same list until something changes: the Inbox keys on it
 }
 
-/** What's still to ask: one set aside comes back when its evidence changes. */
+/** What's still to ask: one set aside comes back when its evidence changes. Of the days to compare, one at a time, in
+ * order: those up to the one last set aside were asked. */
 export function waiting(asks: Ask[], later: Record<string, string>): Ask[] {
-  return asks.filter((a) => later[a.key] !== a.evidence)
+  const compared = asks.filter((a) => a.key === "compare")
+  const next = compared.find((a) => Number(a.evidence) > Number(later.compare ?? 0))
+  return asks.filter((a) => (a.key === "compare" ? a === next : later[a.key] !== a.evidence))
+}
+
+const useLearning = () => useQuery({ queryKey: ["learning"], queryFn: () => query("learning") })
+const useQuestions = () => useQuery({ queryKey: ["questions"], queryFn: () => query("questions") })
+const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => query("rules") })
+const useClashes = () => useQuery({ queryKey: ["rule_clashes"], queryFn: () => query("rule_clashes") })
+const useLater = () => useQuery({ queryKey: ["asks_later"], queryFn: () => query("asks_later") })
+
+/** Whether everything the questions come from has been read once. */
+export function useAsksLoaded(): boolean {
+  return [useLearning(), useQuestions(), useRules(), useClashes(), useMeals(), useSleep(), useLater()].every((q) => q.isFetched)
 }
 
 function useAllAsks(): Ask[] {
-  const learning = useQuery({ queryKey: ["learning"], queryFn: () => query("learning") }).data
-  const questions = useQuery({ queryKey: ["questions"], queryFn: () => query("questions") }).data
-  const rules = useQuery({ queryKey: ["rules"], queryFn: () => query("rules") }).data
-  const clashes = useQuery({ queryKey: ["rule_clashes"], queryFn: () => query("rule_clashes") }).data
+  const learning = useLearning().data
+  const questions = useQuestions().data
+  const rules = useRules().data
+  const clashes = useClashes().data
   const meals = useMeals().data
   const sleep = useSleep().data
   const apply = useCommand("learn_apply", { label: (o) => o.result.message ?? "Approved" })
@@ -150,21 +169,20 @@ function useAllAsks(): Ask[] {
   }
   const first = learning?.order
   if (first) {
-    const plural = (kind: string) => (kind.endsWith("s") ? kind : `${kind}s`)
     out.push({
       key: `order:${first.first}>${first.then}`,
       evidence: `${first.chose}/${first.of}`,
       icon: "sort-ascending",
       kicker: learnedKicker,
-      title: `Plan ${plural(first.first)} before ${plural(first.then)}`,
-      why: `You started a ${first.first} instead of the ${first.then} planned then ${first.chose} of ${first.of} times.`,
+      title: `Plan ${severalOf(first.first)} before ${severalOf(first.then)}`,
+      why: `You started ${oneOf(first.first)} instead of the ${kindWord(first.then)} planned then ${first.chose} of ${first.of} times.`,
       yes: { label: "Plan them first", run: () => order({ first: first.first, then: first.then, use: true }) },
       no: { label: "No", run: () => order({ first: first.first, then: first.then, use: false }) },
       learned: true,
     })
   }
-  const day = questions?.comparisons[0]
-  if (day) {
+  // each its own question, the first still to ask up (23 Dec, the audit: Not now on one hid the others too)
+  for (const day of questions?.comparisons ?? []) {
     out.push({
       key: "compare",
       evidence: String(day.id),

@@ -103,3 +103,40 @@ def test_a_provider_with_its_own_models_fills_in_one_left_blank() -> None:
 def test_a_providers_address_is_yours_else_its_own() -> None:
     assert LlmSettings(provider="openai").address == "https://api.openai.com/v1"
     assert LlmSettings(provider="compatible", base_url="http://localhost:1234/v1").address == "http://localhost:1234/v1"
+
+
+PDF_BLOCK = {"type": "document", "source": {"media_type": "application/pdf", "data": "JVBERi0="}}
+
+
+def refusals(tmp_path: Path) -> dict[str, str]:
+    """What each AI that can't take a PDF says when Friday has no text to hand it."""
+    said = {}
+    never = lambda *args, **kwargs: pytest.fail("the command was run")  # noqa: E731
+    askers = {
+        "codex": llm.CodexClient(tmp_path / "codex", run=never),
+        "agy": llm.GeminiCliClient(tmp_path / "agy", run=never),
+        "service": llm.OpenAIClient("http://localhost:1234/v1", None, "compatible"),
+    }
+    for name, client in askers.items():
+        with pytest.raises(RuntimeError) as refused:
+            client.messages.create(model="m", system="s", messages=[{"role": "user", "content": [PDF_BLOCK]}])
+        said[name] = str(refused.value)
+    return said
+
+
+def test_without_the_program_that_reads_pdfs_it_is_what_is_missing_not_a_scan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """23 Dec, the audit: with codex or a local model and no pdftotext, an ordinary syllabus was called a scan with
+    no text in it, and you were sent for an API key."""
+    monkeypatch.setattr(llm, "pdftotext_path", lambda: None)
+    for name, said in refusals(tmp_path).items():
+        assert "pdftotext" in said and "poppler" in said, name
+        assert "scan" not in said and "no text" not in said, name
+
+
+def test_a_pdf_with_no_text_in_it_is_still_called_a_scan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(llm, "pdftotext_path", lambda: Path("/bin/pdftotext"))
+    monkeypatch.setattr(llm, "pdf_text", lambda data: None)
+    for name, said in refusals(tmp_path).items():
+        assert "pdftotext" not in said and ("scan" in said or "no text" in said), name

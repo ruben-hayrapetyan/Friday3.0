@@ -113,3 +113,53 @@ def test_a_more_on_step_with_time_in_it_ends_at_what_was_done_once_the_steps_cov
     app.at("2026-10-19T12:00").do("log", id=more_on(app, made), start="2026-10-19T10:00", end="2026-10-19T10:30")
     step(app, made, "Write", 180)
     assert rest(app, made) == {"title": "More on Thesis", "minutes": 30, "status": "todo"}
+
+
+# 23 Dec, the audit: "More on Thesis" ticked off came back with 5 h to do as soon as another step was added. Finished,
+# it's one of the finished steps, its length counted; only what's left beyond that is a new one.
+
+
+def rests(app: App, made: int) -> list[tuple[int, str]]:
+    return [(r["duration_units"] * 15, r["status"]) for r in app.table("items")
+            if r["parent_id"] == made and r["title"].startswith("More on") and r["status"] != "dropped"]  # fmt: skip
+
+
+@pytest.mark.parametrize("change", ["add", "drop", "length"])
+def test_a_more_on_step_you_finished_stays_finished(app: App, change: str) -> None:
+    made = project(app, 600)
+    read = step(app, made, "Read", 240)
+    write = step(app, made, "Write", 60)
+    app.do("done", id=more_on(app, made))
+    assert rests(app, made) == [(300, "done")]
+    if change == "add":
+        step(app, made, "Polish", 60)
+    elif change == "drop":  # its hour is still the project's: a new one has it
+        app.do("drop", id=write)
+    else:
+        app.do("edit", id=read, duration_min=300)
+    assert rests(app, made) == [(300, "done"), *([(60, "todo")] if change == "drop" else [])]
+    assert len([c for c in app.table("completions")]) == 1
+    app.do("undo", command_id=app.results[-1].command_id)
+    assert rests(app, made)[0] == (300, "done")
+
+
+def test_hours_added_after_it_was_finished_are_a_new_more_on_step(app: App) -> None:
+    made = project(app, 600)
+    step(app, made, "Read", 240)
+    app.do("done", id=more_on(app, made))  # 6 h of it
+    app.do("edit", id=made, duration_min=780)  # 13 h now: 3 more
+    assert rests(app, made) == [(360, "done"), (180, "todo")]
+    step(app, made, "Polish", 60)
+    assert rests(app, made) == [(360, "done"), (120, "todo")]
+    app.do("done", id=more_on(app, made))
+    assert rests(app, made) == [(360, "done"), (120, "done")] and status(app, made) == "todo"
+
+
+def test_one_you_opened_again_yourself_is_kept_to_the_length_left(app: App) -> None:
+    made = project(app, 600)
+    step(app, made, "Read", 240)
+    done = more_on(app, made)
+    app.do("done", id=done)
+    app.do("reopen", id=done)
+    step(app, made, "Polish", 60)
+    assert rests(app, made) == [(300, "todo")]

@@ -3,6 +3,7 @@ choose to: the answer is the must-do list, and `decision` says what to do about 
 
 import dataclasses
 import json
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from friday.api.commands import Changed, MustDo, ShoveInput, ShoveOutput, UnshoveInput
@@ -14,14 +15,15 @@ from friday.core.db import one
 from friday.core.items import FieldError, Item
 from friday.core.time import clock_time, format_utc, local_midnight, to_local, to_utc
 from friday.engine.executor import edf, subtract
-from friday.planner.build import BuildInput, build_problem
+from friday.planner.build import BuildInput, Pin, build_problem, id_of
 from friday.planner.inputs import executor_input
 from friday.planner.prepare import build_input
 from friday.planner.service import what_if
-from friday.planner.snapshot import Snapshot, read_snapshot
+from friday.planner.snapshot import Snapshot, read_snapshot, take_snapshot
 from friday.planner.store import current_plan
 
 Range = tuple[int, int]
+NEW_LOCK = 1 << 40  # a lock not made yet counts as the newest: later than every pin's number
 
 
 def parse_range(ctx: Ctx, text: str) -> list[Range]:
@@ -90,6 +92,17 @@ def shove_item(ctx: Ctx, span: Range, fake_id: int | None = None) -> Item:
     return dataclasses.replace(item, id=fake_id) if fake_id is not None else item
 
 
+@dataclass
+class Clearing:
+    """What a shove does, worked out before the database is taken to write (registry.Spec.work_out): the plan is tried
+    for it, seconds on a full week."""
+
+    spans: list[Range]  # what it clears; none: `message` says why
+    must_do: list[MustDo] = field(default_factory=list)
+    locks: list[tuple[int, int, int]] = field(default_factory=list)  # item, from, to: must-dos kept where they are
+    message: str = ""
+
+
 def nothing_late_now(ctx: Ctx) -> bool:
     plan = current_plan(ctx.conn, ctx.user_id)
     return plan is None or json.loads(plan["stage_values"])["deadlines"] == 0
@@ -102,15 +115,7 @@ def must_dos(ctx: Ctx, snapshot: Snapshot, inp: BuildInput, spans: list[Range]) 
     titles = {i.id: i.title for i in snapshot.items}
     out = []
     for item_id, hours in sorted(extra.items()):
-        planned = (
-            sum(
-                max(0, min(b.end_utc, hi) - max(b.start_utc, lo))
-                for b in snapshot.plan_blocks
-                if b.item_id == item_id
-                for lo, hi in spans
-            )
-            / 60
-        )
+        planned = sum(b - a for _, a, b in blocks_inside(snapshot, {item_id}, spans)) / 60
         out.append(
             MustDo(
                 item_id=item_id,
@@ -122,29 +127,102 @@ def must_dos(ctx: Ctx, snapshot: Snapshot, inp: BuildInput, spans: list[Range]) 
     return out
 
 
+def blocks_inside(snapshot: Snapshot, items: set[int], spans: list[Range]) -> list[tuple[int, int, int]]:
+    """Those items' planned time inside the range: item, from, to."""
+    return [
+        (block.item_id, max(block.start_utc, lo), min(block.end_utc, hi))
+        for block in snapshot.plan_blocks
+        if block.item_id in items
+        for lo, hi in spans
+        if max(block.start_utc, lo) < min(block.end_utc, hi)
+    ]
+
+
 def executor_says_fine(inp: BuildInput, spans: list[Range]) -> bool:
     deadlines = executor_input(inp, build_problem(inp))
     return edf(deadlines.jobs, subtract(deadlines.free, spans)).feasible
 
 
-@command("shove", affects_plan=True)
+def must_dos_if_any(ctx: Ctx, snapshot: Snapshot, planning: BuildInput, spans: list[Range]) -> list[MustDo]:
+    # The quick answer counts locked work as done where it's locked, so it can't say what clearing that time costs
+    # (23 Dec, the audit: time you had locked for an essay was cleared without a question, and the essay went late).
+    locked = any(p.kind == "locked" and p.start_utc < hi and p.end_utc > lo for p in planning.pins for lo, hi in spans)
+    if not locked and nothing_late_now(ctx) and executor_says_fine(planning, spans):
+        return []
+    return must_dos(ctx, snapshot, planning, spans)
+
+
+def work_out(ctx: Ctx, inp: ShoveInput) -> Clearing:
+    spans = [(a, b) for a, b in parse_range(ctx, inp.range) if b > a]
+    if inp.decision == "cancel":
+        return Clearing([], message="Nothing changed")
+    if not spans:
+        raise FieldError("range", f"{inp.range!r} is no time at all")
+    if inp.decision == "shove_anyway":
+        return Clearing(spans)
+    # inside another command's transaction (kept from What if), it's read in that one
+    read = read_snapshot if ctx.conn.in_transaction else take_snapshot
+    snapshot = read(ctx.conn, ctx.now_utc, ctx.user_id)
+    planning = build_input(snapshot)
+    late = must_dos_if_any(ctx, snapshot, planning, spans)
+    if inp.decision == "keep_must_dos":
+        return keeping(ctx, snapshot, planning, spans, late)
+    if not late:
+        return Clearing(spans)
+    names = ", ".join(f"{m.title} (+{m.extra_late_hours:g} h)" for m in late)
+    return Clearing([], late, message=f"Clearing that would make these later: {names}")
+
+
+def keeping(
+    ctx: Ctx, snapshot: Snapshot, planning: BuildInput, spans: list[Range], late: list[MustDo]
+) -> Clearing:  # fmt: skip
+    """The range without the must-dos planned in it, which are locked there. Keeping them never makes one late (23
+    Dec, the audit), so the gaps left are checked again before anything is cleared: what goes late is often not what
+    sits in the range (clearing the problem set's hour pushes the essay after it past its due), and then all the work
+    there with a hard due is kept, not only what was named."""
+    locked = [(p.start_utc, p.end_utc) for p in planning.pins if p.kind == "locked"]
+    named = {m.item_id for m in late}
+    with_dues = {
+        id_of(k) for k, i in build_problem(planning).items.items() if i.firmness == "hard" and i.due_utc is not None
+    }
+    for keep in (named, named | with_dues):
+        kept = blocks_inside(snapshot, keep, spans)
+        gaps = subtract(spans, [*locked, *((a, b) for _, a, b in kept)])
+        if not gaps:
+            return Clearing([], message="All of that time is must-dos, so nothing was cleared")
+        locks = [(item, a, b) for item, lo, hi in kept for a, b in subtract([(lo, hi)], locked)]
+        pins = [*planning.pins, *(Pin(item, a, b, created=NEW_LOCK) for item, a, b in locks)]
+        still = must_dos_if_any(ctx, snapshot, dataclasses.replace(planning, pins=pins), gaps)
+        if not still:
+            return Clearing(gaps, late, locks)
+    return Clearing([], message=f"Can't clear that without making {listed([m.title for m in still])} late")
+
+
+def listed(titles: list[str]) -> str:
+    return titles[0] if len(titles) == 1 else f"{', '.join(titles[:-1])} and {titles[-1]}"
+
+
+@command("shove", affects_plan=True, work_out=work_out)
 def shove(ctx: Ctx, inp: ShoveInput) -> ShoveOutput:
     """Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`. Nothing is made later without your say."""
-    spans = parse_range(ctx, inp.range)
-    if inp.decision == "cancel":
-        return ShoveOutput(message="Nothing changed")
-    snapshot = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
-    planning = build_input(snapshot)
-    late = [] if inp.decision == "shove_anyway" else must_dos_if_any(ctx, snapshot, planning, spans)
-    if late and inp.decision == "ask":
-        names = ", ".join(f"{m.title} (+{m.extra_late_hours:g} h)" for m in late)
-        return ShoveOutput(must_do=late, message=f"Clearing that would make these later: {names}")
-    if late and inp.decision == "keep_must_dos":
-        spans = keep_must_dos(ctx, snapshot, late, spans)
-    created = [insert_item(ctx, shove_item(ctx, span)) for span in spans if span[1] > span[0]]
-    cleared = "; ".join(spoken(ctx, a, b) for a, b in spans)
-    day = planning_day(ctx, spans[0][0]) if created else None
-    return ShoveOutput(created=created, must_do=late, message=f"Cleared {cleared}", day=day)
+    clearing = ctx.worked or work_out(ctx, inp)
+    if not clearing.spans:
+        return ShoveOutput(must_do=clearing.must_do, message=clearing.message)
+    for item_id, start, end in clearing.locks:
+        ctx.db.insert(
+            "pins",
+            {
+                "item_id": item_id,
+                "start_utc": format_utc(start),
+                "end_utc": format_utc(end),
+                "kind": "locked",
+                "created_utc": ctx.now_text,
+            },
+        )
+    created = [insert_item(ctx, shove_item(ctx, span)) for span in clearing.spans]
+    cleared = "; ".join(spoken(ctx, a, b) for a, b in clearing.spans)
+    day = planning_day(ctx, clearing.spans[0][0])
+    return ShoveOutput(created=created, must_do=clearing.must_do, message=f"Cleared {cleared}", day=day)
 
 
 def planning_day(ctx: Ctx, at: int) -> str:
@@ -163,36 +241,6 @@ def spoken(ctx: Ctx, start: int, end: int) -> str:
         first = first.removesuffix("am").removesuffix("pm")  # "4–5pm", not "4pm–5pm"
     times = f"{first}–{clock_time(b)}"
     return f"today {times}" if day == "today" else f"{day}, {times}"
-
-
-def must_dos_if_any(ctx: Ctx, snapshot: Snapshot, planning: BuildInput, spans: list[Range]) -> list[MustDo]:
-    if nothing_late_now(ctx) and executor_says_fine(planning, spans):
-        return []
-    return must_dos(ctx, snapshot, planning, spans)
-
-
-def keep_must_dos(ctx: Ctx, snapshot: Snapshot, late: list[MustDo], spans: list[Range]) -> list[Range]:
-    """Lock the must-do items' planned blocks inside the range; return the gaps left to shove."""
-    keep = {m.item_id for m in late}
-    kept: list[Range] = []
-    for block in snapshot.plan_blocks:
-        if block.item_id not in keep:
-            continue
-        for lo, hi in spans:
-            a, b = max(block.start_utc, lo), min(block.end_utc, hi)
-            if a < b:
-                ctx.db.insert(
-                    "pins",
-                    {
-                        "item_id": block.item_id,
-                        "start_utc": format_utc(a),
-                        "end_utc": format_utc(b),
-                        "kind": "locked",
-                        "created_utc": ctx.now_text,
-                    },
-                )
-                kept.append((a, b))
-    return subtract(spans, kept)
 
 
 @command("unshove", affects_plan=True)

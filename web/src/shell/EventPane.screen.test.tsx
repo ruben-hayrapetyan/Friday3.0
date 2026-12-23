@@ -117,14 +117,17 @@ describe("a new event", () => {
     expect(sent.body).toMatchObject({ title: "Family visit", start: `${from}T00:00`, end: `${dayOn(8)}T00:00`, blocks_time: false })
   })
 
-  it("all day switched off again goes back to nine to ten", async () => {
+  // nine to ten until 23 Dec, whatever time it had (the audit); one that never had a time still gets that
+  it("all day switched off again goes back to the time it had", async () => {
     const { user } = await openFriday("/")
     await host("newEvent")
     await screen.findByText("New event")
+    await retime(user, "Starts", "2pm")
+    await retime(user, "Ends", "4pm")
     await user.click(screen.getByRole("switch", { name: "All day" }))
     await user.click(screen.getByRole("switch", { name: "All day" }))
-    expect(screen.getByRole("textbox", { name: "Starts" })).toBeTruthy()
-    expect(screen.getByText(/9am–10am · 1 h/)).toBeTruthy()
+    expect(field("Starts").value).toBe("2pm")
+    expect(screen.getByText(/2pm–4pm · 2 h/)).toBeTruthy()
   })
 
   it("repeats every week on its day, a certain few days, or a number of times", async () => {
@@ -299,7 +302,7 @@ describe("an event opened again", () => {
     await user.click(screen.getByRole("button", { name: "Repeats" }))
     await user.click(screen.getByRole("option", { name: "Every day" }))
     await user.click(screen.getByRole("button", { name: "Save" }))
-    await waitForSent("edit")
+    // nothing else changed, so no edit goes first (23 Dec: one with every field did)
     expect((await waitForSent("repeat")).body).toEqual({ id: made.result.item.id, every: "rrule:FREQ=DAILY" })
     expect(await screen.findByText(/Repeats every day/)).toBeTruthy()
   })
@@ -347,7 +350,8 @@ describe("a repeating event", () => {
     expect(screen.getByRole("button", { name: "This time only" }).hasAttribute("disabled")).toBe(true)
     await user.click(screen.getByRole("button", { name: "This and later times" }))
     const sent = await waitForSent("series_edit")
-    expect(sent.body).toMatchObject({ every: "rrule:FREQ=DAILY", title: "Swim practice" })
+    // only what you changed: this one's own time or name, moved or renamed alone, isn't every later one's (24 Dec)
+    expect(sent.body).toEqual({ id: expect.any(Number), every: "rrule:FREQ=DAILY", from_date: expect.any(String) })
   })
 
   // 6 Dec, the user's choice "Ask each time": a calendar's own repeat, from this one on, on the calendar too or not

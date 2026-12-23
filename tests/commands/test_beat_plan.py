@@ -6,11 +6,13 @@ Monday 19 Oct 2026, New York; weeknights 11:30pm with an hour of margin (Friday 
 7:30. Each day is busy 9am–11:30pm, so 3 h due at 9am the next morning can't fit in the plan: an hour of margin
 is all there is."""
 
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from friday.core.items import FieldError
+from friday.core.time import parse_local, to_utc
 from friday.planner.planned_late import planned_late
 from friday.planner.snapshot import take_snapshot
 from friday.planner.store import load_settings
@@ -59,6 +61,20 @@ def three_late_nights(app: App) -> None:
     app.at("2026-10-22T09:00")
 
 
+def worked_until(app: App, until: str, hours: int = 3) -> None:
+    """A busy day from now, work due at 9 the next morning that the plan shows late, done at `until` that night."""
+    day = parse_local(app.local_now()[:16])
+    morning = day + timedelta(days=1)
+    app.do("add", title="busy", when="fixed", start=f"{day:%Y-%m-%d}T09:00", end=f"{day:%Y-%m-%d}T23:30")
+    item = app.do("add", title=f"Essay {day:%d %b}", preset="Assignment", duration_min=hours * 60, firmness="hard",
+                  due=f"{morning:%Y-%m-%d}T09:00")["item"]["id"]  # fmt: skip
+    app.do("replan")
+    assert item in planned_late(app.conn, 1), "the plan should show it late"
+    app.at(f"{morning:%Y-%m-%d}T{until}")
+    app.do("log", id=item, start=f"{morning:%Y-%m-%d}T00:30", end=f"{morning:%Y-%m-%d}T{until}")
+    app.do("done", id=item)
+
+
 class TestLaterNights:
     def test_the_inbox_asks_after_three_late_nights_not_before(self, app: App) -> None:
         for day in (19, 20):
@@ -99,6 +115,30 @@ class TestLaterNights:
         status = app.do("status")
         assert "Assignment 26" not in status["late"] and item not in {i["item_id"] for i in status["late_items"]}
         assert item not in planned_late(app.conn, 1)
+
+    def test_a_yes_isnt_followed_by_the_same_nights_asking_for_later_still(self, app: App) -> None:
+        """23 Dec, the audit: seven finishes at uneven times, and right after a yes the Inbox asked for "1h 30m later"
+        again, as the longer half of the same ones reached past the new margin. Only new finishes count after a yes."""
+        ends = ("02:00", "02:00", "02:00", "03:00", "05:00", "05:00", "05:00")
+        for week, until in enumerate(ends):  # Mondays, each a week apart
+            app.now_utc = to_utc(parse_local("2026-10-19T09:00") + timedelta(days=7 * week), "America/New_York")
+            worked_until(app, until)
+        app.now_utc += 6 * 60
+        assert "learned:beat:nights" in asked(app)
+        answer(app, "learned:beat:nights", "later")
+        assert "learned:beat:nights" not in asked(app)
+        assert len(app.do("beat_plan")["finishes"]) >= 6  # they're listed all the same
+        app.do("undo", command_id=app.results[-3].command_id)
+        assert "learned:beat:nights" in asked(app)  # the yes taken back, its question is open again
+
+    def test_new_finishes_past_the_later_nights_are_asked_about(self, app: App) -> None:
+        three_late_nights(app)
+        answer(app, "learned:beat:nights", "later")  # to 3am on Monday to Wednesday
+        for week in (1, 2, 3):
+            app.now_utc = to_utc(parse_local("2026-10-19T09:00") + timedelta(days=7 * week), "America/New_York")
+            assert "learned:beat:nights" not in asked(app)
+            worked_until(app, "04:00", hours=6)
+        assert "learned:beat:nights" in asked(app)
 
     def test_no_keeps_your_nights_and_isnt_asked_again(self, app: App) -> None:
         three_late_nights(app)
@@ -169,6 +209,24 @@ class TestTheQuery:
         ]
         assert out["asking"] == ["You finish work Friday showed late by working later at night"]
         assert all(f["ways"] == ["nights"] and f["late_hours"] > 0 for f in out["finishes"])
+
+    @pytest.mark.parametrize("option", ["keep", "later"])
+    def test_an_answered_question_isnt_said_to_be_waiting(self, app: App, option: str) -> None:
+        """23 Dec, the audit: Insights kept saying a question was waiting in the Inbox after it was answered, for as
+        long as those finishes counted: what's asked is what the Inbox asks."""
+        three_late_nights(app)
+        answer(app, "learned:beat:nights", option)
+        out = app.do("beat_plan")
+        assert "learned:beat:nights" not in asked(app) and out["asking"] == []
+        assert sum(out["counts"].values()) == 3  # what was learned is still told (as daytime, once the night is later)
+
+    def test_asked_again_it_says_so_again(self, app: App) -> None:
+        three_late_nights(app)
+        answer(app, "learned:beat:nights", "keep")
+        for day in (22, 23):
+            worked_late(app, shown_late(app, day), day, until="04:30")
+        worked_late(app, shown_late(app, 26), 26, until="04:30")
+        assert app.do("beat_plan")["asking"] == [asked(app)["learned:beat:nights"]["title"]]
 
     def test_a_new_user_has_nothing_to_learn(self, app: App) -> None:
         out = app.do("beat_plan")

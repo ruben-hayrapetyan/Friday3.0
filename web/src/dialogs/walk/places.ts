@@ -1424,7 +1424,7 @@ function cafe(): Built {
 }
 
 /** A chat's window, as each AI's own app looks (shapes and colors, big), or an install bar for one on this Mac. */
-function drawAi(ctx: CanvasRenderingContext2D, cw: number, ch: number, ai: Extra["ai"], progress: number | null): void {
+export function drawAi(ctx: CanvasRenderingContext2D, cw: number, ch: number, ai: Extra["ai"], progress: number | null): void {
   const round = (x: number, y: number, w: number, h: number, r: number, fill: string, stroke?: string) => {
     ctx.beginPath()
     ctx.roundRect(x, y, w, h, r)
@@ -1525,7 +1525,7 @@ function drawAi(ctx: CanvasRenderingContext2D, cw: number, ch: number, ai: Extra
       ctx.fillStyle = c
       ctx.fill()
     }
-    const name = ai?.model || ai?.name || "an open model"
+    const name = ai?.model || "an open model" // never the provider's own name, which is only "AI"
     if (ai?.ready && progress === null) {
       ctx.fillStyle = "#e9e9ee"
       ctx.font = FONT(700, 30)

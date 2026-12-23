@@ -3,7 +3,7 @@
 from typing import Any, Literal
 
 from friday.api.commands import TimerOut
-from friday.api.types import BlockOut, ItemOut, Model
+from friday.api.types import BlockOut, ItemOut, LateItem, Model
 from friday.core.settings import Look, TodoView, Weekday
 
 
@@ -125,7 +125,7 @@ class Decision(Model):
     end: str | None = None  # a break: its last day
     name: str | None = None  # a break: what it would be called
     hours: float = 0  # how much later the work it's about is
-    items: list["LateItem"] = []  # late work: what will be late
+    items: list[LateItem] = []  # late work: what will be late
     # learned: what Friday learned against a rule of yours (commands/conflicts.py), its answers, and which side
     # Friday would change: the rule, or what it learned
     options: list["DecisionOption"] = []
@@ -172,10 +172,10 @@ class StatusOut(Model):
     config_keys: list[str] = []  # settings friday.toml sets: read-only in the app
     suggestions: int = 0  # waiting in the inbox (repeating calendar events wait in Settings → Repeating)
     late: dict[str, float] = {}  # hard work the plan finishes after its due: hours late, by title
-    late_items: list["LateItem"] = []  # the same, each with its id and due, soonest due first
+    late_items: list[LateItem] = []  # the same, each with its id and due, soonest due first
     # Work with a soft deadline the plan finishes after its due, and work due in the plan's range it doesn't plan at
     # all (27 Oct: readings ran days past their due and nothing said so). Soonest due first.
-    slipping: list["LateItem"] = []
+    slipping: list[LateItem] = []
 
 
 class EffectSpan(Model):
@@ -197,24 +197,6 @@ class EffectOut(Model):
     clashes: list[EffectSpan] = []  # events of yours at that time
     takes: list[EffectSpan] = []  # work planned in that time now, which moves
     later: list[EffectLate] = []  # work that would finish later for it
-
-
-class WaitingStep(Model):
-    id: int
-    title: str
-    # why it waits (planner/build.Dependency.why): "step", "yours", "part", "spacing", or "short_term" (your Short term
-    # before long term holding long-term work back: not a step of it, 4 Dec)
-    why: str = "step"
-
-
-class LateItem(Model):
-    item_id: int
-    title: str
-    due: str | None  # local
-    hours: float  # how late the plan finishes it (0 when it isn't planned)
-    planned: bool = True  # False: no time for it in the plan at all
-    waiting: list[WaitingStep] = []  # steps of its project that wait for it, unplanned while it has no room (19 Nov)
-    waits_for: str | None = None  # the work with no room it waits for, by name, when that's why it's late (1 Dec)
 
 
 class KindAccuracy(Model):
@@ -452,6 +434,7 @@ class WeekOut(Model):
     carried: list[WeekItem] = []  # planned this week, still open
     coming: list[WeekItem] = []  # due or fixed in the next seven days
     note: dict[str, str] = {}  # how the week felt and anything to remember (`week_note`)
+    last_note: dict[str, str] = {}  # the week before's, shown at the top of this one's (23 Dec)
 
 
 class Question(Model):
@@ -728,6 +711,7 @@ class MacWriteOut(Model):
     op: Literal["save", "delete", "delete_from", "create", "repeat", "end_repeat", "move"]
     calendar: str  # EventKit's calendarIdentifier
     to: str | None = None  # a move: the calendar it goes to (another of the Mac's)
+    moving: bool = False  # a delete that is a move off the Mac: its description is sent back with the answer (24 Dec)
     event: str = ""  # the occurrence's id, as the Mac app sent it ("<identifier>@<occurrence start, Unix seconds>")
     title: str | None = None  # only when you renamed it in Friday (always for a new one): else the calendar's stays
     start: str | None = None
@@ -1273,6 +1257,8 @@ class PhoneSnapshot(Model):
 
     version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
     made: str  # local: when the Mac made it
+    made_utc: str  # and in UTC ("2026-11-01T06:05Z"): which of two is newer when the clocks turn back (23 Dec)
+    taps: bool = True  # Add and Done take when they were tapped, and a change its zone (23 Dec): sent only when so
     alerts: bool = True  # this Mac keeps events' alerts (21 Dec): the phone shows an event's Alert row only then
     notifications: NotificationsOut | None = None  # what the phone tells you, as the Mac does (21 Dec)
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches

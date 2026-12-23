@@ -120,6 +120,10 @@ struct LaunchView: View {
     @State private var readyAt: Date?
     private let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
+    /// Whether it's drawn over the window: until Friday has opened, and again whenever its server isn't there (23 Dec,
+    /// the audit: while a server that had stopped was started again the window was empty, up to a minute).
+    static func covers(opened: Bool, state: Server.State) -> Bool { !opened || state != .ready }
+
     var body: some View {
         TimelineView(.animation) { context in
             let t = context.date.timeIntervalSince(start)

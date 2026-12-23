@@ -89,7 +89,7 @@ describe("Setup, all of it again", () => {
     await user.type(typed, "30h")
     expect(screen.getByText("Between 1h and 16h")).toBeTruthy()
     await user.clear(typed)
-    await user.type(typed, "7h")
+    await user.type(typed, "7h{Enter}") // counts once it's finished (23 Dec, the audit)
     expect(screen.getByRole("slider", { name: "On a normal day" }).getAttribute("aria-valuenow")).toBe("7")
     await next(user)
 
@@ -101,7 +101,13 @@ describe("Setup, all of it again", () => {
     await title("How long can you work in one go?")
     await user.click(radio("Longest stretch", /^2 hours/))
     await user.click(screen.getByRole("button", { name: "Another length" }))
-    expect(screen.getByRole("textbox", { name: "Longest stretch, typed" })).toBeTruthy()
+    // as far as the rule's own pencil goes (23 Dec, the audit: 10 hours set there was "Between 30m and 8h" here)
+    const stretch = screen.getByRole("textbox", { name: "Longest stretch, typed" })
+    await user.clear(stretch)
+    await user.type(stretch, "13h")
+    expect(screen.getByText("Between 30m and 12h")).toBeTruthy()
+    await user.clear(stretch)
+    await user.type(stretch, "2h")
     await next(user)
 
     await title("An essay's due Friday at 5pm. When do you want it done?")
@@ -230,20 +236,22 @@ describe("the week it shows at the end", () => {
   it("keeps the Up and Bed times inside the day bars at a 6am wake and a 2am bed", async () => {
     const { user } = await openFriday("/")
     await openSetup(user)
-    for (let step = 0; step < 30; step++) {
-      const heading = (await screen.findAllByRole("heading")).map((h) => h.textContent ?? "").find((t) => /\?|week/.test(t)) ?? ""
-      if (heading.startsWith("Here's your week.")) break
-      if (heading.startsWith("When do you usually get up?")) {
+    // Which question is up, from Setup itself: its heading is typed letter by letter, so on a busy computer it read
+    // "WhWhen do you usually get up?" and the question was passed by, or answered twice (23 Dec)
+    const question = () => document.querySelector<HTMLElement>(".wk-stage")?.dataset.screen
+    for (let step = 0; step < 30 && question() !== "reveal"; step++) {
+      const shown = question()
+      if (shown === "wake") {
         await user.click(radio("Up at: the usual times", "6:30am"))
         await user.click(screen.getByRole("button", { name: "Up at, a quarter hour earlier" }))
         await user.click(screen.getByRole("button", { name: "Up at, a quarter hour earlier" }))
       }
-      if (heading.startsWith("When do you go to bed?")) {
+      if (shown === "bed") {
         await user.click(radio("Bed at: the usual times", "1am"))
         for (let k = 0; k < 4; k++) await user.click(screen.getByRole("button", { name: "Bed at, a quarter hour later" }))
       }
       await next(user)
-      await waitFor(() => expect(screen.getAllByRole("heading").map((h) => h.textContent).join()).not.toBe(heading))
+      await waitFor(() => expect(question()).not.toBe(shown))
     }
     expect(await title("Here's your week.")).toBeTruthy()
     const ups = screen.getAllByText("Up 6am")

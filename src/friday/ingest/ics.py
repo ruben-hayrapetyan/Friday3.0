@@ -13,12 +13,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, available_timezones
 
 import httpx
 from icalendar import Calendar
 
 from friday.core.guess import HANDED_IN
+from friday.core.recurrence import local_rule
 from friday.core.time import UNIT_MIN
 
 
@@ -48,6 +49,7 @@ class Event:
     free: bool = (
         False  # marked free in its calendar: kept however it's read again (audit, 8 Nov: the AI's sort lost it)
     )
+    zone: str | None = None  # a repeat made in another time zone than yours: its rule is on that zone's clock
 
 
 def placed(proposals: list[Proposed], e: Event) -> list[Proposed]:
@@ -57,6 +59,10 @@ def placed(proposals: list[Proposed], e: Event) -> list[Proposed]:
         if p.fixed:
             p.input["location"] = e.location
             p.input["alert_min"] = e.alert_min  # its calendar's, none said: Friday doesn't give it its own 10 minutes
+            if e.free:  # not busy unless you count free events
+                p.input["free"] = True
+        if e.zone and "every" in p.input:
+            p.input["zone"] = e.zone
     return proposals
 
 
@@ -78,12 +84,7 @@ class Found:
         proposals = classify(
             e.summary, e.start, e.end, e.day, e.day_end, replace(self.read, kind=kind), e.every, title=title
         )
-        out = placed(proposals, e)
-        if e.free:
-            for p in out:
-                if p.fixed:
-                    p.input["free"] = True
-        return out
+        return placed(proposals, e)
 
 
 def fetch(url: str) -> str:
@@ -118,19 +119,32 @@ def reading(due: str, exam: str, lesson: str, **rest: Any) -> Reading:
     return Reading(*(re.compile(p, re.IGNORECASE) for p in (due, exam, lesson)), **rest)
 
 
+# What a server may write anew at each download, the event the same (23 Dec, the audit: with the time of the download
+# in it, Google's private link and Moodle's had every event changed at every reading, and all of it was asked again).
+STAMPS = re.compile(r"^(?:DTSTAMP|LAST-MODIFIED|CREATED|SEQUENCE)[:;].*\n?", re.IGNORECASE | re.MULTILINE)
+
+
+def content_hash(raw: str) -> str:
+    """What tells whether a feed's event has changed: its text, less the stamps of its last download."""
+    unfolded = re.sub(r"\r?\n[ \t]", "", raw).replace("\r\n", "\n")
+    return hashlib.sha256(STAMPS.sub("", unfolded).encode()).hexdigest()
+
+
 def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
     calendar = Calendar.from_ical(text)
     # One time of a repeat moved (or changed) comes as its own VEVENT, the repeat's UID and the time it replaces as
     # its RECURRENCE-ID: the repeat skips that time, as it does an EXDATE, or it showed twice
-    moved: dict[str, set[str]] = {}
+    moved: dict[str, list[date]] = {}
     for component in calendar.walk("VEVENT"):
         recurrence = component.get("RECURRENCE-ID")
-        if recurrence is not None and (at := local(recurrence.dt, tz)):
-            moved.setdefault(str(component.get("UID", "")), set()).add(at)
+        if recurrence is not None:
+            moved.setdefault(str(component.get("UID", "")), []).append(recurrence.dt)
     out = []
     for component in calendar.walk():
         if component.name not in ("VEVENT", "VTODO"):
             continue
+        if str(component.get("STATUS", "")).upper() == "CANCELLED":
+            continue  # it isn't on: gone from the feed, as from Google's (23 Dec, the audit: it came in as if it were)
         raw = component.to_ical().decode("utf-8", "replace")
         uid = str(component.get("UID", hashlib.sha256(raw.encode()).hexdigest()[:16]))
         recurrence = component.get("RECURRENCE-ID")
@@ -138,11 +152,11 @@ def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
         facts = event(component, tz, moved.get(uid, ())) if component.name == "VEVENT" else None
         proposals = from_facts(facts, read) if facts else todo(component, tz) if component.name == "VTODO" else []
         summary = str(component.get("SUMMARY", "")).strip()
-        out.append(Found(external, hashlib.sha256(raw.encode()).hexdigest(), summary, raw, proposals, facts, read))
+        out.append(Found(external, content_hash(raw), summary, raw, proposals, facts, read))
     return out
 
 
-def event(component: Any, tz: str, moved: Iterable[str] = ()) -> Event | None:
+def event(component: Any, tz: str, moved: Iterable[date] = ()) -> Event | None:
     summary = str(component.get("SUMMARY", "")).strip()
     start_raw = component.get("DTSTART")
     if not summary or start_raw is None:
@@ -152,14 +166,28 @@ def event(component: Any, tz: str, moved: Iterable[str] = ()) -> Event | None:
     duration = component.get("DURATION")
     end_dt = end_raw.dt if end_raw is not None else start_raw.dt + (duration.dt if duration else timedelta(0))
     where = str(component.get("LOCATION", "")).strip() or None
-    alert = alarm_minutes(component, start_raw.dt)
+    zone = zone_of(start_raw.dt, tz)
+    every = repeats(component, start_raw.dt, zone or tz, moved)
+    said: dict[str, Any] = {
+        "every": every,
+        "location": where,
+        "alert_min": alarm_minutes(component, start_raw.dt),
+        "free": str(component.get("TRANSP", "")).upper() == "TRANSPARENT",
+        "zone": zone if every else None,
+    }
     if start is None:
         if not isinstance(end_dt, datetime) and end_dt <= start_raw.dt:  # no end: the day (RFC 5545), not no time
             end_dt = start_raw.dt + timedelta(days=1)
-        return Event(summary, None, None, start_raw.dt.isoformat(), end_dt.isoformat(), location=where, alert_min=alert)
-    rule = component.get("RRULE")
-    every = "rrule:" + rule.to_ical().decode() + skipped(component, tz, moved) if rule is not None else None
-    return Event(summary, start, local(end_dt, tz), None, None, every, location=where, alert_min=alert)
+        return Event(summary, None, None, start_raw.dt.isoformat(), end_dt.isoformat(), **said)
+    return Event(summary, start, local(end_dt, tz), None, None, **said)
+
+
+def zone_of(start: date, tz: str) -> str | None:
+    """The time zone an event was made in, when that's another than yours: a repeat is on its clock (23 Dec, the audit:
+    a call at 9am every Wednesday in Tokyo, Tuesday evening in New York, came every Wednesday evening)."""
+    zone = getattr(start, "tzinfo", None)
+    name = getattr(zone, "key", None) or getattr(zone, "zone", None) or (str(zone) if zone is not None else None)
+    return name if name in available_timezones() and name != tz else None
 
 
 def alarm_minutes(component: Any, start: Any) -> int | None:
@@ -183,13 +211,26 @@ def alarm_minutes(component: Any, start: Any) -> int | None:
     return min(found, default=None)
 
 
-def skipped(component: Any, tz: str, moved: Iterable[str] = ()) -> str:
-    """The rule's cancelled times (EXDATE, one property or several) and those `moved` to an event of their own, as
-    `;EXDATE=…` local, or nothing."""
+def repeats(component: Any, start: date, zone: str, moved: Iterable[date] = ()) -> str | None:
+    """How an event repeats, as Friday takes it (`rrule:…`), its times on `zone`'s clock: its rule, its end there, and
+    the times it leaves out (EXDATE, one property or several) or has `moved` to an event of their own."""
+    rule = component.get("RRULE")
+    if rule is None:
+        return None
+
+    whole_day = not isinstance(start, datetime)
+    text = rule.to_ical().decode()
+    if not whole_day:  # an end in UTC is another day in another zone (a whole day's is its date)
+        text = local_rule(text, zone)
+    clock = (local(start, zone) or "T00:00")[-5:]
     found = component.get("EXDATE")
     lists = found if isinstance(found, list) else [found] if found is not None else []
-    moments = sorted({at for lst in lists for d in lst.dts if (at := local(d.dt, tz))} | set(moved))
-    return ";EXDATE=" + ",".join(m.replace("-", "").replace(":", "") + "00" for m in moments) if moments else ""
+    out = [*(d.dt for lst in lists for d in lst.dts), *moved]
+    # a day alone is that day's time; a time, for a whole-day event, its day
+    left_out = {(None if whole_day else local(at, zone)) or f"{at.isoformat()[:10]}T{clock}" for at in out}
+    if not left_out:
+        return f"rrule:{text}"
+    return f"rrule:{text};EXDATE=" + ",".join(re.sub("[-:]", "", at) + "00" for at in sorted(left_out))
 
 
 def from_facts(e: Event, read: Reading) -> list[Proposed]:
@@ -211,15 +252,16 @@ def classify(
     quotes = {"title": summary}  # the summary is the only words worth showing
     due_at, plain = end if start else f"{day}T23:59", title or read.due.sub("", summary).strip(" :-") or summary
     named = title or summary
+    again = {"every": every} if every else {}
     if read.kind is not None and read.kind not in read.fixed_kinds:
-        return [Proposed("add", {"title": plain, "preset": read.kind, "due": due_at}, quotes)]
+        return [Proposed("add", {"title": plain, "preset": read.kind, "due": due_at} | again, quotes)]
     if read.kind is None and ((start is not None and start == end) or read.due.search(summary)):
-        return [Proposed("add", {"title": plain, "preset": "Assignment", "due": due_at}, quotes)]
+        return [Proposed("add", {"title": plain, "preset": "Assignment", "due": due_at} | again, quotes)]
     exam = read.kind == "Exam" or (read.kind is None and read.exam.search(summary) is not None)
     if start is None and read.kind is None and not exam and HANDED_IN.search(summary):
         # All day and reading like work handed in ("Assignment 4", "HW 7"): a to-do due that day, as the AI sorts it;
         # anything else all day is a day in the strip (15 Nov: "Strip, unless it says due")
-        return [Proposed("add", {"title": plain, "preset": "Assignment", "due": due_at}, quotes)]
+        return [Proposed("add", {"title": plain, "preset": "Assignment", "due": due_at} | again, quotes)]
     eve = f"{date.fromisoformat(day) - timedelta(days=1)}T23:59" if day else None  # an all-day exam's
     prep_fields = {"title": f"Prep: {named}", "preset": "Exam prep", "due": start or eve}
     prep = [Proposed("add", prep_fields, quotes)]
@@ -227,7 +269,7 @@ def classify(
         if not read.all_day:
             return prep if exam else []
         fixed = {"title": named, "preset": read.kind or ("Exam" if exam else "Event"), "start": f"{day}T00:00"}
-        fixed |= {"end": f"{day_end}T00:00", "blocks_time": False}
+        fixed |= {"end": f"{day_end}T00:00", "blocks_time": False} | again
         return [Proposed("add", fixed, quotes, fixed=True), *(prep if exam else [])]
     kind = read.kind or ("Exam" if exam else "Class" if read.lesson.search(summary) else "Event")
     if end is None or end <= start:
@@ -240,9 +282,7 @@ def classify(
         # A birthday the Mac gives as 12:00 AM to 11:59 PM (3 Nov: "don't make full day events actually look like they
         # take the full day"): a whole-day event, at the top of its day and not busy, kept as it came in before.
         fields |= {"start": f"{days[0]}T00:00", "end": f"{days[1]}T00:00", "blocks_time": False}
-    if every:
-        fields["every"] = every
-    return [Proposed("add", fields, quotes, fixed=True), *(prep if exam else [])]
+    return [Proposed("add", fields | again, quotes, fixed=True), *(prep if exam else [])]
 
 
 def whole_days(start: str, end: str | None) -> tuple[str, str] | None:
@@ -285,22 +325,19 @@ def google_event(
     popups = [r["minutes"] for r in reminders.get("overrides") or []
               if r.get("method", "popup") == "popup" and isinstance(r.get("minutes"), int)]  # fmt: skip
     alert = min(popups) if popups else default_alert if reminders.get("useDefault", True) else None
+    said: dict[str, Any] = {
+        "series": series,
+        "location": location or None,
+        "alert_min": alert,
+        "free": "free" in where,
+    }
     if "dateTime" in start:
         timed = local(datetime.fromisoformat(start["dateTime"]), tz), local(datetime.fromisoformat(end["dateTime"]), tz)
-        facts = Event(summary, *timed, None, None, series=series, location=location or None, alert_min=alert)
+        facts = Event(summary, *timed, None, None, **said)
     else:
-        facts = Event(summary, None, None, start.get("date"), end.get("date"), series=series, location=location or None,
-                      alert_min=alert)  # fmt: skip
+        facts = Event(summary, None, None, start.get("date"), end.get("date"), **said)
     text = json.dumps({"summary": summary, "start": start, "end": end} | where, sort_keys=True)
     digest = hashlib.sha256(text.encode()).hexdigest()  # without the rule, so instances read before aren't "changed"
     if rule:
         text = json.dumps({"summary": summary, "start": start, "end": end, "recurrence": rule} | where, sort_keys=True)
-    found = Found(event["id"], digest, summary, text, from_facts(facts, read))
-    if event.get("transparency") == "transparent":
-        # Marked free: kept, but not busy unless you count free events.
-        facts = replace(facts, free=True)
-        for p in found.proposals:
-            if p.fixed:
-                p.input["free"] = True
-    found.event, found.read = facts, read
-    return found
+    return Found(event["id"], digest, summary, text, from_facts(facts, read), facts, read)

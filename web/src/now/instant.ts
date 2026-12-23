@@ -7,6 +7,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { nowMin } from "@/hooks/useClock"
 import { fromMin, toMin } from "@/lib/time"
+import { asChosen } from "@/plan/choice"
 import { pending } from "@/plan/pending"
 
 type Plan = Schemas["PlanOut"]
@@ -34,8 +35,9 @@ function setSleep(client: QueryClient, change: (s: Sleep) => Sleep): void {
   client.setQueriesData<Sleep>({ queryKey: ["sleep"] }, (s) => s && change(s))
 }
 
-/** Started: the timer at once; `alongside`, what was being timed goes on beside it (2 Nov). */
-export function timerStarted(client: QueryClient, input: { id?: number; alongside?: boolean } | null): void {
+/** Started: the timer at once; `alongside`, what was being timed goes on beside it (2 Nov); `replaces`, all but that
+ * one goes on. */
+export function timerStarted(client: QueryClient, input: { id?: number; alongside?: boolean; replaces?: number } | null): void {
   const id = input?.id
   if (typeof id !== "number") return
   // a meal's routine started is that meal eaten, as the server records it (25 Nov, the user: Start on Dinner timed it
@@ -43,14 +45,17 @@ export function timerStarted(client: QueryClient, input: { id?: number; alongsid
   const meal = mealRoutine(client, id)
   if (meal) return mealStarted(client, { kind: meal })
   const it = known(client, id)
-  client.setQueryData<Status>(["status"], (s) => s && started(s, id, !!input?.alongside, it?.title ?? null))
+  client.setQueryData<Status>(["status"], (s) => s && started(s, id, !!input?.alongside, it?.title ?? null, input?.replaces ?? null))
   // The bar's main row is the Now query's current: the started one, not what was planned, before the server answers
   // (22 Nov: Resume on "Math read 17.5" showed Math 1920 HW 11, planned then, for the seconds a busy Mac took).
   client.setQueryData<Now>(["now"], (n) => {
     if (!n) return n
-    if (n.current?.item_id === id || !it) return { ...n, current_source: "timer" }
-    // until its own block ends when one is on now, else until what's left of it runs out, as the server says
     const nowAt = nowMin()
+    // the block you're in, timed: from now, as its count is, not from when it was planned (23 Dec, the audit: "Timing
+    // since 1pm" beside 0:00, until the server answered)
+    if (n.current?.item_id === id) return { ...n, current: n.current_source === "timer" ? n.current : { ...n.current, start: fromMin(nowAt) }, current_source: "timer" }
+    if (!it) return { ...n, current_source: "timer" }
+    // until its own block ends when one is on now, else until what's left of it runs out, as the server says
     const own = it.blocks.find((b) => toMin(b.start) <= nowAt + 15 && toMin(b.end) > nowAt)
     const end = own ? own.end : fromMin(nowAt + Math.max(15, it.left ?? 60))
     const current = { key: `T${id}@${fromMin(nowAt)}`, item_id: id, title: it.title, area: it.area, preset: it.preset, start: fromMin(nowAt), end, fixed: false }
@@ -92,18 +97,32 @@ export function known(client: QueryClient, id: number): Known | null {
   return found
 }
 
-export function started(s: Status, id: number, alongside: boolean, title: string | null = null): Status {
+export function started(s: Status, id: number, alongside: boolean, title: string | null = null, replaces: number | null = null): Status {
   const timer: Timer = { item_id: id, title, started: fromMin(nowMin()), minutes: 0, elapsed_s: 0 }
-  const others = [...(s.alongside ?? []), ...(s.timer ? [s.timer] : [])].filter((t) => t.item_id !== id)
-  return { ...s, timer, alongside: alongside ? others : [] }
+  const others = [...(s.alongside ?? []), ...(s.timer ? [s.timer] : [])].filter((t) => t.item_id !== id && t.item_id !== replaces)
+  return { ...s, timer, alongside: alongside || replaces !== null ? others : [] }
 }
 
-/** Stopped: that one goes (`id`, else the timer), and the one started last of the rest is the timer. */
+/** Stopped: that one goes (`id`, else the timer), and the one started last of the rest is the timer, and what's on now
+ * (23 Dec, the audit: with one still going, the bar said "Free until 4pm" until the server answered). */
 export function timerStopped(client: QueryClient, input: { id?: number | null; done?: boolean } | null): void {
   const s = client.getQueryData<Status>(["status"])
   const wasTimer = !s?.timer || input?.id == null || input.id === s.timer.item_id
   client.setQueryData<Status>(["status"], (x) => x && stopped(x, input?.id ?? null))
-  if (input?.done && wasTimer) client.setQueryData<Now>(["now"], (n) => n && { ...n, current: null })
+  if (!wasTimer) return
+  const goesOn = s && stopped(s, input?.id ?? null).timer
+  if (goesOn?.item_id != null) client.setQueryData<Now>(["now"], (n) => n && { ...n, current: timed(client, goesOn), current_source: "timer" })
+  else if (input?.done) client.setQueryData<Now>(["now"], (n) => n && { ...n, current: null })
+}
+
+/** What a timer is on, as the bar's current: from when it was started, until what's left of it runs out. */
+function timed(client: QueryClient, t: Timer): NonNullable<Now["current"]> {
+  const id = t.item_id as number
+  const it = known(client, id)
+  const start = t.started ?? fromMin(nowMin())
+  const own = it?.blocks.find((b) => toMin(b.start) <= nowMin() + 15 && toMin(b.end) > nowMin())
+  const end = own?.end ?? fromMin(nowMin() + Math.max(15, (it?.left ?? 60) - (t.minutes ?? 0)))
+  return { key: `T${id}@${start}`, item_id: id, title: it?.title ?? t.title ?? "", area: it?.area ?? null, preset: it?.preset ?? null, start, end, fixed: false }
 }
 
 export function stopped(s: Status, id: number | null): Status {
@@ -125,17 +144,30 @@ export function markedOpen(client: QueryClient, input: { id?: number } | null): 
 /** What an edit says, set at once on the item in every list and detail the page holds (17 Dec: a row's new name or due
  * waited for the list to be read again): the fields that are the item's as they are, and how long it takes, with what's
  * left of it (22 Dec: "Friday decides" waited, and looked as if it did nothing). */
-const EDITED = ["title", "due", "notes", "certainty", "firmness", "long_term", "preset", "release"] as const
+const EDITED = ["title", "due", "notes", "certainty", "firmness", "long_term", "preset", "release", "area", "background", "buffer_before_min", "buffer_after_min", "expires"] as const
 
 export function itemEdited(client: QueryClient, input: Record<string, unknown> | null): void {
   const id = input?.id
   if (typeof id !== "number") return
   const said = Object.fromEntries(EDITED.filter((k) => k in (input ?? {})).map((k) => [k, input?.[k]])) as Partial<Item>
+  if (typeof said.expires === "boolean") said.pointless_late = said.expires // as you say, whatever its kind does
   const length = lengthSaid(client, id, input?.duration_min)
   if (!Object.keys(said).length && !length) return
   const set = (item: Item): Item => (item.id === id ? { ...item, ...said, ...(length && relengthened(item, length)) } : item)
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+  onProjects(client, id, set)
+}
+
+/** The same on the Projects page, where a step is its project's and prep its exam's (23 Dec, the audit: a step ticked
+ * or given another length there showed nothing until the projects were read again). */
+function onProjects(client: QueryClient, id: number, set: (item: Item) => Item): void {
+  client.setQueryData<Schemas["ProjectOut"][]>(["projects"], (list) =>
+    list?.map((p) => (p.item.id === id || p.children.some((c) => c.id === id) ? { ...p, item: set(p.item), children: p.children.map(set) } : p)),
+  )
+  client.setQueryData<Schemas["ExamOut"][]>(["exams"], (list) =>
+    list?.map((e) => (e.item.id === id || e.prep.some((x) => x.item.id === id) ? { ...e, item: set(e.item), prep: e.prep.map((x) => ({ ...x, item: set(x.item) })) } : e)),
+  )
 }
 
 type Length = Pick<Item, "length_by" | "estimate"> & { duration_min: number }
@@ -161,6 +193,7 @@ function statusSet(client: QueryClient, id: number | undefined, status: "done" |
   const set = (item: Item): Item => (item.id === id ? { ...item, status } : item)
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+  onProjects(client, id, set)
 }
 
 /** How much is done, set by hand (the bar's click and keys, Start over): the bar moves at once, as the server will
@@ -245,12 +278,7 @@ export function settled(_client: QueryClient, input: { block_key?: string; statu
 export function eventChosen(_client: QueryClient, input: { id?: number; choice?: string } | null): void {
   const id = input?.id
   if (typeof id !== "number") return
-  const said = input?.choice === "skip" ? "skipped" : input?.choice === "through" ? "through" : null
-  const choosable = new Set(["skipped", "through", "free"])
-  pending.add((plan) => ({
-    ...plan,
-    fixed: plan.fixed.map((f) => (f.id === id && (said || !f.left_out || choosable.has(f.left_out)) ? { ...f, left_out: said } : f)),
-  }))
+  pending.add((plan) => ({ ...plan, fixed: plan.fixed.map((f) => (f.id === id ? asChosen(f, input?.choice) : f)) }))
 }
 
 // Meals & sleep put right after the fact (18 Dec, the audit for "every action instant": each waited for Friday to
@@ -701,13 +729,10 @@ export function ruleWon(client: QueryClient, input: { winner?: string; loser?: s
   client.setQueryData<Clash[]>(["rule_clashes"], (all) => all?.filter((c) => !pair(c)))
 }
 
-/** A step let go on without the late one it waited for: off the late card's waiting list at once. Made to wait again,
- * Friday says where it goes. */
-export function stepAnyTime(client: QueryClient, input: { id?: number; any_time?: boolean } | null): void {
-  const id = input?.id
-  if (!input?.any_time || typeof id !== "number") return
-  type Late = { waiting?: { id: number }[] }
-  client.setQueryData<Status>(["status"], (s) =>
-    s && { ...s, decisions: s.decisions?.map((d) => ({ ...d, items: d.items?.map((i) => ({ ...i, waiting: ((i as Late).waiting ?? []).filter((w) => w.id !== id) }) as typeof i) })) },
-  )
+/** What waited for work with no room goes on without it: off its card in the Inbox at once, but for long-term work,
+ * which your setting holds back. */
+export function goesOnWithout(client: QueryClient, input: { id?: number } | null): void {
+  type Late = Schemas["LateItem"]
+  const on = (i: Late): Late => (i.item_id === input?.id ? { ...i, waiting: (i.waiting ?? []).filter((w) => w.why === "short_term") } : i)
+  client.setQueryData<Status>(["status"], (s) => s && { ...s, decisions: s.decisions?.map((d) => ({ ...d, items: d.items?.map(on) })) })
 }

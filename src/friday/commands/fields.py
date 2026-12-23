@@ -1,7 +1,7 @@
 """API item fields ↔ stored items: local times to UTC, minutes to units, area names to ids, presets applied."""
 
 import math
-from collections.abc import Container
+from collections.abc import Container, Iterable, Mapping
 from datetime import date, timedelta
 from typing import Any, Literal
 
@@ -13,11 +13,13 @@ from friday.commands.registry import Ctx
 from friday.core import steps
 from friday.core.calendars import event_key, is_filtered, left_out, nearest_pigment
 from friday.core.db import one, rows
-from friday.core.guess import fallback_kind
+from friday.core.guess import fallback_kind, kind_there
 from friday.core.items import FieldError, Item, apply_preset, validate, with_defaults
+from friday.core.paints import next_paint
+from friday.core.presets import kind_called
 from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
-from friday.core.time import UNIT_MIN, format_utc, parse_utc
+from friday.core.time import UNIT_MIN, event_local, format_utc, parse_utc
 from friday.planner.cushion import cushion
 from friday.planner.hidden import moving_to, written_to
 from friday.planner.progress import remaining_minutes
@@ -89,10 +91,15 @@ def to_item_values(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
 
 
 def preset_name(ctx: Ctx, typed: str) -> str:
-    found = next((name for name in ctx.settings["presets"] if name.lower() == typed.lower().replace("_", " ")), None)
+    found = kind_called(typed, ctx.settings["presets"])
     if found is None:
         raise FieldError("preset", f"no preset named {typed!r}")
     return found
+
+
+def kind_to_make(ctx: Ctx, kind: str) -> str:
+    """The kind Friday makes a thing as, or the nearest you have if you deleted it."""
+    return kind_there(kind, ctx.settings["presets"])
 
 
 def area_id(ctx: Ctx, name: str) -> int:
@@ -101,23 +108,40 @@ def area_id(ctx: Ctx, name: str) -> int:
     for found_id, found_name in area_names(ctx.conn, ctx.user_id).items():
         if "".join(plain_words(found_name)) == wanted:
             return found_id
-    return ctx.db.insert("areas", {"name": name})
+    return ctx.db.insert("areas", {"name": name, "color": paint_for_new(ctx)})
 
 
-def inferred_preset(values: dict[str, Any], presets: Container[str] = (), school: bool = True) -> str:
+def paint_for_new(ctx: Ctx) -> str:
+    """A new tag's color, dealt once and kept (core/paints.next_paint)."""
+    found = rows(ctx.conn, "SELECT name, color FROM areas WHERE user_id = ? ORDER BY name", [ctx.user_id])
+    return next_paint((r["name"], r["color"]) for r in found)
+
+
+def inferred_preset(values: dict[str, Any], presets: Container[str] = (), school: bool = True,
+                    year: int | None = None, tags: Iterable[str] = ()) -> str:  # fmt: skip
     if values.get("start_utc"):
         return "Event"
     if values.get("certainty") == "tentative":
-        return "Maybe"
+        return kind_there("Maybe", presets)
     if values.get("amount") == "open":
-        return "Side project"
-    return fallback_kind(str(values.get("title") or ""), bool(values.get("due_utc")), presets, school)
+        return kind_there("Side project", presets)
+    return fallback_kind(str(values.get("title") or ""), bool(values.get("due_utc")), presets, school, year, tags)
 
 
 def new_item(ctx: Ctx, values: dict[str, Any]) -> Item:
     """An item from given values over its preset's defaults, validated."""
-    preset = values.get("preset") or inferred_preset(values, ctx.settings["presets"], ctx.settings["school"])
+    preset = values.get("preset") or inferred_preset(
+        values,
+        ctx.settings["presets"],
+        ctx.settings["school"],
+        ctx.today.year,
+        area_names(ctx.conn, ctx.user_id).values(),
+    )
     defaults = ctx.settings["presets"][preset].model_dump(exclude_none=True)
+    # "PS 3" with no due date yet is still a problem set, just not a deadline: guessed, or the kind of the section it
+    # was added in (28 Oct: an assignment added with no due date was refused, "a hard deadline needs a due time").
+    if not values.get("due_utc") and defaults.get("firmness") == "hard":
+        defaults["firmness"] = "none"
     item = with_defaults(Item(**apply_preset(values | {"preset": preset}, defaults)))
     if item.when == "fixed" and item.event_kind is None:
         item.event_kind = "other"
@@ -321,7 +345,7 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     reason = left_out(item.title, calendar, item.free, ctx.settings["categories"], ctx.settings["busy"])
     # one you said you're not going to (30 Oct: "when i click an event (like salsa) it should give me the option to
     # skip"): on your calendar still, its time Friday's to plan; an all-day one never blocked time
-    start, end = ctx.local(item.start_utc), ctx.local(item.end_utc)
+    start, end = times_of(ctx, item)
     all_day = bool(start and end and start.endswith("T00:00") and end.endswith("T00:00"))
     if reason == "free":
         # Marked free in its calendar: worked through until you choose (16 Nov, a client's note: free events had none
@@ -372,8 +396,16 @@ def length_by(ctx: Ctx, item: Item) -> Literal["you", "friday"] | None:
     return "you" if item.duration_source == "you" else "friday"
 
 
+def times_of(ctx: Ctx, item: Item) -> tuple[str | None, str | None]:
+    """An event's start and end on your clock; neither for a to-do."""
+    if item.start_utc and item.end_utc:
+        return event_local(parse_utc(item.start_utc), parse_utc(item.end_utc), ctx.tz)
+    return ctx.local(item.start_utc), ctx.local(item.end_utc)
+
+
 def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
     area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
+    start, end = times_of(ctx, item)
     return ItemOut(
         id=item.id or 0,
         title=item.title,
@@ -383,8 +415,8 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         tags=item.tags,
         parent_id=item.parent_id,
         when=item.when,
-        start=ctx.local(item.start_utc),
-        end=ctx.local(item.end_utc),
+        start=start,
+        end=end,
         release=ctx.local(item.release_utc),
         due=ctx.local(item.due_utc),
         amount=item.amount,
@@ -416,6 +448,12 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         alert_min=item.alert_min,
         **event_facts(ctx, item),
     )
+
+
+def check_title(given: Mapping[str, Any]) -> None:
+    """Something new has a title: nothing said at all was a crash, not a word (audit, 8 Nov; a repeat's, 23 Dec)."""
+    if not str(given.get("title") or "").strip():
+        raise FieldError("title", "give it a title: what is it?")
 
 
 def check_parent(ctx: Ctx, item_id: int | None, parent_id: int | None) -> None:

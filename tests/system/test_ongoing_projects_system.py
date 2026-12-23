@@ -90,7 +90,17 @@ def test_most_people_get_some_of_it_planned(planned: dict) -> None:
 def test_a_missed_week_carries_half_into_the_next(planned: dict) -> None:
     conn, series = planned["jonah"]
     next_monday = to_utc(parse_local("2026-10-26T09:00"), ZONE.key)
+    missed = this_week(conn, series)
+    pieces = blocks_of(conn, missed)
+    # Not reviewed yet, the week's pieces count as done, on the card as in what it carries (23 Dec)
     [shown] = ask(conn, "ongoing_projects", now=next_monday)
     done = shown["past"][-1]["done_min"]
+    assert done == sum(end - start for start, end in pieces)
     assert shown["week"]["carried_min"] == round(0.5 * (180 - done))
-    assert shown["week"]["target_min"] == 180 + shown["week"]["carried_min"]
+    for start, _ in pieces:
+        key = f"T{missed}@{to_local(start, ZONE.key):%Y-%m-%dT%H:%M}"
+        ask(conn, "settle", now=next_monday, block_key=key, status="not_done")
+    [shown] = ask(conn, "ongoing_projects", now=next_monday)
+    assert shown["past"][-1]["done_min"] == 0
+    assert shown["week"]["carried_min"] == 90
+    assert shown["week"]["target_min"] == 270

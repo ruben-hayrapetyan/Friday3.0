@@ -7,27 +7,36 @@ your accounts (forwarded from school, say) is read once.
 
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Callable
+from email.errors import MessageError
 from typing import Any
 
 from friday.api.commands import Changed, ItemRef, MailLogInput
 from friday.api.views import MailOut
+from friday.commands.ai_command import AiCommand
 from friday.commands.registry import Ctx, command, query
 from friday.core.db import one, rows
 from friday.core.integrations import GmailSettings
 from friday.core.items import FieldError
-from friday.core.plain import kept
+from friday.core.plain import kept, status_of
 from friday.core.time import format_local, format_utc, parse_utc, to_local
-from friday.sync import gmail
+from friday.sync import gmail, imap_mail
 from friday.sync.google_auth import LEGACY
 
+log = logging.getLogger("friday.sources")
 SOURCE = "Gmail"
 MAIL_KINDS = ("gmail", "mail")  # Gmail's sources, and other mailboxes' by app password (C99): all of it your mail
 OLDER = "A newer message in its thread was read instead (it quotes this one)"
 ELSEWHERE = "The same message came to another of your Google accounts and was seen there"
 WITH_PDFS = "To be read on the next reading of your mail, with its PDFs"
+GONE = "That message is no longer in your mailbox"
+CANT_READ = "Friday couldn't read this message: it isn't put together as mail should be"
+MOST_LISTED = 2000  # of what the query finds, the newest looked at for ones not read yet
+# What a message's own text can make Python's mail reader raise; a mailbox that fails raises others (OSError, IMAP's)
+UNREADABLE = (AttributeError, IndexError, KeyError, TypeError, ValueError, RecursionError, MessageError)
 
 
 def read_mail(
@@ -93,73 +102,109 @@ def mail_source(
 def read_messages(
     conn: sqlite3.Connection, wanted: GmailSettings, service: Any, source: dict[str, Any], now_utc: int, user_id: int
 ) -> int:
-    seen = {
-        r["external_id"] for r in rows(conn, "SELECT external_id FROM raw_inputs WHERE source_id = ?", [source["id"]])
+    """The new messages of all your query finds, at most `max_per_sync` at a reading, newest first: the rest follow
+    at the next ones (23 Dec, the audit: past fifty, the older ones were never read, and nothing said so)."""
+    stored = {
+        r["external_id"]: r
+        for r in rows(conn, "SELECT external_id, status, error FROM raw_inputs WHERE source_id = ?", [source["id"]])
     }
     fetch_again(conn, service, source, now_utc, user_id)
-    listed = gmail.message_ids(service, wanted.query, wanted.max_per_sync)
-    newest = {}  # thread → its newest message, which quotes the others
-    for message_id, thread in listed:
-        newest.setdefault(thread, message_id)
-    passed = 0
-    for message_id, thread in listed:
-        if message_id in seen:
+    quoted: set[str] = set()  # threads with a newer message that's read, which quotes the ones before it
+    passed = taken = 0
+    for message_id, thread in gmail.message_ids(service, wanted.query, MOST_LISTED):  # newest first
+        if (had := stored.get(message_id)) is not None:
+            if had["status"] in ("new", "extracted"):
+                quoted.add(thread)
             continue
-        mail = gmail.read(service, message_id)
-        skipped = OLDER if newest[thread] != message_id else elsewhere(conn, user_id, source["id"], mail.text)
+        if taken == wanted.max_per_sync:
+            break
+        taken += 1
+        try:
+            mail = gmail.read(service, message_id)
+        except Exception as error:
+            if is_gone(error):  # moved or deleted since it was listed
+                continue
+            if not isinstance(error, UNREADABLE):
+                raise
+            # this message alone: the ones after it are read all the same (23 Dec, the audit)
+            log.warning("a message couldn't be read: %s: %s", type(error).__name__, error)
+            save(conn, user_id, source["id"], message_id, "", "text/plain", "", now_utc, CANT_READ, thread, "failed")
+            continue
+        # Only what a read one quotes is left out: with "Thanks!" the newest, the message it answers was skipped for it
+        # and never read (23 Dec, the audit).
+        skipped = OLDER if thread in quoted else elsewhere(conn, user_id, source["id"], mail.text)
         skipped = skipped or why_skipped(mail, wanted)
         # Its PDFs first: if Google fails one, nothing of the message is kept, so the next sync reads it again whole
         # (saved first, the message would count as seen and its syllabus would never come).
-        pdfs = (
-            [(pdf, gmail.attachment(service, mail.id, pdf.attachment_id)) for pdf in mail.pdfs] if not skipped else []
-        )
-        save(conn, user_id, source["id"], mail.id, mail.subject, "text/plain", mail.text, now_utc, skipped, thread)
+        pdfs = pdfs_of(service, mail) if not skipped else []
+        note = skipped or left_out(mail)
+        save(conn, user_id, source["id"], mail.id, mail.subject, "text/plain", mail.text, now_utc, note, thread,
+             "ignored" if skipped else "new")  # fmt: skip
         if skipped is None:
             passed += 1
+            quoted.add(thread)
             conn.execute(  # earlier messages still waiting are read through this one
                 "UPDATE raw_inputs SET status = 'ignored', error = ? WHERE source_id = ? AND thread_id = ? "
                 "AND status = 'new' AND external_id != ? AND external_id NOT LIKE ?",
                 [OLDER, source["id"], thread, mail.id, f"{mail.id}#%"],
             )
-            for pdf, content in pdfs:
-                save(
-                    conn,
-                    user_id,
-                    source["id"],
-                    f"{mail.id}#{pdf.name}",
-                    pdf.name,
-                    "application/pdf",
-                    content,
-                    now_utc,
-                    None,
-                )
+            save_pdfs(conn, user_id, source["id"], pdfs, now_utc)
     return passed
+
+
+def pdfs_of(service: Any, mail: gmail.Mail) -> list[tuple[str, str, str]]:
+    """Each PDF of a message: the id Friday keeps it by, its name, and the file. The first of a name keeps the id it
+    always had; another of the same name has its place in it (23 Dec, the audit: a second "document.pdf" was lost)."""
+    out, names = [], set()
+    for n, pdf in enumerate(mail.pdfs, 1):
+        key = f"{mail.id}#{pdf.name}" if pdf.name not in names else f"{mail.id}#{n}#{pdf.name}"
+        names.add(pdf.name)
+        out.append((key, pdf.name, gmail.attachment(service, mail.id, pdf.attachment_id)))
+    return out
+
+
+def save_pdfs(
+    conn: sqlite3.Connection, user_id: int, source_id: int, pdfs: list[tuple[str, str, str]], now_utc: int
+) -> None:
+    for key, name, content in pdfs:
+        save(conn, user_id, source_id, key, name, "application/pdf", content, now_utc, None)
+
+
+def left_out(mail: gmail.Mail) -> str | None:
+    """Said on a read message whose PDF was too big to read with it."""
+    if not mail.left_out:
+        return None
+    return f"Left out: {', '.join(mail.left_out)} {'is' if len(mail.left_out) == 1 else 'are'} over 5 MB"
 
 
 def fetch_again(conn: sqlite3.Connection, service: Any, source: dict[str, Any], now_utc: int, user_id: int) -> None:
     """Skipped messages you asked to be read after all (`mail_retry`), with the PDFs a skipped message never fetched
     (the audit, 30 Oct: a skipped syllabus was read without its syllabus): theirs first, then the message waits to be
-    read with them."""
+    read with them. One no longer in the mailbox is failed, alone (23 Dec, the audit: it failed every reading of the
+    mailbox from then on)."""
     for r in rows(
         conn,
         "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status = 'ignored' AND error = ?",
         [source["id"], WITH_PDFS],
     ):
-        mail = gmail.read(service, r["external_id"])
-        pdfs = [(pdf, gmail.attachment(service, mail.id, pdf.attachment_id)) for pdf in mail.pdfs]
-        for pdf, content in pdfs:
-            save(
-                conn,
-                user_id,
-                source["id"],
-                f"{mail.id}#{pdf.name}",
-                pdf.name,
-                "application/pdf",
-                content,
-                now_utc,
-                None,
-            )
-        conn.execute("UPDATE raw_inputs SET status = 'new', error = NULL WHERE id = ?", [r["id"]])
+        try:
+            mail = gmail.read(service, r["external_id"])
+            save_pdfs(conn, user_id, source["id"], pdfs_of(service, mail), now_utc)
+        except Exception as error:
+            if not is_gone(error) and not isinstance(error, UNREADABLE):
+                raise
+            why = GONE if is_gone(error) else CANT_READ
+            conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [why, r["id"]])
+            continue
+        conn.execute(  # its text too: one that couldn't be read has none yet
+            "UPDATE raw_inputs SET status = 'new', error = ?, title = ?, content = ? WHERE id = ?",
+            [left_out(mail), mail.subject, mail.text, r["id"]],
+        )
+
+
+def is_gone(error: Exception) -> bool:
+    """The mailbox no longer has the message (deleted, or moved out of the inbox), rather than not answering."""
+    return type(error) is LookupError or status_of(error) in (404, 410)
 
 
 def elsewhere(conn: sqlite3.Connection, user_id: int, source_id: int, text: str) -> str | None:
@@ -207,8 +252,9 @@ def save(
     media_type: str,
     content: str,
     now_utc: int,
-    skipped: str | None,
+    why: str | None,  # skipped or failed, or what was left out of one that's read
     thread: str | None = None,
+    status: str = "new",
 ) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO raw_inputs (user_id, source_id, external_id, received_utc, content_hash, title, "
@@ -222,8 +268,8 @@ def save(
             title,
             media_type,
             content,
-            "ignored" if skipped else "new",
-            skipped,
+            status,
+            why,
             thread,
         ],
     )
@@ -256,6 +302,17 @@ def mail_log(ctx: Ctx, inp: MailLogInput) -> list[MailOut]:
     ]
 
 
+def not_read(ctx: Ctx, source: dict[str, Any]) -> str | None:
+    """Why Friday doesn't read this mailbox now: removed, or a Gmail through Google's connection while "Read my Gmail"
+    is off."""
+    if not source["enabled"]:
+        return "Friday no longer reads this mailbox: connect it again first"
+    account = str(json.loads(source["config"] or "{}").get("account", "")).lower()
+    if source["kind"] == "gmail" and not ctx.settings["gmail"].enabled and account not in imap_mail.accounts():
+        return "Friday doesn't read this mailbox while “Read my Gmail” is off: switch it on first"
+    return None
+
+
 @command("mail_retry")
 def mail_retry(ctx: Ctx, inp: ItemRef) -> Changed:
     """Read a message with the AI after all (on the next sync): a skipped or failed one, or one read with nothing
@@ -271,10 +328,14 @@ def mail_retry(ctx: Ctx, inp: ItemRef) -> Changed:
     )
     if found is None or (found["status"] not in ("ignored", "failed") and not nothing):
         raise FieldError("id", "only a skipped or failed message, or one with nothing found, can be read again")
-    if found["status"] == "ignored" and found["media_type"] == "text/plain":
+    fetched = found["content"] and not (found["status"] == "ignored" and found["media_type"] == "text/plain")
+    if not fetched:
         # skipped, so its PDFs were never fetched: the next reading of your mail, due now, fetches them with it
-        ctx.db.update("raw_inputs", {"id": inp.id}, {"error": WITH_PDFS})
+        if why := not_read(ctx, source):  # nothing would ever fetch it (23 Dec, the audit: it said it's read next)
+            raise FieldError("id", why)
+        ctx.db.update("raw_inputs", {"id": inp.id}, {"status": "ignored", "error": WITH_PDFS})
         ctx.db.update("sources", {"id": source["id"]}, {"last_sync_utc": None})
         return Changed(message="It's read on the next sync, with its PDFs")
     ctx.db.update("raw_inputs", {"id": inp.id}, {"status": "new", "error": None})
+    AiCommand(ctx.conn, ctx.user_id).ask_now()
     return Changed(message="It's read on the next sync")

@@ -230,3 +230,72 @@ def test_another_room_is_another_thing() -> None:
 def test_what_a_title_says(title: str, numbers: set, courses: set, letters: set) -> None:
     read = read_title(title, RULES)
     assert (set(read.numbers), set(read.courses), set(read.letters)) == (numbers, courses, letters)
+
+
+def test_a_title_is_read_once_however_often_it_is_compared() -> None:
+    """23 Dec: a list of 1,000 to-dos took 25 s to bring in, as every title you have was read again for each new one.
+    The rules are made anew from your settings at each command, so the same rules must count as the same."""
+    titles = [f"Read once {n:03}" for n in range(300)]
+    before = read_title.cache_info().misses
+    for _ in range(5):
+        rules = DEFAULTS["text"].model_copy(deep=True).rules()
+        for title in titles:
+            read_title(title, rules)
+    assert read_title.cache_info().misses - before == len(titles)
+
+
+def test_a_title_is_read_anew_by_other_rules() -> None:
+    text = DEFAULTS["text"]
+    said = text.model_copy(update={"abbreviations": text.abbreviations | {"zq": "zebra quilt"}})
+    assert read_title("zq draft", RULES).words == ("zq", "draft")
+    assert read_title("zq draft", said.rules()).words == ("zebra", "quilt", "draft")
+    assert read_title("zq draft", RULES).words == ("zq", "draft")
+    quiet = text.model_copy(update={"stopwords": (*text.stopwords, "draft")})
+    assert read_title("zq draft", quiet.rules()).words == ("zq",)
+
+
+# 23 Dec, the audit: many schools number courses with three digits, and "101" was read as a room both titles share, so
+# the second of two courses' assignments was set aside unasked.
+TWO_COURSES = [
+    (f"{title} [ENGL 101]", f"{title} [HIST 101]")
+    for title in ("Weekly Discussion Post 3", "Chapter 3 Reading Quiz", "Unit 3 Vocabulary Quiz", "Homework 3",
+                  "Final Paper Rough Draft", "Introduce Yourself Discussion Board", "Academic Integrity Module Quiz")
+] + [
+    ("ENGL 101 Final Exam Study Guide", "HIST 101 Final Exam Study Guide"),
+    ("Weekly Discussion Post 3 [PSYC 205]", "Weekly Discussion Post 3 [SOC 205]"),
+    ("Weekly Discussion Post 3 [ZOOL 205]", "Weekly Discussion Post 3 [MUSM 205]"),  # a code in brackets, any subject
+    ("Weekly Discussion Post 3 [ENGL-101]", "Weekly Discussion Post 3 [HIST-101]"),
+    ("Final Paper Rough Draft (ENGL 101)", "Final Paper Rough Draft (HIST 101)"),
+    ("Final Paper Rough Draft [ENGL 101]", "Final Paper Rough Draft [ENGL 102]"),
+]  # fmt: skip
+
+ONE_COURSE = [
+    ("Weekly Discussion Post 3 [ENGL 101]", "ENGL 101 Weekly Discussion Post 3"),
+    ("Weekly Discussion Post 3 [ENGL 101]", "Weekly Discussion Post 3"),
+    ("engl101 Final Paper Rough Draft", "Final Paper Rough Draft [ENGL 101]"),
+]
+
+
+def test_courses_of_three_digits_are_told_apart() -> None:
+    check(TWO_COURSES, same=False)
+
+
+def test_one_course_of_three_digits_is_one_thing() -> None:
+    check(ONE_COURSE, same=True)
+
+
+@pytest.mark.parametrize(
+    ("title", "courses", "places"),
+    [
+        ("ENGL 101 essay", {"engl 101"}, set()),
+        ("Essay [ZOOL 205]", {"zool 205"}, set()),
+        ("Olin 245 study room", set(), {"245"}),
+        ("Study group Upson 206", set(), {"206"}),
+        ("Lecture (room 155)", set(), {"155"}),
+        ("Seminar (Olin 245)", set(), {"245"}),  # a building in brackets isn't a course
+        ("Seminar [Olin 245]", set(), {"245"}),
+    ],
+)
+def test_a_room_of_three_digits_is_still_a_room(title: str, courses: set, places: set) -> None:
+    read = read_title(title, RULES)
+    assert (set(read.courses), set(read.places)) == (courses, places)

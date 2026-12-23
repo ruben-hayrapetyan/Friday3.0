@@ -3,10 +3,12 @@
 
 import { useRef, useState } from "react"
 import { Chip, H } from "@/components/fr/controls"
+import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useAreas } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { useLook } from "@/theme/LookProvider"
 import { LengthField } from "@/todo/Pickers"
+import { menuOpenIn } from "./Rows"
 
 export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
   const { color } = useLook()
@@ -29,10 +31,11 @@ export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
       setBusy(false)
     }
   }
+  const box = useDialogKeys(() => !menuOpenIn(box.current) && onClose()) // as New project's (23 Dec, the audit: Escape did nothing)
   return (
     <div className="fr-scrim">
       <div onClick={() => onClose()} style={{ position: "absolute", inset: 0 }} />
-      <div role="dialog" aria-modal="true" aria-label="New ongoing project" className="fr-float fr-dialog" style={{ width: "min(560px, 100%)" }}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="New ongoing project" className="fr-float fr-dialog" style={{ width: "min(560px, 100%)", outline: "none" }}>
         <H size={26}>New ongoing project</H>
         <span className="fr-kicker" style={{ marginTop: -6 }}>
           Hours a week with no deadline, like a language, an instrument or reading.

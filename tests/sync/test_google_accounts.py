@@ -15,7 +15,7 @@ from friday.commands.mail import ELSEWHERE
 from friday.planner.store import kv_get
 from friday.server.jobs import send_event_writes
 from friday.sim.fakes import FakeGmail, FakeGoogle, event, mail
-from friday.sync import google_auth
+from friday.sync import gcal, google_auth
 from tests.commands.helpers import App, new_app
 from tests.ingest.fakes import FakeClient
 
@@ -241,3 +241,62 @@ def test_removing_an_account_stops_its_calendars_and_mail_and_what_they_brought_
     assert {s["name"] for s in app.table("sources") if s["enabled"]} == set(on)
     assert sorted(s["input"]["title"] for s in app.do("inbox")["suggestions"]) == ["Family dinner", "Seminar"]
     assert fixed(app) == ["CS 1110 Lecture"]  # read again without a second copy
+
+
+@pytest.mark.parametrize("left", [(ME,), ()])
+def test_an_account_removed_while_its_calendars_are_listed_stays_removed(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left: tuple[str, ...]
+) -> None:
+    """23 Dec, the audit: Remove pressed during those seconds, the reading under way listed its calendars again and
+    switched them back on; with no account left, "Google isn't connected" stayed for good."""
+    google = {account: personal() if account == ME else school() for account in (*left, SCHOOL)}
+    for account in google:
+        keep_token(tmp_path, account)
+    monkeypatch.setattr(google_auth, "calendar", lambda folder, account: google[account])
+    app.do("settings_set", key="gcal", value={"read": ["Classes"], "trusted": ["Classes"]})
+    read(app, folder=tmp_path)
+    assert fixed(app) == ["CS 1110 Lecture"]
+    listed = gcal.calendars
+
+    def removed_meanwhile(service: Any) -> list[dict[str, Any]]:
+        found = listed(service)
+        if service is google[SCHOOL] and SCHOOL in google_auth.tokens(tmp_path):
+            app.do("google_remove", account=SCHOOL)
+        return found
+
+    monkeypatch.setattr(gcal, "calendars", removed_meanwhile)
+    read(app, folder=tmp_path, minutes_later=60)
+    assert {s["name"]: s["enabled"] for s in app.table("sources") if s["kind"] == "gcal"} == {"Classes": 0}
+    assert {c["account"] for c in kv_get(app.conn, "google_calendars", [])} == set(left)
+    monkeypatch.setattr(gcal, "calendars", listed)
+    keep_token(tmp_path, SCHOOL)  # connected again, it's read again
+    read(app, folder=tmp_path, minutes_later=120)
+    assert {s["name"]: s["enabled"] for s in app.table("sources") if s["kind"] == "gcal"} == {"Classes": 1}
+
+
+def test_the_demos_stand_in_account_has_no_token_and_is_read_all_the_same(app: App, tmp_path: Path) -> None:
+    """Taken for removed, the demo's calendars all left the list (23 Dec, seen in the web's tests)."""
+    app.do("settings_set", key="gcal", value={"read": ["Classes"], "trusted": ["Classes"]})
+    read(app, {SCHOOL: school()}, folder=tmp_path)
+    assert fixed(app) == ["CS 1110 Lecture"]
+
+
+def test_mail_of_an_account_removed_while_mail_is_read_stays_off(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for account in (ME, SCHOOL):
+        keep_token(tmp_path, account)
+    monkeypatch.setattr(google_auth, "calendar", lambda folder, account: FakeGoogle({}))
+    app.do("settings_set", key="gmail", value={"enabled": True})
+    monkeypatch.setattr(google_auth, "gmail", lambda folder, account: gmail_of())
+    read(app, folder=tmp_path)
+
+    def removes_the_other(folder: Path, account: str) -> Any:
+        if account == ME and SCHOOL in google_auth.tokens(tmp_path):
+            app.do("google_remove", account=SCHOOL)
+        return gmail_of()
+
+    monkeypatch.setattr(google_auth, "gmail", removes_the_other)
+    read(app, folder=tmp_path, minutes_later=60)
+    on = {json.loads(s["config"])["account"]: s["enabled"] for s in app.table("sources") if s["kind"] == "gmail"}
+    assert on == {ME: 1, SCHOOL: 0}

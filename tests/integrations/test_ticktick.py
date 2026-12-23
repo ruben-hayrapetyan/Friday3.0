@@ -75,3 +75,16 @@ def test_the_sign_in_trades_its_code_with_fridays_secret_by_basic_auth(monkeypat
     (request,) = asked
     assert request.headers["authorization"] == "Basic " + base64.b64encode(b"tt-friday:tt-secret").decode()
     assert "tt-secret" not in request.content.decode()  # not in the body as well
+
+
+def test_notes_are_left_out_and_not_taken_as_done() -> None:
+    """23 Dec, the audit: a Notes list, and a note in a list of tasks, came in as to-dos and were given time."""
+    fake = FakeTickTick("")
+    fake.projects.append({"id": "p-notes", "name": "Notes", "closed": False, "kind": "NOTE"})
+    fake.add("Book ideas", None, project="p-notes")
+    note = fake.add("Meeting minutes", None, project="p-work")
+    fake.tasks[note]["kind"] = "NOTE"
+    fake.tasks[fake.add("Pack", None, project="p-work")]["kind"] = "CHECKLIST"
+    c = connector(fake)
+    assert [r.title for r in c.read()] == ["Pack"]
+    assert c.unsaid({f"p-work/{note}", "p-work/gone"}) == {f"p-work/{note}"}

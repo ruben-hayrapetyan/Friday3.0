@@ -3,9 +3,11 @@
 // working; and once the new version first opens, what changed in it, shown once (H118). Settings → Updates opens
 // the same popup (`dialog === "update"`).
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { H, Icon } from "@/components/fr/controls"
+import { useToast } from "@/components/Toasts"
 import { Modal } from "@/dialogs/Dialogs"
+import { inMacApp } from "@/dialogs/Setup"
 import { nextStart, useHere, useOnLinux } from "@/host"
 import { useShell } from "@/shell/ShellContext"
 import { headline, newest, popupOpen, progressLine, shownOf, type UpdateStatus, type UpdateVersion, useLookWhenOpened, useNewPageForNewServer, useSwapWhenReady, useUpdateAct, useUpdates } from "./updates"
@@ -32,16 +34,23 @@ export function Notes({ version, titled }: { version: UpdateVersion; titled: boo
   )
 }
 
+// When the download under way began: its own, whether or not the window is open (23 Dec, the audit: closed and opened
+// again a minute in, it read "60% · 0 s").
+let began: number | null = null
+function useBegan(state: UpdateStatus["state"] | undefined): void {
+  useEffect(() => {
+    began = state === "downloading" ? (began ?? Date.now()) : null
+  }, [state])
+}
+
 function useSeconds(running: boolean): number {
-  const [began, setBegan] = useState<number | null>(null)
   const [, tick] = useState(0)
   useEffect(() => {
-    if (!running) return setBegan(null)
-    setBegan((b) => b ?? Date.now())
+    if (!running) return
     const timer = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
   }, [running])
-  return began === null ? 0 : (Date.now() - began) / 1000
+  return running && began !== null ? (Date.now() - began) / 1000 : 0
 }
 
 function Progress({ status, onStop, onClose }: { status: UpdateStatus; onStop: () => void; onClose: () => void }) {
@@ -50,13 +59,21 @@ function Progress({ status, onStop, onClose }: { status: UpdateStatus; onStop: (
   const quitting = status.restart === "quit"
   const linux = useOnLinux()
   const here = useHere()
+  // Friday for Linux puts it in itself; the Mac app swaps it in, which a browser can't: it said it was restarting, and
+  // sat there (23 Dec, the audit)
+  const now = linux
+    ? "Friday is restarting into it; this page loads again once it's back…"
+    : inMacApp() ? "Friday is restarting into it…" : "Open the Friday app to finish updating."
+  const later = linux
+    ? `It goes in the next time Friday starts: ${nextStart(!!here)}.`
+    : "It goes in when you quit Friday, and opens the next time you do."
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ height: 6, borderRadius: 3, background: "color-mix(in srgb, var(--color-text) 10%, transparent)", overflow: "hidden" }}>
         <div style={{ width: `${Math.round((done ? 1 : (status.progress ?? 0)) * 100)}%`, height: "100%", background: "var(--color-accent)", transition: "width .4s" }} />
       </div>
       {done ? (
-        <span>{quitting ? (linux ? `It goes in the next time Friday starts: ${nextStart(!!here)}.` : "It goes in when you quit Friday, and opens the next time you do.") : linux ? "Friday is restarting into it; this page loads again once it's back…" : "Friday is restarting into it…"}</span>
+        <span>{quitting ? later : now}</span>
       ) : (
         <>
           <span className="tnum" style={{ color: "var(--color-neutral-400)" }}>{progressLine(status.progress ?? 0, seconds)}</span>
@@ -83,13 +100,26 @@ export function UpdateDialogs() {
   const act = useUpdateAct()
   // closed for the version it showed: a newer one opens it again (H209, 15 Nov: closing hid every later version too)
   const [closedFor, setClosedFor] = useState<string | null>(null)
+  const toast = useToast()
   useSwapWhenReady(status, useCallback(() => void act("update_install"), [act]))
   useNewPageForNewServer()
   useLookWhenOpened(status?.checks)
-  if (!status) return null
+  useBegan(status?.state)
   const asked = dialog === "update"
+  // Setup covers the page: what comes meanwhile waits until it closes (23 Dec, the audit: it opened under Setup, out of
+  // sight, and took the keys)
+  const waits = dialog === "setup"
+  const open = !!status && !waits && popupOpen(status, asked, closedFor)
+  // closed while it downloads, one that fails is said (23 Dec, the audit: it went quiet, and seemed on its way)
+  const was = useRef(status?.state)
+  useEffect(() => {
+    const failed = was.current === "downloading" && status?.state === "failed"
+    was.current = status?.state
+    if (failed && !open) toast({ message: `Friday ${shownOf(newest(status))} couldn't be downloaded`, tone: "error", action: waits ? undefined : { label: "See it", run: () => setDialog("update") } }) // it would close Setup
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status?.state])
+  if (!status || waits) return null
   const working = status.state === "downloading" || status.state === "ready"
-  const open = popupOpen(status, asked, closedFor)
   if (status.whats_new?.length && !open) return <WhatsNew status={status} onSeen={() => act("whats_new_seen")} />
   if (!open || !newest(status)) return null
   const close = () => {

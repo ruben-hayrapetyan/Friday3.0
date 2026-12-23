@@ -26,9 +26,6 @@ enum Look {
     static var accent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.accentHex(worn.accentHue, light: false)) }
     /// The theme: dark, light, or the phone's own.
     static var scheme: ColorScheme? { Ink.dark(worn.theme).map { $0 ? .dark : .light } }
-    /// Words on a solid block: the page's ink (the Mac's --fr-ink).
-    static let onSolid = paper(0xfbfbf8, 0x0f1113)
-
     /// Wear `look` (none: the Mac's defaults); true, so a view can say `let _ = Look.wear(...)` as it draws.
     @discardableResult static func wear(_ look: Snapshot.LookOut?) -> Bool {
         let look = look ?? .standard
@@ -80,7 +77,13 @@ enum Look {
     /// What you're looking at: in the Mac's Heading face and weight (17 Dec), sized with the text style.
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
         if let face = Ink.face(worn.headFont, worn.headWeight, number(weight)) {
-            return .custom(face, size: PlatformFont.preferredFont(forTextStyle: uiStyle(style)).pointSize, relativeTo: style)
+            // the style's size at the usual text size: `relativeTo` grows it (23 Dec, the audit: grown already, it grew twice)
+            #if canImport(UIKit)
+            let usual = UIFont.preferredFont(forTextStyle: uiStyle(style), compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+            #else
+            let usual = NSFont.preferredFont(forTextStyle: uiStyle(style))
+            #endif
+            return .custom(face, size: usual.pointSize, relativeTo: style)
         }
         return .system(style, design: .serif).weight(Self.weight(Ink.serifWeight(worn.headWeight, number(weight))))
     }

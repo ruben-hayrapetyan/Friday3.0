@@ -7,7 +7,7 @@ import re
 from friday.api.commands import Changed, MailAppAccount, MailAppForgetInput, MailAppInput
 from friday.api.types import Empty
 from friday.commands.ai import toml_of
-from friday.commands.gmail_app import secrets, switch_off
+from friday.commands.gmail_app import of_mailbox, secrets, switch_off, switch_on
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.core.items import FieldError
@@ -16,7 +16,7 @@ from friday.integrations import outlook
 from friday.planner.store import kv_set
 from friday.sync import imap_any
 from friday.sync.google_auth import SECRETS_HELD, write_private
-from friday.sync.imap_mail import ImapRefused
+from friday.sync.imap_mail import ImapRefused, NotAMailServer
 
 HOST = r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
 
@@ -31,12 +31,19 @@ def mail_app_set(ctx: Ctx, inp: MailAppInput) -> Changed:
         raise FieldError("address", "that isn't an email address: type the address the app password is for")
     if not password:
         raise FieldError("password", f"paste the app password made at {provider.passwords}")
+    if not password.isascii():  # copied while it was shown as dots, say: the mail server can't be sent it
+        raise FieldError(
+            "password",
+            f"that has a letter or sign no app password has: copy it where it was made ({provider.passwords})",
+        )
     if inp.provider == "other" and not (host and re.match(HOST, host)):
         raise FieldError("host", "the IMAP server's name, like imap.example.com (your provider's help says it)")
     try:
         imap_any.check(inp.provider, address, password, host)
     except ImapRefused as error:
         raise FieldError("password", str(error)) from error
+    except NotAMailServer as error:
+        raise FieldError("host" if inp.provider == "other" else "address", str(error)) from error
     except OSError as error:
         raise FieldError(
             "address", f"Friday couldn't reach {provider.name}: check the connection and server"
@@ -62,6 +69,7 @@ def mail_app_set(ctx: Ctx, inp: MailAppInput) -> Changed:
     gmail = ctx.settings["gmail"]  # the mail settings every mailbox shares (what's read, the pre-filter)
     if not gmail.enabled:
         write_setting(ctx, "gmail", gmail.model_dump() | {"enabled": True})
+    switch_on(ctx.conn, ctx.user_id, "mail", address)
     kv_set(ctx.conn, "sync_now", True, ctx.user_id)
     return Changed(message=f"{provider.name} connected: Friday reads {address}'s new mail within the minute")
 
@@ -94,8 +102,14 @@ def of_address(kept: dict, address: str) -> list[str]:
 
 @query("mail_app_accounts")
 def mail_app_accounts(ctx: Ctx, inp: Empty) -> list[MailAppAccount]:
-    """The mailboxes read by app password, and Outlook's by Microsoft's sign-in; never their passwords or tokens."""
-    return [
-        MailAppAccount(provider=a.provider, name=imap_any.PROVIDERS[a.provider].name, address=a.address)
-        for a in imap_any.accounts()
-    ] + [MailAppAccount(provider="outlook", name=outlook.NAME, address=a.address) for a in outlook.accounts()]
+    """The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and
+    why it can't be now; never their passwords or tokens."""
+
+    def account(provider: str, name: str, address: str) -> MailAppAccount:
+        source = next(iter(of_mailbox(ctx.conn, ctx.user_id, "mail", address)), {})
+        return MailAppAccount(provider=provider, name=name, address=address, last_error=source.get("last_error"),
+                              last_sync=ctx.local(source.get("last_sync_utc")))  # fmt: skip
+
+    return [account(a.provider, imap_any.PROVIDERS[a.provider].name, a.address) for a in imap_any.accounts()] + [
+        account("outlook", outlook.NAME, a.address) for a in outlook.accounts()
+    ]

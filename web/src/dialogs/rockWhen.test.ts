@@ -26,5 +26,13 @@ describe("what the brief says beside one of today's things (black box)", () => {
 
   it("says not today on an ordinary day for a thing not planned today", () => {
     expect(rockWhen(false, {}, undefined)).toBe("not today")
+    expect(rockWhen(false, { planned_min: 0 }, undefined)).toBe("not today")
+  })
+
+  // 23 Dec, the audit: a 9am hour of work read "not today" beside "1h" at 11:30
+  it("says earlier today when its time today has gone by", () => {
+    expect(rockWhen(false, { planned_min: 60 }, undefined)).toBe("earlier today")
+    expect(rockWhen(false, { planned_min: 60 }, block)).not.toBe("earlier today")
+    expect(rockWhen(true, { planned_min: 60 }, undefined)).toBe("") // a break day has no times
   })
 })

@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from google.oauth2.credentials import Credentials
 
-from friday.commands.eventwrites import MAX_TRIES, failed_writes, write_events
+from friday.commands.eventwrites import MAX_TRIES, write_events
 from friday.commands.fetching import sync
 from friday.commands.google import publish_plan
+from friday.commands.unsent import failed_writes
 from friday.planner.service import replan
 from friday.sim.fakes import FakeGoogle, event
 from friday.sync import google_auth
@@ -49,7 +50,10 @@ def test_a_change_made_in_friday_never_reaches_google_and_the_status_line_says_s
         assert write_events(app.conn, app.now_utc, google=Reading(google)) == 0
     assert google.writes == []
     assert [e["summary"] for e in google.calendars_by_id["Classes@group"]] == ["CS 1110 Lecture"]
-    assert failed_writes(app.conn) == ["Couldn't save Renamed to Google (A test Friday never changes a real calendar)"]
+    assert failed_writes(app.conn) == [
+        "Couldn't save Renamed to Google: A test Friday never changes a real calendar. Friday has stopped trying; "
+        "change it again to try once more."
+    ]
     app.do("drop", id=lecture_id)
     for _ in range(MAX_TRIES):
         write_events(app.conn, app.now_utc, google=Reading(google))

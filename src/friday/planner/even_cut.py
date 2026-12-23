@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from friday.core.time import UNIT_MIN
-from friday.engine.allocator import AllocatorInput, part_before, room_for_fixed
+from friday.engine.allocator import AllocatorInput, part_before, put_by_week, room_for_fixed
 from friday.engine.problem import EngineItem, Problem
 
 RULE_TYPE = "even_cut"
@@ -78,29 +78,51 @@ def other_work_by(problem: Problem, due: int, mine: set[str]) -> int:
     )  # fmt: skip
 
 
+def yours(problem: Problem, item: EngineItem) -> int:
+    """Units of an exam's prep you put on the calendar yourself: never cut (23 Dec, the audit: 30 hours of prep with 16
+    of them locked was cut to 14, so your locks were broken up and said not to have been kept)."""
+    if not (item.locked or item.preferred or item.held):
+        return 0
+    return min(item.need, sum(put_by_week(item, problem.grid).values()))
+
+
+def common_share(room: float, prep: Sequence[tuple[int, int]]) -> float:
+    """The largest share of their time that fits in `room` for all of these, each (needed, at least): one whose share
+    would be less than you put there yourself keeps that, and the others share what's left."""
+    total = sum(need for need, _ in prep)
+    for need, least in sorted(prep, key=lambda p: -p[1] / p[0]):
+        share = max(0.0, room) / total
+        if share >= least / need:
+            return share
+        room, total = room - least, total - need
+    return 0.0
+
+
 def shares_that_fit(problem: Problem, alloc: AllocatorInput) -> dict[str, float]:
     """Each exam prep's share of its time, as evenly as the free time before each exam allows; 1.0 where all of it fits.
 
     Earliest exam first: the exams still to share take the largest common share that fits before every one of them
     (before exam k: its free time, less what the exams already given theirs take, over the prep due by then); the
-    exam where that's tightest, and those before it, keep it; the rest go on with what's left."""
+    exam where that's tightest, and those before it, keep it; the rest go on with what's left. None gets less than you
+    put on the calendar yourself (`yours`)."""
     found = preps(problem)
     keys = {i.key for i in found}
     caps = room_for_fixed(alloc)
     free = [room_before(i.due_utc, alloc.days, caps) - other_work_by(problem, i.due_utc, keys) for i in found]
+    least = [yours(problem, i) for i in found]
     shares: dict[str, float] = {}
     given, start = 0.0, 0  # the units the exams before `start` keep
     while start < len(found):
-        tightest, at, due_by = math.inf, start, 0
+        tightest, at = math.inf, start
         for k in range(start, len(found)):
-            due_by += found[k].need
-            fits = max(0.0, free[k] - given) / due_by
+            due_by = [(i.need, mine) for i, mine in zip(found[start : k + 1], least[start : k + 1], strict=True)]
+            fits = common_share(free[k] - given, due_by)
             if fits < tightest:
                 tightest, at = fits, k
         share = min(1.0, tightest)
-        for item in found[start : at + 1]:
-            shares[item.key] = share
-            given += item.need * share
+        for item, mine in zip(found[start : at + 1], least[start : at + 1], strict=True):
+            shares[item.key] = max(share, mine / item.need)
+            given += item.need * shares[item.key]
         start = at + 1
     return shares
 
@@ -120,7 +142,7 @@ def cut_evenly(settings: Mapping[str, Any], problem: Problem, alloc: AllocatorIn
     for item in found:
         if shares[item.key] >= 1.0:
             continue
-        kept = max(1, math.floor(item.need * shares[item.key]))
+        kept = max(1, yours(problem, item), math.floor(item.need * shares[item.key]))
         units[item.key] = (item.need, kept)
         item.need = kept
         item.min_chunk = min(item.min_chunk, kept)

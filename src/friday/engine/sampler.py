@@ -15,6 +15,7 @@ import numpy as np
 from friday.engine.chain import run_chain, sample_deltas, tabu
 from friday.engine.compile import Compiled
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state, protected_items
+from friday.engine.moves import touched_items
 
 DEADLINE_WEIGHT = 1e6
 # How much later, as a share of what is already late, polishing may make the plan. With work late, the deadlines
@@ -62,7 +63,7 @@ def performance_cores() -> int:
     """Performance cores on this machine (all cores where the platform doesn't tell them apart)."""
     try:
         out = subprocess.run(["sysctl", "-n", "hw.perflevel0.physicalcpu"], capture_output=True, text=True, timeout=2)
-        if out.returncode == 0 and out.stdout.strip().isdigit():
+        if out.returncode == 0 and out.stdout.strip().isdecimal():
             return int(out.stdout.strip())
     except (OSError, subprocess.SubprocessError):
         pass
@@ -101,7 +102,7 @@ def median_delta(
     st = new_state(c.m)
     init_state(c.m, st, owner)
     out = np.zeros((CALIBRATION_MOVES, 3), dtype=np.int64)
-    work = (np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64))
+    work = (touched_items(c.m), touched_items(c.m))
     n = sample_deltas(c.m, st, protected, weights, cumulative, *work, CALIBRATION_MOVES, seed, out)
     moves = out[:n]
     if weights[0] >= 1e5:
@@ -138,7 +139,7 @@ def run_one_chain(
         init_state(c.m, st, owner)
         best = owner.copy()
         best_info = np.full(3, np.inf)
-        work = (np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64))
+        work = (touched_items(c.m), touched_items(c.m))
         run_chain(
             c.m,
             st,
@@ -250,7 +251,7 @@ def sample(
     t = temperature * median_delta(c, start, protected, SAMPLE_WEIGHTS, cumulative, seed)
     st = new_state(c.m)
     init_state(c.m, st, start)
-    work = (np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64))
+    work = (touched_items(c.m), touched_items(c.m))
     best, stats, info = start.copy(), np.zeros((N_MOVES, 3), dtype=np.int64), np.full(3, np.inf)
     cap, cancel = np.full(3, -1, dtype=np.int64), np.zeros(1, dtype=np.int64)
     run_chain(

@@ -33,8 +33,16 @@ pytest_add_cli_args=
     --ignore=tests/stress
     --ignore=tests/bench
 EOF
-uv run --with "mutmut>=3.3" mutmut run || true
-uv run --with "mutmut>=3.3" mutmut results 2>/dev/null | grep -E ": (survived|no tests|timeout)" > .mutants/survivors.txt || true
-total="$(uv run --with "mutmut>=3.3" mutmut results --all true 2>/dev/null | grep -c ':' || true)"
+rm -f .mutants/score.txt .mutants/survivors.txt
+uv run --with "mutmut>=3.3" mutmut run || true  # what it did is read below, whatever it answers
+uv run --with "mutmut>=3.3" mutmut results --all true 2>/dev/null | grep ': ' > .mutants/all.txt || true
+# mutmut stops before the first change when the tests don't pass on the code as it is, and lists every change as "not
+# checked" (23 Dec, the audit: that was scored "0 of N changes survived", which reads as a perfect run)
+if ! [ -s .mutants/all.txt ] || grep -q ': not checked$' .mutants/all.txt; then
+  echo "No score for $MODULE: mutmut stopped before it had tried every change (its own words are above)" >&2
+  exit 1
+fi
+grep -v ': killed$' .mutants/all.txt > .mutants/survivors.txt || true  # survived, no tests, timeout, suspicious…
+total="$(wc -l < .mutants/all.txt | tr -d ' ')"
 left="$(wc -l < .mutants/survivors.txt | tr -d ' ')"
 echo "$MODULE: $left of $total changes survived" | tee .mutants/score.txt

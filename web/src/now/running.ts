@@ -11,6 +11,7 @@ export type Running = {
   started: string | null // local, to the minute
   elapsed_s: number | null // a timer's seconds so far; a meal's are counted from `started`
   kind: "timer" | "meal"
+  item_id?: number // what a timer is on: its buttons name it
   meal?: string // the meal's kind, for its icon
   main?: boolean
 }
@@ -19,7 +20,7 @@ export function runningNow(status: Schemas["StatusOut"] | undefined, meals: Sche
   const timers = [...(status?.alongside ?? []), ...(status?.timer ? [status.timer] : [])]
   const out: Running[] = timers
     .filter((t) => t.item_id != null)
-    .map((t) => ({ key: `t${t.item_id}`, title: t.title ?? "", started: t.started ?? null, elapsed_s: t.elapsed_s ?? 0, kind: "timer", main: t === status?.timer }))
+    .map((t) => ({ key: `t${t.item_id}`, item_id: t.item_id as number, title: t.title ?? "", started: t.started ?? null, elapsed_s: t.elapsed_s ?? 0, kind: "timer", main: t === status?.timer }))
   const eating = meals?.on ? meals.eating : null
   if (eating) out.push({ key: `m${eating.id}`, title: mealLabel(eating.kind, eating.nth), started: eating.start ?? null, elapsed_s: null, kind: "meal", meal: eating.kind })
   // oldest first; the same minute keeps the order above (alongside, then the timer, then the meal)

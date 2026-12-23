@@ -1,0 +1,33 @@
+{
+ "was": "planned past its due and not said late, 23 Dec",
+ "start": "2026-10-19T09:00",
+ "steps": [
+  {
+   "do": "series_add",
+   "input": {
+    "title": "Class",
+    "every": "week",
+    "duration_min": 15
+   }
+  },
+  {
+   "do": "series_edit",
+   "input": {
+    "due": "2026-10-21T21:15",
+    "amount": "open",
+    "min_chunk_min": 90,
+    "id": {
+     "made": [
+      0,
+      "series",
+      0
+     ]
+    },
+    "every": "mon,wed,fri"
+   }
+  },
+  {
+   "plan": []
+  }
+ ]
+}

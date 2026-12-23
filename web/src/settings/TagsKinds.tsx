@@ -44,6 +44,7 @@ export function TagsKinds() {
                   key={p.id}
                   onClick={() => edit({ id: a.id, color: p.id })}
                   aria-label={p.name}
+                  aria-pressed={p.id === hue}
                   title={p.name}
                   style={{ width: 22, height: 22, border: 0, borderRadius: 6, background: paintOf(p.id, light), boxShadow: p.id === hue ? "0 0 0 2px var(--color-bg), 0 0 0 3px var(--color-text)" : "none", cursor: "pointer" }}
                 />
@@ -112,6 +113,7 @@ function NameInput({ name, onSave }: { name: string; onSave: (name: string) => P
 }
 
 const READ_INTO = ["Assignment", "Exam prep", "Class", "Exam", "Event"] // calendars and mail are read into these
+const MADE_AS = ["Project", "Goal", "Routine"] // projects from a template, ongoing ones, and meals are made as these
 
 function RemoveKind({ kind, others, onDone }: { kind: string; others: string[]; onDone: () => void }) {
   const remove = useCommand("kind_remove", { label: (o) => o.result.message ?? "Deleted" })
@@ -155,6 +157,9 @@ function Kinds() {
   const { buffers, set } = useBuffers()
   const ranked = [...order.filter((p) => presets.includes(p)), ...presets.filter((p) => !order.includes(p))]
   const [removing, setRemoving] = useState<string | null>(null)
+  // a to-do can't become a kind that's for things at a set time (an Event, a Class)
+  const kinds = (settings?.presets ?? {}) as Record<string, { when?: string }>
+  const timed = (kind: string) => kinds[kind]?.when === "fixed"
   const move = (i: number, by: number) => {
     const next = [...ranked]
     const j = i + by
@@ -212,15 +217,15 @@ function Kinds() {
               onBg
             />
           </span>
-          {READ_INTO.includes(k) ? (
-            <span title="Calendars and mail are read into this kind" />
+          {READ_INTO.includes(k) || MADE_AS.includes(k) ? (
+            <span title={READ_INTO.includes(k) ? "Calendars and mail are read into this kind" : "Friday makes projects, ongoing projects and meals as this kind"} />
           ) : (
             <button className="btn btn-icon btn-ghost" onClick={() => setRemoving(removing === k ? null : k)} aria-label={`Delete ${k}`} style={{ width: 28, height: 28, color: "var(--color-neutral-500)" }}>
               <Icon name="trash" />
             </button>
           )}
         </div>
-        {removing === k && <RemoveKind kind={k} others={ranked.filter((o) => o !== k)} onDone={() => setRemoving(null)} />}
+        {removing === k && <RemoveKind kind={k} others={ranked.filter((o) => o !== k && (timed(k) || !timed(o)))} onDone={() => setRemoving(null)} />}
         </Fragment>
       ))}
       <AddKind presets={presets} />

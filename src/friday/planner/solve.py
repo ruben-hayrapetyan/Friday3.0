@@ -52,7 +52,7 @@ def prepared_problem(
     inp = build_input(snapshot, work_out_spacing=work_out_spacing)
     problem = built(inp)
     allocation = allocate(allocator_input(inp, problem), cancel)
-    apply_quotas(problem.items.values(), allocation, problem.grid.horizon_end, problem.grid.units)
+    apply_quotas(problem.items.values(), allocation, problem.grid.horizon_end, problem.grid)
     return inp, problem, allocation
 
 
@@ -111,7 +111,7 @@ def off_meals(solved: Solved, config: SchedulerConfig, cancel: np.ndarray | None
         )
         inp2 = dataclasses.replace(solved.inp, settings=solved.inp.settings | {"rules": rules})
         problem2 = built(inp2)
-        apply_quotas(problem2.items.values(), solved.allocation, problem2.grid.horizon_end, problem2.grid.units)
+        apply_quotas(problem2.items.values(), solved.allocation, problem2.grid.horizon_end, problem2.grid)
         for key, item in problem2.items.items():  # from this plan
             item.current = frozenset(plan.get(key, ())) | item.preferred
         quick = dataclasses.replace(config, use_fallback=False)
@@ -181,7 +181,7 @@ def second_pass(
     rules = with_kept(with_given(with_skip_days(inp.settings["rules"], lifted), freed), kept)
     inp2 = dataclasses.replace(inp, settings=inp.settings | {"rules": rules})
     problem2 = built(inp2)
-    apply_quotas(problem2.items.values(), allocation, problem2.grid.horizon_end, problem2.grid.units)
+    apply_quotas(problem2.items.values(), allocation, problem2.grid.horizon_end, problem2.grid)
     for key, item in problem2.items.items():  # from this plan, not the last saved one
         item.current = frozenset(result.plan.get(key, ())) | item.preferred
     # From the first pass's plan, only those nights and events change: an anneal finds it; another deadline search

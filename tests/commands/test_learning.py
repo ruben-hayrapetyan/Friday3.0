@@ -8,6 +8,7 @@ import pytest
 
 from friday.commands.refit import prepare_questions
 from friday.core.items import FieldError
+from friday.core.time import format_utc
 from friday.planner.service import replan
 from friday.planner.store import current_plan
 from tests.commands.helpers import App, new_app
@@ -192,3 +193,69 @@ def test_turned_down_the_weights_stay_and_it_cant_be_applied_or_turned_down_agai
             app.do(verb, version=version)
     with pytest.raises(FieldError, match="no suggested profile version 99"):
         app.do("learn_reject", version=99)
+
+
+# 23 Dec, the audit: "Reset weights" put them back for one evening: every answer ever given was read again at the next
+# one, and the old weights came back. As lengths and hours do since 30 Nov, they start over from what you do from then.
+
+
+def read_from(app: App) -> int:
+    """How many answers and moves the newest weights were fitted to."""
+    kept = json.loads(app.table("learned_profile")[-1]["evidence"])
+    return int(kept["comparisons"] + kept["drags"])
+
+
+def one_more(app: App, at: str) -> None:
+    app.at(at)
+    columns = "user_id, asked_utc, plan_a, plan_b, features_a, features_b, answer, answered_utc, source, dials"
+    app.conn.execute(
+        f"INSERT INTO comparisons ({columns}) SELECT user_id, ?, plan_a, plan_b, features_a, features_b, 'b', ?, "
+        "source, dials FROM comparisons WHERE id = 1", [format_utc(app.now_utc)] * 2)  # fmt: skip
+
+
+@pytest.mark.parametrize("module", ["weights", "all"])
+@pytest.mark.parametrize("mode", ["auto", "suggest"])
+def test_weights_started_over_are_learned_from_answers_since(app: App, module: str, mode: str) -> None:
+    app.do("settings_set", key="learn", value={"weights": mode})
+    many_answers(app)
+    app.at("2026-10-19T21:00").do("review_submit")
+    assert read_from(app) == 45
+    app.do("learn_reset", module=module)
+    app.at("2026-10-20T21:00").do("review_submit")
+    assert app.do("learning")["suggested"] is None  # nothing new: as you set them
+    one_more(app, "2026-10-21T19:00")
+    app.at("2026-10-21T21:00").do("review_submit")
+    assert read_from(app) == 1
+    assert app.do("learning")["comparisons"] == 46  # your answers stay; the weights don't read those before
+
+
+def test_one_answer_since_is_read_though_one_was_all_there_was_before(app: App) -> None:
+    """The same count as before isn't the same answers."""
+    app.do("settings_set", key="learn", value={"weights": "auto"})
+    prepare_questions(app.conn, app.now_utc)
+    app.do("compare_answer", id=app.do("questions")["comparisons"][0]["id"], answer="a")
+    app.at("2026-10-19T21:00").do("review_submit")
+    app.do("learn_reset", module="weights")
+    before = len(app.table("learned_profile"))
+    one_more(app, "2026-10-20T19:00")
+    app.at("2026-10-20T21:00").do("review_submit")
+    assert len(app.table("learned_profile")) == before + 1 and read_from(app) == 1
+
+
+def test_undoing_the_start_over_reads_them_all_again(app: App) -> None:
+    app.do("settings_set", key="learn", value={"weights": "auto"})
+    many_answers(app)
+    app.at("2026-10-19T21:00").do("review_submit")
+    app.do("learn_reset", module="weights")
+    app.do("undo", command_id=app.results[-1].command_id)
+    one_more(app, "2026-10-20T19:00")
+    app.at("2026-10-20T21:00").do("review_submit")
+    assert read_from(app) == 46
+
+
+@pytest.mark.parametrize("module", ["durations", "energy", "state", "proposals"])
+def test_starting_another_learner_over_leaves_the_weights_their_answers(app: App, module: str) -> None:
+    many_answers(app)
+    app.do("learn_reset", module=module)
+    app.at("2026-10-19T21:00").do("review_submit")
+    assert read_from(app) == 45

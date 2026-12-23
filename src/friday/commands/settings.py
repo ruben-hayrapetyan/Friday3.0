@@ -1,6 +1,7 @@
 """Settings and paces (DESIGN §17): settings_set, pace, pace_save, pace_delete, day_override."""
 
 import json
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -13,12 +14,13 @@ from friday.api.commands import (
     PaceSaveInput,
     SettingsSetInput,
 )
+from friday.commands.ai_command import AiCommand
 from friday.commands.calendars import reread_calendars
 from friday.commands.registry import Ctx, command
 from friday.core.dates import day_words, read_date
 from friday.core.db import rows
 from friday.core.items import FieldError
-from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace
+from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace, week_differs
 from friday.core.settings import VIEW_ONLY, SleepDay, check_hhmm, to_json, validate_value
 from friday.core.time import format_utc, parse_utc, to_local, to_utc
 from friday.ingest import local_models
@@ -68,11 +70,13 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
         value = ctx.settings["pace"].model_dump() | value  # "easier on Saturdays" keeps the default pace
     if inp.key == "llm" and isinstance(value, dict):
         # A change to the AI changes only what it names: the daily limit set alone keeps the provider (28 Oct). A
-        # different provider brings its own models, unless the change names them: Claude's don't run on OpenAI.
+        # different provider brings its own models and address, unless the change names them: Claude's don't run on
+        # OpenAI, and OpenAI isn't at the last one's address (23 Dec, the audit: it was asked there, with its key).
         now = ctx.settings["llm"].model_dump()
         if value.get("provider", now["provider"]) != now["provider"]:
-            del now["model"], now["small_model"]
+            del now["model"], now["small_model"], now["base_url"]
         value = now | value
+        AiCommand(ctx.conn, ctx.user_id).ask_now()  # what waits is read with the AI as it is now
     if inp.key == "sleep" and isinstance(value, dict) and ctx.settings["sleep"] is not None:
         # "bed by 11 on weeknights": the nights and times named change, the rest stay (27 Oct).
         now = to_json("sleep", ctx.settings["sleep"])
@@ -82,7 +86,10 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
             raise FieldError("value", f'{odd}: give its times, like {{"bedtime": "23:30", "wake": "07:30"}}')
         value = {day: {**now.get(day, {}), **(value.get(day) or {})} for day in now}
     before = ctx.settings["llm"]  # saving refreshes ctx.settings: the AI as it was, kept first
+    from friday.commands.rules import follow_your_day, usual_night  # noqa: PLC0415 (rules saves through this module)
+
     old_zone, old_day_start = ctx.settings["time"].timezone, ctx.settings["time"].day_start
+    old_night = usual_night(ctx.settings)
     write_setting(ctx, inp.key, value)
     ctx.plan_unchanged = inp.key in VIEW_ONLY  # how a list is shown: nothing planned moves
     if inp.key == "time" and old_zone and ctx.settings["time"].timezone not in (None, old_zone):
@@ -91,11 +98,11 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
         keep_whole_days(ctx, old_zone, ctx.settings["time"].timezone)
         meals_follow_you(ctx, old_zone, ctx.settings["time"].timezone)
     if inp.key == "time":
-        from friday.commands.rules import follow_day_start  # noqa: PLC0415 (rules saves through this module)
         from friday.commands.series import follow_day_start_repeats  # noqa: PLC0415 (as rules)
 
-        follow_day_start(ctx, old_day_start, ctx.settings["time"].day_start)
         follow_day_start_repeats(ctx, old_day_start, ctx.settings["time"].day_start)
+    if inp.key in ("time", "sleep"):
+        follow_your_day(ctx, old_day_start, old_night)
     if inp.key == "llm":
         # A local model no longer read with goes, if Friday downloaded it (ingest/local_models.py).
         local_models.forget(ctx.conn, ctx.user_id, before, validate_value("llm", value))
@@ -175,8 +182,10 @@ def pace(ctx: Ctx, inp: PaceInput) -> PaceOut:
     label = pace_label(dials, paces)
     start = start_date(ctx, inp)
     until = end_date(ctx, inp, start)
-    default = ctx.settings["pace"].default
-    after = switch_pace(periods, start, dials, None if label == "Custom" else label, until, default)
+    default, weekly = ctx.settings["pace"].default, ctx.settings["pace"].weekly
+    # the weekly review sends your usual pace for next week as it is: your week's own paces are part of that
+    own_week = weekly if inp.start is None else {}
+    after = switch_pace(periods, start, dials, None if label == "Custom" else label, until, default, own_week)
     write_periods(ctx, after)
     loosen_next_replan(ctx, ctx.settings["pace"].switch_stability)
     return PaceOut(
@@ -184,8 +193,23 @@ def pace(ctx: Ctx, inp: PaceInput) -> PaceOut:
         dials=dials.model_dump(),
         start_date=start.isoformat(),
         end_date=until.isoformat() if until else None,
-        message=pace_message(label, until, default, None if start == ctx.today else start),
+        message=pace_message(label, until, default, None if start == ctx.today else start)
+        if label != default or inp.start is not None
+        else default_message(label, ctx.today, until, default, weekly),
     )
+
+
+def default_message(label: str, today: date, until: date | None, default: str, weekly: Mapping[str, str]) -> str:
+    """Your usual pace picked, with what your week's own paces do: they give way on dates you named, and hold else."""
+    from friday.commands.rules import paces_said  # noqa: PLC0415 (rules saves through this module)
+
+    if week_differs(today, until, weekly, default):
+        span = "today only" if until == today else f"today through {day_words(until or today)}"
+        return f"{label} pace, {span}. Then your week's own paces again."
+    own = {d: p for d, p in weekly.items() if p != default}
+    if until is None and own:
+        return f"{label} pace from today. Your week's own paces still hold: {paces_said(own)}."
+    return pace_message(label, until, default)
 
 
 def start_date(ctx: Ctx, inp: PaceInput) -> date:
@@ -263,7 +287,7 @@ def pace_save(ctx: Ctx, inp: PaceSaveInput) -> Changed:
     )
 
 
-@command("pace_delete")
+@command("pace_delete", affects_plan=True)  # days that used it go back to the default
 def pace_delete(ctx: Ctx, inp: PaceDeleteInput) -> Changed:
     """Delete a saved pace (not the default, nor the one in use)."""
     paces = dict(ctx.settings["paces"])

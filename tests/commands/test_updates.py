@@ -406,3 +406,170 @@ def test_a_download_that_ends_badly_says_so_and_the_next_one_works(
     app.do("update_start")
     updates.run_for(app.conn).thread.join(10)
     assert app.do("update_status")["state"] == "ready"
+
+
+# 23 Dec, the audit: a look and a download shared one state. A look wiped a version waiting for you to quit, which was
+# offered and downloaded all over again, and hid a download begun while it looked, its Stop with it; a failed look's
+# words stayed after one that worked; and the popup closed under your pointer each time the window looked by itself.
+
+
+class Slowly:
+    """The updater's look or download, as it is, but held until it's let go on."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, what: str) -> None:
+        self.begun, self.on, self.times, self.real = threading.Event(), threading.Event(), 0, getattr(net, what)
+        monkeypatch.setattr(net, what, self)
+
+    def __call__(self, *args: object, **asked: object) -> object:
+        self.times += 1
+        self.begun.set()
+        assert self.on.wait(20)
+        return self.real(*args, **asked)
+
+
+def ready_for_later(app: App) -> dict:
+    app.do("settings_set", key="updates", value={"restart": "quit"})
+    launch(app)
+    app.do("update_start")
+    ready = finish(app)
+    assert ready["state"] == "ready" and ready["staged"]
+    return ready
+
+
+def job_looks(app: App) -> dict:
+    look_for_updates(app.conn, app.now_utc, {}, Hub(), None, Path("."), 1)
+    return app.do("update_status")
+
+
+@pytest.mark.parametrize("by", ["you", "the job"])
+@pytest.mark.parametrize("down", [False, True])
+def test_a_version_waiting_for_you_to_quit_waits_on_through_a_look(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch, by: str, down: bool
+) -> None:
+    ready = ready_for_later(app)
+    downloads = Slowly(monkeypatch, "download")
+    downloads.on.set()
+    site.down = down
+    app.now_utc += updates.DAY_MIN
+    if by == "you":
+        looking = app.do("update_check")  # the page does this by itself on opening and after six hours
+        assert (looking["state"], looking["staged"], looking["popup"]) == ("ready", ready["staged"], False)
+        after = finish(app)
+    else:
+        after = job_looks(app)
+    assert (after["state"], after["staged"], after["popup"]) == ("ready", ready["staged"], False)
+    assert (after["message"] is not None) is down and (after["last_checked"] != ready["last_checked"]) is not down
+    assert app.do("update_start")["state"] == "ready" and downloads.times == 0  # not downloaded a second time
+
+
+@pytest.mark.parametrize("by", ["you", "the job"])
+def test_a_newer_version_than_the_one_waiting_is_offered(app: App, site: Site, by: str) -> None:
+    ready_for_later(app)
+    site.versions.insert(0, version("0.4.0", "Four."))
+    app.now_utc += updates.DAY_MIN  # the job looks once a day
+    if by == "you":
+        app.do("update_check")
+    after = finish(app) if by == "you" else job_looks(app)
+    assert (after["state"], after["staged"], after["popup"]) == ("idle", None, True)
+    assert after["versions"][0]["version"] == "0.4.0"
+    app.do("update_start")
+    assert "0.4.0" in finish(app)["staged"]
+
+
+def test_the_one_waiting_taken_back_by_the_site_isnt_said_to_be_ready(app: App, site: Site) -> None:
+    """The headline names the newest version there is: 0.2.0 was never downloaded."""
+    ready_for_later(app)
+    del site.versions[0]
+    app.do("update_check")
+    after = finish(app)
+    assert (after["state"], after["staged"], after["versions"][0]["version"]) == ("idle", None, "0.2.0")
+
+
+def test_a_failed_looks_words_go_with_the_next_that_works(app: App, site: Site) -> None:
+    site.down = True
+    assert launch(app)["message"].startswith("Couldn't look for an update")
+    site.down = False
+    assert job_looks(app)["message"] is None  # was still there, under "Looked just now"
+
+
+def test_a_look_that_fails_leaves_what_a_download_said(app: App, site: Site) -> None:
+    launch(app)
+    site.image = b"tampered"
+    app.do("update_start")
+    why = finish(app)["message"]
+    site.down = True
+    after = job_looks(app)
+    assert (after["state"], after["message"]) == ("failed", why)
+
+
+def test_stopped_is_said_until_you_look_again(app: App, site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    launch(app)
+    unpacking = Unpacking(monkeypatch)
+    app.do("update_start")
+    assert unpacking.begun.wait(20)
+    app.do("update_stop")
+    let_go_on(app, unpacking)
+    assert job_looks(app)["message"] == "Stopped. Nothing was changed."
+    app.do("update_check")
+    assert finish(app)["message"] is None
+
+
+def test_the_popup_stays_up_while_friday_looks(app: App, site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    launch(app)
+    looks = Slowly(monkeypatch, "fetch_feed")
+    looking = app.do("update_check")
+    assert (looking["state"], looking["popup"]) == ("checking", True)
+    app.do("update_later")
+    assert app.do("update_status")["popup"] is False  # one you put off stays put off
+    looks.on.set()
+    assert finish(app)["state"] == "idle"
+
+
+def test_a_look_asked_for_twice_is_made_once(app: App, site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    launch(app)
+    looks = Slowly(monkeypatch, "fetch_feed")
+    app.do("update_check")
+    app.do("update_check")
+    looks.on.set()
+    finish(app)
+    assert looks.times == 1
+
+
+@pytest.mark.parametrize("down", [False, True])
+def test_update_pressed_while_it_looks_is_shown_downloading_until_its_done(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch, down: bool
+) -> None:
+    launch(app)
+    looks, downloads = Slowly(monkeypatch, "fetch_feed"), Slowly(monkeypatch, "download")
+    app.do("update_check")
+    assert looks.begun.wait(20)
+    assert app.do("update_start")["state"] == "downloading"
+    site.down = down
+    looks.on.set()
+    assert downloads.begun.wait(20)  # the look is over, however it went
+    during = app.do("update_status")
+    assert (during["state"], during["popup"], during["message"]) == ("downloading", False, None)
+    assert app.do("update_start")["state"] == app.do("update_check")["state"] == "downloading"
+    site.down = False
+    downloads.on.set()
+    done = finish(app)
+    assert (done["state"], done["message"], downloads.times) == ("ready", None, 1)
+
+
+@pytest.mark.parametrize("down", [False, True])
+def test_stop_reaches_a_download_begun_while_it_looked(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch, down: bool
+) -> None:
+    launch(app)
+    looks, downloads = Slowly(monkeypatch, "fetch_feed"), Slowly(monkeypatch, "download")
+    app.do("update_check")
+    assert looks.begun.wait(20)
+    app.do("update_start")
+    site.down = down
+    looks.on.set()
+    assert downloads.begun.wait(20)
+    stopped = app.do("update_stop")
+    assert (stopped["state"], stopped["message"]) == ("idle", "Stopped. Nothing was changed.")
+    downloads.on.set()
+    after = finish(app)
+    assert (after["state"], after["staged"], after["message"]) == ("idle", None, "Stopped. Nothing was changed.")

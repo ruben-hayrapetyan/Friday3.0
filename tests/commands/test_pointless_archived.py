@@ -3,6 +3,7 @@ still "2h late" after the exam, "although the deadline was hard (hourglass icon 
 over, right?)"; you: "pointless tasks (a) linger after their due date and also (b) that subtasks of exams/projects
 don't clear"; your answer: "Archive it, say so", H232). Whole system, a scratch Friday, Monday 19 October 2026."""
 
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -114,3 +115,51 @@ def test_the_background_jobs_archive_it_within_a_minute_and_tell_the_app(app: Ap
     assert "pointless" in ran
     assert status(app, prep) == "dropped"
     assert "items.changed" in hub.events
+
+
+# 23 Dec, the audit: each was dropped at once and noted for the Inbox only after the last, so when one drop failed or
+# Friday stopped part way, those already gone had no note and nothing to bring them back by.
+def test_whatever_stops_it_each_one_gone_has_its_note(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    from friday.commands import pointless  # noqa: PLC0415
+
+    for title in ("One", "Two", "Three"):
+        item = app.do("add", title=title, due="2026-10-19T17:00", duration_min=30)["item"]["id"]
+        app.do("edit", id=item, expires=True)
+    real, tries = pointless.run, []
+
+    def locked_at_the_third(conn: Any, name: str, payload: dict, **kw: Any) -> Any:
+        tries.append(payload)
+        if len(tries) == 3:
+            raise sqlite3.OperationalError("database is locked")
+        return real(conn, name, payload, **kw)
+
+    monkeypatch.setattr(pointless, "run", locked_at_the_third)
+    app.at("2026-10-19T18:00")
+    with pytest.raises(sqlite3.OperationalError):
+        archive_pointless(app.conn, app.now_utc)
+    gone = {i["title"] for i in app.table("items") if i["status"] == "dropped"}
+    assert gone == {"One", "Two"} == {title for title, _ in noted(app)}
+    assert archive_pointless(app.conn, app.now_utc) == 1
+    assert {title for title, _ in noted(app)} == {"One", "Two", "Three"}
+
+
+def test_an_ok_pressed_while_it_works_stands(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    from friday.commands import pointless  # noqa: PLC0415
+
+    first, second = (app.do("add", title=t, due=f"2026-10-19T{h}:00", duration_min=30)["item"]["id"]
+                     for t, h in (("One", 12), ("Two", 17)))  # fmt: skip
+    for item in (first, second):
+        app.do("edit", id=item, expires=True)
+    app.at("2026-10-19T13:00")
+    assert archive_pointless(app.conn, app.now_utc) == 1
+    real = pointless.run
+
+    def ok_meanwhile(conn: Any, name: str, payload: dict, **kw: Any) -> Any:
+        out = real(conn, name, payload, **kw)
+        app.do("archived_ok", id=first)
+        return out
+
+    monkeypatch.setattr(pointless, "run", ok_meanwhile)
+    app.at("2026-10-19T18:00")
+    assert archive_pointless(app.conn, app.now_utc) == 1
+    assert [title for title, _ in noted(app)] == ["Two"]

@@ -7,11 +7,14 @@ a site whose name was made to point at this Mac (DNS rebinding) reached Friday a
 the Origin check compares a page with the address it was sent to. The second is the pairing you chose: nobody else on
 your tailnet opens your Friday."""
 
+import contextlib
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from friday.core import linux_app
@@ -20,6 +23,7 @@ log = logging.getLogger("friday.phone")
 
 THIS_MAC = {"127.0.0.1", "::1", "localhost"}
 TEST_CLIENT = "testclient"  # Starlette's test client: its requests come from here, to "testserver"
+PROC = Path("/proc")  # Linux's own word on this computer's connections (`net/tcp`); a Mac has no such folder
 
 
 @dataclass
@@ -53,13 +57,42 @@ def from_this_mac(client: str | None) -> bool:
     return client in ("127.0.0.1", "::1", TEST_CLIENT)
 
 
-def refusal(path: str, host_header: str | None, client: str | None, tailnet: set[str],
-            paired: Callable[[], bool]) -> tuple[int, str] | None:  # fmt: skip
+def another_accounts(client: tuple[str, int] | None, serving: tuple[str, int | None] | None) -> bool:
+    """Whether a request from this computer came from another account on it, by each end's port, as Linux lists whose a
+    connection is (23 Dec, the audit: with two accounts on a Linux computer, the second person opened the first one's
+    Friday in their own browser, and could change it). The computer's own services (root's) are let in; one closed as
+    soon as it asked is listed as root's whoever's it was, so it isn't. Where nothing says, no, as before."""
+    if client is None or serving is None:
+        return False
+    for table in ("tcp", "tcp6"):
+        try:
+            rows = (PROC / "net" / table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            with contextlib.suppress(ValueError):  # a line of another shape
+                _, here, there, _, _, _, _, uid, _, inode, *_ = row.split()
+                if (port_of(here), port_of(there)) == (client[1], serving[1]):
+                    return int(uid) != os.getuid() and (int(uid) != 0 or inode == "0")
+    return False
+
+
+def port_of(address: str) -> int:
+    """`0100007F:223D`, as Linux lists an address: its port."""
+    return int(address.rsplit(":", 1)[1], 16)
+
+
+def refusal(path: str, host_header: str | None, client: str | None, tailnet: set[str], paired: Callable[[], bool],
+            another: Callable[[], bool] = lambda: False) -> tuple[int, str] | None:  # fmt: skip
     """Why a request is refused (its status and words), or None to let it through. `paired` says whether it carries a
-    paired phone's sign-in; it's asked only of a request from another device."""
+    paired phone's sign-in; it's asked only of a request from another device. `another`, whether it's another account's
+    on this computer; only of one from here."""
     if not own_address(host_header, client, tailnet):
         return 421, "Friday only answers at its own address. Open it from the Friday app or Settings → Phone."
-    if from_this_mac(client) or path in ("/pair", "/api/pair", "/manifest.webmanifest"):
+    if from_this_mac(client):
+        words = "This Friday belongs to another account on this computer. Open Friday in your own account."
+        return (403, words) if another() else None
+    if path in ("/pair", "/api/pair", "/manifest.webmanifest"):
         return None
     if path.startswith("/mcp"):  # assistants run on this Mac; the tailnet's listener has no MCP session of its own
         return 403, linux_app.computer_words("Assistants connect to Friday on this Mac, not over the tailnet.")

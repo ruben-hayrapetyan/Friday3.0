@@ -1,7 +1,8 @@
 // How a block is painted (the design's `theme().skin`): by kind, in its area's color, soft or solid, with the
 // current block and the selected one ringed.
 
-import type { Look } from "./look"
+import { contrast, mixSrgb } from "./contrast"
+import { type Look, PAPER } from "./look"
 
 export type Kind = "planned" | "preferred" | "locked" | "tentative" | "routine" | "fixed" | "shove" | "done" | "ghost"
 
@@ -22,11 +23,11 @@ export function skin(kind: Kind, col: string, look: Look, light: boolean, x: { i
   const s = base(kind, col, mix)
   if (kind === "locked") s.bd = `1px solid ${col}`
   if (!FLAT_KINDS.includes(kind) && look.blocks === "Solid") {
-    Object.assign(s, { bg: col, fg: "var(--fr-ink)", sub: "color-mix(in srgb, var(--fr-ink) 72%, transparent)", stripe: "transparent" })
+    Object.assign(s, solid(col, light), { stripe: "transparent" })
   }
   if (light) {
     if (s.fg === col) s.fg = `color-mix(in srgb, ${col} 50%, var(--color-text))`
-    if (look.blocks !== "Solid" && (s.sub === mix(80) || s.sub === col)) s.sub = "var(--color-neutral-400)"
+    if (s.sub === col) s.sub = "var(--color-neutral-400)"
   }
   const glow = look.glow === "More"
   if (x.isCur) s.shadow = glow ? `0 0 0 1px ${col}, 0 0 24px 2px ${mix(55)}` : `0 0 0 2px var(--color-bg), 0 0 0 3px ${col}`
@@ -36,6 +37,20 @@ export function skin(kind: Kind, col: string, look: Look, light: boolean, x: { i
       : "0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent)"
   }
   return s
+}
+
+const READS = 4.5 // to 1, as every word (UI-PRINCIPLES 4; readable.test.ts holds every paint to it)
+
+/** A block filled with its paint, its title and time both in whichever of paper and ink reads on it; on paper a paint
+ * neither reads on (Verdigris, Payne's Gray) is a little deeper (23 Dec, the audit: near-white on every paint was
+ * 2.6:1 on meals' Ochre). The dark page's paints are all light enough for its own dark. */
+function solid(col: string, light: boolean): Pick<Skin, "bg" | "fg" | "sub"> {
+  const words = (bg: string, ink: string) => ({ bg, fg: ink, sub: ink })
+  const [, paper, ink] = PAPER.light
+  if (!light || !col.startsWith("#") || contrast(paper, col) >= READS) return words(col, "var(--fr-ink)")
+  if (contrast(ink, col) >= READS) return words(col, "var(--color-text)")
+  const share = [92, 84, 76, 68].find((p) => contrast(paper, mixSrgb(col, ink, p)) >= READS) ?? 60
+  return words(`color-mix(in srgb, ${col} ${share}%, var(--color-text))`, "var(--fr-ink)")
 }
 
 function base(kind: Kind, col: string, mix: (p: number) => string): Skin {
@@ -62,6 +77,6 @@ function base(kind: Kind, col: string, mix: (p: number) => string): Skin {
     case "done":
       return { ...s, bg: mix(10), bd: "0", fg: "var(--color-neutral-400)", sub: "var(--color-neutral-500)", stripe: mix(40) }
     default:
-      return { ...s, bg: mix(24), bd: "0", fg: "var(--color-text)", sub: mix(80), stripe: col }
+      return { ...s, bg: mix(24), bd: "0", fg: "var(--color-text)", sub: "var(--color-neutral-300)", stripe: col }
   }
 }

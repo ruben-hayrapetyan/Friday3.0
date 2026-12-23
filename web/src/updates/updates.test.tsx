@@ -38,6 +38,17 @@ describe("what Settings → Updates and the popup say", () => {
     expect(lookedAgo("2026-10-03T12:00", now)).toBe("Looked on October 3")
   })
 
+  // 23 Dec, the audit: 11pm on Monday, read at 10am on Wednesday, was "yesterday": 35 hours, rounded to a day
+  it("counts days by the calendar", () => {
+    const wednesday = new Date("2026-11-11T10:00:00")
+    expect(lookedAgo("2026-11-09T23:00", wednesday)).toBe("Looked 2 days ago")
+    expect(lookedAgo("2026-11-10T09:00", wednesday)).toBe("Looked yesterday")
+    expect(lookedAgo("2026-11-10T23:00", wednesday)).toBe("Looked 11 hours ago") // under a day: the hours
+    expect(lookedAgo("2026-11-10T10:20", wednesday)).toBe("Looked yesterday")
+    expect(lookedAgo("2026-11-05T01:00", wednesday)).toBe("Looked 6 days ago")
+    expect(lookedAgo("2026-11-04T23:00", wednesday)).toBe("Looked on November 4")
+  })
+
   it("shows a download's progress with its seconds counting up", () => {
     expect(progressLine(0.426, 12.7)).toBe("43% · 12 s")
   })
@@ -121,5 +132,18 @@ describe("test users", () => {
     expect(left?.versions?.map((v) => v.version)).toEqual(["0.2.0"]) // the test users' version isn't offered now
     release(new Response(JSON.stringify({ detail: { field: "updates", message: "no" } }), { status: 422 }))
     await leaving
+  })
+
+  // 23 Dec, the audit: joining looks for the test users' version, and a version that's ready is ready all through a look
+  it("goes on showing a version that's ready, or downloading, while a code is checked", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})))
+    for (const state of ["ready", "downloading"] as const) {
+      const client = new QueryClient()
+      client.setQueryData(["updates"], status({ state, staged: "/tmp/Friday.app", versions: [version("0.2.0")] }))
+      void runUpdateAct(client, () => {}, "update_test_join", { code: "k7qf29xm" })
+      expect(client.getQueryData<UpdateStatus>(["updates"])).toMatchObject({ state, test_user: { code: "K7QF-29XM" } })
+      void runUpdateAct(client, () => {}, "update_test_invite", { invite: "Inv1te-abcdefghijklmnop" })
+      expect(client.getQueryData<UpdateStatus>(["updates"])).toMatchObject({ state, test_user: { device: true } })
+    }
   })
 })

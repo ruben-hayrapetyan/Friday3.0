@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { hazeColor, hourOf, lightAt, moonAt, skyColor, sunAt, timeStep } from "./sky"
-import { along, paceFor, reactionTo, shortest } from "./World"
+import { along, paceFor, reactionTo, shortest, World } from "./World"
 import { clockFace, GAP, minutesOf, placeZ, ROUTE, sideOf, STOPS } from "./stops"
 
 const ANSWERS = {
@@ -72,6 +72,24 @@ describe("the walk's sky", () => {
   })
 })
 
+describe("a stop a little earlier than the one before", () => {
+  // 23 Dec, the audit: up at 6:30, the way from the start (6:40) to your room ran through noon and midnight in a second
+  it("goes back those minutes, not on round the day", () => {
+    expect(timeStep(6 * 60 + 40, 6 * 60 + 30, false)).toBe(-10)
+    expect(timeStep(11 * 60 + 15, 11 * 60, false)).toBe(-15) // a late riser, from the café to the post office
+    expect(timeStep(10, 23 * 60 + 50, false)).toBe(-20) // over midnight
+  })
+  it("and on, going back to one a little later", () => {
+    expect(timeStep(6 * 60 + 30, 6 * 60 + 40, true)).toBe(10)
+    expect(timeStep(23 * 60 + 50, 10, true)).toBe(20)
+  })
+  it("a stop hours earlier is still another day's", () => {
+    expect(timeStep(13 * 60, 8 * 60, false)).toBe(19 * 60) // the park on Saturday to the café on Sunday
+    expect(timeStep(8 * 60, 13 * 60, true)).toBe(-19 * 60)
+    expect(timeStep(13 * 60, 8 * 60, true)).toBe(-5 * 60)
+  })
+})
+
 describe("the walk's route", () => {
   it("has a place for every question setup asks", () => {
     for (const id of STORY) expect(STOPS[id], id).toBeDefined()
@@ -138,6 +156,36 @@ describe("walking", () => {
     expect(shortest(23 * 60 + 30 - 0)).toBe(-30) // midnight to 11:30pm: back half an hour, not on through a day
     expect(shortest(30 - (23 * 60 + 30))).toBe(60)
     expect(shortest(90)).toBe(90)
+  })
+})
+
+describe("an answer changed on the way there", () => {
+  // 23 Dec, the audit: "None" of the weekend, picked while they walked to the picnic blanket: they walked to it, and
+  // were on the bench two meters off the next moment
+  type Way = { wipe: { jumped: boolean; enter: string } | null; to: { name: string; at: unknown }; delta: number; minutes: number }
+  const spot = (name: string, x: number) => ({ name, at: { x, distanceTo: (o: { x: number }) => Math.abs(o.x - x) } })
+  const blanket = spot("blanket", 0)
+  function changed(wipe: Way["wipe"], to = spot("bench", 2.6)) {
+    const go = vi.fn()
+    const world = Object.assign(Object.create(World.prototype), { step: "weekend", answers: ANSWERS, trip: { wipe, to: blanket, delta: 0, minutes: 13 * 60 }, script: null, started: 0, show: () => {}, actFor: () => to, entry: (a: { name: string }) => `the way in to the ${a.name}`, go })
+    const none = { ...ANSWERS, weekend_free: 0 }
+    world.update(none)
+    return { trip: world.trip as Way, went: go.mock.calls, none }
+  }
+
+  it("before they've left, the way in is worked out again", () => {
+    const { trip, went } = changed({ jumped: false, enter: "the way in to the blanket" })
+    expect([trip.to.name, trip.wipe?.enter, went]).toEqual(["bench", "the way in to the bench", []])
+  })
+  it("walking in, or across a room, they walk on from where they are", () => {
+    for (const wipe of [{ jumped: true, enter: "the way in to the blanket" }, null]) {
+      const { went, none } = changed(wipe)
+      expect(went).toEqual([["weekend", none]])
+    }
+  })
+  it("done another way in the same place, they keep walking", () => {
+    const { trip, went } = changed({ jumped: true, enter: "the way in to the blanket" }, spot("blanket, reading", 0))
+    expect([trip.to.name, went]).toEqual(["blanket, reading", []])
   })
 })
 

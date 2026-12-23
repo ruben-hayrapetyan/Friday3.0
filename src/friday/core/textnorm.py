@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from rapidfuzz import fuzz
 
@@ -25,9 +26,15 @@ NOT_LETTER_OR_DIGIT = re.compile(r"[\W_]+")
 
 @dataclass(frozen=True)
 class TextRules:
-    abbreviations: dict[str, str] = field(default_factory=dict)
+    abbreviations: dict[str, str] = field(default_factory=dict, hash=False)  # still compared; a dict has no hash
     numbered_words: frozenset[str] = frozenset()
     stopwords: frozenset[str] = frozenset()
+
+
+@lru_cache(maxsize=8)
+def same_rules(rules: TextRules) -> TextRules:
+    """The same object for the same rules, so a title already read by them is found at once (sameness.read_title)."""
+    return rules
 
 
 def plain_words(text: str) -> list[str]:
@@ -58,7 +65,7 @@ def normalize_numbers(words: list[str], numbered_words: frozenset[str]) -> list[
         elif word in ROMAN_NUMERALS and out and out[-1] in numbered_words:
             # Only right after a word like "part", so the "i" in "what i learned" stays a word.
             word = ROMAN_NUMERALS[word]
-        elif word.isdigit():
+        elif word.isdecimal():  # not isdigit(): it says yes to "❶" and "²", which int() can't read (23 Dec)
             word = str(int(word))
         out.append(word)
     return out
@@ -78,7 +85,7 @@ def identity_text(words: list[str]) -> str:
 
 
 def type_text(words: list[str]) -> str:
-    return " ".join(w for w in words if not w.isdigit())
+    return " ".join(w for w in words if not w.isdecimal())
 
 
 def similarity(a: str, b: str) -> float:

@@ -27,7 +27,10 @@ describe("the Projects page's popup", () => {
     expect(menuOpenIn(box(true))).toBe(true)
     expect(menuOpenIn(box(false))).toBe(false)
     expect(menuOpenIn(null)).toBe(false)
-    expect(asked[0]).toBe(".fr-menu [aria-expanded='true']") // a dropdown's button, open; not a setting row's
+    // whatever list is open, by the mark useMenuClose puts on its button (23 Dec, the audit: only those in a .fr-menu
+    // counted, so Escape on a setting row's list, or on what a step waits for, closed the whole popup in the Mac app,
+    // where a click leaves the focus on the popup)
+    expect(asked[0]).toBe("[data-list-open]")
   })
 
   it("stands above the Now bar and the page's own layers, so nothing covers its buttons", () => {

@@ -4,18 +4,24 @@ can only propose `add` inputs, each field with the source text it came from. Not
 SDK's, or a fake).
 """
 
+import base64
 import json
+import logging
 import re
+import subprocess
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
+from friday.core.dates import day_words, names_the_day
 from friday.ingest.ics import Proposed
+from friday.ingest.llm import TOLD, pdf_text
 
 DATE_FIELDS = ("due", "start", "end", "release")
 MAX_TOKENS = 16384  # a syllabus with its readings runs to dozens of items
 MIN_PER_PAGE = 3  # a reading's length from its pages, when the source gives pages but no time
-UNCHECKED_CONFIDENCE = 0.7  # quotes from a PDF or image can't be checked against text Friday doesn't read
+UNCHECKED_CONFIDENCE = 0.7  # quotes from a scan or a photo can't be checked against text Friday doesn't read
+DOUBTED_CONFIDENCE = 0.4  # a date the words it was read from don't say
 
 
 class Client(Protocol):
@@ -91,7 +97,7 @@ def told(notes: Sequence[str]) -> str:
         return ""
     listed = "\n".join(f"- {n}" for n in notes)
     return (
-        "\n\nThe person has told Friday these things about how they work. Follow them whenever they apply: "
+        f"\n\n{TOLD} Follow them whenever they apply: "
         f"leave out what they say needs no time, use the lengths they give, use the names they use.\n{listed}"
     )
 
@@ -156,8 +162,24 @@ def item_fields(item: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
-def checked(item: dict[str, Any], source: str | None) -> Proposed | None:
-    """The proposal, with date fields whose quote isn't in the source dropped (all kept, less sure, without text)."""
+def doubt(fields: dict[str, Any], quotes: dict[str, str]) -> str | None:
+    """Why a date is doubtful: the words it was read from name another day (23 Dec, the audit: "due October 2" came in
+    as October 12, 95% sure). Midnight belongs to the day it ends, too."""
+    for name in DATE_FIELDS:
+        try:
+            at = datetime.fromisoformat(fields[name]).replace(tzinfo=None)
+        except (KeyError, TypeError, ValueError):
+            continue
+        days = [at.date()] + ([at.date() - timedelta(days=1)] if at.hour == at.minute == 0 else [])
+        if all(names_the_day(quotes.get(name, ""), day) is False for day in days):
+            return f"the words don't say {day_words(at.date())}"
+    return None
+
+
+def checked(item: dict[str, Any], source: str | None, sure: bool = True) -> Proposed | None:
+    """The proposal, with date fields whose quote isn't in the source dropped (all kept, less sure, without text or
+    when the text isn't `sure`: a table's words come out of a PDF in another order than the AI saw them). One whose
+    quote names another day is kept, less sure, with why."""
     quotes = quotes_of(item)
     fields = item_fields(item)
     confidence = float(item.get("confidence", 0.5))
@@ -167,11 +189,17 @@ def checked(item: dict[str, Any], source: str | None) -> Proposed | None:
         text = squash(source)
         for name in DATE_FIELDS:
             if name in fields and squash(quotes.get(name, "\0")) not in text:
+                if not sure:
+                    confidence = min(confidence, UNCHECKED_CONFIDENCE)
+                    continue
                 fields.pop(name)
                 quotes.pop(name, None)
                 confidence *= 0.7
     if not fields.get("title"):
         return None
+    if (why := doubt(fields, quotes)) is not None:
+        confidence = min(confidence, DOUBTED_CONFIDENCE)
+        quotes["doubt"] = why  # shown beside how sure it is (web inbox/InboxPage.tsx)
     if "pages" in quotes and "duration_min" in fields and not item.get("duration_min"):
         quotes["duration_min"] = quotes.pop("pages")
     if item.get("before"):
@@ -193,9 +221,19 @@ def extract(
     """Proposals from one input, whether it is a syllabus, and the tokens spent."""
     instructions = system(today, tz, areas, presets, notes)
     found, used = call(client, model, instructions, blocks(content, media_type), PROPOSE)
-    source = content if media_type.startswith("text/") else None
-    proposals = [p for p in (checked(i, source) for i in found.get("items", [])) if p is not None]
+    is_text = media_type.startswith("text/")
+    source = content if is_text else text_in(content) if media_type == "application/pdf" else None
+    proposals = [p for p in (checked(i, source, is_text) for i in found.get("items", [])) if p is not None]
     return proposals, bool(found.get("is_syllabus")), used
+
+
+def text_in(content: str) -> str | None:
+    """A PDF's own text, to check the quotes against; None for a scan, or where nothing here can read one."""
+    try:
+        return pdf_text(base64.b64decode(content))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        logging.getLogger("friday.sources").info("a PDF's text couldn't be read: %s", error)
+        return None
 
 
 def quick_add(

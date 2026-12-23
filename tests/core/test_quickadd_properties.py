@@ -53,6 +53,7 @@ MARKERS = {
     "in the background": ("background", True),
 }
 FLEXIBLE_MARKERS = {"/chore", "/errand"}
+ENDS_IN_A_DAY = {"mon,wed", "fri", "thu", "friday", "tuesday"}  # the repeats that end in a day
 
 
 @st.composite
@@ -103,6 +104,14 @@ def lines(draw: st.DrawFn) -> tuple[str, str, list[tuple[str, str]]]:
     title = " ".join(draw(st.lists(st.sampled_from(TITLE_WORDS), min_size=1, max_size=3, unique=True)))
     at = draw(st.integers(0, len(parts))) if draw(st.integers(0, 3)) == 0 else 0  # mostly first, as people type
     parts.insert(at, ("title", title))
+    # "split" right before the title is the title's own word, "split bill with Sam" (the audit, 23 Dec): anywhere else
+    # it's the setting, and that's where it's put here
+    if at and parts[at - 1] == ("marker", "split"):
+        parts[at - 1], parts[at] = parts[at], parts[at - 1]
+    # "every mon,wed sat-sun" is four days, not two and a window (23 Dec): here the window goes before the repeat
+    for i in range(1, len(parts)):
+        if parts[i][0] == "window" and parts[i - 1][1].split()[-1] in ENDS_IN_A_DAY:
+            parts[i - 1], parts[i] = parts[i], parts[i - 1]
     return " ".join(words for _, words in parts), title, [p for p in parts if p[0] != "title"]
 
 
@@ -203,6 +212,10 @@ def test_a_length_after_a_time_is_kept_for_a_flexible_kind(text: str) -> None:
     assert "duration_units" in fields
 
 
+def test_days_after_a_repeats_days_are_more_of_them() -> None:
+    assert quick("essay every mon,wed sat-sun")["rrule"] == "FREQ=WEEKLY;BYDAY=MO,WE,SA,SU"
+
+
 def test_a_bare_day_offset_is_a_day_not_a_tag() -> None:
     fields = quick("essay +3d")
     assert fields.get("due_local") == "2026-10-21T23:59" and "tags" not in fields
@@ -242,10 +255,12 @@ def test_twenty_four_hour_and_twelve_hour_times_agree(hour: int, minute: int) ->
     st.integers(1, 12), st.sampled_from(["", ":15", ":30", ":45"]), st.sampled_from(["", "am", "pm"]),
     st.integers(1, 12), st.sampled_from(["", ":10", ":30"]), st.sampled_from(["", "am", "pm"]),
 )  # fmt: skip
-def test_a_time_range_always_runs_forward_within_the_day(h1: int, m1: str, s1: str, h2: int, m2: str, s2: str) -> None:
+def test_a_time_range_always_runs_forward_under_a_day(h1: int, m1: str, s1: str, h2: int, m2: str, s2: str) -> None:
     span = parse_time_range(f"{h1}{m1}{s1}-{h2}{m2}{s2}")
     if span is not None:
-        assert 0 <= span[0] < span[1] <= 24 * 60
+        assert 0 <= span[0] < 24 * 60 and span[0] < span[1] < span[0] + 24 * 60
+        if span[1] >= 24 * 60:  # on after midnight only when it says so: 10pm-1am, 10-2am (23 Dec, the audit)
+            assert span[0] >= 12 * 60 and s1 != "am" and s2 == "am"
 
 
 @settings(max_examples=200, deadline=None)

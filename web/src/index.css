@@ -2,6 +2,10 @@
 @import "tw-animate-css";
 @import "./theme/shadcn-tailwind.css";
 
+/* `dark:` is Friday's own theme (applyLook marks the page with it), not the computer's: with a light Friday on a dark
+   computer a preview's warning was pale amber on near-white (23 Dec, the audit). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 
 
 @theme inline {

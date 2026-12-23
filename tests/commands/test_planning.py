@@ -753,10 +753,12 @@ def test_lunch_and_dinner_are_given_up_for_work_only_without_a_rule(tmp_path: Pa
     # Far more due tonight than fits. Meals are a wellbeing cost, below deadlines, so work takes them; with "Never
     # skip lunch or dinner" they're kept, and only the work is late.
     app = new_app(tmp_path)
+    # It's the hours of the day that run out, not the day's most work: a meal takes none of that (23 Dec, the audit)
+    app.do("settings_set", key="daily_cap", value=dict.fromkeys(("mon", "tue", "wed", "thu", "fri", "sat", "sun"), 18))
     meals_day(app)
     if kept:
         app.do("rule_add", text="Never skip lunch or dinner")
-    app.do("add", title="Huge essay", duration_min=12 * 60, due="2026-10-19T23:00")
+    app.do("add", title="Huge essay", duration_min=16 * 60, due="2026-10-19T23:00")
     replan(app.conn, app.now_utc)
     eaten = meals_on(app, "2026-10-19")
     assert bool(eaten["Lunch"] and eaten["Dinner"]) == kept, eaten

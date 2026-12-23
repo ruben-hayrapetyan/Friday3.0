@@ -4595,7 +4595,8 @@
   "sessions": []
  },
  "look": null,
- "made": "2026-11-12T14:01",
+ "made": "2026-11-12T14:00",
+ "made_utc": "2026-11-12T19:00Z",
  "meals": {
   "again": "lunch",
   "changes": [],
@@ -10262,6 +10263,7 @@
   "usual_nap_min": null
  },
  "suggestions": 2,
+ "taps": true,
  "timer": {
   "elapsed_s": 1860,
   "item_id": 568,

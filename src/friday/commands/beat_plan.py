@@ -3,7 +3,8 @@ friday learns from the fact that it consistently proposes schedules that have th
 late"). The reading is learn/beat_plan.py's; this gathers what it reads and asks in the Inbox (beside
 commands/conflicts.py's questions) before changing anything: later nights. Your margin past bedtime grows on the
 evenings you worked into, so Friday plans late work there before showing it late (the margin stays the time it plans
-in last). An answer stands until what it's about changes (a longer reach).
+in last). An answer stands until what it's about changes (a longer reach), and after a yes only what you finish from
+then on is asked about.
 
 It also asked to plan a kind you finish faster at a share of its length, until 22 Dec: the length you see is the length
 that's planned, and what you timed is in Friday's own lengths (commands/estimates.py)."""
@@ -14,7 +15,7 @@ from typing import Any
 
 from friday.api.types import Empty
 from friday.api.views import BeatFinish, BeatPlanOut
-from friday.commands.conflicts import Clash, Option
+from friday.commands.conflicts import Clash, Option, unanswered
 from friday.commands.decisions import spoken
 from friday.commands.registry import Ctx, query
 from friday.commands.settings import write_setting
@@ -25,8 +26,10 @@ from friday.learn.beat_plan import Event, Finish, Night, Summary, read, summariz
 from friday.planner.build import night_times
 from friday.planner.cushion import LEARNED_SOURCES
 from friday.planner.planned_late import planned_late
+from friday.planner.store import kv_get
 
 WINDOW_DAYS = 56  # finishes this recent are read
+SAID_YES = "beat_nights_yes"  # when you last said yes to later nights
 LONG_EVENT_MIN = 12 * 60  # a whole-day event isn't time you worked through
 SAID = {
     "faster": "in less time than planned",
@@ -122,7 +125,11 @@ def summary(ctx: Ctx) -> tuple[Summary, list[dict[str, Any]], int]:
     hows = [read(f, nights_around(ctx, f), events_around(ctx, f)) for f, _ in found]
     sleep = ctx.settings["sleep"] or {}
     margins = {d: s.margin_min for d, s in sleep.items()}
-    return summarize(hows, margins), [r for _, r in found], finished_late
+    # 23 Dec, the audit: read against the later nights, half the same finishes still reached past them, so a yes was
+    # followed at once by "Plan up to 1h 30m later", with nothing new done
+    yes = kv_get(ctx.conn, SAID_YES, "", ctx.user_id)
+    unanswered = [h for h, (_, r) in zip(hows, found, strict=True) if r["completed_utc"] > yes]
+    return summarize(hows, margins, unanswered), [r for _, r in found], finished_late
 
 
 @query("beat_plan")
@@ -148,7 +155,7 @@ def beat_plan(ctx: Ctx, inp: Empty) -> BeatPlanOut:
         finishes=finishes,
         counts=dict(found.counts),
         said=said(found, finished_late),
-        asking=[c.title for c in offers_from(ctx, found)],
+        asking=[c.title for c in unanswered(ctx, offers_from(ctx, found))],  # what the Inbox asks (23 Dec, the audit)
     )
 
 
@@ -204,4 +211,5 @@ def answer_nights(ctx: Ctx, option: str, margins: dict[str, int]) -> str:
     for day, margin in margins.items():
         sleep[day]["margin_min"] = margin
     write_setting(ctx, "sleep", sleep)
+    ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": SAID_YES}, {"value": json.dumps(ctx.now_text)})
     return f"Later nights on {days_spoken(tuple(margins))} when work would be late"

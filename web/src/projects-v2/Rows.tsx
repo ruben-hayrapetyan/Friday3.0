@@ -13,8 +13,9 @@ import { useShell } from "@/shell/ShellContext"
 /** How big a popup gets: `width` across, and about `tall` high, for where its top sits. */
 export const POPUP = { project: { width: 1000, tall: 860 }, panel: { width: 640, tall: 720 } } as const
 
-/** A dropdown of the popup's (a length, a date, a menu) is open: Escape closes that first, not the popup. */
-export const menuOpenIn = (box: HTMLElement | null) => !!box?.querySelector(".fr-menu [aria-expanded='true']")
+/** A list open in the popup (a length, a date, a menu, a setting's row): Escape closes that first, not the popup. Its
+ * button is marked by useMenuClose, which every such list closes with. */
+export const menuOpenIn = (box: HTMLElement | null) => !!box?.querySelector("[data-list-open]")
 
 /** Where a popup's top sits: where one `tall` high would sit centered, never nearer the top than `least`. It grows
  * down from there, so opening a row in it never moves what's above (a button doesn't move under the pointer). */

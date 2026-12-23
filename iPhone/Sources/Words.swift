@@ -76,6 +76,17 @@ struct Words {
         return a.suffix(2) == b.suffix(2) ? "\(a.dropLast(2))–\(b)" : "\(a)–\(b)"
     }
 
+    /// When a block is, in a list's time column.
+    func listTime(_ b: Snapshot.Block) -> String { b.isAllDay ? "all-day" : span(b.start, b.end) }
+
+    /// When a block is, on its card: "Monday, Oct 19 · 2–3pm"; an all-day event's days, to its last.
+    func cardTime(_ b: Snapshot.Block) -> String {
+        let first = Words.calendarDay(b.start), day = Words.longDay(first)
+        guard b.isAllDay else { return "\(day) · \(span(b.start, b.end))" }
+        let last = Words.adding(-1, to: Words.calendarDay(b.end)) ?? first
+        return "\(day)\(last == first ? "" : " to \(Words.longDay(last))") · all day"
+    }
+
     /// "2h 30m", "45m".
     /// A running time as the Mac's timers count it (web/src/lib/format.ts hms): "4:05", "1:23:45".
     static func hms(_ seconds: Double) -> String {
@@ -150,6 +161,23 @@ struct Words {
         return Words.adding(-1, to: date) ?? date
     }
 
+    /// The time picked on a wheel of hours and minutes, as a moment gone by: today's, or yesterday's when that's still to
+    /// come today (Dock.tsx startedOn; 23 Dec, the audit: 11:30pm picked at 8am was tonight, and sprang back to now).
+    static func lately(_ picked: String, now: String) -> String {
+        let today = String(now.prefix(10)), time = picked.dropFirst(11).prefix(5)
+        return "\(time <= now.dropFirst(11).prefix(5) ? today : adding(-1, to: today) ?? today)T\(time)"
+    }
+
+    /// What a timer's time sheet says of the time picked (`lately`): its day when that's not today; or, for a stop, why it
+    /// can't be, as it's no later than the start.
+    func pickedWords(_ at: String, started: String, stopping: Bool, now: String) -> (words: String?, ok: Bool) {
+        let today = now.prefix(10)
+        if stopping, at <= started {
+            return ("You started at \(clockTime(started))\(started.hasPrefix(today) ? "" : " yesterday"). Pick a time after that.", false)
+        }
+        return (at.hasPrefix(today) ? nil : "Yesterday, \(clockTime(at))", true)
+    }
+
     /// Now, as a local time in the Mac's zone: "2026-10-19T14:30".
     static func localNow(_ timezone: String, at moment: Date = Date()) -> String {
         let format = DateFormatter()
@@ -187,6 +215,10 @@ struct Words {
         format.dateFormat = "yyyy-MM-dd'T'HH:mm"
         return format.date(from: String(local.prefix(16)))
     }
+
+    /// A moment to the second in UTC, "2026-10-19T13:08:47Z", and back (a timer's start).
+    static func instant(_ utc: String) -> Date? { ISO8601DateFormatter().date(from: utc) }
+    static func utcSeconds(_ moment: Date) -> String { ISO8601DateFormatter().string(from: moment) }
 
     static func minutes(from start: String, to end: String) -> Int? {
         guard let a = utcMinutes(start), let b = utcMinutes(end) else { return nil }

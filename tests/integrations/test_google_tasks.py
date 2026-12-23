@@ -5,6 +5,7 @@ with that account's token; one that hasn't allowed it, or isn't signed in, said 
 from pathlib import Path
 from types import SimpleNamespace
 
+import google.auth.exceptions
 import pytest
 
 from friday.core.items import FieldError
@@ -64,3 +65,15 @@ def test_an_account_google_refuses_isnt_connected(app: App, monkeypatch: pytest.
     with pytest.raises(FieldError, match="hasn't allowed Google Tasks"):
         app.do("google_tasks_connect", account=ACCOUNT)
     assert app.table("sources") == []
+
+
+def test_a_sign_in_google_took_back_is_said_and_asks_to_sign_in_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """23 Dec, the audit: only an outage was put in words; this came through as RefreshError, a server error."""
+
+    def revoked(folder: Path, account: str) -> None:
+        raise google.auth.exceptions.RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(google_auth, "credentials", revoked)
+    with pytest.raises(ConnectorError, match="sign in again") as said:
+        google_tasks.access_token(Path("."), ACCOUNT)
+    assert said.value.problem == "token" and "invalid_grant" not in str(said.value)

@@ -305,6 +305,18 @@ describe("Tags/Kinds", () => {
     await waitFor(async () => expect(Object.keys((await settings()).presets)).not.toContain("Lab report"))
   })
 
+  // 23 Dec, the audit: with Project deleted, a project from a template failed, and an errand moved to Event was an
+  // event with no time
+  it("offers no Delete for the kinds Friday makes things as, and moves to-dos only to kinds for to-dos", async () => {
+    const { user } = await openFriday("/settings/tags")
+    await user.click(await screen.findByRole("button", { name: "Delete Chore" }))
+    for (const kind of ["Project", "Goal", "Routine"]) expect(screen.queryByRole("button", { name: `Delete ${kind}` })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Move its items to" }))
+    const offered = screen.getAllByRole("option").map((o) => o.textContent)
+    expect(offered).toContain("Errand")
+    for (const kind of ["Event", "Class", "Exam", "Meeting"]) expect(offered).not.toContain(kind)
+  })
+
   it("closes the delete question on Cancel", async () => {
     const { user } = await openFriday("/settings/tags")
     await user.click(await screen.findByRole("button", { name: "Delete Chore" }))
@@ -455,6 +467,26 @@ describe("Repeating", () => {
     await user.click(within(line("CHEM 2090 Lab")).getByRole("button", { name: "Ends, CHEM 2090 Lab" }))
     await user.click(screen.getByRole("option", { name: "Never" }))
     expect((await waitForSent("series_end")).body).toEqual({ id, last: null, times: null })
+  })
+
+  it("says each end once and never \"Never\" of one that ends (23 Dec, the audit: a class of 10 times, \"ends Never\"; \"1 times\")", async () => {
+    const all = await friday.q<Record<string, unknown>[]>("series_list")
+    const lab = all.find((r) => r.title === "CHEM 2090 Lab")!
+    const rule = "FREQ=WEEKLY;BYDAY=TH"
+    const rows = [
+      { ...lab, id: 901, title: "Ten labs", rule: `${rule};COUNT=10`, pattern: "Every Thursday, 10 times", ends: null, left: null },
+      { ...lab, id: 902, title: "One lab", rule: `${rule};COUNT=1`, pattern: "Every Thursday, 1 time", ends: null, left: null },
+      { ...lab, id: 903, title: "Ended here", rule: `${rule};COUNT=10`, pattern: "Every Thursday until Nov 5", ends: "2099-11-05", left: 3 },
+      { ...lab, id: 904, title: "No end", rule, pattern: "Every Thursday", ends: null, left: null },
+    ]
+    undo.push(answer("series_list", () => ({ json: rows })))
+    await openFriday("/settings/repeating")
+    await screen.findByRole("button", { name: "Ten labs" })
+    const said = (title: string) => [line(title).querySelector(".fr-kicker")!.textContent!.split(" · ends")[0], within(line(title)).getByRole("button", { name: `Ends, ${title}` }).textContent]
+    expect(said("Ten labs")).toEqual(["Every Thursday", expect.stringContaining("After 10 times")])
+    expect(said("One lab")).toEqual(["Every Thursday", expect.stringContaining("After 1 time")])
+    expect(said("Ended here")).toEqual(["Every Thursday", expect.stringContaining("3 more times")])
+    expect(said("No end")).toEqual(["Every Thursday", expect.stringContaining("Never")])
   })
 
   it("stops a repeat, starts it again, and deletes one", async () => {

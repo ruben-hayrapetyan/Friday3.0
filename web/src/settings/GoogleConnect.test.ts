@@ -62,6 +62,7 @@ describe("offline (8 Nov: with the Wi-Fi off each source showed Python's connect
     expect(offline(google)).toBe(true)
     expect(offline("ConnectError: [Errno 8] nodename nor servname provided, or not known")).toBe(true)
     expect(offline("OSError: [Errno 51] Network is unreachable")).toBe(true)
+    expect(offline("ServerNotFoundError: Unable to find the server at www.googleapis.com")).toBe(true) // Google's own library
     expect(offline("HttpError 503: backend error")).toBe(false)
     expect(offline("TimeoutError: timed out")).toBe(false)
     expect(offline(null)).toBe(false)

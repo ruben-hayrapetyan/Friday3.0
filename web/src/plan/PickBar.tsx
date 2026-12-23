@@ -47,8 +47,8 @@ export function PickBar({ plan }: { plan: Schemas["PlanOut"] }) {
   const pinHere = (kind: "preferred" | "locked") =>
     work.together(
       "pin",
-      `${kind === "locked" ? "Locked" : "Kept"} ${many(blocks.length, "block")} where ${blocks.length === 1 ? "it is" : "they are"}`,
-      blocks.map((p) => () => runCommand(client, toast, "pin", { id: p.itemId, start: p.start, end: p.end, kind, from_start: p.start, from_end: p.end }, { quiet: true, optimistic: (c) => moveBlock(c, p.key, p.start, p.end, kind) })),
+      (n) => `${kind === "locked" ? "Locked" : "Kept"} ${many(n, "block")} where ${n === 1 ? "it is" : "they are"}`,
+      blocks.map((p) => () => runCommand(client, toast, "pin", { id: p.itemId, start: p.start, end: p.end, kind, from_start: p.start, from_end: p.end }, { part: true, optimistic: (c) => moveBlock(c, p.key, p.start, p.end, kind) })),
     ).then(() => picks.set(picks.get().map((p) => (p.event ? p : { ...p, pinned: kind }))))
   const pinned = itemsOf(blocks.filter((p) => p.pinned), true)
   return (
@@ -65,7 +65,7 @@ export function PickBar({ plan }: { plan: Schemas["PlanOut"] }) {
                   icon="sparkle"
                   label="Let Friday decide"
                   note="Their pins come off, and Friday finds them the best times again"
-                  onClick={() => (close(), work.together("pin", `Friday decides ${many(pinned.length, "task")} again`, pinned.map((id) => () => runCommand(client, toast, "unpin", { id }, { quiet: true })), true))}
+                  onClick={() => (close(), work.together("pin", (n) => `Friday decides ${many(n, "task")} again`, pinned.map((id) => () => runCommand(client, toast, "unpin", { id }, { part: true })), true))}
                 />
               )}
             </>

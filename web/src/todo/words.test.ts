@@ -28,6 +28,9 @@ describe("a repeat in words", () => {
     expect(repeatSummary(r("mon,thu"))).toBe("Every Mon, Thu.")
     expect(repeatSummary(r("rrule:FREQ=WEEKLY;BYDAY=TU,SA;COUNT=20"))).toBe("Every Tue, Sat, 20 times.")
     expect(repeatSummary(r("week", 3))).toBe("3 times a week. Friday picks the days.")
+    // one of them is "1 time" (23 Dec, the audit: "1 times")
+    expect(repeatSummary(r("week", 1))).toBe("1 time a week. Friday picks the days.")
+    expect(repeatSummary(r("rrule:FREQ=DAILY;COUNT=1"))).toBe("Every day, 1 time.")
     expect(repeatSummary(r("rrule:FREQ=WEEKLY;COUNT=5", 2))).toBe("2 times a week, 5 times. Friday picks the days.")
   })
 
@@ -109,9 +112,11 @@ describe("the list's words and order", () => {
 })
 
 describe("the day typed before Friday's day starts", () => {
-  it("is the day the Today button means", () => {
-    // 00:30 on the 12th, Friday's day still the 11th (it starts at 4am)
-    expect(readRelative("today", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-11T23:59")
+  it("is never a day already over, and tomorrow is the day the Tomorrow button means", () => {
+    // 00:30 on the 12th, Friday's day still the 11th (it starts at 4am). Today was the 11th here, 31 minutes past (23
+    // Dec, the audit): it's the day that's begun, as the add line reads it, and no Today button stands beside it then
+    expect(readRelative("today", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-12T23:59")
+    expect(readRelative("today", "2026-11-11T23:30", "2026-11-11")).toBe("2026-11-11T23:59")
     expect(readRelative("tomorrow", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-12T23:59")
     expect(readRelative("in 3 days", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-14T23:59")
     expect(readRelative("in 2 hours", "2026-11-12T00:30", "2026-11-11")).toBe("2026-11-12T02:30")

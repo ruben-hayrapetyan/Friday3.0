@@ -63,7 +63,7 @@ export const STOPS: Stop[] = [
     page: "/inbox",
     title: "Inbox: what needs you",
     body: "Deadlines and events Friday found in your mail, calendars and apps, and its questions for you. Accept, change or reject each one.",
-    tip: "Friday never sends notifications: anything that needs you waits here, with a count.",
+    tip: "What needs you waits here, with a count. Friday can also tell you once of each new thing: Settings → Inbox notifications.",
     target: "nav-inbox",
     gesture: "mail",
   },
@@ -186,7 +186,7 @@ export function Tour() {
   useEffect(() => {
     const g = guide.current
     if (!g || leaving) return
-    if (!roomy) return g.leave()
+    if (!roomy) return void g.leave()
     const aim = ring ? { x: ring.left + ring.width / 2, y: ring.top + ring.height / 2 } : null
     g.cue({ x: ring ? standFor(ring, width) : homeOf(width), gesture: stop.gesture, aim, jump: at === 0, cheer: at === 0 })
   }, [loaded, at, ring, width, roomy, leaving, stop.gesture])
@@ -210,9 +210,9 @@ export function Tour() {
     if (!g || !roomy) return setTour(false)
     setLeaving(true)
     g.onGone = () => setTour(false)
-    g.leave(end)
+    const most = g.leave(end) // in seconds
     window.clearTimeout(giveUp.current)
-    giveUp.current = window.setTimeout(() => setTour(false), 4000)
+    giveUp.current = window.setTimeout(() => setTour(false), most * 1000)
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

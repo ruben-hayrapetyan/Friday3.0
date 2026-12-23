@@ -3,7 +3,8 @@
 // opens Friday only once paired. Everything stays on this Mac: the phone is a window onto it, so the Mac must be on
 // and awake for the phone to reach it. Below, the iPhone app's link through iCloud (C145, 10 Dec: "yes" to a line
 // saying how it's going), once the Mac app has said: linked and when it last synced, or why not. Until a phone has
-// linked, where to get the app, with a QR code (phone_status.iphone_app: a test user's Friday on a Mac, 14 Dec).
+// linked, where to get the app, with a QR code (phone_status.iphone_app: a test user's Friday on a Mac, 14 Dec), and
+// beside it what keeps iCloud from being ready, while that's so.
 
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
@@ -29,8 +30,10 @@ export function QrCode({ svg, label, size }: { svg: string; label: string; size:
   )
 }
 
-/** The iPhone app's link as the Mac app last said it (phone_status.iphone): one line, in the Mac app's own words. */
-export function iphoneWords(link: Schemas["IPhoneLink"], today: string): string {
+/** The iPhone app's link as the Mac app last said it (phone_status.iphone): one line, in the Mac app's own words. None
+ * for a link that never was and isn't spoken of any more (23 Dec, the audit: a bare "Not linked." for good, in place of
+ * where to get the app, after iCloud wasn't ready once). */
+export function iphoneWords(link: Schemas["IPhoneLink"], today: string): string | null {
   const since = link.synced ? when(link.synced, today) : null
   switch (link.state) {
     case "linked":
@@ -40,7 +43,7 @@ export function iphoneWords(link: Schemas["IPhoneLink"], today: string): string 
     case "failed":
       return `Couldn't sync at ${when(link.at, today)}. ${link.said ?? ""}`.trim()
     case "stopped":
-      return since ? `Hasn't synced since ${since}.` : "Not linked."
+      return since && `Hasn't synced since ${since}.`
   }
 }
 
@@ -54,6 +57,8 @@ export function Phone() {
   const [code, setCode] = useState<Schemas["PairCode"] | null>(null)
   if (!status) return null
   const where = status.name ?? status.address
+  const linkWords = status.iphone && iphoneWords(status.iphone, today)
+  const offer = status.iphone?.synced ? null : status.iphone_app // until a phone has linked
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <SectionHead title="Phone" note={computerWords("Use Friday in your phone’s browser over Tailscale. Your data stays on this Mac.", linux)} />
@@ -110,30 +115,28 @@ export function Phone() {
           </div>
         ))}
       </div>
-      {status.iphone ? (
+      {(linkWords || offer) && (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span className="fr-eyebrow">iPhone app</span>
-          <span className="fr-kicker" style={{ color: status.iphone.state === "linked" ? undefined : "var(--fr-warn)" }}>
-            {iphoneWords(status.iphone, today)}
-          </span>
-        </div>
-      ) : (
-        status.iphone_app && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }} data-testid="iphone-app-offer">
-            <span className="fr-eyebrow">iPhone app</span>
-            <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-              <QrCode svg={status.iphone_app.svg} label="Code to open Friday for iPhone on the App Store" size={132} />
+          {linkWords && (
+            <span className="fr-kicker" style={{ color: status.iphone?.state === "linked" ? undefined : "var(--fr-warn)" }}>
+              {linkWords}
+            </span>
+          )}
+          {offer && (
+            <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", marginTop: 4 }} data-testid="iphone-app-offer">
+              <QrCode svg={offer.svg} label="Code to open Friday for iPhone on the App Store" size={132} />
               <span style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 360 }}>
                 <span>Friday for iPhone shows this plan on your phone and sends what you change there back here, through your iCloud.</span>
                 <span className="fr-kicker">Point your iPhone's camera at the code to open it on the App Store. Sign in to the same iCloud on your iPhone as on this Mac, then open the app.</span>
-                <a className="btn btn-ghost" href={status.iphone_app.url} target="_blank" rel="noreferrer" style={{ alignSelf: "flex-start" }}>
+                <a className="btn btn-ghost" href={offer.url} target="_blank" rel="noreferrer" style={{ alignSelf: "flex-start" }}>
                   <Icon name="device-mobile" />
                   Get it on the App Store
                 </a>
               </span>
             </div>
-          </div>
-        )
+          )}
+        </div>
       )}
     </div>
   )

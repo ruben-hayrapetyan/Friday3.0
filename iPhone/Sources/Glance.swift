@@ -55,9 +55,26 @@ struct Glance: Codable, Equatable {
     func when(_ local: String) -> String { words.at(local, today: today) }
 
     /// How far along the estimate at `moment`: 0 to 1, and past it above 1; nil with no estimate.
-    func fraction(at moment: Date) -> Double? {
-        guard let from = ringFrom, let to = ringTo, to > from else { return nil }
-        return max(0, moment.timeIntervalSince(from) / to.timeIntervalSince(from))
+    func fraction(at moment: Date) -> Double? { Glance.share(from: ringFrom, to: ringTo, at: moment) }
+
+    /// What a widget says before Friday has left it a plan (23 Dec, the audit: "Your next block", the gallery's made-up
+    /// one, as if it were yours).
+    static let noPlan = Glance(kind: .nothing, title: "Open Friday to see your day")
+    /// Nothing on and nothing next, in words.
+    var nothingWords: String { title.isEmpty ? "Nothing planned" : title }
+
+    /// How the ring is drawn at `date`: running by itself toward `to`, or as far round as it is then, past it above 1. By
+    /// that date and never the clock's: iOS draws a widget's moments ahead (23 Dec, the audit: those past the estimate,
+    /// drawn before it, were full rings with no red).
+    enum Ring: Equatable { case running, still(Double?) }
+    static func ring(from: Date?, to: Date?, at date: Date, past: Bool = false) -> Ring {
+        guard let from, let to, to > from else { return .still(nil) }
+        return !past && date < to ? .running : .still(share(from: from, to: to, at: date))
+    }
+
+    static func share(from: Date?, to: Date?, at date: Date) -> Double? {
+        guard let from, let to, to > from else { return nil }
+        return max(0, date.timeIntervalSince(from) / to.timeIntervalSince(from))
     }
 
     static func of(_ s: Snapshot, at moment: Date) -> Glance {
@@ -70,7 +87,7 @@ struct Glance: Codable, Equatable {
     private static func shown(_ s: Snapshot, at moment: Date) -> Glance {
         let now = Words.localNow(s.timezone, at: moment)
         let timed = s.timed(at: moment)
-        if let t = timed.last, let sitting = Words.date(t.started, in: s.timezone) {
+        if let t = timed.last, let sitting = t.since {
             let before = TimeInterval(max(0, t.doneMin - t.ranMin) * 60)  // done before this sitting
             let empty = sitting.addingTimeInterval(-before)
             return Glance(kind: .timing, itemId: t.itemId, title: t.title, area: t.area, preset: t.preset,
@@ -108,6 +125,21 @@ struct Glance: Codable, Equatable {
     /// Friday's theme, as Settings → Appearance says it: dark, light, or the phone's own (nil). Every glance wears it,
     /// as the app does (20 Dec, the user: "correspond with the color settings chosen in friday").
     static func dark(_ s: Snapshot) -> Bool? { s.look.flatMap { Ink.dark($0.theme) } }
+}
+
+/// Where a glance's tap goes in the app (20 Dec): friday://now, the Now sheet; friday://day/<date>, that day's calendar;
+/// friday://today, or a day that isn't one, today's.
+enum GlanceLink: Equatable {
+    case now, today, day(String)
+
+    init?(_ url: URL) {
+        guard url.scheme == "friday" else { return nil }
+        switch url.host() {
+        case "now": self = .now
+        case "day" where Words.adding(0, to: url.lastPathComponent) == url.lastPathComponent: self = .day(url.lastPathComponent)
+        default: self = .today
+        }
+    }
 }
 
 /// What the Lock Screen's live timer carries (20 Dec): what's timed and its paint, the count's and the ring's moments,

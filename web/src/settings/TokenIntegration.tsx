@@ -12,6 +12,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import type { Entry } from "./gallery"
+import { type MailAccount, MailboxLine } from "./MailIntegration"
 import { SCRIPT_LINK, scriptKey, scriptToken, tasksScript } from "./tasksScript"
 import { inMacApp } from "./MacAccounts"
 import { useOnce } from "./Held"
@@ -91,7 +92,7 @@ export function Spinner() {
 /** Outlook (C109): the mailboxes read by Microsoft's sign-in, each with Remove, and Sign in to add one. */
 export function OutlookMail({ entry }: { entry: Entry }) {
   const [waiting, setWaiting] = useState(false)
-  const boxes = useQuery({ queryKey: ["mail_app_accounts"], queryFn: () => query("mail_app_accounts"), refetchInterval: waiting ? 3000 : false })
+  const boxes = useQuery({ queryKey: ["mail_app_accounts"], queryFn: () => query("mail_app_accounts") as Promise<MailAccount[]>, refetchInterval: waiting ? 3000 : false })
   const forget = useCommand("mail_app_forget", { label: (o) => o.result.message })
   const mine = (boxes.data ?? []).filter((b) => b.provider === "outlook")
   const count = mine.length
@@ -104,7 +105,7 @@ export function OutlookMail({ entry }: { entry: Entry }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {mine.map((b) => (
         <div key={b.address} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>Reading {b.address}</span>
+          <MailboxLine a={b} />
           <button className="btn btn-secondary" onClick={() => forget({ address: b.address })} style={{ fontSize: 12 }}>
             Remove
           </button>
@@ -466,8 +467,9 @@ function ConnectedRow({ c }: { c: Connected }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {c.needs_sign_in ? (
-        // a disconnect undone: its token was forgotten and Undo can't bring a secret back (24 Nov, your answer)
-        <span style={{ fontSize: 13, color: "var(--fr-warn)" }}>Its token was removed when you disconnected: sign in again to read it.</span>
+        // refused or run out, in its own words (23 Dec, the audit), or a disconnect undone: its token was forgotten, and
+        // Undo can't bring a secret back (24 Nov, your answer)
+        <span style={{ fontSize: 13, color: "var(--fr-warn)" }}>{c.last_error ?? "Its token was removed when you disconnected: sign in again to read it."}</span>
       ) : c.reading && !c.last_error ? (
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
           <Spinner />
@@ -504,15 +506,19 @@ function ConnectedRow({ c }: { c: Connected }) {
       {leaving && (
         <div role="alertdialog" aria-label={`Disconnect ${c.name}`} className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: "var(--radius-md)" }}>
           <span style={{ fontSize: 13 }}>
-            Keep {c.made === 1 ? "the to-do" : `the ${c.made} to-dos`} {c.name} brought in, or remove {c.made === 1 ? "it" : "them"} from Friday? Nothing changes in {c.name}.
+            {c.made > 0 ? `Keep ${c.made === 1 ? "the to-do" : `the ${c.made} to-dos`} ${c.name} brought in, or remove ${c.made === 1 ? "it" : "them"} from Friday?` : `Disconnect ${c.name}?`}
+            {/* what's still offered in the Inbox goes either way (23 Dec, the audit: "Keep the 0 to-dos") */}
+            {c.waiting ? ` The ${c.waiting === 1 ? "one waiting in your Inbox goes" : `${c.waiting} waiting in your Inbox go`} too.` : ""} Nothing changes in {c.name}.
           </span>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className="btn btn-secondary" onClick={() => disconnect({ id: c.id, keep: true }).then(() => setLeaving(false))} style={{ fontSize: 12 }}>
-              Keep them
+              {c.made > 0 ? "Keep them" : "Disconnect"}
             </button>
-            <button className="btn btn-secondary" onClick={() => disconnect({ id: c.id, keep: false }).then(() => setLeaving(false))} style={{ fontSize: 12 }}>
-              Remove them
-            </button>
+            {c.made > 0 && (
+              <button className="btn btn-secondary" onClick={() => disconnect({ id: c.id, keep: false }).then(() => setLeaving(false))} style={{ fontSize: 12 }}>
+                Remove them
+              </button>
+            )}
             <button className="fr-link" onClick={() => setLeaving(false)} style={{ fontSize: 12 }}>
               Cancel
             </button>

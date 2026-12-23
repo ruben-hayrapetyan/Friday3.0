@@ -49,6 +49,8 @@ class GitHub:
             answer = self.http.json("GET", "/search/issues", params={"q": q, "per_page": 100, "page": page})
             if not isinstance(answer, dict) or not isinstance(answer.get("items"), list):
                 raise ConnectorError("answer", "GitHub's search came back in a shape Friday doesn't know")
+            if answer.get("incomplete_results"):  # it ran out of time (23 Dec, the audit: the rest were marked done)
+                raise ConnectorError("down", "GitHub's search didn't finish: Friday tries again shortly")
             found += answer["items"]
             if not answer["items"] or len(found) >= int(answer.get("total_count") or 0):
                 break

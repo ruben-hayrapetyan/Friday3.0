@@ -120,9 +120,10 @@ export function keptOnBreakDay(onBreak: boolean, thing: { event: boolean; left_o
 }
 
 /** When planned work is, said as a row says it: on a break day the day's list, not a time ("today's list", "Fri's
- * list"); any other day by `when`. */
+ * list", "Fri, Jan 15's list" further off, as `when` says days); any other day by `when`. */
 export function plannedWords(start: string, today: string, breaks: { start: string; end: string }[], when: (at: string) => string): string {
   const day = start.slice(0, 10)
   if (!breaks.some((b) => b.start <= day && day <= b.end)) return when(start)
-  return day === today ? "today's list" : `${weekday(day)}'s list`
+  if (day === today) return "today's list"
+  return `${day > today && day < addDays(today, 7) ? weekday(day) : dayLabel(day)}'s list`
 }

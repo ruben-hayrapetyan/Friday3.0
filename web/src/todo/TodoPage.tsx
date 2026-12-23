@@ -7,18 +7,19 @@
 // View options keep v22's grouping by when or tag, sorting, done items and the two-line rows with progress bars.
 
 import { Dropdown } from "@/components/fr/Dropdown"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { NavLink, useSearchParams } from "react-router"
 import { type Item, query } from "@/api/client"
 import { Check, Chip, Icon, Seg } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
 import { rememberTogether, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
 import { useClock } from "@/hooks/useClock"
-import { dur, lateBy, named, when } from "@/lib/format"
+import { dur, lateBy, named } from "@/lib/format"
 import { nextBlocks, withoutStepProjects } from "@/lib/todo"
 import { ProjectName, StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { toMin } from "@/lib/time"
@@ -27,7 +28,9 @@ import { pigment } from "@/lib/pigments"
 import { useShell } from "@/shell/ShellContext"
 import { AddBox } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
-import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, OTHER, plural, progress, type SortBy, summary } from "./groups"
+import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, oncePerSeries, OTHER, plural, progress, type SortBy, summary } from "./groups"
+import { useNameClicks } from "./nameClicks"
+import { startBy } from "./startBy"
 import { useTodoView } from "./todoView"
 import { flashRow, listHolding } from "./found"
 import { DuePicker, LengthInput } from "./Pickers"
@@ -62,8 +65,9 @@ function dragPicture(e: React.DragEvent, n: number): void {
   setTimeout(() => tag.remove(), 0)
 }
 
+// the rows there are stay while the list with what's done is read (23 Dec, the audit: they all went, "0 open")
 export const useAllItems = (done: boolean) =>
-  useQuery({ queryKey: ["items", done ? "all" : "todo"], queryFn: () => query("items", { status: done ? "all" : "todo" }) })
+  useQuery({ queryKey: ["items", done ? "all" : "todo"], queryFn: () => query("items", { status: done ? "all" : "todo" }), placeholderData: keepPreviousData })
 
 const LISTS = ["Short term", "Long term", "Due"] as const
 type List = (typeof LISTS)[number]
@@ -99,10 +103,13 @@ export function TodoPage() {
   const found = params.get("found") === "1"
   const list: List = (LISTS as readonly string[]).includes(params.get("list") ?? "") ? (params.get("list") as List) : "Short term"
   // Show done adds what's done, never what you deleted or a repeat's skipped time (11 Dec: deleted ones were listed)
-  const all = (useAllItems(showDone).data ?? []).filter((i) => i.status === "todo" || (showDone && i.status === "done"))
+  const read = useAllItems(showDone)
+  const loaded = !!read.data // nothing is counted, or said to be empty, before it has come
+  const all = (read.data ?? []).filter((i) => i.status === "todo" || (showDone && i.status === "done"))
   const listed = withoutStepProjects(all) // a project made of steps isn't a to-do: its steps are (proposal (h))
-  const items = list === "Due" ? listed.filter(isDueWork) : listed.filter((i) => i.long_term === (list === "Long term"))
   const blocks = useHorizon().data?.blocks ?? []
+  // a repeat once on Due too, as the header counts it (23 Dec, the audit: a daily one was over a hundred rows there)
+  const items = list === "Due" ? oncePerSeries(listed.filter(isDueWork), nextBlocks(blocks, all)) : listed.filter((i) => i.long_term === (list === "Long term"))
   const status = useStatus().data
   const solving = !!status && status.plan_generation !== null && status.plan_generation < status.generation
   const always = by === "Kind" ? (list === "Short term" ? [...KINDS_FIRST.filter((k) => k !== "Exam prep"), OTHER] : [OTHER]) : by === "Tag" ? ["No tag"] : []
@@ -111,17 +118,19 @@ export function TodoPage() {
   const RowOf = compact ? CompactOrSending : RowOrSending
   const added = (id: number) => setFresh((was) => [...was, id])
   const select = (id: number | null) => setParams({ ...(id ? { item: String(id) } : {}), ...(list !== "Short term" ? { list } : {}) }, { replace: true })
-  const pickList = (next: List) => setParams(next === "Short term" ? {} : { list: next }, { replace: true })
+  // another list: what was picked on this one is let go (23 Dec, the audit: a drag there took them along, unseen)
+  const pickList = (next: List) => (setPicked([]), setAnchor(null), setParams(next === "Short term" ? {} : { list: next }, { replace: true }))
   // Several at once: ⌘ (or Ctrl) adds one, Shift a run, ⌘A all shown; a plain click goes back to one task's detail.
   const [picked, setPicked] = useState<number[]>([])
   const [anchor, setAnchor] = useState<number | null>(null)
   // what ⌘A and Shift pick from: not a to-do still being added (its id below 0)
   const order = (list === "Due" ? [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string)).map((i) => i.id) : groups.flatMap((g) => g.items.map((i) => i.id))).filter((id) => id > 0)
-  const pickedItems = items.filter((i) => picked.includes(i.id))
+  const pickedItems = items.filter((i) => picked.includes(i.id)) // those still here: what the bar changes and a drag carries
+  const pickedIds = pickedItems.map((i) => i.id)
   const choose = (id: number, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     const toggle = e.metaKey || e.ctrlKey
     if (!toggle && !e.shiftKey) return (setPicked([]), select(id === selected ? null : id))
-    setPicked(pickWith(order, picked.length ? picked : selected ? [selected] : [], anchor ?? selected, id, toggle, e.shiftKey))
+    setPicked(pickWith(order, pickedIds.length ? pickedIds : selected ? [selected] : [], anchor ?? selected, id, toggle, e.shiftKey))
     setAnchor(id)
     if (selected) select(null)
   }
@@ -158,7 +167,7 @@ export function TodoPage() {
           <Seg options={LISTS} value={list} onPick={pickList} label="List" />
         </span>
         <span className="tnum fr-head-note" style={{ color: "var(--color-neutral-500)" }}>
-          {summary(items)}
+          {loaded && summary(items)}
         </span>
         {copies > 0 && (
           <NavLink to="/inbox" className="fr-pill fr-hover" style={{ fontSize: 12, color: "var(--fr-warn)", textDecoration: "none" }} title="The same task more than once: a message each in your Inbox">
@@ -206,7 +215,7 @@ export function TodoPage() {
           <div data-tour="todo-list" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             {(by === "When" || list === "Due") && <AddBox compact onAdded={added} longTerm={list === "Long term"} placeholder="Add a to-do…" />}
             {list === "Due" ? (
-              <DueList items={items} fresh={fresh} selected={selected} picked={picked} onSelect={choose} Row={RowOf} />
+              <DueList items={loaded ? items : null} fresh={fresh} selected={selected} picked={picked} onSelect={choose} Row={RowOf} />
             ) : (
               groups.map((g) => {
                 const fill = fillFor(by, g.name)
@@ -224,11 +233,11 @@ export function TodoPage() {
                     }}
                     style={{ display: "flex", flexDirection: "column", borderRadius: 6, outline: over === g.name ? "1.5px dashed var(--color-accent)" : undefined, outlineOffset: 4 }}
                   >
-                    <SectionRule name={by === "Kind" && g.name !== "Done" ? plural(g.name) : g.name} items={g.items} />
+                    <SectionRule name={by === "Kind" && g.name !== "Done" ? plural(g.name) : g.name} items={loaded ? g.items : null} />
                     {g.items.map((i, n) => (
                       <div key={i.id} style={{ display: "contents" }}>
                         {i.parent_id != null && g.items[n - 1]?.parent_id !== i.parent_id && <StepsHeading step={i} />}
-                        <RowOf item={i} by={by} headed={i.parent_id != null} fresh={fresh.includes(i.id)} selected={i.id === selected} picked={picked.includes(i.id)} onSelect={(e) => choose(i.id, e)} dragging={draggedIds(i.id, picked)} />
+                        <RowOf item={i} by={by} headed={i.parent_id != null} fresh={fresh.includes(i.id)} selected={i.id === selected} picked={picked.includes(i.id)} onSelect={(e) => choose(i.id, e)} dragging={draggedIds(i.id, pickedIds)} />
                       </div>
                     ))}
                     {fill && <AddBox compact onAdded={added} longTerm={list === "Long term"} fill={fill} placeholder={addHint(by, g.name)} />}
@@ -236,9 +245,10 @@ export function TodoPage() {
                 )
               })
             )}
-            {!groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
+            {!loaded && read.isError && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}><Unread of="your to-dos" error={read.error} /></div>}
+            {loaded && !groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
             <span className="fr-mono" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
-              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; {keyWords("⌘-click", linux)} or Shift-click to pick several; drag one (or one of those picked, and they all go) onto another section to change its kind.
+              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; {keyWords("⌘-click", linux)} or Shift-click to pick several{dragWords(list === "Due" ? "Due" : by)}.
             </span>
           </div>
         </div>
@@ -246,6 +256,13 @@ export function TodoPage() {
       </div>
     </>
   )
+}
+
+/** What dragging a row does in this view, as the page's foot says it: nothing by when, or on Due (23 Dec, the audit:
+ * "to change its kind" was said in every view). */
+function dragWords(by: GroupBy | "Due"): string {
+  if (by !== "Kind" && by !== "Tag") return ""
+  return `; drag one (or one of those picked, and they all go) onto another section to ${by === "Kind" ? "change its kind" : "give it that tag"}`
 }
 
 /** What the Due view lists: work with a due date, not each day's meals and habits (personal's Due page held tasks). */
@@ -263,9 +280,9 @@ export function ExpiresMark() {
 }
 
 /** Every dated task, soonest first, with the now line after the ones already past (personal's Due page). */
-function DueList({ items, fresh, selected, picked, onSelect, Row }: { items: Item[]; fresh: number[]; selected: number | null; picked: number[]; onSelect: (id: number, e: React.MouseEvent | React.KeyboardEvent) => void; Row: (p: RowProps) => React.ReactNode }) {
+function DueList({ items, fresh, selected, picked, onSelect, Row }: { items: Item[] | null; fresh: number[]; selected: number | null; picked: number[]; onSelect: (id: number, e: React.MouseEvent | React.KeyboardEvent) => void; Row: (p: RowProps) => React.ReactNode }) {
   const now = useClock()
-  const sorted = [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string))
+  const sorted = [...(items ?? [])].sort((a, b) => (a.due as string).localeCompare(b.due as string))
   const past = sorted.filter((i) => toMin(i.due as string) < now).length
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
@@ -275,7 +292,7 @@ function DueList({ items, fresh, selected, picked, onSelect, Row }: { items: Ite
           <Row item={i} by="Due" fresh={fresh.includes(i.id)} selected={i.id === selected} picked={picked.includes(i.id)} onSelect={(e) => onSelect(i.id, e)} />
         </div>
       ))}
-      {!sorted.length && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing has a due date.</div>}
+      {items && !sorted.length && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing has a due date.</div>}
     </div>
   )
 }
@@ -301,9 +318,9 @@ function dragFrom(dragging: number[] | undefined, id: number) {
   }
 }
 
-/** A section's head, as personal ruled it: its name, a rule to the edge, how many and how long. */
-function SectionRule({ name, items }: { name: string; items: Item[] }) {
-  const left = items.reduce((s, i) => s + (i.status === "todo" ? (i.remaining_min ?? 0) : 0), 0)
+/** A section's head, as personal ruled it: its name, a rule to the edge, how many and how long (null: not read yet). */
+function SectionRule({ name, items }: { name: string; items: Item[] | null }) {
+  const left = (items ?? []).reduce((s, i) => s + (i.status === "todo" ? (i.remaining_min ?? 0) : 0), 0)
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 9, paddingBottom: 6 }}>
       <span className="fr-mono" style={{ fontSize: 11.5, letterSpacing: "0.16em", textTransform: "uppercase", color: "var(--color-neutral-400)" }}>
@@ -311,7 +328,7 @@ function SectionRule({ name, items }: { name: string; items: Item[] }) {
       </span>
       <span style={{ flex: 1, height: 1, background: "var(--fr-rule)" }} />
       <span className="fr-mono tnum" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
-        {items.length ? `${items.length}${left ? ` · ${dur(left)}` : ""}` : "nothing yet"}
+        {items && (items.length ? `${items.length}${left ? ` · ${dur(left)}` : ""}` : "nothing yet")}
       </span>
     </div>
   )
@@ -358,6 +375,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
   const edit = useCommand("edit", { label: () => "Saved" })
   const [editing, setEditing] = useState<"title" | "due" | "length" | null>(null)
   const [title, setTitle] = useState(item.title)
+  const { pressed, name } = useNameClicks(onSelect, () => (setTitle(item.title), setEditing("title")))
   const inline = (what: "due" | "length") => (e: React.MouseEvent) => (e.stopPropagation(), setEditing(editing === what ? null : what))
   const rename = () => {
     if (title.trim() && title.trim() !== item.title) edit({ id: item.id, title: title.trim() })
@@ -383,7 +401,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
         alignItems: "center",
         minHeight: 28,
         borderRadius: 4,
-        background: picked ? "color-mix(in srgb, var(--color-accent) 22%, transparent)" : selected ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : undefined,
+        background: picked ? "color-mix(in srgb, var(--color-accent) 22%, transparent)" : selected || pressed ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : undefined,
         boxShadow: picked ? "inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent)" : undefined,
         cursor: "pointer",
         opacity: isDone ? 0.55 : 1,
@@ -411,7 +429,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
           />
         ) : (
           <span
-            onDoubleClick={(e) => (e.stopPropagation(), setTitle(item.title), setEditing("title"))}
+            {...name}
             style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: isDone ? "line-through" : undefined, color: item.long_term ? "var(--fr-aged)" : undefined }}
           >
             {named(item.title, item.of)}
@@ -489,7 +507,7 @@ function InlineEditor({ children, onClose }: { children: React.ReactNode; onClos
 /** The plan finishes it after its due, by about this much. */
 function LateTag({ hours }: { hours: number }) {
   return (
-    <span className="fr-tag" title={`The plan finishes this about ${lateBy(hours)} after it's due`} style={{ color: "var(--fr-due)", background: "color-mix(in srgb, var(--fr-now) 14%, transparent)", flex: "none", alignSelf: "flex-start" }}>
+    <span className="fr-tag due" title={`The plan finishes this about ${lateBy(hours)} after it's due`} style={{ flex: "none", alignSelf: "flex-start" }}>
       {lateBy(hours)} late
     </span>
   )
@@ -612,17 +630,16 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
 }
 
 
-/** When to start to finish on time, in words (27 Oct: a bare ⚠ said nothing until you hovered over it): "start now"
- * when that's now or past, else "start by 6pm". Work that will be late says so instead (LateTag). */
+/** When to start to finish on time (startBy.ts). Work that will be late says so instead (LateTag). */
 function StartBy({ alert, today }: { alert: { kind: string; latest_start: string }; today: string }) {
-  const urgent = alert.kind !== "soon"
+  const { tag, title } = startBy(alert, today)
   return (
     <span
       className="fr-tag"
-      title={urgent ? "Start now to finish it on time" : `Start by ${when(alert.latest_start, today)} to finish it on time`}
+      title={title}
       style={{ color: "var(--fr-warn)", background: "color-mix(in srgb, var(--fr-mark) 14%, transparent)", flex: "none", alignSelf: "flex-start", whiteSpace: "nowrap" }}
     >
-      {urgent ? "start now" : `start by ${when(alert.latest_start, today)}`}
+      {tag}
     </span>
   )
 }

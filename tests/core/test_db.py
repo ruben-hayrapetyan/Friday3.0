@@ -32,7 +32,7 @@ def add_item(conn: sqlite3.Connection, **changes: object) -> int:
 def test_schema_creates_every_table(conn: sqlite3.Connection) -> None:
     names = {r["name"] for r in rows(conn, "SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert names == TABLES
-    assert schema_version(conn) == 54
+    assert schema_version(conn) == 56
 
 
 def test_every_table_is_strict_and_has_a_user(conn: sqlite3.Connection) -> None:
@@ -44,7 +44,7 @@ def test_every_table_is_strict_and_has_a_user(conn: sqlite3.Connection) -> None:
 
 def test_reconnecting_does_not_migrate_twice(tmp_path: Path) -> None:
     connect(tmp_path / "friday.db").close()
-    assert schema_version(connect(tmp_path / "friday.db")) == 54
+    assert schema_version(connect(tmp_path / "friday.db")) == 56
 
 
 def test_wal_and_foreign_keys_are_on(conn: sqlite3.Connection) -> None:
@@ -140,7 +140,7 @@ def test_rebuilding_the_log_keeps_undone_links_on_an_existing_database(tmp_path:
     old.execute("UPDATE command_log SET undone_by = 2 WHERE id = 1")
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 54
+    assert schema_version(conn) == 56
     assert one(conn, "SELECT undone_by FROM command_log WHERE id = 1")["undone_by"] == 2
     conn.execute(
         "INSERT INTO command_log (at_utc, actor, command, input, result) VALUES ('x', 'sync:Canvas', 'add', '{}', '{}')"
@@ -229,7 +229,7 @@ def test_migration_6_rereads_waiting_events_fixes_unacceptable_suggestions_and_c
     )
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 54
+    assert schema_version(conn) == 56
     assert one(conn, "SELECT content_hash FROM raw_inputs WHERE id = 1")["content_hash"] == ""
     found = {r["id"]: (r["status"], json.loads(r["input"])) for r in rows(conn, "SELECT * FROM suggestions")}
     assert found[2] == ("pending", {"title": "Meet advisor", "preset": "Errand"})
@@ -492,7 +492,7 @@ def test_migration_50_lets_a_write_move_an_event_and_keeps_every_write_waiting_o
     )
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 54
+    assert schema_version(conn) == 56
     kept = [tuple(r) for r in conn.execute("SELECT * FROM event_writes ORDER BY id")]
     written = (1, 1, item, "save", "Work@group", None, "2026-12-10T14:00Z", 0, None, "2026-12-10T14:01Z")
     waiting = (2, 1, item, "end_repeat", None, "UNTIL=20261231", "2026-12-11T09:00Z", 2, "rate limited", None)
@@ -522,5 +522,74 @@ def test_migration_54_forgets_the_shares_kinds_were_planned_at_and_nothing_else(
         old.execute("INSERT INTO kv (user_id, key, value) VALUES (1, ?, ?)", [key, value])
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 54
+    assert schema_version(conn) == 56
     assert {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM kv")} == kept
+
+
+# Two Fridays opening the database at the same moment, right after an update (23 Dec, the audit: the app's server and an
+# assistant's `fridayd mcp` at login: both ran the new migration, and one stopped with a database error).
+
+
+def at_version(path: Path, monkeypatch: pytest.MonkeyPatch, number: int) -> None:
+    """A database as the version before `number` left it."""
+    real = db.MIGRATIONS
+
+    class Older:
+        def glob(self, pattern: str) -> list[Path]:
+            return [p for p in real.glob(pattern) if db.number_of(p) < number]
+
+    monkeypatch.setattr(db, "MIGRATIONS", Older())
+    connect(path).close()
+    monkeypatch.setattr(db, "MIGRATIONS", real)
+
+
+@pytest.mark.parametrize("number", [1, 50, 54, 56])
+def test_a_migration_another_friday_ran_meanwhile_isnt_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int
+) -> None:
+    path = tmp_path / "friday.db"
+    at_version(path, monkeypatch, number)
+    read_text, first = Path.read_text, [True]
+
+    def other_first(self: Path, *args: object, **kwargs: object) -> str:
+        if self.suffix == ".sql" and first:  # it has seen what's still to run; the other runs all of it now
+            first.clear()
+            connect(path).close()
+        return read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", other_first)
+    conn = connect(path)
+    assert schema_version(conn) == 56
+    ran = [r["name"] for r in rows(conn, "SELECT name FROM schema_migrations")]
+    assert len(ran) == len(set(ran)) == len(list(db.MIGRATIONS.glob("*.sql")))
+
+
+def test_a_migration_that_fails_by_itself_still_stops_friday(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    broken = tmp_path / "migrations"
+    broken.mkdir()
+    (broken / "001_first.sql").write_text("CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;")
+    (broken / "002_bad.sql").write_text("INSERT INTO users (id) VALUES (1), (1);")
+    monkeypatch.setattr(db, "MIGRATIONS", broken)
+    with pytest.raises(sqlite3.IntegrityError, match=r"users\.id"):
+        connect(tmp_path / "friday.db")
+
+
+def test_an_old_database_opened_twice_at_once_notes_what_it_ran_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One from before the names were kept (H236): both fill them in from its number."""
+    path = tmp_path / "friday.db"
+    at_version(path, monkeypatch, 54)
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.execute("DELETE FROM schema_migrations")
+    conn.close()
+    real, first = db.transaction, [True]
+
+    def other_first(conn: sqlite3.Connection):  # type: ignore[no-untyped-def]
+        if first:
+            first.clear()
+            connect(path).close()
+        return real(conn)
+
+    monkeypatch.setattr(db, "transaction", other_first)
+    assert schema_version(connect(path)) == 56

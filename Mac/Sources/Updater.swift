@@ -19,12 +19,11 @@ final class Updater: NSObject, WKScriptMessageHandler {
         }
         // Settings → Shortcuts: the keys from any app changed, or it waits for new ones
         if let body = message.body as? [String: Any], ShortcutKeeper.shared.heard(body) { return }
-        guard let body = message.body as? [String: Any], let action = body["update"] as? String,
-              let path = body["app"] as? String, let staged = Updater.accepted(path, cache: Updater.cache) else { return }
-        switch action {
-        case "install": install(staged, reopen: true)
-        case "atQuit": atQuit = staged
-        default: break
+        guard let body = message.body as? [String: Any], let asked = Updater.asked(body, cache: Updater.cache) else { return }
+        switch asked {
+        case .install(let staged): install(staged, reopen: true)
+        case .atQuit(let staged): atQuit = staged
+        case .drop: atQuit = nil
         }
     }
 
@@ -53,6 +52,21 @@ final class Updater: NSObject, WKScriptMessageHandler {
         let folder = cache.standardizedFileURL.path + "/"
         guard url.lastPathComponent == "Friday.app", url.path.hasPrefix(folder) else { return nil }
         return url
+    }
+
+    /// What the page asks of an update: in now, in when you quit, or not at all after all (you stopped being a test user
+    /// with a test version waiting: it still went in, 23 Dec, the audit). nil for anything Friday doesn't know.
+    enum Asked: Equatable { case install(URL), atQuit(URL), drop }
+
+    nonisolated static func asked(_ body: [String: Any], cache: URL) -> Asked? {
+        guard let action = body["update"] as? String else { return nil }
+        if action == "none" { return .drop }
+        guard let path = body["app"] as? String, let staged = accepted(path, cache: cache) else { return nil }
+        switch action {
+        case "install": return .install(staged)
+        case "atQuit": return .atQuit(staged)
+        default: return nil
+        }
     }
 
     nonisolated static func swapArguments(pid: Int32, app: URL, staged: URL, reopen: Bool) -> [String] {

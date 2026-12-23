@@ -47,7 +47,7 @@ function GapAnswer({ gap, onPick }: { gap: Gap; onPick: (s: Status, minutes?: nu
     if (some !== null) return
     const press = (e: KeyboardEvent) => {
       if ((e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) || document.querySelector('[aria-modal="true"]')) return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return // held down, one press: the next gap is open by then
       const chosen = KEYS[e.key]
       if (!chosen) return
       if (chosen === "partial") setSome(half)

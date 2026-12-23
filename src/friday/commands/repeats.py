@@ -15,7 +15,7 @@ from friday.commands.registry import Ctx, command, query
 from friday.commands.series import calendar_rule, weekdays_rule
 from friday.core.db import rows
 from friday.core.items import FieldError
-from friday.core.recurrence import describe
+from friday.core.recurrence import describe, local_rule
 from friday.core.textnorm import course_tag
 from friday.core.time import clock_time
 from friday.planner.store import area_names
@@ -58,7 +58,7 @@ def pattern(ctx: Ctx, batch: str, instances: list[dict[str, Any]]) -> str:
     rule = calendar_rule(ctx, batch) or seen
     if "FREQ=WEEKLY" in rule and "BYDAY=" not in rule and "BYDAY=" in seen:
         rule += ";BYDAY=" + seen.split("BYDAY=")[1]  # a calendar's plain weekly event is on its first day's weekday
-    words = describe(rule)
+    words = describe(local_rule(rule, ctx.tz))
     first = lead(instances)["fields"]
     if first.get("blocks_time") is False and first.get("start", "").endswith("T00:00"):
         return f"{words}, all day"

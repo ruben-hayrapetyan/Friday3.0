@@ -1,10 +1,9 @@
 // Ask Claude (personal's): say what you want ("move my 5pm to Thursday", "prioritize assignments
 // over readings"), see what Claude would change as Friday's own commands, tick what to keep, and apply. Nothing runs
-// before Apply; applied, the changes undo together. ⌘↩ asks; Esc closes. Opened with `now` (a rule Friday couldn't
-// read, sent with ↩ from Rules), it asks at once. A proposal that adds, moves or clears time says under it whether you
-// have time for it ("can I go to poker Thursday 8 to 11?"), as `components/Fit.tsx` checks it. With "Change calendar
-// events without asking" on (27 Oct), what only adds, moves, repeats or deletes an event applies as the answer comes,
-// with one Undo; the rest still waits for Apply.
+// before Apply; applied, the changes undo together. ⌘↩ asks; Esc closes. A proposal that adds, moves or clears time
+// says under it whether you have time for it ("can I go to poker Thursday 8 to 11?"), as `components/Fit.tsx` checks
+// it. With "Change calendar events without asking" on (27 Oct), what only adds, moves, repeats or deletes an event
+// applies as the answer comes, with one Undo; the rest still waits for Apply.
 
 import { spoken } from "@/lib/aiName"
 import { useAi } from "@/settings/AiConnect"
@@ -15,26 +14,62 @@ import { FIT_COMMANDS, type FitCommand, FitLine } from "@/components/Fit"
 import { Box, Icon, Switch } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { useSettings } from "@/hooks/queries"
-import { runTogether, undoAll, useCommand } from "@/hooks/useCommand"
+import { runTogether, type Together, undoTogether, useCommand } from "@/hooks/useCommand"
+import { inAnotherDialog } from "@/lib/focusTrap"
 import { useShell } from "@/shell/ShellContext"
 import { type Applied, asking, useAsking, waiting } from "./asking"
 import { keyWords, useOnLinux } from "@/host"
+import { useDialogKeys } from "./Dialogs"
 
 /** Claude's proposals you kept, run in order as one change: Undo takes them all back, and one that fails takes back
  * those before it. Whether they all ran. */
 export async function applyActions(actions: Schemas["ProposedAction"][], client: QueryClient, toast: ReturnType<typeof useToast>): Promise<boolean> {
-  const ids = await runActions(actions, client, toast)
-  if (ids === null) return false
-  toast({ message: `Applied ${ids.length} change${ids.length === 1 ? "" : "s"}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+  const did = await runActions(actions, client, toast)
+  if (!did) return false
+  toast({ message: appliedWords(did), action: { label: "Undo", run: () => void undoTogether(client, toast, did) } })
   return true
 }
 
-/** The actions run in order, as `applyActions` runs them: the changes' ids, or null when one failed. */
-async function runActions(actions: Schemas["ProposedAction"][], client: QueryClient, toast: ReturnType<typeof useToast>): Promise<number[] | null> {
-  const ids = await runTogether(client, toast, actions)
-  if (ids) client.invalidateQueries()
-  return ids
+/** The actions run in order, as `applyActions` runs them: what they did, or null when one failed. */
+async function runActions(actions: Schemas["ProposedAction"][], client: QueryClient, toast: ReturnType<typeof useToast>): Promise<Together | null> {
+  const did = await runTogether(client, toast, actions)
+  if (did) client.invalidateQueries()
+  return did
 }
+
+/** What applying did, as it's told: made, tried in What if, or some of each (23 Dec, the audit: in What if it said
+ * "Applied 0 changes"). */
+export function appliedWords({ ids, staged }: Together): string {
+  const changes = (n: number) => `${n} change${n === 1 ? "" : "s"}`
+  if (!staged.length) return `Applied ${changes(ids.length)}`
+  if (ids.length) return `Applied ${changes(ids.length)}, ${staged.length} more in What if`
+  return staged.length === 1 ? "Added to What if" : `Added ${changes(staged.length)} to What if`
+}
+
+/** Asks. The question isn't its window's: that can be closed and opened again before the answer comes, so the answer
+ * goes to `asking`, and whichever window is open then shows it (23 Dec, the audit: it went to the window that asked,
+ * gone by then, and was lost). With none open, it's said. */
+async function putQuestion(text: string, purpose: "anything" | "rule", { auto, ai, client, toast, see }: { auto: boolean; ai: string; client: QueryClient; toast: ReturnType<typeof useToast>; see: () => void }): Promise<void> {
+  const { id, signal } = asking.begin(text, purpose)
+  try {
+    const { result } = await command("ask_claude", { text, purpose }, { signal })
+    if (!asking.awaits(id)) return // stopped, or another asked since
+    const now = withoutAsking(result.actions, auto)
+    const did = now.length ? await runActions(now.map((i) => result.actions[i]), client, toast) : null // null too when they failed and were taken back: yours to apply
+    // the window's own Undo goes when it closes; this one stays
+    if (did) toast({ message: did.staged.length && !did.ids.length ? "Added to What if without asking" : `Changed ${now.length === 1 ? "an event" : `${now.length} events`} without asking`, action: { label: "Undo", run: () => void undoTogether(client, toast, did) } })
+    asking.settle(id, result, did ? { at: now, ...did } : undefined)
+    // you closed the window to keep working: say it's here, and open it again on a click
+    if (!asking.isOpen()) toast({ message: `${ai} answered “${shortened(text)}”`, action: { label: "See it", run: see } })
+  } catch (e) {
+    if (signal.aborted) return // you stopped waiting
+    const said = errorWords(e)
+    asking.fail(id, said)
+    if (!asking.isOpen()) toast({ message: `${ai} couldn't answer: ${said}`, tone: "error" })
+  }
+}
+
+const shortened = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text)
 
 /** Which of Claude's proposals apply as the answer comes: those that only change calendar events, when you said so. */
 export function withoutAsking(actions: Schemas["ProposedAction"][], on: boolean): number[] {
@@ -44,20 +79,25 @@ export function withoutAsking(actions: Schemas["ProposedAction"][], on: boolean)
 /** What to tick at first: everything that would run, but what already ran or can't. */
 export const ticked = (actions: Schemas["ProposedAction"][], now: number[] = []) => actions.map((a, i) => (a.error || now.includes(i) ? -1 : i)).filter((i) => i >= 0)
 
+/** What's ticked, each once and in the answer's order: the order they run in. */
+const inOrder = (kept: number[]) => [...new Set(kept)].sort((a, b) => a - b)
+
 export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
   const linux = useOnLinux()
   const { ask, askClaude } = useShell()
   const client = useQueryClient()
   const toast = useToast()
-  // A question asked earlier and answered while the window was closed, or still being thought about, comes back here
-  const earlier = asking.get()
-  const resumed = earlier && (!ask?.text || ask.text === earlier.text) ? earlier : null
-  const [text, setText] = useState(ask?.text || resumed?.text || "")
-  const [error, setError] = useState<string | null>(resumed?.state === "failed" ? resumed.error ?? null : null)
-  const [answer, setAnswer] = useState<Schemas["AskClaudeOut"] | null>(resumed?.state === "answered" ? resumed.answer ?? null : null)
-  const [kept, setKept] = useState<number[]>(resumed?.answer ? ticked(resumed.answer.actions, resumed.applied?.at) : [])
+  // a question asked earlier and answered while the window was closed, or still being thought about, comes back here
+  const [text, setText] = useState(ask?.text || asking.get()?.text || "")
+  const [error, setError] = useState<string | null>(null)
+  const [answer, setAnswer] = useState<Schemas["AskClaudeOut"] | null>(null)
+  const [kept, setKept] = useState<number[]>([])
+  const [done, setDone] = useState<Applied | null>(null) // applied without asking
+  const purpose = ask?.purpose ?? "anything"
   const flight = useAsking()
-  const busy = flight?.state === "asking"
+  const mine = !!flight && flight.text === text && flight.purpose === purpose
+  const busy = mine && flight.state === "asking"
+  const other = flight && !mine && flight.state !== "stopped" ? flight : null // about other words than the ones here
   const [, tick] = useState(0)
   useEffect(() => {
     if (!busy) return
@@ -66,63 +106,39 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
   }, [busy])
   useEffect(() => {
     asking.open(true)
-    if (resumed && resumed.state !== "asking") asking.clear() // shown now: not kept to show again
     return () => void asking.open(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const [done, setDone] = useState<Applied | null>(resumed?.applied ?? null) // applied without asking
+  useEffect(() => {
+    if (!ask?.text) return
+    setText(ask.text) // opened again on other words while it's open ("See it")
+    setAnswer(null)
+    setError(null)
+  }, [ask])
+  useEffect(() => {
+    if (!mine || flight.state === "asking") return
+    if (flight.state !== "stopped") {
+      setAnswer(flight.answer ?? null)
+      setError(flight.error ?? null)
+      setDone(flight.applied ?? null)
+      setKept(flight.answer ? ticked(flight.answer.actions, flight.applied?.at) : [])
+    }
+    asking.clear() // shown now: not kept to show again
+  }, [flight, mine])
   const field = useRef<HTMLTextAreaElement>(null)
-  const purpose = ask?.purpose ?? "anything"
   const claude = (useSettings().data as { claude?: { events_without_asking?: boolean } } | undefined)?.claude
   const auto = !!claude?.events_without_asking
   const ai = useAi().name
   const saveSetting = useCommand("settings_set", { label: () => (auto ? `${ai} asks before changing events` : `${ai} changes events without asking`) })
+  const box = useDialogKeys(onClose)
   useEffect(() => field.current?.focus(), [])
-  const run = async () => {
+  const run = () => {
     if (!text.trim() || busy) return
     setError(null)
-    const { id, signal } = asking.begin(text, purpose)
-    try {
-      const out = await command("ask_claude", { text, purpose }, { signal })
-      if (asking.get()?.id !== id || asking.get()?.state !== "asking") return // stopped, or asked again since
-      asking.settle(id, out.result)
-      const now = withoutAsking(out.result.actions, auto)
-      setAnswer(out.result)
-      setDone(null)
-      setKept(ticked(out.result.actions, now))
-      if (now.length) {
-        const ids = await runActions(now.map((i) => out.result.actions[i]), client, toast)
-        if (ids) {
-          setDone({ at: now, ids })
-          asking.applied(id, { at: now, ids }) // a window opened on this answer later shows them done
-          // the dialog's own Undo goes when it closes; this one stays
-          toast({ message: `Changed ${now.length === 1 ? "an event" : `${now.length} events`} without asking`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
-        }
-        else setKept((was) => [...was, ...now].sort((a, b) => a - b)) // they failed and were taken back: yours to apply
-      }
-      if (!asking.isOpen()) {
-        // you closed the window to keep working: say it's here, and open it again on a click
-        toast({ message: `${ai} answered “${text.length > 40 ? `${text.slice(0, 40)}…` : text}”`, action: { label: "See it", run: () => askClaude(text, purpose) } })
-      } else asking.clear()
-    } catch (e) {
-      if (signal.aborted) return // you stopped waiting
-      const said = errorWords(e)
-      asking.fail(id, said)
-      if (!asking.isOpen()) toast({ message: `${ai} couldn't answer: ${said}`, tone: "error" })
-      else asking.clear()
-      setError(said)
-    }
+    setAnswer(null)
+    void putQuestion(text, purpose, { auto, ai, client, toast, see: () => askClaude(text, purpose) })
   }
   const seconds = flight && busy ? (Date.now() - flight.began) / 1000 : 0
   const wait = waiting(seconds, spoken(ai))
-  const asked = useRef(false)
-  useEffect(() => {
-    if (ask?.now && !asked.current) {
-      asked.current = true
-      run()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   const [applying, setApplying] = useState(false)
   const apply = async () => {
     if (!answer || applying) return // a second click or ⌘↩ doesn't apply it twice
@@ -131,20 +147,32 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
     setApplying(false)
     if (ok) onClose()
   }
+  const [undoing, setUndoing] = useState(false)
+  const undoDone = async () => {
+    if (!done || undoing) return
+    setUndoing(true)
+    const out = await undoTogether(client, toast, { ids: done.ids, staged: done.staged ?? [] })
+    setUndoing(false)
+    if (!out) return // refused: it still stands
+    setKept((was) => inOrder([...was, ...done.at]))
+    setDone(null)
+  }
+  // ⌘↩ wherever the focus is: the button you pressed is gone while it asks
+  const go = useRef(run)
+  go.current = () => (answer && kept.length ? void apply() : run())
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || !box.current || inAnotherDialog(box.current)) return
+      e.preventDefault()
+      go.current()
+    }
+    window.addEventListener("keydown", press)
+    return () => window.removeEventListener("keydown", press)
+  }, [box])
   return (
     <div className="fr-scrim" style={{ alignItems: "flex-start", padding: "70px 24px 24px" }}>
       <div onClick={onClose} style={{ position: "absolute", inset: 0 }} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Ask ${ai}`}
-        className="fr-float fr-dialog"
-        style={{ width: "min(640px, 100%)" }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onClose()
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), answer && kept.length ? apply() : run())
-        }}
-      >
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Ask ${ai}`} className="fr-float fr-dialog" style={{ width: "min(640px, 100%)", outline: "none" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Icon name="sparkle" size={18} style={{ color: "var(--color-accent-300)" }} />
           <span className="fr-h" style={{ fontSize: 22, flex: 1 }}>
@@ -187,6 +215,20 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {busy && wait.note && <span className="fr-kicker">{wait.note}</span>}
+        {other && (
+          <span className="fr-kicker" role="status">
+            {other.state === "asking" ? (
+              `Still answering “${shortened(other.text)}”. Asking this stops it.`
+            ) : (
+              <>
+                {other.state === "answered" ? `${ai} answered` : `${ai} couldn't answer`} “{shortened(other.text)}”{" "}
+                <button className="fr-link" onClick={() => askClaude(other.text, other.purpose)}>
+                  See it
+                </button>
+              </>
+            )}
+          </span>
+        )}
         {error && <span style={{ color: "var(--fr-due)" }}>{error}</span>}
         {answer && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -200,7 +242,7 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
                     <Icon name="check-circle" fill size={16} style={{ color: "var(--color-accent-300)" }} />
                     <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                       <span>{a.sentence}</span>
-                      <span className="fr-kicker">Done: a change to your calendar</span>
+                      <span className="fr-kicker">{done.staged?.some((c) => c.command === a.command) ? "In What if: not on your calendar yet" : "Done: a change to your calendar"}</span>
                     </span>
                   </div>
                 )
@@ -211,7 +253,8 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
                 <button
                   className="fr-plain fr-hover"
                   disabled={!!a.error}
-                  onClick={() => setKept(on ? kept.filter((k) => k !== i) : [...kept, i])}
+                  aria-pressed={on}
+                  onClick={() => setKept(on ? kept.filter((k) => k !== i) : inOrder([...kept, i]))}
                   style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr)", gap: 10, alignItems: "start", padding: 10, borderRadius: "var(--radius-md)", opacity: a.error ? 0.6 : 1 }}
                 >
                   <Box on={on} />
@@ -232,7 +275,7 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
             })}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {done && (
-                <button className="btn btn-secondary" onClick={async () => (await undoAll(client, toast, done.ids), setKept((was) => [...was, ...done.at].sort((a, b) => a - b)), setDone(null))}>
+                <button className="btn btn-secondary" onClick={undoDone} disabled={undoing}>
                   <Icon name="arrow-counter-clockwise" />
                   Undo {done.at.length === 1 ? "the change" : `the ${done.at.length} changes`} made
                 </button>

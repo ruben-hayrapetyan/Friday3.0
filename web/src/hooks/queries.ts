@@ -1,6 +1,6 @@
 // Server state (DESIGN §18.2). Keys start with the query's name so server events can refresh them by name.
 
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { type Block, query } from "@/api/client"
 import { GHOSTS } from "@/api/events"
 import { usePending } from "@/plan/pending"
@@ -50,8 +50,8 @@ export const useExams = () => useQuery({ queryKey: ["exams"], queryFn: () => que
 // The keys, kept per period: what reads or changes the cache by hand uses these (now/instant.ts), not ["meals"].
 export const sleepKey = (weeks = 2) => ["sleep", weeks] as const
 export const mealsKey = (weeks = 2) => ["meals", weeks] as const
-export const useSleep = (weeks = 2) => useQuery({ queryKey: sleepKey(weeks), queryFn: () => query("sleep", { weeks }), refetchInterval: 60_000 })
-export const useMeals = (weeks = 2) => useQuery({ queryKey: mealsKey(weeks), queryFn: () => query("meals", { weeks }), refetchInterval: 60_000 })
+export const useSleep = (weeks = 2) => useQuery({ queryKey: sleepKey(weeks), queryFn: () => query("sleep", { weeks }), refetchInterval: 60_000, placeholderData: keepPreviousData })
+export const useMeals = (weeks = 2) => useQuery({ queryKey: mealsKey(weeks), queryFn: () => query("meals", { weeks }), refetchInterval: 60_000, placeholderData: keepPreviousData })
 
 export const useLoad = (weeks: number) =>
   useQuery({ queryKey: ["load", weeks], queryFn: () => query("load", { weeks }), retry: false })

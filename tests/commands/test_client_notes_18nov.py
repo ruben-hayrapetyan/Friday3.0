@@ -21,7 +21,7 @@ from friday.commands import decisions
 from friday.core.time import parse_local, parse_utc, to_utc
 from friday.engine.cpsat_deadlines import FIXED_EFFORT
 from friday.planner import service
-from tests.commands.helpers import TZ, App, new_app
+from tests.commands.helpers import QUICK_ENGINE, TZ, App, new_app
 
 # The week as a quick sweep found it: the plan has only the draft late, the quick estimate with the lock had t8 late.
 TASKS = [
@@ -61,6 +61,9 @@ def asked(app: App, kind: str) -> list[dict]:
 
 def test_a_locked_overdue_draft_isnt_said_to_make_work_late_when_nothing_else_is(tmp_path: Path) -> None:
     app = new_app(tmp_path, now="2026-11-18T09:00", horizon_days=14)
+    # Searched for as long as people's Fridays search a full week: the tests' short search leaves t8 8.5 h late
+    whole = {k: v for k, v in QUICK_ENGINE.items() if not k.startswith("fallback_overload")}
+    app.do("settings_set", key="engine", value=whole)
     draft = overdue_draft(app)
     for title, minutes, due in TASKS:
         app.do("add", title=title, duration_min=minutes, due=due)

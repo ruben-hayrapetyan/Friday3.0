@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from friday.core.settings import TextSettings
@@ -75,3 +77,22 @@ def test_a_course_title_names_its_tag_spelled_as_you_already_spell_it() -> None:
     assert course_tag("CS 2110 A5: Graphs", []) == "CS 2110"
     assert course_tag("MATH2940 HW 8", ["Math 2940"]) == "Math 2940"
     assert course_tag("Laundry", ["CS 2110"]) is None
+
+
+# What looks like a digit and isn't a number: str.isdigit() says yes, int() breaks (23 Dec: the audit and a simulated
+# person both met it: a to-do called "❶ first" couldn't be added, and a calendar with one couldn't be read).
+LOOKS_LIKE_A_DIGIT = ["❶", "²", "①", "x²", "⑴", "₂", "𝟜", "٣", "½", "Ⅳ", "一"]
+
+
+@pytest.mark.parametrize("sign", LOOKS_LIKE_A_DIGIT)
+def test_a_sign_that_only_looks_like_a_digit_stays_as_it_is(sign: str) -> None:
+    words = norm(f"Part {sign} essay", RULES)
+    assert "essay" in words
+    assert norm(f"Part {sign} essay", RULES) == words
+
+
+def test_nothing_reads_a_number_by_isdigit() -> None:
+    """str.isdecimal() is what int() reads; isdigit() also says yes to the signs above."""
+    src = Path(__file__).resolve().parents[2] / "src" / "friday"
+    found = [str(p.relative_to(src)) for p in src.rglob("*.py") if ".isdigit()" in p.read_text()]
+    assert not found, f"use isdecimal(): {found}"

@@ -148,7 +148,7 @@ describe("steps waiting for one that has no room", () => {
     expect(await screen.findByText("Write it up waits for it: it has no room before its due, so it isn't planned.")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Drop Cram the whole thing" })).toBeTruthy()
     // at once, before Friday answers (20 Dec, goal 3: "every action shows at once")
-    const held = holdCommand("step_any_time")
+    const held = holdCommand("go_on_without")
     try {
       await user.click(screen.getByRole("button", { name: "Let it go on without it" }))
       await waitFor(() => expect(screen.queryByText(/^Write it up waits for it/)).toBeNull(), { timeout: 1500 })
@@ -156,7 +156,12 @@ describe("steps waiting for one that has no room", () => {
       held.release()
       held.restore()
     }
-    expect((await waitForSent("step_any_time")).body).toEqual({ id: write, any_time: true })
+    // said of the one they wait for, so each of several goes (23 Dec, the audit: only the first did)
+    expect((await waitForSent("go_on_without")).body).toEqual({ id: cram })
+    await waitFor(async () => {
+      const [project] = (await friday.q<{ item: { id: number }; waits: Record<string, number[]> }[]>("projects")).filter((p) => p.item.id === made.item.id)
+      expect(project.waits[write]).toEqual([])
+    })
     await friday.c("drop", { id: made.item.id })
   })
 
@@ -310,6 +315,17 @@ describe("Friday's questions", () => {
     await gone("Weigh your rules the way you plan")
   })
 
+  /** Answered: the next day asked about is up, if there is one (23 Dec, the audit: it stayed hidden until you left the
+   * Inbox, and these waited for no question at all). */
+  const answeredDay = async (id: number) => {
+    const left = await waitFor(async () => {
+      const { comparisons } = await friday.q<{ comparisons: { id: number }[] }>("questions")
+      expect(comparisons.some((c) => c.id === id)).toBe(false)
+      return comparisons.length
+    })
+    await waitFor(() => expect(rows().filter((r) => r.textContent?.includes("Which version of the day looks better?"))).toHaveLength(Math.min(1, left)))
+  }
+
   it("asks which of two versions of a day looks better, and skips it", async () => {
     const { user } = await openInbox()
     await user.click(await findRow("Which version of the day looks better?"))
@@ -322,8 +338,9 @@ describe("Friday's questions", () => {
     // the same in both, or where it is in the other (which the sample's two versions have depends on its plan)
     expect([...document.querySelectorAll("[title]")].some((e) => /the same in both|in the other version\)$/.test(e.getAttribute("title") ?? ""))).toBe(true)
     await user.click(screen.getByRole("button", { name: "Skip" }))
-    expect((await waitForSent("compare_answer")).body).toMatchObject({ answer: "skip" })
-    await gone("Which version of the day looks better?")
+    const skipped = (await waitForSent("compare_answer")).body as { id: number }
+    expect(skipped).toMatchObject({ answer: "skip" })
+    await answeredDay(skipped.id)
   })
 
   it("picks the version of a day you'd rather have", async () => {
@@ -333,8 +350,9 @@ describe("Friday's questions", () => {
     if (!compare) return // Friday had one day to ask about, answered above
     await user.click(compare)
     await user.click(await screen.findByRole("button", { name: "Pick B" }))
-    expect((await waitForSent("compare_answer")).body).toMatchObject({ answer: "b" })
-    await gone("Which version of the day looks better?")
+    const picked = (await waitForSent("compare_answer")).body as { id: number }
+    expect(picked).toMatchObject({ answer: "b" })
+    await answeredDay(picked.id)
   })
 
   it("asks about your meals: a length, a time, and one you skip", { timeout: 60_000 }, async () => {

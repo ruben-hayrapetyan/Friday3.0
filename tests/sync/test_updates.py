@@ -4,6 +4,7 @@ disk image (on a Mac). The network is a stand-in throughout."""
 
 import errno
 import hashlib
+import http.client
 import io
 import json
 import shutil
@@ -252,3 +253,66 @@ def test_a_test_user_with_no_test_version_out_is_offered_nothing_of_everyones() 
     only for feeds from before the lines, and everyone's higher number says nothing of test users' line."""
     feed = lined("0.9.5.0", "0.9.4.0") | {"test_user": "Ana"}
     assert updates.newer(feed, "0.9.0.1") == []
+
+
+@pytest.mark.parametrize("said", ["its length", "in pieces"])
+def test_a_download_ended_early_says_it_didnt_finish(tmp_path: Path, said: str) -> None:
+    """23 Dec, the audit: a connection closed cleanly part way gave a short file and no error, said as "isn't the file
+    the site published", which reads as tampering. One sent in pieces ends in an error of its own."""
+
+    class Answer(io.BytesIO):
+        headers = {"Content-Length": str(len(IMAGE) + 700)} if said == "its length" else {}
+
+        def read(self, size: int = -1) -> bytes:  # type: ignore[override]
+            chunk = super().read(size)
+            if not chunk and said == "in pieces":
+                raise http.client.IncompleteRead(b"")
+            return chunk
+
+    with pytest.raises(UpdateError, match="didn't finish; check the connection"):
+        updates.download(entry(), tmp_path, opener=lambda request, timeout: Answer(IMAGE))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_whole_download_of_another_file_is_still_said_to_be_one(tmp_path: Path) -> None:
+    class Answer(io.BytesIO):
+        headers = {"Content-Length": "14"}
+
+    with pytest.raises(UpdateError, match="checksum differs"):
+        updates.download(entry(), tmp_path, opener=lambda request, timeout: Answer(b"something else"))
+
+
+def test_a_full_disk_while_unpacking_is_said_as_one_and_leaves_nothing(tmp_path: Path) -> None:
+    class NoRoom(Hdiutil):
+        def __call__(self, command: list[str], **kwargs: object) -> None:
+            super().__call__(command, **kwargs)
+            if command[0] == "ditto":  # half of it copied
+                raise subprocess.CalledProcessError(1, command, stderr=b"ditto: /x/Friday: No space left on device")
+
+    with pytest.raises(UpdateError, match="disk is full; free some space and press Update again"):
+        updates.unpack(tmp_path / "Friday.dmg", tmp_path / "out", run=NoRoom(contents(tmp_path, with_friday=True)))
+    assert not (tmp_path / "out" / "Friday.app").exists()
+
+
+def test_a_copy_that_failed_half_way_leaves_nothing(tmp_path: Path) -> None:
+    class Broken(Hdiutil):
+        def __call__(self, command: list[str], **kwargs: object) -> None:
+            super().__call__(command, **kwargs)
+            if command[0] == "ditto":
+                raise subprocess.TimeoutExpired(command, 600)
+
+    with pytest.raises(UpdateError, match="press Update to try again"):
+        updates.unpack(tmp_path / "Friday.dmg", tmp_path / "out", run=Broken(contents(tmp_path, with_friday=True)))
+    assert not (tmp_path / "out" / "Friday.app").exists()
+
+
+def test_a_lower_version_that_cant_open_your_data_isnt_offered() -> None:
+    """23 Dec, the audit: leaving the test users, you were offered everyone's 0.8.2.0, which stops at a setting it
+    doesn't know (your shortcuts) and never starts. Held until everyone's version is a later one."""
+    feed = lined("0.9.3.1", "0.8.2.0", "0.8.1.0")
+    assert updates.newer(feed, "0.9.3.1", test_user=False, newer_data=True) == []
+    assert [v["version"] for v in updates.newer(feed, "0.9.3.1", test_user=False)] == ["0.8.2.0"]
+    next_one = lined("0.9.3.1", "0.8.3.0", "0.8.2.0")
+    assert [v["version"] for v in updates.newer(next_one, "0.9.3.1", test_user=False, newer_data=True)] == ["0.8.3.0"]
+    joining = lined("0.9.3.1", "0.8.3.0")  # going up is never held
+    assert [v["version"] for v in updates.newer(joining, "0.8.3.0", test_user=True, newer_data=True)] == ["0.9.3.1"]

@@ -4,16 +4,18 @@ replan starts afresh with its weights, for a week) and counts as a comparison yo
 learns what you like (DESIGN §21)."""
 
 import json
+from collections.abc import Mapping
+from typing import Any
 
 from friday.api.commands import Changed, OneWayOut, OtherWay, OtherWayInput, OtherWayPickInput, OtherWaysOut
 from friday.api.types import Empty
-from friday.commands.fields import require_item
+from friday.commands.owners import hours_by_name
 from friday.commands.queries import block_out
 from friday.commands.registry import Ctx, command, query
 from friday.core.time import format_utc, parse_utc
 from friday.planner.assemble import AssembledPlan
 from friday.planner.learning import learnable
-from friday.planner.snapshot import take_snapshot
+from friday.planner.snapshot import at_your_weights, read_snapshot, take_snapshot
 from friday.planner.store import current_plan, kv_get
 from friday.planner.views import WAY_TRIES, signature
 from friday.planner.views import other_way as find_way
@@ -26,9 +28,10 @@ WAYS = 2  # ways shown
 @query("other_ways")
 def other_ways(ctx: Ctx, inp: Empty) -> OtherWaysOut:
     """Two other ways to plan what you have, each made afresh; nothing is saved."""
-    current = current_totals(ctx)
+    yours = current_report(ctx)
     found = find_ways(take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id))
-    return OtherWaysOut(current=current, ways=[way_out(ctx, current, w, seed, plan) for w, seed, plan in found])
+    ways = [way_out(ctx, yours, w, seed, plan) for w, seed, plan in found]
+    return OtherWaysOut(current=yours.get("rule_totals", {}), ways=ways)
 
 
 @query("other_way")
@@ -38,27 +41,33 @@ def other_way(ctx: Ctx, inp: OtherWayInput) -> OneWayOut:
     snapshot = take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
     weights, plan = find_way(snapshot, inp.seed)
     yours = signature(plan.blocks) == signature(snapshot.plan_blocks)
-    way = None if yours else way_out(ctx, current_totals(ctx), weights, inp.seed, plan)
+    way = None if yours else way_out(ctx, current_report(ctx), weights, inp.seed, plan)
     return OneWayOut(way=way, tries=WAY_TRIES, wanted=WAYS)
 
 
-def current_totals(ctx: Ctx) -> dict[str, int]:
+def current_report(ctx: Ctx) -> dict[str, Any]:
     saved = current_plan(ctx.conn, ctx.user_id)
-    return json.loads(saved["report"]).get("rule_totals", {}) if saved else {}
+    return json.loads(saved["report"]) if saved else {}
 
 
-def way_out(ctx: Ctx, current: dict[str, int], weights: dict[str, float], seed: int, plan: AssembledPlan) -> OtherWay:
-    totals = plan.report.get("rule_totals", {})
-    late = plan.report.get("late_hours", {})
+def way_out(ctx: Ctx, yours: dict[str, Any], weights: dict[str, float], seed: int, plan: AssembledPlan) -> OtherWay:
+    """A way beside your plan, given by its report. Each was made with weights of its own, so both are read at the ones
+    you set (23 Dec, the audit: a way with your very sittings was described as "Fewer, longer sittings")."""
+    rules, scale = learnable(ctx.settings), ctx.settings["engine"].scale
+    mine, theirs = (
+        at_your_weights(made.get("rule_totals", {}), rules, scale, made.get("weighed", {}))
+        for made in (yours, plan.report)
+    )
+    late = {int(k): v for k, v in plan.report.get("late_hours", {}).items()}
     return OtherWay(
         weights=weights,
         seed=seed,
-        summary=difference(current, totals, learnable(ctx.settings)),
+        summary=difference(mine, theirs, rules),
         blocks=[block_out(ctx, b.item_id, b.start_utc, b.end_utc) for b in plan.blocks],
         hours=round(sum(b.end_utc - b.start_utc for b in plan.blocks) / 60, 1),
         sessions=len(plan.blocks),
-        late={require_item(ctx, int(k)).title: v for k, v in late.items()},
-        rule_totals=totals,
+        late=hours_by_name(ctx, late),
+        rule_totals=plan.report.get("rule_totals", {}),
         signature=signature(plan.blocks),
     )
 
@@ -89,9 +98,19 @@ PHRASES = {
 }
 
 
-def difference(current: dict[str, int], other: dict[str, int], rules: tuple[str, ...]) -> str:
+ROUNDING = 0.02  # a rule's cost this near your plan's is the same cost, weighed and rounded another way
+
+
+def difference(current: Mapping[str, float], other: Mapping[str, float], rules: tuple[str, ...]) -> str:
     """What a way gains and gives up against your plan: the two rules it changes most each way, in words."""
-    changes = sorted(((other.get(r, 0) - current.get(r, 0), r) for r in rules if r in PHRASES), key=lambda c: c[0])
+    costs_of = lambda r: (current.get(r, 0), other.get(r, 0))  # noqa: E731
+    changes = sorted(
+        (theirs - mine, r)
+        for r in rules
+        if r in PHRASES
+        for mine, theirs in [costs_of(r)]
+        if abs(theirs - mine) > ROUNDING * max(mine, theirs)
+    )
     gains = [PHRASES[r][0] for d, r in changes if d < 0][:2]
     costs = [PHRASES[r][1] for d, r in reversed(changes) if d > 0][:2]
     if not gains and not costs:
@@ -112,19 +131,21 @@ def other_way_pick(ctx: Ctx, inp: OtherWayPickInput) -> Changed:
         old = before["weights"]
         weights = {r: old.get(r, 1.0) * inp.weights.get(r, 1.0) for r in {*old, *inp.weights}}
         seed += before.get("seed", 0)
+    now = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id).weighed  # before this pick: the way was made on top of it
     ctx.db.upsert(
         "kv",
         {"user_id": ctx.user_id, "key": "other_way"},
         {"value": json.dumps({"weights": weights, "seed": seed, "until": until})},
     )
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "next_cold"}, {"value": json.dumps(True)})
-    saved = current_plan(ctx.conn, ctx.user_id)
-    current = json.loads(saved["report"]).get("rule_totals", {}) if saved else {}
+    current = current_report(ctx)
     scale = ctx.settings["engine"].scale
     rules = learnable(ctx.settings)
 
-    def features(totals: dict[str, int]) -> str:
-        return json.dumps({"rules": {r: totals.get(r, 0) / scale for r in rules}})
+    def features(totals: dict[str, int], times: dict[str, float]) -> str:
+        return json.dumps({"rules": at_your_weights(totals, rules, scale, times)})
+
+    way = {r: now.get(r, 1.0) * inp.weights.get(r, 1.0) for r in rules}
 
     ctx.db.insert(
         "comparisons",
@@ -132,8 +153,8 @@ def other_way_pick(ctx: Ctx, inp: OtherWayPickInput) -> Changed:
             "asked_utc": ctx.now_text,
             "plan_a": "{}",
             "plan_b": "{}",
-            "features_a": features(inp.rule_totals),
-            "features_b": features(current),
+            "features_a": features(inp.rule_totals, way),
+            "features_b": features(current.get("rule_totals", {}), current.get("weighed", now)),
             "answer": "a",
             "answered_utc": ctx.now_text,
             "source": "question",

@@ -4,6 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { fromMin, toMin } from "@/lib/time"
+import { answer } from "@/settings/screen.test.helpers"
 import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 
 type Suggestion = { id: number; command: string; input: Record<string, unknown> }
@@ -89,6 +90,20 @@ describe("the Inbox", () => {
     expect(screen.getByText(/Accepting adds it and Friday plans it/)).toBeTruthy()
   })
 
+  it("says why one is less sure: its words name another day (23 Dec, the audit)", async () => {
+    type Row = { input: { title?: string }; confidence: number; quotes: Record<string, string> }
+    const inbox = await friday.q<{ suggestions: Row[] }>("inbox")
+    const suggestions = inbox.suggestions.map((s) => (s.input.title === "PHYS 1112 practice prelim" ? { ...s, confidence: 0.4, quotes: { ...s.quotes, doubt: "the words don't say Tue, Nov 17" } } : s))
+    const undo = answer("inbox", () => ({ json: { ...inbox, suggestions } }))
+    try {
+      const { user } = await openInbox()
+      await user.click(await findRow("PHYS 1112 practice prelim"))
+      expect((await screen.findByText(/Found in Practice prelim posted, Gmail/)).textContent).toContain("40% sure: the words don't say Tue, Nov 17")
+    } finally {
+      undo()
+    }
+  })
+
   it("edits a suggestion's fields, then accepts it with the edits", async () => {
     const { user } = await openInbox()
     await user.click(await findRow("PHYS 1112 practice prelim"))
@@ -110,14 +125,15 @@ describe("the Inbox", () => {
     const sent = await waitForSent("suggestion_accept")
     expect(sent.body).toMatchObject({ id: 151, edits: { title: "Practice prelim 2", preset: "Exam prep", duration_min: 180 } })
     // it stays in the list, grayed and said Accepted, and the next message opens
-    await waitFor(() => expect(row("PHYS 1112 practice prelim").textContent).toContain("Accepted"))
-    expect(current()).not.toBe(row("PHYS 1112 practice prelim"))
+    // (as you accepted it: its row kept the title it was read with until 23 Dec, the audit)
+    await waitFor(() => expect(row("Practice prelim 2").textContent).toContain("Accepted"))
+    expect(current()).not.toBe(row("Practice prelim 2"))
     // shown at once; Friday saves it just after
     await waitFor(async () => expect((await friday.q<Inbox>("inbox")).suggestions.map((s) => s.id)).not.toContain(151))
     const items = await friday.q<{ title: string; duration_min: number | null }[]>("items")
     expect(items.find((i) => i.title === "Practice prelim 2")?.duration_min).toBe(180)
     // opened again: what happened, and Undo to answer it again
-    await user.click(row("PHYS 1112 practice prelim"))
+    await user.click(row("Practice prelim 2"))
     const said = await screen.findByText("Accepted. It's in your plan.")
     await user.click(within(said.parentElement as HTMLElement).getByRole("button", { name: "Undo" }))
     await waitForSent("undo")

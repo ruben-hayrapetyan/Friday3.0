@@ -67,9 +67,12 @@ HARNESS = Harness(
     token="github_pat_stand-in-not-a-real-token",  # not shaped like a real one: no scanner takes it for a leak
     fake=FakeGitHub,
     add=lambda fake, title, due=None, minutes=None: fake.add(title, due),
-    move=lambda fake, item, due: fake.items[item].update(milestone={"title": "v2.0", "due_on": f"{due}T07:00:00Z"}),
+    move=lambda fake, item, due: fake.items[item].update(
+        milestone={"title": "v2.0", "due_on": due and f"{due}T07:00:00Z"}
+    ),
     rename=lambda fake, item, title: fake.items[item].update(title=title),
     finish=lambda fake, item: fake.items[item].update(state="closed"),
+    open_again=lambda fake, item: fake.items[item].update(state="open"),
     is_done=lambda fake, item: fake.items[item]["state"] == "closed",
     two_way=False,
     lengths=False,

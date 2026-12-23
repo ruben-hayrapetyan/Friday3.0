@@ -21,9 +21,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from friday.commands import copies
 from friday.core.db import one, rows
 from friday.core.sameness import Reading, numbered, read_title, same_reading
 from friday.core.time import format_utc, parse_local, parse_utc, to_utc
+from friday.planner.hidden import CALENDAR_KINDS, marks
 from friday.planner.store import kv_get
 
 TASK_WINDOW_MIN = 24 * 60  # a task due within a day of yours is yours
@@ -56,6 +58,7 @@ class Candidate:
     open: bool
     reading: Reading
     skipped: bool = False  # you skipped this time of it: decided, so a repeat's copy from another calendar isn't asked
+    left: bool = False  # it went with its calendar (commands/copies.py): not yours to have again only for a calendar
 
     @property
     def held(self) -> bool:
@@ -66,13 +69,13 @@ class Candidate:
 
 def candidates(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int) -> list[Candidate]:
     """Your items a suggestion may repeat: open ones, and those finished, deleted or skipped lately."""
-    rules = settings["text"].rules()
+    rules, left = settings["text"].rules(), copies.leavers(conn, user_id)
     since = format_utc(now_utc - REMEMBERED_DAYS * 1440)
     found = rows(
         conn,
         "SELECT id, title, when_kind, status, due_utc, start_utc FROM items WHERE user_id = ? AND parent_id IS NULL "
-        "AND (status = 'todo' OR updated_utc >= ?)",
-        [user_id, since],
+        f"AND (status = 'todo' OR updated_utc >= ? OR id IN ({marks(left)}))",
+        [user_id, since, *left],
     )
     return [
         Candidate(
@@ -83,9 +86,42 @@ def candidates(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: 
             r["status"] == "todo",
             read_title(r["title"], rules),
             r["status"] == "skipped",
+            r["id"] in left,
         )
         for r in found
     ]
+
+
+def yours(found: list[Candidate], calendar: bool, repeat: bool) -> list[Candidate]:
+    """Which of them say you have a suggestion's thing already. For an event on a calendar, not one that only left
+    with its calendar: it's back (`returning`). For a time of a repeat, only events you still have."""
+    return [c for c in found if (c.held or not repeat) and not (calendar and c.left)]
+
+
+def same_event(conn: sqlite3.Connection, raw_id: int, found: list[Candidate]) -> Same | None:
+    """The item (of `found`) that the very same calendar event made from another of your calendars: known by its id
+    there, which it keeps when it's moved or invited to, whatever you've called it here."""
+    ids = copies.of_event(conn, raw_id)
+    mine = [c for c in found if c.id in ids and c.event]
+    best = max(mine, key=lambda c: (c.open, ids[c.id]), default=None)
+    return Same(best.id, False, best.title, best.open) if best is not None else None
+
+
+def returning(
+    conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int, raw_id: int, fields: dict[str, Any]
+) -> int | None:
+    """The item an event on a calendar brings back, having left with one: what this very input made, else the same
+    thing at the same time. None for a link's repeat, whose times went with it (it's made again), or anything new."""
+    left = copies.leavers(conn, user_id)
+    if not left or fields.get("every"):
+        return None
+    event, prep = is_event(fields, settings), fields.get("preset") == "Exam prep"
+    for i in copies.left_from(conn, raw_id, left):
+        if (i["when_kind"] == "fixed", i["preset"] == "Exam prep") == (event, prep):
+            return int(i["id"])
+    found = [c for c in candidates(conn, settings, user_id, now_utc) if c.left]
+    same = (same_event(conn, raw_id, found) if event else None) or duplicate_of(fields, settings, found)
+    return same.item_id if same is not None else None
 
 
 def turned_down(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int) -> list[Candidate]:
@@ -174,6 +210,8 @@ def real_changes(conn: sqlite3.Connection, item_id: int, fields: dict[str, Any],
             continue
         if key in item and value == item[key]:
             continue
+        if value is None and not (stored if key in TIMES else item.get(key)):
+            continue  # a due taken away there, that yours hasn't got (23 Dec)
         if key == "duration_min" and item["duration_units"] and value == item["duration_units"] * 15:
             continue
         out[key] = value
@@ -183,6 +221,24 @@ def real_changes(conn: sqlite3.Connection, item_id: int, fields: dict[str, Any],
 Write = Callable[[int, dict[str, Any]], None]
 
 
+def withdraw_settled(conn: sqlite3.Connection, user_id: int, write: Write) -> int:
+    """A question about changing or dropping something you have since done or deleted goes (23 Dec, the audit: "Gone"
+    was still asked of finished work, and Drop it deleted it). A calendar link's repeat is asked about by one of its
+    times, and is open while any of it is."""
+    settled = rows(
+        conn,
+        "SELECT s.id FROM suggestions s JOIN items i ON i.id = json_extract(s.input, '$.id') "
+        "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
+        "WHERE s.user_id = ? AND s.status = 'pending' AND s.command IN ('edit', 'drop') AND i.status != 'todo' "
+        "AND NOT (coalesce(src.kind, '') = 'ics' AND EXISTS "
+        "(SELECT 1 FROM items o WHERE o.series_id = i.series_id AND o.status = 'todo'))",
+        [user_id],
+    )
+    for s in settled:
+        write(s["id"], {"status": "superseded"})
+    return len(settled)
+
+
 def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int, write: Write) -> int:
     """Check the suggestions waiting to add something again, as what you have changed: each that's now what you have
     is set aside, one that moves it says so, and of two waiting for the same thing the later goes. How many went."""
@@ -190,8 +246,9 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
     found = candidates(conn, settings, user_id, now_utc)
     waiting = rows(
         conn,
-        "SELECT id, input, duplicate_of, batch FROM suggestions WHERE user_id = ? AND status = 'pending' "
-        "AND command = 'add' ORDER BY id",
+        "SELECT s.id, s.input, s.duplicate_of, s.batch, src.kind FROM suggestions s LEFT JOIN raw_inputs r "
+        "ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id WHERE s.user_id = ? "
+        "AND s.status = 'pending' AND s.command = 'add' ORDER BY s.id",
         [user_id],
     )
     rules, tz = settings["text"].rules(), settings["time"].timezone
@@ -207,7 +264,7 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
         if repeat and not is_event(fields, settings):
             continue  # a repeating task's instances are a day apart, within a task's day: never one another's twin
         # a repeating event's against the events you still have: one switched off and on again comes back whole
-        same = duplicate_of(fields, settings, [c for c in found if c.held] if repeat else found)
+        same = duplicate_of(fields, settings, yours(found, s["kind"] in CALENDAR_KINDS, repeat))
         if same is not None and not same.update:
             write(s["id"], {"status": "superseded", "duplicate_of": same.item_id})
             gone += 1
@@ -230,6 +287,7 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
             gone += 1
             continue
         seen.append((s["id"], mine))
+    gone += withdraw_settled(conn, user_id, write)
     edits = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending' AND command = 'edit'"
     for s in rows(conn, edits, [user_id]):
         fields = json.loads(s["input"] or "{}")

@@ -5,6 +5,8 @@ run against every integration (test_contract.py) and against connectors broken o
 
 import json
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -63,6 +65,35 @@ class World:
 
     def writes(self) -> list[str]:
         return self.fake.writes()
+
+    def did(self, command: str, title: str) -> int:
+        """A command on the to-do of that title, as you do it; its number, to undo it."""
+        found = next(i for i in self.app.table("items") if i["title"] == title)
+        out = self.app.full(command, payload={"id": found["id"]}, provisional=False)
+        assert out.command_id is not None
+        return out.command_id
+
+    def box(self) -> dict[str, Any]:
+        """What its box in Settings shows."""
+        (found,) = [c for c in self.app.do("integrations") if c["id"] == self.source_id]
+        return found
+
+    @contextmanager
+    def while_reading(self, do: Callable[[], Any]) -> Iterator[None]:
+        """`do` happens while the service is answering the next read: after what it answers was gathered."""
+        make = sync.CONNECTORS[self.h.kind]
+        reading = make.read
+
+        def read(connector: Any) -> Any:
+            found = reading(connector)
+            do()
+            return found
+
+        make.read = read
+        try:
+            yield
+        finally:
+            make.read = reading
 
 
 # Connecting
@@ -160,7 +191,203 @@ def check_done_there_is_done_here_and_nothing_echoes_back(w: World) -> None:
     assert w.writes() == [], f"Friday sent back what came from there: {w.writes()}"
 
 
+def check_a_read_that_only_finishes_something_says_the_plan_changed(w: World) -> None:
+    """23 Dec, the audit: a to-do completed there was done here, but the pass said nothing changed, so the open page
+    still showed it and its time stayed booked until something else happened."""
+    task = w.h.add(w.fake, "Pay rent", THU)
+    w.connect()
+    w.sync()
+    w.h.finish(w.fake, task)
+    assert w.sync() > 0, "done there, and the pass said nothing changed"
+    assert w.sync() == 0
+
+
+def check_opened_again_there_is_open_here_again(w: World) -> None:
+    """23 Dec, the audit: ticked there by mistake and unticked, it stayed done here for good, never planned."""
+    task = w.h.add(w.fake, "Pay rent", THU)
+    w.connect()
+    w.sync()
+    mine = w.item("Pay rent")["id"]
+    w.h.finish(w.fake, task)
+    w.sync()
+    assert w.items() == []
+    w.h.open_again(w.fake, task)
+    assert w.sync() > 0
+    assert [(i["id"], i["title"]) for i in w.items()] == [(mine, "Pay rent")], "opened again there, still done here"
+    w.send()
+    assert w.writes() == [], f"Friday sent back what came from there: {w.writes()}"
+    w.h.finish(w.fake, task)  # and done there again is done here again
+    w.sync()
+    assert w.items() == []
+
+
+def check_one_you_finished_yourself_stays_done_when_it_is_opened_again_there(w: World) -> None:
+    """Beside the one above: only what the service finished is opened again by it."""
+    if w.h.two_way:
+        pytest.skip("its done goes there too: opened again there, it's yours to open again")
+    task = w.h.add(w.fake, "Fix the bug", THU)
+    w.connect()
+    w.sync()
+    w.did("done", "Fix the bug")
+    w.h.finish(w.fake, task)
+    w.sync()
+    w.h.open_again(w.fake, task)
+    w.sync()
+    assert "Fix the bug" in [i["title"] for i in w.items("done")], "you finished it, and the service opened it again"
+
+
+def check_a_due_taken_away_there_is_taken_away_here(w: World) -> None:
+    """23 Dec, the audit: a due removed in the service stayed here, and Friday went on planning toward it."""
+    task = w.h.add(w.fake, "Renew passport", THU)
+    w.connect()
+    w.sync()
+    assert w.item("Renew passport")["due"].startswith(THU)
+    w.h.move(w.fake, task, None)
+    w.sync()
+    now = w.item("Renew passport")
+    assert now["due"] is None and now["firmness"] != "hard", f"still due {now['due']} ({now['firmness']})"
+    w.app.do("edit", id=now["id"], due="2026-10-30T17:00")  # a due of yours, on one that has none there
+    w.h.rename(w.fake, task, "Renew my passport")
+    w.sync()
+    assert w.item("Renew my passport")["due"] == "2026-10-30T17:00", "a new title there took the due you gave it"
+
+
 # Going back
+
+
+@pytest.mark.parametrize("when", ["before it went", "after a failed try", "after it went", "after the next read"])
+def check_an_undone_done_is_open_in_both_and_stays_open(w: World, when: str) -> None:
+    """23 Dec, the audit: Undo opened it here only. The done went out (or had gone) all the same, and the next read
+    found it done there and ticked it off here again."""
+    if not w.h.two_way or (w.h.on_mac and when == "after a failed try"):
+        pytest.skip("read only, or tried by the Mac app")
+    task = w.h.add(w.fake, "Send invoice", THU)
+    w.connect()
+    w.sync()
+    did = w.did("done", "Send invoice")
+    if when == "after a failed try":
+        w.fake.fail_next(503)
+    if when != "before it went":
+        w.send()
+    if when == "after the next read":
+        w.sync()
+    w.app.do("undo", command_id=did)
+    w.send()
+    for _ in range(2):
+        w.sync()
+        assert not w.h.is_done(w.fake, task), "undone here, still done there"
+        assert [i["title"] for i in w.items()] == ["Send invoice"], "undone here, then ticked off again by the read"
+    if when == "before it went" and not w.h.on_mac:
+        assert w.writes() == [], f"nothing had gone out, so there was nothing to take back: {w.writes()}"
+
+
+def check_an_undone_reopen_is_done_in_both(w: World) -> None:
+    if not w.h.two_way:
+        pytest.skip("read only")
+    task = w.h.add(w.fake, "Send invoice", THU)
+    w.connect()
+    w.sync()
+    w.did("done", "Send invoice")
+    w.send()
+    opened = w.did("reopen", "Send invoice")
+    w.send()
+    w.app.do("undo", command_id=opened)
+    w.send()
+    w.sync()
+    assert w.h.is_done(w.fake, task) and w.items() == []
+    undone = [c["id"] for c in w.app.table("command_log") if c["command"] == "undo"]
+    w.app.do("undo", command_id=undone[-1])  # and the undo undone: open in both
+    w.send()
+    w.sync()
+    assert not w.h.is_done(w.fake, task) and [i["title"] for i in w.items()] == ["Send invoice"]
+
+
+def check_done_while_offline_is_sent_once_back(w: World) -> None:
+    """23 Dec, the audit: each minute offline used up a try; after five the done was never sent, and the first good
+    read took away the only words about it."""
+    if not w.h.two_way or w.h.on_mac:
+        pytest.skip("read only, or not over the internet")
+    task = w.h.add(w.fake, "Book flights", THU)
+    w.connect()
+    w.sync()
+    w.did("done", "Book flights")
+    w.fake.time_out_next(5)
+    w.fake.fail_next(503, 5)
+    w.fake.fail_next(429, 5)
+    for _ in range(15):
+        assert w.send() == 0
+    assert not w.h.is_done(w.fake, task)
+    assert w.send() == 1 and w.h.is_done(w.fake, task), "back online, never sent"
+
+
+def check_a_change_it_refuses_stays_said_until_it_is_settled(w: World) -> None:
+    """23 Dec, the audit: given up on, the one message about it went with the next good read."""
+    if not w.h.two_way or w.h.on_mac:
+        pytest.skip("read only, or not over the internet")
+    task = w.h.add(w.fake, "Book flights", THU)
+    w.h.add(w.fake, "Another", THU)
+    w.connect()
+    w.sync()
+    w.did("done", "Book flights")
+    w.fake.fail_next(403, sync.MAX_TRIES)
+    for _ in range(sync.MAX_TRIES):
+        w.send()
+    assert w.send() == 0 and not w.h.is_done(w.fake, task)  # given up: not tried forever
+    w.sync()
+    said = w.box()["last_error"] or ""
+    assert said.startswith("Couldn't mark it done in "), f"after a good read: {said!r}"
+    w.h.finish(w.fake, task)  # done there by hand: nothing left to say
+    w.sync()
+    assert w.box()["last_error"] is None
+
+
+def check_the_last_choice_wins_when_a_send_fails(w: World) -> None:
+    """23 Dec, the audit: a done that failed was tried again after the reopen that followed it had gone."""
+    if not w.h.two_way or w.h.on_mac:
+        pytest.skip("read only, or not over the internet")
+    task = w.h.add(w.fake, "Pay rent", THU)
+    w.connect()
+    w.sync()
+    w.did("done", "Pay rent")
+    w.fake.fail_next(503)
+    w.send()
+    w.did("reopen", "Pay rent")
+    w.fake.fail_next(503)
+    for _ in range(3):
+        w.send()
+    w.sync()
+    assert not w.h.is_done(w.fake, task) and [i["title"] for i in w.items()] == ["Pay rent"]
+
+
+def check_opened_again_while_it_is_being_read_it_stays_open(w: World) -> None:
+    """23 Dec, the audit: the read had begun with it done there; its end ticked it off here again."""
+    if not w.h.two_way:
+        pytest.skip("read only")
+    task = w.h.add(w.fake, "Pay rent", THU)
+    w.connect()
+    w.sync()
+    w.did("done", "Pay rent")
+    w.send()
+    with w.while_reading(lambda: w.did("reopen", "Pay rent")):
+        w.sync()
+    assert [i["title"] for i in w.items()] == ["Pay rent"], "opened again during the read, ticked off by it"
+    w.send()
+    w.sync()
+    assert not w.h.is_done(w.fake, task) and [i["title"] for i in w.items()] == ["Pay rent"]
+
+
+def check_a_to_do_you_had_already_is_finished_there_too(w: World) -> None:
+    """23 Dec, the audit: one Friday knew as the same as yours was done here when done there, not the other way."""
+    if not w.h.two_way:
+        pytest.skip("read only")
+    w.app.do("add", title="Pay rent", due=f"{THU}T17:00")
+    task = w.h.add(w.fake, "Pay rent", THU)
+    w.connect()
+    w.sync()
+    assert len(w.items()) == 1, "the same to-do came in twice"
+    w.did("done", "Pay rent")
+    w.send()
+    assert w.h.is_done(w.fake, task), "finished here, still open there"
 
 
 def check_done_here_goes_back_exactly_once_and_reopen_too(w: World) -> None:
@@ -213,6 +440,52 @@ def check_a_failed_send_is_kept_and_sent_later_once(w: World) -> None:
 
 
 # Going wrong
+
+
+def check_a_refused_sign_in_asks_for_it_again_and_the_same_connection_goes_on(w: World) -> None:
+    """23 Dec, the audit: a token that ran out or was taken back said "press Sign in again" over a box with no such
+    button. Disconnecting and connecting again made a second one, and what the first brought never went back."""
+    if w.h.on_mac:
+        pytest.skip("no token")
+    task = w.h.add(w.fake, "Pay rent", THU)
+    source = w.connect()
+    w.sync()
+    assert not w.box()["needs_sign_in"]
+    w.fake.fail_next(401)
+    w.sync()
+    assert w.box()["needs_sign_in"] and w.box()["last_error"], "refused, and its box doesn't ask to sign in again"
+    assert w.connect() == source, "signing in again made a second connection"
+    assert not w.box()["needs_sign_in"] and w.box()["last_error"] is None
+    w.sync()
+    assert w.box()["last_error"] is None and [i["title"] for i in w.items()] == ["Pay rent"]
+    if w.h.two_way:
+        w.did("done", "Pay rent")
+        w.send()
+        assert w.h.is_done(w.fake, task)
+
+
+def check_a_failure_that_passes_doesnt_ask_to_sign_in_again(w: World) -> None:
+    if w.h.on_mac:
+        pytest.skip("no token")
+    w.h.add(w.fake, "Pay rent", THU)
+    w.connect()
+    w.sync()
+    for status in (429, 500):
+        w.fake.fail_next(status)
+        w.sync()
+        assert w.box()["last_error"] and not w.box()["needs_sign_in"], status
+
+
+@pytest.mark.parametrize("pasted", ["••••••••••••", "tökén-with-an-accent"])
+def check_a_token_that_cant_be_one_is_refused_in_words(w: World, pasted: str) -> None:
+    """23 Dec, the audit: a token copied while it showed as dots was "Something went wrong inside Friday
+    (UnicodeEncodeError)"."""
+    if w.h.on_mac:
+        pytest.skip("no token")
+    with pytest.raises(FieldError) as refused:
+        w.connect(token=pasted)
+    assert pasted not in str(refused.value)
+    assert w.app.do("integrations") == []
 
 
 @pytest.mark.parametrize("failure", ["token", "rate", "down", "timeout"])
@@ -271,9 +544,9 @@ def check_a_thousand_to_dos_come_in_once_and_in_time(w: World) -> None:
     for n in range(1000):
         w.h.add(w.fake, f"Task {n:04}", "2026-11-20")
     w.connect()
-    began = time.perf_counter()
+    began = time.process_time()  # Friday's own work, not the wait for a busy computer (23 Dec: 65 s beside another run)
     w.sync()
-    took = time.perf_counter() - began
+    took = time.process_time() - began
     assert len(w.items()) == 1000, len(w.items())
     assert took < 60, f"the first read took {took:.0f}s"
 
@@ -320,6 +593,51 @@ def check_disconnecting_keeps_or_drops_what_it_brought_and_forgets_the_token(w: 
     asked = len(w.fake.requests)
     w.sync()
     assert len(w.fake.requests) == asked, "a disconnected integration was still read"
+
+
+def check_connected_again_it_is_the_same_connection(w: World) -> None:
+    """23 Dec, the audit: disconnected keeping its to-dos (to replace the token, say) and connected again, it was a
+    second "Todoist 2", and one of the kept to-dos ticked off here stayed open there."""
+    task = w.h.add(w.fake, "Pay rent", THU)
+    source = w.connect()
+    w.sync()
+    name = w.box()["name"]
+    w.app.do("integration_disconnect", id=source, keep=True)
+    assert w.connect(arrival="inbox_first") == source and w.box()["name"] == name
+    w.sync()
+    assert [i["title"] for i in w.items()] == ["Pay rent"], "the kept to-do was finished, or came in twice"
+    w.h.add(w.fake, "New one", THU)
+    w.sync()
+    assert "New one" in [i["title"] for i in w.items()]
+    if w.h.two_way:
+        w.did("done", "Pay rent")
+        w.send()
+        assert w.h.is_done(w.fake, task), "kept, connected again, ticked off here: still open there"
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def check_disconnecting_takes_what_waits_in_the_inbox_with_it(w: World, keep: bool) -> None:
+    """23 Dec, the audit: its first read still waited in the Inbox after Disconnect, to accept from nowhere."""
+    w.h.add(w.fake, "Write essay", THU)
+    source = w.connect(arrival="inbox_first")
+    w.sync()
+    assert len(w.app.do("inbox")["suggestions"]) == 1
+    out = w.app.full("integration_disconnect", payload={"id": source, "keep": keep}, provisional=False)
+    assert w.app.do("inbox")["suggestions"] == [], "disconnected, and its suggestion still waits"
+    w.app.do("undo", command_id=out.command_id)
+    assert len(w.app.do("inbox")["suggestions"]) == 1, "undone, and its suggestion didn't come back"
+    w.app.do("integration_disconnect", id=source, keep=keep)
+    w.connect(arrival="inbox_first")
+    w.sync()
+    assert len(w.app.do("inbox")["suggestions"]) == 1, "connected again, it wasn't suggested afresh"
+
+
+def check_disconnected_while_it_is_being_read_it_brings_nothing(w: World) -> None:
+    w.h.add(w.fake, "Too late", THU)
+    source = w.connect()
+    with w.while_reading(lambda: w.app.do("integration_disconnect", id=source, keep=True)):
+        w.sync()
+    assert w.items() == [] and w.app.do("inbox")["suggestions"] == []
 
 
 def check_undoing_a_disconnect_asks_to_sign_in_again_then_reconnects_the_same(w: World) -> None:

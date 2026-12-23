@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useSearchParams } from "react-router"
 import { Icon } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useExams, useHorizon, useProjects } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { useClock } from "@/hooks/useClock"
@@ -31,10 +32,15 @@ import { Popup } from "./Rows"
 export function ProjectsV2Page() {
   const { today, layout } = useShell()
   const now = fromMin(useClock()) // the server's local time, as the calendar keeps it
-  const projects = useProjects().data ?? []
-  const exams = useExams().data ?? []
+  const readProjects = useProjects()
+  const readExams = useExams()
+  const readOngoing = useOngoing()
+  // counted, or said to be none, once they've come (23 Dec, the audit: "0 with a deadline" while they were read)
+  const ready = !!readProjects.data && !!readExams.data
+  const projects = readProjects.data ?? []
+  const exams = readExams.data ?? []
   const blocks = useHorizon().data?.blocks ?? []
-  const ongoing = useOngoing().data ?? []
+  const ongoing = readOngoing.data ?? []
   const early = earlyDays(useProjectOptions().data ?? [])
   const [params, setParams] = useSearchParams()
   const [creating, setCreating] = useState<"project" | "exam" | "ongoing" | null>(null)
@@ -45,7 +51,7 @@ export function ProjectsV2Page() {
   const back = () => setParams({})
   const open = (r: Row) => setParams(r.kind === "exam" ? { exam: String(r.id) } : { id: String(r.id) })
   const behind = rows.filter((r) => r.status === "late").length
-  const note = [`${rows.length} with a deadline`, `${ongoing.length} ongoing`, behind && `${behind} behind`].filter(Boolean).join(" · ")
+  const note = [ready && `${rows.length} with a deadline`, readOngoing.data && `${ongoing.length} ongoing`, ready && behind && `${behind} behind`].filter(Boolean).join(" · ")
   const icons = layout.tight // a narrow window: the buttons as icons
   return (
     <>
@@ -73,9 +79,12 @@ export function ProjectsV2Page() {
       <div className="fr-panel" style={{ position: "relative", overflow: "hidden", display: "flex", flexDirection: "column" }}>
         <div style={{ overflowY: "auto", overflowX: "hidden", minHeight: 0, flex: 1 }}>
           <div className="fr-gutter" style={{ maxWidth: 1180, padding: `28px 40px ${dockRoom(120)}`, display: "flex", flexDirection: "column", gap: 36, minWidth: 0 }}>
-            <Deadlines rows={rows} today={today} opened={project ? { kind: "project", id: project.item.id } : exam ? { kind: "exam", id: exam.item.id } : null} early={early} onOpen={open} />
-            <OngoingShelf ongoing={ongoing} today={today} opened={steady?.id ?? null} onOpen={(id) => setParams({ ongoing: String(id) })} />
-            <Finished today={today} />
+            {!readProjects.data && readProjects.isError && <Unread of="your projects" error={readProjects.error} />}
+            {!readExams.data && readExams.isError && <Unread of="your exams" error={readExams.error} />}
+            {!readOngoing.data && readOngoing.isError && <Unread of="your ongoing projects" error={readOngoing.error} />}
+            <Deadlines rows={rows} ready={ready} today={today} opened={project ? { kind: "project", id: project.item.id } : exam ? { kind: "exam", id: exam.item.id } : null} early={early} onOpen={open} />
+            <OngoingShelf ongoing={ongoing} ready={!!readOngoing.data} today={today} opened={steady?.id ?? null} onOpen={(id) => setParams({ ongoing: String(id) })} />
+            <Finished today={today} asked={!project && params.get("id") ? Number(params.get("id")) : null} />
           </div>
         </div>
       </div>

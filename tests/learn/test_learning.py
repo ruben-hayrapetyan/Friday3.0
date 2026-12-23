@@ -2,6 +2,7 @@
 Bradley–Terry parts, plus query choice and the gate)."""
 
 import numpy as np
+import pytest
 
 from friday.learn.preferences import Comparison, accuracy, answer_scale, bt_fit, design, fit
 from friday.learn.proposals import TEMPLATES, cv_gain, propose
@@ -168,7 +169,21 @@ def test_a_planted_missing_feature_is_proposed_as_a_rule_and_said_in_words() -> 
 def test_a_template_for_any_day_and_any_work_has_no_days_or_scope() -> None:
     every = next(t for t in TEMPLATES if t.name == "all:night:any")
     assert every.rule()["params"] == {"start": "21:00", "end": "23:59", "price": 1.0} and "scope" not in every.rule()
-    assert every.sentence() == "You seem to prefer no work on any day nights."
+    assert every.sentence() == "You seem to prefer no work at night."
+
+
+def test_a_suggested_rule_reads_as_a_sentence() -> None:
+    """23 Dec, the audit: "no work on any day late evenings", "on Mon mornings", "on weekdays early mornings"."""
+    said = {t.name: t.sentence().removeprefix("You seem to prefer no ").removesuffix(".") for t in TEMPLATES}
+    assert (
+        said["all:late:any"] == "work late in the evening"
+        and said["all:early:deep"] == "deep work early in the morning"
+    )
+    assert said["mon:morning:any"] == "work on Monday mornings" and said["thu:night:any"] == "work on Thursday nights"
+    assert said["weekdays:early:any"] == "work on weekday early mornings"
+    assert said["weekend:evening:deep"] == "deep work on weekend evenings"
+    assert said["fri_sat:afternoon:any"] == "work on Friday and Saturday afternoons"
+    assert not [w for w in said.values() if "any day" in w or "weekdays " in w or "weekends " in w]
 
 
 def test_no_gain_above_the_bar_proposes_nothing_but_says_the_best_gain() -> None:
@@ -213,3 +228,15 @@ def test_a_week_without_comparisons_leaves_the_gate_tally_alone() -> None:
     model = StateModel(RULES)
     model.score(Week(np.zeros((0, D)), np.zeros(0), 2, 5, "tired", None), np.zeros(4), model.theta)
     assert model.ll_units == 0.0 and set(model.ll_taste.values()) == {0.0}
+
+
+def test_a_drag_counts_as_much_for_plain_taste_as_for_the_state() -> None:
+    """23 Dec, the audit: a drag (weight 3) was counted three times for the state's side and once for taste's, so with
+    drags the state could hardly ever be found better, however well it predicted."""
+    found, _ = comparisons(np.ones(D), 12, np.random.default_rng(4))
+    x, _ = design(found, RULES)
+    for weight in (1.0, 3.0):
+        model = StateModel(RULES)
+        model.score(Week(x, np.full(12, weight), 0, 0, None, None), np.zeros(4), model.theta)
+        # no state at all is plain taste, so the two are the same at the same temperature
+        assert model.ll_units == pytest.approx(model.ll_taste[model.scale]), weight
