@@ -3376,5 +3376,26 @@ await test("today chosen in the month or by a glance follows the clock past midn
           "another day: that one")
 }
 
+await test("a swipe from a day past the phone's reach goes to the day beside it, and the strip shows its week (23 Dec, the audit)") {
+    // from February 2028, opened in Month, a swipe back went to four weeks ago; from before the past, a swipe on did nothing
+    let today = "2026-12-23", first = "2026-11-25"
+    let step = { (day: String, by: Int) in Day.stepped(day, by: by, today: today, earliest: first) }
+    check(step("2028-02-01", -1) == "2028-01-31", "back from past the year: \(step("2028-02-01", -1) ?? "none")")
+    check(step("2028-02-01", -7) == "2028-01-25", "a week back")
+    check(step("2028-02-01", 1) == nil, "further off: no")
+    check(step("2026-10-05", 1) == "2026-10-06" && step("2026-10-05", 7) == "2026-10-12", "on from before the past: \(step("2026-10-05", 1) ?? "none")")
+    check(step("2026-10-05", -1) == nil, "further back: no")
+    check(step("2026-12-24", -7) == "2026-12-17" && step("2026-11-28", -7) == first, "inside it: as before")
+    check(step("2027-12-23", 1) == nil && step("2027-12-24", -1) == "2027-12-23", "the year's last day, and back to it")
+    // the strip's page: none for a day outside, whose own week it shows instead
+    let weeks = Day.weeks(today: today, earliest: first)
+    check(Day.weekIndex("2028-02-01", today: today, earliest: first) == nil && Day.weekIndex("2026-10-05", today: today, earliest: first) == nil,
+          "no page of it")
+    for day in [today, first, "2027-12-23", "2026-12-01"] {
+        let at = Day.weekIndex(day, today: today, earliest: first)
+        check(at.map { weeks.indices.contains($0) && weeks[$0] <= day } == true, "\(day) has its page: \(at ?? -1) of \(weeks.count)")
+    }
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

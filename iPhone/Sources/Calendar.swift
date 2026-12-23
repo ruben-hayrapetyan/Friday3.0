@@ -162,11 +162,20 @@ struct WeekPager: View {
     @State private var page: Int?
 
     var body: some View {
+        if let at = Day.weekIndex(chosen, today: today, earliest: earliest) {
+            pages(at)
+        } else {  // a day past them, chosen in the month: its own week (23 Dec, the audit: the strip stayed on another)
+            WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: choose)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("calendar.strip")
+        }
+    }
+
+    private func pages(_ at: Int) -> some View {
         let weeks = Day.weeks(today: today, earliest: earliest)
-        let at = Day.weekIndex(chosen, today: today, earliest: earliest)
         // a week's height, not the page's: a sideways scroll knows no height of its own (17 Dec: it swelled to a third
         // of the screen), so an unseen week sizes it and the weeks slide over that
-        WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: { _ in })
+        return WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: { _ in })
             .hidden()
             .accessibilityHidden(true)
             .overlay {

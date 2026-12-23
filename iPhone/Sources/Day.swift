@@ -40,10 +40,11 @@ enum Day {
             .compactMap { Words.adding($0, to: today) }
     }
 
-    /// Which of `weeks` holds `chosen`.
-    static func weekIndex(_ chosen: String, today: String, earliest: String?) -> Int {
+    /// Which of `weeks` holds `chosen`; none for a day past them, chosen in the month (its twenty years).
+    static func weekIndex(_ chosen: String, today: String, earliest: String?) -> Int? {
         let first = weekStart(of: reach(today: today, earliest: earliest).lowerBound)
-        return (weekStart(of: Words.days(from: today, to: chosen) ?? 0) - first) / 7
+        let at = (weekStart(of: Words.days(from: today, to: chosen) ?? 0) - first) / 7
+        return weeks(today: today, earliest: earliest).indices.contains(at) ? at : nil
     }
 
     /// A day `step` days from `chosen`, if it's one you can go to.
@@ -52,6 +53,9 @@ enum Day {
         guard let day = Words.adding(step, to: chosen), let gap = Words.days(from: today, to: day),
               let at = Words.days(from: today, to: chosen) else { return nil }
         if reach.contains(gap) { return day }
+        // from a day past them, chosen in the month: the one beside it, on the way back (23 Dec, the audit: a swipe from
+        // 2028 went to four weeks ago)
+        if !reach.contains(at) { return (at > reach.upperBound) == (step < 0) ? day : nil }
         // a week back from a day nearer than that: its first day, once (then no further)
         return step < 0 && at > reach.lowerBound ? Words.adding(reach.lowerBound, to: today) : nil
     }
