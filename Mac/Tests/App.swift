@@ -87,4 +87,29 @@ func windowTests() {
 }
 
 func saveTests() {
+    test("a backup that couldn't be made isn't saved as one, and yours stays (23 Dec)") {
+        let answered = { (status: Int) in
+            HTTPURLResponse(url: URL(string: "http://127.0.0.1:1/api/backup")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        }
+        check(Downloads.refused(answered(500)) && Downloads.refused(answered(422)), "the server's error is no backup")
+        check(!Downloads.refused(answered(200)), "a backup is")
+
+        let folder = scratch(), chosen = folder.appendingPathComponent("friday.db")
+        try? "yesterday's".write(to: chosen, atomically: true, encoding: .utf8)
+        guard let beside = Downloads.folder(for: chosen) else { return check(false, "somewhere to write it") }
+        check(beside.path != folder.path, "written apart from it while it comes: \(beside.path)")
+        try? Downloads.keep(beside.appendingPathComponent("never came"), at: chosen)
+        check((try? String(contentsOf: chosen, encoding: .utf8)) == "yesterday's", "broken off: yesterday's is still there")
+        let came = beside.appendingPathComponent("friday.db.part")
+        try? "today's".write(to: came, atomically: true, encoding: .utf8)
+        try? Downloads.keep(came, at: chosen)
+        check((try? String(contentsOf: chosen, encoding: .utf8)) == "today's", "whole: in its place")
+        check(!FileManager.default.fileExists(atPath: came.path), "and moved, not copied")
+        let fresh = folder.appendingPathComponent("new.db"), again = beside.appendingPathComponent("again")
+        try? "new".write(to: again, atomically: true, encoding: .utf8)
+        try? Downloads.keep(again, at: fresh)
+        check((try? String(contentsOf: fresh, encoding: .utf8)) == "new", "a name that wasn't there")
+        Downloads.clear(again)
+        check(!FileManager.default.fileExists(atPath: beside.path), "nothing left beside it")
+    }
 }
