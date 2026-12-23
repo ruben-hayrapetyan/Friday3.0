@@ -4,6 +4,7 @@ switch. Black box through the commands: switching it on, a pairing code good onc
 The whole server: a phone that isn't paired is told how to pair, the code pairs it, and it then opens Friday; a page
 from a borrowed name (DNS rebinding) is refused even from this Mac."""
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from friday.commands import phones
 from friday.core.items import FieldError
+from friday.server import phone as phone_server
 from friday.server.phone import Tailnet, TailnetListener, host_of, own_address, refusal
 from friday.sync import tailnet
 from tests.commands.helpers import App, new_app
@@ -179,3 +181,102 @@ class TestFoundInReview:
         listener = TailnetListener(object(), 8765, lambda: True, Tailnet(), lambda: (ADDRESS, NAME))
         listener.step()
         assert listener.serving is None  # not marked as serving, so the next check tries again
+
+
+# 23 Dec, the audit: on a Linux computer with two accounts, the second person opened http://127.0.0.1:8765 in their own
+# browser and read, and could change, the first one's week. Linux lists whose each connection is (/proc/net/tcp).
+
+ME = os.getuid()
+OTHER = ME + 1
+HEAD = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+V4, V6 = "0100007F", "00000000000000000000000001000000"
+MAPPED = "0000000000000000FFFF00000100007F"  # an IPv4 address reached from an IPv6 socket: listed in tcp6
+
+
+def listed(port: int, uid: int, there: str = V4, to: int = 8765, state: str = "01", inode: int = 4242) -> str:
+    return (f"   7: {there}:{port:04X} {there}:{to:04X} {state} 00000000:00000000 00:00000000 00000000  "
+            f"{uid}        0 {inode} 1 0000000000000000 20 4 30 10 -1\n")  # fmt: skip
+
+
+@pytest.fixture
+def connections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
+    """What Linux lists as this computer's connections, as a test says."""
+    (tmp_path / "proc" / "net").mkdir(parents=True)
+    monkeypatch.setattr(phone_server, "PROC", tmp_path / "proc", raising=False)
+
+    def say(tcp: str = "", tcp6: str = "") -> None:
+        for name, rows in (("tcp", tcp), ("tcp6", tcp6)):
+            (tmp_path / "proc" / "net" / name).write_text(HEAD + rows)
+
+    return say
+
+
+@pytest.mark.parametrize(("row", "refused"), [
+    (listed(50000, OTHER), True),
+    (listed(50000, ME), False),
+    (listed(50000, 0), False),  # the computer's own services
+    (listed(50001, OTHER), False),  # someone else's, to something else of theirs
+    (listed(50000, OTHER, to=9999), False),
+    (listed(50000, 0, state="05", inode=0), ME != 0),  # closed as it asked: Linux says root's of anyone's
+    ("a line of no such shape\n", False),
+])  # fmt: skip
+def test_only_the_account_friday_runs_in_opens_it(  # noqa: ANN001
+    server: tuple[App, TestClient, TestClient], connections, row: str, refused: bool
+) -> None:
+    _, mac, _ = server
+    connections(row)
+    answer = mac.get("/api/q/status")
+    assert answer.status_code == (403 if refused else 200)
+    if refused:
+        assert "another account on this computer" in answer.json()["message"]
+        page = mac.get("/")
+        assert page.status_code == 403 and "another account on this computer" in page.text
+        assert mac.post("/api/c/add", json={"text": "Theirs"}).status_code == 403
+        assert mac.get("/api/q/status", headers={"x-friday-client": "cli"}).status_code == 403
+
+
+@pytest.mark.parametrize("there", [V6, MAPPED])
+def test_one_that_came_over_ipv6_too(connections, there: str) -> None:  # noqa: ANN001
+    connections(tcp6=listed(50000, OTHER, there))
+    assert phone_server.another_accounts(("::1", 50000), ("::1", 8765))
+    connections(tcp6=listed(50000, ME, there))
+    assert not phone_server.another_accounts(("::1", 50000), ("::1", 8765))
+
+
+def test_where_nothing_says_whose_it_is_the_request_goes_through(
+    server: tuple[App, TestClient, TestClient], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, mac, _ = server
+    monkeypatch.setattr(phone_server, "PROC", tmp_path / "none")  # a Mac has no such list
+    assert mac.get("/api/q/status").status_code == 200
+    assert not phone_server.another_accounts(None, None)
+
+
+def test_a_paired_phone_is_asked_for_its_sign_in_not_an_account(  # noqa: ANN001
+    server: tuple[App, TestClient, TestClient], connections
+) -> None:
+    _, _, phone = server
+    connections(listed(PHONE[1], OTHER))
+    assert phone.get("/api/q/status").status_code == 401
+
+
+# 23 Dec, the audit: a change made on the phone before the Mac moved to another time zone was read on the new clock
+
+
+def test_the_phones_changes_are_read_in_the_zone_they_came_with(server: tuple[App, TestClient, TestClient]) -> None:
+    app, mac, _ = server
+    event = {"title": "Lunch", "start": "2026-10-21T12:00", "end": "2026-10-21T13:00"}
+
+    def start(client: str | None, zone: str | None) -> str:
+        headers = {"x-friday-client": client or "", "x-friday-zone": zone or ""}
+        made = mac.post("/api/c/add", json=event, headers={k: v for k, v in headers.items() if v}).json()
+        found = made["result"]["item"]["id"]
+        return next(r["start_utc"] for r in app.table("items") if r["id"] == found)
+
+    here = "2026-10-21T16:00Z"
+    assert start("phone", "Europe/Vienna") == "2026-10-21T10:00Z"
+    assert start("phone", None) == here  # an older phone, or Mac app: as before
+    assert start("phone", "Nowhere/Atall") == here
+    assert start("phone", "../../etc/passwd") == here and start("phone", "America") == here
+    assert start(None, "Europe/Vienna") == here  # only the phone's link says one
+    assert start("phone", "America/New_York") == here

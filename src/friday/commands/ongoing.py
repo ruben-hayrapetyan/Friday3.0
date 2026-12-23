@@ -3,7 +3,8 @@ the planner reads of them). Each is a weekly repeat of a Goal from your week's f
 pro rata as any Goal's does. Changing one changes its repeat and its open weeks in place, this week's too. Its options:
 how much of a short week carries into the next, a rhythm (days a week to touch it: its week in that many pieces, at
 most one piece a day), a priority (how much of a pace's push or cut it takes), and a pause, until you resume it or
-until a date (the nightly `materialize` brings it back that morning)."""
+until a date (the nightly `materialize` brings it back that morning). Paused, its week under way leaves the plan with
+the hours in it kept, and goes on from there if it's resumed before it's over (`series_stop`, `series_resume`)."""
 
 import json
 import math
@@ -117,22 +118,30 @@ def ongoing_set(ctx: Ctx, inp: OngoingSetInput) -> SeriesOut:
         mine["rhythm_days"] = inp.rhythm_days or None
     if inp.priority is not None:
         mine["priority"] = inp.priority
-    change |= sittings(template | change, mine.get("rhythm_days"))
+    kind = ctx.settings["presets"].get(template.get("preset") or "")
+    least = (kind.min_chunk_units if kind else None) or HALF_AN_HOUR
+    change |= sittings(template | change, mine.get("rhythm_days"), least)
     if inp.paused_until is not None:
         pause(ctx, inp.id, inp.paused_until, mine)
     options[str(inp.id)] = mine
     save_options(ctx, options)
     ctx.db.update("series", {"id": inp.id}, {"template": json.dumps(template | change), "updated_utc": ctx.now_text})
-    for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND status = 'todo'", [inp.id]):
+    # its open weeks, and the one a pause set aside, which may come back before it's over
+    for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND (status = 'todo' OR (status = 'dropped' AND "
+                            "due_utc > ?))", [inp.id, ctx.now_text]):  # fmt: skip
         ctx.db.update("items", {"id": r["id"]}, change | {"updated_utc": ctx.now_text})
     return series_out(ctx, inp.id)
 
 
-def sittings(template: dict, days: int | None) -> dict:
+HALF_AN_HOUR = 2  # units
+
+
+def sittings(template: dict, days: int | None, least: int = HALF_AN_HOUR) -> dict:
     """A rhythm as pieces: N days a week is the week in N pieces, at most one piece's worth a day, each at least half a
-    piece (and 30 minutes); no rhythm leaves its pieces to the kind (a Goal's at least 30 minutes, no most a day)."""
-    if not days:
-        return {"daily_ceiling_units": None, "max_chunk_units": None}
+    piece (and 30 minutes); no rhythm leaves its pieces to the kind (a Goal's at least 30 minutes, `least`; no most a
+    day)."""
+    if not days:  # 23 Dec, the audit: the rhythm's own shortest sitting, five hours of ten a week on one day, stayed
+        return {"daily_ceiling_units": None, "max_chunk_units": None, "min_chunk_units": least}
     target = template.get("target_units") or 1
     most = max(1, math.ceil(target / days))
     return {"daily_ceiling_units": most, "max_chunk_units": most, "min_chunk_units": min(most, max(2, most // 2))}
@@ -159,7 +168,11 @@ def pause(ctx: Ctx, series_id: int, until: str, mine: dict) -> None:
 
 
 def resume_paused(ctx: Ctx) -> None:
-    """Ongoing projects paused until a day that has come start again: their weeks come back."""
+    """Ongoing projects paused until a day that has come start again: their weeks come back. The options of one whose
+    repeat is gone are let go of first: 23 Dec, the audit: paused, then deleted in Settings → Repeating, its pause ran
+    out for nothing, and the night's job failed on it every night from then on."""
+    there = {r["id"] for r in rows(ctx.conn, "SELECT id FROM series WHERE user_id = ?", [ctx.user_id])}
+    forget(ctx, {int(k) for k in ongoing_options(ctx.conn, ctx.user_id)} - there)
     options = ongoing_options(ctx.conn, ctx.user_id)
     woken = [
         k for k, v in options.items() if v.get("paused_until") and date.fromisoformat(v["paused_until"]) <= ctx.today
@@ -171,10 +184,18 @@ def resume_paused(ctx: Ctx) -> None:
         save_options(ctx, options)
 
 
+def forget(ctx: Ctx, series_ids: set[int]) -> None:
+    """Repeats that are gone, or going, are no longer ongoing projects, paused or not."""
+    options = ongoing_options(ctx.conn, ctx.user_id)
+    left = {k: v for k, v in options.items() if int(k) not in series_ids}
+    if left != options:
+        save_options(ctx, left)
+
+
 @command("ongoing_delete", affects_plan=True)
 def ongoing_delete(ctx: Ctx, inp: SeriesRef) -> Changed:
     """Delete an ongoing project: its weeks to come go; the hours you put in stay in your history."""
-    _, template, options = require_ongoing(ctx, inp.id)
+    _, template, _ = require_ongoing(ctx, inp.id)
     # A week with time in it is closed first: deleting a repeat removes every week not done, its time with it.
     done = minutes_by_item(ctx.conn, ctx.user_id)
     for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND status = 'todo'", [inp.id]):
@@ -182,8 +203,6 @@ def ongoing_delete(ctx: Ctx, inp: SeriesRef) -> Changed:
             ctx.db.update("items", {"id": r["id"]}, {"status": "done", "completed_utc": ctx.now_text,
                                                      "updated_utc": ctx.now_text})  # fmt: skip
     series_delete(ctx, SeriesDeleteInput(id=inp.id))  # the whole repeat
-    options.pop(str(inp.id), None)
-    save_options(ctx, options)
     return Changed(message=f"{template.get('title', 'It')} deleted; the hours you put in stay in your history")
 
 
@@ -217,10 +236,12 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
             continue
         weeks = rows(
             ctx.conn,
-            "SELECT * FROM items WHERE series_id = ? AND status IN ('todo', 'done') AND release_utc IS NOT NULL "
-            "AND release_utc <= ? ORDER BY release_utc",
+            "SELECT * FROM items WHERE series_id = ? AND status IN ('todo', 'done', 'dropped') "
+            "AND release_utc IS NOT NULL AND release_utc <= ? ORDER BY release_utc",
             [s["id"], ctx.now_text],
         )
+        # a week paused or let go of is in the weeks before for the hours you put in it, when you did
+        weeks = [r for r in weeks if r["status"] != "dropped" or done.get(r["id"], 0) > 0]
 
         def week(r: dict, now: bool) -> OngoingWeek:
             extra = carried.get(r["id"], 0) if now else 0
@@ -234,8 +255,9 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
                 item_id=r["id"],
             )
 
-        current = [r for r in weeks if r["due_utc"] and parse_utc(r["due_utc"]) > ctx.now_utc]
-        before = [r for r in weeks if r not in current][-PAST_WEEKS:]
+        under_way = [r for r in weeks if r["due_utc"] and parse_utc(r["due_utc"]) > ctx.now_utc]
+        current = [r for r in under_way if r["status"] != "dropped"]
+        before = [r for r in weeks if r not in under_way][-PAST_WEEKS:]
         hours = (template.get("target_units") or 0) * UNIT_MIN / 60
         priority = int(mine.get("priority") or 3)
         out.append(

@@ -21,7 +21,9 @@ from typing import Any, ClassVar, Literal
 
 from friday.integrations.base import Caps, Remote, Transport
 
-KV = "mac_reminders"  # what the Mac app last sent: {"at": …, "lists": […], "reminders": […]}
+# what the Mac app last sent: {"at": …, "lists": […], "reminders": […]}, and "away", the lists that have gone from the
+# Mac since, each with the reminders last seen open in it (`with_away`)
+KV = "mac_reminders"
 
 
 @dataclass(frozen=True)
@@ -97,9 +99,11 @@ class Reminders:
         return {str(r["id"]) for r in self.open() if list_of(r) == list_id}
 
     def held_back(self) -> set[str]:
-        """Open in Reminders, in a list switched off: not done, only not in Friday."""
+        """Open in Reminders, in a list switched off, or last seen open in one that's gone from the Mac for now: not
+        done, only not in Friday."""
         reading = self.reading()
-        return {str(r["id"]) for r in self.open() if not reading(list_of(r))}
+        away = {str(r["id"]) for x in (self.sent or {}).get("away", []) for r in x["reminders"]}
+        return {str(r["id"]) for r in self.open() if not reading(list_of(r))} | away
 
     @staticmethod
     def remote(r: dict[str, Any]) -> Remote:
@@ -107,6 +111,49 @@ class Reminders:
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         raise AssertionError("the Mac app sends Reminders' changes (reminder_writes), not the server")
+
+
+def titles(sent: dict[str, Any]) -> dict[str, str]:
+    """A reading's lists by id, with their titles (the title for both, from a Mac app that sent no ids)."""
+    return {x if isinstance(x, str) else str(x["id"]): x if isinstance(x, str) else str(x.get("title") or "")
+            for x in sent.get("lists") or []}  # fmt: skip
+
+
+def with_away(before: dict[str, Any], now: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """The Mac app's new reading, with the lists that have left the Mac kept as away: signed out of iCloud, or
+    Reminders switched off there, a list goes with everything in it, and its to-dos aren't done (23 Dec, the audit:
+    one empty reading marked every one done, for good). None when every list is gone: that says nothing at all. And an
+    account added to the Mac again gives its lists and reminders new ids: each reminder's new id by its old one."""
+    was, here = titles(before), titles(now)
+    gone = [x for x in before.get("away") or [] if x["id"] not in here]
+    open_before = [r for r in before.get("reminders") or [] if not r.get("completed")]
+    for i, title in was.items():
+        if i not in here:
+            gone.append({"id": i, "title": title, "reminders": [r for r in open_before if list_of(r) == i]})
+    if not here and not now["reminders"] and gone:
+        return None, {}
+    away: list[dict[str, Any]] = []
+    ids: dict[str, str] = {}
+    open_now = {str(r["id"]) for r in now["reminders"]}
+    for x in gone:
+        back = [i for i, title in here.items() if title == x["title"] and i not in was]
+        if len(back) == 1:
+            ids |= same_ones(x["reminders"], [r for r in now["reminders"] if list_of(r) == back[0]])
+            continue
+        left = [r for r in x["reminders"] if str(r["id"]) not in open_now]  # one moved to another list is there
+        if left:
+            away.append(x | {"reminders": left})
+    return now | ({"away": away} if away else {}), ids
+
+
+def same_ones(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> dict[str, str]:
+    """The reminders of a list that came back under other ids: the only one with its title and due on both sides."""
+    same: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
+    for side, found in enumerate((old, new)):
+        for r in found:
+            key = (str(r.get("title") or ""), str(r.get("due") or ""))
+            same.setdefault(key, ([], []))[side].append(str(r["id"]))
+    return {a[0]: b[0] for a, b in same.values() if len(a) == len(b) == 1 and a[0] != b[0]}
 
 
 class WaitingForMac(Exception):

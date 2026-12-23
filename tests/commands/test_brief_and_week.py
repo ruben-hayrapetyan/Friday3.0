@@ -1,6 +1,7 @@
 """The morning brief, the weekly look back (in Insights since 27 Oct) and a block settled before the Review.
 Notifications, which these tests once lived with, were removed on 27 Oct."""
 
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -117,3 +118,85 @@ def test_back_on_is_the_day_after_the_last_in_words() -> None:
     assert back_on(date(2026, 11, 22), today) == "Mon, Nov 23"  # until Sunday: back next Monday, not "Monday" (today)
     assert back_on(date(2026, 11, 21), today) == "Sunday"
     assert back_on(date(2026, 11, 30), today) == "Tue, Dec 1"
+
+
+def test_one_alert_is_one_alert(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """23 Dec, the audit: "1 alerts" at the top of the morning."""
+    from friday.api.views import Alert
+    from friday.commands import reviews
+
+    real = reviews.now
+    for n, said in ((0, []), (1, ["1 alert"]), (2, ["2 alerts"])):
+        alerts = [Alert(item_id=1, title="essay", kind="start", latest_start="2026-10-19T12:00")] * n
+        monkeypatch.setattr(reviews, "now", lambda ctx, inp, a=alerts: real(ctx, inp).model_copy(update={"alerts": a}))
+        assert [p for p in app.do("brief")["summary"].split(" · ") if "alert" in p] == said
+
+
+def test_the_brief_leaves_out_what_you_arent_going_to(app: App) -> None:
+    """23 Dec, the audit: an event you said you're not going to, and a class a break pauses, were counted and listed
+    under "Fixed today", crossed out on the Plan and with no alert."""
+    party = app.do("add", text="office party at mon 17:00 for 1h")["item"]["id"]
+    app.do("add", text="lecture at mon 14:00 for 1h")
+    replan(app.conn, app.now_utc)
+    assert len(app.do("brief")["fixed"]) == 2
+    app.do("event_choice", id=party, choice="skip")
+    brief = app.do("brief")
+    assert [f["title"] for f in brief["fixed"]] == ["lecture"] and "1 fixed" in brief["summary"]
+
+
+def test_a_breaks_brief_leaves_out_the_class_it_pauses(app: App) -> None:
+    app.do("add", title="CS 2110", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00", every="mon")
+    app.do("add", text="dentist at mon 15:00 for 1h")
+    app.do("vacation_add", start="2026-10-19", end="2026-10-21", name="Fall break")
+    replan(app.conn, app.now_utc)
+    today = app.do("plan", start="2026-10-19T04:00", end="2026-10-20T04:00")["fixed"]
+    assert {f["title"]: f["left_out"] for f in today} == {"CS 2110": "paused", "dentist": None}
+    brief = app.do("brief")
+    assert [f["title"] for f in brief["fixed"]] == ["dentist"] and "1 fixed" in brief["summary"]
+
+
+def test_meals_and_habits_arent_in_the_weeks_lists(app: App) -> None:
+    """23 Dec, the audit: "Coming up" was fourteen Lunches and Dinners, all "due", tonight's dinner was carried over
+    with Keep or Drop, and a lunch ticked off was a thing you finished, which Trends doesn't count."""
+    for title, hour in (("Lunch", 12), ("Dinner", 18)):
+        app.do("series_add", title=title, preset="Routine", every="day", duration_min=45,
+               release_offset_min=hour * 60, due_offset_min=(hour + 2) * 60)  # fmt: skip
+    app.do("series_add", title="Stretch", preset="Habit", every="day", duration_min=15)
+    app.do("add", text="essay due mon 23:00 ~3h")
+    app.do("add", title="next essay", due="2026-10-27T17:00", duration_min=60)
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T13:00")
+    for title in ("Lunch", "Stretch"):
+        app.do("done", id=min(r["id"] for r in app.table("items") if r["title"] == title))
+    week = app.do("week_review")
+    assert week["finished"] == []
+    assert [c["title"] for c in week["carried"]] == ["essay"]
+    assert [c["title"] for c in week["coming"]] == ["next essay"]
+    assert "Meals & routines" in {g["name"] for g in week["groups"]}  # where the time went has them still
+
+
+def test_an_all_day_event_is_in_the_week_of_its_date(app: App) -> None:
+    """23 Dec, the audit: the week ran 4am to 4am, so Monday's all-day event, from midnight, was in the week before."""
+    for title, day in (("Fair", 25), ("Conference", 26), ("Trip", 33)):
+        start = date(2026, 10, 1) + timedelta(days=day - 1)
+        app.do("add", title=title, when="fixed", start=f"{start}T00:00", end=f"{start + timedelta(days=1)}T00:00")
+    app.do("add", title="Late show", when="fixed", start="2026-10-26T01:00", end="2026-10-26T03:00")  # Sunday's night
+    app.do("add", title="Class", when="fixed", start="2026-10-26T10:00", end="2026-10-26T11:00")
+    app.do("add", title="Party", when="fixed", start="2026-11-02T01:00", end="2026-11-02T03:00")  # next Sunday's night
+    week = app.do("week_review")
+    assert [c["title"] for c in week["coming"]] == ["Conference", "Class", "Party"]
+    assert sum(week["fixed_h"].values()) == 24 + 2  # the fair and the late show, this week's
+    after = app.do("week_review", date="2026-10-26")
+    assert sum(after["fixed_h"].values()) == 24 + 1 + 2
+
+
+def test_a_weeks_note_is_shown_the_next_week_and_isnt_that_weeks_own(app: App) -> None:
+    """23 Dec, the audit: "Notes show up at the top of next week's review", and it was never seen again."""
+    assert app.do("week_review")["last_note"] == {}
+    app.do("week_note", week="2026-10-19", feel="Fine", notes="Start essays earlier")
+    assert app.do("week_review")["last_note"] == {}  # this week's own: in its box
+    app.at("2026-10-27T09:00")
+    week = app.do("week_review")
+    assert week["last_note"] == {"feel": "Fine", "notes": "Start essays earlier"} and week["note"] == {}
+    app.at("2026-11-03T09:00")
+    assert app.do("week_review")["last_note"] == {}

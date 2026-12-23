@@ -1,6 +1,7 @@
 """Explanations and triage (DESIGN §16): why, why_not, changes, preview_weights, rule_totals, triage, lighten."""
 
 import json
+from collections.abc import Collection
 from datetime import date
 from typing import Any
 
@@ -70,7 +71,30 @@ def why(ctx: Ctx, inp: BlockRef) -> WhyOut:
     """Why a block is where it is: its cost by rule and one plain sentence."""
     block = find_block(ctx, inp.key)
     costs = json.loads(block["cost"])
-    return WhyOut(key=inp.key, sentence=sentence(ctx, block, costs), costs=costs, total=sum(costs.values()))
+    said = by_rule(costs, {r.name for r in ctx.settings["rules"]})
+    return WhyOut(key=inp.key, sentence=sentence(ctx, block, costs), costs=said, total=sum(costs.values()))
+
+
+# Parts the planner builds beside a rule of yours, named for it, and prices of its own with no rule on the Rules page
+# (planner/build.py), as you'd say them.
+PARTS = ("_undated", ":past_bed", ":after_midnight", ":travel")
+ITS_OWN = {
+    "pin_hold": "Keeping work where you pinned it",
+    "meal_window": "Keeping meals near their usual times",
+    "project_pace": "Keeping to a project's pace",
+    "break_days": "Keeping a break free of what it pauses",
+}
+
+
+def by_rule(costs: dict[str, int], rules: Collection[str]) -> dict[str, int]:
+    """Costs by the rules you know: a part of one counts as it, added up, and a price of the planner's own is in words
+    (23 Dec, the audit: Try elsewhere said "minimize changes undated +1.0")."""
+    out: dict[str, int] = {}
+    for name, cost in costs.items():
+        whole = next((name.removesuffix(p) for p in PARTS if name.endswith(p) and name.removesuffix(p) in rules), name)
+        said = name if name in rules else ITS_OWN.get(whole.partition(":")[0], whole)
+        out[said] = out.get(said, 0) + cost
+    return out
 
 
 def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
@@ -105,7 +129,7 @@ def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
         if r.type == "late_night":
             reasons[f"{r.name}:past_bed"] = "Working past your bedtime"
             reasons[f"{r.name}:after_midnight"] = "Working after midnight"
-    top = sorted(((name, cost) for name, cost in costs.items() if cost), key=lambda nc: -nc[1])[:2]
+    top = sorted(((name, cost) for name, cost in by_rule(costs, reasons).items() if cost), key=lambda nc: -nc[1])[:2]
     parts += [f"costs {cost / 100:.1f} for {reasons.get(name, name).replace('_', ' ')}" for name, cost in top]
     shaped = shaping(ctx, parse_utc(start))
     if shaped:
@@ -188,7 +212,7 @@ def why_not(ctx: Ctx, inp: WhyNotInput) -> WhyNotOut:
         to_start=ctx.local(format_utc(tried)) if tried is not None else None,
         to_end=ctx.local(format_utc(until)) if until is not None else None,
         wall="; ".join(walls) or None,
-        difference=answer.delta,
+        difference=by_rule(answer.delta, {r.name for r in ctx.settings["rules"]}),
         total=answer.total,
     )
 

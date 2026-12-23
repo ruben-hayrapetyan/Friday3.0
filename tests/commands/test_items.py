@@ -133,8 +133,11 @@ def test_editing_a_series_from_a_date_keeps_earlier_and_detached_occurrences(app
     app.do("edit", id=detached, title="gym with Sam")
     app.do("series_edit", id=series_id, from_date="2026-10-26", duration_min=90)
     lengths = {r["occurrence_date"]: r["duration_units"] for r in app.table("items") if r["status"] == "todo"}
-    assert lengths["2026-10-21"] == 4 and lengths["2026-10-28"] == 6
-    assert any(r["id"] == detached for r in app.table("items"))
+    assert lengths["2026-10-21"] == 4 and lengths["2026-10-26"] == lengths["2026-11-02"] == 6
+    # the one changed alone stays as it is, with no second one that day (23 Dec, the audit: this took the second's 6)
+    assert [(r["id"], r["duration_units"]) for r in app.table("items") if r["occurrence_date"] == "2026-10-28"] == [
+        (detached, 4)
+    ]
 
 
 def test_stopping_a_series_removes_its_future_occurrences(app: App) -> None:

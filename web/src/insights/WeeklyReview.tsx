@@ -131,11 +131,11 @@ function Week({ week }: { week: Full }) {
             {week.carried.length ? ` ${week.carried.length} ${week.carried.length === 1 ? "carries" : "carry"} over.` : " Nothing carries over."}
           </span>
         </div>
-        {/* the promise under last week's box (23 Dec, the audit: it was never shown again) */}
+        {/* 23 Dec, the audit: "Notes show up at the top of next week's review", and it was never shown again */}
         {week.last_note.notes?.trim() && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: 640 }}>
-            <span className="fr-eyebrow">Your note from last week</span>
-            <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{week.last_note.notes.trim()}</span>
+          <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 6, padding: "16px 18px", borderRadius: "var(--radius-lg)", maxWidth: 640 }}>
+            <span style={{ fontWeight: 500 }}>Your note from last week</span>
+            <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{week.last_note.notes.trim()}</span>
           </div>
         )}
         {!finished && <Steps end={week.end} carried={week.carried.length} />}

@@ -370,7 +370,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Complete an item, optionally with the time it really took. */
+        /** Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone. */
         post: operations["done"];
         delete?: never;
         options?: never;
@@ -984,6 +984,23 @@ export interface paths {
         put?: never;
         /** Record past work on an item, or something that happened (made a fixed item). It must have ended by now: work */
         post: operations["log"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/mac_plan_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Why the Mac app can't keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch */
+        post: operations["mac_plan_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4530,6 +4547,8 @@ export interface components {
             buffer_after_min?: number | null;
             /** Text */
             text?: string | null;
+            /** At */
+            at?: string | null;
             /**
              * After
              * @default []
@@ -5783,6 +5802,8 @@ export interface components {
             id: number;
             /** Actual Min */
             actual_min?: number | null;
+            /** At */
+            at?: string | null;
         };
         /** DoneResult */
         DoneResult: {
@@ -7912,6 +7933,38 @@ export interface components {
              * @default []
              */
             blocks?: components["schemas"]["MacPlanBlock"][];
+            /** Problem */
+            problem?: string | null;
+        };
+        /**
+         * MacPlanReport
+         * @description From Friday's Mac app: why it can't keep the "Friday" calendar (macOS said no, no account takes one), in words;
+         *     none once it can.
+         */
+        MacPlanReport: {
+            /** Problem */
+            problem?: string | null;
+        };
+        /** MacPlanReportResult */
+        MacPlanReportResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
         };
         /** MacReminder */
         MacReminder: {
@@ -9534,6 +9587,13 @@ export interface components {
             version: number;
             /** Made */
             made: string;
+            /** Made Utc */
+            made_utc: string;
+            /**
+             * Taps
+             * @default true
+             */
+            taps?: boolean;
             /**
              * Alerts
              * @default true
@@ -10123,7 +10183,7 @@ export interface components {
         /**
          * RemindersSyncInput
          * @description Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS
-         *     didn't let it read them, `missing` when the app isn't on this Mac.
+         *     didn't let it read them, `missing` when the app isn't on this Mac, `failed` when it didn't answer.
          */
         RemindersSyncInput: {
             /**
@@ -10152,6 +10212,11 @@ export interface components {
              * @default false
              */
             missing?: boolean;
+            /**
+             * Failed
+             * @default false
+             */
+            failed?: boolean;
         };
         /** RemindersSyncResult */
         RemindersSyncResult: {
@@ -16323,6 +16388,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mac_plan_report: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MacPlanReport"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacPlanReportResult"];
                 };
             };
             /** @description Validation Error */

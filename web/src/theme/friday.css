@@ -87,6 +87,7 @@ body {
 /* a heading that's a button or a box (a popup's name, renamed where it is) keeps the heading's face: .fr-plain and
    .input set their own font after .fr-h */
 .fr-editable.fr-h,
+.fr-month-date.fr-h,
 .fr-renaming.fr-h {
   font-family: var(--fr-head);
   font-weight: var(--fr-head-w);

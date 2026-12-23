@@ -139,12 +139,16 @@ struct EventSheet: View {
                 }
                 .environment(\.timeZone, zone)
                 Section {  // where it's saved, as Calendar's New Event asks (the Mac's "New events go to" unless you pick)
-                    NavigationLink {
-                        CalendarPicker(s: s, current: draft.calendar ?? s.newEventsTo ?? "") { draft.calendar = $0 }
-                    } label: {
-                        CalendarRow(s: s, current: draft.calendar ?? s.newEventsTo ?? "")
+                    if let words = editing.flatMap(s.calendarWords) {  // it can't be moved here: where it is, as its card says
+                        LabeledContent("Calendar", value: words)
+                    } else {
+                        NavigationLink {
+                            CalendarPicker(s: s, current: draft.calendar ?? s.newEventsTo ?? "") { draft.calendar = $0 }
+                        } label: {
+                            CalendarRow(s: s, current: draft.calendar ?? s.newEventsTo ?? "")
+                        }
+                        .accessibilityIdentifier("calendar.row")
                     }
-                    .accessibilityIdentifier("calendar.row")
                 }
                 if editing == nil {  // a new one's repeat; an event's own is changed on your Mac
                     Section {
@@ -168,10 +172,10 @@ struct EventSheet: View {
                         dismiss()
                         Task {
                             guard let e = editing else { return await phone.addEvent(made) }
-                            await phone.editEvent(e, title: made.title.trimmingCharacters(in: .whitespaces), start: made.start,
-                                                  end: made.end, location: made.location, notes: made.notes, alert: made.alert)
                             let was = s.calendarTargets?.first { $0.name == e.calendar }?.id ?? ""
-                            if let to = made.calendar, to != was, s.movable(e) { await phone.moveCalendar(e, to: to) }
+                            await phone.editEvent(e, title: made.title.trimmingCharacters(in: .whitespaces), start: made.start,
+                                                  end: made.end, location: made.location, notes: made.notes, alert: made.alert,
+                                                  calendar: s.movable(e) && made.calendar != was ? made.calendar : nil)
                         }
                     }
                     .disabled(!draft.valid)

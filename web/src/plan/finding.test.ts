@@ -112,3 +112,21 @@ describe("the search, against a stand-in server", () => {
     expect(asked.length).toBeLessThanOrEqual(1)
   })
 })
+
+describe("after a pick", () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it("lets go of what it found, and of a search still going, whose answer comes to nothing", async () => {
+    let answer = (_: Response) => {}
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((go) => (answer = go))))
+    const ready = vi.fn()
+    finding.open(false)
+    const going = finding.start(ready)
+    finding.clear()
+    expect(finding.get()).toBeNull()
+    expect(stale(finding.get(), Date.now())).toBe(true)
+    answer(new Response(JSON.stringify({ way: way(1), tries: 1, wanted: 1 }), { headers: { "content-type": "application/json" } }))
+    await going
+    expect(finding.get()).toBeNull()
+    expect(ready).not.toHaveBeenCalled()
+  })
+})

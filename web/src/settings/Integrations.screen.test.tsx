@@ -159,6 +159,23 @@ describe("your plan on your iPhone", () => {
     await user.click(within(dialog).getByRole("button", { name: "Close" }))
     expect(await screen.findByRole("button", { name: "Your plan on your iPhone, On" })).toBeTruthy()
   })
+
+  // 23 Dec, the audit: with this Mac's calendars refused the switch said On, no calendar came, and nothing said why
+  it("says why the calendar isn't there, in the Mac app's words, and stops once it is", async () => {
+    const { dialog, client } = await openBox("Your plan on your iPhone, On")
+    expect(within(dialog).queryByText(/macOS didn't let Friday/)).toBeNull()
+    await friday.c("mac_plan_report", { problem: "macOS didn't let Friday use your calendars" })
+    await client.invalidateQueries()
+    expect(await within(dialog).findByText("macOS didn't let Friday use your calendars")).toBeTruthy()
+    expect(within(dialog).queryByText(/This needs Friday's Mac app open/)).toBeNull() // it is open: it said so
+    await friday.c("mac_plan_report", { problem: null })
+    await client.invalidateQueries()
+    await waitFor(() => expect(within(dialog).queryByText(/macOS didn't let Friday/)).toBeNull())
+    await friday.c("mac_plan_report", { problem: "macOS didn't let Friday use your calendars" })
+    await friday.c("settings_set", { key: "mac_plan", value: false })
+    await client.invalidateQueries()
+    await waitFor(() => expect(within(dialog).queryByText(/macOS didn't let Friday/)).toBeNull()) // off: nothing to say
+  })
 })
 
 describe("calendar links", () => {

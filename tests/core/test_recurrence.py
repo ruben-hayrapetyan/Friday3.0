@@ -109,3 +109,8 @@ def test_the_next_time_passes_over_the_ones_it_skips() -> None:
     start = datetime(2026, 10, 19, 10)
     rule = "FREQ=DAILY;EXDATE=20261020T100000,20261021T100000"
     assert next_occurrence(rule, start, start) == datetime(2026, 10, 22, 10)
+
+
+def test_one_time_is_one_time() -> None:
+    """23 Dec, the audit: "Every day, 1 times"."""
+    assert describe("FREQ=DAILY;COUNT=1") == "Every day, 1 time" and describe("FREQ=DAILY;COUNT=2").endswith("2 times")

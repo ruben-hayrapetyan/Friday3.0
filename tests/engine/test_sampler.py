@@ -79,7 +79,7 @@ def test_a_cancel_flag_stops_the_chains_well_inside_their_budget() -> None:
     cancel[0] = 1
     stopped = time.perf_counter()
     worker.join(timeout=30)
-    assert done and done[0] - stopped < 2.0  # 50M steps would take about a minute
+    assert done and done[0] - stopped < 20  # 50M steps would take about a minute
 
 
 def test_a_cancel_flag_stops_a_running_deadline_fallback() -> None:

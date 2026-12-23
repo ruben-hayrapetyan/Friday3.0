@@ -16,13 +16,20 @@ from friday.commands.registry import Ctx, command, query
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.integrations import sync
+from friday.integrations.reminders import with_away
+from friday.planner.store import kv_get
 
 DENIED = "macOS didn't let Friday read your reminders: System Settings → Privacy & Security → Reminders → Friday"
-SAID = {  # macOS saying no, and the app not being there, by kind
-    "reminders": (DENIED, "Reminders isn't on this Mac"),
+SAID = {  # macOS saying no, the app not being there, and the app not answering, by kind
+    "reminders": (
+        DENIED,
+        "Reminders isn't on this Mac",
+        "Friday couldn't read your reminders: it tries again by itself",
+    ),
     "things": (
         "macOS didn't let Friday use Things: System Settings → Privacy & Security → Automation → Friday → Things 3",
         "Things isn't on this Mac: install Things 3, then open it once",
+        "Friday couldn't read Things: open it, and Friday tries again within ten minutes",
     ),
 }
 MAC_KINDS = tuple(SAID)
@@ -40,15 +47,35 @@ def reminders_sync(ctx: Ctx, inp: RemindersSyncInput) -> Changed:
     source = connected(ctx, inp.kind)
     if source is None:
         raise FieldError("reminders", f"{connector.name} isn't connected (Settings → Integrations)")
-    if inp.denied or inp.missing:
-        ctx.db.update("sources", {"id": source["id"]}, {"last_error": SAID[inp.kind][0 if inp.denied else 1]})
+    if inp.denied or inp.missing or inp.failed:
+        said = SAID[inp.kind][0 if inp.denied else 1 if inp.missing else 2]
+        ctx.db.update("sources", {"id": source["id"]}, {"last_error": said})
         return Changed(message=f"Waiting for {connector.name}")
     lists = [x if isinstance(x, str) else x.model_dump() for x in inp.lists]  # Things' by title, Reminders' by id
     sent = {"at": ctx.now_text, "lists": lists, "reminders": [r.model_dump() for r in inp.reminders]}
+    before = kv_get(ctx.conn, connector.kv, None, ctx.user_id)
+    if before and connector.caps.lists:  # Things' lists are views, always there
+        sent, ids = with_away(before, sent)
+        if sent is None:
+            return Changed(message=f"No lists in {connector.name}: nothing read")
+        renamed(ctx, source["id"], ids)
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": connector.kv}, {"value": json.dumps(sent)})
     sync.read_soon(ctx.conn, ctx.user_id)
     n = len(inp.reminders)
     return Changed(message=f"Read {n} to-do{'' if n == 1 else 's'} from {connector.name}")
+
+
+def renamed(ctx: Ctx, source_id: int, ids: dict[str, str]) -> None:
+    """What came from reminders that are back under other ids stays theirs, and what waits to be made there goes to
+    them."""
+    for old, new in ids.items():
+        if one(ctx.conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, new]):
+            continue
+        for table in ("raw_inputs", "source_writes"):
+            for row in rows(
+                ctx.conn, f"SELECT id FROM {table} WHERE source_id = ? AND external_id = ?", [source_id, old]
+            ):
+                ctx.db.update(table, {"id": row["id"]}, {"external_id": new})
 
 
 @query("reminder_writes")
