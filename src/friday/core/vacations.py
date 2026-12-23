@@ -10,7 +10,7 @@ shows a list of what to get done by name, not times (web: the day's line under t
 import json
 import re
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, time, timedelta
 from typing import Any
@@ -111,7 +111,7 @@ def pauses(pause: Pause, *, series_id: int | None, calendar: str | None) -> bool
         return True
     if pause.repeating == "all":
         return (calendar or FRIDAY_CALENDAR) not in pause.calendars
-    return calendar is not None and calendar in pause.calendars
+    return (calendar or FRIDAY_CALENDAR) in pause.calendars
 
 
 def day_cap_hours(vacation: Vacation, usual: float) -> float:
@@ -271,11 +271,12 @@ class Suggested:
 
 
 def suggest(
-    conn: sqlite3.Connection, user_id: int, settings: Mapping[str, Any], today: date, declined: Iterable[str] = ()
-) -> list[Suggested]:
+    conn: sqlite3.Connection, user_id: int, settings: Mapping[str, Any], today: date, declined: Iterable[str] = (),
+    hidden: Container[int] = (),
+) -> list[Suggested]:  # fmt: skip
     """Breaks Friday would suggest: an all-day event that says you're away ("Vacation", "Out of office", "Spring
     break"), or weekdays ahead where your repeating events stop while they go on before and after. None on days
-    already on a break, nor one you said isn't a break."""
+    already on a break, nor one you said isn't a break, and nothing read from the `hidden` calendars' events."""
     tz, day_start = settings["time"].timezone, minutes_of(settings["time"].day_start)
     if tz is None:
         return []
@@ -289,7 +290,10 @@ def suggest(
         if end < first or any(first + timedelta(days=n) in taken for n in range((end - first).days + 1)):
             return
         key = f"break:{first.isoformat()}:{end.isoformat()}"
-        if key not in skip and all(s.key != key for s in out):
+        # one you declined is asked about by its days still to come once it has begun: still the one you declined
+        # (23 Dec, the audit: it came back each morning)
+        begun = first == today and any(k <= key and k.endswith(f":{end.isoformat()}") for k in skip)
+        if key not in skip and not begun and all(s.key != key for s in out):
             out.append(Suggested(key, name, first.isoformat(), end.isoformat(), why))
 
     found = rows(
@@ -302,6 +306,8 @@ def suggest(
     repeats: dict[date, int] = {}
     away: list[tuple[date, date, str]] = []
     for r in found:
+        if r["id"] in hidden:
+            continue
         start, end = to_local(parse_utc(r["start_utc"]), tz), to_local(parse_utc(r["end_utc"]), tz)
         whole_days = start.time() == end.time() == time(0) and end > start
         if whole_days and AWAY.search(r["title"] or ""):  # one-off or repeating (a daily "Winter break")
@@ -318,17 +324,24 @@ def suggest(
 
 def back_to_back(away: Iterable[tuple[date, date, str]]) -> list[tuple[date, date, str, int]]:
     """Away days as breaks: events on days in a row, or with only a weekend between, are one break (19 Nov: a break
-    often comes as an all-day event each day); named as the first. (first, last, name, how many events)."""
-    out: list[tuple[date, date, str, int]] = []
+    often comes as an all-day event each day); named as the first. (first, last, name, on how many days: 1 when one
+    event says it all, or the same day is on two of your calendars)."""
+    runs: list[tuple[date, date, str, set[tuple[date, date]]]] = []
     for first, end, title in sorted(away):
-        if out:
-            was_first, was_end, name, count = out[-1]
+        if runs:
+            was_first, was_end, name, spans = runs[-1]
             between = [was_end + timedelta(days=n) for n in range(1, (first - was_end).days)]
             if first <= was_end + timedelta(days=1) or all(d.weekday() >= 5 for d in between):
-                out[-1] = (was_first, max(was_end, end), name, count + 1)
+                runs[-1] = (was_first, max(was_end, end), name, spans | {(first, end)})
                 continue
-        out.append((first, end, title, 1))
-    return out
+        runs.append((first, end, title, {(first, end)}))
+    return [(first, end, title, days_named(spans)) for first, end, title, spans in runs]
+
+
+def days_named(spans: set[tuple[date, date]]) -> int:
+    if len(spans) == 1:
+        return 1
+    return len({first + timedelta(days=n) for first, end in spans for n in range((end - first).days + 1)})
 
 
 def quiet_runs(repeats: Mapping[date, int], today: date, last: date) -> list[tuple[date, date]]:

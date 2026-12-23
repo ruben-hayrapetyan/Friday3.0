@@ -94,6 +94,21 @@ def test_its_invitations_leave_the_inbox_and_its_count_and_come_back_shown(app: 
     assert app.do("status")["suggestions"] == len(app.do("inbox")["suggestions"])
 
 
+def test_its_days_away_suggest_no_break(app: App) -> None:
+    """23 Dec, the audit: the Inbox asked "Fall break: a break?" about an event hidden everywhere else."""
+
+    def breaks() -> list[str]:
+        return [d["name"] for d in app.do("status")["decisions"] if d["kind"] == "break"]
+
+    away = mac_event("fb", "clubs", "Fall break", "2026-10-22T00:00", "2026-10-25T00:00")
+    post(app, CALENDARS, [*EVENTS, away], minutes_later=2)
+    assert breaks() == ["Fall break"]
+    hide(app)
+    assert breaks() == []
+    show(app)
+    assert breaks() == ["Fall break"]
+
+
 def test_its_repeating_events_dont_wait_to_be_imported(app: App) -> None:
     def repeats() -> set[str]:
         return {r["title"] for r in app.do("calendar_repeats")}
