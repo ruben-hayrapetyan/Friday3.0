@@ -47,7 +47,9 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
     if item.when != "fixed" or item.id is None or ctx.actor.startswith("sync:"):
         return False
     link = event_links(ctx.conn, ctx.user_id).get(item.id)
+    was = None  # one made on a calendar now: "", it was only in Friday, where an undo puts it back (undo.py)
     if link is None:
+        was = ""
         target = ctx.settings["gcal"].new_events_to if target is None else (target or None)
         if item.id in (kv_get(ctx.conn, "friday_only_events", [], ctx.user_id) or []):
             return False  # you kept it only in Friday
@@ -65,7 +67,8 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
             return False  # it's still to be made, and is made as it is then: a second would make it twice
     elif not writes_to(ctx.conn, ctx.user_id, link.source_id):
         return False
-    ctx.db.insert("event_writes", {"item_id": item.id, "op": op, "calendar_id": target, "queued_utc": ctx.now_text})
+    ctx.db.insert("event_writes", {"item_id": item.id, "op": op, "calendar_id": target, "rule": was,
+                                   "queued_utc": ctx.now_text})  # fmt: skip
     return True
 
 
