@@ -61,6 +61,24 @@ const sent = (page: { asked: { name: string; body: Given }[] }, name: string) =>
 beforeEach(() => (localStorage.clear(), forgetTaken(new Set(), true), forgetEdits()))
 afterEach(() => (cleanup(), vi.restoreAllMocks()))
 
+describe("copies of several tasks", () => {
+  it("Keep one of each leaves out the ones just said to be different", async () => {
+    const page = await open({ duplicates: { groups: [copies("Essay", 1, 2), copies("Lab", 3, 4), copies("Quiz", 5, 6)], sources: {} }, not_duplicates: () => saved(), duplicates_merge: () => saved() })
+    await page.user.click(screen.getByRole("button", { name: "They’re different" }))
+    await page.user.click(await screen.findByRole("button", { name: "Keep one of each (2)" }))
+    await waitFor(() => expect(sent(page, "duplicates_merge")).toHaveLength(1))
+    expect((sent(page, "duplicates_merge")[0].groups as { keep: number }[]).map((g) => g.keep)).toEqual([3, 5])
+  })
+
+  it("Keep all leaves out the task just taken off your list", async () => {
+    const page = await open({ to_review: { items: [task(1, "Essay"), task(2, "Lab"), task(3, "Quiz")], sources: {} }, reviewed: () => saved() })
+    await page.user.click(screen.getByRole("button", { name: "Take it off my list" }))
+    await page.user.click(await screen.findByRole("button", { name: "Keep all 2" }))
+    await waitFor(() => expect(sent(page, "reviewed")).toHaveLength(2))
+    expect(sent(page, "reviewed")[1]).toEqual({ ids: [2, 3], keep: true })
+  })
+})
+
 describe("what waits behind work with no room", () => {
   const waiting = (...why: string[]) => late("Cram", 90, { planned: false, waiting: why.map((w, n) => ({ id: 40 + n, title: `Write ${"BCD"[n]}`, why: w })) })
   it("all of it goes on at once, asked for by what it waited for", async () => {

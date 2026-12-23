@@ -50,6 +50,16 @@ def test_ones_you_say_arent_the_same_stop_being_asked_about(app: App) -> None:
     assert len(app.do("duplicates")["groups"]) == 1
 
 
+def test_ones_you_said_arent_the_same_are_never_merged(app: App) -> None:
+    """23 Dec, the audit: "They're different", then "Keep one of each" before the list was read again, merged the two
+    just kept apart: one left the list, its time logged onto the other."""
+    reading, lab = [add(app, "Reading"), add(app, "Reading")], [add(app, "Lab 3"), add(app, "Lab 3")]
+    app.do("not_duplicates", ids=reading)
+    groups = [{"keep": a, "drop": [b]} for a, b in (reading, lab)]
+    assert app.do("duplicates_merge", groups=groups)["message"] == "Removed 1 copy; one of each kept"
+    assert [app.do("item", id=i)["item"]["status"] for i in (*reading, *lab)] == ["todo", "todo", "todo", "dropped"]
+
+
 def test_a_suggestion_asked_about_anyway_doesnt_break_the_check_for_copies(app: App) -> None:
     """29 Oct: copies failed to load ('int' object is not iterable): "Add anyway" kept a suggestion's id under the
     same key as the pairs kept apart. Both are kept now, and an old single id there is read as asked about anyway."""

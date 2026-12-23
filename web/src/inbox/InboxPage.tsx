@@ -135,11 +135,11 @@ export function InboxPage() {
         )
       }
       case "copies": {
-        const all = copies?.groups ?? [m.group]
+        const all = (copies?.groups ?? [m.group]).filter((g) => !gone.includes(`copies:${g.key}`)) // not the ones just answered
         return <CopiesPane key={m.key} group={m.group} from={m.from} all={all} onDone={deal(m.key)} onAllDone={deal(...all.map((g) => `copies:${g.key}`))} />
       }
       case "again": {
-        const all = going?.items ?? [m.item]
+        const all = (going?.items ?? [m.item]).filter((i) => !gone.includes(`again:${i.id}`))
         return <AgainPane key={m.key} item={m.item} from={m.from} all={all} onDone={deal(m.key)} onAllDone={deal(...all.map((i) => `again:${i.id}`))} />
       }
       case "repeat":
