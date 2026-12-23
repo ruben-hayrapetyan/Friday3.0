@@ -27,7 +27,7 @@ import { pigment } from "@/lib/pigments"
 import { useShell } from "@/shell/ShellContext"
 import { AddBox } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
-import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, OTHER, plural, progress, type SortBy, summary } from "./groups"
+import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, oncePerSeries, OTHER, plural, progress, type SortBy, summary } from "./groups"
 import { useTodoView } from "./todoView"
 import { flashRow, listHolding } from "./found"
 import { DuePicker, LengthInput } from "./Pickers"
@@ -99,8 +99,9 @@ export function TodoPage() {
   // Show done adds what's done, never what you deleted or a repeat's skipped time (11 Dec: deleted ones were listed)
   const all = (useAllItems(showDone).data ?? []).filter((i) => i.status === "todo" || (showDone && i.status === "done"))
   const listed = withoutStepProjects(all) // a project made of steps isn't a to-do: its steps are (proposal (h))
-  const items = list === "Due" ? listed.filter(isDueWork) : listed.filter((i) => i.long_term === (list === "Long term"))
   const blocks = useHorizon().data?.blocks ?? []
+  // a repeat once on Due too, as the header counts it (23 Dec, the audit: a daily one was over a hundred rows there)
+  const items = list === "Due" ? oncePerSeries(listed.filter(isDueWork), nextBlocks(blocks, all)) : listed.filter((i) => i.long_term === (list === "Long term"))
   const status = useStatus().data
   const solving = !!status && status.plan_generation !== null && status.plan_generation < status.generation
   const always = by === "Kind" ? (list === "Short term" ? [...KINDS_FIRST.filter((k) => k !== "Exam prep"), OTHER] : [OTHER]) : by === "Tag" ? ["No tag"] : []

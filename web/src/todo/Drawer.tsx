@@ -15,7 +15,7 @@ import { useHorizon, useItems, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
 import { type DueGroup, type Late, dueGroups, lateWarning, overdueBy } from "@/lib/dueSoon"
 import { dur, when } from "@/lib/format"
-import { nextBlocks, withoutStepProjects } from "@/lib/todo"
+import { nextBlocks, nextOccurrences, withoutStepProjects } from "@/lib/todo"
 import { StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
@@ -100,7 +100,8 @@ export function Drawer() {
         <span className="fr-h" style={{ fontSize: 20, lineHeight: 1 }}>
           To-do
         </span>
-        <span className="tnum fr-kicker">{items.length}</span>
+        {/* a repeat once, as the To-do page counts it (23 Dec, the audit: every coming time of each, in the hundreds) */}
+        <span className="tnum fr-kicker">{nextOccurrences(items, new Map()).length}</span>
         <div style={{ flex: 1 }} />
         <button className="btn btn-icon btn-ghost" onClick={() => navigate("/todo")} aria-label="Open full to-do" title="Open full to-do" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
           <Icon name="arrows-out-simple" />

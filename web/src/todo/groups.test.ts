@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Block, Item } from "@/api/client"
-import { addHint, fillFor, grouped, plural, progress } from "./groups"
+import { addHint, fillFor, grouped, oncePerSeries, plural, progress, summary } from "./groups"
 
 const item = (id: number, over: Partial<Item>): Item =>
   ({
@@ -35,6 +35,20 @@ describe("to-do groups", () => {
       ["Project", [1]],
       ["Other", [3]],
     ])
+  })
+
+  // 23 Dec, the audit: with Show done on, "water plants" (every day, today's ticked) was listed under Done alone: the
+  // open next time was in no section, while the header still counted it
+  it("lists a repeat's next open time in its section and, under Done, the last one done", () => {
+    const water = (id: number, day: string, status: Item["status"]) => item(id, { title: "Water plants", series_id: 4, preset: "Errand", release: `${day}T04:00`, due: `${day}T23:59`, status })
+    const items = [water(9, "2026-10-17", "done"), water(10, "2026-10-18", "done"), water(11, "2026-10-19", "todo"), water(12, "2026-10-20", "todo"), item(13, { preset: "Errand", status: "done" })]
+    for (const by of ["Kind", "When", "Tag"] as const) {
+      const groups = grouped(items, [], "2026-10-19", by, "Next up")
+      expect(groups.map((g) => g.items.map((i) => i.id))).toEqual([[11], [10, 13]])
+      expect(groups[1].name).toBe("Done")
+    }
+    expect(oncePerSeries(items, new Map()).map((i) => i.id).sort()).toEqual([10, 11, 13])
+    expect(summary(items)).toBe("1 open, 1h left")
   })
 
   it("says what each add line fills in", () => {
