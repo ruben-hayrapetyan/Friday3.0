@@ -142,8 +142,10 @@ class EventScope:
         kinds, titles, tags = as_list(self.event_kind), as_list(self.title), as_list(self.tags)
         if kinds is not None and event.kind not in kinds:
             return False
-        if titles is not None and event_title(event, problem) not in normalized_titles(titles, problem):
-            return False
+        if titles is not None:  # by its words, as every rule that names an event ("gym" is "Gym with Sam": 23 Dec)
+            title = event_title(event, problem)
+            if not any(within(title, t) for t in normalized_titles(titles, problem)):
+                return False
         return tags is None or any(t in event.tags for t in tags)
 
 

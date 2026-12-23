@@ -2282,7 +2282,10 @@ def spec(
             "weight": WEIGHT[strength],
             "params": {"days": int(days) if days == int(days) else days},
         }
-    events = {"event_kind": "class"} if (r.event or "").rstrip("s") in ("class", "lecture") else {"title": r.event}
+    if (r.event or "").rstrip("s") in ("class", "lecture"):
+        events: dict[str, Any] = {"event_kind": "class"}
+    else:  # "after my labs" finds "Chem Lab", as the other rules that name events do
+        events = {"title": with_singulars([r.event]) if r.event and singular(r.event) != r.event else r.event}
     params = {"events": events, "measure_from": "last", "slope": 1, "cap": 3}
     return base | {"type": "after_event", "weight": WEIGHT[strength], "params": params}
 

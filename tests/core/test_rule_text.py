@@ -248,6 +248,17 @@ def test_time_kept_around_events(text: str, before: int, after: int, said: str) 
     assert (rule["type"], rule["params"]) == ("travel", {"titles": ["gym"], "before_min": before, "after_min": after})
 
 
+@pytest.mark.parametrize(
+    ("text", "titles"), [("reading right after my labs", {"labs", "lab"}), ("reading right after gym", {"gym"})]
+)
+def test_right_after_an_event_you_name_in_the_plural_finds_one_of_them(text: str, titles: set[str]) -> None:
+    """23 Dec, the audit: "after my labs" has to find "Chem Lab", as the other rules that name events do."""
+    reading, _ = read(text)
+    assert reading is not None and reading.kind == "after"
+    named = spec(reading, "Prefer", "you:x", [], [])["params"]["events"]["title"]
+    assert {t.removeprefix("my ") for t in ([named] if isinstance(named, str) else named)} == titles
+
+
 def test_around_leaves_other_rules_alone() -> None:
     assert read("gym right after class")[0].kind == "after"  # type: ignore[union-attr]
     assert read("no work after 10pm")[0].kind == "window"  # type: ignore[union-attr]
