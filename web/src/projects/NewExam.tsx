@@ -4,13 +4,15 @@
 // it.
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { command, errorWords, query } from "@/api/client"
 import { useToast } from "@/components/Toasts"
 import { Chip, H } from "@/components/fr/controls"
+import { DayBox } from "@/components/fr/DayBox"
+import { useDialogKeys } from "@/dialogs/Dialogs"
 import { undoAll } from "@/hooks/useCommand"
 import { useAreas, useSettings } from "@/hooks/queries"
-import { Choices, DropField } from "@/projects-v2/Rows"
+import { Choices, DropField, menuOpenIn } from "@/projects-v2/Rows"
 import { useRules } from "@/rules/RulesPage"
 import { type FocusPick, focusChoices, focusOf, focusValue } from "./examFocus"
 import { dur } from "@/lib/format"
@@ -44,11 +46,8 @@ export function NewExam({ onClose }: { onClose: (made?: boolean) => void }) {
   const each = ((useSettings().data as Record<string, unknown> | undefined)?.exam_focus_each ?? {}) as Record<string, number | null>
   const days = focusOf(focus, ruleDays)
   const focusShown = `${focusValue(days)}${focus === "rule" && ruleOn ? " (your rule)" : ""}`
-  useEffect(() => {
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && onClose()
-    window.addEventListener("keydown", escape, true)
-    return () => window.removeEventListener("keydown", escape, true)
-  }, [onClose])
+  // Escape closes a list open in it first (23 Dec, the audit: it took the dialog, and all you had typed, with it)
+  const box = useDialogKeys(() => !menuOpenIn(box.current) && onClose())
   const client = useQueryClient()
   const toast = useToast()
   const start = `${day}T${time}`
@@ -87,13 +86,13 @@ export function NewExam({ onClose }: { onClose: (made?: boolean) => void }) {
   return (
     <div className="fr-scrim">
       <div onClick={() => onClose()} style={{ position: "absolute", inset: 0 }} />
-      <div role="dialog" aria-modal="true" aria-label="New exam" className="fr-float fr-dialog" style={{ width: "min(560px, 100%)" }}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="New exam" className="fr-float fr-dialog" style={{ width: "min(560px, 100%)", outline: "none" }}>
         <H size={26}>New exam</H>
         <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name, e.g. MATH 2940 Prelim 2" style={{ fontSize: 15 }} autoFocus />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-start" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <span className="fr-kicker">Day</span>
-            <input className="input" type="date" value={day} min={today} onChange={(e) => e.target.value && setDay(e.target.value)} />
+            <DayBox className="input" value={day} min={today} onSave={setDay} label="Day" />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <span className="fr-kicker">Starts</span>
