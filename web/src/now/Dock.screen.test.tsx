@@ -596,8 +596,16 @@ describe("sleep and meals, tracked", () => {
     await user.click(inDock().getByRole("button", { name: "Skip" }))
     expect((await waitForSent("meal_skip")).body).toEqual({ kind: "lunch" })
     await meal({ next: "dinner" })
-    await user.click(await inDock().findByRole("button", { name: "Eating now" }))
-    expect((await waitForSent("meal_start")).body).toEqual({ kind: "dinner" })
+    // clicked until it's sent, as below: Skip's own refresh can redraw the Dock under the click (23 Dec, a full run)
+    const sentDinner = await waitFor(
+      async () => {
+        client.setQueryData<Schemas["MealsOut"]>(mealsKey(), (m) => m && { ...m, on: true, eating: null, next: "dinner" })
+        await user.click(inDock().getByRole("button", { name: "Eating now" }))
+        return waitForSent("meal_start", 1000)
+      },
+      { timeout: 20_000 },
+    )
+    expect(sentDinner.body).toEqual({ kind: "dinner" })
     await eatenNone()
     const free = { current: null, current_source: "free" as const, next: null, gap_minutes: 0, fits: [] }
     await sayNow(client, () => free)
