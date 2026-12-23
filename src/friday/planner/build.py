@@ -706,32 +706,36 @@ def meal_room(
             # skipped around a class worked through with a task locked in it; the user: "Move the meal"). Priced
             # out of its own window, a meal was cheaper skipped (`elastic_minimum`, 20 a quarter hour) than moved
             # (2000 an hour), so the reach was never used; in the moved window it costs nothing, at its usual length.
-            item.meal_window = nearest_room(grid, busy, lo, hi, max(item.ideal, item.min)) or item.meal_window
+            item.meal_window = nearest_room(grid, busy, lo, hi, max(item.ideal, item.min), item.min) or item.meal_window
         else:
             item.min = 0
 
 
-def nearest_room(grid: Grid, busy: list[tuple[int, int]], lo: int, hi: int, units: int) -> tuple[int, int] | None:
-    """The free time nearest [lo, hi) within MEAL_REACH_MIN of it, `units` long (or as long as the free run there):
-    just before the busy time when that's nearer, just after it otherwise. None when there's none."""
+def nearest_room(
+    grid: Grid, busy: list[tuple[int, int]], lo: int, hi: int, units: int, least: int = 1
+) -> tuple[int, int] | None:
+    """The free time nearest [lo, hi) within MEAL_REACH_MIN of it, `units` long (or as long as the free run there, no
+    shorter than `least`): just before the busy time when that's nearer, just after it otherwise. None when there's
+    none."""
     best: tuple[int, int, int] | None = None  # (distance, start, end)
     run: list[int] = []
 
     def offer(slots: list[int]) -> None:
         nonlocal best
-        if not slots:
+        if sum(int(grid.units[s]) for s in slots) < max(1, least):
             return
         a, b = int(grid.start[slots[0]]), int(grid.end[slots[-1]])
-        if b <= lo:  # before: its last `units`
-            take = slots[-units:]
-            span = (int(grid.start[take[0]]), b)
-            distance = lo - b
-        else:  # inside (first, at -1) or after: its first `units` from the window's start, or from the slot that
-            # runs into it (3 Dec: past the first week a slot is half an hour, and one from 11:30 runs into a window
-            # opening at 11:45; taking only slots starting in the window found none, and no plan could be made)
-            take = ([s for s in slots if int(grid.end[s]) > lo] or slots)[:units]
-            span = (int(grid.start[take[0]]), int(grid.end[take[-1]]))
-            distance = -1 if a < hi else a - hi
+        # From the window's start, or from the slot that runs into it (3 Dec: past the first week a slot is half an
+        # hour, and one from 11:30 runs into a window opening at 11:45; taking only slots starting in the window found
+        # none, and no plan could be made).
+        take = holding(grid, [s for s in slots if int(grid.end[s]) > lo], units)
+        if sum(int(grid.units[s]) for s in take) < units:
+            # Before the window, or too little of it inside: its last `units`, reaching back before the window (23 Dec,
+            # the audit: an event from 11:45 in a window from 11:30 left a quarter hour no lunch fits in, and none was
+            # planned with the morning free).
+            take = holding(grid, slots[::-1], units)[::-1]
+        span = (int(grid.start[take[0]]), int(grid.end[take[-1]]))
+        distance = lo - b if b <= lo else a - hi if a >= hi else -1
         if best is None or distance < best[0]:
             best = (distance, *span)
 
@@ -744,6 +748,17 @@ def nearest_room(grid: Grid, busy: list[tuple[int, int]], lo: int, hi: int, unit
         run.append(s)
     offer(run)
     return (best[1], best[2]) if best else None
+
+
+def holding(grid: Grid, slots: list[int], units: int) -> list[int]:
+    """The first of `slots` that hold `units` between them, or all of them."""
+    got, out = 0, []
+    for s in slots:
+        if got >= units:
+            break
+        out.append(s)
+        got += int(grid.units[s])
+    return out
 
 
 def free_run(grid: Grid, busy: list[tuple[int, int]], lo: int, hi: int) -> int:
