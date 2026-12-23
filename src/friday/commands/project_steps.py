@@ -44,6 +44,17 @@ def project_reopened_by(ctx: Ctx, item_id: int) -> int | None:
     return parent["id"] if parent is not None and parent["status"] == "done" else None
 
 
+def rest_title(project: str) -> str:
+    return f"More on {project}"
+
+
+def rest_renamed(ctx: Ctx, project_id: int, was: str, title: str) -> None:
+    """The "More on" step names its project as it's called now, unless you gave it a name of your own (24 Dec)."""
+    rest = one(ctx.conn, "SELECT id, title FROM items WHERE id = ?", [rest_of(ctx).get(str(project_id)) or 0])
+    if rest is not None and rest["title"] == rest_title(was):
+        ctx.db.update("items", {"id": rest["id"]}, {"title": rest_title(title), "updated_utc": ctx.now_text})
+
+
 def keep_rest(ctx: Ctx, project_id: int) -> None:
     """Make, resize or let go of a project's "More on" step: its length is the project's beyond its other steps."""
     project = one(ctx.conn, "SELECT * FROM items WHERE id = ? AND user_id = ?", [project_id, ctx.user_id])
@@ -93,7 +104,7 @@ def keep_rest(ctx: Ctx, project_id: int) -> None:
         "items",
         {key: project[key] for key in REST_COPIED if key in project}
         | {
-            "title": f"More on {project['title']}",
+            "title": rest_title(project["title"]),
             "parent_id": project_id,
             "duration_units": units,
             "min_chunk_units": min(project["min_chunk_units"], units),  # a short rest is done in one piece
