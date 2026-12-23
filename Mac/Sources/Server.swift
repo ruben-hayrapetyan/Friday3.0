@@ -162,11 +162,12 @@ final class Server: ObservableObject {
 
     var executable: URL? { launcher?.executable }
 
-    /// A server left over from another build of the app (10 Nov: Friday Test kept talking to its first build's server,
-    /// orphaned when that app went away): started by a Friday app, not this build, and its app gone. Its process, to
-    /// stop; nil for one to use (this build's, one started by hand, or one whose app is still open).
+    /// A server left over from a Friday that's gone (10 Nov: Friday Test kept talking to its first build's server,
+    /// orphaned when that app went away): started by a Friday app, and its app gone. This build's too: after a force quit
+    /// it was used, but it went on running when you quit, and nothing started it again if it stopped (23 Dec, the audit).
+    /// Its process, to stop; nil for one to use (started by hand, or one whose app is still open).
     nonisolated static func leftover(_ status: [String: Any], mine: String?) -> Int32? {
-        guard let mine, let theirs = status["server_build"] as? String, theirs != mine,
+        guard mine != nil, status["server_build"] is String,
               status["server_orphan"] as? Bool == true, let pid = status["server_pid"] as? Int, pid > 1 else { return nil }
         return Int32(pid)
     }

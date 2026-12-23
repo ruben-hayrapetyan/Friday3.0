@@ -1082,10 +1082,10 @@ test("an add link's text is everything after text=, & and # included, as Shortcu
     check(link("friday://open?page=inbox&x=1") == .open(.go("/inbox")), "open and new still read their settings")
 }
 
-test("a server left over from another build is stopped; this build's, a hand-started one or a live app's is used") {
+test("a server left over from a Friday that's gone is stopped; a hand-started one or a live app's is used") {
     let theirs: [String: Any] = ["server_build": "old", "server_orphan": true, "server_pid": 4242]
     check(Server.leftover(theirs, mine: "new") == 4242, "another build's, its app gone: stopped")
-    check(Server.leftover(theirs, mine: "old") == nil, "this build's own: used")
+    check(Server.leftover(theirs, mine: "old") == 4242, "this build's own too, since 23 Dec: Friday can't stop it on Quit")
     check(Server.leftover(theirs.merging(["server_orphan": false]) { $1 }, mine: "new") == nil, "its app still open: used")
     check(Server.leftover(["server_orphan": true, "server_pid": 4242], mine: "new") == nil, "started by hand: used")
     check(Server.leftover(theirs, mine: nil) == nil, "a build without a stamp stops nothing")

@@ -71,6 +71,14 @@ func serverTests() {
         check(chosen?.bundled == false && chosen?.settings.count == 2, "and nothing else of the app's own Python")
     }
 
+    test("a server left running after Friday was force quit is stopped too, this build's as another's (23 Dec)") {
+        // it was used, but not Friday's to stop on Quit or to start again when it stopped
+        let left: [String: Any] = ["server_build": "mine", "server_orphan": true, "server_pid": 4242]
+        check(Server.leftover(left, mine: "mine") == 4242, "stopped, and a fresh one started")
+        check(Server.leftover(left.merging(["server_orphan": false]) { $1 }, mine: "mine") == nil, "its app still open: used")
+        check(Server.leftover(["server_orphan": true, "server_pid": 4242], mine: "mine") == nil, "started by hand: used")
+    }
+
     test("a command counts as taken only when it's answered 200 (23 Dec)") {
         for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
             let port = sparePort(), log = scratch().appendingPathComponent("log")
