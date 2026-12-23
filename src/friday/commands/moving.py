@@ -79,9 +79,14 @@ def event_calendar(ctx: Ctx, inp: EventCalendarInput) -> Changed:
     return Changed(message=f"Moved to {name}" if inp.calendar else "Kept only in Friday")
 
 
-# What's still to be written for an event, oldest first; one written. (SQLite reads its words in any case.)
+# What's still to be written for an event, oldest first. (SQLite reads its words in any case.)
 WAITING = "SELECT id, op, calendar_id FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
-DROP = "DELETE FROM event_writes WHERE id = ?"  # pragma: no mutate
+
+
+def take_back(ctx: Ctx, write: dict) -> None:
+    """A write not sent yet that another takes the place of; Undo puts it back (23 Dec, the audit: taken out behind
+    Undo's back, a new event whose calendar was changed and changed back by Undo went to no calendar at all)."""
+    ctx.db.delete("event_writes", {"id": write["id"]})
 
 
 def queue(ctx: Ctx, item_id: int, op: str, calendar: str) -> None:
@@ -105,7 +110,7 @@ def move(ctx: Ctx, item: Item, calendar: str) -> bool:
     only = [i for i in kept_here or [] if i != item.id]
     if link is None:  # only in Friday, or still to be made somewhere: made where it's going now, if anywhere
         for w in waiting:
-            ctx.conn.execute(DROP, [w["id"]])
+            take_back(ctx, w)
         if calendar:
             queue(ctx, item.id, "save", calendar)
         else:
@@ -116,7 +121,7 @@ def move(ctx: Ctx, item: Item, calendar: str) -> bool:
                                          "in Settings → Calendars to move its events")  # fmt: skip
         for w in waiting:
             if w["op"] == "move":
-                ctx.conn.execute(DROP, [w["id"]])  # moved again: only the last
+                take_back(ctx, w)  # moved again: only the last
         if calendar != link.calendar_id:  # back where it is: it stays (no move of a calendar's event onto itself)
             queue(ctx, item.id, "move", calendar)
     kept = json.dumps(only)
