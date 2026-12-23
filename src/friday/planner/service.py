@@ -403,16 +403,15 @@ def keep_provisional(conn: sqlite3.Connection, user_id: int, made_at: int, block
     )
 
 
-def ahead(conn: sqlite3.Connection, user_id: int, saved: dict | None) -> list[PlannedBlock] | None:
-    """The quick placement made since the saved plan, while its replan hasn't landed; None when the saved plan is
-    current, or a change came from somewhere that doesn't place (a job, the command line)."""
-    now = generation(conn, user_id)
-    if saved is not None and saved["generation"] >= now:
-        return None
+def ahead(conn: sqlite3.Connection, user_id: int, saved: dict | None) -> tuple[int, list[PlannedBlock]] | None:
+    """The quick placement made since the saved plan, while its replan hasn't landed: the generation it has seen, and
+    its blocks. None when the saved plan is as new. One change behind, it's still nearer than the saved plan (23 Dec,
+    the audit: a sync or a job changing something, which places nothing itself, sent the block you'd just moved back to
+    its old place until the replan)."""
     kept = kv_get(conn, "provisional", None, user_id)
-    if not kept or kept.get("generation") != now:
+    if not kept or (saved is not None and saved["generation"] >= kept.get("generation", 0)):
         return None
-    return [
+    return kept["generation"], [
         PlannedBlock(i, start, end, {}, bool(tentative), pinned) for i, start, end, pinned, tentative in kept["blocks"]
     ]
 
