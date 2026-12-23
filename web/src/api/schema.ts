@@ -13061,6 +13061,8 @@ export interface components {
             title?: string | null;
             /** Started */
             started: string | null;
+            /** Began */
+            began?: string | null;
             /**
              * Minutes
              * @default 0

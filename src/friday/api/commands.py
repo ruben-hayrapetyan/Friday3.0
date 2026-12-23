@@ -217,6 +217,9 @@ class TimerOut(Model):
     item_id: int | None
     title: str | None = None
     started: str | None
+    # the start to the second, in UTC ("2026-10-19T13:08:47Z"): what a phone's clock counts from, the same however long
+    # it has run; none on one that isn't running
+    began: str | None = None
     minutes: int = 0
     elapsed_s: int = 0  # the running session so far; the bar ticks on from it
     message: str = ""

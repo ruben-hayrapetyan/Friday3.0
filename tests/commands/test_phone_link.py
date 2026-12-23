@@ -722,6 +722,21 @@ def test_a_minute_later_with_timers_running_only_their_time_has_changed(app: App
     assert steady(first) == steady(then)
 
 
+def test_a_timers_start_is_said_to_the_second(app: App) -> None:
+    """24 Dec: said to the minute, a timer just started read up to 59 seconds on the phone. The same however long it
+    has run, so it never wakes the phone by itself."""
+    app.do("add", title="Laundry", duration_min=60)
+    app.do("start", id=item_id(app, "Essay"), at="2026-10-19T08:57:12")  # a phone's tap that came three minutes late
+    app.do("start", id=item_id(app, "Laundry"), alongside=True)
+    said = snap(app)
+    assert (said["timer"]["started"], said["timer"]["began"]) == ("2026-10-19T09:00", "2026-10-19T13:00:00Z")
+    (essay,) = said["alongside"]
+    assert (essay["started"], essay["began"]) == ("2026-10-19T08:57", "2026-10-19T12:57:12Z")
+    later = snap(app.at("2026-10-19T09:20"))
+    assert [t["began"] for t in later["alongside"]] == ["2026-10-19T12:57:12Z"]
+    assert app.do("stop")["began"] is None  # nothing runs on from it
+
+
 def spans(app: App, wanted: int) -> list[tuple[str, str]]:
     return [(b["start"], b["end"]) for b in week_of(app)["blocks"] if b["item_id"] == wanted]
 

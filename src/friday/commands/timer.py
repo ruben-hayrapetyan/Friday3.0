@@ -207,6 +207,7 @@ def timer_out(ctx: Ctx, timer: dict[str, Any], message: str = "") -> TimerOut:
         item_id=timer["item_id"],
         title=shown(ctx, require_item(ctx, timer["item_id"])),
         started=ctx.local(timer["start_utc"]),
+        began=f"{datetime.fromtimestamp(begun_seconds(timer), UTC):%Y-%m-%dT%H:%M:%SZ}",
         minutes=seconds // 60,
         elapsed_s=seconds,
         message=message,

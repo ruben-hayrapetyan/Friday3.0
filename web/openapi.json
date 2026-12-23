@@ -40960,6 +40960,17 @@
       ],
       "title": "Started"
      },
+     "began": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Began"
+     },
      "minutes": {
       "type": "integer",
       "title": "Minutes",

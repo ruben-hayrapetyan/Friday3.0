@@ -87,7 +87,7 @@ struct Glance: Codable, Equatable {
     private static func shown(_ s: Snapshot, at moment: Date) -> Glance {
         let now = Words.localNow(s.timezone, at: moment)
         let timed = s.timed(at: moment)
-        if let t = timed.last, let sitting = Words.date(t.started, in: s.timezone) {
+        if let t = timed.last, let sitting = t.since {
             let before = TimeInterval(max(0, t.doneMin - t.ranMin) * 60)  // done before this sitting
             let empty = sitting.addingTimeInterval(-before)
             return Glance(kind: .timing, itemId: t.itemId, title: t.title, area: t.area, preset: t.preset,

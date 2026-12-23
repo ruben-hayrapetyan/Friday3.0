@@ -430,6 +430,7 @@ struct Snapshot: Decodable, Equatable {
         var itemId: Int?
         var title: String?
         var started: String?
+        var began: String? = nil  // the same to the second, in UTC, "2026-10-19T13:08:47Z" (24 Dec); none from an older Mac
         var minutes: Int?
         var elapsedS: Int? = nil  // the running sitting so far, when the Mac said
     }
