@@ -211,7 +211,8 @@ YOURS_ONLY = frozenset({
     "gmail_app_set", "google_connect", "google_connect_cancel", "google_remove", "google_client_save",
     "local_model_use", "local_model_cancel", "update_start", "update_stop", "import_personal", "terms_accept",
     "integration_connect", "integration_disconnect", "mail_app_set", "mail_app_forget",
-    "update_test_join", "update_test_leave",  # which versions this Friday is offered (H224): yours to choose
+    # which versions this Friday is offered (H224): yours to choose, however you join
+    "update_test_join", "update_test_invite", "update_test_leave",
 })  # fmt: skip
 YOURS_ONLY_SETTINGS = frozenset({"phone", "llm", "webhooks", "google", "gcal", "gmail", "server", "updates", "notify"})
 
@@ -227,9 +228,7 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
     elif name == "settings_set" and given.get("key") in YOURS_ONLY_SETTINGS:
         why = f"the {given.get('key')} setting"
     elif name == "undo" and given.get("command_id") is not None:
-        undone = conn.execute(
-            "SELECT command, input FROM command_log WHERE user_id = ? AND id = ?", [user_id, given["command_id"]]
-        ).fetchone()
+        undone = undone_by(conn, given["command_id"], user_id)
         key = json.loads(undone["input"]).get("key") if undone and undone["command"] == "settings_set" else None
         if undone and (undone["command"] in YOURS_ONLY or key in YOURS_ONLY_SETTINGS):
             why = f"undoing {undone['command']}"
@@ -237,6 +236,16 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
         raise FieldError(
             "command", f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
         )
+
+
+def undone_by(conn: sqlite3.Connection, command_id: int, user_id: int) -> dict[str, Any] | None:
+    """The change an undo of `command_id` is about: of an undo, what that one undid, however many deep (23 Dec, the
+    audit: an assistant undoing your undo of the phone's setting switched the phone on again)."""
+    found = one(conn, "SELECT command, input FROM command_log WHERE user_id = ? AND id = ?", [user_id, command_id])
+    while found is not None and found["command"] == "undo":
+        earlier = json.loads(found["input"])["command_id"]  # always an earlier one, so this ends
+        found = one(conn, "SELECT command, input FROM command_log WHERE user_id = ? AND id = ?", [user_id, earlier])
+    return found
 
 
 # What Friday on your iPhone may change (C94, C144, 9 Dec): quick add, the timer, done, moving or skipping a block,
