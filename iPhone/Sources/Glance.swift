@@ -48,6 +48,11 @@ struct Glance: Codable, Equatable {
     /// Friday's Clock setting, which its times are said by (nil: one left before 23 Dec).
     var clock: String? = nil
     var words: Words { Words(clock: clock ?? "12h") }
+    /// The day it was worked out for, in Friday's timezone (nil: one left before 23 Dec): what's next on another day says
+    /// its day (23 Dec, the user: Monday's 9am event said only "9am" on a Friday night), as Linux's menu does.
+    var today: String? = nil
+    func day(_ local: String) -> String? { Words.otherDay(local, today: today) }
+    func when(_ local: String) -> String { words.at(local, today: today) }
 
     /// How far along the estimate at `moment`: 0 to 1, and past it above 1; nil with no estimate.
     func fraction(at moment: Date) -> Double? {
@@ -58,6 +63,7 @@ struct Glance: Codable, Equatable {
     static func of(_ s: Snapshot, at moment: Date) -> Glance {
         var glance = shown(s, at: moment)
         glance.clock = s.clock
+        glance.today = Words.calendarDay(Words.localNow(s.timezone, at: moment))
         return glance
     }
 
@@ -120,13 +126,19 @@ struct TimerState: Codable, Hashable {
     var look: Snapshot.LookOut = .standard
     var clock: String? = nil  // and its Clock setting
     var words: Words { Words(clock: clock ?? "12h") }
+    var today: String? = nil  // its day, as Glance's
+    /// What's after it: "Call the bank at 11am", or "Talk, Thu 10am" on another day.
+    var next: String? {
+        guard let nextTitle, let nextAt else { return nil }
+        return "\(nextTitle)\(Words.otherDay(nextAt, today: today) == nil ? " at" : ",") \(words.at(nextAt, today: today))"
+    }
 
     static func of(_ s: Snapshot, at moment: Date) -> TimerState? {
         let g = Glance.of(s, at: moment)
         guard g.kind == .timing, let id = g.itemId, let sitting = g.sittingFrom else { return nil }
         return TimerState(itemId: id, title: g.title, shade: g.shade, sittingFrom: sitting, ringFrom: g.ringFrom,
                           ringTo: g.ringTo, more: g.more, nextTitle: g.then.first?.title, nextAt: g.then.first?.at,
-                          look: s.look ?? .standard, clock: s.clock)
+                          look: s.look ?? .standard, clock: s.clock, today: g.today)
     }
 }
 
@@ -155,7 +167,8 @@ struct GlanceFeed: Codable, Equatable {
 
     /// Now, each start and end of what's planned within `hours` (the snapshot's whole week, so a widget is right with the
     /// Mac out of reach: 23 Dec, the last audit, it kept showing what was on 12 hours in), and when a timer's estimate
-    /// runs out, then every 15 minutes past it for two hours, as its ring goes on into red.
+    /// runs out, then every 15 minutes past it for two hours, as its ring goes on into red; and each midnight before the
+    /// last of those, when "Thu 10am" becomes "10am".
     static func make(_ s: Snapshot, from moment: Date, hours: Double = 7 * 24) -> GlanceFeed {
         let until = moment.addingTimeInterval(hours * 3600)
         var moments: Set<Date> = [moment]
@@ -168,6 +181,12 @@ struct GlanceFeed: Codable, Equatable {
             for step in 0...8 {
                 let date = runsOut.addingTimeInterval(TimeInterval(step * 15 * 60))
                 if date > moment, date <= until { moments.insert(date) }
+            }
+        }
+        let last = moments.max() ?? moment, today = Words.calendarDay(Words.localNow(s.timezone, at: moment))
+        for ahead in 1...max(1, Int(hours / 24) + 1) {
+            if let day = Words.adding(ahead, to: today), let midnight = Words.date("\(day)T00:00", in: s.timezone), midnight < last {
+                moments.insert(midnight)
             }
         }
         return GlanceFeed(look: s.look ?? .standard, entries: moments.sorted().map { Entry(date: $0, glance: Glance.of(s, at: $0)) })

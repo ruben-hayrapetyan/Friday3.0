@@ -131,7 +131,7 @@ struct TimerMore: View {
     private var words: String {
         var parts: [String] = []
         if let from = state.ringFrom, let to = state.ringTo { parts.append("about \(Words.dur(Int(to.timeIntervalSince(from) / 60)))") }
-        if let title = state.nextTitle, let at = state.nextAt { parts.append("\(title) at \(state.words.clockTime(at))") }
+        if let next = state.next { parts.append(next) }
         return parts.joined(separator: " · ")
     }
 }
@@ -163,8 +163,8 @@ struct GlanceEntryView: View {
             if glance.kind == .timing {
                 LiveRing(from: glance.ringFrom, to: glance.ringTo, color: color, width: 3).frame(width: 20, height: 20)
             } else if let at = glance.at {
-                Text(glance.kind == .on ? "until \(glance.words.clockTime(at))" : glance.words.clockTime(at))
-                    .foregroundStyle(.secondary)
+                Text(glance.kind == .on ? "until \(glance.words.clockTime(at))" : glance.when(at))
+                    .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
         .font(.system(size: 10.5, weight: .semibold, design: .monospaced)).textCase(.uppercase)
@@ -208,7 +208,8 @@ struct GlanceEntryView: View {
         case .next:
             if let at = glance.at, let date = glance.atDate {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(glance.words.clockTime(at)).font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    Text(glance.when(at)).font(.system(size: 15, weight: .semibold, design: .monospaced))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                     Text(date, style: .relative).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -238,8 +239,9 @@ struct GlanceEntryView: View {
                 ForEach(glance.then, id: \.self) { later in
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         RoundedRectangle(cornerRadius: 2).fill(Paint.color(later.shade)).frame(width: 3, height: 14)
-                        Text(glance.words.clockTime(later.at)).font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+                        Text(glance.when(later.at)).font(.system(size: 11.5, design: .monospaced))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .foregroundStyle(.secondary).frame(width: thenWidth, alignment: .leading)
                         Text(later.title).font(.footnote).lineLimit(1)
                     }
                 }
@@ -249,12 +251,18 @@ struct GlanceEntryView: View {
         }
     }
 
+    /// Wider when one of them is on another day ("Mon 9:30am"), so the titles still line up.
+    private var thenWidth: CGFloat { glance.then.contains { glance.day($0.at) != nil } ? 64 : 52 }
+
     @ViewBuilder private var round: some View {
         if glance.kind == .timing {
             LiveRing(from: glance.ringFrom, to: glance.ringTo, color: .primary, width: 4).padding(4)
         } else if let at = glance.at, glance.kind == .next {
-            Text(glance.words.clockTime(at)).font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .minimumScaleFactor(0.6)
+            VStack(spacing: 0) {
+                if let day = glance.day(at) { Text(day).font(.system(size: 10, weight: .medium, design: .monospaced)) }
+                Text(glance.words.clockTime(at)).font(.system(size: 12, weight: .semibold, design: .monospaced))
+            }
+            .lineLimit(1).minimumScaleFactor(0.6)
         } else {
             Image(systemName: "calendar")
         }
@@ -267,12 +275,12 @@ struct GlanceEntryView: View {
                 if glance.kind == .timing, let from = glance.sittingFrom {
                     Text(from, style: .timer).monospacedDigit()
                 } else if let at = glance.at {
-                    Text(glance.kind == .on ? "until \(glance.words.clockTime(at))" : glance.words.clockTime(at))
+                    Text(glance.kind == .on ? "until \(glance.words.clockTime(at))" : glance.when(at))
                 } else if let words = glance.line {
                     Text(words)
                 }
                 if let then = glance.then.first, glance.kind == .timing || glance.kind == .on {
-                    Text("· then \(then.title) \(glance.words.clockTime(then.at))").lineLimit(1)
+                    Text("· then \(then.title) \(glance.when(then.at))").lineLimit(1)
                 }
             }
             .font(.caption)

@@ -2621,6 +2621,46 @@ await test("glances say times by your Clock setting (23 Dec, the last audit: alw
     check((try? JSONDecoder().decode(Glance.self, from: kept))?.words.clockTime("2026-10-19T13:00") == "1pm", "one left before this: read, as before")
 }
 
+await test("what's next on another day says its day (23 Dec, the user's yes: on a Friday night, Monday's 9am event said only \"9am\")") {
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    let lab = ((fixture["plan"] as! [String: Any])["fixed"] as! [[String: Any]]).first { $0["title"] as? String == "Chem lab" }!
+    let event = { (id: Int, title: String, start: String, end: String) in lab.merging(["id": id, "title": title, "start": start, "end": end]) { $1 } }
+    let talk = event(9002, "Talk", "2026-10-22T10:00", "2026-10-22T11:00")
+    let s = withLab({ _ in }, also: [talk])
+    let said = { (s: Snapshot, now: String) -> String in let g = Glance.of(s, at: at(now)); return "\(g.title) \(g.at.map(g.when) ?? "-")" }
+    check(said(s, "2026-10-19T11:30") == "Chem lab 1pm", "today: its time alone: \(said(s, "2026-10-19T11:30"))")
+    check(said(s, "2026-10-21T20:00") == "Talk Thu 10am", "the night before: \(said(s, "2026-10-21T20:00"))")
+    check(said(s, "2026-10-22T00:00") == "Talk 10am", "from midnight it's today: \(said(s, "2026-10-22T00:00"))")
+    let clock24 = snapshotOf(changed { json in
+        json["timer"] = NSNull(); json["clock"] = "24h"
+        var plan = json["plan"] as! [String: Any]; plan["fixed"] = [talk]; plan["blocks"] = [[String: Any]](); json["plan"] = plan
+    })
+    check(said(clock24, "2026-10-19T11:30") == "Talk Thu 10:00", "by your Clock: \(said(clock24, "2026-10-19T11:30"))")
+    let small = withLab({ _ in }, also: [event(9003, "Night bus", "2026-10-21T01:00", "2026-10-21T02:00"), event(9004, "Flight", "2026-10-21T04:00", "2026-10-21T08:00")])
+    check(said(small, "2026-10-20T23:30") == "Night bus Wed 1am", "after midnight is the next day: \(said(small, "2026-10-20T23:30"))")
+    check(said(small, "2026-10-21T02:30") == "Flight 4am", "at your day's start, its time, never \"end of day\": \(said(small, "2026-10-21T02:30"))")
+    let g = Glance.of(small, at: at("2026-10-20T23:30"))
+    check(g.then.first.map { g.when($0.at) } == "Wed 4am", "what's after it, too: \(g.then.map { g.when($0.at) })")
+    check(g.day(g.at!) == "Wed" && Glance.of(small, at: at("2026-10-21T02:30")).day("2026-10-21T04:00") == nil, "the round one's two lines")
+    check(Words().at("2026-11-06T17:00", today: "2026-10-19") == "Nov 6, 5pm", "over a week off: its date, a weekday would be the wrong one: \(Words().at("2026-11-06T17:00", today: "2026-10-19"))")
+    check(Words().at("2026-10-26T09:00", today: "2026-10-19") == "Oct 26, 9am", "a week off exactly: not \"Mon\", today's own name")
+    check(Words().at("2026-10-19T09:00", today: nil) == "9am", "one left before this, with no day known: its time, as before")
+
+    let feed = GlanceFeed.make(s, from: at93947)
+    let words = { (moment: Date) -> String? in feed.timeline(from: moment).entries.first.flatMap { e in e.glance.at.map(e.glance.when) } }
+    check(words(at("2026-10-21T20:00")) == "Thu 10am" && words(at("2026-10-22T07:00")) == "10am", "a widget left alone since Monday changes at midnight")
+    check(feed.entries.contains { $0.date == at("2026-10-22T00:00") }, "that midnight is one of its moments")
+    check(feed.entries.last?.date == at("2026-10-22T11:00"), "none after the last thing: \(String(describing: feed.entries.last?.date))")
+
+    let night = snapshotOf(changed { json in  // timing, and nothing else until Thursday
+        var plan = json["plan"] as! [String: Any]; plan["fixed"] = [talk]; plan["blocks"] = [[String: Any]](); json["plan"] = plan
+    })
+    check(TimerState.of(night, at: at93947)?.next == "Talk, Thu 10am", "the live timer: \(String(describing: TimerState.of(night, at: at93947)?.next))")
+    check(TimerState.of(snapshotOf(fixture), at: at93947)?.next == "Call the bank at 11am", "today, as before")
+    check(TimerState(title: "Essay").next == nil, "nothing next: nothing said")
+    check(TimerState(title: "Essay", nextTitle: "Talk", nextAt: "2026-10-22T10:00").next == "Talk at 10am", "one started before this")
+}
+
 await test("with no window drawn, what's shown is still heard as it changes (23 Dec, the last audit)") {
     // iOS starts Friday in the background, with no window, for Pause or Done on the live timer and for iCloud's push
     let zone = MemoryZone()
