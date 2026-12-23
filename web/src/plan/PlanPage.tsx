@@ -279,7 +279,7 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
 function ShowMenu() {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const { look, light, setLook } = useLook()
-  const toolbar = ((settings?.calendar_look as { toolbar?: string[] } | undefined)?.toolbar ?? []).slice(0, 9)
+  const toolbar = (settings?.calendar_look as { toolbar?: string[] } | undefined)?.toolbar ?? []
   const colors = (settings?.calendar_look as { colors?: Record<string, string> } | undefined)?.colors ?? {}
   const filter = (settings?.categories as { filter?: { label: string } | null } | undefined)?.filter
   const calendarLook = settings?.calendar_look as Record<string, unknown> | undefined
@@ -296,7 +296,7 @@ function ShowMenu() {
   }
   const flip = (name: string) => setLook({ showing: look.showing.includes(name) ? look.showing.filter((h) => h !== name) : [...look.showing, name] })
   useEffect(() => {
-    // ⌥⌘1–9 show or hide the calendars with buttons, in order, as in personal.
+    // ⌥⌘1–9 show or hide the first nine calendars with buttons, in order, as in personal; the rest only here.
     const press = (e: KeyboardEvent) => {
       if (!(e.altKey && (e.metaKey || e.ctrlKey))) return
       const name = toolbar[Number(e.code.replace("Digit", "")) - 1]
@@ -333,7 +333,7 @@ function ShowMenu() {
               {/* a long name ends in "…" on its line, whole on hover (27 Nov, a user's notes: "anonymous.dragon.888@gmail.com"
                   ran out of the menu over its shortcut) */}
               <span title={name} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
-              <span className="fr-kicker" style={{ flex: "none" }}>⌥⌘{i + 1}</span>
+              {i < 9 && <span className="fr-kicker" style={{ flex: "none" }}>⌥⌘{i + 1}</span>}
             </label>
           ))}
         </>

@@ -87,3 +87,19 @@ describe("what needs you", () => {
     expect(document.activeElement).toBe(pill())
   })
 })
+
+describe("the Show menu", () => {
+  it("lists every calendar you hid; only the first nine have a key", async () => {
+    const toolbar = Array.from({ length: 11 }, (_, i) => `Calendar ${i + 1}`)
+    await open({ answers: { settings: { calendar_look: { toolbar } } } })
+    const kept = () => (JSON.parse(localStorage.getItem("friday-look-v8") ?? "{}") as { showing?: string[] }).showing ?? []
+    fireEvent.click(screen.getByRole("button", { name: /Show/ }))
+    const row = (name: string) => screen.getByRole("switch", { name: `Show ${name}` }).closest("label") as HTMLElement
+    for (const name of toolbar) expect(row(name).textContent, name).toContain(name)
+    expect(toolbar.map((name) => /⌥⌘\d+/.exec(row(name).textContent ?? "")?.[0] ?? null)).toEqual([...Array.from({ length: 9 }, (_, i) => `⌥⌘${i + 1}`), null, null])
+    fireEvent.keyDown(window, { key: "¡", code: "Digit1", altKey: true, metaKey: true })
+    expect(kept()).toEqual(["Calendar 1"])
+    fireEvent.click(screen.getByRole("switch", { name: "Show Calendar 11" }))
+    expect(kept()).toEqual(["Calendar 1", "Calendar 11"])
+  })
+})
