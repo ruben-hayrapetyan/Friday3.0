@@ -423,11 +423,12 @@ A **series** creates items. It stores:
 | --- | --- | --- |
 | `mon` | `FREQ=WEEKLY;BYDAY=MO` | Every Monday |
 | `mon,wed,fri` | `FREQ=WEEKLY;BYDAY=MO,WE,FR` | Every Mon, Wed and Fri |
-| `weekdays` | `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` | Every weekday |
+| `weekdays`, `mon-fri` | `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` | Every weekday |
 | `day` | `FREQ=DAILY` | Every day |
 | `week` | `FREQ=WEEKLY` (on the start's weekday) | Every week |
-| `2w thu` | `FREQ=WEEKLY;INTERVAL=2;BYDAY=TH` | Every other Thursday |
-| `month 15` | `FREQ=MONTHLY;BYMONTHDAY=15` | Monthly on the 15th |
+| `2w thu`, `other thu`, `second thu`; with more days `other tue and thu` | `FREQ=WEEKLY;INTERVAL=2;BYDAY=TH` | Every other Thursday |
+| `month 15`, `month on the 15th`, `15th` | `FREQ=MONTHLY;BYMONTHDAY=15` | Monthly on the 15th |
+| `month on the last friday`, `last friday`, `2nd tue` (a number is the month's; the word `second` is every other one) | `FREQ=MONTHLY;BYDAY=-1FR` | Monthly on the last Friday |
 | `… until 12-11` | `…;UNTIL=<that date, 23:59:59 local>` | … until Dec 11 |
 | `rrule:…` | as written | as `describe` renders it |
 
@@ -649,13 +650,13 @@ One line becomes an `add` input. Tokens may appear in any order, and what remain
 | --- | --- | --- |
 | `#name` | area (a new name is shown as "new area") | `#cs1110` |
 | `+tag` | tag | `+reading` |
-| `due D` / `by D` | due date (no time = 11:59pm) | `due tue 5pm` |
+| `due D` / `by D` | due date (no time = 11:59pm); the day and the time in either order; with `every R`, each time's due. `due 11:59` is that night on a 12-hour clock; a day Friday can't read, or one past the year 9999, stays in the title | `due tue 5pm`, `due 5pm tue`, `due every fri 5pm` |
 | a bare `D` with no time | due that day, as an errand | `groceries sat` |
 | `from D` | release | `from mon` |
 | `at D` [`for DUR`] | fixed time; a date with a time needs no `at`, and a bare length after it needs no `for` | `at fri 3pm for 1h`, `sat 3pm 30m` |
 | `~DUR` / `~DUR-DUR` | length / elastic range (a bare `2h` is a length too) | `~3h`, `~20m-45m`, `2h` |
 | `open` (last word) | an open item, preset Side project | `read dune open` |
-| `every R` [`Nx`] | series; count per window | `every week 3x`, `every mon wed fri` |
+| `every R` [`Nx`] | series; count per window. `until D` ends it wherever it's said; an `every` Friday can't read stays in the title, and the add box says it won't repeat | `every week 3x`, `every mon, wed and fri`, `every wed 7pm-9pm until dec 10` |
 | `Nx a week` / `N times a week` / `twice a week` | weekly series, N per week | `gym 3x a week` |
 | `!N` / `!high` / `!low` | importance | `!4` |
 | `@deep` `@light` `@physical` `@social` | energy | |
@@ -668,9 +669,10 @@ Forms (`core/dates.py`, parsed on the server against its own clock and timezone;
 
 | Kind | Forms | Meaning |
 | --- | --- | --- |
-| Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d` / `in 3 days` / `in a week` / `in 2w`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day. `in` counts days or weeks in digits or words up to twelve (`in two weeks`); after `due`/`by` also hours and minutes from now (`due in 2 hours`, `by in 30 min`), as the due picker reads them |
-| Time | `15:00`, `3pm`, `9:30am`, `noon`, `midnight` (11:59pm) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
-| Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1) |
+| Date | `today`, `tomorrow` (`tmrw`), `mon` … `sun` (`tues`, `thurs`), `+3d` / `in 3d` / `in 3 days` / `in a week` / `in 2w`, `this fri`, `eod`, `10-14`, `10/14`, `10/14/26`, `oct 14`, `oct 14th`, `sept 5`, `2026-10-14`, `next week`, `next fri`, `eow`, `eom` | A weekday is its next occurrence, or today if today is that day. `MM-DD`, `MM/DD` and `oct 14` are the next occurrence. `next week` = next Monday, `next fri` = that day of next week, `eow` = Sunday, `eom` = the month's last day. `in` counts days or weeks in digits or words up to twelve (`in two weeks`); after `due`/`by` also hours and minutes from now (`due in 2 hours`, `by in 30 min`), as the due picker reads them |
+| Time | `15:00`, `3pm`, `3 PM`, `3 p.m.`, `9:30am`, `noon`, `midnight` (11:59pm) | Joined to a date with a space, `@` or `at`: `fri 3pm`, `10/30 at 9am` |
+| Time range | `3-4pm`, `7:30pm-9pm`, `10:10-11:25`, `3pm to 4pm`, `from 3 until 4pm`, `between 3 and 4pm`, `9am to noon` | A fixed item's start and end; the start takes the end's am/pm (`11-1pm` is 11 to 1), and an end before the start is the next day's (`11pm to 1am`, `22:00-6:00`), as is a midnight end. Dinner at `7:30` is the evening's |
+| Not sure | a second time, a number that counts something (`read 10-14 pages`), `to` between other words | Stays in the title: nothing typed is dropped |
 | Due with no time | — | 11:59pm local |
 | Length | `30m`, `90m`, `1h`, `1.5h`, `1h30m` | Flexible items round up to 15 min; fixed items are exact |
 | Repeat | the shorthand in 6.3 | |
@@ -913,7 +915,7 @@ class Rule:
 - Parameters are validated by pydantic when the rule is built from settings.
 - Weights and slopes must be ≥ 0.
 
-**Scope** has these fields: `area`, `tags` (any of), `preset`, `energy`, `firmness`, `amount`, `title` (compared after normalization, 6.6) and `title_regex`. Each is a value or a list, and they combine with AND. **EventScope** has `event_kind`, `title` and `tags`.
+**Scope** has these fields: `area`, `tags` (any of), `preset`, `energy`, `firmness`, `amount`, `title` (words found in the title, compared after normalization, 6.6), `subject` (a tag's name or words in the title, either), `except_preset`, `dated`, `project` and `title_regex`. Each is a value or a list, and they combine with AND. `any_of` is a list of scopes, either of which will do ("no homework or math after 9pm": a kind or a tag). A rule about "work" is everything but Routine: meals aren't work. **EventScope** has `event_kind`, `title` (words, as above) and `tags`.
 
 **Building blocks (`engine/pwl.py`).**
 
@@ -944,7 +946,7 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `reserve` | wellbeing | measure | all | Per matching day: units busy inside the window, above (free units in the window − `free`); slope 1/h |
 | `daily_load` | wellbeing | measure | scope | Per day: in-scope units, above `threshold`; slope 1/h (a soft cap below the hard cap) |
 | `even_load` | wellbeing (the reference rule sets preferences, M15) | measure | scope (default firmness hard) | Per day: in-scope units, above E = max(⌈H / n⌉, `floor`), where H is the remaining in-scope work due inside the horizon, n the days before its latest due that have free time, and `floor` (3 h, one long sitting) keeps a light day from being evened out into scraps; slope 1/h. Its weight comes from the spread dial |
-| `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
+| `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. With `other_days`, every slot of the other weekdays matches too ("groceries on sunday afternoons": then, not on Monday). A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
 | `energy` | preferences | price | scope (default energy deep) | `energy_map[weekday][local time bucket]` (points/h; from settings or the learned profile) |
 | `soft_late` | preferences | price | soft, fixed amount | As `late_work`, for soft deadlines |
 | `finish_early` | preferences | price | scope (`except_preset` leaves kinds out) | Finish L = `days` before due: `min(L, max(0, days(end(s) − (due − L))))`. The overflow slot uses the same formula at the horizon end. On by default (a day, exam prep excepted, M15): with nothing else to choose between free hours, homework landed on its due evening |
@@ -1296,7 +1298,7 @@ The result is a ranked list of (action, late hours saved, side effects), shown a
 | `rules` | list of {type, name, weight, stage?, scope?, reason?, params} |
 | `templates` | name → ordered steps {title, share, preset?} for projects (Essay: Outline 0.15, Draft 0.5, Revise 0.35; Presentation: Research 0.4, Slides 0.4, Rehearse 0.2). `template_apply` makes a project with one child per step, each after the one before, and every step but the last aims (a soft due, end of day) to be done when its share of the time to the project's due has passed, so an essay is outlined this week rather than in its last three days (M15); `template_save` saves a project's children as one |
 | `paces` | name → dials (Normal, Easy, Push; section 17.6) |
-| `pace` | default "Normal", weekly {} (weekday → pace, every week), switch_stability 0.2 |
+| `pace` | default "Normal", weekly {} (weekday → pace, every week; a pace picked for some dates, the default too, comes before it), switch_stability 0.2 |
 | `energy_map` | 7 × 48 half-hour cells, points per hour (default all 0) |
 | `learn` | weights "suggest" (off / suggest / auto), durations "suggest", energy "suggest" (21.7), drag_weight 3, prior_sd 1, theta_min 0.02, answer_scale 0.05, state_inference "off", state_gate_nats 2, proposals "ask" (off / ask), proposal_from_week 6, proposal_every_weeks 2, proposal_min_gain 0.114, proposal_min_comparisons 40, questions_per_day 3, questions_per_week 15, query_stop_disagreement 0.2 (section 21) |
 | `text` | abbreviations, numbered words, stopwords (section 6.6) |

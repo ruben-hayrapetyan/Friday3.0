@@ -45,8 +45,9 @@ def kind_paints(taken: Iterable[str]) -> dict[str, str]:
 
 
 def tag_paint(color: str | None, index: int) -> Paint:
-    """A tag's paint: a pigment it was given, a hue (a number, or "n" for gray), an old hex color's hue, or the next of
-    Chroma's paints in the order the tags were made (`index`, their place in the areas query: by name)."""
+    """A tag's paint: a pigment it was given, a hue (a number, or "n" for gray), an old hex color's hue, or, for one
+    with none (every tag is dealt one when it's made, `next_paint`), one of Chroma's by its place among them (`index`,
+    in the areas query)."""
     if color == "n":
         return "n"
     if color in PIGMENTS:
@@ -76,6 +77,13 @@ def hex_hue(hex_color: str) -> int:
 def tag_paints(areas: Iterable[tuple[str, str | None]]) -> dict[str, Paint]:
     """Every tag's paint, by name, `areas` in the areas query's order (its index deals the unpainted ones)."""
     return {name: tag_paint(color, i) for i, (name, color) in enumerate(areas)}
+
+
+def next_paint(areas: Iterable[tuple[str, str | None]]) -> str:
+    """The paint a new tag is dealt, to keep: the first your tags wear least (23 Dec, the audit: a tag with none of its
+    own wore one by its place in the alphabet, so a new tag changed the others' colors)."""
+    worn = list(tag_paints(areas).values())
+    return min(AUTO_PAINTS, key=worn.count)
 
 
 def taken_paints(categories: Iterable[str | None], calendar_colors: Mapping[str, str]) -> set[str]:

@@ -21,7 +21,7 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.api.views import OngoingOut, OngoingWeek
-from friday.commands.fields import area_id
+from friday.commands.fields import area_id, kind_to_make
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import load_series, series_add, series_delete, series_out, series_resume, series_stop
 from friday.core.db import rows
@@ -51,7 +51,7 @@ def ongoing_add(ctx: Ctx, inp: OngoingAddInput) -> SeriesOut:
         ctx,
         SeriesAddInput(
             title=inp.title.strip(),
-            preset="Goal",
+            preset=kind_to_make(ctx, "Goal"),
             area=inp.area,
             amount="target",
             target_min=max(UNIT_MIN, round(inp.hours_per_week * 60 / UNIT_MIN) * UNIT_MIN),

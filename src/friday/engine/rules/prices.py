@@ -215,6 +215,7 @@ class TimePreference(Rule):
         start: Clock | None = None
         end: Clock | None = None
         price: float | Literal["forbid"] = 1.0
+        other_days: bool = False  # all of the days not named too: work kept to one afternoon isn't for another day
 
     def prepare(self, problem):
         super().prepare(problem)
@@ -222,7 +223,9 @@ class TimePreference(Rule):
 
     def matches(self, s: int) -> bool:
         slot = self.problem.grid.slots[s]
-        return slot.weekday in self.weekdays and in_hour_window(slot.local_minute, self.p.start, self.p.end)
+        if slot.weekday not in self.weekdays:
+            return self.p.other_days
+        return in_hour_window(slot.local_minute, self.p.start, self.p.end)
 
     def price(self, item, s):
         if s == self.problem.grid.S or self.p.price == FORBID:
@@ -233,7 +236,8 @@ class TimePreference(Rule):
         return self.p.price == FORBID and self.matches(s)
 
     def day_price(self, day):
-        if self.p.start is not None or self.p.end is not None or day.weekday() not in self.weekdays:
+        whole = self.p.start is None and self.p.end is None
+        if not (whole if day.weekday() in self.weekdays else self.p.other_days):
             return 0.0
         return math.inf if self.p.price == FORBID else float(self.p.price)
 

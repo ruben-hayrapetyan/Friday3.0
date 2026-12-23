@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import math
+import re
 from datetime import date
 from typing import Any
 
@@ -30,6 +31,7 @@ from friday.commands.fields import (
     insert_item,
     item_out,
     new_item,
+    paint_for_new,
     preset_name,
     require_item,
     to_item_values,
@@ -163,7 +165,7 @@ def with_guesses(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
         if guessed:
             out["preset"] = guessed
     if not out.get("area"):
-        course = course_of(title)
+        course = course_of(title, ctx.today.year, area_names(ctx.conn, ctx.user_id).values())
         if course:
             out["area"] = course
     return out
@@ -304,7 +306,11 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
     given = with_guesses(ctx, {k: fields[k] for k in ("title", "preset", "area", "due") if fields.get(k)})
     presets = ctx.settings["presets"]
     title = str(given.get("title") or "")
-    typed = str(given.get("preset") or fallback_kind(title, bool(given.get("due")), presets, ctx.settings["school"]))
+    tags = area_names(ctx.conn, ctx.user_id).values()
+    typed = str(
+        given.get("preset")
+        or fallback_kind(title, bool(given.get("due")), presets, ctx.settings["school"], ctx.today.year, tags)
+    )
     preset = next((p for p in presets if p.lower() == typed.lower().replace("_", " ")), None)
     kind = presets.get(preset) if preset else None
     if kind is None or (kind.amount or "fixed") != "fixed":
@@ -697,29 +703,51 @@ def area_add(ctx: Ctx, inp: AreaInput) -> AreaOut:
         raise FieldError("name", "give the tag a name")
     if any(name.lower() == inp.name.lower() for name in area_names(ctx.conn, ctx.user_id).values()):
         raise FieldError("name", f"an area called {inp.name} exists")
-    area_id = ctx.db.insert("areas", {"name": inp.name, "color": inp.color})
-    return AreaOut(id=area_id, name=inp.name, color=inp.color, archived=False)
+    color = inp.color or paint_for_new(ctx)
+    area_id = ctx.db.insert("areas", {"name": inp.name, "color": color})
+    return AreaOut(id=area_id, name=inp.name, color=color, archived=False)
 
 
 def follow_rename(ctx: Ctx, old: str, new: str) -> None:
     """The rules that name a tag follow it to its new name: a buffer by tag and a rule about a tag's work named it by
-    its old one, so they stopped reaching anything (audit, 12 Nov)."""
-    rules = [r.model_dump() for r in ctx.settings["rules"]]
+    its old one, so they stopped reaching anything (audit, 12 Nov). A rule in your words names it in its sentence and
+    its kept reading too, by itself or as one of several ("homework or math", 23 Dec)."""
+    rules, readings = (
+        [r.model_dump() for r in ctx.settings["rules"]],
+        kv_get(ctx.conn, "rule_readings", {}, ctx.user_id),
+    )
     moved = False
     for r in rules:
         by_area = (r.get("params") or {}).get("by_area")
         if isinstance(by_area, dict) and old in by_area:
             r["params"]["by_area"] = {new if k == old else k: v for k, v in by_area.items()}
             moved = True
-        area = (r.get("scope") or {}).get("area")
-        if area == old:
-            r["scope"]["area"] = new
-            moved = True
-        elif isinstance(area, list) and old in area:
-            r["scope"]["area"] = [new if a == old else a for a in area]
-            moved = True
+        scope = renamed_in(r.get("scope"), old, new)
+        if scope != r.get("scope"):
+            r["scope"], moved = scope, True
+            its_name = re.compile(rf"\b{re.escape(old)}(?!\w)", re.IGNORECASE)
+            r["reason"] = its_name.sub(lambda _: new, r["reason"]) if r.get("reason") else r.get("reason")
+            if reading := (readings or {}).get(r["name"], {}).get("reading"):
+                reading["subject"] = its_name.sub(lambda _: new.lower(), str(reading.get("subject") or ""))
     if moved:
         write_setting(ctx, "rules", rules)
+        ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "rule_readings"}, {"value": json.dumps(readings or {})})
+
+
+def renamed_in(scope: dict[str, Any] | None, old: str, new: str) -> dict[str, Any] | None:
+    """A rule's scope with a tag's new name, wherever it names the tag."""
+    if not scope:
+        return scope
+    out = dict(scope)
+    for key in ("area", "subject"):
+        named = out.get(key)
+        if named == old:
+            out[key] = new
+        elif isinstance(named, list) and old in named:
+            out[key] = [new if a == old else a for a in named]
+    if out.get("any_of"):
+        out["any_of"] = [renamed_in(one, old, new) for one in out["any_of"]]
+    return out
 
 
 @command("area_edit", affects_plan=True)

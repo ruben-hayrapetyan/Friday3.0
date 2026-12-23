@@ -660,7 +660,8 @@ def parse_line(ctx: Ctx, inp: ParseInput) -> ParseOutput:
             preset := guess_preset(title, in_use(ctx.settings["presets"], ctx.settings["school"]))
         ):
             fields["preset"] = preset
-        if not fields.get("area") and (course := course_of(title)):
+        tags = area_names(ctx.conn, ctx.user_id).values()
+        if not fields.get("area") and (course := course_of(title, ctx.today.year, tags)):
             fields["area"] = course
     return ParseOutput(fields=fields, spans=spans, warnings=result.warnings)
 
