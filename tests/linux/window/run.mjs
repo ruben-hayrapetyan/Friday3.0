@@ -586,6 +586,30 @@ await check("opening", "an update that waited goes in as Friday starts: its own 
   assert.equal(friday.pages.length, loaded + 1)
 })
 
+await check("opening", "opened again while it quits, it opens once it has quit, on what was asked; else it stays closed", async () => {
+  // 23 Dec, the audit: the window that was closing took the request, and went with it
+  await until("a window", async () => (await programs()).length === 1)
+  opener(`[ "$1" = --serve ] || exec "${ROOT}/current/window/friday-window" "$@"`)
+  script(path.join(BIN, "systemctl"), "sleep 3")
+  writeFileSync(RAN, "")
+  const [before] = await programs()
+  const heard = friday.heard.length
+  await until("its menu", async () => (await ask("menu")).menu.includes("Quit Friday"), 20_000)
+  await ask("press Quit Friday")
+  await until("its service stopping", () => ran().includes("systemctl --user stop friday.service"))
+  assert.equal((await start("friday://open?page=todo").ended).code, 0)
+  await until("the first one gone", async () => !(await programs()).includes(before), 20_000)
+  await until("opened again with it", () => ran().includes("friday-open friday://open?page=todo"))
+  await until("its window", async () => (await seen()).length === 1, 20_000)
+  await until("on To-do", () => went("/todo", heard), 20_000)
+  script(path.join(BIN, "systemctl"), "")
+  writeFileSync(RAN, "")
+  await quitIt()
+  await wait(3000)
+  assert.equal((await programs()).length, 0)
+  assert.doesNotMatch(ran(), /friday-open/)
+})
+
 if (failed) console.log(`== what the window said\n${output.split("\n").slice(-25).join("\n")}\n== what it ran\n${ran()}\n== the desktop\n${JSON.stringify(lines().slice(-6))}`)
 console.log(failed ? `${failed} failed` : "all passed")
 for (const child of [app, wm, desktop]) child?.kill("SIGKILL")

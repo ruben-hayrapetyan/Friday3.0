@@ -44,6 +44,7 @@ let loads = 0 // how many times a page has begun to load
 let loading = 0 // how many load()s are bringing Friday's page
 let waiting = [] // what was asked before that
 let opened = null // what Friday was opened with, until its page has heard it
+let again = null // what it was opened with while it quits
 let hash = "" // the page it's on, after the # in its address, or was on before one that says Friday is starting
 let starting = null
 
@@ -218,11 +219,14 @@ function show(asked) {
   window.focus()
 }
 
-/** Friday stopped by its service's name, the window's or not: Quit Friday, and the terms' Quit. */
+/** Friday stopped by its service's name, the window's or not: Quit Friday, and the terms' Quit. Opened again before it
+ * has stopped, it opens once it has (23 Dec, the audit: this window took the request, and went with it). */
 async function quit() {
   if (quitting) return
   quitting = true
   await run("systemctl", ["--user", "stop", `${UNIT}.service`])
+  app.releaseSingleInstanceLock() // opened from here on, it starts by itself
+  if (again) startAfterThis(join(ROOT, "friday-open"), again)
   app.quit()
 }
 
@@ -487,7 +491,7 @@ function menus() {
 // ---- starting
 
 if (!app.requestSingleInstanceLock()) app.exit(0) // the Friday already open shows itself instead
-app.on("second-instance", (_e, argv) => void follow(argv))
+app.on("second-instance", (_e, argv) => (quitting ? (again = openedWith(argv)) : void follow(argv)))
 app.on("before-quit", () => (quitting = true))
 app.on("window-all-closed", () => {}) // Friday stays in the top bar
 
