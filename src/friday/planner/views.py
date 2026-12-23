@@ -545,21 +545,20 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
     longest = math.ceil((item.duration_units or 4) * UNIT_MIN / 60)
     out += sleep_actions(snapshot, nights, longest)
     out += break_hours(snapshot, nights)
-    out.append(
-        (
-            "Use the sleep margin on the nights before it",
-            [("day_override", {"date": d.isoformat(), "margin_min": 0}) for d in nights],
-            without_margin(nights),
-            ["Later nights"],
-        )
-    )
-    locks = [p for p in snapshot.pins if p.kind == "locked"]
+    # The locks still ahead, on work still to do (23 Dec, the audit: every lock ever made was there, and once one was on
+    # a to-do since done, applying was refused). An event's hold (a negative id, planner/holds.py) is let go as one.
+    todo = {i.id for i in snapshot.items if i.status == "todo"}
+    locks = [p for p in snapshot.pins if p.kind == "locked" and p.end_utc > snapshot.now_utc and p.item_id in todo]
     if locks:
         steps = [
             ("pin", {"id": p.item_id, "start_utc": p.start_utc, "end_utc": p.end_utc, "kind": "preferred"})
             for p in locks
+            if p.id > 0
         ]
-        out.append(("Make locked blocks preferred", steps, with_pins_preferred(None), ["Pinned blocks may move"]))
+        if holds := [p.id for p in locks if p.id < 0]:
+            steps.append(("resolve", {"unlock_pin_ids": holds}))
+        change = with_pins_preferred({p.id for p in locks})
+        out.append(("Make locked blocks preferred", steps, change, ["Pinned blocks may move"]))
     elastic = [i for i in competitors(snapshot, item, due) if i.amount == "elastic" and i.min_units is not None]
     if elastic:
         steps = [("edit", {"id": i.id, "ideal_min": i.min_units * 15, "max_min": i.min_units * 15}) for i in elastic]
@@ -715,14 +714,6 @@ def with_sleep(day: date, **times: str) -> Change:
         return dataclasses.replace(
             inp, day_overrides=dict(inp.day_overrides) | {day: {**inp.day_overrides.get(day, {}), **times}}
         )
-
-    return change
-
-
-def without_margin(days: list[date]) -> Change:
-    def change(inp: BuildInput) -> BuildInput:
-        overrides = dict(inp.day_overrides) | {d: {**inp.day_overrides.get(d, {}), "margin_min": 0} for d in days}
-        return dataclasses.replace(inp, day_overrides=overrides)
 
     return change
 

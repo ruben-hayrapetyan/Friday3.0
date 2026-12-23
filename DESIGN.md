@@ -1265,13 +1265,12 @@ It never claims a single cause.
 
 - extend its due by 1 day, then by 3 days (not for work that's pointless once late);
 - an hour more awake: to bed an hour later tonight, or up an hour earlier tomorrow;
-- allow the sleep margin for the nights before it;
 - make locked pins preferred;
 - shorten meals and routines to their minimum;
 - drop one of up to 3 competing items with lower importance, or give one due before it a day more;
 - skip an upcoming event, as the AI rated how much each needs attending (`commands/rating.py`); events you said you go to are offered only when the late work is pointless once late.
 
-The result is a ranked list of (action, late hours saved, side effects), shown as a decision in the Inbox. Applying one uses ordinary commands: `edit`, `pin`, `day_override`, `drop`; or leave the work late with `late_accept`.
+The result is a ranked list of (action, late hours saved, side effects), shown as a decision in the Inbox. Applying one uses ordinary commands: `edit`, `pin`, `resolve`, `day_override`, `drop`; or leave the work late with `late_accept`.
 
 ---
 
