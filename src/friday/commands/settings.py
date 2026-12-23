@@ -266,7 +266,7 @@ def pace_save(ctx: Ctx, inp: PaceSaveInput) -> Changed:
     )
 
 
-@command("pace_delete")
+@command("pace_delete", affects_plan=True)  # days that used it go back to the default
 def pace_delete(ctx: Ctx, inp: PaceDeleteInput) -> Changed:
     """Delete a saved pace (not the default, nor the one in use)."""
     paces = dict(ctx.settings["paces"])

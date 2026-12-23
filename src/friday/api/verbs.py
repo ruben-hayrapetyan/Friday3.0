@@ -932,7 +932,7 @@ VERBS = {
         "/api/c/pace_delete",
         commands.PaceDeleteInput,
         True,
-        False,
+        True,
         "Delete a saved pace (not the default, nor the one in use).",
     ),
     "pace_save": Verb(
