@@ -15,6 +15,7 @@ import { clockTime, dayLabel } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { draftOf } from "@/shell/EventPane"
 import { asked, kindSaid } from "./kind"
+import { pastDue } from "./pastDue"
 import { type Change, placeholder, useSettled, useTrial, useWhatIf, whatIf } from "./store"
 
 const EXAMPLES = ["dinner with Sam fri 7–10pm", "essay ~3h due thu 5pm", "No work after 10pm"]
@@ -172,7 +173,7 @@ export function WhatIfPanel() {
                 </span>
                 {(out.later ?? []).slice(0, 4).map((x) => (
                   <Line key={`l${x.item_id}`} icon="warning" ink="var(--fr-due)">
-                    {x.title} <span style={{ color: "var(--color-neutral-500)" }}>+{Math.round((x.after_h - x.before_h) * 10) / 10} h past its due</span>
+                    {x.title} <span style={{ color: "var(--color-neutral-500)" }}>{pastDue(x)}</span>
                   </Line>
                 ))}
                 {(out.later_days ?? []).slice(0, 3).map((d) => (
