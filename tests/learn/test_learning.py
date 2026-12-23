@@ -169,7 +169,21 @@ def test_a_planted_missing_feature_is_proposed_as_a_rule_and_said_in_words() -> 
 def test_a_template_for_any_day_and_any_work_has_no_days_or_scope() -> None:
     every = next(t for t in TEMPLATES if t.name == "all:night:any")
     assert every.rule()["params"] == {"start": "21:00", "end": "23:59", "price": 1.0} and "scope" not in every.rule()
-    assert every.sentence() == "You seem to prefer no work on any day nights."
+    assert every.sentence() == "You seem to prefer no work at night."
+
+
+def test_a_suggested_rule_reads_as_a_sentence() -> None:
+    """23 Dec, the audit: "no work on any day late evenings", "on Mon mornings", "on weekdays early mornings"."""
+    said = {t.name: t.sentence().removeprefix("You seem to prefer no ").removesuffix(".") for t in TEMPLATES}
+    assert (
+        said["all:late:any"] == "work late in the evening"
+        and said["all:early:deep"] == "deep work early in the morning"
+    )
+    assert said["mon:morning:any"] == "work on Monday mornings" and said["thu:night:any"] == "work on Thursday nights"
+    assert said["weekdays:early:any"] == "work on weekday early mornings"
+    assert said["weekend:evening:deep"] == "deep work on weekend evenings"
+    assert said["fri_sat:afternoon:any"] == "work on Friday and Saturday afternoons"
+    assert not [w for w in said.values() if "any day" in w or "weekdays " in w or "weekends " in w]
 
 
 def test_no_gain_above_the_bar_proposes_nothing_but_says_the_best_gain() -> None:
