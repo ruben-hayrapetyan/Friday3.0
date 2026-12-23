@@ -462,3 +462,23 @@ describe("Calendars", () => {
   })
 
 })
+
+describe("Google's own connection", () => {
+  const ACCOUNT = { email: "aj452@cornell.edu", gmail: true, events: true, mail_error: null, tasks: false }
+  const access: Settings = { state: "idle", message: null, url: null, account: null, client_file: true, calendar: true, gmail: true, events: true, accounts: [ACCOUNT] }
+  /** Friday as your own, not the demo: Google's connection is offered. */
+  const yourOwn = async () => {
+    const status = await friday.q<Settings>("status")
+    undo.push(answer("status", () => ({ json: { ...status, demo: false } })))
+  }
+
+  it("says where its calendars come from by its box's name", async () => {
+    // "Settings → Integrations → More", which is nowhere
+    await yourOwn()
+    undo.push(answer("google_calendars", () => ({ json: [] })))
+    undo.push(answer("google_connect_status", () => ({ json: access })))
+    const { dialog } = await openIntegration(/^Google Calendar/, "Google Calendar")
+    const words = await within(dialog).findByText(/^Google's calendars appear after the first sync/)
+    expect(words.textContent).toContain("(Settings → Integrations → Google Calendar)")
+  })
+})
