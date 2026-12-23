@@ -582,6 +582,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/go_on_without": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take work out of what each to-do waiting directly on it waits for: a project's steps, and waits you set. */
+        post: operations["go_on_without"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/google_client_save": {
         parameters: {
             query?: never;
@@ -6533,6 +6550,32 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** GoOnWithoutInput */
+        GoOnWithoutInput: {
+            /** Id */
+            id: number;
+        };
+        /** GoOnWithoutResult */
+        GoOnWithoutResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** GoogleAccountInput */
         GoogleAccountInput: {
             /** Account */
@@ -12415,6 +12458,8 @@ export interface components {
              * @default false
              */
             alongside?: boolean;
+            /** Replaces */
+            replaces?: number | null;
             /** At */
             at?: string | null;
         };
@@ -15519,6 +15564,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GmailAppSetResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    go_on_without: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoOnWithoutInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoOnWithoutResult"];
                 };
             };
             /** @description Validation Error */
