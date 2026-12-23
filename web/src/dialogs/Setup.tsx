@@ -25,7 +25,7 @@ import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useInbox } from "@/inbox/InboxPage"
 import { SLEEP_HOURS } from "@/lib/ampm"
-import { clockTime, parseLength } from "@/lib/format"
+import { clockTime, dur, parseLength } from "@/lib/format"
 import { AiConnect, useAi, useLocal } from "@/settings/AiConnect"
 import { CHOICES, choiceOf, fromChoice, saying } from "@/settings/calendarChoice"
 import { ConnectedAccounts } from "@/settings/GoogleAccounts"
@@ -35,9 +35,9 @@ import { AddFeed, Documents, Upload } from "@/settings/Integrations"
 import { Accounts, ACCOUNTS, PRIVACY, inMacApp } from "@/settings/MacAccounts"
 
 export { byAccount, inMacApp } from "@/settings/MacAccounts"
-import { Count, freeSpan } from "./onboard/Visuals"
+import { Count } from "./onboard/Visuals"
 import { Choices, HourBar, Other, Source, TimeCard } from "./SetupParts"
-import { ALL_EVENING, ALL_WEEKEND, bedOf, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
+import { ALL_EVENING, ALL_WEEKEND, bedOf, freeOf, KEPT, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
 import { clockFace, STOPS } from "./walk/stops"
 import type { World } from "./walk/World"
 
@@ -75,6 +75,9 @@ export function hoursWords(v: number): string {
   return v === 1 ? "an hour" : `${v} hours`
 }
 
+/** A time of day from minutes past midnight: "11pm". */
+const clockOf = (t: number) => clockTime(`${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`)
+
 const daysEarly = (d: number) => (d === 0 ? "on the day" : d === 1 ? "a day early" : `${d} days early`)
 
 /** The draft with calendars Friday has come to read since setup opened (connected a moment ago, in Bring things in)
@@ -95,10 +98,17 @@ export function storyFor(answers: Answers): string[] {
   return STORY.filter((id) => id !== "calendars" || (answers.calendars ?? []).length > 0)
 }
 
+/** All of an evening, or of a weekend day, as the hours of it Friday keeps when that's less than all of it. */
+function allOf(a: Answers, day: number, whole: string): string {
+  const free = freeOf(a, day)
+  const from = day >= 5 ? wakeOf(a, day) >= KEPT.from : true
+  return !free || (from && bedOf(a, day) <= KEPT.to) ? whole : `${clockOf(free[0])}–${clockOf(free[1])}`
+}
+
 /** Your answers as the end shows them, each a way back to where it was asked. */
 export function badgesOf(a: Answers): { label: string; value: string; step: string }[] {
-  const free = a.evening_free <= 0 ? "none" : a.evening_free >= ALL_EVENING ? `from ${clockTime(a.evening_from)}` : `${hoursLabel(a.evening_free)} from ${clockTime(a.evening_from)}`
-  const weekend = a.weekend_free <= 0 ? "none" : a.weekend_free >= ALL_WEEKEND ? "all day" : `${hoursLabel(a.weekend_free)} a day`
+  const free = a.evening_free <= 0 ? "none" : a.evening_free >= ALL_EVENING ? allOf(a, 0, `from ${clockTime(a.evening_from)}`) : `${hoursLabel(a.evening_free)} from ${clockTime(a.evening_from)}`
+  const weekend = a.weekend_free <= 0 ? "none" : a.weekend_free >= ALL_WEEKEND ? allOf(a, 5, "all day") : `${hoursLabel(a.weekend_free)} a day`
   return [
     { label: "Up", value: clockTime(a.wake), step: "wake" },
     { label: "Bed", value: clockTime(a.bedtime), step: "bed" },
@@ -118,7 +128,7 @@ export function numbersOf(a: Answers): { sleep: number; work: number; free: numb
   return {
     sleep: sleepHours(a).weekday,
     work: weekOf(a, "ready").workHours,
-    free: Math.round((span(freeSpan(a, false)) * 5 + span(freeSpan(a, true)) * 2) * 2) / 2,
+    free: Math.round((span(freeOf(a, 0)) * 5 + span(freeOf(a, 5)) * 2) * 2) / 2,
     early: a.finish_early_days,
   }
 }
@@ -563,7 +573,7 @@ function Reveal({ a, go }: { a: Answers; go: (step: string) => void }) {
   const tiles: [ReactNode, string, string][] = [
     [<Count key="w" to={k.work} suffix="h" />, "of work a week, each with a time", "var(--ob-work)"],
     [<Count key="f" to={k.free} suffix="h" />, "kept yours, evenings and weekends", "var(--ob-free)"],
-    [<Count key="s" to={k.sleep} suffix="h" />, "of sleep a night, never planned over", "var(--ob-class)"],
+    [<Count key="s" to={k.sleep} suffix="h" say={(h) => dur(h * 60)} />, "of sleep a night, never planned over", "var(--ob-class)"],
     [k.early ? <Count key="e" to={k.early} suffix={k.early === 1 ? " day" : " days"} /> : "0", "spare before every deadline", "var(--ob-gold)"],
   ]
   return (
@@ -592,14 +602,13 @@ function Reveal({ a, go }: { a: Answers; go: (step: string) => void }) {
  * week drawn here before, made-up classes and work in unlabeled colors): from 6 AM to 2 AM, each stretch named. */
 function YourDays({ a }: { a: Answers }) {
   const pct = (t: number) => ((Math.min(Math.max(t, VIEW.from), VIEW.to) - VIEW.from) / (VIEW.to - VIEW.from)) * 100
-  const at = (t: number) => clockTime(`${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`)
   return (
     <div className="ob-days">
       {(["Weekdays", "Weekends"] as const).map((label, row) => {
         const day = row === 0 ? 0 : 5
         const wake = wakeOf(a, day)
         const bed = bedOf(a, day)
-        const free = freeSpan(a, row === 1)
+        const free = freeOf(a, day)
         const workFrom = Math.min(wake + 60, bed)
         const workTo = Math.max(workFrom, free ? Math.min(free[0], bed - 60) : bed - 60)
         const parts: { from: number; to: number; kind: string; name: string }[] = [
@@ -618,15 +627,15 @@ function YourDays({ a }: { a: Answers }) {
               {parts.map((p, i) => {
                 const width = pct(p.to) - pct(p.from)
                 return (
-                  <i key={i} data-kind={p.kind} title={`${p.name}, ${at(p.from)} to ${at(p.to)}`} style={{ left: `${pct(p.from)}%`, width: `${width}%` }}>
+                  <i key={i} data-kind={p.kind} title={`${p.name}, ${clockOf(p.from)} to ${clockOf(p.to)}`} style={{ left: `${pct(p.from)}%`, width: `${width}%` }}>
                     {width >= 13 ? p.name : ""}
                   </i>
                 )
               })}
             </div>
             <span className="ob-day-times">
-              <span style={underBar(pct(wake))}>Up {at(wake)}</span>
-              <span style={underBar(pct(bed))}>Bed {at(bed)}</span>
+              <span style={underBar(pct(wake))}>Up {clockOf(wake)}</span>
+              <span style={underBar(pct(bed))}>Bed {clockOf(bed)}</span>
             </span>
           </div>
         )
