@@ -35,7 +35,7 @@ from friday.engine.rules import RULE_TYPES, build_rules
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
 from friday.planner.store import current_plan, kv_get, load_item
-from friday.planner.views import UnderWay, by_title, change_list, why_not_view
+from friday.planner.views import UnderWay, by_title, change_list, help_until, why_not_view
 from friday.planner.views import lighten as run_lighten
 from friday.planner.views import preview_weights as run_preview
 from friday.planner.views import triage as run_triage
@@ -330,14 +330,14 @@ def events_before(ctx: Ctx) -> dict[str, str]:
 
 def pickable_events(ctx: Ctx, snapshot: Any, late: dict[int, float]) -> list[TriageEvent]:
     """Events from now to the latest late due that keep work off: "Pick an event to work through…" (30 Nov)."""
-    dues = [parse_utc(i.due_utc) for i in snapshot.items if i.id in late and i.due_utc]
-    if not dues:
+    until = help_until(snapshot, late)
+    if until is None:
         return []
     found = [
         e
         for e in snapshot.items
         if e.when == "fixed" and e.blocks_time and e.status == "todo" and e.start_utc and e.end_utc
-        and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < max(dues)
+        and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < until
     ]  # fmt: skip
     found.sort(key=lambda e: e.start_utc or "")
     return [

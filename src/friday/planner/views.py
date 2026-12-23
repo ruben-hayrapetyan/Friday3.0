@@ -5,7 +5,7 @@ import hashlib
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -15,7 +15,7 @@ from friday.core.calendars import fallback_level, rating_key
 from friday.core.dates import day_words
 from friday.core.items import Item
 from friday.core.settings import minutes_of
-from friday.core.time import UNIT_MIN, clock_time, format_local, format_utc, parse_utc, planning_date, to_local
+from friday.core.time import UNIT_MIN, clock_time, format_local, format_utc, parse_utc, planning_date, to_local, to_utc
 from friday.engine.allocator import Allocation, allocate
 from friday.engine.compile import compile_problem
 from friday.engine.executor import ExecutorInput, Now, NowSettings, now, safe_items
@@ -442,6 +442,34 @@ def triage(
     return late, sorted(options, key=lambda o: -o.hours_saved)
 
 
+def due_of(snapshot: Snapshot, item: Item) -> int | None:
+    """The due a to-do is held to: its own, else its project's, as the planner has it (build.window; 23 Dec, the audit:
+    a late step of a project due Friday was offered no events, and a "later" due of tomorrow)."""
+    parent = next((i for i in snapshot.items if i.id == item.parent_id), None) if item.parent_id is not None else None
+    due = item.due_utc or (parent.due_utc if parent is not None else None)
+    return parse_utc(due) if due else None
+
+
+def room_until(snapshot: Snapshot, due: int | None) -> int:
+    """Until when giving something up can help work due then: its due, or a day from now once that's past."""
+    return due if due is not None and due > snapshot.now_utc else snapshot.now_utc + 1440
+
+
+def help_until(snapshot: Snapshot, late: Iterable[int]) -> int | None:
+    """Until when an event given up can help this late work; None when none of it has a due."""
+    dues = [due_of(snapshot, i) for i in snapshot.items if i.id in late]
+    return max((room_until(snapshot, due) for due in dues if due is not None), default=None)
+
+
+def later_due(snapshot: Snapshot, due: int, days: int) -> tuple[int, date]:
+    """A due so many days later, and the date it falls on: from today once it's past (23 Dec, the audit: work overdue
+    since Saturday was offered Sunday, on Monday), and at its own time of day, a clock change between or not."""
+    tz = snapshot.settings["time"].timezone
+    at, today = to_local(due, tz), to_local(snapshot.now_utc, tz).date()
+    day = max(at.date(), today) + timedelta(days=days)
+    return to_utc(datetime.combine(day, at.time()), tz), day
+
+
 def skip_actions(
     snapshot: Snapshot,
     late: dict[int, float],
@@ -453,12 +481,7 @@ def skip_actions(
     """Events before the latest late due that aren't required, least important first, then the longest: skipping one
     keeps it on your calendar and only stops it blocking time. Events you said you're going to only with
     `offer_going` (late work that's pointless once late), after the rest, saying so."""
-    by_id = {i.id: i for i in snapshot.items}
-    until = (
-        max(parse_utc(by_id[k].due_utc) for k in late if by_id[k].due_utc)
-        if any(by_id[k].due_utc for k in late)
-        else None
-    )
+    until = help_until(snapshot, late)
     if until is None:
         return []
     rank = {"optional": 0, "likely": 1}
@@ -527,18 +550,16 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
     by_id = {i.id: i for i in snapshot.items}
     worst = max(late, key=lambda k: late[k])
     item = by_id[worst]
-    due = parse_utc(item.due_utc) if item.due_utc else snapshot.now_utc
+    held_to = due_of(snapshot, item)
+    due = room_until(snapshot, held_to)
+    today = to_local(snapshot.now_utc, snapshot.settings["time"].timezone).date()
     out: list[tuple] = []
     for days in () if expires(item, snapshot.settings) else (1, 3):  # pointless once late: a later due won't help
-        later = due + days * 1440
-        out.append(
-            (
-                f"Move {item.title}'s due {days} day{'s' * (days > 1)} later",
-                [("edit", {"id": worst, "due_utc": later})],
-                with_due(worst, format_utc(later)),
-                [],
-            )
-        )
+        later, day = later_due(snapshot, held_to if held_to is not None else snapshot.now_utc, days)
+        ahead = held_to is not None and held_to > snapshot.now_utc
+        by = f"{days} day{'s' * (days > 1)} later" if ahead else f"to {day_name(day, today)}"
+        steps = [("edit", {"id": worst, "due_utc": later})]
+        out.append((f"Move {item.title}'s due {by}", steps, with_due(worst, format_utc(later)), []))
     nights = nights_before(snapshot, due)
     # an hour at a time, never more in all than the late work is long, never on a break (30 Nov, a tester: "clicked
     # 'get up an hour earlier' about 4-5 times ... The task is 2 hours long so this only should have shown up twice")
@@ -584,12 +605,12 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
         # or let it wait a day, if it's due before the late work and a day later still helps it (20 Nov, your answer:
         # "making another event late")
         if other.due_utc and parse_utc(other.due_utc) <= due and not expires(other, snapshot.settings):
-            later_due = parse_utc(other.due_utc) + 1440
+            its_due, _ = later_due(snapshot, parse_utc(other.due_utc), 1)
             out.append(
                 (
                     f"Give {other.title} one more day",
-                    [("edit", {"id": other.id, "due_utc": later_due})],
-                    with_due(other.id or 0, format_utc(later_due)),
+                    [("edit", {"id": other.id, "due_utc": its_due})],
+                    with_due(other.id or 0, format_utc(its_due)),
                     [f"{other.title} due a day later"],
                 )
             )
@@ -615,10 +636,15 @@ def without_item(item_id: int) -> Change:
 
 
 def with_due(item_id: int, due: str) -> Change:
+    """The due moved, as `edit` saves it: a to-do with no deadline of its own gets one (23 Dec, the audit: a project
+    step was tried without, stopped counting as late, and the option that made it later was the best of them)."""
+
+    def moved(item: Item) -> Item:
+        firmness = "hard" if item.firmness == "none" and item.amount == "fixed" else item.firmness
+        return dataclasses.replace(item, due_utc=due, firmness=firmness)
+
     def change(inp: BuildInput) -> BuildInput:
-        return dataclasses.replace(
-            inp, items=[dataclasses.replace(i, due_utc=due) if i.id == item_id else i for i in inp.items]
-        )
+        return dataclasses.replace(inp, items=[moved(i) if i.id == item_id else i for i in inp.items])
 
     return change
 
