@@ -22,6 +22,7 @@ describe("how an event repeats", () => {
   it("says a rule in words, with how many times", () => {
     expect(sayRepeat(null, FRIDAY)).toBe("Doesn't repeat")
     expect(sayRepeat("rrule:FREQ=WEEKLY;BYDAY=FR;COUNT=10", FRIDAY)).toBe("Every week on Friday, 10 times")
+    expect(sayRepeat("rrule:FREQ=DAILY;COUNT=1", FRIDAY)).toBe("Every day, 1 time") // 23 Dec, the audit: "1 times"
     expect(sayRepeat("rrule:FREQ=WEEKLY;BYDAY=TU,TH", FRIDAY)).toBe("Every Tue, Thu")
     expect(sayRepeat("rrule:FREQ=WEEKLY", FRIDAY)).toBe("Every week on Friday") // as the old list made them
   })

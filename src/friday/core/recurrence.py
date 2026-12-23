@@ -174,7 +174,7 @@ def describe(rule: str) -> str:
         until = datetime.strptime(parts["UNTIL"][:8], "%Y%m%d")
         text += f" until {month_day(until)}"
     if "COUNT" in parts:
-        text += f", {parts['COUNT']} times"
+        text += f", {parts['COUNT']} time{'s' if parts['COUNT'] != '1' else ''}"
     return text
 
 
