@@ -175,3 +175,15 @@ describe("the slid-out sidebar, in a narrow window", () => {
     }
   })
 })
+
+describe("the sidebar's pages", () => {
+  it("put no dot on Insights for questions the Inbox asks", async () => {
+    const { client } = await openFriday("/")
+    await act(async () => {
+      client.setQueryData(["questions"], { comparisons: [{ id: 1 }], proposal: null, wall: null })
+      await new Promise((r) => setTimeout(r, 50)) // drawn a moment after
+    })
+    const link = within(screen.getAllByRole("complementary")[0]).getByRole("link", { name: /^Insights/ })
+    expect(link.children.length).toBe(2) // its icon and its name
+  })
+})
