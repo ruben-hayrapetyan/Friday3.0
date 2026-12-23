@@ -79,7 +79,8 @@ def keep_rest(ctx: Ctx, project_id: int) -> None:
     units = max(1, round(left / UNIT_MIN))
     if rest is not None and rest["status"] != "dropped":
         if rest["duration_units"] != units or rest["status"] != "todo":
-            change = {"duration_units": units, "status": "todo", "completed_utc": None, "updated_utc": ctx.now_text}
+            change = {"duration_units": units, "min_chunk_units": min(project["min_chunk_units"], units),
+                      "status": "todo", "completed_utc": None, "updated_utc": ctx.now_text}  # fmt: skip
             ctx.db.update("items", {"id": rest["id"]}, change)
         return
     made = ctx.db.insert(
@@ -89,6 +90,7 @@ def keep_rest(ctx: Ctx, project_id: int) -> None:
             "title": f"More on {project['title']}",
             "parent_id": project_id,
             "duration_units": units,
+            "min_chunk_units": min(project["min_chunk_units"], units),  # a short rest is done in one piece
             "preset": kind_of(others),
             "status": "todo",
             "created_utc": ctx.now_text,

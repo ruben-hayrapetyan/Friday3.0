@@ -176,3 +176,18 @@ def test_a_step_that_cant_make_its_projects_hard_due_is_late_work(app: App) -> N
     assert ids["Revise"] in late and late[ids["Revise"]]["hours"] > 0
     assert late[ids["Revise"]]["due"] == "2026-10-20T17:00"
     assert ids["project"] not in late
+
+
+def test_a_short_rest_of_a_project_is_done_in_one_piece(app: App) -> None:
+    """23 Dec, the simulated people: what's left of a project, 15 minutes, kept the project's hour as its smallest
+    piece, so it could never be planned once you brought it back."""
+    project = app.do("add", title="Essay", preset="Project", due=DUE, duration_min=600)["item"]["id"]
+    step = app.do("add", title="Outline", parent_id=project, duration_min=570)["item"]["id"]
+    rest = next(i for i in app.table("items") if i["title"] == "More on Essay")
+    assert (rest["duration_units"], rest["min_chunk_units"]) == (2, 2)
+    app.do("edit", id=step, duration_min=585)
+    rest = next(i for i in app.table("items") if i["title"] == "More on Essay")
+    assert rest["min_chunk_units"] <= rest["duration_units"] or rest["status"] == "dropped"
+    app.do("edit", id=step, duration_min=300)
+    rest = next(i for i in app.table("items") if i["title"] == "More on Essay")
+    assert (rest["duration_units"], rest["min_chunk_units"]) == (20, 4)  # long again: in the project's own pieces
