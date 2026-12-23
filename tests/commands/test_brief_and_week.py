@@ -117,3 +117,38 @@ def test_back_on_is_the_day_after_the_last_in_words() -> None:
     assert back_on(date(2026, 11, 22), today) == "Mon, Nov 23"  # until Sunday: back next Monday, not "Monday" (today)
     assert back_on(date(2026, 11, 21), today) == "Sunday"
     assert back_on(date(2026, 11, 30), today) == "Tue, Dec 1"
+
+
+def test_one_alert_is_one_alert(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """23 Dec, the audit: "1 alerts" at the top of the morning."""
+    from friday.api.views import Alert
+    from friday.commands import reviews
+
+    real = reviews.now
+    for n, said in ((0, []), (1, ["1 alert"]), (2, ["2 alerts"])):
+        alerts = [Alert(item_id=1, title="essay", kind="start", latest_start="2026-10-19T12:00")] * n
+        monkeypatch.setattr(reviews, "now", lambda ctx, inp, a=alerts: real(ctx, inp).model_copy(update={"alerts": a}))
+        assert [p for p in app.do("brief")["summary"].split(" · ") if "alert" in p] == said
+
+
+def test_the_brief_leaves_out_what_you_arent_going_to(app: App) -> None:
+    """23 Dec, the audit: an event you said you're not going to, and a class a break pauses, were counted and listed
+    under "Fixed today", crossed out on the Plan and with no alert."""
+    party = app.do("add", text="office party at mon 17:00 for 1h")["item"]["id"]
+    app.do("add", text="lecture at mon 14:00 for 1h")
+    replan(app.conn, app.now_utc)
+    assert len(app.do("brief")["fixed"]) == 2
+    app.do("event_choice", id=party, choice="skip")
+    brief = app.do("brief")
+    assert [f["title"] for f in brief["fixed"]] == ["lecture"] and "1 fixed" in brief["summary"]
+
+
+def test_a_breaks_brief_leaves_out_the_class_it_pauses(app: App) -> None:
+    app.do("add", title="CS 2110", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00", every="mon")
+    app.do("add", text="dentist at mon 15:00 for 1h")
+    app.do("vacation_add", start="2026-10-19", end="2026-10-21", name="Fall break")
+    replan(app.conn, app.now_utc)
+    today = app.do("plan", start="2026-10-19T04:00", end="2026-10-20T04:00")["fixed"]
+    assert {f["title"]: f["left_out"] for f in today} == {"CS 2110": "paused", "dentist": None}
+    brief = app.do("brief")
+    assert [f["title"] for f in brief["fixed"]] == ["dentist"] and "1 fixed" in brief["summary"]

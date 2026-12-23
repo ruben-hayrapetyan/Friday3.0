@@ -93,7 +93,9 @@ def brief(ctx: Ctx, inp: Empty) -> BriefOut:
     On a break day the rocks are the day's list and there's no pace: a break plans no times and has no pace."""
     lo, hi = day_bounds(ctx, ctx.today)
     today = plan(ctx, RangeInput(start=ctx.local(format_utc(lo)), end=ctx.local(format_utc(hi))))
-    fixed = [f for f in today.fixed if fixed_today(ctx, f)]
+    # not one you said you're not going to, nor one a break pauses: crossed out on the Plan, with no alert (23 Dec, the
+    # audit: the brief counted and listed them)
+    fixed = [f for f in today.fixed if f.left_out not in ("skipped", "paused") and fixed_today(ctx, f)]
     vacation = breaks.on(ctx.today, all_of(ctx))
     if vacation is not None:
         return break_brief(ctx, vacation, fixed)
@@ -149,7 +151,9 @@ def told(
     its plain text."""
     alerts = now(ctx, Empty()).alerts
     summary = " · ".join(
-        [head, f"{len(fixed)} fixed"] + ([pace] if pace else []) + [f"{len(alerts)} alerts"] * bool(alerts)
+        [head, f"{len(fixed)} fixed"]
+        + ([pace] if pace else [])
+        + [f"{len(alerts)} alert{'' if len(alerts) == 1 else 's'}"] * bool(alerts)
     )
     lines = [summary] + [
         f"• {r.title} ({spoken(r.planned_min)} today{', due ' + r.due[5:16].replace('T', ' ') if r.due else ''})"
