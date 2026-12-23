@@ -191,6 +191,86 @@ def test_leaving_keeps_the_version_you_have_and_offers_only_everyones(
     assert site.asked[-1] == (FEED, None)
 
 
+def test_a_test_version_downloading_as_you_leave_isnt_handed_to_the_mac_app(app: App, site: Site) -> None:
+    """23 Dec, the audit: "You keep the version you have", and the download went on, then in."""
+    launch(app)
+    join(app)
+    site.held = threading.Event()
+    app.do("update_start")
+    app.do("update_test_leave")
+    site.held.set()
+    left = finish(app)
+    assert left["state"] == "idle" and left["staged"] is None and left["test_user"] is None
+    assert [v["version"] for v in left["versions"]] == ["0.2.0"]
+
+
+def waits_to_go_in(app: App, theirs: bool, site: Site) -> dict:
+    """A test user, with their newest version downloaded and waiting: the test users' (`theirs`) or everyone's."""
+    site.test["test"] = theirs
+    launch(app)
+    join(app)
+    app.do("update_start")
+    ready = finish(app)
+    assert ready["state"] == "ready" and ready["versions"][0]["test"] is theirs
+    return ready
+
+
+def test_a_test_version_waiting_to_go_in_isnt_ready_from_the_moment_you_leave(app: App, site: Site) -> None:
+    """23 Dec, the audit: the page has the Mac app drop what isn't ready any more, by the answer to leaving."""
+    waits_to_go_in(app, True, site)
+    left = app.do("update_test_leave")
+    assert (left["state"], left["staged"]) == ("checking", None)
+    left = finish(app)
+    assert (left["state"], left["staged"]) == ("idle", None)
+    assert [v["version"] for v in left["versions"]] == ["0.2.0"]
+    app.do("update_test_join", code=CODE)  # Undo: offered again, to download anew
+    back = finish(app)
+    assert (back["state"], back["staged"], back["versions"][0]["version"]) == ("idle", None, "0.3.0")
+
+
+@pytest.mark.parametrize("down", [False, True])
+def test_everyones_version_waiting_to_go_in_waits_on_when_you_leave(app: App, site: Site, down: bool) -> None:
+    """23 Dec, the audit: leaving looks for everyone's versions, and the look alone undid what waited, so the page had
+    the Mac app drop it too."""
+    ready = waits_to_go_in(app, False, site)
+    site.everyone.insert(0, site.test)
+    site.down = down
+    for left in (app.do("update_test_leave"), finish(app)):
+        assert (left["state"], left["staged"], left["popup"]) == ("ready", ready["staged"], False)
+        assert left["test_user"] is None and left["versions"][0]["version"] == "0.3.0"
+
+
+def test_everyones_version_waits_on_when_you_join_with_nothing_newer_there(app: App, site: Site) -> None:
+    launch(app)
+    app.do("update_start")
+    ready = finish(app)
+    assert ready["state"] == "ready"
+    site.test = site.everyone[0]
+    for joined in (app.do("update_test_join", code=CODE), finish(app)):
+        assert (joined["state"], joined["staged"]) == ("ready", ready["staged"])
+
+
+@pytest.mark.parametrize("state", ["ready", "downloading"])
+def test_removed_in_the_hub_the_test_version_doesnt_go_in(app: App, site: Site, state: str) -> None:
+    """The next look finds it, as leaving does at once."""
+    if state == "ready":
+        waits_to_go_in(app, True, site)
+    else:
+        launch(app)
+        join(app)
+        site.held = threading.Event()
+        app.do("update_start")
+    site.codes.clear()
+    going, held, site.held = updates.run_for(app.conn).thread, site.held, None
+    updates.check_due(app.conn, app.now_utc, 1)
+    if held is not None:
+        held.set()
+    assert going is not None
+    going.join(10)
+    left = app.do("update_status")
+    assert (left["state"], left["staged"]) == ("idle", None) and left["test_user"]["known"] is False
+
+
 def test_a_site_out_of_reach_keeps_the_code_to_check_next_time(app: App, site: Site) -> None:
     launch(app)
     site.down = True

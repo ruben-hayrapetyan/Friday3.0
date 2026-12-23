@@ -101,7 +101,13 @@ describe("Setup, all of it again", () => {
     await title("How long can you work in one go?")
     await user.click(radio("Longest stretch", /^2 hours/))
     await user.click(screen.getByRole("button", { name: "Another length" }))
-    expect(screen.getByRole("textbox", { name: "Longest stretch, typed" })).toBeTruthy()
+    // as far as the rule's own pencil goes (23 Dec, the audit: 10 hours set there was "Between 30m and 8h" here)
+    const stretch = screen.getByRole("textbox", { name: "Longest stretch, typed" })
+    await user.clear(stretch)
+    await user.type(stretch, "13h")
+    expect(screen.getByText("Between 30m and 12h")).toBeTruthy()
+    await user.clear(stretch)
+    await user.type(stretch, "2h")
     await next(user)
 
     await title("An essay's due Friday at 5pm. When do you want it done?")
@@ -230,8 +236,11 @@ describe("the week it shows at the end", () => {
   it("keeps the Up and Bed times inside the day bars at a 6am wake and a 2am bed", async () => {
     const { user } = await openFriday("/")
     await openSetup(user)
+    const headings = () => screen.getAllByRole("heading").map((h) => h.textContent ?? "")
     for (let step = 0; step < 30; step++) {
-      const heading = (await screen.findAllByRole("heading")).map((h) => h.textContent ?? "").find((t) => /\?|week/.test(t)) ?? ""
+      await screen.findAllByRole("heading")
+      const shown = headings().join()
+      const heading = headings().find((t) => /\?|week/.test(t)) ?? ""
       if (heading.startsWith("Here's your week.")) break
       if (heading.startsWith("When do you usually get up?")) {
         await user.click(radio("Up at: the usual times", "6:30am"))
@@ -243,7 +252,8 @@ describe("the week it shows at the end", () => {
         for (let k = 0; k < 4; k++) await user.click(screen.getByRole("button", { name: "Bed at, a quarter hour later" }))
       }
       await next(user)
-      await waitFor(() => expect(screen.getAllByRole("heading").map((h) => h.textContent).join()).not.toBe(heading))
+      // the next question's up (23 Dec: it never waited, so on a busy computer one was answered twice: up at 5:30am)
+      await waitFor(() => expect(headings().join()).not.toBe(shown))
     }
     expect(await title("Here's your week.")).toBeTruthy()
     const ups = screen.getAllByText("Up 6am")

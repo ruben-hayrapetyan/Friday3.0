@@ -37005,25 +37005,25 @@
      },
      "normal_hours": {
       "type": "number",
-      "maximum": 16.0,
+      "maximum": 24.0,
       "minimum": 1.0,
       "title": "Normal Hours"
      },
      "most_hours": {
       "type": "number",
-      "maximum": 16.0,
-      "minimum": 1.0,
+      "maximum": 24.0,
+      "minimum": 0.0,
       "title": "Most Hours"
      },
      "focus_hours": {
       "type": "number",
-      "maximum": 8.0,
-      "minimum": 0.5,
+      "maximum": 24.0,
+      "exclusiveMinimum": 0.0,
       "title": "Focus Hours"
      },
      "evening_free": {
       "type": "number",
-      "maximum": 6.0,
+      "maximum": 24.0,
       "minimum": 0.0,
       "title": "Evening Free"
      },
@@ -37034,13 +37034,13 @@
      },
      "weekend_free": {
       "type": "number",
-      "maximum": 13.0,
+      "maximum": 24.0,
       "minimum": 0.0,
       "title": "Weekend Free"
      },
      "finish_early_days": {
       "type": "integer",
-      "maximum": 7.0,
+      "maximum": 60.0,
       "minimum": 0.0,
       "title": "Finish Early Days"
      },

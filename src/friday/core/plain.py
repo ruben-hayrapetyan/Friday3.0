@@ -147,9 +147,9 @@ def by_status(status: int, who: str, said: str) -> str:
 
 
 def without_links(text: str) -> str:
-    """An error's words with any address taken out: a feed's link holds its private token."""
-    # any scheme (webcal:// too), and a bare path with a query ("url: /feed.ics?token=…")
-    return re.sub(r"\b[a-z][a-z0-9+.-]*://\S+|(?<=url: )/\S*\?\S+", "(link)", text, flags=re.IGNORECASE)
+    """Words with any address taken out: a feed's link holds its private token."""
+    # any scheme (webcal:// too), up to the quote it's in; and a bare path with a query ("url: /feed.ics?token=…")
+    return re.sub(r"\b[a-z][a-z0-9+.-]*://[^\s\"]+|(?<=url: )/\S*\?\S+", "(link)", text, flags=re.IGNORECASE)
 
 
 def kept(error: BaseException, who: str = "It", again: bool = True) -> str:

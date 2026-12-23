@@ -30,6 +30,7 @@ from friday.commands import updates
 from friday.commands.eating import decide
 from friday.commands.eventwrites import write_events
 from friday.commands.fetching import failing_sources, gone_calendars, returned_calendars, sync
+from friday.commands.gmail_app import mailboxes
 from friday.commands.google import publish_plan
 from friday.commands.learned import learn_nightly
 from friday.commands.pointless import archive_pointless
@@ -40,8 +41,9 @@ from friday.commands.rules import find_clashes
 from friday.commands.series import DAY_START_MOVED
 from friday.commands.unsent import NEEDS_OK, failed_writes, waiting_writes
 from friday.core.db import connect, one
+from friday.core.items import FieldError
 from friday.core.paths import config_path
-from friday.core.settings import minutes_of
+from friday.core.settings import VIEW_ONLY, minutes_of
 from friday.core.time import device_zone, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.integrations import sync as integrations
 from friday.planner.store import current_plan, kv_get, kv_set, load_settings
@@ -179,24 +181,26 @@ def follow_zone(
     """Friday's time zone follows this Mac's (25 Nov, the user: "friday doesn't change timezones automatically": the Mac
     was on Chicago time and Friday still on New York's). When the Mac's zone changes, or first differs from Friday's,
     Friday's changes to it, as a change of yours would (whole-day events keep their dates, a class its real moment) and
-    in the change list; a zone you set by hand stands until the Mac's changes again. In the Mac app only: tests and
-    demos keep the zone they were given."""
+    in the change list; a zone you set by hand stands until the Mac's changes again. Seen only once it's followed: one
+    that couldn't be, the database busy, is followed at the next minute (23 Dec, the audit: written down first, it
+    never was). In the Mac app only: tests and demos keep the zone they were given."""
     if not os.environ.get("FRIDAY_APP_VERSION"):
         return
     zone = device_zone()
-    if zone is None:
+    if zone is None or zone == kv_get(conn, "device_zone", None, user_id):
         return
-    seen = kv_get(conn, "device_zone", None, user_id)
-    if zone != seen:
-        kv_set(conn, "device_zone", zone, user_id)
-    if zone == seen or zone == settings["time"].timezone:
-        return
-    value = settings["time"].model_dump() | {"timezone": zone}
-    run(conn, "settings_set", {"key": "time", "value": value}, now_utc=now_utc, actor="job", user_id=user_id,
-        provisional=False)  # fmt: skip
-    hub.publish("items.changed")
-    if supervisor is not None:
-        supervisor.request(0, reason="time zone")
+    if zone != settings["time"].timezone:
+        value = settings["time"].model_dump() | {"timezone": zone}
+        try:
+            run(conn, "settings_set", {"key": "time", "value": value}, now_utc=now_utc, actor="job", user_id=user_id,
+                provisional=False)  # fmt: skip
+        except FieldError as refused:  # friday.toml sets the zone, and stands: asked once, not every minute
+            log.info("the Mac's time zone isn't followed: %s", refused)
+        else:
+            hub.publish("items.changed")
+            if supervisor is not None:
+                supervisor.request(0, reason="time zone")
+    kv_set(conn, "device_zone", zone, user_id)
 
 
 def nightly(
@@ -277,8 +281,21 @@ def config(
     backups: Path,
     user_id: int,
 ) -> None:
-    if apply_config(conn, now_utc, config_path(), user_id):
+    written = apply_config(conn, now_utc, config_path(), user_id)
+    if written:
         hub.publish("items.changed")
+        # as the same setting changed in the app (23 Dec, the audit: the plan stayed the old settings', "Replanning"
+        # showing, until the next block began)
+        if supervisor is not None and not VIEW_ONLY.issuperset(written):
+            supervisor.request(settings["planner"].debounce_s, reason="config")
+
+
+def read_shows(conn: sqlite3.Connection, user_id: int) -> tuple[Any, ...]:
+    """What the page shows of the reads beside what they brought: each source's trouble, and the banners."""
+    sources = conn.execute(
+        "SELECT id, enabled, last_error FROM sources WHERE user_id = ? ORDER BY id", [user_id]
+    ).fetchall()
+    return [tuple(s) for s in sources], kv_get(conn, "server_problems", {}, user_id)
 
 
 # `fridayd demo` puts the sample term's Google, Gmail and AI here; empty, the sync reads the real ones.
@@ -294,6 +311,7 @@ def sync_sources(
     backups: Path,
     user_id: int,
 ) -> None:
+    asked, before = kv_get(conn, "sync_now", None, user_id) is not None, read_shows(conn, user_id)
     made = sync(conn, now_utc, user_id, folder=backups.parent, **SAMPLE_APIS)
     if made:
         log.info("sync: %d suggestions", made)
@@ -309,6 +327,10 @@ def sync_sources(
         hub.publish("items.changed")
         if supervisor is not None:
             supervisor.request(settings["planner"].debounce_s, reason="sync")
+    # Read as you asked with nothing new, or failed: the page says when, or why (23 Dec, the audit: a new link whose
+    # first read failed went on saying "Not read yet"). Nothing planned changed.
+    elif asked or read_shows(conn, user_id) != before:
+        hub.publish("items.changed")
 
 
 def sync_integrations(
@@ -324,19 +346,27 @@ def sync_integrations(
     asked = bool(kv_get(conn, "integrations_now", False, user_id))
     if asked:
         kv_set(conn, "integrations_now", False, user_id)
+    before = read_shows(conn, user_id)
     made = integrations.sync_all(conn, settings, now_utc, user_id, asked=asked)
     if made:
         hub.publish("items.changed")
         if supervisor is not None:
             supervisor.request(settings["planner"].debounce_s, reason="integrations")
+    elif asked or read_shows(conn, user_id) != before:  # as sync_sources
+        hub.publish("items.changed")
 
 
 def google_problem(conn: sqlite3.Connection, settings: dict[str, Any], folder: Path) -> str | None:
+    """What Google still has to be asked for, in words. The mail setting is every mailbox's: one read without Google
+    (`mailboxes`) needs nothing of it (23 Dec, the audit: an app password's Gmail, iCloud or Outlook working fine had
+    "Google isn't connected" on the Plan page for good)."""
     chosen = conn.execute("SELECT 1 FROM sources WHERE kind = 'gcal' AND enabled = 1").fetchone() is not None
-    calendar, mail = settings["gcal"].read or settings["gcal"].publish or chosen, settings["gmail"].enabled
+    calendar = settings["gcal"].read or settings["gcal"].publish or chosen
+    # with several accounts, any one allowing it will do
+    mail = settings["gmail"].enabled and not connected(folder, (GMAIL_SCOPE,)) and not mailboxes()
     if (calendar or mail) and not connected(folder):
         return "Google isn't connected: press Connect under Google Calendar in Settings → Integrations"
-    if mail and not connected(folder, (GMAIL_SCOPE,)):  # with several accounts, any one allowing it will do
+    if mail:
         return "Gmail isn't allowed yet: press Allow Gmail beside your account under Gmail in Settings → Integrations"
     return None
 

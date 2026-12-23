@@ -38,7 +38,7 @@ from friday.commands.lastread import last_read
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import attach_to_series, imported_fields, load_series, repeat, series_stop
 from friday.core.dates import day_words, moment_words
-from friday.core.db import one, rows
+from friday.core.db import joined, one, rows
 from friday.core.html_text import html_text, looks_like_html
 from friday.core.items import FieldError, Item
 from friday.core.recurrence import describe
@@ -558,14 +558,15 @@ def spent(ctx: Ctx) -> str | None:
 
 
 def record_spend(conn: Any, user_id: int, day: str, tokens: int) -> None:
-    usage = kv_get(conn, "llm_usage", {}, user_id) or {}
-    today = usage.get(day, {"calls": 0, "tokens": 0})
-    usage = {day: {"calls": today["calls"] + 1, "tokens": today["tokens"] + tokens}}  # only today is kept
-    conn.execute(
-        "INSERT INTO kv (user_id, key, value) VALUES (?, 'llm_usage', ?) ON CONFLICT (user_id, key) "
-        "DO UPDATE SET value = excluded.value",
-        [user_id, json.dumps(usage)],
-    )
+    with joined(conn):  # one at a time: two calls ending at once counted as one (23 Dec, the audit)
+        usage = kv_get(conn, "llm_usage", {}, user_id) or {}
+        today = usage.get(day, {"calls": 0, "tokens": 0})
+        usage = {day: {"calls": today["calls"] + 1, "tokens": today["tokens"] + tokens}}  # only today is kept
+        conn.execute(
+            "INSERT INTO kv (user_id, key, value) VALUES (?, 'llm_usage', ?) ON CONFLICT (user_id, key) "
+            "DO UPDATE SET value = excluded.value",
+            [user_id, json.dumps(usage)],
+        )
 
 
 CALENDARS = ("ics", "gcal", "mac")

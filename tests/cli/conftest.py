@@ -3,6 +3,7 @@ text whatever the shell running the tests says about color (14 Nov: a full check
 FORCE_COLOR read "\\x1b[31mfriday: ..." where the tests expect "friday: ...")."""
 
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 
@@ -23,5 +24,7 @@ def plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
 def twelve_hour_clock_plain_text(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     plain_output(monkeypatch)
     render.use_clock(lambda: "12h")
+    # the day the tests' Friday lives in (tests/commands/helpers.py): an event in its week goes by its weekday alone
+    monkeypatch.setattr(render, "today", lambda: date(2026, 10, 19))
     yield
     render.use_clock(lambda: "12h")

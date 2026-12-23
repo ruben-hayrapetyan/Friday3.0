@@ -24,11 +24,16 @@ done
 
 # The friday command, and fridayd with the website beside it (<prefix>/share/friday/web, where the server looks):
 # Friday Test builds older than the packaged app still run ~/.local/bin/fridayd (6 Nov: without the website there,
-# Friday Test showed nothing).
+# Friday Test showed nothing). $1: what has happened to the app by now, said when this fails (23 Dec, the audit: uv's
+# words were thrown away, so a deploy could end here without a word about why, or that the app itself was in).
 install_command() {
   echo "==> Installing the friday command and fridayd as a copy"
-  uv tool install --force --reinstall "$REPO" >/dev/null 2>&1
-  local prefix
+  local said prefix
+  said="$(uv tool install --force --reinstall "$REPO" 2>&1)" || {
+    printf '%s\n' "$said" | tail -20 >&2
+    echo "The app is $1, but the friday command isn't: uv couldn't install it (above)." >&2
+    exit 1
+  }
   prefix="$(uv tool dir)/friday"
   mkdir -p "$prefix/share/friday"
   ditto "$REPO/web/dist" "$prefix/share/friday/web"
@@ -36,12 +41,12 @@ install_command() {
 
 if ! $RESTART; then
   "$REPO/Mac/build.sh"
-  install_command
+  install_command built
   echo "Built Mac/build/Friday.app; Friday keeps running what it has."
   exit 0
 fi
 "$REPO/Mac/build.sh" --install  # builds the website first
-install_command
+install_command installed
 up=false
 for _ in $(seq 1 240); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:8765/api/q/status)" = "200" ] && up=true && break

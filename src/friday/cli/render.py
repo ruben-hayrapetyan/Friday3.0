@@ -4,7 +4,7 @@ Times are on your clock (Settings → Appearance → Clock), asked of the server
 
 import json
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from rich.console import Console
@@ -12,8 +12,9 @@ from rich.console import Console
 
 def console(stderr: bool = False) -> Console:
     """Where `friday` prints: colored when it's a terminal, or FORCE_COLOR / TTY_COMPATIBLE=1 says so (read as it's
-    made: rich picks its colors then)."""
-    return Console(stderr=stderr, highlight=False, soft_wrap=True)
+    made: rich picks its colors then). ":key:" stays as you typed it (23 Dec, the audit: rich made it an emoji, in
+    --json too)."""
+    return Console(stderr=stderr, highlight=False, soft_wrap=True, emoji=False)
 
 
 out = console()
@@ -97,12 +98,27 @@ def day_words(time: datetime) -> str:
 
 
 def when(local: str | None) -> str:
-    return f"{day_words(moment(local))}, {at(moment(local))}" if local else ""
+    """A day and its time; the day alone when that's all there is ("2026-11-19": 23 Dec, the audit: "finishes Thu, Nov
+    19, 12am")."""
+    if not local:
+        return ""
+    return f"{day_words(moment(local))}, {at(moment(local))}" if "T" in local else day_words(moment(local))
 
 
-def span(start: str, end: str) -> str:
+def today() -> date:
+    return date.today()
+
+
+def span(start: str, end: str, today: date | None = None) -> str:
+    """ "Mon 7pm-10pm". Given `today`, for times that may be any day's, one not in the week from it says its date
+    (23 Dec, the audit: an event on March 9 read as this coming Tuesday)."""
     a, b = moment(start), moment(end)
-    return f"{a:%a} {at(a)}-{at(b)}" if a.date() == b.date() else f"{a:%a} {at(a)}-{b:%a} {at(b)}"
+
+    def day(time: datetime) -> str:
+        near = today is None or 0 <= (time.date() - today).days < 7
+        return f"{time:%a} " if near else f"{day_words(time)}, "
+
+    return f"{day(a)}{at(a)}-{'' if a.date() == b.date() else day(b)}{at(b)}"
 
 
 def clock(start: str, end: str) -> str:
@@ -160,7 +176,7 @@ def fallback(result: Any) -> list[str]:
 
 def item_row(item: dict[str, Any]) -> list[str]:
     if item["when"] == "fixed":
-        left, due = span(item["start"], item["end"]) if item["start"] else "", ""
+        left, due = span(item["start"], item["end"], today()) if item["start"] else "", ""
     else:
         left = length(item["remaining_min"])
         due = f"due {when(item['due'])}" if item.get("due") else ""
