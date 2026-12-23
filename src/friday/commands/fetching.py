@@ -394,6 +394,10 @@ def read_feed(
     return take(conn, source, read, settings, now_utc, user_id, None, client)
 
 
+# The AI answered: what kept your uploads waiting is over. (A mailbox's error is its own reading's to clear.)
+ANSWERS = "UPDATE sources SET last_error = NULL WHERE id = ? AND kind = 'upload'"
+
+
 def extract_pending(
     conn: sqlite3.Connection,
     settings: dict,
@@ -426,7 +430,7 @@ def extract_pending(
     for r in pending:
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
-            break  # the rest wait for tomorrow; Settings and the inbox show the budget
+            break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget
         try:
             proposals, syllabus, tokens = extract.extract(
                 client,
@@ -450,8 +454,10 @@ def extract_pending(
                 break
             failed = kept(error, "The AI")
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
+            conn.execute(ANSWERS, [r["source_id"]])
             continue
         record_spend(conn, user_id, today.isoformat(), tokens)
+        conn.execute(ANSWERS, [r["source_id"]])
         batch = f"{r['title'] or 'document'} {uuid.uuid4().hex[:6]}" if syllabus else None
         made += suggest(conn, settings, now_utc, user_id, r["id"], proposals, bool(r["trusted"]), r["source"], batch)
         conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [r["id"]])

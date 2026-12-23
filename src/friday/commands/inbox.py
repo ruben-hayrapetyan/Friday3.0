@@ -5,6 +5,7 @@ loop (`commands/fetching.py`), never in a request.
 
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -55,10 +56,15 @@ def source_row(ctx: Ctx, source_id: int) -> dict[str, Any]:
     return found
 
 
+def feed_address(link: str) -> str:
+    """A calendar link as it's fetched: webcal:// (Canvas's and Outlook's own form) is the same address over https."""
+    return re.sub(r"^webcal://", "https://", link.strip(), flags=re.IGNORECASE)
+
+
 @command("source_add")
 def source_add(ctx: Ctx, inp: SourceInput) -> Changed:
     """Add a calendar feed to read into the inbox; one from a service's box is read as that service's (C96)."""
-    config: dict[str, Any] = {"url": inp.url}
+    config: dict[str, Any] = {"url": feed_address(inp.url)}
     trusted = inp.trusted
     if inp.service is not None:
         service = LINKS.get(inp.service)
@@ -91,8 +97,13 @@ def source_edit(ctx: Ctx, inp: SourceEditInput) -> Changed:
         if taken:  # was a database error (audit, 12 Nov)
             raise FieldError("name", f"You already read one called {inp.name}: give this one another name")
         changes["name"] = inp.name
-    if inp.url is not None:
-        changes["config"] = json.dumps(json.loads(found["config"]) | {"url": inp.url})
+    config = json.loads(found["config"])
+    if inp.url is not None and feed_address(inp.url) != config.get("url"):
+        # read within the minute, as one you add is (23 Dec, the audit: the row kept the old link's error, and the new
+        # one wasn't tried for up to half an hour)
+        changes["config"] = json.dumps(config | {"url": feed_address(inp.url)})
+        changes |= {"last_error": None, "failures": 0, "last_sync_utc": None}
+        ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "sync_now"}, {"value": json.dumps(ctx.now_text)})
     if inp.trusted is not None:
         changes["trusted"] = int(inp.trusted)
     if inp.enabled is not None:
@@ -154,7 +165,7 @@ def document_add(ctx: Ctx, inp: DocumentInput) -> Changed:
     if before is not None:
         if before["status"] == "failed":
             ctx.db.update("raw_inputs", {"id": before["id"]}, {"status": "new", "error": None})
-            return Changed(message=f"Reading {inp.name} again; its suggestions come into the inbox within a minute")
+            return Changed(message=reading(ctx, inp.name, " again"))
         return Changed(message=f"You uploaded {inp.name} already: {became(ctx, before)}")
     ctx.db.insert(
         "raw_inputs",
@@ -168,13 +179,32 @@ def document_add(ctx: Ctx, inp: DocumentInput) -> Changed:
             "content": content,
         },
     )
-    return Changed(message=f"Reading {inp.name}; its suggestions come into the inbox within a minute")
+    return Changed(message=reading(ctx, inp.name))
+
+
+def reading(ctx: Ctx, name: str, again: str = "", what_comes: str = "its suggestions come") -> str:
+    """What happens to a document now: read within the minute, or what it waits for."""
+    why = waits_for(ctx)
+    if why:
+        return f"{name} waits to be read. {why}"
+    return f"Reading {name}{again}; {what_comes} into the inbox within a minute"
+
+
+def waits_for(ctx: Ctx) -> str | None:
+    """Why a document can't be read now, in words to act on: no AI to read it, the day's reads used up, or the AI
+    refusing (23 Dec, the audit: with no AI it was "being read…" for ever)."""
+    why = llm.describe(ctx.settings["llm"])["why"] or spent(ctx)
+    if why:
+        return f"{why}."
+    said = one(ctx.conn, "SELECT last_error FROM sources WHERE user_id = ? AND kind = 'upload'", [ctx.user_id])
+    return said["last_error"] if said else None
 
 
 def became(ctx: Ctx, raw: dict) -> str:
     """What an uploaded document came to, in a few words: still being read, or what it found and where that went."""
     if raw["status"] == "new":
-        return "it's still being read"
+        why = waits_for(ctx)
+        return f"it waits to be read. {why}" if why else "it's still being read"
     twins = dict(kv_get(ctx.conn, "set_aside_twins", {}, ctx.user_id) or {})
     found = rows(ctx.conn, "SELECT id, status, duplicate_of FROM suggestions WHERE raw_input_id = ?", [raw["id"]])
     if not found:
@@ -197,6 +227,7 @@ def became(ctx: Ctx, raw: dict) -> str:
 def documents(ctx: Ctx, inp: Empty) -> list[DocumentOut]:
     """Every syllabus or handout you uploaded, newest first: read or not (and why), and what it found."""
     twins = dict(kv_get(ctx.conn, "set_aside_twins", {}, ctx.user_id) or {})  # set aside for the same one waiting
+    waits = waits_for(ctx)
     out = []
     for r in rows(
         ctx.conn,
@@ -220,7 +251,7 @@ def documents(ctx: Ctx, inp: Empty) -> list[DocumentOut]:
                 kind="pdf" if media == "application/pdf" else "image" if media.startswith("image/") else "text",
                 received=ctx.local(r["received_utc"]) or "",
                 status=status,
-                error=r["error"] if status == "failed" else None,
+                error=r["error"] if status == "failed" else waits if status == "reading" else None,
                 found=r["found"],
                 waiting=r["waiting"],
                 accepted=r["accepted"],
@@ -246,7 +277,7 @@ def document_retry(ctx: Ctx, inp: ItemRef) -> Changed:
     if found["status"] != "failed":
         raise FieldError("id", f"{found['title']} isn't one that failed")
     ctx.db.update("raw_inputs", {"id": inp.id}, {"status": "new", "error": None})
-    return Changed(message=f"Reading {found['title']} again; what it finds comes into the inbox within a minute")
+    return Changed(message=reading(ctx, found["title"], " again", "what it finds comes"))
 
 
 @command("suggestion_accept", affects_plan=True)
@@ -480,9 +511,21 @@ def spend(conn: Any, user_id: int, day: str) -> dict[str, int]:
 
 
 def spend_check(ctx: Ctx) -> None:
+    why = spent(ctx)
+    if why:
+        raise FieldError("text", why)
+
+
+def spent(ctx: Ctx) -> str | None:
+    """Today's limit on the AI reached, in words: when it starts again, and what to do meanwhile. Settings changes how
+    many reads a day has, not how long they are."""
     used, budget = spend(ctx.conn, ctx.user_id, ctx.today.isoformat()), ctx.settings["llm"]
-    if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
-        raise FieldError("text", "today's AI budget is spent (llm.daily_calls, llm.daily_tokens)")
+    if used["calls"] >= budget.daily_calls:
+        return ("Friday has used today's AI reads. They start again tomorrow, or raise the daily limit in "
+                "Settings → Integrations → AI")  # fmt: skip
+    if used["tokens"] >= budget.daily_tokens:
+        return "Friday has used today's AI tokens: what it read was long. They start again tomorrow"
+    return None
 
 
 def record_spend(conn: Any, user_id: int, day: str, tokens: int) -> None:
