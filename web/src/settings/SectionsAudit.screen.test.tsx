@@ -20,6 +20,47 @@ afterEach(() => {
   while (undo.length) undo.pop()!()
 })
 
+describe("Appearance", () => {
+  afterEach(async () => {
+    await friday.c("settings_set", { key: "look", value: null })
+  })
+
+  it("says it's how Friday looks everywhere, and which three are this window's own", async () => {
+    // "How Friday looks on this device.", though the look is kept with your settings since 17 Dec
+    await openFriday("/settings/appearance")
+    expect(await screen.findByText("How Friday looks, wherever you open it.")).toBeTruthy()
+    expect(screen.queryByText(/on this device/)).toBeNull()
+    for (const own of ["Glow", "Floating panels", "Now bar"]) expect(within(field(own)).getByText(/On this window only\.$/)).toBeTruthy()
+    for (const kept of ["Theme", "Ink", "Hours shown", "Deadlines", "Calendar blocks", "Headings"]) expect(within(field(kept)).queryByText(/On this window only/)).toBeNull()
+  })
+
+  it("resets only what the page shows, and Undo puts all of it back", async () => {
+    // it also hid the calendars switched on over the plan and folded the to-do list's rows, with nothing to undo it
+    const mine = { theme: "Dark", accentHue: 90, glow: "More", chrome: "Flat", dockStyle: "Minimal", todoRows: "Detailed", showing: ["Clubs"], showFiltered: true }
+    window.localStorage.setItem("friday-look-v8", JSON.stringify(mine))
+    const { user } = await openFriday("/settings/appearance")
+    await user.click(screen.getByRole("button", { name: "Reset to default" }))
+    expect(look()).toMatchObject({ theme: "Match system", accentHue: 255, glow: "Off", chrome: "Outline", dockStyle: "Bar" })
+    expect(look()).toMatchObject({ todoRows: "Detailed", showing: ["Clubs"], showFiltered: true })
+    const toast = (await screen.findByText("Appearance reset")).parentElement as HTMLElement
+    await user.click(within(toast).getByRole("button", { name: "Undo" }))
+    expect(look()).toMatchObject(mine)
+    await waitFor(async () => expect((await settings()).look).toMatchObject({ theme: "Dark", accent_hue: 90, todo_rows: "Detailed" }))
+  })
+
+  it("rings the one swatch nearest your ink, at every hue", async () => {
+    // two were ringed at 34 or 259, and none from 350 on
+    await openFriday("/settings/appearance")
+    const slider = screen.getByRole("slider", { name: "Accent hue" })
+    const chosen = () => screen.getAllByRole("button", { name: /^Hue \d+$/ }).filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.title)
+    for (const [hue, nearest] of [["34", "Hue 23"], ["259", "Hue 248"], ["304", "Hue 293"], ["355", "Hue 0"], ["90", "Hue 90"]]) {
+      fireEvent.change(slider, { target: { value: hue } })
+      await waitFor(() => expect(chosen(), `at ${hue}`).toEqual([nearest]))
+      expect(screen.getAllByRole("button", { name: /^Hue \d+$/ }).filter((b) => b.style.boxShadow !== "none"), `at ${hue}`).toHaveLength(1)
+    }
+  })
+})
+
 describe("Tags/Kinds", () => {
   const names = () => (screen.queryAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).map((t) => t.value)
   const tagRow = (name: string) => (screen.getAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).find((t) => t.value === name)!.closest(".fr-row") as HTMLElement

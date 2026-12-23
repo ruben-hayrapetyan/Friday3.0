@@ -1,14 +1,16 @@
-// Appearance (v22): theme, accent hue, block style, glow, floating panels, the Now bar and the heading face, on this
-// device, with a live preview. Each choice is a card with a small picture of what it looks like (ChoiceCards). The
-// clock is the one choice kept by Friday rather than this device (settings `clock`): the server's sentences, the
-// command line follow it too.
+// Appearance (v22): theme, accent hue, block style, glow, floating panels, the Now bar and the heading face, with a live
+// preview. Each choice is a card with a small picture of what it looks like (ChoiceCards). Kept with your settings
+// (theme/look.ts), so every window and the iPhone app look the same; glow, floating panels and the Now bar are each
+// window's own, and say so. The clock is a setting of its own (`clock`): the server's sentences and the command line
+// follow it too.
 
 import { Icon } from "@/components/fr/controls"
+import { useToast } from "@/components/Toasts"
 import { useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import type { Clock } from "@/lib/clock"
 import { clockTime } from "@/lib/time"
-import { accentHex, areaHex, type Look } from "@/theme/look"
+import { accentHex, areaHex, DEFAULT_LOOK, type Look } from "@/theme/look"
 import { useLook } from "@/theme/LookProvider"
 import { BlocksArt, ChromeArt, ClockArt, DeadlinesArt, FaceArt, GlowArt, HoursArt, NowBarArt, ThemeArt } from "./appearanceArt"
 import { ChoiceCards } from "./ChoiceCards"
@@ -16,8 +18,23 @@ import { Field, SectionHead } from "./SettingsPage"
 
 const HUES = Array.from({ length: 16 }, (_, i) => Math.round(i * 22.5))
 
+/** The one swatch nearest a hue, round the circle (23 Dec, the audit: two were ringed at some hues, none past 350). */
+function nearestHue(hue: number): number {
+  const away = (h: number) => Math.min(Math.abs(hue - h), 360 - Math.abs(hue - h))
+  return HUES.reduce((best, h) => (away(h) < away(best) ? h : best))
+}
+
 export function Appearance() {
   const { look, light, setLook, skinOf } = useLook()
+  const toast = useToast()
+  const inked = nearestHue(look.accentHue)
+  // What this page shows, and only that (23 Dec, the audit: the calendars switched on over the plan went off too, and
+  // nothing brought any of it back)
+  const reset = () => {
+    const { showing, showFiltered, todoRows } = look
+    setLook({ ...DEFAULT_LOOK, showing, showFiltered, todoRows })
+    toast({ message: "Appearance reset", action: { label: "Undo", run: () => setLook(look) } })
+  }
   const pick = <K extends keyof Look>(k: K) => (v: Look[K]) => setLook({ [k]: v } as Partial<Look>)
   const span = (a: string, b: string) => `${clockTime(a)}–${clockTime(b)}`
   const preview = [
@@ -29,9 +46,9 @@ export function Appearance() {
     <>
       <SectionHead
         title="Appearance"
-        note="How Friday looks on this device."
+        note="How Friday looks, wherever you open it."
         right={
-          <button className="fr-link" onClick={() => setLook(null)} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <button className="fr-link" onClick={reset} style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <Icon name="arrow-counter-clockwise" />
             Reset to default
           </button>
@@ -89,8 +106,9 @@ export function Appearance() {
               key={h}
               onClick={() => setLook({ accentHue: h })}
               aria-label={`Hue ${h}`}
+              aria-pressed={h === inked}
               title={`Hue ${h}`}
-              style={{ aspectRatio: "1", border: 0, borderRadius: 6, background: accentHex(h, light), boxShadow: Math.abs(look.accentHue - h) < 12 ? "0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-text)" : "none", cursor: "pointer" }}
+              style={{ aspectRatio: "1", border: 0, borderRadius: 6, background: accentHex(h, light), boxShadow: h === inked ? "0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-text)" : "none", cursor: "pointer" }}
             />
           ))}
         </div>
@@ -121,14 +139,14 @@ export function Appearance() {
           }))}
         />
       </Field>
-      <Field name="Glow" note="A soft light, on the dark theme only.">
+      <Field name="Glow" note="A soft light, on the dark theme only. On this window only.">
         <ChoiceCards label="Glow" value={look.glow} onPick={pick("glow")} choices={[{ value: "Off", label: "Off", art: <GlowArt glow="Off" hue={look.accentHue} /> }, { value: "Today", label: "Today", art: <GlowArt glow="Today" hue={look.accentHue} /> }, { value: "More", label: "Today + more", art: <GlowArt glow="More" hue={look.accentHue} /> }]} />
         {light && <span className="fr-kicker">Switch to dark to see it.</span>}
       </Field>
-      <Field name="Floating panels" note="The Now bar, Shove, Pace and sidebar.">
+      <Field name="Floating panels" note="The Now bar, Shove, Pace and sidebar. On this window only.">
         <ChoiceCards label="Floating panels" value={look.chrome} onPick={pick("chrome")} choices={(["Tonal", "Shadow", "Flat", "Outline"] as const).map((v) => ({ value: v, label: v, art: <ChromeArt chrome={v} light={light} /> }))} />
       </Field>
-      <Field name="Now bar" note="Everything at hand, or just the essentials.">
+      <Field name="Now bar" note="Everything at hand, or just the essentials. On this window only.">
         <ChoiceCards label="Now bar" value={look.dockStyle} onPick={pick("dockStyle")} choices={[{ value: "Bar", label: "Full bar", art: <NowBarArt dock="Bar" /> }, { value: "Minimal", label: "Minimal", art: <NowBarArt dock="Minimal" /> }]} />
       </Field>
       <Field name="Headings" note="The typeface for titles, dates and numbers.">
