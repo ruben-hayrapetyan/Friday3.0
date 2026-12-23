@@ -415,6 +415,55 @@ def test_the_same_version_installed_again_has_nothing_to_go_back_to(tmp_path: Pa
     assert not (root / "trying").exists()
 
 
+def leaves_the_test_users(root: Path, version: str) -> None:
+    """The updater's half, for real: everyone's version, whose number is lower (sync/updates.py), put in by start.sh."""
+    (root / "start.sh").write_bytes((LINUX / "start.sh").read_bytes())
+    wait_for(root, staged(root, version))
+    start(root)
+    (root / "trying").unlink()  # it came up
+
+
+def test_someone_who_left_the_test_users_stays_on_the_version_they_took(tmp_path: Path) -> None:
+    """23 Dec, the audit: the .deb's test version, its number higher than everyone's, was put back over it at every
+    opening, and Friday then offered everyone's again."""
+    opt, root = package(tmp_path, "0.9.2.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
+    here = root / "current" / "VERSION"
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    leaves_the_test_users(root, "0.8.4.0")
+    for _ in range(2):
+        said = subprocess.run(
+            [opt / "open"], env=person(tmp_path), check=True, timeout=60, capture_output=True, text=True
+        )
+        assert "Getting Friday ready" not in said.stderr and here.read_text().strip() == "0.8.4.0"
+    package(tmp_path, "0.9.4.1", files=5)  # one they then installed is theirs to have
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert here.read_text().strip() == "0.9.4.1"
+    leaves_the_test_users(root, "0.8.5.0")
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert here.read_text().strip() == "0.8.5.0"
+
+
+def test_a_package_older_than_what_friday_updated_itself_to_never_goes_in(tmp_path: Path) -> None:
+    opt, root = package(tmp_path, "0.9.2.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    leaves_the_test_users(root, "0.9.5.1")  # only updated, that is
+    package(tmp_path, "0.9.3.1", files=5)  # newer than the last package, older than this
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert (root / "current" / "VERSION").read_text().strip() == "0.9.5.1"
+
+
+def test_a_package_that_couldnt_be_put_in_is_tried_again(tmp_path: Path) -> None:
+    opt, root = package(tmp_path, "0.9.3.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    package(tmp_path, "0.9.4.1", files=5)
+    whole_one = (opt / "friday.tar.gz").read_bytes()
+    (opt / "friday.tar.gz").write_bytes(b"cut short")  # a full disk, this once
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    (opt / "friday.tar.gz").write_bytes(whole_one)
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert (root / "current" / "VERSION").read_text().strip() == "0.9.4.1"
+
+
 @pytest.mark.parametrize(("ended", "sets_up"), [(0, False), (4, True), (1, False), (124, False)])
 def test_installing_again_sets_friday_up_only_where_it_says_it_isnt(
     tmp_path: Path, systemd: tuple, ended: int, sets_up: bool

@@ -242,6 +242,32 @@ def test_what_you_chose_outlives_a_busy_start(computer: Computer, tmp_path: Path
     assert nights == {("01:30", "09:30") if yours else ("23:30", "07:30")}
 
 
+PACKAGES = {  # the package's version, the one that runs here, the package's last put in here; whether it goes in
+    "a newer package": ("0.9.3.1", "0.9.2.1", "0.9.2.1", True),
+    "from before it was written down": ("0.9.3.1", "0.9.2.1", None, True),
+    "the package's own": ("0.9.3.1", "0.9.3.1", "0.9.3.1", False),
+    "updated past it": ("0.9.3.1", "0.9.4.1", "0.9.3.1", False),
+    "updated past a newer package": ("0.9.3.1", "0.9.5.1", "0.9.2.1", False),
+    "no longer a test user, with everyone's lower number": ("0.9.2.1", "0.8.4.0", "0.9.2.1", False),
+    "no longer a test user, then a newer package": ("0.9.4.1", "0.8.4.0", "0.9.2.1", True),
+}
+
+
+@pytest.mark.parametrize(("package", "here", "put_in", "goes_in"), PACKAGES.values(), ids=PACKAGES)
+def test_a_package_goes_in_once(computer: Computer, package: str, here: str, put_in: str | None, goes_in: bool) -> None:
+    """23 Dec, the audit: someone who left the test users for everyone's version, whose number is lower, was given the
+    package's test version back at every opening."""
+    opt = computer.home / "opt"
+    opt.mkdir()
+    (opt / "VERSION").write_text(f"{package}\n")
+    computer.script(opt / "open", "")
+    (computer.root / "current/VERSION").write_text(f"{here}\n")
+    if put_in:
+        (computer.root / "package-version").write_text(f"{put_in}\n")
+    said = computer.open("inbox", FRIDAY_PACKAGE=str(opt))
+    assert said == (["open inbox"] if goes_in else ["friday-window --page=inbox inbox"])
+
+
 def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:
     """Moved from 8765 when it started: another person's Friday or another program had it (22 Dec, the review)."""
     computer.script(computer.bin / "systemctl", f'touch "{computer.up}"; echo 8767 > "{computer.root}/port"')

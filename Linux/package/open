@@ -19,8 +19,11 @@ whole() {  # all of a Friday in their folder: one cut short is put in again
 # two together left half a Friday for good)
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 mkdir -p "$CACHE" && exec 9>"$CACHE/friday-setup.lock" && flock 9
-wanted() {  # newer than theirs, unless it didn't start here and was put back (start.sh): then not at each opening
+# newer than theirs, and than the package put in before: a lower number here since is everyone's version, for someone who
+# left the test users (friday-open asks the same). Not one that didn't start here and was put back (start.sh)
+wanted() {
   newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/current/VERSION" 2>/dev/null)" \
+    && newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/package-version" 2>/dev/null)" \
     && [ "$(cat "$ROOT/failed" 2>/dev/null)" != "$(cat "$HERE/VERSION")" ]
 }
 if ! whole || wanted; then
@@ -34,6 +37,8 @@ if ! whole || wanted; then
   if ! tar -xzf "$HERE/friday.tar.gz" -C "$WORK" || ! "$WORK"/friday-*/setup.sh --no-open >"$WORK/said.txt" 2>&1; then
     tell "$(tail -1 "$WORK/said.txt" 2>/dev/null || echo "Friday couldn't be unpacked: is the disk full?")"
     whole || exit 1  # else the one they had opens
+  else
+    cat "$HERE/VERSION" > "$ROOT/package-version"
   fi
   if $OURS && [ -d "$ROOT" ]; then : > "$ROOT/from-package"; fi
   rm -r "$WORK"
