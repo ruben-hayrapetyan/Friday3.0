@@ -110,6 +110,18 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     conn.execute("COMMIT")
 
 
+@contextmanager
+def joined(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Part of the transaction going on, or one of its own when there's none: for what's read, changed and written back
+    whole. Two threads doing that at once lost one's change (23 Dec, the audit: the planner's banner and the job
+    loop's, 167 times in 200)."""
+    if conn.in_transaction:
+        yield conn
+        return
+    with transaction(conn):
+        yield conn
+
+
 def rows(conn: sqlite3.Connection, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
     return [dict(row) for row in conn.execute(sql, params)]
 

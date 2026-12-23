@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from friday.core import problems
-from friday.core.db import connect
+from friday.core.db import connect, joined
 from friday.notify.webhooks import fire
 from friday.planner.service import TRIAL, plan_snapshot, save_plan
 from friday.planner.snapshot import Snapshot, take_snapshot
@@ -244,16 +244,20 @@ class Supervisor:
 
 
 def set_problem(conn: sqlite3.Connection, user_id: int, source: str, message: str | None) -> None:
-    """Set or clear one of the banners the `status` query shows."""
-    problems = kv_get(conn, "server_problems", {}, user_id)
-    problems.pop(source, None)
-    if message:
-        problems[source] = message
-    conn.execute(
-        "INSERT INTO kv (user_id, key, value) VALUES (?, 'server_problems', ?) "
-        "ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
-        [user_id, json.dumps(problems)],
-    )
+    """Set or clear one of the banners the `status` query shows; as it is already, nothing is written. They share one
+    value and are set from several threads, so one at a time (23 Dec, the audit: two at once lost one)."""
+    if kv_get(conn, "server_problems", {}, user_id).get(source) == (message or None):
+        return
+    with joined(conn):
+        problems = kv_get(conn, "server_problems", {}, user_id)
+        problems.pop(source, None)
+        if message:
+            problems[source] = message
+        conn.execute(
+            "INSERT INTO kv (user_id, key, value) VALUES (?, 'server_problems', ?) "
+            "ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
+            [user_id, json.dumps(problems)],
+        )
 
 
 def orphaned_streams() -> None:
