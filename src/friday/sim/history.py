@@ -25,9 +25,10 @@ from friday.commands.registry import run
 from friday.core.db import connect
 from friday.core.settings import DEFAULTS
 from friday.core.time import format_local, parse_local, to_local, to_utc
+from friday.planner.store import kv_set
 from friday.sim.cornell import ZONE, Student, monday_of, term, typed_date
 from friday.sim.first_evening import accept_inbox, add_routines, connect_google, shifted, type_lines
-from friday.sim.sample import Sample
+from friday.sim.sample import SAMPLE_DAY, Sample
 
 # How long work really takes against what Friday plans, by kind (before a little noise each time).
 PACE = {"Assignment": 1.3, "Exam prep": 1.1, "Reading": 0.8, "Errand": 0.75, "Project": 1.2}
@@ -80,6 +81,7 @@ def open_lived_in(db_path: Path, student: Student, now_utc: int, weeks: int = 3)
     """A fresh database with `weeks` lived before `now_utc` and the plan made at `now_utc`."""
     today = (to_local(now_utc, ZONE.key) - timedelta(hours=4)).date()  # the planning day: it starts at 04:00
     life = Life(connect(db_path), student, today, weeks)
+    kv_set(life.conn, SAMPLE_DAY, today.isoformat())  # the demo serves it as of this day from now on
     life.at(life.first - timedelta(days=1), "20:00")
     life.do("settings_set", key="time", value={"timezone": ZONE.key, "horizon_days": 14})
     life.do("settings_set", key="engine", value=HISTORY_ENGINE)

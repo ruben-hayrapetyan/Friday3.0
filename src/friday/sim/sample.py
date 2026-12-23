@@ -13,6 +13,9 @@ from zoneinfo import ZoneInfo
 
 from friday.sim.fakes import FakeGmail, FakeGoogle, ScriptedClient, mail
 
+# In a sample's database (kv): the day it was made for, whose Monday everything is dated from
+SAMPLE_DAY = "sample_day"
+
 # key: (title, weekdays (Mon = 0), start, end, calendar)
 COURSES = {
     "chem": ("CHEM 2090, Lecture", (0, 2, 4), "12:20", "13:10"),
