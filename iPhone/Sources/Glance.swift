@@ -84,12 +84,7 @@ struct Glance: Codable, Equatable {
     /// The plan's next after `now` (its blocks and timed events, as `nextAfter` reads them), soonest first, without
     /// what's being timed.
     static func upcoming(_ s: Snapshot, after now: String, besides: Set<Int>, count: Int = 3) -> [Later] {
-        let events: [Snapshot.Block] = s.plan.fixed.filter { !$0.isAllDay }.compactMap(Snapshot.block(of:))
-        let ahead: [Snapshot.Block] = (s.plan.blocks + events).filter { block in
-            block.start > now && !besides.contains(block.itemId) && block.look != "running"
-        }
-        let soonest = ahead.sorted { $0.start < $1.start }.prefix(count)
-        return soonest.map { block in
+        s.ahead(of: now, besides: besides).prefix(count).map { block in
             Later(at: block.start, title: block.title, area: block.area, preset: block.preset, isEvent: block.isFixed,
                   shade: s.shade(of: block))
         }
@@ -139,9 +134,8 @@ struct GlanceFeed: Codable, Equatable {
     /// minutes past it for two hours, as its ring goes on into red.
     static func make(_ s: Snapshot, from moment: Date, hours: Double = 12) -> GlanceFeed {
         let until = moment.addingTimeInterval(hours * 3600)
-        let events: [Snapshot.Block] = s.plan.fixed.filter { !$0.isAllDay }.compactMap(Snapshot.block(of:))
         var moments: Set<Date> = [moment]
-        for block in s.plan.blocks + events {
+        for block in s.plan.blocks + s.eventsOn {
             for local in [block.start, block.end] {
                 if let date = Words.date(local, in: s.timezone), date > moment, date <= until { moments.insert(date) }
             }

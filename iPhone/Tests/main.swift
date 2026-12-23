@@ -2540,6 +2540,53 @@ await test("widgets' timeline: now, and each moment what they show changes (20 D
     check(timing.look == .standard, "its Appearance")
 }
 
+/// The fixture, nothing timed, its Chem lab (1pm to 3pm on the 19th) changed.
+func withLab(_ edit: @escaping (inout [String: Any]) -> Void, also: [[String: Any]] = [], timed: Bool = false) -> Snapshot {
+    snapshotOf(changed { json in
+        if !timed { json["timer"] = NSNull() }
+        var plan = json["plan"] as! [String: Any]
+        plan["fixed"] = (plan["fixed"] as! [[String: Any]]).map { given -> [String: Any] in
+            var e = given
+            if e["title"] as? String == "Chem lab" { edit(&e) }
+            return e
+        } + also
+        json["plan"] = plan
+    })
+}
+
+await test("now and next: never an event you hid, aren't going to, or a break pauses (23 Dec, the last audit)") {
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    let off: [(String, (inout [String: Any]) -> Void)] = [
+        ("one you're not going to", { $0["left_out"] = "skipped" }), ("one a break pauses", { $0["left_out"] = "paused" }),
+        ("a hidden calendar's", { $0["calendar"] = "Clubs"; $0["hidden_calendar"] = "Clubs" }),
+        ("one your filter hides", { $0["filtered"] = true })]
+    for (what, edit) in off {
+        let s = withLab(edit)
+        let before = Glance.of(s, at: at("2026-10-19T11:30"))
+        check(before.title == "Late show" && !before.then.contains { $0.title == "Chem lab" }, "\(what): not next: \(before)")
+        check(s.nextAfter("2026-10-19T11:30", besides: [])?.title == "Late show", "\(what): not the Now sheet's next")
+        let during = Glance.of(s, at: at("2026-10-19T13:30"))
+        check(during.kind == .next && during.title == "Late show", "\(what): not on now: \(during)")
+        if case .free(let next) = Day.now(s, at: "2026-10-19T13:30") { check(next?.title != "Chem lab", "\(what): free") }
+        else { check(false, "\(what): the Now bar has it on: \(Day.now(s, at: "2026-10-19T13:30"))") }
+        check(!GlanceFeed.make(s, from: at93947).entries.contains { $0.date == at("2026-10-19T13:00") }, "\(what): no change at 1pm")
+        let timing = withLab(edit, timed: true)
+        check(!Glance.of(timing, at: at93947).then.contains { $0.title == "Chem lab" }, "\(what): not after what's timed")
+    }
+    for still in ["through", "free", "reminder", "calendar"] {  // work may go over it, but it's on
+        let s = withLab { $0["left_out"] = still }
+        check(Glance.of(s, at: at("2026-10-19T11:30")).title == "Chem lab", "\(still): still next")
+        check(Glance.of(s, at: at("2026-10-19T13:30")).kind == .on, "\(still): still on")
+    }
+}
+
+await test("next: an event on two calendars is said once (23 Dec, the last audit)") {
+    let lab = ((fixture["plan"] as! [String: Any])["fixed"] as! [[String: Any]]).first { $0["title"] as? String == "Chem lab" }!
+    let s = withLab({ _ in }, also: [lab.merging(["id": 9001, "calendar": "Work"]) { $1 }])
+    let g = Glance.of(s, at: Words.date("2026-10-19T11:30", in: ny)!)
+    check(([g.title] + g.then.map(\.title)).filter { $0 == "Chem lab" }.count == 1, "once: \(g)")
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment

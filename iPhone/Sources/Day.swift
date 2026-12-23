@@ -311,7 +311,7 @@ enum Day {
     }
 
     static func now(_ s: Snapshot, at local: String) -> Now {
-        let today = s.day(Words.calendarDay(local))
+        let today = s.day(Words.calendarDay(local)).filter { $0.held != "off" }  // on your calendar, crossed out: not on
         let at = today.filter { $0.start <= local && local < $0.end }
         if let timer = s.timer, let item = timer.itemId {
             return .timing(itemId: item, title: timer.title ?? "", since: timer.started,
