@@ -83,7 +83,7 @@ def sync(
                     service.close()
         # Outlook by Microsoft's sign-in (C109), each a source of its own; renewed tokens kept again
         for box in outlook.accounts() if mail is None else []:
-            keep = lambda token, a=box.address: outlook.keep(a, token)  # noqa: E731
+            keep = lambda token, a=box.address: outlook.renewed(a, token)  # noqa: E731
             today = planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start))
             load = lambda a=box.address: next((b.tokens for b in outlook.accounts() if b.address == a), "")  # noqa: E731
             graph = outlook.GraphMailService(box.tokens, {"_keep": keep, "_load": load}, today=today)

@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from friday.core.paths import secrets_path
-from friday.integrations import microsoft, oauth, sync
+from friday.integrations import microsoft, oauth, outlook, sync
 from friday.sync import google_auth
 from tests.commands.helpers import App, new_app
 
@@ -186,3 +186,37 @@ def test_google_renews_an_account_once_when_two_ask_at_once(tmp_path: Path, monk
     answers, errors = both_at_once(Reader)
     assert errors == [] and answers == ["ok", "ok"]
     assert Creds.refreshed == 1 and saved["me@gmail.com"]["fresh"] is True
+
+
+def test_a_google_account_removed_while_its_sign_in_is_renewed_stays_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23 Dec, the audit: the renewal saved the account back, and Friday read it again."""
+
+    class Leaves(Creds):
+        def refresh(self, _request: Any) -> None:
+            google_auth.remove(tmp_path, "me@gmail.com")
+            self.valid, self.info = True, {**self.info, "fresh": True}
+
+        def to_json(self) -> str:
+            return json.dumps(self.info)
+
+    monkeypatch.setattr(google_auth, "Credentials", Leaves)
+    google_auth.save(tmp_path, "me@gmail.com", Leaves({"fresh": False}))
+    google_auth.save(tmp_path, "other@gmail.com", Leaves({"fresh": True}))
+    assert google_auth.credentials(tmp_path, "me@gmail.com") is None
+    assert list(google_auth.tokens(tmp_path)) == ["other@gmail.com"]
+
+
+def test_an_outlook_mailbox_or_a_service_removed_meanwhile_isnt_kept_again(app: App) -> None:
+    outlook.keep("me@outlook.com", "tokens-1")
+    outlook.renewed("me@outlook.com", "tokens-2")
+    assert [a.tokens for a in outlook.accounts()] == ["tokens-2"]
+    app.do("mail_app_forget", address="me@outlook.com")
+    outlook.renewed("me@outlook.com", "tokens-3")
+    assert outlook.accounts() == []
+    sync.keep_token(7, "microsoft_todo", "old")
+    connector = {"id": 7, "kind": "microsoft_todo", "config": "{}"}
+    sync.forget_token(7)
+    sync.renew_token(int(connector["id"]), "microsoft_todo", "new")
+    assert sync.token_of(7) == ""

@@ -234,6 +234,8 @@ def credentials(folder: Path, account: str | None = None) -> Credentials | None:
                 creds = Credentials.from_authorized_user_info(again)
             if not creds.valid and creds.refresh_token:
                 creds.refresh(Request())
+                if account not in tokens(folder):  # removed meanwhile (23 Dec, the audit: this put it back)
+                    return None
                 save(folder, account, creds)
     return creds
 

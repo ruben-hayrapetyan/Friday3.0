@@ -118,8 +118,18 @@ def accounts() -> list[Account]:
             if (k == SECTION or k.startswith(f"{SECTION}_")) and isinstance(v, dict) and v.get("tokens")]  # fmt: skip
 
 
+def renewed(address: str, tokens: str) -> None:
+    """A mailbox's renewed tokens, kept again unless it was removed meanwhile (23 Dec, the audit: they were kept as a
+    mailbox of their own, and Friday read it again)."""
+    from friday.sync.google_auth import SECRETS_HELD
+
+    with SECRETS_HELD:
+        if any(a.address == address.lower() for a in accounts()):
+            keep(address, tokens)
+
+
 def keep(address: str, tokens: str) -> None:
-    """A mailbox's tokens, kept (again, when renewed) under its section."""
+    """A mailbox's tokens, kept under its section."""
     from friday.commands.ai import toml_of
     from friday.sync.google_auth import SECRETS_HELD, write_private
 
