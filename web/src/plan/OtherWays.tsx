@@ -33,11 +33,14 @@ export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
     )
   useEffect(() => {
     finding.open(true)
+    return () => void finding.open(false)
+  }, [])
+  const none = f === null // forgotten too: a pick Friday took with this open again
+  useEffect(() => {
     // Ways found in the last few minutes are shown again (Back to the options), not planned again.
     if (stale(finding.get(), Date.now())) plan()
-    return () => void finding.open(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [none])
   const said = heading(f, now)
   const planning = !f || f.state === "planning"
   return (
@@ -132,7 +135,8 @@ function usePick(after: () => void) {
     setWay(null)
     after()
     const out = await run({ weights: w.weights, seed: w.seed, rule_totals: w.rule_totals })
-    if (!out) setGhosts(client, [])
+    if (out) finding.clear()
+    else setGhosts(client, [])
   }
 }
 
