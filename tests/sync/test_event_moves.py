@@ -400,6 +400,22 @@ def waiting_writes(app: App) -> list[tuple[str, str]]:
     return [(w["op"], w["calendar_id"]) for w in app.table("event_writes") if w["done_utc"] is None]
 
 
+def test_a_new_events_calendar_changed_sent_and_undone_it_is_only_where_it_was_added(app: App) -> None:
+    """The one still waiting when it was undone: test_undo_after_it_went.py."""
+    google = calendars()
+    read(app, google, also=("Work",))
+    app.do("add", title="Chess club", when="fixed", start="2026-10-22T19:00", end="2026-10-22T20:00", calendar=CLASSES)
+    chess = next(i["id"] for i in app.table("items") if i["title"] == "Chess club")
+    app.do("event_calendar", id=chess, calendar=WORK)
+    aimed = app.results[-1].command_id
+    write_events(app.conn, app.now_utc, google=google)
+    assert [e["summary"] for e in google.calendars_by_id[WORK]] == ["Chess club"]
+    app.do("undo", command_id=aimed)
+    write_events(app.conn, app.now_utc, google=google)
+    assert [e["summary"] for e in google.calendars_by_id[CLASSES]] == ["CS 1110 Lecture", "Chess club"]
+    assert google.calendars_by_id[WORK] == [] and waiting_writes(app) == []
+
+
 def test_and_the_add_itself_can_still_be_undone(app: App) -> None:
     read(app, calendars(), also=("Work",))
     app.do("add", title="Chess club", when="fixed", start="2026-10-22T19:00", end="2026-10-22T20:00", calendar=CLASSES)

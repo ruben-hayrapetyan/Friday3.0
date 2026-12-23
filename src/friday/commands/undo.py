@@ -31,9 +31,10 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
     # A change already sent to a calendar stays sent (its write is the calendar's history, not this command's to take
     # back): the calendar is told how it is now instead. One still waiting is simply not sent.
     sent = [c for c in changes if was_sent(ctx, c)]
+    told = {c["after"]["item_id"] for c in sent}
     try:
         ctx.db.revert(
-            [c for c in changes if c not in sent],
+            [c for c in changes if c not in sent and not (waiting_before(c) and c["before"]["item_id"] in told)],
             LaterCommands(ctx.conn, inp.command_id, ctx.user_id),
             on_a_calendar(ctx, changes),
         )
@@ -82,6 +83,13 @@ def was_sent(ctx: Ctx, change: dict[str, Any]) -> bool:
         return False
     now = ctx.db.fetch("event_writes", change["key"])
     return now is not None and now["done_utc"] is not None
+
+
+def waiting_before(change: dict[str, Any]) -> bool:
+    """A calendar write not sent yet that a change took the place of. Once the change's own was sent the calendar is
+    told how it is now, so this one isn't put back (its number may be the sent one's by then: a new event aimed at
+    another calendar, sent there, said "changed since")."""
+    return change["table"] == "event_writes" and change["op"] == "delete"
 
 
 def on_a_calendar(ctx: Ctx, changes: list[dict[str, Any]]) -> set[int]:
