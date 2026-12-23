@@ -1,10 +1,29 @@
 // A button that opens a small menu below it (the Plan page's Plan and Show menus, the To-do page's view options):
 // words on the button when the title row has room, an icon otherwise.
 
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react"
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useOnScreen } from "@/lib/onScreen"
 import { useShell } from "@/shell/ShellContext"
 import { Icon } from "./controls"
+
+/** A menu taller than the room from its button to the window's edge scrolls inside it (23 Dec, the audit: on a short
+ * window the last rows of Plan, Show and More were out of reach); any other is as it was. */
+function useRoom(open: boolean, up: boolean, button: RefObject<HTMLElement | null>, menu: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = menu.current
+    const at = button.current
+    if (!open || !el || !at) return
+    const fit = () => {
+      const b = at.getBoundingClientRect()
+      const room = Math.max(80, (up ? b.top : window.innerHeight - b.bottom) - 6 - 12) // its gap, and a margin
+      const long = el.scrollHeight > room
+      Object.assign(el.style, { maxHeight: long ? `${room}px` : "", overflowY: long ? "auto" : "", overscrollBehavior: long ? "contain" : "" })
+    }
+    fit()
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
+  })
+}
 
 /** A button that opens a small panel below it; a click outside or Escape closes it. */
 export function Dropdown(props: { tour?: string; icon: string; label: string; badge?: ReactNode; tone?: CSSProperties; wide?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
@@ -12,6 +31,7 @@ export function Dropdown(props: { tour?: string; icon: string; label: string; ba
   const [open, setOpen] = useState(false)
   const menu = useOnScreen<HTMLDivElement>(open) // on a phone, right-aligned it ran off the left edge
   const box = useRef<HTMLSpanElement>(null)
+  useRoom(open && !layout.tight, !!props.up, box, menu)
   useEffect(() => {
     if (!open) return
     // pointerdown, not mousedown: a calendar block's press prevents the mousedown (the audit, 31 Oct)
