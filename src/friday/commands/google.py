@@ -5,20 +5,22 @@ this every minute; kv `gcal_publish` keeps the calendar id, the account it's in 
 made in another that's still there) and what was published last.
 """
 
-import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+from friday.commands.owners import named, owners
+from friday.commands.registry import Ctx
+from friday.commands.writer import Writer
 from friday.core import vacations as breaks
 from friday.core.db import rows
 from friday.core.settings import minutes_of
 from friday.core.time import format_utc, parse_utc, planning_date
 from friday.core.vacations import on_a_break
 from friday.planner.prepare import block_key
-from friday.planner.store import current_plan, kv_get, load_settings
+from friday.planner.store import current_plan, kv_get, kv_set, load_settings
 from friday.sync import gcal, google_auth
 
 
@@ -42,20 +44,22 @@ def publish_plan(
     if service is None:
         return False
     calendar = gcal.own_calendar(service, state.get("calendar"), settings["time"].timezone)
+    # Known before anything goes into it: a publish cut off part way starts again in this calendar (23 Dec, the audit:
+    # each try, a minute apart, made another "Friday", as only a finished publish was remembered).
+    state = state | {"calendar": calendar, "account": account}
+    kv_set(conn, "gcal_publish", state, user_id)
     until = now_utc + settings["time"].horizon_days * 24 * 60
+    whose = owners(Ctx(conn, Writer(conn, user_id), now_utc, "job", user_id, settings))
     gcal.publish(
         service,
         calendar,
-        blocks(conn, saved["id"], now_utc, until, settings["notify"].app_url, on_a_break(conn, user_id, settings))
+        blocks(
+            conn, saved["id"], now_utc, until, settings["notify"].app_url, on_a_break(conn, user_id, settings), whose
+        )
         + break_blocks(conn, user_id, settings, now_utc, until),
         gcal.rfc3339(now_utc),
     )
-    state = {"calendar": calendar, "account": account, "plan": saved["id"], "at": format_utc(now_utc)}
-    conn.execute(
-        "INSERT INTO kv (user_id, key, value) VALUES (?, 'gcal_publish', ?) ON CONFLICT (user_id, key) "
-        "DO UPDATE SET value = excluded.value",
-        [user_id, json.dumps(state)],
-    )
+    kv_set(conn, "gcal_publish", state | {"plan": saved["id"], "at": format_utc(now_utc)}, user_id)
     return True
 
 
@@ -91,9 +95,11 @@ def blocks(
     until: int,
     app_url: str | None,
     on_break: Callable[[str], bool] = lambda _start: False,
+    whose: Mapping[int, str] | None = None,
 ) -> list[gcal.Block]:
     """The plan's blocks for a calendar of it (Google's "Friday", the Mac's), but none on a break day: those days are a
-    list, not times (core/vacations.py; 18 Nov, they went back onto the phone as times)."""
+    list, not times (core/vacations.py; 18 Nov, they went back onto the phone as times). Named as Friday shows them,
+    with the project or exam each is for (`whose`; 23 Dec, the audit: a phone's calendar read just "Prep")."""
     found = rows(
         conn,
         "SELECT b.item_id, b.start_utc, b.end_utc, b.tentative, i.title FROM blocks b JOIN items i ON i.id = b.item_id "
@@ -103,7 +109,7 @@ def blocks(
     return [
         gcal.Block(
             key=block_key(r["item_id"], parse_utc(r["start_utc"])),
-            title=r["title"],
+            title=named(r["title"], (whose or {}).get(r["item_id"])),
             start=gcal.rfc3339(parse_utc(r["start_utc"])),
             end=gcal.rfc3339(parse_utc(r["end_utc"])),
             tentative=bool(r["tentative"]),

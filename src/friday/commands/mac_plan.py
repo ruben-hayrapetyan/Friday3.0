@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from friday.api.commands import MacPlanBlock, MacPlanOut
 from friday.api.types import Empty
 from friday.commands.google import blocks, break_blocks
+from friday.commands.owners import owners
 from friday.commands.registry import Ctx, query
 from friday.core.vacations import on_a_break
 from friday.planner.store import current_plan
@@ -25,7 +26,8 @@ def mac_plan(ctx: Ctx, inp: Empty) -> MacPlanOut:
     if saved is None:
         return MacPlanOut(wanted=True)
     until = ctx.now_utc + ctx.settings["time"].horizon_days * 24 * 60
-    found = blocks(ctx.conn, saved["id"], ctx.now_utc, until, None, on_a_break(ctx.conn, ctx.user_id, ctx.settings))
+    on_break = on_a_break(ctx.conn, ctx.user_id, ctx.settings)
+    found = blocks(ctx.conn, saved["id"], ctx.now_utc, until, None, on_break, owners(ctx))
     found += break_blocks(ctx.conn, ctx.user_id, ctx.settings, ctx.now_utc, until)
     zone = ZoneInfo(ctx.tz)
 
