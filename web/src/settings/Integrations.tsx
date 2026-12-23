@@ -268,6 +268,10 @@ function MacPlan() {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const save = useCommand("settings_set", { label: () => "Saved" })
   const on = settings?.mac_plan === true
+  // Why there's no calendar, as the Mac app last said (23 Dec, the audit: with Calendars refused the switch said On,
+  // and nothing came). Asked again while the box is open: the Mac app looks at the plan each minute.
+  const plan = useQuery({ queryKey: ["mac_plan"], queryFn: () => query("mac_plan"), enabled: on, refetchInterval: 20_000 }).data
+  const problem = on ? (plan as { problem?: string | null } | undefined)?.problem : null
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -277,7 +281,7 @@ function MacPlan() {
       <span className="fr-kicker">
         Keeps a “Friday” calendar in iCloud matching your plan, so your iPhone shows it too. Switching this off removes that calendar.
       </span>
-      {!inMacApp() && <span style={{ fontSize: 13, color: "var(--fr-warn)" }}>This needs Friday's Mac app open, with Calendars on this Mac allowed.</span>}
+      {(problem || !inMacApp()) && <span style={{ fontSize: 13, color: "var(--fr-warn)" }}>{problem || "This needs Friday's Mac app open, with Calendars on this Mac allowed."}</span>}
     </div>
   )
 }

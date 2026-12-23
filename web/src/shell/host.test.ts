@@ -11,6 +11,8 @@ describe("a request from the Mac app", () => {
     expect(readHost({ action: "go", argument: "/" })).toEqual({ action: "go", argument: "/" })
     expect(readHost({ action: "drawer", argument: "open" })).toEqual({ action: "drawer", argument: "open" })
     expect(readHost({ action: "tour" })).toEqual({ action: "tour" })
+    // 23 Dec: a link's to-do Friday didn't take, with why
+    expect(readHost({ action: "newTodo", argument: "due fri", why: "It has no title" })).toEqual({ action: "newTodo", argument: "due fri", why: "It has no title" })
   })
 
   it("is ignored otherwise", () => {
@@ -24,6 +26,7 @@ describe("a request from the Mac app", () => {
     expect(readHost({ action: "go", argument: "/todoish" })).toBeNull()
     expect(readHost({ action: "go" })).toBeNull()
     expect(readHost({ action: "search", argument: 3 })).toBeNull()
+    expect(readHost({ action: "newTodo", argument: "due fri", why: 3 })).toBeNull()
   })
 })
 

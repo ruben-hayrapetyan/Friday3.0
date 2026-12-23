@@ -29,6 +29,7 @@ export type HostName =
 export interface HostRequest {
   action: HostName
   argument?: string
+  why?: string // newTodo: why Friday didn't add this to-do, which came by a link (23 Dec)
 }
 
 const NAMES = new Set<string>(["newEvent", "newTodo", "search", "ask", "today", "previous", "next", "view", "drawer", "go", "ways", "shove", "pace", "brief", "triage", "tour", "setup", "join"])
@@ -38,14 +39,15 @@ const PAGES = ["/", "/todo", "/projects", "/review", "/inbox", "/insights", "/bo
 /** The request in an event's detail, or null for anything Friday doesn't know. */
 export function readHost(detail: unknown): HostRequest | null {
   if (typeof detail !== "object" || detail === null) return null
-  const { action: name, argument } = detail as Record<string, unknown>
+  const { action: name, argument, why } = detail as Record<string, unknown>
   if (typeof name !== "string" || !NAMES.has(name)) return null
   const action = name as HostName
   if (argument !== undefined && typeof argument !== "string") return null
+  if (why !== undefined && typeof why !== "string") return null
   if (action === "view" && !["day", "three", "week", "month"].includes(argument ?? "")) return null
   if (action === "go" && !PAGES.some((p) => argument === p || (p !== "/" && argument?.startsWith(`${p}/`)))) return null
   if (action === "join" && !/^[A-Za-z0-9_-]{16,}$/.test(argument ?? "")) return null // an invite (H233), nothing else
-  return argument === undefined ? { action } : { action, argument }
+  return { action, ...(argument === undefined ? {} : { argument }), ...(why === undefined ? {} : { why }) }
 }
 
 export function shiftMonth(first: string, by: number): string {

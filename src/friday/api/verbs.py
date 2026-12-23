@@ -676,6 +676,14 @@ VERBS = {
         False,
         'Whether the Mac app should keep the "Friday" calendar, and the plan\'s blocks for it.',
     ),
+    "mac_plan_report": Verb(
+        "POST",
+        "/api/c/mac_plan_report",
+        commands.MacPlanReport,
+        True,
+        False,
+        'Why the Mac app can\'t keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch',
+    ),
     "mac_sync": Verb(
         "POST",
         "/api/c/mac_sync",

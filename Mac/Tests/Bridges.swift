@@ -1,0 +1,359 @@
+import EventKit
+import Foundation
+import OSAKit
+import UserNotifications
+
+// What the Mac app takes from Calendar, Reminders and Things and gives back, and what a device tells you (23 Dec, the
+// audit): the decisions, apart from macOS. Nothing here asks macOS for your calendars, reminders or another app; an
+// EKEvent made here is on no calendar of yours.
+
+let newYork = gregorian("America/New_York")
+
+func gregorian(_ zone: String) -> Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: zone)!
+    return calendar
+}
+
+/// An event as EventKit gives one, on a calendar of nobody's.
+func madeUp(_ store: EKEventStore, _ title: String, _ start: Date, _ end: Date, allDay: Bool = false) -> EKEvent {
+    let event = EKEvent(eventStore: store)
+    event.calendar = EKCalendar(for: .event, eventStore: store)
+    event.title = title
+    event.isAllDay = allDay
+    event.startDate = start
+    event.endDate = end
+    return event
+}
+
+/// One the organizer called off: EventKit alone sets that.
+final class CalledOff: EKEvent {
+    override var status: EKEventStatus { .canceled }
+}
+
+/// Run by a test below as this program on a Mac whose Language & Region has another calendar.
+func onAnotherCalendar() {
+    let noon = Date(timeIntervalSince1970: 1_792_771_200)  // 23 Oct 2026, noon in New York
+    print("this Mac's: \(Calendar.current.identifier)")
+    print(MacPayload.day(noon))
+    print(MacPayload.day(MacPayload.allDayEnd(start: noon, end: noon)))
+    print(MacWriter.moment("2026-10-23", allDay: true).map { "\(Int($0.timeIntervalSince1970))" } ?? "none")
+    print(ThingsScript.day(NSAppleEventDescriptor(date: noon)) ?? "none")
+}
+
+func calendarTests() {
+    let store = EKEventStore()
+
+    test("a whole day of a repeat is the same event in every time zone (23 Dec)") {
+        let midnight = { (zone: String) in gregorian(zone).date(from: DateComponents(year: 2026, month: 10, day: 23))! }
+        let ids = ["America/New_York", "America/Chicago", "Europe/Vienna", "Asia/Tokyo", "UTC"].map {
+            MacPayload.occurrenceID("mom", at: midnight($0), allDay: true, calendar: gregorian($0))
+        }
+        check(Set(ids) == ["mom@1792713600"], "its date's midnight in UTC, wherever the Mac is: \(ids)")
+        let ten = Date(timeIntervalSince1970: 1_792_764_000)
+        check(MacPayload.occurrenceID("lab", at: ten, allDay: false, calendar: gregorian("Asia/Tokyo")) == "lab@1792764000",
+              "a timed one is its moment")
+        let birthday = madeUp(store, "Mom's birthday", midnight("America/New_York"), midnight("America/New_York"), allDay: true)
+        let sent = MacPayload.event(birthday)?["id"] as? String ?? ""
+        check(sent.hasSuffix("@1792713600"), "as it's sent: \(sent)")
+        guard let (identifier, at) = MacWriter.parts(sent) else { return check(false, "its parts") }
+        check(MacWriter.names(birthday, identifier, at: at), "and found by that")
+        check(MacWriter.names(birthday, identifier, at: midnight("America/New_York")), "or by the id it had before")
+        check(!MacWriter.names(birthday, identifier, at: at.addingTimeInterval(86400)), "not the next day's")
+        check(!MacWriter.names(birthday, "dad", at: at), "nor another event's")
+    }
+
+    test("a Mac on the Buddhist calendar reads and writes whole days in the right year (23 Dec)") {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        process.arguments = ["--on-another-calendar", "-AppleLocale", "th_TH@calendar=buddhist"]
+        process.standardOutput = pipe
+        try? process.run()
+        let said = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        process.waitUntilExit()
+        let lines = said.split(separator: "\n").map(String.init)
+        check(lines.first == "this Mac's: buddhist", "the calendar it runs under: \(lines.first ?? "nothing")")
+        check(lines.dropFirst() == ["2026-10-23", "2026-10-24", "1792728000", "2026-10-23"], "\(lines)")
+    }
+
+    test("a meeting called off isn't sent to Friday (23 Dec)") {
+        let start = Date(timeIntervalSince1970: 1_792_764_000)
+        let meeting = madeUp(store, "Budget review", start, start.addingTimeInterval(3600))
+        check(MacPayload.event(meeting) != nil, "on: sent")
+        object_setClass(meeting, CalledOff.self)
+        check(MacPayload.event(meeting) == nil, "called off by its organizer: it takes none of your time")
+    }
+
+    test("the plan's own events are never read back, whatever calendar they're on (23 Dec)") {
+        let start = Date(timeIntervalSince1970: 1_792_764_000)
+        let block = madeUp(store, "Essay", start, start.addingTimeInterval(3600))
+        block.url = URL(string: "https://example.com/essay")
+        check(MacPayload.event(block) != nil, "another link: an event of yours")
+        block.url = URL(string: PlanCalendar.scheme + "T4@2026-10-23T10:00")
+        check(MacPayload.event(block) == nil, "Friday's plan isn't something it plans around")
+    }
+
+    test("a whole day's alert on the day itself keeps its time (23 Dec)") {
+        let day = newYork.date(from: DateComponents(year: 2026, month: 10, day: 23))!
+        let fair = madeUp(store, "Career fair", day, day, allDay: true)
+        fair.alarms = [EKAlarm(relativeOffset: 9 * 3600)]
+        check(MacPayload.alertMinutes(fair) == -540, "9am on the day: \(String(describing: MacPayload.alertMinutes(fair)))")
+        check(MacPayload.event(fair)?["alert_min"] as? Int == -540, "as it's sent")
+        fair.alarms = [EKAlarm(absoluteDate: day.addingTimeInterval(8 * 3600))]
+        check(MacPayload.alertMinutes(fair) == -480, "one at a moment: from its midnight")
+        fair.alarms = [EKAlarm(relativeOffset: -15 * 3600)]
+        check(MacPayload.alertMinutes(fair) == 900, "the day before at 9am")
+        fair.alarms = [EKAlarm(relativeOffset: 9 * 3600), EKAlarm(relativeOffset: -15 * 3600)]
+        check(MacWriter.change(fair, to: ["alerts": [900]]) && fair.alarms?.count == 1, "the nearer goes for the one you set")
+        let start = Date(timeIntervalSince1970: 1_792_764_000)
+        let timed = madeUp(store, "Lab", start, start.addingTimeInterval(3600))
+        timed.alarms = [EKAlarm(relativeOffset: 300)]
+        check(MacPayload.alertMinutes(timed) == 0, "a timed event's is never after its start")
+    }
+
+    test("a repeat goes to the calendar whole: its month days, months, which of them, numbered weekdays (23 Dec)") {
+        for rule in ["FREQ=MONTHLY;BYMONTHDAY=15", "FREQ=MONTHLY;BYDAY=2TU", "FREQ=MONTHLY;BYDAY=-1FR",
+                     "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1,-1", "FREQ=YEARLY;BYDAY=4TH;BYMONTH=11",
+                     "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=DAILY;COUNT=5"] {
+            let back = MacWriter.recurrence(rule).map(MacPayload.rrule)
+            check(back == rule, "\(rule) read back: \(back ?? "nothing")")
+        }
+        check(MacWriter.recurrence("FREQ=MONTHLY;BYDAY=XX") != nil, "a weekday it can't read is left out, as before")
+    }
+
+    test("what Friday had made is remembered only until Friday knows (23 Dec)") {
+        let name = "friday-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(["1": ["OLD@1761000000", "home"]], forKey: "fridayMadeEvents")
+        let made = Made(defaults: defaults)
+        check(made.event(for: 1) == nil, "kept from before, when nothing was forgotten: a new Friday's change 1 is new")
+        check(defaults.object(forKey: "fridayMadeEvents") == nil, "and cleared")
+        made.keep(1, occurrence: "ABC@1792764000", calendar: "home")
+        made.keep(2, occurrence: "DEF@1792764000", calendar: "home")
+        check(Made(defaults: defaults).event(for: 1)?.occurrence == "ABC@1792764000", "its answer lost: still known at the next look")
+        made.forget(1)
+        check(made.event(for: 1) == nil && Made(defaults: defaults).event(for: 1) == nil, "Friday has it: forgotten")
+        check(made.event(for: 2) != nil, "only that one")
+        made.forget(7)
+    }
+
+    test("a change asked for again answers with what was made of it, a move too (23 Dec)") {
+        let name = "friday-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let made = Made(defaults: defaults), start = Date(timeIntervalSince1970: 1_792_764_000)
+        let there = madeUp(store, "Dentist", start, start.addingTimeInterval(3600))
+        var looked: [String] = []
+        let find = { (occurrence: String, calendar: String) -> EKEvent? in
+            looked.append("\(occurrence) on \(calendar)")
+            return there
+        }
+        check(MacWriter.again(5, made: made, find: find) == nil && looked.isEmpty, "never made: nothing to answer with")
+        made.keep(5, occurrence: "ABC@1792764000", calendar: "work")
+        let answer = MacWriter.again(5, made: made, find: find)
+        check(answer?["ok"] as? Bool == true && (answer?["event"] as? [String: Any])?["title"] as? String == "Dentist",
+              "the event it made or moved: \(String(describing: answer))")
+        check(looked == ["ABC@1792764000 on work"], "looked for where it put it: \(looked)")
+        check(MacWriter.again(5, made: made, find: { _, _ in nil }) == nil, "gone since: made afresh")
+    }
+
+    test("the calendars allowed later, in System Settings, are read then (23 Dec)") {
+        let step = CalendarAccess.step
+        check(step(.fullAccess, false) == .go && step(.fullAccess, true) == .go, "allowed: read")
+        check(step(.notDetermined, false) == .ask, "never asked: asked")
+        check(step(.notDetermined, true) == .wait, "its question is up: waited for, not a refusal")
+        for status in [EKAuthorizationStatus.denied, .restricted, .writeOnly] {
+            check(step(status, false) == .refused && step(status, true) == .refused, "\(status.rawValue): refused, looked at again")
+        }
+    }
+
+    test("a reading and Friday's changes take turns (23 Dec)") {
+        onMain {
+            let turns = InTurn()
+            var log: [String] = []
+            let work = { (name: String) in
+                await turns.run {
+                    log.append("\(name) starts")
+                    try? await Task.sleep(for: .milliseconds(30))
+                    log.append("\(name) ends")
+                }
+            }
+            async let first: Void = work("write")
+            async let second: Void = work("read")
+            async let third: Void = work("write")
+            _ = await (first, second, third)
+            check(log.count == 6 && stride(from: 0, to: 6, by: 2).allSatisfy {
+                log[$0].hasSuffix("starts") && log[$0 + 1] == log[$0].replacingOccurrences(of: "starts", with: "ends")
+            }, "one ends before the next starts: \(log)")
+        }
+    }
+}
+
+func planCalendarTests() {
+    typealias Place = PlanCalendar.Place
+    let icloud = Place(id: "i", title: "iCloud", kind: .calDAV, isDefault: false)
+    let google = Place(id: "g", title: "you@example.com", kind: .calDAV, isDefault: true)
+    let exchange = Place(id: "e", title: "University", kind: .exchange, isDefault: false)
+    let local = Place(id: "l", title: "On My Mac", kind: .local, isDefault: false)
+
+    test("the plan's calendar goes to iCloud, else where new ones go, else on this Mac (23 Dec)") {
+        check(PlanCalendar.order([local, exchange, google, icloud]) == ["i", "g", "l"], "in that order, and nowhere else")
+        check(PlanCalendar.order([google, local]) == ["g", "l"], "no iCloud")
+        check(PlanCalendar.order([Place(id: "i", title: "iCloud", kind: .calDAV, isDefault: true), local]) == ["i", "l"], "each once")
+        check(PlanCalendar.order([exchange]).isEmpty, "never an account you didn't choose for new events")
+    }
+
+    test("an account that takes no calendar from apps is passed over (23 Dec)") {
+        struct Refused: Error { let by: String }
+        var tried: [String] = []
+        let one = try? PlanCalendar.first(of: ["i", "g", "l"]) { place in
+            tried.append(place)
+            if place != "l" { throw Refused(by: place) }
+        }
+        check(one == "l" && tried == ["i", "g", "l"], "the first that takes it: \(tried)")
+        check((try? PlanCalendar.first(of: ["i"]) { _ in throw Refused(by: "i") }) == .none, "none does: it says so")
+        check((try? PlanCalendar.first(of: [String]()) { _ in }) == .some(nil), "no account at all")
+    }
+
+    test("the plan's calendar is forgotten only once it's gone (23 Dec)") {
+        let forgets = PlanCalendar.forgets(found:removed:accountThere:)
+        check(forgets(true, true, true), "removed")
+        check(!forgets(true, false, true), "its account wouldn't remove it: kept, to try again, and still never read back")
+        check(forgets(false, false, true), "you deleted it yourself")
+        check(!forgets(false, false, false), "its account isn't there for now: it may come back")
+    }
+}
+
+func reminderAndThingsTests() {
+    let store = EKEventStore()
+
+    test("a reading of Reminders that failed isn't an empty one (23 Dec)") {
+        let home = EKCalendar(for: .reminder, eventStore: store)
+        home.title = "Home"
+        let milk = EKReminder(eventStore: store)
+        milk.title = "Milk"
+        check(RemindersPayload.body(found: nil, lists: [home]) == nil, "nothing came back: nothing to say")
+        check((RemindersPayload.body(found: [], lists: [home])?["reminders"] as? [Any])?.isEmpty == true, "none open: said")
+        check((RemindersPayload.body(found: [milk], lists: [home])?["reminders"] as? [Any])?.count == 1, "one open")
+    }
+
+    test("Things is asked for its to-dos directly, by its lists' names or their ids (23 Dec)") {
+        // `set found to to dos of list "Inbox"` then `{id, name, …} of found` is error -1728 in AppleScript, whatever the
+        // app: a list value has no properties, so not one to-do ever came
+        for list in ThingsScript.lists {
+            let script = ThingsScript.source(list)
+            check(script.contains("of to dos of list \"\(list)\""), "\(list), of the app itself: \(script)")
+            check(!script.contains("set "), "nothing kept in a variable first")
+            check(script.contains("on error number -1728") && script.contains("of to dos of list id \"\(ThingsScript.ids[list] ?? "?")\""),
+                  "in another language, by its id")
+        }
+        check(ThingsScript.ids["Today"] == "TMTodayListSource" && Set(ThingsScript.ids.values).count == 4, "\(ThingsScript.ids)")
+    }
+
+    let list = { (items: [NSAppleEventDescriptor]) -> NSAppleEventDescriptor in
+        let out = NSAppleEventDescriptor.list()
+        for (n, item) in items.enumerated() { out.insert(item, at: n + 1) }
+        return out
+    }
+
+    test("what Things answers: its to-dos, a refusal, or anything else a failure (23 Dec)") {
+        let empty = list((0 ..< 6).map { _ in list([]) })
+        let error = { (n: Int) in [OSAScriptErrorNumberKey: n] as [String: Any] }
+        func name(_ r: ThingsScript.Reading) -> String {
+            switch r {
+            case .read(let todos): "read \(todos.count)"
+            case .refused: "refused"
+            case .failed: "failed"
+            }
+        }
+        check(name(ThingsScript.reading(empty, error: nil, list: "Today")) == "read 0", "an empty list is a reading")
+        check(name(ThingsScript.reading(list([]), error: nil, list: "Today")) == "failed", "an answer of another shape isn't")
+        check(name(ThingsScript.reading(NSAppleEventDescriptor(string: "no"), error: nil, list: "Today")) == "failed", "nor words")
+        check(name(ThingsScript.reading(nil, error: error(-1743), list: "Today")) == "refused", "macOS said no")
+        check(name(ThingsScript.reading(nil, error: error(-1744), list: "Today")) == "refused", "it couldn't ask")
+        for n in [-1728, -1712, -600] {
+            check(name(ThingsScript.reading(nil, error: error(n), list: "Today")) == "failed", "\(n): said, not taken for none")
+        }
+    }
+
+    test("Things is opened by Friday once, when you connect it, then read while it's open (23 Dec)") {
+        let now = Date()
+        let due = { (running: Bool, opened: Bool, ago: TimeInterval?) in
+            ThingsScript.due(running: running, opened: opened, last: ago.map { now.addingTimeInterval(-$0) }, now: now)
+        }
+        check(due(false, false, nil), "just connected: read, though it's closed")
+        check(!due(false, true, nil), "Friday opened again: Things isn't opened with it")
+        check(due(true, true, nil), "open: read")
+        check(!due(true, true, 60) && due(true, true, 601), "again ten minutes after a reading, or one that failed")
+        check(!due(false, true, 6000), "closed since: never opened again")
+    }
+
+    test("its scripts run beside the window, one at a time (23 Dec)") {
+        // the main thread waits here, as the window's would have: one that needed it would never end
+        let (answer, error) = waited { await ThingsScript.run("return {{\"a\", \"b\"}, 3}") }
+        check(answer?.numberOfItems == 2 && answer?.atIndex(1)?.atIndex(2)?.stringValue == "b" && error == nil, "\(String(describing: answer))")
+        let (none, why) = waited { await ThingsScript.run("error \"no\" number -1728") }
+        check(none == nil && ThingsScript.number(why) == -1728, "its error's number: \(String(describing: why))")
+        let counted = waited { () -> [Int] in
+            await withTaskGroup(of: Int.self) { group in
+                for n in 1 ... 4 { group.addTask { Int(await ThingsScript.run("delay 0.05\nreturn \(n)").0?.int32Value ?? 0) } }
+                return await group.reduce(into: []) { $0.append($1) }.sorted()
+            }
+        }
+        check(counted == [1, 2, 3, 4], "several asked at once: each its own answer: \(counted)")
+    }
+}
+
+func tellingTests() {
+    let dentist = { (at: String, allDay: Bool) in
+        Telling.Event(id: 7, title: "Dentist", start: allDay ? "2026-10-23T00:00" : "2026-10-23T13:00", at: at,
+                      allDay: allDay, location: "Baker 200")
+    }
+
+    test("an alert on another day says which day it's for (23 Dec)") {
+        let body = { (at: String, clock: String) in Telling.banner(dentist(at, false), clock: clock).body }
+        check(body("2026-10-23T12:50:00-04:00", "12h") == "1pm · Baker 200", "the same day: only its time")
+        check(body("2026-10-22T13:00:00-04:00", "12h") == "Fri 1pm · Baker 200", "a day before: \(body("2026-10-22T13:00:00-04:00", "12h"))")
+        check(body("2026-10-21T13:00:00-04:00", "24h") == "Fri 13:00 · Baker 200", "two days, on a 24-hour clock")
+        check(body("2026-10-17T13:00:00-04:00", "12h") == "Fri 1pm · Baker 200", "six days: that Friday")
+        check(body("2026-10-16T13:00:00-04:00", "12h") == "Oct 23, 1pm · Baker 200", "a week before is a Friday too: the date")
+        let day = { (at: String) in Telling.banner(dentist(at, true), clock: "12h").body }
+        check(day("2026-10-22T09:00:00-04:00") == "Fri, all day · Baker 200", "a whole day, as it was")
+        check(day("2026-10-23T09:00:00-04:00") == "Fri, all day · Baker 200", "on the day")
+        check(day("2026-10-15T09:00:00-04:00") == "Oct 23, all day · Baker 200", "a week or more before: the date")
+        let winter = Telling.Event(id: 8, title: "New Year", start: "2027-01-01T00:30", at: "2026-12-31T23:30:00-05:00", allDay: false, location: nil)
+        check(Telling.banner(winter, clock: "12h").body == "Fri 12:30am", "over midnight, and the year: \(Telling.banner(winter, clock: "12h").body)")
+    }
+
+    test("an alert rings at its moment, wherever the phone is by then (23 Dec)") {
+        let soon = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.up) * 60 + 7200)
+        let parts = Telling.parts(soon)
+        check(parts.timeZone == TimeZone(identifier: "UTC"), "its own zone said: \(parts)")
+        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        let home = NSTimeZone.default
+        defer { NSTimeZone.default = home }
+        for zone in ["America/Los_Angeles", "Europe/Vienna", "Asia/Tokyo"] {
+            NSTimeZone.default = TimeZone(identifier: zone)!
+            check(trigger.nextTriggerDate() == soon, "in \(zone): \(String(describing: trigger.nextTriggerDate())), not \(soon)")
+        }
+    }
+
+    test("the alerts waiting from before, on the clock on the wall, are set again (23 Dec)") {
+        let e = dentist("2026-10-23T12:50:00-04:00", false)
+        let old = "friday.event.7.2026-10-23T12:50:00-04:00.Dentist.1pm · Baker 200"
+        let (remove, add) = Telling.reschedule([e], clock: "12h", waiting: [old])
+        check(remove == [old] && add == [e], "taken away and set again: \(remove) \(add)")
+        check(Telling.reschedule([e], clock: "12h", waiting: [Telling.id(e, clock: "12h")]) == ([], []), "once: then left waiting")
+    }
+
+    test("macOS is asked about notifications once there's one to tell (23 Dec)") {
+        let e = dentist("2026-10-23T12:50:00-04:00", false), late = Telling.Waiting(key: "decision:late", title: "Late work")
+        let asks = { (inbox: Bool, events: [Telling.Event], waiting: [Telling.Waiting]) in
+            Telling.asks(Telling.Said(inbox: inbox, events: events, waiting: waiting))
+        }
+        check(!asks(true, [], []), "a new Friday: nothing to tell, though the switch is on")
+        check(asks(true, [], [late]) && asks(false, [e], []), "something in the Inbox, or an alert")
+        check(!asks(false, [], [late]), "the Inbox's switched off")
+    }
+}

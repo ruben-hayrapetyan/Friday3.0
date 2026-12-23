@@ -8,10 +8,8 @@ final class MenuBarTimer: NSObject {
     private var item: NSStatusItem?
     private var poll: Timer?
     private var tick: Timer?
-    private var title = ""
+    private var shown: Shown?
     private var since: Date?
-    private var before = 0  // minutes done before this sitting
-    private var length: Int?  // its estimate, done and left; none for open-ended work
 
     func start() {
         poll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
@@ -21,21 +19,18 @@ final class MenuBarTimer: NSObject {
     }
 
     private func refresh() async {
-        guard UserDefaults.standard.object(forKey: "menuBarTimer") as? Bool ?? true,
-              let status = await Server.status(),
-              let timer = status["timer"] as? [String: Any],
-              let elapsed = (timer["elapsed_s"] as? NSNumber)?.doubleValue else {
-            hide()
-            return
+        let on = UserDefaults.standard.object(forKey: "menuBarTimer") as? Bool ?? true
+        let status = on ? await Server.status() : nil
+        let id = (status?["timer"] as? [String: Any])?["item_id"] as? Int
+        let found = id == nil ? nil : await Server.get("api/q/item?id=\(id!)") as? [String: Any]
+        switch MenuBarTimer.look(on: on, status: status, item: found?["item"] as? [String: Any], was: shown) {
+        case .keep: return
+        case .hide: hide()
+        case .show(let now):
+            shown = now
+            since = Date().addingTimeInterval(-now.elapsed)
+            show()
         }
-        let item = (timer["item_id"] as? Int).map { "api/q/item?id=\($0)" }
-        let found = item == nil ? nil : await Server.get(item!) as? [String: Any]
-        let it = found?["item"] as? [String: Any]
-        title = (it?["title"] as? String) ?? "Timing"
-        before = (it?["done_min"] as? NSNumber)?.intValue ?? 0
-        length = MenuBarTimer.estimate(it)
-        since = Date().addingTimeInterval(-elapsed)
-        show()
     }
 
     private func show() {
@@ -57,16 +52,56 @@ final class MenuBarTimer: NSObject {
     }
 
     private func draw() {
-        guard let since, let button = item?.button else { return }
+        guard let shown, let since, let button = item?.button else { return }
         let seconds = Date().timeIntervalSince(since)
-        if let fraction = MenuBarTimer.fraction(before: before, seconds: seconds, length: length) {
+        if let fraction = MenuBarTimer.fraction(before: shown.before, seconds: seconds, length: shown.length) {
             button.image = MenuBarTimer.ring(fraction)
             button.imagePosition = .imageLeading
-            button.title = " " + MenuBarTimer.words(title: title, seconds: seconds)
+            button.title = " " + MenuBarTimer.words(title: shown.title, seconds: seconds, more: shown.more)
         } else {
             button.image = nil
-            button.title = MenuBarTimer.label(title: title, seconds: seconds)
+            button.title = MenuBarTimer.label(title: shown.title, seconds: seconds, more: shown.more)
         }
+    }
+
+    /// What it shows: the thing timed last, as the server last said, and how many more are timed beside it.
+    struct Shown: Equatable {
+        var id: Int?
+        var title: String
+        var elapsed: Double
+        var before = 0  // minutes done before this sitting
+        var length: Int?  // its estimate, done and left; none for open-ended work
+        var more = 0
+    }
+
+    enum Look: Equatable { case keep, hide, show(Shown) }
+
+    /// What to show for the server's answer. None (it's busy) is no news: the timer went, closing its open menu, and
+    /// came back seconds later (23 Dec, the audit). Its item not answered: the same ring as before.
+    nonisolated static func look(on: Bool, status: [String: Any]?, item: [String: Any]?, was: Shown?) -> Look {
+        guard on else { return .hide }
+        guard let status else { return .keep }
+        guard let timer = status["timer"] as? [String: Any],
+              let elapsed = (timer["elapsed_s"] as? NSNumber)?.doubleValue else { return .hide }
+        let id = timer["item_id"] as? Int
+        var now = Shown(id: id, title: timer["title"] as? String ?? item?["title"] as? String ?? "Timing", elapsed: elapsed)
+        if let item {
+            now.before = (item["done_min"] as? NSNumber)?.intValue ?? 0
+            now.length = estimate(item)
+        } else if let was, was.id == id {
+            now.before = was.before
+            now.length = was.length
+        }
+        now.more = (status["alongside"] as? [Any])?.count ?? 0
+        return .show(now)
+    }
+
+    /// What Pause and Done ask of the server: for the timer the menu names, not whichever was started last (23 Dec, the
+    /// audit: one started on your phone moments before was stopped and marked done instead).
+    nonisolated static func stopping(_ shown: Shown?, done: Bool) -> [String: Any] {
+        var body: [String: Any] = done ? ["done": true] : [:]
+        if let id = shown?.id { body["id"] = id }
+        return body
     }
 
     /// Its estimate in minutes, done and left (the item's, as the phone reads it); none for open-ended work.
@@ -108,18 +143,18 @@ final class MenuBarTimer: NSObject {
         }
     }
 
-    /// "Essay 1:02", beside the ring.
-    nonisolated static func words(title: String, seconds: Double) -> String {
-        String(label(title: title, seconds: seconds).dropFirst(2))
+    /// "Essay 1:02", beside the ring; "Essay 1:02 +1" with another timed beside it, as the page's pill says it.
+    nonisolated static func words(title: String, seconds: Double, more: Int = 0) -> String {
+        String(label(title: title, seconds: seconds, more: more).dropFirst(2))
     }
 
     /// "● Essay 1:02:03", the title cut to keep the menu bar tidy.
-    nonisolated static func label(title: String, seconds: Double) -> String {
+    nonisolated static func label(title: String, seconds: Double, more: Int = 0) -> String {
         let s = max(0, Int(seconds))
         let clock = s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
                               : String(format: "%d:%02d", s / 60, s % 60)
         let short = title.count > 24 ? String(title.prefix(23)) + "…" : title
-        return "● \(short) \(clock)"
+        return "● \(short) \(clock)" + (more > 0 ? " +\(more)" : "")
     }
 
     private func hide() {
@@ -127,9 +162,14 @@ final class MenuBarTimer: NSObject {
         tick = nil
         if let item { NSStatusBar.system.removeStatusItem(item) }
         item = nil
+        shown = nil
     }
 
-    @objc private func pause() { Task { await Server.post("stop"); await refresh() } }
-    @objc private func done() { Task { await Server.post("stop", ["done": true]); await refresh() } }
+    @objc private func pause() { stop(done: false) }
+    @objc private func done() { stop(done: true) }
+    private func stop(done: Bool) {
+        let body = MenuBarTimer.stopping(shown, done: done)
+        Task { await Server.post("stop", body); await refresh() }
+    }
     @objc private func open() { NSApp.activate(); NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil) }
 }
