@@ -171,6 +171,16 @@ func menuBarTests() {
 }
 
 func windowTests() {
+    test("the window says Friday is starting whenever its server isn't there, not only the first time (23 Dec)") {
+        check(LaunchView.covers(opened: true, state: .starting) && LaunchView.covers(opened: true, state: .looking),
+              "the server stopped and is started again: said, not an empty window")
+        check(LaunchView.covers(opened: false, state: .ready), "ready, the page still drawing")
+        check(!LaunchView.covers(opened: true, state: .ready), "open: the page")
+        let source = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? ""
+        check(source.contains("LaunchView.covers(opened: opened") && source.contains("if now != .ready { opened = false }"),
+              "and it opens again as it did the first time")
+    }
+
     test("Open at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
         let denied = NSError(domain: "SMAppServiceErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Operation not permitted"])
         check(LoginItem.why(wanted: true, status: .enabled, error: nil) == nil, "on: nothing to say")

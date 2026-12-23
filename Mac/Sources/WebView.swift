@@ -191,13 +191,16 @@ struct RootView: View {
             } else {
                 ZStack {
                     if server.state == .ready { WebPage() }
-                    if !opened {
+                    if LaunchView.covers(opened: opened, state: server.state) {
                         LaunchView(state: server.state, slow: server.slow, ready: server.state == .ready && page.shown) {
                             opened = true
                         }
                     }
                 }
             }
+        }
+        .onChange(of: server.state) { _, now in
+            if now != .ready { opened = false }  // the page comes back as it was, opening as it did the first time
         }
         .frame(minWidth: 360, minHeight: 480)  // the website fits any width (web/src/shell/layout.ts)
     }
