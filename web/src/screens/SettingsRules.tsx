@@ -63,7 +63,11 @@ export function Preferences({ settings, today }: { settings: Settings; today: st
 
 export function Advanced({ settings, today }: { settings: Settings; today: string }) {
   const [key, setKey] = useState("rules")
-  const [text, setText] = useState(() => JSON.stringify(settings.rules, null, 2))
+  // what you've typed, by setting, until it's saved or put back (23 Dec, the audit: a look at another setting dropped it)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const saved = JSON.stringify(settings[key], null, 2)
+  const text = drafts[key] ?? saved
+  const setText = (typed: string) => setDrafts((d) => ({ ...d, [key]: typed }))
   let value: unknown = null
   let error: string | null = null
   try {
@@ -71,10 +75,18 @@ export function Advanced({ settings, today }: { settings: Settings; today: strin
   } catch (e) {
     error = (e as Error).message
   }
-  const changed = !error && JSON.stringify(value) !== JSON.stringify(settings[key])
+  const unsaved = (k: string) => {
+    if (drafts[k] === undefined) return false
+    try {
+      return JSON.stringify(JSON.parse(drafts[k])) !== JSON.stringify(settings[k])
+    } catch {
+      return true // half typed
+    }
+  }
+  const changed = !error && unsaved(key)
   const pick = (k: string) => {
+    setDrafts(Object.fromEntries(Object.entries(drafts).filter(([d]) => unsaved(d))))
     setKey(k)
-    setText(JSON.stringify(settings[k], null, 2))
   }
   return (
     <div className="space-y-2">
@@ -82,6 +94,7 @@ export function Advanced({ settings, today }: { settings: Settings; today: strin
         {Object.keys(settings).map((k) => (
           <Button key={k} size="xs" variant={k === key ? "secondary" : "ghost"} onClick={() => pick(k)}>
             {k}
+            {unsaved(k) && " (not saved)"}
           </Button>
         ))}
       </div>
@@ -91,7 +104,8 @@ export function Advanced({ settings, today }: { settings: Settings; today: strin
         settingKey={key}
         value={changed ? value : null}
         today={today}
-        onReset={() => setText(JSON.stringify(settings[key], null, 2))}
+        edited={unsaved(key)}
+        onReset={() => setText(saved)}
       />
     </div>
   )
@@ -100,11 +114,12 @@ export function Advanced({ settings, today }: { settings: Settings; today: strin
 interface PreviewProps {
   settingKey: string
   value: unknown // null while nothing changed
+  edited?: boolean // there's something to put back, though it can't be read; left out, when there's a value
   today: string
   onReset: () => void
 }
 
-function PreviewSave({ settingKey, value, today, onReset }: PreviewProps) {
+function PreviewSave({ settingKey, value, today, edited = value !== null, onReset }: PreviewProps) {
   const owned = (useStatus().data?.config_keys ?? []).includes(settingKey)
   const [changes, setChanges] = useState<{ of: unknown; out: Schemas["ChangeOut"] | null } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -134,7 +149,7 @@ function PreviewSave({ settingKey, value, today, onReset }: PreviewProps) {
         <Button size="sm" disabled={value === null || owned} onClick={() => save({ key: settingKey, value })}>
           {owned ? "Set in friday.toml" : "Save"}
         </Button>
-        <Button size="sm" variant="ghost" disabled={value === null} onClick={onReset}>
+        <Button size="sm" variant="ghost" disabled={!edited} onClick={onReset}>
           Reset
         </Button>
       </div>
