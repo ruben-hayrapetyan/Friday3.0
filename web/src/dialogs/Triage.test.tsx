@@ -21,7 +21,8 @@ afterEach(() => {
 type Triage = Schemas["TriageOut"]
 const option = (action: string, saved: number, more: Partial<Schemas["TriageOption"]> = {}): Schemas["TriageOption"] =>
   ({ action, steps: [{ command: "edit", input: { id: action.length } }], late_hours_saved: saved, side_effects: [], skip_title: null, ...more }) as Schemas["TriageOption"]
-const triage = (late: Record<string, number>, options: Schemas["TriageOption"][] = [], more: Partial<Triage> = {}) => ({ late, late_ids: Object.keys(late).map((_, i) => i + 1), options, events: [], ...more }) as Triage
+const item = (item_id: number, title: string, hours: number, more: Partial<Schemas["LateItem"]> = {}) => ({ item_id, title, hours, due: "2026-12-24T17:00", planned: true, waiting: [], waits_for: null, ...more }) as Schemas["LateItem"]
+const triage = (late: Record<string, number>, options: Schemas["TriageOption"][] = [], more: Partial<Triage> = {}) => ({ late, late_ids: Object.keys(late).map((_, i) => i + 1), late_items: Object.entries(late).map(([title, hours], i) => item(i + 1, title, hours)), slipping: [], options, events: [], ...more }) as Triage
 
 /** What gives, open or closed by its button. */
 function Page({ what }: { what: "triage" | "lighten" }) {
@@ -65,6 +66,65 @@ describe("how late, in the words the rest of Friday uses", () => {
     expect(dialog().getByText("1 day late after these")).toBeTruthy()
     await user.click(button(/^Stay up later/))
     expect(dialog().getByText("On time after these")).toBeTruthy()
+  })
+})
+
+describe("everything late is there, and nothing fits that doesn't", () => {
+  it("two of one title are two things", async () => {
+    await open({ triage: triage({ Reading: 5 }, [option("Move Club", 3)], { late_ids: [1, 2], late_items: [item(1, "Reading", 2), item(2, "Reading", 3)] }) })
+    expect(await screen.findByText("2 things won’t make it")).toBeTruthy()
+    expect(dialog().getByText(/^Late now: Reading \(2h\), Reading \(3h\)\. /)).toBeTruthy()
+    expect(dialog().getByText("5h late in all")).toBeTruthy()
+  })
+
+  it("work past a due that can slip is named, never “Everything fits”", async () => {
+    await open({ triage: triage({}, [], { slipping: [item(4, "Laundry", 26)] }) })
+    expect(await screen.findByText("Laundry is planned after it's due")).toBeTruthy()
+    expect(dialog().getByText("Nothing that has to be on time is late, so nothing has to give.")).toBeTruthy()
+    expect(dialog().queryByText(/Everything fits|Nothing is going late/)).toBeNull()
+  })
+
+  it("several are counted, with how each stands", async () => {
+    await open({ triage: triage({}, [], { slipping: [item(4, "Laundry", 26), item(5, "Call Sam", 0, { planned: false, waits_for: "Laundry" })] }) })
+    expect(await screen.findByText("2 to-dos past their due, 1 not planned")).toBeTruthy()
+    const rows = dialog().getAllByRole("listitem").map((r) => r.textContent)
+    expect(rows).toEqual([expect.stringMatching(/^Laundry.*planned about 1 day late$/), expect.stringMatching(/^Call Sam.*not planned · waits for Laundry$/)])
+  })
+
+  it("beside late work, they're said after it", async () => {
+    await open({ triage: triage({ Essay: 9 }, [option("Move Club", 3)], { slipping: [item(4, "Laundry", 26)] }) })
+    expect(await screen.findByText("Essay won’t make it")).toBeTruthy()
+    expect(dialog().getByText("Also, Laundry is planned after it's due.")).toBeTruthy()
+  })
+
+  it("with neither, everything fits", async () => {
+    await open({ triage: triage({}) })
+    expect(await screen.findByText("Everything fits")).toBeTruthy()
+    expect(dialog().getByText("Nothing is going late.")).toBeTruthy()
+  })
+})
+
+describe("two options that read the same are two options", () => {
+  const twins = () => [1, 2].map((id) => option("Skip Standup", id, { skip_title: "Standup", steps: [{ command: "skip", input: { id } }] as never }))
+  it("one event skipped leaves the other to answer", async () => {
+    const { user, sent } = await open({ triage: triage({ Essay: 9 }, twins()) })
+    await user.click((await dialog().findAllByRole("button", { name: "Skip" }))[0])
+    await waitFor(() => expect(sent("skip").map((s) => s.body)).toEqual([{ id: 1 }]))
+    expect(dialog().getAllByRole("button", { name: "Skip" }).map((b) => b.hasAttribute("disabled"))).toEqual([true, false])
+  })
+  it("in Lighten too", async () => {
+    const same = [1, 2].map((id) => ({ action: "Move Club", steps: [{ command: "edit", input: { id } }], hours_moved: 2, side_effects: [] }))
+    const { user, sent } = await open({ lighten: { options: same } }, "lighten")
+    await user.click((await dialog().findAllByRole("button", { name: /^Move Club/ }))[1])
+    await user.click(button(/^Apply/))
+    await waitFor(() => expect(sent("edit").map((s) => s.body)).toEqual([{ id: 2 }]))
+  })
+  it("one ticked is the only one applied", async () => {
+    const same = [1, 2].map((id) => option("Move Club", id, { steps: [{ command: "edit", input: { id } }] as never }))
+    const { user, sent } = await open({ triage: triage({ Essay: 9 }, same) })
+    await user.click((await dialog().findAllByRole("button", { name: /^Move Club/ }))[1])
+    await user.click(button(/^Apply/))
+    await waitFor(() => expect(sent("edit").map((s) => s.body)).toEqual([{ id: 2 }]))
   })
 })
 

@@ -35,6 +35,7 @@ import { WhatIfBar } from "@/whatif/WhatIfPanel"
 import { BreaksButton } from "@/breaks/BreaksButton"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
+import { slippingLine, slippingSaid } from "@/lib/slipping"
 import { BreakLane } from "@/breaks/BreakLane"
 
 export type { View }
@@ -402,15 +403,11 @@ function Attention({ first, days }: { first: string; days: number }) {
   // Soft deadlines slipping, and work due soon with no time for it: less urgent than late work, still said.
   const slipping = status?.slipping ?? []
   if (slipping.length) {
-    const unplanned = slipping.filter((i) => i.planned === false).length
-    const text =
-      slipping.length === 1
-        ? `${slipping[0].title} ${slipping[0].planned === false ? "isn't planned before it's due" : "is planned after it's due"}`
-        : `${slipping.length} to-dos past their due${unplanned ? `, ${unplanned} not planned` : ""}`
+    const text = slippingSaid(slipping)
     const list = slipping.map((i) => ({
       key: i.item_id,
       title: i.title,
-      sub: `${i.due ? `due ${when(i.due, today)} · ` : ""}${i.planned === false ? "not planned" : `planned about ${lateBy(i.hours)} late`}${i.waits_for ? ` · waits for ${i.waits_for}` : ""}`,
+      sub: slippingLine(i, today),
       onOpen: () => navigate(`/todo?item=${i.item_id}`),
     }))
     // To the to-dos themselves: what gives is worked out for hard deadlines only, and said "Everything fits" of these

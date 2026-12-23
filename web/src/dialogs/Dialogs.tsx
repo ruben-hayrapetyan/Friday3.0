@@ -12,6 +12,7 @@ import { ChangeList } from "@/components/ChangeList"
 import { because } from "@/lib/changes"
 import { clockSpan, dur, lateBy, weekday, when } from "@/lib/format"
 import { hoursSaid, overSentence } from "@/lib/load"
+import { slippingLine, slippingSaid } from "@/lib/slipping"
 import { nextBlocks } from "@/lib/todo"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
@@ -346,6 +347,10 @@ function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
   )
 }
 
+/** An option by what it does, not only its words: two events of one name on one day read the same (24 Dec: ticking one
+ * applied both, and skipping one marked the other skipped). */
+const optionKey = (o: { action: string; steps: unknown }) => `${o.action} ${JSON.stringify(o.steps)}`
+
 /** What picking an option did, said, with its Undo: in What if it's tried, not made. */
 function saidOf(did: Together, what: string): string {
   return did.staged.length && !did.ids.length ? `In What if: ${what}` : what
@@ -356,13 +361,14 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
   const triage = useQuery({ queryKey: ["triage"], queryFn: () => query("triage"), staleTime: 0 })
   const client = useQueryClient()
   const toast = useToast()
-  const [chosen, setChosen] = useState<string[]>([])
+  const { today } = useShell()
+  const [chosen, setChosen] = useState<string[]>([]) // options, by `optionKey`
   const [said, setSaid] = useState<Record<string, Said>>({}) // the events answered, by option
-  const say = (action: string, to: Said | null) =>
+  const say = (o: Schemas["TriageOption"], to: Said | null) =>
     setSaid((was) => {
       const next = { ...was }
-      if (to) next[action] = to
-      else delete next[action]
+      if (to) next[optionKey(o)] = to
+      else delete next[optionKey(o)]
       return next
     })
   // Only an answer worked out since it opened: the last one's options stood ready to tick for the seconds the new one
@@ -372,11 +378,13 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
   const failed = triage.isError && !triage.isFetching
   // how long after its due each thing finishes, never hours of work (23 Dec, the audit: "45.5 h of work won't make it",
   // of a 30-minute report)
-  const lateOnes = Object.entries(data?.late ?? {})
-  const late = lateOnes.reduce((s, [, h]) => s + h, 0)
+  const lateOnes = data?.late_items ?? []
+  const late = lateOnes.reduce((s, i) => s + i.hours, 0)
+  // past a due that can slip: never "Everything fits" (23 Dec, the audit)
+  const slipping = data?.slipping ?? []
   const options = data?.options ?? []
-  const picked = options.filter((o) => chosen.includes(o.action)) // what's still offered of what you ticked
-  const counted = options.filter((o) => picked.includes(o) || said[o.action] === "skipped")
+  const picked = options.filter((o) => chosen.includes(optionKey(o))) // what's still offered of what you ticked
+  const counted = options.filter((o) => picked.includes(o) || said[optionKey(o)] === "skipped")
   const saved = Math.min(late, counted.reduce((s, o) => s + o.late_hours_saved, 0))
   const best = options.reduce<Schemas["TriageOption"] | null>((b, o) => (!b || o.late_hours_saved > b.late_hours_saved ? o : b), null)
   // An option may take several commands (a night override per day); they apply, and undo, together.
@@ -396,23 +404,23 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
   // "I'm going": never offered again. Said on the row at once; the options are worked out again
   // behind it.
   const going = async (o: Schemas["TriageOption"]) => {
-    say(o.action, "going")
+    say(o, "going")
     try {
       const out = await command("event_going", { title: o.skip_title as string })
       toast({ message: out.result.message ?? `Won’t suggest skipping ${o.skip_title}` })
     } catch (error) {
-      say(o.action, null)
+      say(o, null)
       toast({ message: errorWords(error), tone: "error" })
     }
     client.invalidateQueries({ queryKey: ["triage"] })
   }
   // Skipping it this time: done at once, with an undo.
   const skip = async (o: Schemas["TriageOption"]) => {
-    say(o.action, "working")
+    say(o, "working")
     const did = await runTogether(client, toast, o.steps)
-    if (!did) return say(o.action, null)
-    say(o.action, "skipped")
-    toast({ message: saidOf(did, `${o.action}: it stays on your calendar`), action: { label: "Undo", run: async () => (await undoTogether(client, toast, did)) && say(o.action, null) } })
+    if (!did) return say(o, null)
+    say(o, "skipped")
+    toast({ message: saidOf(did, `${o.action}: it stays on your calendar`), action: { label: "Undo", run: async () => (await undoTogether(client, toast, did)) && say(o, null) } })
     client.invalidateQueries({ queryKey: ["plan"] })
   }
   return (
@@ -420,10 +428,10 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
       <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
           <H size={26} style={{ lineHeight: 1.05 }}>
-            {working ? "Working out what could give" : !data ? "Couldn’t work out what could give" : lateOnes.length > 1 ? `${lateOnes.length} things won’t make it` : late ? `${lateOnes[0][0]} won’t make it` : "Everything fits"}
+            {working ? "Working out what could give" : !data ? "Couldn’t work out what could give" : lateOnes.length > 1 ? `${lateOnes.length} things won’t make it` : late ? `${lateOnes[0].title} won’t make it` : slipping.length ? slippingSaid(slipping) : "Everything fits"}
           </H>
           <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>
-            {late ? `Late now: ${lateOnes.map(([t, h]) => `${t} (${lateBy(h)})`).join(", ")}. Each option was tried on a copy of your plan.` : working ? "Trying options…" : data ? "Nothing is going late." : ""}
+            {late ? `Late now: ${lateOnes.map((i) => `${i.title} (${lateBy(i.hours)})`).join(", ")}. Each option was tried on a copy of your plan.` : working ? "Trying options…" : slipping.length ? "Nothing that has to be on time is late, so nothing has to give." : data ? "Nothing is going late." : ""}
           </span>
         </div>
         <Close onClose={onClose} />
@@ -439,6 +447,19 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       )}
+      {late > 0 && slipping.length > 0 && <span style={{ fontSize: 13, color: "var(--color-neutral-300)" }}>Also, {slippingSaid(slipping)}.</span>}
+      {!late && slipping.length > 0 && (
+        <ul style={{ display: "flex", flexDirection: "column", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
+          {slipping.map((i) => (
+            <li key={i.item_id} style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <span style={{ fontWeight: 500 }}>{i.title}</span>
+              <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
+                {slippingLine(i, today)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {failed && <NoAnswer error={triage.error} again={() => void triage.refetch()} />}
       {/* nothing tried helps: said so, and where to go from here (20 Nov, a user's notes: "Pick what gives" over nothing) */}
       {late > 0 && !options.length && (
@@ -453,17 +474,17 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
           </span>
           {options.map((o) =>
             o.skip_title ? (
-              <SkipRow key={o.action} option={o} said={said[o.action]} onSkip={() => skip(o)} onGoing={() => going(o)} />
+              <SkipRow key={optionKey(o)} option={o} said={said[optionKey(o)]} onSkip={() => skip(o)} onGoing={() => going(o)} />
             ) : (
             <button
-              key={o.action}
-              onClick={() => toggle(o.action)}
-              aria-pressed={chosen.includes(o.action)}
+              key={optionKey(o)}
+              onClick={() => toggle(optionKey(o))}
+              aria-pressed={chosen.includes(optionKey(o))}
               disabled={o.late_hours_saved <= 0}
               className="fr-plain fr-hover"
-              style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: chosen.includes(o.action) ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined }}
+              style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: chosen.includes(optionKey(o)) ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined }}
             >
-              <Box on={chosen.includes(o.action)} />
+              <Box on={chosen.includes(optionKey(o))} />
               <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
                 <span style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 500 }}>
                   {o.action}
@@ -513,7 +534,7 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
   const [applying, setApplying] = useState(false)
   const data = ways.isFetchedAfterMount ? ways.data : undefined // as in what gives: never the last answer's options
   const options = data?.options ?? []
-  const picked = options.filter((o) => chosen.includes(o.action))
+  const picked = options.filter((o) => chosen.includes(optionKey(o)))
   const after = planned - picked.reduce((s, o) => s + o.hours_moved, 0)
   const toggle = (a: string) => setChosen(chosen.includes(a) ? chosen.filter((x) => x !== a) : [...chosen, a])
   const apply = async () => {
@@ -561,13 +582,13 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
           </span>
           {options.map((o) => (
             <button
-              key={o.action}
-              onClick={() => toggle(o.action)}
-              aria-pressed={chosen.includes(o.action)}
+              key={optionKey(o)}
+              onClick={() => toggle(optionKey(o))}
+              aria-pressed={chosen.includes(optionKey(o))}
               className="fr-plain fr-hover"
-              style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: chosen.includes(o.action) ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined }}
+              style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: chosen.includes(optionKey(o)) ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined }}
             >
-              <Box on={chosen.includes(o.action)} />
+              <Box on={chosen.includes(optionKey(o))} />
               <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
                 <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{o.action}</span>
                 <span style={{ fontSize: 12, color: "var(--color-neutral-400)", textWrap: "pretty" }}>{o.side_effects?.join("; ") || "Nothing else changes."}</span>
