@@ -6,13 +6,18 @@
 // added here is a calendar served on this machine, and nothing reaches a real service.
 
 import { screen, waitFor, within } from "@testing-library/react"
-import { afterAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { friday, openFriday, waitForSent } from "@/test/friday"
-import { openIntegration, standIn } from "./screen.test.helpers"
+import { answer, openIntegration, standIn } from "./screen.test.helpers"
 
 const ICS = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Friday tests//EN", "BEGIN:VEVENT", "UID:hw1@test", "DTSTAMP:20261101T000000Z", "DTSTART:20261120T170000Z", "DTEND:20261120T180000Z", "SUMMARY:Essay 2 due", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n")
 const calendar = await standIn((req) => (req.url?.endsWith(".ics") ? { text: ICS, type: "text/calendar" } : undefined))
 afterAll(() => calendar.close())
+
+const undo: (() => void)[] = []
+afterEach(() => {
+  while (undo.length) undo.pop()!()
+})
 
 type Source = { id: number; kind: string; name: string; enabled: boolean; service?: string | null }
 const sources = async () => ((await friday.q<{ sources: Source[] }>("inbox")).sources ?? []).filter((s) => s.enabled)
@@ -298,9 +303,31 @@ describe("Gmail by app password", () => {
     // kept in the boxes to correct
     expect((within(dialog).getByRole("textbox", { name: "Gmail address" }) as HTMLInputElement).value).toBe("alex@gmail.com")
   })
+
+  it("goes on reading with the switch of Google's own connection off (23 Dec, the audit)", async () => {
+    // that switch stopped every mailbox, and the others still said Reading; it's Google's connection's alone now
+    const gmail = (await friday.q<{ gmail: object }>("settings")).gmail
+    await friday.c("settings_set", { key: "gmail", value: { ...gmail, enabled: false } })
+    undo.push(answer("gmail_app_accounts", () => ({ json: ["alex@gmail.com"] })))
+    const { dialog } = await openBox("Gmail, Connected")
+    expect(await within(dialog).findByText("alex@gmail.com")).toBeTruthy()
+    expect(within(dialog).queryByText("Paused")).toBeNull()
+    expect(within(dialog).getByRole("textbox", { name: "Words" })).toBeTruthy() // which mail it reads
+    await friday.c("settings_set", { key: "gmail", value: gmail })
+  })
 })
 
 describe("mail by app password (C99)", () => {
+  it("says when a mailbox can't be read, on its box and beside its address (23 Dec, the audit: it said Reading)", async () => {
+    const why = "iCloud Mail didn't accept the app password: make a new one and connect it again"
+    undo.push(answer("mail_app_accounts", () => ({ json: [{ provider: "icloud", name: "iCloud Mail", address: "alex@icloud.com", last_sync: null, last_error: why }] })))
+    const { dialog } = await openBox("iCloud Mail, Needs a look")
+    expect(within(dialog).getByText(why)).toBeTruthy()
+    expect(within(dialog).queryByText("Reading alex@icloud.com")).toBeNull()
+    expect(within(dialog).getByText("alex@icloud.com")).toBeTruthy()
+    expect(within(dialog).getByRole("button", { name: "Stop reading" })).toBeTruthy()
+  })
+
   it("iCloud Mail says its steps and connects only with an address and a password", async () => {
     const { user, dialog } = await openBox("iCloud Mail")
     expect(within(dialog).getByText(/App-Specific Passwords/)).toBeTruthy()
