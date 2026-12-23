@@ -634,22 +634,27 @@ class Parser:
 
     def fixed_at(self, i: int, when: When, used: int) -> int:
         """A fixed item from `when`; its length is the time range it was given (`3-4pm`), a following `for DUR`,
-        or a bare `DUR`. A second time never replaces the first: it stays in the title (the audit, 23 Dec)."""
-        if self.timed or when.minute is None:
+        or a bare `DUR`. A second time never replaces the first: it stays in the title (the audit, 23 Dec), its length
+        with it."""
+        if when.minute is None:
             return 0
-        length = None
+        length = timed_length = None
         if span := parse_time_range(self.words[i + used - 1]):
             length = span[1] - span[0]
         elif i + used + 1 < len(self.words) and self.words[i + used] == "for":
             length = parse_duration(self.words[i + used + 1])
             if length is not None:
                 used += 2
-                self.timed_length = length
+                timed_length = length
         elif i + used < len(self.words) and BARE_LENGTH.match(self.words[i + used]):
             length = parse_duration(self.words[i + used])
             if length is not None:
                 used += 1
-                self.timed_length = length
+                timed_length = length
+        if self.timed:
+            self.title_at += range(i, i + used)
+            return used
+        self.timed_length = timed_length
         if length is None:
             length = DEFAULT_FIXED_LENGTH_MIN
             self.result.warnings.append(NO_LENGTH)
@@ -1026,23 +1031,33 @@ def units(minutes: int) -> int:
     return math.ceil(minutes / UNIT_MIN)
 
 
+def time_range(fields: dict[str, Any], first: str, last: str) -> str:
+    """`at 2026-10-24 15:00-15:45`; when a range can't say it, an event's has `for 45m`, and a window's is ""."""
+    if first not in fields or last not in fields:
+        return ""
+    start, end = datetime.fromisoformat(fields[first]), datetime.fromisoformat(fields[last])
+    minute, length = start.hour * 60 + start.minute, (end - start) // timedelta(minutes=1)
+    if parse_time_range(said := f"{start:%H:%M}-{end:%H:%M}") == (minute, minute + length):
+        return f"at {start:%Y-%m-%d} {said}"
+    return f"at {start:%Y-%m-%d %H:%M} for {length}m" if first == "start_local" else ""
+
+
 def format_line(fields: dict[str, Any]) -> str:
-    """A quick-add line that parses back to the same fields."""
-    parts = [fields.get("title", "")]
+    """A quick-add line that parses back to the same fields. Its own time comes first: one left in the title, "flight
+    sat 5pm", is a second time there too."""
+    parts = [time_range(fields, "start_local", "end_local")] if "start_local" in fields else []
+    sized = "duration_units" in fields or "min_units" in fields  # a range with a length of its own is a window
+    flexible = sized or fields.get("preset") in FLEXIBLE_KINDS
+    window = time_range(fields, "release_local", "due_local") if flexible else ""
+    parts += [window, fields.get("title", "")]
     if "area" in fields:
         parts.append("#" + fields["area"].replace(" ", ""))
     parts += [f"+{tag}" for tag in fields.get("tags", [])]
     if "preset" in fields:
         parts.append("/" + fields["preset"].lower().replace(" ", "-"))
-    if "start_local" in fields:
-        start, end = (
-            datetime.fromisoformat(fields["start_local"]),
-            datetime.fromisoformat(fields["end_local"]),
-        )
-        parts.append(f"at {start:%Y-%m-%d %H:%M} for {(end - start) // timedelta(minutes=1)}m")
-    if "release_local" in fields:
+    if "release_local" in fields and not window:
         parts.append(f"from {datetime.fromisoformat(fields['release_local']):%Y-%m-%d %H:%M}")
-    if "due_local" in fields:
+    if "due_local" in fields and not window:
         parts.append(f"due {datetime.fromisoformat(fields['due_local']):%Y-%m-%d %H:%M}")
     if fields.get("amount") == "elastic":
         parts.append(f"~{fields['min_units'] * UNIT_MIN}m-{fields['max_units'] * UNIT_MIN}m")

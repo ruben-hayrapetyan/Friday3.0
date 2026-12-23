@@ -80,6 +80,20 @@ def test_a_second_time_stays_in_the_title_and_never_replaces_the_first(text: str
     assert times(text)[:2] == (title, start)
 
 
+@pytest.mark.parametrize(
+    ("text", "title", "end"),
+    [
+        ("review sat 3pm 45m at sat 9am for 90m", "review at sat 9am for 90m", "2026-12-26T15:45"),
+        ("review at sat 9am for 90m sat 3pm 45m", "review sat 3pm 45m", "2026-12-26T10:30"),
+        ("review sat 3pm sat 5pm 2h", "review sat 5pm 2h", "2026-12-26T16:00"),
+    ],
+)
+def test_a_second_times_length_stays_with_it(text: str, title: str, end: str) -> None:
+    """23 Dec, a generated line: the second time's 90 minutes were the to-do's, in a window of 45."""
+    fields = quick(text)
+    assert (fields["title"], fields.get("end_local")) == (title, end) and "duration_units" not in fields
+
+
 @pytest.mark.parametrize("day", ["tomorrow", "fri", "12/30"])
 def test_a_time_with_its_own_day_keeps_it(day: str) -> None:
     """23 Dec: the day said before took it: the party was tomorrow, and "sat" gone without a word."""
