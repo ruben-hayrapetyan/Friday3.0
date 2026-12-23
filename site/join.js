@@ -242,6 +242,7 @@
       ticket.classList.add("torn");
     });
     at(700, function () { shown = true; go(); });
+    at(1250, function () { stub.style.display = "none"; }); // fallen (1.15s, join.css): it stayed lying over the page (23 Dec)
   }
   $("accept").addEventListener("click", accept);
 

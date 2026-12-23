@@ -47,6 +47,20 @@ def css_rules(name: str) -> list[tuple[str, str]]:
 # The invite page
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_torn_stub_is_gone_once_it_has_fallen(tmp_path: Path, width: int) -> None:
+    """It stayed where it landed: under the page's end on a computer, over the cards and their buttons on a phone."""
+    steps = [
+        OPENED,
+        {"click": "#accept"},
+        {"wait": 1100, "see": "shows($('#stub'))"},
+        {"wait": 400, "see": "shows($('#stub'))"},
+    ]
+    assert invite(tmp_path, steps, {"/test/invite": [OK], "/test/accept": [YOURS]}, width=width) == [True, False]
+    drop = re.search(r"\.stub\.falling \{ animation: drop ([\d.]+)s", (SITE / "join.css").read_text())
+    assert drop and float(drop[1]) <= 1.2  # it's hidden after the fall, not during it
+
+
 def test_too_many_passes_says_what_to_do_on_a_mac_and_shows_how(tmp_path: Path) -> None:
     """It spoke of install lines, which only Linux has."""
     limited = {"status": 429, "body": {"state": "limited"}}
