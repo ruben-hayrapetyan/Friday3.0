@@ -145,7 +145,7 @@ export function Search() {
   return (
     <div className="fr-scrim" style={{ zIndex: 40, alignItems: "flex-start", padding: "90px 24px 24px", background: "color-mix(in srgb, #05070b 50%, transparent)" }}>
       <div onClick={close} style={{ position: "absolute", inset: 0 }} />
-      <div role="dialog" aria-modal="true" aria-label="Search" className="fr-float" style={{ position: "relative", width: "min(620px, 100%)", maxHeight: "calc(100% - 40px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div role="dialog" aria-modal="true" data-search aria-label="Search" className="fr-float" style={{ position: "relative", width: "min(620px, 100%)", maxHeight: "calc(100% - 40px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", boxShadow: "inset 0 -1px 0 color-mix(in srgb, var(--color-text) 7%, transparent)" }}>
           <Icon name="magnifying-glass" size={18} style={{ color: "var(--color-neutral-400)" }} />
           <input
