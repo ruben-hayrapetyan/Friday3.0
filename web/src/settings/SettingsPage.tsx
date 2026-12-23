@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Navigate, NavLink, useNavigate, useParams } from "react-router"
 import { H, Icon, useMenuClose } from "@/components/fr/controls"
 import { useStatus } from "@/hooks/queries"
+import { useMenuPlace } from "@/lib/menuPlace"
 import { AdvancedSection } from "./Advanced"
 import { Appearance } from "./Appearance"
 import { CalendarsSection } from "./CalendarsSection"
@@ -185,11 +186,13 @@ const ANSWERS: [string, string][] = [
 
 /** Setup's questions again: all of them, or one, changed alone and saved. */
 function SetupAnswers({ onAll }: { onAll: () => void }) {
-  const { openSetup } = useShell()
+  const { openSetup, layout } = useShell()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const escape = useMenuClose(open, setOpen, box, opener)
+  useMenuPlace(open && layout.tight, box, menu, Infinity) // a phone's title row clips what hangs from it (23 Dec, the audit)
   return (
     <span ref={box} onKeyDown={escape} style={{ position: "relative" }}>
       <button ref={opener} className="btn btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open} title="Your day, load, free time and calendars">
@@ -200,7 +203,7 @@ function SetupAnswers({ onAll }: { onAll: () => void }) {
       {open && (
         <>
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 20 }} />
-          <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 21, display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 90px)", overflowY: "auto", minWidth: 240, padding: 6, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "var(--shadow-lg, 0 8px 24px rgb(0 0 0 / 18%))" }}>
+          <div ref={menu} role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 21, display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 90px)", overflowY: "auto", minWidth: 240, padding: 6, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "var(--shadow-lg, 0 8px 24px rgb(0 0 0 / 18%))" }}>
             {ANSWERS.map(([step, label]) => (
               <button key={step} role="menuitem" className="fr-plain fr-hover" onClick={() => (setOpen(false), openSetup(step))} style={{ textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)" }}>
                 {label}

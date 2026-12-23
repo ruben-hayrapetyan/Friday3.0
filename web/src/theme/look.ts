@@ -83,7 +83,7 @@ export const NEUTRAL = { 100: 92, 200: 84, 300: 74, 400: 66, 500: 60, 600: 46, 7
 
 export const PAPER = { light: ["#eceee9", "#fbfbf8", "#1a1d1c"], dark: ["#0f1113", "#1a1d20", "#e8ebe7"] } as const
 // The reserved red (now and overdue) and the gold mark (attention), per appearance.
-const NOW = { light: "#c7332a", dark: "#ee6a5e" }
+export const NOW = { light: "#c7332a", dark: "#ee6a5e" }
 const MARK = { light: "#b08423", dark: "#d8a94a" }
 
 export const FACES = {
@@ -185,6 +185,7 @@ export function applyLook(look: Look): void {
   document.body.style.background = bg
   root.background = bg
   root.colorScheme = light ? "light" : "dark"
+  document.documentElement.dataset.theme = light ? "light" : "dark" // what `dark:` in a class goes by (index.css)
   set("--fr-backdrop", "var(--color-bg)")
   applyChrome(look, light)
   applyGlowAndType(look, light)

@@ -3,9 +3,11 @@ and sent by the job, the next sync finds nothing new, and a new event lands in t
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from googleapiclient.errors import HttpError
 
 from friday.commands.eventwrites import write_events
 from friday.commands.fetching import sync
@@ -120,7 +122,10 @@ def test_a_new_event_stays_in_friday_without_a_calendar_named(app: App) -> None:
 
 
 def test_a_failing_write_is_tried_again_then_reported(app: App) -> None:
-    from friday.commands.eventwrites import MAX_TRIES, failed_writes
+    # refused by Google each time; one the connection lost was given up the same way until 23 Dec, and now waits as
+    # long as it takes (test_a_change_reaches_its_calendar.py)
+    from friday.commands.unsent import failed_writes
+    from friday.planner.hidden import MAX_TRIES
 
     google = lecture()
     read(app, google)
@@ -131,15 +136,15 @@ def test_a_failing_write_is_tried_again_then_reported(app: App) -> None:
             return self
 
         def patch(self, **_: object) -> "Down":
-            raise ConnectionError("Google is down")
+            raise HttpError(SimpleNamespace(status=400, reason="Bad Request"), b"{}")
 
     for _ in range(MAX_TRIES):
         assert write_events(app.conn, app.now_utc, google=Down()) == 0
     assert app.table("event_writes")[0]["tries"] == MAX_TRIES
     # in words, with what Friday does about it (8 Nov), the exception in the log
     assert failed_writes(app.conn) == [
-        "Couldn't save Renamed to Google (The calendar couldn't be reached. Friday tries again by itself; if it lasts, "
-        "check the address in Settings.)"
+        "Couldn't save Renamed to Google: the calendar said no (400); the details are in Settings → Advanced → "
+        "Diagnose. Friday has stopped trying; change it again to try once more."
     ]
     assert write_events(app.conn, app.now_utc, google=google) == 0  # given up: not tried again
 

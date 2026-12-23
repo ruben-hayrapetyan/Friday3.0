@@ -20,6 +20,7 @@ from friday.engine.compile import first_chunk_units
 from friday.engine.problem import EngineItem
 from friday.planner.ongoing import ONGOING, carried_minutes, priorities
 from friday.planner.service import replan
+from friday.planner.snapshot import take_snapshot
 from friday.planner.store import kv_get
 from tests.commands.helpers import TZ, App, new_app
 
@@ -95,6 +96,31 @@ def test_only_ongoing_projects_carry_and_only_once_their_week_closed(app: App) -
     closed = parse_utc(first["due_utc"]) + 60
     assert carried_minutes(app.conn, closed) == {second["id"]: round(0.5 * (240 - 60))}
     assert not any(r["series_id"] == plain for r in app.table("items") if r["id"] in carried_minutes(app.conn, closed))
+
+
+def test_sundays_time_not_yet_reviewed_isnt_carried_as_missed(app: App) -> None:
+    """23 Dec, the audit: a past block counts as done everywhere until you review it, but Monday's hours were raised by
+    Sunday's, and fell again on Tuesday once Sunday was closed."""
+    series = guitar(app, hours=1, carry=1)
+    first, second = weeks(app, series)[:2]
+    app.at("2026-11-15T09:00")  # Sunday, the week's last day
+    replan(app.conn, app.now_utc)
+    spans = [
+        (parse_utc(b["start_utc"]), parse_utc(b["end_utc"])) for b in app.table("blocks") if b["item_id"] == first["id"]
+    ]
+    assert sum(b - a for a, b in spans) >= 60  # the whole hour, all of it on Sunday
+    app.at("2026-11-16T09:00")
+    assert take_snapshot(app.conn, app.now_utc).carried == {}  # it was the whole hour again
+    [card] = [p for p in app.do("ongoing_projects") if p["id"] == series]
+    assert (card["week"]["target_min"], card["week"]["carried_min"]) == (60, 0)
+    assert second["id"] == card["week"]["item_id"]
+    # and the card says why nothing carries: last week read 0 done beside it
+    assert card["past"][-1]["done_min"] >= 60
+    # said not to have happened, it wasn't done, and carries
+    for start, _ in spans:
+        app.do("settle", block_key=f"T{first['id']}@{to_local(start, TZ):%Y-%m-%dT%H:%M}", status="not_done")
+    [card] = [p for p in app.do("ongoing_projects") if p["id"] == series]
+    assert (card["past"][-1]["done_min"], card["week"]["carried_min"]) == (0, 60)
 
 
 def test_a_paused_week_isnt_short(app: App) -> None:

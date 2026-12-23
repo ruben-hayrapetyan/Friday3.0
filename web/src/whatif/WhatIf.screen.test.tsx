@@ -1,8 +1,10 @@
 // What if over Alex's sample: started from the Plan menu, it's a mode the header says you're in; what you try is kept
 // beside the week rather than sent, planned with your week to say how it lands, and made real only on Keep.
-import { screen, waitFor, within } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
-import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { act, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, describe, expect, it, onTestFinished } from "vitest"
+import { runCommand } from "@/hooks/useCommand"
+import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
+import { stub } from "@/test/stub"
 import { whatIf } from "./store"
 
 afterEach(() => whatIf.stop())
@@ -91,6 +93,17 @@ describe("What if", () => {
     expect(sent.some((s) => s.name === "whatif_keep" || s.name === "rule_add")).toBe(false)
   })
 
+  it("a tried weekly event, changed in the drawer, still repeats (23 Dec, the audit)", async () => {
+    const { user } = await startWhatIf()
+    act(() => whatIf.stage("add", { title: "Yoga", when: "fixed", start: "2027-01-06T10:00", end: "2027-01-06T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" }))
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+    const title = (await screen.findByRole("textbox", { name: "Title" })) as HTMLInputElement
+    await user.clear(title)
+    await user.type(title, "Hot yoga")
+    await user.click(screen.getByRole("button", { name: "Update" }))
+    expect(whatIf.get().changes.map((c) => c.input)).toEqual([expect.objectContaining({ title: "Hot yoga", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })])
+  })
+
   it("hides the changes and shows them again from the header", async () => {
     const { user } = await startWhatIf()
     await user.click(screen.getByRole("button", { name: "Hide the changes" }))
@@ -100,5 +113,79 @@ describe("What if", () => {
     expect(await screen.findByRole("textbox", { name: "Something to try" })).toBeTruthy()
     await user.click(within(bar()).getByRole("button", { name: "Leave" }))
     await waitFor(() => expect(screen.queryByRole("group", { name: "What if" })).toBeNull())
+  })
+})
+
+/** How it lands is answered at once by `answer` (none: it couldn't be planned), not planned: the first tests plan for
+ * real, and a plan left on its way holds one of the page's two turns for the next test (api/client.ts). */
+function lands(answer: (asked: unknown) => unknown = () => new Response("{}", { status: 503 })) {
+  const ready = stub("whatif_ready", () => ({ planned: true }))
+  const plans = stub("whatif", answer)
+  onTestFinished(() => (plans.restore(), ready.restore()))
+}
+
+// 23 Dec, the audit
+describe("What if, pressed and typed as people do", () => {
+  it("something to finish by a time is a to-do; a meal before a time, or a curly Don’t, is a rule", async () => {
+    lands() // how the words are taken, not how they land
+    const { user } = await startWhatIf()
+    await user.type(tryBox(), "finish essay by thu 5pm{Enter}")
+    expect(await screen.findByText("Add finish essay by thu 5pm")).toBeTruthy()
+    await waitFor(() => expect((tryBox() as HTMLInputElement).value).toBe(""))
+    await user.type(tryBox(), "lunch before 1pm")
+    expect(await screen.findByRole("button", { name: "Try rule" })).toBeTruthy() // said before it's pressed
+    await user.keyboard("{Enter}")
+    expect(await screen.findByText("Rule: lunch before 1pm")).toBeTruthy()
+    await waitFor(() => expect((tryBox() as HTMLInputElement).value).toBe(""))
+    await user.type(tryBox(), "Don’t work after 10pm")
+    expect(screen.getByRole("button", { name: "Try rule" })).toBeTruthy()
+    expect(within(bar()).getByText("· 2 changes")).toBeTruthy()
+  })
+
+  it("Keep pressed twice keeps once, and says it's keeping", async () => {
+    lands(async (asked) => {
+      const { start, end } = asked as { start: string; end: string }
+      return { plan: await friday.q("plan", { start, end }), changes: [{ said: "Add polish shoes", created: [990001], changed: [] }], verdict: "fits", said: "It fits" }
+    })
+    const { user } = await startWhatIf()
+    await user.type(tryBox(), "polish shoes ~15m{Enter}")
+    await waitFor(() => expect(within(bar()).getByText(/^(Fits|Tight|Late)$/)).toBeTruthy(), { timeout: 60_000 })
+    const keep = screen.getByRole("button", { name: /Keep it/ }) as HTMLButtonElement
+    await waitFor(() => expect(keep.disabled).toBe(false))
+    const slow = holdCommand("whatif_keep")
+    try {
+      const above = within(bar()).getByRole("button", { name: "Keep" })
+      await user.dblClick(keep)
+      await user.click(above)
+      const both = await screen.findAllByRole("button", { name: "Keeping…" })
+      expect(both).toHaveLength(2)
+      expect(both.every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
+      slow.release()
+      await waitFor(() => expect(screen.queryByRole("group", { name: "What if" })).toBeNull(), { timeout: 20_000 })
+    } finally {
+      slow.restore()
+    }
+    const items = await friday.q<{ title: string }[]>("items")
+    expect(items.filter((i) => i.title === "polish shoes")).toHaveLength(1)
+  }, 90_000)
+
+  it("a break isn't saved for real under “Nothing is saved”: it's held back, and says so", async () => {
+    const { client } = await startWhatIf()
+    const said: string[] = []
+    const out = await runCommand(client, (t) => said.push(t.message), "vacation_add", { start: "2027-03-01", end: "2027-03-03" } as never)
+    expect(out).toBeUndefined()
+    expect(said).toEqual([expect.stringMatching(/What if can’t try a break/)])
+    expect(sent.some((s) => s.name === "vacation_add")).toBe(false)
+  })
+
+  it("a repeat it makes is said in words before the plan is ready", async () => {
+    lands()
+    await startWhatIf()
+    whatIf.stage("repeat", { id: 12, every: "rrule:FREQ=WEEKLY;BYDAY=FR" })
+    whatIf.stage("series_delete", { id: 4, from_id: 12 })
+    whatIf.stage("series_edit", { id: 4, every: "tue" })
+    expect(await screen.findByText("Make an event repeat")).toBeTruthy()
+    expect(screen.getByText("Delete a repeat, from one time on")).toBeTruthy()
+    expect(screen.getByText("Change a repeat")).toBeTruthy()
   })
 })

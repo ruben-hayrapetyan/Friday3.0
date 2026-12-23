@@ -1,0 +1,122 @@
+"""What's on now and next, said as the Plan page has it (23 Dec, the audit): a class a break pauses was "on now" in the
+Now bar while the plan drew it paused; a free event you work through hid everything planned before it ended; and the
+time left of what you're timing never went down. Monday 2026-10-19, New York."""
+
+from pathlib import Path
+
+import pytest
+
+from friday.planner.service import replan
+from tests.commands.helpers import App, new_app
+
+WED = "2026-10-21"
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> App:
+    return new_app(tmp_path)
+
+
+def event(app: App, title: str, start: str, end: str, **more) -> int:
+    return app.do("add", title=title, when="fixed", start=start, end=end, **more)["item"]["id"]
+
+
+def pinned(app: App, title: str, start: str, end: str, minutes: int) -> int:
+    item = app.do("add", title=title, duration_min=minutes, due="2026-10-23T17:00")["item"]["id"]
+    app.do("pin", id=item, start=start, end=end, kind="locked")
+    return item
+
+
+# A break
+
+
+def test_a_class_a_break_pauses_is_neither_on_now_nor_next(app: App) -> None:
+    app.do("add", title="CS 2110", when="fixed", start=f"{WED}T10:00", end=f"{WED}T11:00", every="wed")
+    app.do("vacation_add", name="Fall break", start=WED, end=WED)
+    dentist = event(app, "Dentist", f"{WED}T15:00", f"{WED}T16:00")  # a one-off stays
+    app.at(f"{WED}T09:30")
+    replan(app.conn, app.now_utc)
+    [held] = [f for f in app.do("plan", start=f"{WED}T04:00", end=f"{WED}T23:59")["fixed"] if f["title"] == "CS 2110"]
+    assert held["left_out"] == "paused"
+    for at in ("09:30", "10:30"):
+        now = app.at(f"{WED}T{at}").do("now")
+        assert now["current"] is None and now["current_source"] == "free"
+        assert now["next"]["item_id"] == dentist and now["free_until"] == f"{WED}T15:00"
+    now = app.at(f"{WED}T15:30").do("now")
+    assert now["current"]["item_id"] == dentist
+
+
+def test_a_timer_on_a_break_isnt_stopped_by_a_class_it_pauses(app: App) -> None:
+    app.do("add", title="CS 2110", when="fixed", start=f"{WED}T10:00", end=f"{WED}T11:00", every="wed")
+    app.do("vacation_add", name="Fall break", start=WED, end=WED)
+    essay = app.do("add", title="Essay", duration_min=120)["item"]["id"]
+    app.at(f"{WED}T09:30").do("start", id=essay)
+    assert app.do("now")["current"]["end"] == f"{WED}T11:30"
+
+
+# An event marked free, worked through
+
+
+def test_during_a_free_event_the_next_thing_planned_is_next_and_your_time_is_free(app: App) -> None:
+    fair = event(app, "Career fair", "2026-10-20T09:00", "2026-10-20T17:00", free=True)
+    essay = pinned(app, "Essay", "2026-10-20T11:00", "2026-10-20T12:00", 60)
+    seminar = event(app, "Seminar", "2026-10-20T13:00", "2026-10-20T14:00")
+    pinned(app, "Reading", "2026-10-20T18:00", "2026-10-20T19:00", 60)
+    app.at("2026-10-20T09:30")
+    replan(app.conn, app.now_utc)
+    now = app.do("now")
+    assert now["current"]["item_id"] == fair  # still shown: nothing else is on
+    assert (now["next"]["item_id"], now["next"]["start"]) == (essay, "2026-10-20T11:00")
+    assert (now["gap_minutes"], now["free_until"]) == (90, "2026-10-20T11:00")
+    now = app.at("2026-10-20T12:15").do("now")
+    assert (now["next"]["item_id"], now["free_until"]) == (seminar, "2026-10-20T13:00")
+
+
+def test_an_event_that_takes_your_time_still_ends_before_whats_next(app: App) -> None:
+    lab = event(app, "Lab", "2026-10-20T09:00", "2026-10-20T12:00")
+    essay = pinned(app, "Essay", "2026-10-20T12:00", "2026-10-20T13:00", 60)
+    app.at("2026-10-20T09:30")
+    replan(app.conn, app.now_utc)
+    now = app.do("now")
+    assert (now["current"]["item_id"], now["next"]["item_id"]) == (lab, essay)
+    assert now["gap_minutes"] == 0 and now["free_until"] is None
+
+
+# What you're timing
+
+
+def test_the_time_left_of_what_youre_timing_goes_down_and_runs_out(app: App) -> None:
+    """Not planned for now, an hour long: 60 minutes left at 9:00, 10 at 9:50, none at 10:30 (it read "1 h left" at
+    each, over a line saying "30m over")."""
+    pinned(app, "Math", "2026-10-19T13:00", "2026-10-19T14:00", 60)
+    essay = pinned(app, "Essay", "2026-10-20T10:00", "2026-10-20T11:00", 60)
+    replan(app.conn, app.now_utc)
+    app.do("start", id=essay)
+    for at, end in (("09:00", "10:00"), ("09:20", "10:00"), ("09:50", "10:00"), ("10:30", "10:30"), ("11:30", "11:30")):
+        now = app.at(f"2026-10-19T{at}").do("now")
+        assert (now["current"]["item_id"], now["current"]["end"]) == (essay, f"2026-10-19T{end}"), at
+        assert now["next"]["title"] == "Math", at
+
+
+def test_what_you_did_of_it_before_counts_and_a_class_still_stops_it(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=120)["item"]["id"]
+    app.do("start", id=essay)
+    app.at("2026-10-19T09:45").do("stop")
+    app.at("2026-10-19T12:00").do("start", id=essay)
+    app.at("2026-10-19T12:15")
+    assert app.do("now")["current"]["end"] == "2026-10-19T13:15"  # 45 min before, 15 now: an hour left
+    event(app, "Class", "2026-10-19T12:45", "2026-10-19T14:00")
+    assert app.do("now")["current"]["end"] == "2026-10-19T12:45"
+
+
+def test_what_fits_the_gap_says_how_much_of_it_a_goal_or_a_side_project_would_take(app: App) -> None:
+    """The command line's "Fits this gap" said 0 minutes for a goal: only a fixed length was looked at."""
+    app.do("series_add", title="Guitar", preset="Goal", amount="target", target_min=240, every="week")
+    app.do("add", title="Email", duration_min=30)
+    event(app, "Lab", "2026-10-19T11:00", "2026-10-19T23:00")
+    app.do("settings_set", key="executor", value={"swap_count": 5})
+    replan(app.conn, app.now_utc)
+    app.conn.execute("DELETE FROM blocks")  # an open gap until the lab, whatever the plan put there
+    now = app.do("now")
+    fits = {f["title"]: f["minutes"] for f in now["fits"]}
+    assert now["gap_minutes"] == 120 and fits["Email"] == 30 and 0 < fits["Guitar"] <= 120

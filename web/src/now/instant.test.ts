@@ -5,7 +5,8 @@ import type { Schemas } from "@/api/client"
 import { nowMin } from "@/hooks/useClock"
 import { fromMin } from "@/lib/time"
 import { mealsKey } from "@/hooks/queries"
-import { mealRoutine, started, stopped, timerStarted } from "./instant"
+import type { Item } from "@/api/client"
+import { itemEdited, mealRoutine, started, stopped, timerStarted, timerStopped } from "./instant"
 
 type Status = Schemas["StatusOut"]
 const timer = (item_id: number) => ({ item_id, title: `T${item_id}`, started: "2026-11-02T09:00", minutes: 5, elapsed_s: 300 })
@@ -23,6 +24,11 @@ describe("starting", () => {
   })
   it("never shows one thing twice", () => {
     expect(ids(started(status(2, [1]), 1, true))).toEqual({ timer: 1, alongside: [2] })
+  })
+  it("in place of one of several: only that one stops (23 Dec, the audit: they all did)", () => {
+    expect(ids(started(status(2, [1]), 3, false, null, 2))).toEqual({ timer: 3, alongside: [1] })
+    expect(ids(started(status(2, [1]), 3, false, null, 1))).toEqual({ timer: 3, alongside: [2] })
+    expect(ids(started(status(2, [1]), 1, false, null, 2))).toEqual({ timer: 1, alongside: [] }) // one already going beside it
   })
   it("from nothing, alongside is just a start", () => {
     expect(ids(started(status(null), 4, true))).toEqual({ timer: 4, alongside: [] })
@@ -93,10 +99,75 @@ describe("the Now bar the moment you start", () => {
     expect(now(other)?.current?.end).toBe(fromMin(nowMin() + 50))
   })
 
+  it("in place of one of several, as the page sends it", () => {
+    const client = planned()
+    client.setQueryData(["status"], status(7, [5]))
+    timerStarted(client, { id: 9, replaces: 7 })
+    expect(ids(client.getQueryData<Status>(["status"]) as Status)).toEqual({ timer: 9, alongside: [5] })
+  })
+
+  it("counts from now for the block you're in, not from when it was planned (23 Dec, the audit: \"Timing since 1pm\" beside 0:00)", () => {
+    const client = planned()
+    timerStarted(client, { id: 7 })
+    expect(now(client)).toMatchObject({ current: { item_id: 7, start: fromMin(nowMin()), end: "2026-11-22T15:00" }, current_source: "timer" })
+  })
+
   it("keeps what's on when it's the one started", () => {
     const client = planned()
     timerStarted(client, { id: 7 })
     expect(now(client)?.current).toMatchObject({ item_id: 7, title: "Math 1920 HW 11" })
+  })
+})
+
+// 23 Dec, the audit: with two things timed, Done or Pause on the one started last showed "Free until 4pm" (or the paused
+// one, with Resume) until the server answered, as if nothing were being timed.
+describe("the Now bar the moment one of two timers stops", () => {
+  const two = () => {
+    const client = new QueryClient()
+    client.setQueryData(["status"], status(2, [1]))
+    client.setQueryData(["now"], { current: { key: "T2@2026-11-02T09:00", item_id: 2, title: "T2", start: "2026-11-02T09:00", end: "2026-11-02T10:00", fixed: false }, current_source: "timer", next: null })
+    return client
+  }
+  const now = (client: QueryClient) => client.getQueryData<Schemas["NowOut"]>(["now"])
+
+  it("shows the one that goes on, whether that was Done or Pause", () => {
+    for (const done of [true, false]) {
+      const client = two()
+      timerStopped(client, { id: 2, done })
+      expect(now(client)).toMatchObject({ current: { item_id: 1, title: "T1", start: "2026-11-02T09:00", fixed: false }, current_source: "timer" })
+    }
+  })
+
+  it("stays on the one started last when the other stops, and is free after the last one's Done", () => {
+    const client = two()
+    timerStopped(client, { id: 1, done: true })
+    expect(now(client)?.current).toMatchObject({ item_id: 2 })
+    timerStopped(client, { done: true })
+    expect(now(client)?.current).toBeNull()
+  })
+})
+
+// 23 Dec, the audit: a to-do's name, due and kind changed at once; its tag, "Runs by itself", "After it's due" and
+// "Getting there" waited for the server, so the click looked as if it did nothing.
+describe("a to-do changed in its details", () => {
+  const changed = (input: object) => {
+    const client = new QueryClient()
+    const item = { id: 7, title: "Laundry", area: null, background: false, expires: false, pointless_late: false, buffer_before_min: 0, buffer_after_min: 0 } as unknown as Item
+    client.setQueryData(["item", 7], { item, blocks: [] })
+    client.setQueryData(["items"], [item, { ...item, id: 8 }])
+    itemEdited(client, { id: 7, ...input })
+    const list = client.getQueryData<Item[]>(["items"]) as Item[]
+    expect(list[1].area).toBeNull() // another's is left alone
+    expect(client.getQueryData<{ item: Item }>(["item", 7])?.item).toEqual(list[0])
+    return list[0]
+  }
+
+  it("shows its tag, running by itself, its margins and what it's worth late", () => {
+    expect(changed({ area: "Home" }).area).toBe("Home")
+    expect(changed({ background: true }).background).toBe(true)
+    expect(changed({ buffer_before_min: 15, buffer_after_min: 10 })).toMatchObject({ buffer_before_min: 15, buffer_after_min: 10 })
+    expect(changed({ expires: true })).toMatchObject({ expires: true, pointless_late: true })
+    expect(changed({ expires: false })).toMatchObject({ expires: false, pointless_late: false })
   })
 })
 

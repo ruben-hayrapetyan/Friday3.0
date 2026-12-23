@@ -5,17 +5,18 @@ import { useRef, useState } from "react"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { Icon, Menu } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
-import { spanOn } from "@/lib/ampm"
+import { dayStartMin } from "@/lib/dayStart"
 import { dur } from "@/lib/format"
-import { lastHour, recentDays } from "./workedTimes"
+import { lastHour, recentDays, workedSpan } from "./workedTimes"
 
+/** `now`: the local time now ("YYYY-MM-DDTHH:MM"). */
 export function LogWork({ itemId, title, today, now, onDone }: { itemId: number; title: string; today: string; now: string; onDone: () => void }) {
-  const guess = lastHour(now)
+  const guess = lastHour(now.slice(11, 16))
   const [day, setDay] = useState(today)
   const [from, setFrom] = useState(guess.from)
   const [to, setTo] = useState(guess.to)
   const log = useCommand("log", { label: () => `Logged time on ${title}` })
-  const span = spanOn(day, from, to)
+  const span = workedSpan(day, from, to, now, dayStartMin())
   const minutes = Math.max(0, (Date.parse(`${span.end}:00Z`) - Date.parse(`${span.start}:00Z`)) / 60000)
   // Once, however it's asked: Enter in a time, or the button (audit, 12 Nov: Enter on Log it logged the time twice, and
   // Enter on Cancel or the day logged it too).

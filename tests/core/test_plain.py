@@ -11,7 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from friday.core.plain import kept, plain, status_of, without_links
+from friday.core.plain import kept, passing, plain, status_of, without_links
 from tests.commands.helpers import App, new_app
 
 
@@ -47,9 +47,75 @@ class TestGlassBox:
     def test_each_status_is_said_with_what_to_do(self, status: int, who: str, words: str) -> None:
         assert words in plain(Http(status), who)
 
+    def test_googles_own_way_of_saying_slow_down(self) -> None:
+        # 23 Dec, the audit: Google says 403 for it, which read as a refusal, to be connected again
+        busy, refused = Http(403, "resp", "Rate Limit Exceeded"), Http(403, "resp", "Insufficient Permission")
+        assert "asked Friday to slow down (403" in plain(busy, "Google") and passing(busy)
+        assert "refused Friday's access (403)" in plain(refused, "Google") and not passing(refused)
+
     def test_a_retired_model_is_said_as_that(self) -> None:
         said = plain(Http(404, text="model: claude-x not found"), "The AI")
         assert "isn't offered any more" in said and "Settings → Integrations → AI" in said
+
+    @pytest.mark.parametrize(
+        "said",
+        [
+            "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade",
+            "Error code: 400 - {'error': {'message': 'Your credit balance is too low'}}",
+        ],
+    )
+    def test_an_account_out_of_credit_is_said_as_that(self, said: str) -> None:
+        """23 Dec, the audit: it said to choose another model, which fails the same way."""
+        words = plain(Http(400, text=said), "The AI")
+        assert (
+            words == "Your AI account is out of credit (400). Add some on the AI company's billing page; Friday "
+            "tries again by itself."
+        )
+        assert plain(Http(402, text=said), "The AI") == words.replace("400", "402")
+
+    @pytest.mark.parametrize(
+        ("status", "text", "words"),
+        [
+            (502, "<html><head><title>502 Bad Gateway</title></head>", "The AI had a problem on its side (502)."),
+            (500, "HTTP 500", "The AI had a problem on its side (500)."),
+            (401, "Unauthorized", "The AI refused the key (401)."),
+            (429, "You exceeded your current quota", "The AI asked Friday to slow down (429: too many requests)."),
+            (400, "Invalid image data", "The AI model won't take Friday's request (400)."),
+        ],
+    )
+    def test_another_services_refusal_is_said_in_words_too(self, status: int, text: str, words: str) -> None:
+        """23 Dec, the audit: an AI other than Anthropic's showed its page of HTML, "HTTP 500" or "Unauthorized"."""
+        from friday.ingest.llm import AIError
+
+        said = plain(AIError(status, text), "The AI")
+        assert said.startswith(words) and "<html" not in said and "HTTP 500" not in said
+        assert ("It said: You exceeded your current quota" in said) == (status == 429)  # its reason, when it gives one
+        assert ("It said: Invalid image data" in said) == (status == 400)
+
+    @pytest.mark.parametrize(
+        "said", ["Rate Limit Exceeded", "rateLimitExceeded", "domain: usageLimits", "Calendar usage limits exceeded."]
+    )
+    def test_googles_limit_is_not_a_refusal(self, said: str) -> None:
+        """23 Dec, the audit: a 403 for too many requests said to connect Google again."""
+        busy = Http(403, text=said)
+        words = plain(busy, "Google Calendar")
+        assert "asked Friday to slow down (403: too many requests). Friday waits and tries again by itself" in words
+        assert passing(busy)  # and it is tried again, as the words say
+
+    def test_a_calendar_you_can_only_read_is_said_as_that(self) -> None:
+        words = plain(Http(403, text="You need to have writer access to this calendar."), "Google Calendar")
+        assert (
+            words == "This calendar can only be read (403), so Friday can't write to it. Pick another calendar in "
+            "Settings → Integrations."
+        )
+        assert "Connect it again" in plain(Http(403, text="Forbidden"), "Google Calendar")
+
+    def test_a_command_that_isnt_signed_in_says_how_to(self) -> None:
+        said = plain(RuntimeError("claude exited 1: Not logged in · Please run /login"), "The AI")
+        assert (
+            said == "Claude Code isn't signed in. Run `claude` in a terminal and sign in; Friday tries again by itself."
+        )
+        assert plain(RuntimeError("claude exited 1: Invalid API key · Please run /login"), "The AI") == said
 
     def test_no_answer_and_unreadable_answers(self) -> None:
         assert "didn't answer in time" in plain(TimeoutError(), "Gmail")

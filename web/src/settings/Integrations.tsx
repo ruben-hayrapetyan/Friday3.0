@@ -833,7 +833,7 @@ export function Upload() {
  * (some may be what you have already, or what's waiting from a calendar: 29 Oct, a syllabus whose five assignments
  * were all on the Mac's calendar looked as if it had failed). */
 export function documentSays(d: Schemas["DocumentOut"]): string {
-  if (d.status === "reading") return "being read…"
+  if (d.status === "reading") return d.error ? `waits to be read. ${d.error}` : "being read…"
   if (d.status === "failed") return `couldn't be read: ${d.error ?? "unknown error"}`
   if (d.status === "skipped") return "skipped"
   if (!d.found) return "read; nothing to plan in it"
@@ -847,7 +847,7 @@ export function documentSays(d: Schemas["DocumentOut"]): string {
 export function Documents({ compact }: { compact?: boolean }) {
   const { today } = useShell()
   const navigate = useNavigate()
-  const docs = useQuery({ queryKey: ["documents"], queryFn: () => query("documents"), refetchInterval: (q) => (q.state.data?.some((d) => d.status === "reading") ? 5000 : false) }).data ?? []
+  const docs = useQuery({ queryKey: ["documents"], queryFn: () => query("documents"), refetchInterval: (q) => (q.state.data?.some((d) => d.status === "reading" && !d.error) ? 5000 : false) }).data ?? []
   const retry = useCommand("document_retry", { label: (o) => o.result.message ?? "Reading it again" })
   if (!docs.length) return null
   return (

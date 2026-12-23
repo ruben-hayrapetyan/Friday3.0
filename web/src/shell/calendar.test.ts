@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { dueOn } from "@/hooks/useDrop"
-import { agendaOf } from "./DayAgenda"
+import { agendaOf, nowAfter } from "./DayAgenda"
+import { toMin } from "@/lib/time"
 
 describe("dropping a task on a day", () => {
   it("keeps the time it was due, or makes it due at the end of the day", () => {
@@ -47,5 +48,34 @@ describe("the agenda's past", () => {
       ["S1@e", false],
       ["T1@d", false],
     ])
+  })
+})
+
+describe("what began the day before (23 Dec, the audit: a Friday to Sunday trip left Saturday with \"Nothing on this day.\")", () => {
+  const plan = {
+    fixed: [
+      { id: 1, title: "Trip", start: "2026-10-23T17:00", end: "2026-10-25T14:00" },
+      { id: 2, title: "Night out", start: "2026-10-23T23:00", end: "2026-10-24T01:00" },
+      { id: 3, title: "Brunch", start: "2026-10-25T11:00", end: "2026-10-25T12:00" },
+    ],
+    blocks: [],
+  } as unknown as Schemas["PlanOut"]
+  const said = (day: string) => agendaOf(day, plan, undefined).map((e) => [e.title, e.time])
+  it("is on each day it covers, with its time there; a night out stays on its own day", () => {
+    expect(said("2026-10-23")).toEqual([["Trip", "5pm"], ["Night out", "11pm"]])
+    expect(said("2026-10-24")).toEqual([["Trip", "all day"]])
+    expect(said("2026-10-25")).toEqual([["Trip", "until 2pm"], ["Brunch", "11am"]])
+  })
+
+  it("keeps the now line by when each ends there", () => {
+    expect(nowAfter(agendaOf("2026-10-25", plan, undefined), toMin("2026-10-25T10:00"))).toBe(0)
+  })
+})
+
+describe("the sidebar's now line", () => {
+  const plan = { fixed: [{ id: 1, title: "Lecture", start: "2026-10-22T11:40", end: "2026-10-22T12:55" }, { id: 2, title: "Fall break", start: "2026-10-22T00:00", end: "2026-10-23T00:00" }], blocks: [] } as unknown as Schemas["PlanOut"]
+  const at = (time: string) => nowAfter(agendaOf("2026-10-22", plan, undefined), toMin(`2026-10-22T${time}`))
+  it("is above what's next, and below everything once the day's last thing is over (23 Dec, the audit: it vanished)", () => {
+    expect([at("09:00"), at("12:00"), at("13:00")]).toEqual([1, 1, 2])
   })
 })

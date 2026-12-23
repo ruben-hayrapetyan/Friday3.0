@@ -7,7 +7,7 @@ import { query, type Schemas } from "@/api/client"
 import { H, Icon, Menu, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useAreas } from "@/hooks/queries"
-import { when } from "@/lib/format"
+import { startWhen as when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { useNavigate } from "react-router"
@@ -91,6 +91,7 @@ function SeriesLine({ row }: { row: Row }) {
                 end={endOf(row)}
                 left={row.left}
                 today={today}
+                next={row.next}
                 onPick={(e) => end({ id: row.id, last: e.last, times: e.times })}
               />
             </>

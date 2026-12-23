@@ -1,0 +1,105 @@
+// @vitest-environment happy-dom
+// The meals and nights of Insights with what's recorded given to them (23 Dec, the audit): a meal still being eaten can
+// be put right, one across the day's start is logged, and a skip isn't lost when the meal after all is refused.
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { onePage, refused } from "@/test/onePage"
+import { MealLog } from "./MealLog"
+import { SleepLog } from "./SleepLog"
+
+const TODAY = "2026-11-12"
+const at = (time: string) => `${TODAY}T${time}`
+const saved = { result: { message: "Saved" }, command_id: 5, generation: 0 }
+const settings = { meal_tracking: { on: true }, sleep_tracking: { on: true }, time: { day_start: "04:00" }, sleep: {} }
+
+afterEach(() => (cleanup(), vi.restoreAllMocks(), act(() => width(1440))))
+const width = (w: number) => {
+  ;(window as unknown as { happyDOM: { setViewport(v: { width: number }): void } }).happyDOM.setViewport({ width: w })
+  window.dispatchEvent(new Event("resize"))
+}
+
+async function retime(user: ReturnType<typeof userEvent.setup>, name: string, typed: string) {
+  await user.clear(screen.getByRole("textbox", { name }))
+  await user.type(screen.getByRole("textbox", { name }), `${typed}{Tab}`)
+}
+
+describe("a meal in Insights", () => {
+  const meal = (more: object) => ({ id: 5, kind: "lunch", nth: 1, start: null, end: null, minutes: null, skipped: false, zone: null, ...more })
+  async function meals(given: object[], answers: Record<string, unknown> = {}) {
+    const page = onePage(TODAY, <MealLog />, { settings, meals: { on: true, weeks: 2, eating: null, next: null, days: [{ date: TODAY, meals: given }] }, ...answers })
+    await screen.findByText("Your meals")
+    const sent = () => page.asked.filter((a) => a.name.startsWith("meal_")).map((a) => [a.name, a.body])
+    return { ...page, user: userEvent.setup(), sent }
+  }
+
+  it("still being eaten, says no length and has its start put right", async () => {
+    const { user, sent } = await meals([meal({ start: at("13:20") })], { meal_edit: saved })
+    await user.click(screen.getByRole("button", { name: /Lunch 1:20pm \(eating\)/ }))
+    const card = screen.getByRole("group", { name: /^Lunch/ })
+    expect(card.textContent).not.toMatch(/\d+h|\d+m/) // it said 23h 40m, and Save stayed off
+    await retime(user, "Started", "1:10pm")
+    await user.click(within(card).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(sent()).toEqual([["meal_edit", { id: 5, start: at("13:10") }]]))
+  })
+
+  it("from before your day starts to after it, is the one night (it was refused, an end before its start)", async () => {
+    const { user, sent } = await meals([meal({ start: at("12:30"), end: at("13:00"), minutes: 30 })], { meal_log: saved })
+    await user.click(screen.getByTitle("Log a snack"))
+    await retime(user, "Started", "3:50am")
+    await retime(user, "Finished", "4:10am")
+    await user.click(screen.getByRole("button", { name: "Log it" }))
+    await waitFor(() => expect(sent()).toEqual([["meal_log", { kind: "snack", start: "2026-11-13T03:50", end: "2026-11-13T04:10" }]]))
+  })
+
+  it("skipped and eaten after all, is logged before the skip goes", async () => {
+    const { user, sent } = await meals([meal({ skipped: true })], { meal_log: saved, meal_remove: saved })
+    await user.click(screen.getByRole("button", { name: /Lunch skipped/ }))
+    await user.click(screen.getByRole("button", { name: "I ate it after all" }))
+    await waitFor(() => expect(sent()).toEqual([["meal_log", { kind: "lunch", start: at("12:30"), end: at("13:00") }], ["meal_remove", { id: 5 }]]))
+  })
+
+  it("refused, keeps the skip and the times you gave", async () => {
+    const { user, sent } = await meals([meal({ skipped: true })], { meal_log: () => refused("that's later than now"), meal_remove: saved })
+    await user.click(screen.getByRole("button", { name: /Lunch skipped/ }))
+    await retime(user, "Finished", "1:15pm")
+    await user.click(screen.getByRole("button", { name: "I ate it after all" }))
+    await screen.findByText("That's later than now")
+    expect(sent().map(([name]) => name)).toEqual(["meal_log"])
+    expect(screen.getByRole("button", { name: /Lunch skipped/ })).toBeTruthy()
+    expect((screen.getByRole("textbox", { name: "Finished" }) as HTMLInputElement).value).toBe("1:15pm")
+  })
+})
+
+describe("sleep in Insights", () => {
+  const night = { date: "2026-11-11", done: "2026-11-11T21:15", bed: "2026-11-11T22:45", up: at("07:30"), ready: at("08:10"), done_id: 1, bed_id: 2, up_id: 3, ready_id: 4, done_timed: false, ready_timed: true, slept_min: 525, planned_min: 480, zone: null }
+  async function sleep(answers: Record<string, unknown> = {}) {
+    const page = onePage(TODAY, <SleepLog />, { settings, sleep: { on: true, weeks: 2, next: null, napping: null, naps: [], usual_nap_min: null, usual_night_min: null, nights: [night] }, ...answers })
+    await screen.findByText("Your nights")
+    return { ...page, user: userEvent.setup() }
+  }
+
+  it("a nap from before your day starts to after it, is the one night", async () => {
+    const { user, asked } = await sleep({ nap_log: saved })
+    await user.click(screen.getByRole("button", { name: /Log a nap/ }))
+    await retime(user, "Lay down", "3:45am")
+    await retime(user, "Got up", "4:15am")
+    await user.click(screen.getByRole("button", { name: "Log it" }))
+    await waitFor(() => expect(asked.filter((a) => a.name === "nap_log").map((a) => a.body)).toEqual([{ start: "2026-11-13T03:45", end: "2026-11-13T04:15" }]))
+  })
+
+  it("a night's four times are in two rows of two where there's no width for four (they were drawn over one another)", async () => {
+    await sleep()
+    const row = () => screen.getByRole("button", { name: /^Last night/ })
+    const place = (said: RegExp) => within(row()).getByText(said).style
+    expect(row().style.gridTemplateColumns).toContain("repeat(4")
+    expect(place(/^Bed/).gridRow).toBe("")
+    await act(() => width(390))
+    await waitFor(() => expect(row().style.gridTemplateColumns).not.toContain("repeat(4"))
+    const cells = [/^Done/, /^Bed/, /^Up/, /^Ready/].map((said) => [place(said).gridRow, place(said).gridColumn])
+    expect(new Set(cells.map(String)).size).toBe(4) // each its own place
+    expect(new Set(cells.map(([line]) => line)).size).toBe(2)
+    expect(place(/^8h 45m$/).gridRow).toBe("1") // how long, beside the night's name
+    expect(within(row()).getByText("(timer)")).toBeTruthy()
+  })
+})

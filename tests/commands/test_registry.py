@@ -27,6 +27,7 @@ KV_STATE = {
     "archived_restore",
     "step_any_time",  # a project's steps done any time are kept in kv
     "step_waits",  # what a project's steps wait for, picked, is kept in kv
+    "go_on_without",
     "ongoing_add",  # an ongoing project's options are kept in kv
     "ongoing_set",
     "ongoing_delete",
@@ -147,6 +148,13 @@ def occurrence(app: App) -> int:
 def a_shove(app: App) -> dict[str, Any]:
     app.do("shove", range="30m")
     return {}
+
+
+def a_step_waited_for(app: App) -> int:
+    project = essay(app)
+    outline = app.do("add", text="outline ~1h", parent_id=project)["item"]["id"]
+    app.do("add", text="draft ~2h", parent_id=project)
+    return outline
 
 
 def a_pin(app: App) -> int:
@@ -595,6 +603,7 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
         "id": app.do("add", text="outline ~1h", parent_id=essay(app))["item"]["id"],
         "any_time": True,
     },
+    "go_on_without": lambda app: {"id": a_step_waited_for(app)},
     "step_waits": lambda app: {
         "id": app.do("add", text="draft ~2h", parent_id=essay(app))["item"]["id"],
         "after": [],

@@ -139,6 +139,15 @@ class BlockOut(Model):
     background: bool = False  # it runs by itself: its first quarter hour needs you, other work goes on top of the rest
 
 
+class LateChange(Model):
+    """Hard work a plan finishes after its due; two can share a name, so each is told apart by its item (23 Dec)."""
+
+    item_id: int
+    title: str  # with whose it is: "Prep: Bio project"
+    hours: float
+    before: float | None = None  # in a full preview, how late it was without the change (0: on time)
+
+
 class ChangeOut(Model):
     added: list[BlockOut] = []
     moved: list[dict[str, Any]] = []
@@ -150,6 +159,7 @@ class ChangeOut(Model):
     late_hours: dict[str, float] = {}  # hard work finishing after its due, by title
     # a full preview: the same without the change, so what it makes later shows apart from what was late already
     late_hours_before: dict[str, float] | None = None
+    late: list[LateChange] = []  # the same, item by item
 
 
 class CommandResult(Model):
@@ -180,3 +190,21 @@ class Verb:
     mutates: bool
     affects_plan: bool
     summary: str
+
+
+class WaitingStep(Model):
+    id: int
+    title: str
+    # why it waits (planner/build.Dependency.why): "step", "yours", "part", "spacing", or "short_term" (your Short term
+    # before long term holding long-term work back: not a step of it, 4 Dec)
+    why: str = "step"
+
+
+class LateItem(Model):
+    item_id: int
+    title: str
+    due: str | None  # local
+    hours: float  # how late the plan finishes it (0 when it isn't planned)
+    planned: bool = True  # False: no time for it in the plan at all
+    waiting: list[WaitingStep] = []  # steps of its project that wait for it, unplanned while it has no room (19 Nov)
+    waits_for: str | None = None  # the work with no room it waits for, by name, when that's why it's late (1 Dec)

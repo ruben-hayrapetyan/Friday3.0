@@ -34,7 +34,22 @@
   });
 })();
 
-// The contact form notes when the page opened, so a message sent within seconds of it is taken for a bot's (H151).
+// The contact form sends how long the page was open, so a message sent within seconds is taken for a bot's (H151):
+// counted here, as no clock is asked (23 Dec, the audit: it sent when the page opened by the visitor's clock, and one
+// ahead of the site's lost the message). What's written stays in this tab until it's sent, so "Not sent yet" leads back
+// to a form with the message still in it.
 (function () {
-  document.querySelectorAll("[data-started]").forEach(function (field) { field.value = String(Date.now()); });
+  var KEPT = "contact", FIELDS = ["email", "name", "kind", "message"];
+  var form = document.querySelector("form.contact");
+  var stored = function (act) { try { return act(sessionStorage); } catch (refused) { return null; } }; // some browsers refuse
+  if (document.querySelector("[data-contact-sent]")) stored(function (s) { s.removeItem(KEPT); });
+  if (!form) return;
+  var kept = stored(function (s) { return JSON.parse(s.getItem(KEPT)); });
+  if (kept) FIELDS.forEach(function (name) { if (kept[name]) form.elements[name].value = kept[name]; });
+  form.addEventListener("submit", function () {
+    form.querySelector("[data-spent]").value = String(Math.round(performance.now()));
+    var written = {};
+    FIELDS.forEach(function (name) { written[name] = form.elements[name].value; });
+    stored(function (s) { s.setItem(KEPT, JSON.stringify(written)); });
+  });
 })();

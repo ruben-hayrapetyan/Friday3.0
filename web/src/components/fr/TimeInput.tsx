@@ -11,6 +11,7 @@ import { flushSync } from "react-dom"
 import { DAY_HOURS, type Expect, typedTime } from "@/lib/ampm"
 import { clockSetting } from "@/lib/clock"
 import { clockTime } from "@/lib/time"
+import { useTyped } from "./DayBox"
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const pad = (n: number) => String(n).padStart(2, "0")
@@ -139,14 +140,15 @@ export function DateTimeInput(props: { value: string | null; onChange: (value: s
     const d = new Date()
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   }
+  // taken once it's finished, a day taken out as well (23 Dec, the audit: DayBox.tsx says why)
+  const typed = useTyped(day, (d) => onChange(d ? `${d}T${time || dayTime}` : null), () => true)
   return (
     <span style={{ display: "inline-flex", gap: 6, alignItems: "center", minWidth: 0, ...style }}>
       <input
         type="date"
         className="input tnum"
-        value={day}
         aria-label={`${label} day`.trim()}
-        onChange={(e) => onChange(e.target.value ? `${e.target.value}T${time || dayTime}` : null)}
+        {...typed}
         style={{ width: 150, padding: "4px 8px", minHeight: 0 }}
       />
       <TimeInput

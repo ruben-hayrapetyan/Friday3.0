@@ -5,12 +5,13 @@
 // had a page of their own). This week, the week's look back, moved here from Review (27 Oct); Insights opens on it on the
 // week's last day, which it says inside (22 Nov: a "suggested" tag on the tab was "super vague"). The tab is in the address (`?tab=sleep`), so a link can open one.
 
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { useSearchParams } from "react-router"
 import { BodyTab } from "@/body/BodyPage"
 import { query } from "@/api/client"
 import { H, Icon, Seg, Switch } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useCommand } from "@/hooks/useCommand"
 import { useLoad, useStatus } from "@/hooks/queries"
 import { clockTime, dur, weekday } from "@/lib/format"
@@ -51,7 +52,8 @@ export function InsightsPage() {
   const tab: Tab = TABS.some((t) => t.value === asked) ? (asked as Tab) : lastDay ? "week" : "trends"
   const setTab = (next: Tab) => setParams({ tab: next }, { replace: true })
   const [weeks, setWeeks] = useState(4)
-  const data = useQuery({ queryKey: ["insights", weeks], queryFn: () => query("insights", { weeks }) }).data
+  const read = useQuery({ queryKey: ["insights", weeks], queryFn: () => query("insights", { weeks }), placeholderData: keepPreviousData }) // another period's figures stay until its own are in
+  const data = read.data
   return (
     <>
       <div className="fr-page-head">
@@ -75,6 +77,7 @@ export function InsightsPage() {
         <BodyTab tab={tab} weeks={weeks} />
       ) : (
       <div className="fr-panel" style={{ overflowY: "auto" }}>
+        {!data && read.isError && <div className="fr-gutter" style={{ padding: "28px 40px" }}><Unread of="your insights" error={read.error} /></div>}
         {data && (
           <div className="fr-gutter" style={{ maxWidth: 1080, padding: `28px 40px ${dockRoom(120)}`, display: "flex", flexDirection: "column", gap: 28 }}>
             <div data-tour="insights" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 28 }}>

@@ -5,13 +5,14 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import type { Block, Item } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { clockSetting } from "@/lib/clock"
-import { clock, dur, when } from "@/lib/format"
+import { clock, dur, startWhen as when } from "@/lib/format"
 import { eventPaint, wash } from "@/lib/pigments"
 import { type Placed, type Span, toMin } from "@/lib/time"
 import { rangeText, readTimeRange } from "@/lib/timeRange"
 import { useJustShoved } from "@/pops/shoved"
 import { useLook } from "@/theme/LookProvider"
 import type { Kind } from "@/theme/skin"
+import { isOff } from "./layers"
 import { clamped, detailLines, TITLE_LINE, titleLines } from "./lines"
 
 /** What if, as calendar apps draw tentative changes: an item a tried change makes is dashed, one it changes is
@@ -162,6 +163,10 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
   )
 }
 
+/** How an event that's off (layers.isOff) is painted: gray and dashed, its title struck through (30 Oct), in the week, on
+ * the whole-day bars and in the month alike (23 Dec, the audit: only the week's hours did). */
+export const OFF = { bg: "transparent", bd: "1px dashed var(--color-neutral-600)", fg: "var(--color-neutral-500)", stripe: "transparent" } as const
+
 interface FixedProps {
   p: Placed<Item & { start: string; end: string }>
   room?: number // minutes clear before something is drawn over it (lines.roomAbove): its words fit there
@@ -189,7 +194,7 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
   // yours to decide: still in its color, dotted, asking "Skip?" (27 Oct: drawn under the work that takes its time).
   // One you said you're not going to is off: gray, dashed, struck through (30 Oct).
   const proposed = !!it.gives_way_to
-  const cancelled = !proposed && (it.left_out === "skipped" || it.left_out === "paused")
+  const cancelled = isOff(it)
   const paused = it.left_out === "paused" // a break pauses it: off, as one you're not going to is (core/vacations.py)
   const skipped = proposed || cancelled
   // An event whose time is for a task holds the task's block: drawn as a frame round it, dashed (planner/holds.py).
@@ -197,7 +202,7 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
   const s = proposed
     ? { ...painted, bd: `1.5px dotted ${paint}` }
     : cancelled
-      ? { ...painted, bg: "transparent", bd: "1px dashed var(--color-neutral-600)", fg: "var(--color-neutral-500)", stripe: "transparent" }
+      ? { ...painted, ...OFF }
       : it.left_out
         ? { ...painted, bg: "transparent", bd: `1px dashed ${paint}`, fg: "var(--color-neutral-400)" }
         : holds
@@ -211,7 +216,8 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
   const fresh = useJustShoved(it.id) && it.event_kind === "shove"
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (fresh) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" })
+    // to the middle: at the nearest edge it was under the day names, which stay on top (23 Dec, the audit)
+    if (fresh) ref.current?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" })
   }, [fresh])
   return (
     <div
@@ -377,7 +383,8 @@ function retype(time?: Timing) {
 /** The time as text to type over: "10–11:30", "2pm-3pm", or a start alone that keeps the length. Return saves;
  * Escape or clicking away leaves it as it was. Red while it can't be read. */
 function TimeField({ time }: { time: Timing }) {
-  const [text, setText] = useState(() => rangeText(time.span))
+  const [opened] = useState(() => rangeText(time.span))
+  const [text, setText] = useState(opened)
   const typed = readTimeRange(text, time.span)
   const field = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
@@ -400,6 +407,7 @@ function TimeField({ time }: { time: Timing }) {
         if (e.key === "Escape") time.stop()
         if (e.key !== "Enter" || !typed) return
         time.stop()
+        if (text.trim() === opened) return // left as it opened: nothing to change (23 Dec, the audit)
         if (typed.start !== time.span.start || typed.end !== time.span.end) time.save(typed)
       }}
       aria-label="Time"
@@ -455,6 +463,7 @@ export function GhostBox({ p }: { p: Placed<Block> }) {
         fontSize: 12,
         fontWeight: 500,
         overflow: "hidden",
+        textOverflow: "ellipsis",
         whiteSpace: "nowrap",
       }}
     >

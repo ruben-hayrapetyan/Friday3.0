@@ -1,28 +1,21 @@
 import SwiftUI
 
-/// Chroma's paints, as the Mac's pages mix them (web/src/lib/pigments.ts): each named after a real paint, a lighter
-/// mix on the dark page. Red is kept for now and overdue.
+/// Chroma's paints (Ink.pigments) as colors for the light page and the dark one.
 enum Paint {
-    static let pigments: [String: (light: UInt32, dark: UInt32)] = [
-        "red": (0xc2402d, 0xe0715f), "orange": (0xd07758, 0xec9c7c), "yellow": (0xbe9a1f, 0xd9b84f),
-        "sapgreen": (0x52a85b, 0x80d27f), "green": (0x34877a, 0x5fb3a5), "blue": (0x2a6c9c, 0x5f9ccb),
-        "purple": (0x4a48a0, 0x8381d6), "violet": (0x8a4cb5, 0xb689d8), "pink": (0xa63f76, 0xd27aa8),
-        "graphite": (0x6e7a8c, 0x9aa5b5), "manganese": (0x17a7d2, 0x19c4ec),
-    ]
-
     static func color(_ shade: Shade) -> Color {
-        switch shade {
-        case .pigment(let id): return color(id)
-        case .ink: return Look.accent
-        case .hue, .neutral: return paper(shade.hex(dark: false) ?? 0, shade.hex(dark: true) ?? 0)
-        }
+        let pair = Ink.paint(shade, accentHue: Look.worn.accentHue)
+        return Look.paper(pair.light, pair.dark)
     }
 
     static func paper(_ light: UInt32, _ dark: UInt32) -> Color { Look.paper(light, dark) }
 
-    static func color(_ id: String) -> Color {
-        let pair = pigments[id] ?? pigments["graphite"]!
-        return Look.paper(pair.light, pair.dark)
+    static func color(_ id: String) -> Color { color(.pigment(id)) }
+
+    /// A block filled with its paint (Solid blocks), and the words on it.
+    static func solid(_ block: Snapshot.Block, in s: Snapshot) -> (fill: Color, words: Color) {
+        let pair = Ink.paint(s.shade(of: block), accentHue: Look.worn.accentHue)
+        let (day, night) = (Ink.solid(pair.light, light: true), Ink.solid(pair.dark, light: false))
+        return (Look.paper(day.fill, night.fill), Look.paper(day.words, night.words))
     }
 
     static func of(_ block: Snapshot.Block, in s: Snapshot) -> Color { color(s.shade(of: block)) }

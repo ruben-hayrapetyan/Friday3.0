@@ -16,9 +16,8 @@ from friday.engine.sampler import sample
 from friday.engine.scheduler import current_owner
 from friday.learn.proposals import template_features
 from friday.planner.assemble import PlannedBlock, planned_blocks, totals_by_day
-from friday.planner.build import build_problem
-from friday.planner.prepare import build_input
 from friday.planner.snapshot import Snapshot, at_your_weights
+from friday.planner.solve import prepared_problem
 
 # Stability is the planner's own concern, not a taste; travel time around events isn't weighed at all.
 NOT_LEARNED = NEVER_LEARNED | {"minimize_changes", "travel", "meal_learned", "exam_focus", "even_cut"}
@@ -38,8 +37,10 @@ class DayVersion:
 
 
 def day_versions(snapshot: Snapshot, day: date, n: int = 6, seed: int = 0) -> list[DayVersion]:
-    """The current plan's version of `day` and up to `n` sampled ones that differ from it."""
-    problem = build_problem(build_input(snapshot))
+    """The current plan's version of `day` and up to `n` sampled ones that differ from it. From the problem the plan
+    was made from, each week's shares of long work included (23 Dec, the audit: without them the day was packed with
+    work due weeks out)."""
+    _, problem, _ = prepared_problem(snapshot)
     start = prepare_start(problem, current_owner(problem))
     owners = [start.owner] + [
         sample(

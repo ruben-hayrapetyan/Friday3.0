@@ -10,8 +10,9 @@ import { useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import type { Clock } from "@/lib/clock"
 import { clockTime } from "@/lib/time"
-import { accentHex, areaHex, DEFAULT_LOOK, type Look } from "@/theme/look"
+import { accentHex, areaHex, type Look } from "@/theme/look"
 import { useLook } from "@/theme/LookProvider"
+import { skin } from "@/theme/skin"
 import { BlocksArt, ChromeArt, ClockArt, DeadlinesArt, FaceArt, GlowArt, HoursArt, NowBarArt, ThemeArt } from "./appearanceArt"
 import { ChoiceCards } from "./ChoiceCards"
 import { Field, SectionHead } from "./SettingsPage"
@@ -28,11 +29,9 @@ export function Appearance() {
   const { look, light, setLook, skinOf } = useLook()
   const toast = useToast()
   const inked = nearestHue(look.accentHue)
-  // What this page shows, and only that (23 Dec, the audit: the calendars switched on over the plan went off too, and
-  // nothing brought any of it back)
+  // what this page shows, and only that, as one change to undo (theme/LookProvider resetOf)
   const reset = () => {
-    const { showing, showFiltered, todoRows } = look
-    setLook({ ...DEFAULT_LOOK, showing, showFiltered, todoRows })
+    setLook(null)
     toast({ message: "Appearance reset", action: { label: "Undo", run: () => setLook(look) } })
   }
   const pick = <K extends keyof Look>(k: K) => (v: Look[K]) => setLook({ [k]: v } as Partial<Look>)
@@ -57,7 +56,7 @@ export function Appearance() {
       <div className="fr-well fr-stack" style={{ display: "grid", gridTemplateColumns: "200px minmax(0,1fr)", gap: 20, padding: 18, marginBottom: 10, borderRadius: "var(--radius-lg)" }}>
         <div style={{ position: "relative", height: 220, borderRadius: "var(--radius-md)", background: "var(--color-surface)", backgroundImage: "repeating-linear-gradient(to bottom, color-mix(in srgb, var(--color-text) 6%, transparent) 0 1px, transparent 1px 44px)" }}>
           {preview.map((b) => {
-            const s = b.col ? { ...skinOf(b.kind, null), ...skinFor(b.kind, b.col, look, skinOf) } : skinOf(b.kind, null)
+            const s = b.col ? skin(b.kind, b.col, look, light) : skinOf(b.kind, null)
             return (
               <div key={b.title} style={{ position: "absolute", left: 6, right: 6, top: b.top, height: b.h, padding: "4px 7px 4px 9px", borderRadius: 6, background: s.bg, border: s.bd, color: s.fg, overflow: "hidden", fontSize: 12, lineHeight: 1.3 }}>
                 <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, background: s.stripe }} />
@@ -135,7 +134,7 @@ export function Appearance() {
           choices={(["Soft", "Solid"] as const).map((mode) => ({
             value: mode,
             label: mode,
-            art: <BlocksArt skins={[265, 155].map((hue) => skinFor("planned", areaHex(hue, light), { ...look, blocks: mode }, skinOf))} />,
+            art: <BlocksArt skins={[265, 155].map((hue) => skin("planned", areaHex(hue, light), { ...look, blocks: mode }, light))} />,
           }))}
         />
       </Field>
@@ -178,14 +177,3 @@ function ClockField() {
   )
 }
 
-type SkinOf = ReturnType<typeof useLook>["skinOf"]
-
-/** A block painted in a given color (not an area's), for the previews. */
-function skinFor(kind: "planned" | "preferred" | "routine", col: string, look: Look, skinOf: SkinOf) {
-  const base = skinOf(kind, null)
-  if (kind === "routine") return base
-  const mix = (p: number) => `color-mix(in srgb, ${col} ${p}%, var(--color-bg))`
-  return look.blocks === "Solid"
-    ? { ...base, bg: col, fg: "var(--fr-ink)", sub: "color-mix(in srgb, var(--fr-ink) 72%, transparent)", stripe: "transparent" }
-    : { ...base, bg: mix(24), fg: "var(--color-text)", sub: mix(80), stripe: col }
-}

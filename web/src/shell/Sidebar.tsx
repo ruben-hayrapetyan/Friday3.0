@@ -2,10 +2,8 @@
 //. No to-do list (3 Nov: "just remove it in its entirety"): the To-do drawer shows what's due. A
 // block dropped here goes back to Friday ("let Friday decide"). In a narrower window it is a rail of the pages' icons;
 // in a narrow one it slides over the page from the menu button.
-import { useQuery } from "@tanstack/react-query"
 import { NavLink, useNavigate } from "react-router"
-import { query } from "@/api/client"
-import { useDragging } from "@/components/calendar/useDrag"
+import { goesBack, useDragging } from "@/components/calendar/useDrag"
 import { Icon } from "@/components/fr/controls"
 import { useStatus } from "@/hooks/queries"
 import { DayAgenda } from "./DayAgenda"
@@ -29,7 +27,7 @@ export function Sidebar({ rail = false, onClose }: { rail?: boolean; onClose?: (
   const navigate = useNavigate()
   const { drag } = useDragging()
   const { setHelp } = useShell()
-  const dropping = !!drag?.moved && drag.kind !== "row" && drag.itemId !== null
+  const dropping = !!drag?.moved && drag.itemId !== null && goesBack(drag)
   if (rail) return <Rail />
   return (
     <aside
@@ -50,10 +48,10 @@ export function Sidebar({ rail = false, onClose }: { rail?: boolean; onClose?: (
       <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "0 6px" }}>
         <Mark />
         <span style={{ flex: 1 }} />
-        <button className="btn btn-icon btn-ghost" data-tour="help" onClick={() => setHelp(true)} aria-label="What's on this page" title="What's on this page" style={{ width: 28, height: 28 }}>
+        <button className="btn btn-icon btn-ghost" data-tour="help" data-pick onClick={() => setHelp(true)} aria-label="What's on this page" title="What's on this page" style={{ width: 28, height: 28 }}>
           <Icon name="question" size={16} />
         </button>
-        <button className="btn btn-icon btn-ghost" data-tour="settings" onClick={() => navigate("/settings")} aria-label="Settings" title="Settings" style={{ width: 28, height: 28 }}>
+        <button className="btn btn-icon btn-ghost" data-tour="settings" data-pick onClick={() => navigate("/settings")} aria-label="Settings" title="Settings" style={{ width: 28, height: 28 }}>
           <Icon name="gear-six" size={16} />
         </button>
         {onClose && (
@@ -168,8 +166,6 @@ function Rail() {
 
 function Pages() {
   const status = useStatus().data
-  const questions = useQuery({ queryKey: ["questions"], queryFn: () => query("questions") }).data
-  const asking = !!questions && (questions.comparisons.length > 0 || !!questions.proposal || !!questions.wall)
   const waiting = useInboxCount()
   return (
     <nav data-tour="nav" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -201,7 +197,6 @@ function Pages() {
             <>
               <Icon name={p.icon} size={16} style={{ color: isActive ? "var(--color-accent-300)" : "var(--color-neutral-400)" }} />
               <span style={{ flex: 1 }}>{p.label}</span>
-              {p.label === "Insights" && asking && <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--color-accent)" }} />}
               {p.label === "Inbox" && !!waiting && <DecisionCount n={waiting} />}
             </>
           )}

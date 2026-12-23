@@ -96,8 +96,7 @@ export function CalendarsSection() {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const { light } = useLook()
   const save = useCommand("settings_set", { label: () => "Saved" })
-  const quietly = useCommand("settings_set", { quiet: true })
-  const together = useTogether()
+  const together = useTogether("settings_set")
   const toCalendar = useCommand("events_to_calendar", { label: (o) => o.result.message ?? "Done" })
   // Every calendar a new event can go to: Google's and the Mac's, each once, the way Friday reads it (lib/calendars.ts).
   const targets = newEventTargets(useCalendars().data ?? [], useMacCalendars().data ?? [])
@@ -147,7 +146,7 @@ export function CalendarsSection() {
                     return
                   }
                   // hidden and kept clear are two settings: one choice changing both is one change to undo
-                  const both = [quietly({ key: "calendar_look", value: { ...look, toolbar } }), quietly({ key: "busy", value: { ...busy, calendars } })]
+                  const both = [{ key: "calendar_look", value: { ...look, toolbar } }, { key: "busy", value: { ...busy, calendars } }]
                   void together(both, to.shown ? `${c.name} shown` : `${c.name} hidden`)
                 }
                 return (

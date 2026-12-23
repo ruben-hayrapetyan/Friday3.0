@@ -20,6 +20,17 @@ export interface Group {
   items: Item[]
 }
 
+/** The rows a list has for its items: a repeat's next open time, and the last one done of it (23 Dec, the audit: with
+ * Show done on, the repeat was only its oldest done time, under Done, and the open one was in no section). Each once: a
+ * daily one has over a hundred times. */
+export function oncePerSeries(items: Item[], next: Map<number, Block>): Item[] {
+  const at = (i: Item) => i.start ?? i.release ?? i.due ?? ""
+  const last = new Map<number, Item>()
+  for (const i of items) if (i.status === "done" && i.series_id != null && at(i) >= at(last.get(i.series_id) ?? i)) last.set(i.series_id, i)
+  const done = items.filter((i) => i.status === "done" && (i.series_id == null || last.get(i.series_id) === i))
+  return [...nextOccurrences(items.filter((i) => i.status !== "done"), next).map((r) => r.item), ...done]
+}
+
 /** The groups in order; `always` are shown even when empty, so each has its add line (personal's buckets). `all` is
  * every open item, so a project in the list goes where its steps are planned though they're in another list. */
 export function grouped(items: Item[], blocks: Block[], today: string, by: GroupBy, sort: SortBy, always: string[] = [], all: Item[] = items): Group[] {
@@ -31,8 +42,7 @@ export function grouped(items: Item[], blocks: Block[], today: string, by: Group
     return sectionOf(i, next.get(i.id), today)
   }
   const groups = new Map<string, Item[]>()
-  // A repeating item shows once, as its next occurrence.
-  for (const { item: i } of nextOccurrences(items, next)) groups.set(key(i), [...(groups.get(key(i)) ?? []), i])
+  for (const i of oncePerSeries(items, next)) groups.set(key(i), [...(groups.get(key(i)) ?? []), i])
   const names = [...new Set([...groups.keys(), ...always])]
   const rank = (name: string) => (name === "Done" ? 3 : name === OTHER || name === "No tag" ? 2 : by === "Kind" && KINDS_FIRST.includes(name) ? 0 : 1)
   const order =

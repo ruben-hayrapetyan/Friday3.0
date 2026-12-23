@@ -163,6 +163,8 @@ describe("your plan on your iPhone", () => {
   // 23 Dec, the audit: with this Mac's calendars refused the switch said On, no calendar came, and nothing said why
   it("says why the calendar isn't there, in the Mac app's words, and stops once it is", async () => {
     const { dialog, client } = await openBox("Your plan on your iPhone, On")
+    // the box's first read is in: one still on its way is joined by the read below, and answers from before the report
+    await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(within(dialog).queryByText(/macOS didn't let Friday/)).toBeNull()
     await friday.c("mac_plan_report", { problem: "macOS didn't let Friday use your calendars" })
     await client.invalidateQueries()

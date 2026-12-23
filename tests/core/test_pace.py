@@ -74,6 +74,18 @@ def test_switching_on_the_day_a_period_starts_replaces_it_entirely() -> None:
     assert switch_pace(periods, MON, NORMAL, "Normal", None, "Normal") == []
 
 
+def test_the_default_pace_is_kept_as_a_period_only_over_days_your_week_changes() -> None:
+    """23 Dec, the audit: Normal for a Wednesday your week has at Easy changed nothing."""
+    weekly = {"wed": "Easy", "fri": "Normal"}
+    over = switch_pace([], MON, NORMAL, "Normal", day(3), "Normal", weekly)
+    assert over == [PacePeriod("Normal", NORMAL, MON, day(3))]
+    assert dials_on(day(2), over, DEFAULT_PACES, "Normal", weekly) == NORMAL
+    assert dials_on(day(9), over, DEFAULT_PACES, "Normal", weekly) == EASY
+    assert switch_pace([], MON, NORMAL, "Normal", day(1), "Normal", weekly) == []  # no Wednesday in it
+    assert switch_pace([], day(3), NORMAL, "Normal", day(8), "Normal", weekly) == []  # Friday's is the default
+    assert switch_pace([], MON, NORMAL, "Normal", None, "Normal", weekly) == []  # never the weekly paces for good
+
+
 def test_direct_dials_change_only_what_you_give() -> None:
     custom = adjust_dials(EASY, growth=0.5)
     assert custom == Dials(capacity=0.6, rest=2.0, spread=3.0, growth=0.5)

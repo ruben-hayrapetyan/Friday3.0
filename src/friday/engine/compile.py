@@ -45,6 +45,7 @@ class Model(NamedTuple):
     locked: np.ndarray  # [I, S+1] bool (W3)
     on_time: np.ndarray  # [I, S+1] bool: allowed and, for hard items due in the horizon, ending by the due (W9)
     hard_due: np.ndarray  # [I] bool: a hard fixed-amount item due inside the horizon
+    capped: np.ndarray  # [I] bool: its units count toward the day's most (W5); a meal's don't
     dep_ptr: np.ndarray  # [I+1] CSR over the waiting item
     dep_source: np.ndarray
     dep_required: np.ndarray
@@ -150,9 +151,11 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
     locked = np.zeros((n, width), dtype=bool)
     on_time = np.zeros((n, width), dtype=bool)
     hard_due = np.zeros(n, dtype=bool)
+    capped = np.ones(n, dtype=bool)
     for i, key in enumerate(keys):
         it = problem.items[key]
         kind[i] = AMOUNT_KIND[it.amount]
+        capped[i] = it.capped
         need[i] = {"fixed": it.need, "elastic": it.max, "target": it.cap, "open": 0}[it.amount]
         amount_cap[i] = {"fixed": it.need, "elastic": it.max, "target": it.cap, "open": NO_LIMIT}[it.amount]
         one_sitting[i] = it.shape == "one_sitting"
@@ -175,7 +178,7 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
                 if int(grid.end[s]) > it.due_utc and s not in it.locked:  # a lock is never moved
                     on_time[i, s] = False
     return (kind, need, amount_cap, one_sitting, insert_units, min_chunk, max_chunk, ceiling_day0, ceiling,
-            first_slot, last_slot, allowed, locked, on_time, hard_due)  # fmt: skip
+            first_slot, last_slot, allowed, locked, on_time, hard_due, capped)  # fmt: skip
 
 
 def first_chunk_units(it) -> int:  # noqa: ANN001

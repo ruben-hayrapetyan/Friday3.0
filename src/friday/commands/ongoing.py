@@ -21,17 +21,18 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.api.views import OngoingOut, OngoingWeek
-from friday.commands.fields import area_id
+from friday.commands.fields import area_id, kind_to_make
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import load_series, series_add, series_delete, series_out, series_resume, series_stop
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.pace import budget_factor, dials_on, priority_weight
 from friday.core.recurrence import rule_parts
-from friday.core.time import UNIT_MIN, format_utc, parse_utc
-from friday.planner.ongoing import ONGOING, carried_minutes, ongoing_options
+from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
+from friday.planner.ongoing import ONGOING, ongoing_options
+from friday.planner.prepare import progress_minutes
 from friday.planner.progress import minutes_by_item
-from friday.planner.snapshot import pace_periods
+from friday.planner.snapshot import pace_periods, read_snapshot
 from friday.planner.store import area_names, current_plan
 
 PAST_WEEKS = 6
@@ -51,7 +52,7 @@ def ongoing_add(ctx: Ctx, inp: OngoingAddInput) -> SeriesOut:
         ctx,
         SeriesAddInput(
             title=inp.title.strip(),
-            preset="Goal",
+            preset=kind_to_make(ctx, "Goal"),
             area=inp.area,
             amount="target",
             target_min=max(UNIT_MIN, round(inp.hours_per_week * 60 / UNIT_MIN) * UNIT_MIN),
@@ -218,7 +219,10 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
     # this week's time done as the plan counts it: past blocks not yet reviewed count as done there (5 Dec: the card
     # said 0 done while the plan counted 3 hours, and planned no more)
     counted = {int(k): v for k, v in (json.loads(saved["report"]).get("goal_done_min") or {}).items()} if saved else {}
-    carried = carried_minutes(ctx.conn, ctx.now_utc, ctx.user_id)
+    # What carries over, and the weeks before it, as the plan counts them too (24 Dec: a last week not reviewed yet read
+    # "0 done" beside nothing carried over)
+    read = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
+    carried, so_far = read.carried, progress_minutes(read)[0]
     planned = planned_minutes(ctx)
     areas = area_names(ctx.conn, ctx.user_id)
     growth = dials_on(
@@ -250,7 +254,7 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
                 end=ctx.local(r["due_utc"]) or "",
                 target_min=(r["target_units"] or 0) * UNIT_MIN + extra,
                 carried_min=extra,
-                done_min=max(done.get(r["id"], 0), counted.get(r["id"], 0)) if now else done.get(r["id"], 0),
+                done_min=max(done.get(r["id"], 0), (counted if now else so_far).get(r["id"], 0)),
                 planned_min=planned.get(r["id"], 0) if now else 0,
                 item_id=r["id"],
             )
@@ -282,7 +286,8 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
 
 
 def touched_days(ctx: Ctx, series_id: int) -> list[str]:
-    """The local dates in the last eight weeks with work on any of the repeat's weeks."""
+    """The days in the last eight weeks with work on any of the repeat's weeks, as the page counts days: before your day
+    starts it's still the night before (23 Dec, the audit: work at 12:10am read "Last touched -1 days ago")."""
     since = format_utc(ctx.now_utc - TOUCHED_DAYS * 24 * 60)
     found = rows(
         ctx.conn,
@@ -290,7 +295,7 @@ def touched_days(ctx: Ctx, series_id: int) -> list[str]:
         "WHERE i.series_id = ? AND p.minutes > 0 AND COALESCE(p.start_utc, p.created_utc) >= ?",
         [series_id, since],
     )
-    return sorted({(ctx.local(r["at"]) or "")[:10] for r in found} - {""})
+    return sorted({planning_date(parse_utc(r["at"]), ctx.tz, ctx.day_start).isoformat() for r in found})
 
 
 def planned_minutes(ctx: Ctx) -> dict[int, int]:

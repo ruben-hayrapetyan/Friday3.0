@@ -2,7 +2,9 @@
 // events look better then just plain white text"): one bar per event across the days it covers, as Google Calendar
 // draws them, packed into as few rows as fit.
 
-import { addDays } from "@/lib/time"
+import { dayStartMin } from "@/lib/dayStart"
+import { clock } from "@/lib/format"
+import { addDays, toMin } from "@/lib/time"
 
 export type WholeDay = { start: string; end: string } // local midnights; the end is the day after the last
 export type Bar<T> = { event: T; from: number; to: number; row: number; clippedStart: boolean; clippedEnd: boolean }
@@ -48,8 +50,21 @@ export function folded<T>(placed: Bar<T>[], days: number, maxRows = MAX_ROWS): {
   return { shown: placed.filter((b) => b.row < keep), more }
 }
 
-/** Whether an event is on a day: a whole-day one on every day it covers, any other on the day it starts. */
+/** Whether an event is on a day: a whole-day one on every day it covers, any other on the day it starts and each later
+ * one it runs into past that day's start: a trip from Friday to Sunday is on Saturday too, while a night out until 1am
+ * is Friday's alone (23 Dec, the audit: the trip was on Friday only, beside a day column it filled). */
 export function isOnDay(e: { start?: string | null; end?: string | null }, date: string): boolean {
   if (isWholeDay(e)) return (e.start as string).slice(0, 10) <= date && date < (e.end as string).slice(0, 10)
-  return !!e.start?.startsWith(date)
+  if (!e.start) return false
+  return e.start.startsWith(date) || (e.start < date && !!e.end && toMin(e.end) > toMin(date) + dayStartMin())
+}
+
+/** Whether an event takes the whole of a day it's on: a whole-day one, or the days between a trip's first and last. */
+export function allOfDay(e: { start: string; end: string }, date: string): boolean {
+  return isWholeDay(e) || (e.start < date && e.end >= `${addDays(date, 1)}T00:00`)
+}
+
+/** An event's time as said on a day it's on: "5pm", "all day", or on the last day of one begun before, "until 2pm". */
+export function timeOnDay(e: { start: string; end: string }, date: string): string {
+  return allOfDay(e, date) ? "all day" : e.start.startsWith(date) ? clock(e.start) : `until ${clock(e.end)}`
 }

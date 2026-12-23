@@ -10,13 +10,14 @@ import { useStatus } from "@/hooks/queries"
 import { addDays } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
 import { type Answer, settled, unanswer, useAnswers } from "./answers"
-import { useAsks } from "./asks"
+import { useAsks, useAsksLoaded } from "./asks"
 import { type Message, messagesOf, waitingCount } from "./messages"
 
 export const useInbox = () => useQuery({ queryKey: ["inbox"], queryFn: () => query("inbox") })
 export const useDuplicates = () => useQuery({ queryKey: ["duplicates"], queryFn: () => query("duplicates") })
 export const useToReview = () => useQuery({ queryKey: ["to_review"], queryFn: () => query("to_review") })
-export const useReview = (date: string) => useQuery({ queryKey: ["review", date], queryFn: () => query("review", { date }) }).data
+const useReviewed = (date: string) => useQuery({ queryKey: ["review", date], queryFn: () => query("review", { date }) })
+export const useReview = (date: string) => useReviewed(date).data
 // one empty list, the same each time: a new [] each render while status loads re-made every message and looped
 // (12 Nov: opening /inbox before status answered hit React's "Maximum update depth exceeded")
 const NO_DECISIONS: Schemas["Decision"][] = []
@@ -56,7 +57,15 @@ export function useInboxMessages(answered: Schemas["SuggestionOut"][] = NONE): M
   )
 }
 
-/** How many things wait in the Inbox: its badge in the sidebar, the window's title and the Plan's tray. */
+/** Whether everything the messages are made of has been read once: the list fills in by parts, the most pressing one
+ * opening as it does, and holds from then on. */
+export function useInboxLoaded(): boolean {
+  const { today } = useShell()
+  const asks = useAsksLoaded()
+  const read = [useStatus(), useReviewed(addDays(today, -1)), useReviewed(today), useInbox(), useDuplicates(), useToReview(), useCalendarRepeats()]
+  return asks && read.every((q) => q.isFetched)
+}
+
 /** The answers that still hold against the server's list (answers.ts `settled`); one it lists as waiting again is let
  * go, so it's waiting here too. */
 export function useLiveAnswers(): Answer[] {
@@ -72,6 +81,7 @@ export function useLiveAnswers(): Answer[] {
   return live
 }
 
+/** How many things wait in the Inbox: its badge in the sidebar, the window's title and the Plan's tray. */
 export function useInboxCount(): number {
   // and work archived at its due, until you've seen it (20 Nov, H232: "Archive it, say so")
   const answers = useLiveAnswers()

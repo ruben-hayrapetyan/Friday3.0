@@ -27,6 +27,16 @@
   --shadow-lg: 0 0 0 1px #9397ab, 0 16px 40px rgba(0, 0, 0, 0.65);
 }
 
+/* The page before the app has run and put your look on: paper on a light system (23 Dec, the audit: it opened dark blue
+   for a moment). The look's own light page, theme/look.ts PAPER. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --color-bg: #eceee9;
+    --color-surface: #fbfbf8;
+    --color-text: #1a1d1c;
+  }
+}
+
 *,
 *::before,
 *::after {

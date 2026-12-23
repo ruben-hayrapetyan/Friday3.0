@@ -28,11 +28,10 @@ export function TagsKinds() {
   const edit = useCommand("area_edit", { label: () => "Saved" })
   const archive = useCommand("area_edit", { label: (o) => (o.result.archived ? `${o.result.name} archived` : `${o.result.name} is back`) })
   const bringBack = (id: number) => archive({ id, archived: false })
-  const paint = useCommand("area_edit", { quiet: true })
-  const together = useTogether()
+  const paint = useTogether("area_edit")
   const dealt = (i: number) => AUTO_PAINTS[i % AUTO_PAINTS.length]
   // one change to undo, and the ones already in their paint left alone
-  const deal = () => together(areas.flatMap((a, i) => (a.color === dealt(i) ? [] : [paint({ id: a.id, color: dealt(i) })])), "Colors assigned")
+  const deal = () => paint(areas.flatMap((a, i) => (a.color === dealt(i) ? [] : [{ id: a.id, color: dealt(i) }])), "Colors assigned")
   const week = useQuery({ queryKey: ["week_review", "settings"], queryFn: () => query("week_review", {}) }).data
   const hours = new Map((week?.areas ?? []).map((a) => [a.area, a.actual_h]))
   return (
@@ -161,6 +160,7 @@ function NameInput(props: { name: string; archived: { id: number; name: string }
 }
 
 const READ_INTO = ["Assignment", "Exam prep", "Class", "Exam", "Event"] // calendars and mail are read into these
+const MADE_AS = ["Project", "Goal", "Routine"] // projects from a template, ongoing ones, and meals are made as these
 
 function RemoveKind({ kind, others, onDone }: { kind: string; others: string[]; onDone: () => void }) {
   const remove = useCommand("kind_remove", { label: (o) => o.result.message ?? "Deleted" })
@@ -206,6 +206,9 @@ function Kinds() {
   const { buffers, set } = useBuffers()
   const ranked = [...order.filter((p) => presets.includes(p)), ...presets.filter((p) => !order.includes(p))]
   const [removing, setRemoving] = useState<string | null>(null)
+  // a to-do can't become a kind that's for things at a set time (an Event, a Class)
+  const kinds = (settings?.presets ?? {}) as Record<string, { when?: string }>
+  const timed = (kind: string) => kinds[kind]?.when === "fixed"
   const move = (i: number, by: number) => {
     const next = [...ranked]
     const j = i + by
@@ -263,15 +266,15 @@ function Kinds() {
               onBg
             />
           </span>
-          {READ_INTO.includes(k) ? (
-            <span title="Calendars and mail are read into this kind" />
+          {READ_INTO.includes(k) || MADE_AS.includes(k) ? (
+            <span title={READ_INTO.includes(k) ? "Calendars and mail are read into this kind" : "Friday makes projects, ongoing projects and meals as this kind"} />
           ) : (
             <button className="btn btn-icon btn-ghost" onClick={() => setRemoving(removing === k ? null : k)} aria-label={`Delete ${k}`} style={{ width: 28, height: 28, color: "var(--color-neutral-500)" }}>
               <Icon name="trash" />
             </button>
           )}
         </div>
-        {removing === k && <RemoveKind kind={k} others={ranked.filter((o) => o !== k)} onDone={() => setRemoving(null)} />}
+        {removing === k && <RemoveKind kind={k} others={ranked.filter((o) => o !== k && (timed(k) || !timed(o)))} onDone={() => setRemoving(null)} />}
         </Fragment>
       ))}
       <AddKind presets={presets} />

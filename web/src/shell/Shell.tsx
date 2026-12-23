@@ -47,6 +47,7 @@ import { UpdateDialogs } from "@/updates/UpdateDialogs"
 import { Icon } from "@/components/fr/controls"
 import { nowMin } from "@/hooks/useClock"
 import { Sidebar } from "./Sidebar"
+import { SlidOut } from "./SlidOut"
 import { closes, type Opener, wasInFront } from "./toggles"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { BreakDialog } from "@/breaks/BreakDialog"
@@ -98,12 +99,9 @@ export function Shell() {
           </button>
         )}
         {narrow && navOpen && (
-          <>
-            <div onClick={() => setNavOpen(false)} style={{ position: "absolute", inset: 0, zIndex: 30, background: "color-mix(in srgb, #000 40%, transparent)" }} />
-            <div className="fr-float" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `min(${SIDEBAR + 32}px, 86vw)`, zIndex: 31, display: "flex", borderRadius: 0 }}>
-              <Sidebar onClose={() => setNavOpen(false)} />
-            </div>
-          </>
+          <SlidOut width={`min(${SIDEBAR + 32}px, 86vw)`} onClose={() => setNavOpen(false)}>
+            <Sidebar onClose={() => setNavOpen(false)} />
+          </SlidOut>
         )}
         <main style={{ display: "grid", gridTemplateRows: "minmax(60px, auto) minmax(0,1fr)", minHeight: 0, minWidth: 0 }}>
           <ErrorBoundary resetKey={location.pathname}>
@@ -132,7 +130,7 @@ export function Shell() {
         </main>
         {event && location.pathname === "/" ? (
           <DrawerFrame>
-            <EventPane draft={event} />
+            <EventPane key={event.opened} draft={event} />
           </DrawerFrame>
         ) : drawer && location.pathname === "/" ? (
           <Drawer />
@@ -194,7 +192,7 @@ function useShellKeys() {
     drawer: () => setDrawer(!drawer),
     quickAdd: () => (location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd()),
     timer: () => {
-      if (running) runCommand(client, toast, "stop", {})
+      if (running) runCommand(client, toast, "stop", { id: running.item_id }) // the one the bar shows, not the newest (23 Dec, the audit)
       else if (now?.current && !now.current.fixed) runCommand(client, toast, "start", { id: now.current.item_id })
     },
   })

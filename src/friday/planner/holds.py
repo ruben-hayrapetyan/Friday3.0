@@ -50,24 +50,28 @@ def held(
         if task is None or task.id is None or task.when == "fixed" or task.status != "todo" or event.status != "todo":
             continue
         start, end = max(parse_utc(event.start_utc), now_utc - now_utc % UNIT), parse_utc(event.end_utc)
-        if task.id in ends and ends[task.id] <= start < ends[task.id] + room(task):
-            start = ends[task.id] + room(task)
+        # What's done counts up to where the plan begins, the next quarter hour, so what's left is held from there (23
+        # Dec, the audit: counted from the quarter hour gone, the hold ended before the to-do did).
+        begin = max(parse_utc(event.start_utc), -(-now_utc // UNIT) * UNIT)
+        if task.id in ends and ends[task.id] <= begin < ends[task.id] + room(task):
+            start = begin = ends[task.id] + room(task)
         if task.id not in left:
             left[task.id] = remaining_minutes(task, done.get(task.id, 0)) or 0
-        if start >= end or left[task.id] <= 0:
+        if begin >= end or left[task.id] <= 0:
             continue
-        length = min(-(-left[task.id] // UNIT) * UNIT, end - start)
+        length = min(-(-left[task.id] // UNIT) * UNIT, end - begin)
         left[task.id] -= length
-        ends[task.id] = start + length
+        ends[task.id] = begin + length
         # the whole event, and how much of it the task wants: the planner takes whole grid slots inside it from the
         # first (23 Nov: 9:05 + 45 minutes held no half-hour slot a week out, and the task was planned a week early)
         kind = "preferred" if event.id in loose else "locked"
         extra.append(PinRow(-event.id, task.id, start, end, kind, want_min=length))
-        # What the task doesn't need stays the event's, without the gap its kind keeps before it (the task is there),
-        # from where the task's whole slots end: from start + length exactly, it took back the task's last slot
-        rest = start + length + (-(start + length) % WIDEST)
+        # What the task doesn't need stays the event's, without the gap its kind keeps before it (the task is there; the
+        # one after it stays, as you're there to its end: 23 Dec, the audit),
+        # from where the task's whole slots end: from begin + length exactly, it took back the task's last slot
+        rest = begin + length + (-(begin + length) % WIDEST)
         changed[event.id] = (
-            replace(event, start_utc=format_utc(rest), buffer_before_min=0, buffer_after_min=0)
+            replace(event, start_utc=format_utc(rest), buffer_before_min=0)
             if rest < end
             else replace(event, blocks_time=False)
         )

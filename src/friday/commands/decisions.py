@@ -15,12 +15,14 @@ import json
 from collections.abc import Callable
 
 from friday.api.commands import Changed, LateAcceptInput, LockKeepInput
-from friday.api.views import Decision, DecisionOption, EvidenceLine, LateItem, WaitingStep
+from friday.api.types import LateItem, WaitingStep
+from friday.api.views import Decision, DecisionOption, EvidenceLine
 from friday.commands.registry import Ctx, command
 from friday.core.db import rows
 from friday.core.items import FieldError
-from friday.core.time import clock_time, parse_utc, to_local
+from friday.core.time import clock_time, format_utc, parse_utc, to_local
 from friday.planner.service import ASK_FROM_HOURS
+from friday.planner.snapshot import read_snapshot
 from friday.planner.store import current_plan, kv_get
 
 AGAIN_HOURS = 1.0  # an answer is asked again once the work it's about is this much later
@@ -32,26 +34,7 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
     learned disagrees with what you said (commands/conflicts.py)."""
     out = []
     accepted = kv_get(ctx.conn, "late_accepted", {}, ctx.user_id) or {}
-    # A step waiting for one that has no room is asked about with it, not apart (19 Nov: "keep them waiting, both ask
-    # in inbox and also say why"); leaving that one late leaves them waiting, and stands a day as any late work does.
-    from friday.commands.horizon import waiting_behind, waiting_why  # noqa: PLC0415 (horizon reads the plan, as this does)
-
-    behind = waiting_behind(ctx)
-    reasons = waiting_why(ctx)
-    waits = {step for found in behind.values() for step, _ in found}
-    hours = {i.item_id: i.hours for i in late}
-    late = [
-        i.model_copy(
-            update={
-                "waiting": [
-                    WaitingStep(id=s, title=t, why=reasons.get(s, "step")) for s, t in behind.get(i.item_id, [])
-                ]
-            }
-        )
-        for i in late
-        if i.item_id not in waits
-    ] + holding_up(ctx, behind, {i.item_id for i in late}, hours, reasons)
-    asked = [i for i in late if not answered(accepted, i.item_id, i.hours, ctx.now_utc)]
+    asked = [i for i in asked_late(ctx, late) if not answered(accepted, i.item_id, i.hours, ctx.now_utc)]
     if asked:
         one = f"{asked[0].title} will be late" if asked[0].planned else f"{asked[0].title} isn't planned"
         out.append(
@@ -67,7 +50,7 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
     kept = kv_get(ctx.conn, "locks_kept", {}, ctx.user_id) or {}
     still = still_locked(ctx)
     for c in report.get("conflicts", []):
-        if not still(c["pin_id"]) or answered(kept, c["pin_id"], c["extra_late_hours"]):
+        if not still(c) or answered(kept, lock_key(c), c["extra_late_hours"]):
             continue
         at = to_local(parse_utc(c["start"]), ctx.tz)
         out.append(
@@ -105,14 +88,38 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
     return out
 
 
-def still_locked(ctx: Ctx) -> Callable[[int], bool]:
-    """Whether a lock the plan asked about still holds: a pin still locked, or an event's time still held for its work
-    (its id, negative), not let go (`resolve`) since that plan (23 Dec, the audit: the question came back, with its
-    badge, until Friday had planned again, and answering it again was refused)."""
-    found = rows(ctx.conn, "SELECT id FROM pins WHERE user_id = ? AND kind = 'locked'", [ctx.user_id])
-    locks = {r["id"] for r in found}
+def asked_late(ctx: Ctx, late: list[LateItem]) -> list[LateItem]:
+    """The late work the Inbox asks about: each with the steps waiting behind it, and work with no room that holds
+    steps up though the plan doesn't call it late itself."""
+    # A step waiting for one that has no room is asked about with it, not apart (19 Nov: "keep them waiting, both ask
+    # in inbox and also say why"); leaving that one late leaves them waiting, and stands a day as any late work does.
+    from friday.commands.horizon import waiting_behind, waiting_why  # noqa: PLC0415 (horizon reads the plan, as this does)
+
+    behind = waiting_behind(ctx)
+    reasons = waiting_why(ctx)
+    waits = {step for found in behind.values() for step, _ in found}
+    hours = {i.item_id: i.hours for i in late}
+    return [
+        i.model_copy(
+            update={
+                "waiting": [
+                    WaitingStep(id=s, title=t, why=reasons.get(s, "step")) for s, t in behind.get(i.item_id, [])
+                ]
+            }
+        )
+        for i in late
+        if i.item_id not in waits
+    ] + holding_up(ctx, behind, {i.item_id for i in late}, hours, reasons)
+
+
+def still_locked(ctx: Ctx) -> Callable[[dict], bool]:
+    """Whether a lock the plan asked about still holds: its work still locked at that time, or an event's time still
+    held for it (the event's id, negative), not let go (`resolve`) since that plan (23 Dec, the audit: the question came
+    back, with its badge, until Friday had planned again, and answering it again was refused)."""
+    found = rows(ctx.conn, "SELECT item_id, start_utc FROM pins WHERE user_id = ? AND kind = 'locked'", [ctx.user_id])
+    locks = {(r["item_id"], r["start_utc"]) for r in found}
     loose = set(kv_get(ctx.conn, "event_holds_loose", [], ctx.user_id) or [])
-    return lambda pin_id: pin_id in locks if pin_id > 0 else -pin_id not in loose
+    return lambda c: (c["item_id"], c["start"]) in locks if c["pin_id"] > 0 else -c["pin_id"] not in loose
 
 
 def holding_up(
@@ -207,15 +214,28 @@ def report_of(ctx: Ctx) -> dict:
     return json.loads(saved["report"]) if saved else {}
 
 
+def lock_key(conflict: dict) -> str:
+    """What "Keep" was said of: that work, locked at that time. Not the lock's number, which a new lock takes once the
+    old one is gone (23 Dec, the audit: a new lock making work late was never asked about)."""
+    return f"{conflict['item_id']}@{conflict['start']}"
+
+
+def locks_now(ctx: Ctx) -> set[str]:
+    """Every lock there is, an event holding a task's time too, as the plan has them."""
+    pins = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id).pins
+    return {lock_key({"item_id": p.item_id, "start": format_utc(p.start_utc)}) for p in pins if p.kind == "locked"}
+
+
 @command("lock_keep")
 def lock_keep(ctx: Ctx, inp: LockKeepInput) -> Changed:
     """Keep locks that make work late where they are; asked again only if they make work an hour later."""
     asked = {c["pin_id"]: c for c in report_of(ctx).get("conflicts", [])}
-    kept = dict(kv_get(ctx.conn, "locks_kept", {}, ctx.user_id) or {})
+    there = locks_now(ctx)  # an answer goes with its lock
+    kept = {k: v for k, v in (kv_get(ctx.conn, "locks_kept", {}, ctx.user_id) or {}).items() if k in there}
     for pin_id in inp.pin_ids:
         if pin_id not in asked:
             raise FieldError("pin_ids", f"lock {pin_id} isn't making work late")
-        kept[str(pin_id)] = asked[pin_id]["extra_late_hours"]
+        kept[lock_key(asked[pin_id])] = asked[pin_id]["extra_late_hours"]
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "locks_kept"}, {"value": json.dumps(kept)})
     titles = ", ".join(asked[p]["title"] for p in inp.pin_ids)
     return Changed(message=f"Kept {titles}")

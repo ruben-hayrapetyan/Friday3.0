@@ -1,14 +1,16 @@
 // Selected empty time (DESIGN §18.4): Shove it, add a fixed item there, or show what fits and pin one.
 
-import { useEffect, useRef, useState } from "react"
-import { query, type Schemas } from "@/api/client"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { errorWords, query, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import type { Selection } from "@/hooks/useDrop"
-import { clock, dur, when } from "@/lib/format"
+import { clock, dur, startWhen as when } from "@/lib/format"
 import { fromMin, toMin } from "@/lib/time"
 import { draftAt } from "@/shell/EventPane"
 import { useShell } from "@/shell/ShellContext"
+
+const MARGIN = 12 // from the window's edges
 
 interface Props {
   selection: Selection
@@ -23,6 +25,7 @@ export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
   const [mode, setMode] = useState<"menu" | "fits">("menu")
   const { setEvent } = useShell()
   const [fits, setFits] = useState<Schemas["Swap"][] | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
   const pin = useCommand("pin")
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -40,13 +43,21 @@ export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
   }
   const showFits = async () => {
     setMode("fits")
-    setFits(await query("fits", { minutes }).catch(() => []))
+    // what fits then, not now (23 Dec, the audit: Friday 3-4pm offered work due before Friday); and a check that failed
+    // says so, which isn't that nothing fits
+    await query("fits", { minutes, start }).then(setFits, (e) => setFailed(errorWords(e)))
   }
+  // On the screen whatever it holds: moved up as far as it needs, and scrolling once it's taller than the window (23 Dec,
+  // the audit: low on the calendar, the last of what fits was below the window's edge)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (el) el.style.top = `${Math.max(MARGIN, Math.min(selection.y, window.innerHeight - 220, window.innerHeight - MARGIN - el.offsetHeight))}px`
+  }, [selection, mode, fits, failed])
   return (
     <div
       ref={box}
       className="fr-float"
-      style={{ position: "fixed", zIndex: 50, width: 260, padding: 8, display: "flex", flexDirection: "column", gap: 2, left: Math.min(selection.x, window.innerWidth - 270), top: Math.min(selection.y, window.innerHeight - 220) }}
+      style={{ position: "fixed", zIndex: 50, width: 260, maxHeight: `calc(100vh - ${2 * MARGIN}px)`, overflowY: "auto", overscrollBehavior: "contain", padding: 8, display: "flex", flexDirection: "column", gap: 2, left: Math.min(selection.x, window.innerWidth - 270), top: Math.min(selection.y, window.innerHeight - 220) }}
     >
       <div className="tnum fr-kicker" style={{ padding: "2px 6px 6px" }}>
         {when(start, today)}–{clock(end)} · {dur(minutes)}
@@ -65,7 +76,11 @@ export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
         </>
       )}
       {mode === "fits" &&
-        (fits === null ? (
+        (failed !== null ? (
+          <div role="alert" className="fr-kicker" style={{ padding: "4px 6px" }}>
+            Couldn’t check what fits: {failed}
+          </div>
+        ) : fits === null ? (
           <div className="fr-kicker" style={{ padding: "4px 6px" }}>
             Looking…
           </div>

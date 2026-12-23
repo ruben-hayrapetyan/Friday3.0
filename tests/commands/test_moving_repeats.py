@@ -96,3 +96,73 @@ def test_one_time_moved_without_a_date_on_is_still_that_time_only(app: App) -> N
     app.do("edit", id=first["id"], start="2026-11-10T14:00", end="2026-11-10T15:00")
     assert days_of(app, "Seminar")[:2] == ["2026-11-10T14:00", "2026-11-16T14:00"]
     assert app.do("series_list")[0]["pattern"] == "Every Monday"
+
+
+# 23 Dec, the audit: "From then on" changed every later time and left the one you had open, whenever its own day in the
+# repeat was before the day the page sends (today, or the day it's shown on). The one you're looking at always changes.
+
+
+def fields_of(app: App, title: str, name: str) -> dict[str, object]:
+    return {i["occurrence_date"]: i[name] for i in app.table("items") if i["title"].startswith(title)}
+
+
+def test_a_weekly_to_do_changed_midweek_changes_the_one_open(app: App) -> None:
+    app.do("series_add", title="Groceries", preset="Errand", every="mon", duration_min=30, start_date="2026-11-09")
+    first = next(i for i in app.table("items") if i["occurrence_date"] == "2026-11-09")
+    out = app.at("2026-11-11T09:00").do("edit", id=first["id"], buffer_before_min=15, from_date="2026-11-11")
+    assert out["item"]["buffer_before_min"] == 15
+    assert set(fields_of(app, "Groceries", "buffer_before_min").values()) == {15}
+
+
+def test_one_time_moved_alone_to_another_day_takes_the_change_with_the_later_ones(app: App) -> None:
+    app.do("add", title="Club", when="fixed", start="2026-11-10T10:00", end="2026-11-10T11:00", every="tue")
+    moved = next(i for i in app.table("items") if i["occurrence_date"] == "2026-11-17")
+    app.do("edit", id=moved["id"], start="2026-11-19T15:00", end="2026-11-19T16:00")
+    app.do("edit", id=moved["id"], title="Club at Sam's", from_date="2026-11-19")
+    names = fields_of(app, "Club", "title")
+    assert names["2026-11-10"] == "Club"  # the week before, as it was
+    assert names["2026-11-17"] == "Club at Sam's" and names["2026-11-24"] == "Club at Sam's"
+    assert days_of(app, "Club at Sam's")[:2] == ["2026-11-19T15:00", "2026-11-24T10:00"]  # each where it was
+
+
+def test_a_late_event_shown_the_next_day_after_a_move_takes_the_change(app: App) -> None:
+    app.do("add", title="Movie", when="fixed", start="2026-11-10T21:00", end="2026-11-10T23:00", every="tue")
+    app.do("settings_set", key="time", value=app.do("settings")["time"] | {"timezone": "Europe/Vienna"})
+    first = next(i for i in app.table("items") if i["title"] == "Movie")
+    assert app.do("item", id=first["id"])["item"]["start"][:10] == "2026-11-11"  # 3am there
+    app.do("edit", id=first["id"], title="Movie night", from_date="2026-11-11")
+    assert set(fields_of(app, "Movie", "title").values()) == {"Movie night"}
+
+
+def test_one_moved_alone_and_shown_a_day_before_its_own_takes_the_change(app: App) -> None:
+    """A Tuesday 1am of Vienna's is Monday 7pm in New York, so the day you see it on is the repeat's day before."""
+    time = app.do("settings")["time"]
+    app.do("settings_set", key="time", value=time | {"timezone": "Europe/Vienna"})
+    app.do("add", title="Call", when="fixed", start="2026-11-10T01:00", end="2026-11-10T02:00", every="tue")
+    app.do("settings_set", key="time", value=time)
+    moved = next(i for i in app.table("items") if i["occurrence_date"] == "2026-11-17")
+    app.do("edit", id=moved["id"], start="2026-11-18T19:00", end="2026-11-18T20:00")
+    app.do("edit", id=moved["id"], title="Call home", from_date="2026-11-18")
+    names = fields_of(app, "Call", "title")
+    assert names["2026-11-10"] == "Call"
+    assert names["2026-11-17"] == "Call home" and names["2026-11-24"] == "Call home"
+
+
+def test_a_day_named_after_the_one_open_leaves_that_one(app: App) -> None:
+    """ "From the 23rd, it's in Teagle Hall", said of this week's: the times before that day stay where they are."""
+    app.do("add", title="Club", when="fixed", start="2026-11-10T10:00", end="2026-11-10T11:00", every="tue")
+    app.do("series_add", title="Groceries", preset="Errand", every="mon", duration_min=30, start_date="2026-11-09")
+    for title in ("Club", "Groceries"):
+        first = next(i for i in app.table("items") if i["title"] == title)
+        app.do("edit", id=first["id"], location="Teagle Hall", from_date="2026-11-23")
+        for day, where in fields_of(app, title, "location").items():
+            assert (where or None) == ("Teagle Hall" if day >= "2026-11-23" else None), day
+
+
+def test_a_finished_time_keeps_what_it_was(app: App) -> None:
+    app.do("series_add", title="Groceries", preset="Errand", every="mon", duration_min=30, start_date="2026-11-09")
+    first, second, *_ = [i["id"] for i in app.table("items") if i["title"] == "Groceries"]
+    app.at("2026-11-09T12:00").do("done", id=first)
+    app.do("edit", id=second, title="Groceries and post", from_date="2026-11-09")
+    names = fields_of(app, "Groceries", "title")
+    assert names["2026-11-09"] == "Groceries" and names["2026-11-16"] == "Groceries and post"

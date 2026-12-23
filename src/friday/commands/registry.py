@@ -22,6 +22,7 @@ from friday.core import zones as zones_module
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, one, waited
 from friday.core.items import FieldError
+from friday.core.plain import without_links
 from friday.core.settings import minutes_of
 from friday.core.time import (
     CLOCK,
@@ -58,6 +59,8 @@ class Ctx:
     solver: Callable[[str], int | None] | None = None
     # A change that can't move anything planned says so (learned lengths are for new items only): no replan for it.
     plan_unchanged: bool = False
+    # What the command's `work_out` found before the database was taken to write (Spec); None: work it out now.
+    worked: Any = None
 
     @property
     def tz(self) -> str:
@@ -142,17 +145,28 @@ class Spec:
     affects_plan: bool
     summary: str
     logged: bool = True  # False: runs outside the registry's transaction and log (replan writes plans itself)
+    # Its slow part (seconds of planning), run before the database is taken to write and found in `ctx.worked`, so
+    # other clicks don't wait for it (23 Dec, the audit: a tick made while Shove listed the must-dos on a full week
+    # failed after five seconds of waiting).
+    work_out: Callable[[Ctx, Any], Any] | None = None
 
 
 log = logging.getLogger("friday.commands")
 REGISTRY: dict[str, Spec] = {}
 
 
-def command(name: str, *, mutates: bool = True, affects_plan: bool = False, logged: bool = True) -> Callable:
+def command(
+    name: str,
+    *,
+    mutates: bool = True,
+    affects_plan: bool = False,
+    logged: bool = True,
+    work_out: Callable[[Ctx, Any], Any] | None = None,
+) -> Callable:
     def register(fn: Callable) -> Callable:
         hints = get_type_hints(fn)
         summary = (fn.__doc__ or name).strip().splitlines()[0]
-        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged)
+        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged, work_out)
         return fn
 
     return register
@@ -202,7 +216,9 @@ def run(
         given = payload.model_dump(mode="json", exclude_none=True) if isinstance(payload, BaseModel) else payload or {}
         said = f"C{out.command_id}" if out.command_id is not None else "preview" if preview else "repeat"
         behind = f" (waited {wait:.0f} ms)" if wait >= 50 else ""
-        log.info("%s by %s: %s, %.0f ms%s, %s", name, actor, said, ms, behind, json.dumps(given)[:120])
+        # a link's address is its key: left out before it's cut to length (23 Dec, the audit)
+        shown = without_links(json.dumps(given))[:120]
+        log.info("%s by %s: %s, %.0f ms%s, %s", name, actor, said, ms, behind, shown)
     else:
         log.debug("%s by %s: %.0f ms", name, actor, ms)
     return out
@@ -334,8 +350,10 @@ def dispatch(
             ).fetchone()
             if earlier:
                 return said_before(conn, spec, earlier, user_id)
+        before = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, memo=memo_in(zone))
+        worked = worked_out(before, spec, inp)
         return run_in_transaction(
-            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional, zone
+            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional, zone, worked
         )
 
 
@@ -361,6 +379,22 @@ def memo_in(zone: str | None) -> dict[str, Any]:
     return {} if zone is None else {"zones": []}
 
 
+WORK_OUT_TRIES = 3  # a plan that changes while it's worked out: again for the new one, then as it is
+
+
+def worked_out(ctx: Ctx, spec: Spec, inp: BaseModel) -> tuple[int, Any] | None:
+    """What a command works out before it writes, and the plan generation it's for: again when the plan changed
+    meanwhile."""
+    if spec.work_out is None:
+        return None
+    for _ in range(WORK_OUT_TRIES):
+        at = generation(ctx.conn, ctx.user_id)
+        found = spec.work_out(ctx, inp)
+        if generation(ctx.conn, ctx.user_id) == at:
+            break
+    return at, found
+
+
 def run_in_transaction(
     conn: sqlite3.Connection,
     spec: Spec,
@@ -373,6 +407,7 @@ def run_in_transaction(
     idempotency_key: str | None,
     provisional: bool,
     zone: str | None,
+    worked: tuple[int, Any] | None = None,
 ) -> CommandResult:
     begin_write(conn, spec.name)
     try:
@@ -392,6 +427,8 @@ def run_in_transaction(
         before = read_snapshot(conn, now_utc, user_id) if preview == "full" else None  # what it's compared with
         command_id = log_start(conn, spec, inp, now_utc, actor, user_id, None if preview else idempotency_key)
         ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id, memo=memo_in(zone))
+        if worked is not None and worked[0] == generation(conn, user_id):  # else it's for a plan you no longer have
+            ctx.worked = worked[1]
         written = conn.total_changes
         result = dump(spec.fn(ctx, inp))
         made = None
@@ -419,9 +456,24 @@ def run_in_transaction(
         if conn.in_transaction:  # a full preview's solve fails after its rollback: its own error, not "no transaction"
             conn.execute("ROLLBACK")
         raise
+    if spec.name != "undo":  # what's done again by taking back a change was told when it was first done
+        from friday.commands.telling import tell_done  # noqa: PLC0415 (it reads items by this module)
+
+        try:
+            tell_done(ctx)
+        except Exception:  # the change is saved: said as done, not as failed
+            log.exception("telling what %s finished", spec.name)
     out = CommandResult(command_id=command_id, result=result, provisional=ghosts, generation=made)
     out._placing = placing
     return out
+
+
+def as_tried(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """A change's input as it's tried, or kept from What if. A shove there asks nothing: what it would make late is
+    what the try says, so it's made as "Shove anyway" (23 Dec, the audit: asking first, it cleared nothing, and that
+    read as "Fits: nothing gets later" and was kept as nothing)."""
+    asks = name == "shove" and payload.get("decision", "ask") == "ask"
+    return payload | {"decision": "shove_anyway"} if asks else payload
 
 
 def tried[T](
@@ -438,7 +490,7 @@ def tried[T](
     spec = REGISTRY.get(name)
     if spec is None or not spec.mutates or not spec.logged:
         raise FieldError("command", f"{name!r} isn't a change Friday can try")
-    inp = spec.input_type.model_validate(payload)
+    inp = spec.input_type.model_validate(as_tried(name, payload))
     settings = load_settings(conn, user_id)
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -486,7 +538,8 @@ def tried_many[T, S](
             else:
                 conn.execute(f"SAVEPOINT tried_{n}")
                 try:
-                    inp = spec.input_type.model_validate(resolve(payload, done) if resolve else payload)
+                    given = as_tried(name, payload)
+                    inp = spec.input_type.model_validate(resolve(given, done) if resolve else given)
                     writer = Writer(conn, user_id)
                     command_id = log_start(conn, spec, inp, now_utc, "you", user_id, None)
                     spec.fn(Ctx(conn, writer, now_utc, "you", user_id, settings, command_id), inp)
@@ -518,7 +571,8 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     Tue 1 Dec. The solve was compared with the saved plan however old: one made before the day turned over had a
     horizon a day shorter, and work leaning as late as its pacing allows spread into the new day. A pace that changes
     nothing said the same, so the preview showed the day passing as the pace's doing."""
-    from friday.commands.whatif import planned_from, without  # noqa: PLC0415 (a command module, made with this registry)
+    from friday.commands.owners import named, owner_of  # noqa: PLC0415 (command modules, made with this registry)
+    from friday.commands.whatif import planned_from, without  # noqa: PLC0415
 
     conn = ctx.conn
     was = without(ctx, before)
@@ -527,9 +581,11 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     titles = {item.id: item.title for item in snapshot.items}
 
     def title(item_id: int) -> str:
-        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot.
-        found = titles.get(item_id) or load_item(conn, item_id, snapshot.user_id)
-        return found if isinstance(found, str) else found.title if found else f"T{item_id}"
+        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot; one
+        # it makes is only in the snapshot. Said with whose it is, as everywhere (commands/owners.py).
+        found = load_item(conn, item_id, snapshot.user_id)
+        name = titles.get(item_id) or (found.title if found else f"T{item_id}")
+        return named(name, owner_of(ctx, found)) if found else name
 
     return change_list(plan.report, rule_totals, ctx.tz, title, was.report.get("late_hours", {}))
 

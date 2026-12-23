@@ -378,40 +378,69 @@ describe("Updates", () => {
     expect(await screen.findByText("Friday is restarting into it…")).toBeTruthy()
   })
 
-  // 23 Dec, the audit: the test version went in on quitting, after "You keep the version you have"
-  it("tells the Mac app to drop a test version waiting for you to quit, once you stop being a test user", async () => {
-    const post = vi.fn()
-    Object.assign(window, { webkit: { messageHandlers: { friday: { postMessage: post } } } })
-    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
-    undo.push(() => delete (window as { webkit?: unknown }).webkit)
+  // 23 Dec, the audit: the test version went in on quitting, after "You keep the version you have". The Mac app is to hold
+  // the version that's ready to go in and no other; the server's answers here are commands/updates.py's own
+  // (tests/commands/test_test_users.py): a look leaves a version that's ready as it is, unless it isn't offered any more.
+  describe("in the Mac app, with a version waiting for you to quit", () => {
     const app = "/Users/alex/Library/Caches/Friday/Friday.app"
-    const waiting: Status = { ...idle(), state: "ready", staged: app, restart: "quit", versions: [version("0.4.0")], test_user: { code: "K7QF-29XM", name: "Ana", known: true } }
-    let status = waiting
-    undo.push(answer("update_status", () => ({ json: status })))
-    undo.push(answer("update_test_leave", () => ((status = idle()), { json: { command_id: null, result: status } })))
-    undo.push(answer("update_test_join", () => ((status = waiting), { json: { command_id: null, result: status } })))
-    const { user } = await openFriday("/settings/updates")
-    await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "atQuit", app }))
-    await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
-    await waitFor(() => expect(post).toHaveBeenLastCalledWith({ update: "none" }))
-    await user.click(await screen.findByRole("button", { name: "Undo" })) // back: the same version waits again
-    await waitFor(() => expect(post).toHaveBeenLastCalledWith({ update: "atQuit", app }))
-  })
+    const ana = { code: "K7QF-29XM", name: "Ana", known: true }
+    const waiting = (over: Status = {}): Status => ({ ...idle(), state: "ready", staged: app, restart: "quit", versions: [version("0.4.0")], ...over })
+    const said = (status: Status) => ({ json: { command_id: null, result: status } })
 
-  it("leaves everyone's version waiting when you stop being a test user", async () => {
-    const post = vi.fn()
-    Object.assign(window, { webkit: { messageHandlers: { friday: { postMessage: post } } } })
-    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
-    undo.push(() => delete (window as { webkit?: unknown }).webkit)
-    const app = "/Users/alex/Library/Caches/Friday/Friday.app"
-    let status: Status = { ...idle(), state: "ready", staged: app, restart: "quit", versions: [version("0.4.0")], test_user: { code: "K7QF-29XM", name: "Ana", known: true } }
-    undo.push(answer("update_status", () => ({ json: status })))
-    undo.push(answer("update_test_leave", () => ((status = { ...status, test_user: null }), { json: { command_id: null, result: status } })))
-    const { user } = await openFriday("/settings/updates")
-    await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "atQuit", app }))
-    await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
-    expect(await screen.findByText("You're no longer a test user. You keep the version you have.")).toBeTruthy()
-    expect(post).not.toHaveBeenCalledWith({ update: "none" })
+    function mac() {
+      const post = vi.fn()
+      Object.assign(window, { webkit: { messageHandlers: { friday: { postMessage: post } } } })
+      vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
+      undo.push(() => delete (window as { webkit?: unknown }).webkit)
+      return () => post.mock.calls.map(([m]) => (m as { update?: string }).update).filter(Boolean)
+    }
+
+    it("tells it to drop a test version once you stop being a test user, and hands it over again once it's back", async () => {
+      const told = mac()
+      const test = { ...version("0.4.0"), test: true }
+      let status = waiting({ versions: [test], test_user: ana })
+      undo.push(answer("update_status", () => ({ json: status })))
+      undo.push(answer("update_test_leave", () => ((status = idle()), said({ ...idle(), state: "checking" }))))
+      undo.push(answer("update_test_join", () => ((status = { ...idle(), restart: "quit", versions: [test], popup: true, test_user: ana }), said({ ...idle(), state: "checking", test_user: { ...ana, name: null, known: null } }))))
+      undo.push(answer("update_start", () => ((status = waiting({ versions: [test], test_user: ana })), said({ ...status, state: "downloading", staged: null }))))
+      const { user } = await openFriday("/settings/updates")
+      await waitFor(() => expect(told()).toEqual(["atQuit"]))
+      await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
+      await waitFor(() => expect(told()).toEqual(["atQuit", "none"]))
+      await user.click(await screen.findByRole("button", { name: "Undo" }))
+      const popup = await screen.findByRole("dialog", { name: "Update Friday" }, { timeout: 4000 }) // offered again
+      expect(told()).toEqual(["atQuit", "none"]) // not before you press Update
+      await user.click(within(popup).getByRole("button", { name: "Update" }))
+      await waitFor(() => expect(told()).toEqual(["atQuit", "none", "atQuit"]), { timeout: 4000 })
+    })
+
+    it("leaves everyone's version waiting when you stop being a test user, and when you become one", async () => {
+      const told = mac()
+      let status = waiting({ test_user: ana })
+      undo.push(answer("update_status", () => ({ json: status })))
+      undo.push(answer("update_test_leave", () => said((status = waiting({ test_user: null })))))
+      undo.push(answer("update_test_join", () => said((status = waiting({ test_user: { ...ana, name: null, known: null } })))))
+      const { user } = await openFriday("/settings/updates")
+      await waitFor(() => expect(told()).toEqual(["atQuit"]))
+      await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
+      expect(await screen.findByText("You're no longer a test user. You keep the version you have.")).toBeTruthy()
+      await user.click(await screen.findByRole("button", { name: "Undo" }))
+      expect(await screen.findByText("Code K7QF-29XM")).toBeTruthy()
+      expect((await waitForSent("update_test_join")).body).toEqual({ code: "K7QF-29XM" })
+      expect((await screen.findAllByText("Friday 0.4.0 is ready to go in")).length).toBeGreaterThan(0) // the page and the popup
+      expect(told()).toEqual(["atQuit"])
+    })
+
+    it("tells it to drop one a look found isn't the version to update to any more", async () => {
+      const told = mac()
+      let status = waiting()
+      undo.push(answer("update_status", () => ({ json: status })))
+      undo.push(answer("update_check", () => said((status = { ...idle(), restart: "quit", versions: [version("0.5.0"), version("0.4.0")] }))))
+      const { user } = await openFriday("/settings/updates")
+      await user.click(await screen.findByRole("button", { name: "Check now" }))
+      expect(await screen.findByText("Friday 0.5.0 is out")).toBeTruthy()
+      await waitFor(() => expect(told().at(-1)).toBe("none"))
+    })
   })
 
   // 16 Dec, the owner: everyone's versions end in .0 and test users' in .1, and nobody sees that last number

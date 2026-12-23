@@ -47,7 +47,14 @@ VERBS = {
         True,
         "Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived",
     ),
-    "area_add": Verb("POST", "/api/c/area_add", commands.AreaInput, True, False, "Add an area."),
+    "area_add": Verb(
+        "POST",
+        "/api/c/area_add",
+        commands.AreaInput,
+        True,
+        False,
+        "Add an area; one you archived comes back, as it was.",
+    ),
     "area_edit": Verb(
         "POST", "/api/c/area_edit", commands.AreaEditInput, True, True, "Rename, recolor or archive an area."
     ),
@@ -394,7 +401,7 @@ VERBS = {
         commands.FitsInput,
         False,
         False,
-        "Items that fit a gap (until the next block when no length is given), safe, best first.",
+        "What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first.",
     ),
     "gmail_app_accounts": Verb(
         "GET",
@@ -405,6 +412,14 @@ VERBS = {
         "The addresses read with an app password; never their passwords.",
     ),
     "gmail_app_set": Verb("POST", "/api/c/gmail_app_set", commands.GmailAppInput, True, False, "gmail_app_set"),
+    "go_on_without": Verb(
+        "POST",
+        "/api/c/go_on_without",
+        commands.GoOnWithoutInput,
+        True,
+        True,
+        "Take work out of what each to-do waiting directly on it waits for: a project's steps, and waits you set.",
+    ),
     "google_calendars": Verb(
         "GET",
         "/api/q/google_calendars",
@@ -698,7 +713,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title",
+        "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
     ),
     "mac_written": Verb(
         "POST",

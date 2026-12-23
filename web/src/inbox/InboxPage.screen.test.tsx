@@ -110,14 +110,15 @@ describe("the Inbox", () => {
     const sent = await waitForSent("suggestion_accept")
     expect(sent.body).toMatchObject({ id: 151, edits: { title: "Practice prelim 2", preset: "Exam prep", duration_min: 180 } })
     // it stays in the list, grayed and said Accepted, and the next message opens
-    await waitFor(() => expect(row("PHYS 1112 practice prelim").textContent).toContain("Accepted"))
-    expect(current()).not.toBe(row("PHYS 1112 practice prelim"))
+    // (as you accepted it: its row kept the title it was read with until 23 Dec, the audit)
+    await waitFor(() => expect(row("Practice prelim 2").textContent).toContain("Accepted"))
+    expect(current()).not.toBe(row("Practice prelim 2"))
     // shown at once; Friday saves it just after
     await waitFor(async () => expect((await friday.q<Inbox>("inbox")).suggestions.map((s) => s.id)).not.toContain(151))
     const items = await friday.q<{ title: string; duration_min: number | null }[]>("items")
     expect(items.find((i) => i.title === "Practice prelim 2")?.duration_min).toBe(180)
     // opened again: what happened, and Undo to answer it again
-    await user.click(row("PHYS 1112 practice prelim"))
+    await user.click(row("Practice prelim 2"))
     const said = await screen.findByText("Accepted. It's in your plan.")
     await user.click(within(said.parentElement as HTMLElement).getByRole("button", { name: "Undo" }))
     await waitForSent("undo")

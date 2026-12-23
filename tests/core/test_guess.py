@@ -3,7 +3,15 @@
 import pytest
 
 from friday.core.calendars import fallback_level, rating_key
-from friday.core.guess import about_an_exam, course_of, course_word, guess_preset, subject_of, subjects
+from friday.core.guess import (
+    about_an_exam,
+    course_of,
+    course_word,
+    fallback_kind,
+    guess_preset,
+    subject_of,
+    subjects,
+)
 
 PRESETS = {"Assignment", "Reading", "Exam prep", "Project", "Errand"}
 
@@ -155,3 +163,53 @@ def test_a_to_do_goes_with_its_course_spelled_as_you_mostly_spell_it() -> None:
     assert subject_of("Read Papers for CUAI", known) == "CUAI"
     assert subject_of("CATC Assignment 2 PR", known) == "CATC"
     assert subject_of("make schedule", known) is None
+
+
+# Everyday to-dos were taken for schoolwork (the audit, 23 Dec): "ready" held "read", one word "exercise", "paper" or
+# "lab" was coursework, and "prep for" anything was exam prep, which is never planned once its due has passed.
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Get ready for party", "Ready the guest room", "Spread the word", "Already paid?", "Send readouts",
+        "Exercise", "exercise 30 min", "Exercise 45m", "Exercise 3 times", "Morning exercise", "exercise 7am",
+        "Buy paper towels", "Paper plates for the picnic", "buy paper", "Order lab goggles", "Pick up lab results",
+        "Lab results", "Get paper", "grab lab coat", "Paper towels",
+        "Prep for camping trip", "Meal prep for the week", "Prep for the party", "prep for work", "Prep for interview",
+        "prep for trip 2027",
+    ],
+)  # fmt: skip
+def test_an_everyday_title_is_not_schoolwork(title: str) -> None:
+    assert guess_preset(title, PRESETS) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "preset"),
+    [
+        ("Read", "Reading"), ("READING", "Reading"), ("Readings week 3", "Reading"), ("Chapters 4-5", "Reading"),
+        ("Ch. 5", "Reading"), ("Get the reading done", "Reading"),
+        ("Exercise 5", "Assignment"), ("Exercise 3.2", "Assignment"), ("exercise #4", "Assignment"),
+        ("Exercises", "Assignment"), ("Chem exercises 1-10", "Assignment"),
+        ("Paper", "Assignment"), ("Paper on Kant", "Assignment"), ("Lab", "Assignment"), ("Lab 4", "Assignment"),
+        ("Lab writeup", "Assignment"), ("Get paper done", "Assignment"), ("Finish history paper", "Assignment"),
+        ("Lab due Friday", "Assignment"),
+        ("Prep for midterm", "Exam prep"), ("Prep for finals", "Exam prep"), ("Prep for chem test", "Exam prep"),
+        ("prep for MATH 2940", "Exam prep"), ("Prep for tomorrow's quiz", "Exam prep"), ("Quiz prep", "Exam prep"),
+        ("Prep for CS Oral Exam", "Exam prep"),
+    ],
+)  # fmt: skip
+def test_schoolwork_is_still_read_from_its_title(title: str, preset: str) -> None:
+    assert guess_preset(title, PRESETS) == preset
+
+
+# "File FAFSA 2027" made a tag "FAFSA 2027" and an Assignment: four digits after capitals may be a year
+@pytest.mark.parametrize("title", ["File FAFSA 2027", "AAA 2027 dues", "WWDC 2026 talk", "Renew ID 2025"])
+def test_a_year_after_capitals_is_not_a_course(title: str) -> None:
+    assert course_of(title, year=2026) is None
+    assert fallback_kind(title, True, PRESETS | {"Task"}, year=2026) == "Task"
+
+
+def test_a_course_numbered_like_a_year_is_one_once_it_has_its_tag() -> None:
+    assert course_of("CS 2027 HW 1", year=2026, tags=["cs2027"]) == "CS 2027"
+    assert fallback_kind("CS 2027 quizlet", True, PRESETS | {"Task"}, year=2026, tags=["CS 2027"]) == "Assignment"
+    assert course_of("CS 2110 HW 1", year=2026) == "CS 2110"
+    assert course_of("MATH 2024 HW 1", year=2026) == "MATH 2024"  # two years ago: no year you'd plan for

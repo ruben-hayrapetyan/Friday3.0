@@ -39,18 +39,22 @@ export function endOf(row: { ends?: string | null; external?: boolean; rule?: st
 
 const COMMON_TIMES = [5, 10, 15, 20]
 
-export function EndsChoice(props: { end: End; today: string; left?: number | null; first?: string; onPick: (end: End) => void; label?: string }) {
-  const { end, today, left, first, onPick, label = "Ends" } = props
+export function EndsChoice(props: { end: End; today: string; left?: number | null; first?: string; next?: string | null; onPick: (end: End) => void; label?: string }) {
+  // `first`: when a new repeat starts; `next`: a saved one's next time
+  const { end, today, left, first, next, onPick, label = "Ends" } = props
   const [asking, setAsking] = useState<"date" | "times" | null>(null)
   const breaks = useVacations().data?.vacations ?? []
-  const next = breaks.filter((b) => b.start > today).sort((a, b) => a.start.localeCompare(b.start))[0]
-  const month = monthEnd(today)
   const notBefore = first?.slice(0, 10) ?? today
+  // The month's end and your next break, as long as it still happens before them (23 Dec, the audit: "Before your next
+  // break" for one starting after that break ended it before its first day).
+  const from = (first ?? next)?.slice(0, 10) ?? today
+  const nextBreak = breaks.filter((b) => b.start > from).sort((a, b) => a.start.localeCompare(b.start))[0]
+  const month = monthEnd(today)
   const options = [
     ...(end.last || end.times ? [{ value: "now", label: endSaid(end, today, left) }] : []),
     { value: "never", label: "Never" },
-    ...(month >= notBefore ? [{ value: "month", label: "End of this month", hint: when(month, today) }] : []),
-    ...(next ? [{ value: "break", label: "Before your next break", hint: `${when(addDays(next.start, -1), today)}, before ${next.name}` }] : []),
+    ...(month >= from ? [{ value: "month", label: "End of this month", hint: when(month, today) }] : []),
+    ...(nextBreak ? [{ value: "break", label: "Before your next break", hint: `${when(addDays(nextBreak.start, -1), today)}, before ${nextBreak.name}` }] : []),
     { value: "date", label: "On a date…", hint: "Type it, like “dec 10” or “in 3 weeks”" },
     { value: "times", label: "After a number of times…" },
   ]
@@ -65,7 +69,7 @@ export function EndsChoice(props: { end: End; today: string; left?: number | nul
           // picked where it's so already, nothing changes (23 Dec, the audit: sent, it took off an end the calendar had)
           if (v === "never" && (end.last || end.times)) onPick({ last: null, times: null })
           if (v === "month") onPick({ last: month, times: null })
-          if (v === "break" && next) onPick({ last: addDays(next.start, -1), times: null })
+          if (v === "break" && nextBreak) onPick({ last: addDays(nextBreak.start, -1), times: null })
         }}
       />
       {asking === "date" && <DateAsk today={today} notBefore={notBefore} onPick={(last) => (setAsking(null), onPick({ last, times: null }))} />}

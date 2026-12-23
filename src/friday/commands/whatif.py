@@ -23,14 +23,28 @@ from typing import Any
 
 import numpy as np
 
-from friday.api.commands import Changed, RangeInput, WhatIfChange, WhatIfInput, WhatIfKeepInput
+from friday.api.commands import RangeInput, WhatIfChange, WhatIfInput, WhatIfKeepInput, WhatIfKept
 from friday.api.types import Empty
 from friday.api.views import FitLate, PlanOut, WhatIfChangeOut, WhatIfDay, WhatIfOut, WhatIfReadyOut
-from friday.commands.fitting import deadlines, hours, late_minutes, listed, short_minutes, worst_first
-from friday.commands.registry import REGISTRY, Ctx, Tried, command, query, tried_many
+from friday.commands.fitting import (
+    deadlines,
+    dues_ahead,
+    hours,
+    late_hours,
+    late_minutes,
+    late_words,
+    later_by,
+    short_minutes,
+    soft_past,
+)
+from friday.commands.registry import REGISTRY, Ctx, Tried, as_tried, command, query, tried_many
+from friday.commands.series import is_external, rule_from
+from friday.commands.shove import listed, parse_range, spoken
 from friday.commands.writer import Writer
+from friday.core.dates import day_words
 from friday.core.db import rows
 from friday.core.items import FieldError, Item
+from friday.core.recurrence import describe
 from friday.core.rule_text import read, sentence
 from friday.core.settings import minutes_of
 from friday.core.time import clock_time, clock_times, parse_utc, planning_date, to_local
@@ -247,6 +261,8 @@ def said(
 ) -> str:
     """A staged change in words, as things were just after it (`now`): "Add Dinner with Sam, Fri 7pm", "Skip
     Climbing Club, Wed 6pm"."""
+    if name in ("series_edit", "series_delete"):
+        return said_of_repeat(ctx, name, payload, items)
     made = now.get(t.created[0]) if t.created else None
     named = payload.get("id") if isinstance(payload.get("id"), int) else None
     target = now.get(named) or items.get(named)
@@ -273,14 +289,59 @@ def said(
         return f"Plan {title} at {when(ctx, ctx.utc(start))}" if start else f"Pin {title}"
     if name == "unpin":
         return f"Let Friday place {title}"
+    if name == "repeat":
+        return f"Make {title} repeat{repeating(ctx, payload.get('every'))}"
     if name == "shove":
-        return f"Keep {payload.get('range', 'that time')} free"
+        return f"Keep {range_said(ctx, str(payload.get('range', '')))} free"
     if name == "rule_add":
         reading, _ = read(str(payload.get("text", "")))
         return f"Rule: {clock_times(sentence(reading)) if reading else payload.get('text', '')}"
     if name == "day_override":
-        return f"Change {payload.get('date', 'a day')}'s limits"
+        return f"Change {day_said(ctx, str(payload.get('date', '')))}'s limits"
     return name.replace("_", " ").capitalize()
+
+
+def range_said(ctx: Ctx, given: str) -> str:
+    """A shove's range as its own message says it, "today 2–5pm": it's sent as "14:00-17:00 +0d", "1h", "rest"."""
+    try:
+        return listed([spoken(ctx, a, b) for a, b in parse_range(ctx, given)])
+    except FieldError:
+        return "that time"
+
+
+def day_said(ctx: Ctx, given: str) -> str:
+    """ "today", "Tuesday" this week, "Thu, Nov 5" after it."""
+    try:
+        day = date.fromisoformat(given)
+    except ValueError:
+        return "a day"
+    if day == ctx.today:
+        return "today"
+    return f"{day:%A}" if 0 < (day - ctx.today).days < 7 else day_words(day)
+
+
+def said_of_repeat(ctx: Ctx, name: str, payload: dict[str, Any], items: dict[int | None, Item]) -> str:
+    """The whole repeat changed or deleted, its `id` the repeat's own (23 Dec, the audit: these were saved for real
+    while trying): "Delete Gym from Wed 5pm on", "Change Gym to every Tue and Thu, from Wed on"."""
+    series = payload.get("id")
+    title = next((i.title for i in items.values() if i.series_id == series), "a repeat")
+    if name == "series_delete":
+        first = items.get(payload.get("from_id"))
+        words = f"Delete {title}" + (f" from {when(ctx, first.start_utc)} on" if first else ", every time to come")
+        on_calendar = isinstance(series, int) and is_external(ctx, series)
+        return f"{words} (it stays on your calendar)" if on_calendar else words
+    to = repeating(ctx, payload.get("every"))
+    start = payload.get("from_date")
+    return f"Change {title}{f' to{to}' if to else ''}{f', from {date.fromisoformat(start):%a} on' if start else ''}"
+
+
+def repeating(ctx: Ctx, every: Any) -> str:
+    """ " every Friday", from the words or the rule given; nothing for one that can't be read."""
+    try:
+        rule = describe(rule_from(ctx, str(every or "")))
+    except FieldError:
+        return ""
+    return f" {rule[0].lower()}{rule[1:]}"
 
 
 def work_ends(ctx: Ctx, snapshot: Snapshot, plan: AssembledPlan) -> dict[str, int]:
@@ -298,40 +359,6 @@ def work_ends(ctx: Ctx, snapshot: Snapshot, plan: AssembledPlan) -> dict[str, in
         minute = local.hour * 60 + local.minute + (1440 if local.date() > day else 0)
         out[day.isoformat()] = max(out.get(day.isoformat(), 0), minute)
     return out
-
-
-def dues_ahead(snapshot: Snapshot, firmness: str) -> dict[int, int]:
-    """Tasks due from now on, by firmness. Work already overdue is left out: it's late wherever it goes, so the plan
-    moves it freely, and on a full week that read as days of slipping for one dinner."""
-    return {
-        i.id: parse_utc(i.due_utc)
-        for i in snapshot.items
-        if i.id is not None and i.due_utc and i.when != "fixed" and i.preset != "Routine"
-        and (i.firmness == "hard") == (firmness == "hard") and parse_utc(i.due_utc) > snapshot.now_utc
-    }  # fmt: skip
-
-
-def hard_late(snapshot: Snapshot, plan: AssembledPlan) -> dict[int, float]:
-    """Hours each hard due ahead finishes late, as the plan counts it (what didn't fit at all counted too)."""
-    dues = dues_ahead(snapshot, "hard")
-    return {int(k): float(h) for k, h in plan.report.get("late_hours", {}).items() if int(k) in dues}
-
-
-def soft_past(snapshot: Snapshot, plan: AssembledPlan) -> set[int]:
-    """Soft dues ahead the plan finishes after. Only whether: past a soft due, any time costs the plan the same, so
-    how far past it lands means nothing (one dinner moved a reading "166 hours")."""
-    dues = dues_ahead(snapshot, "soft")
-    ends: dict[int, int] = {}
-    for b in plan.blocks:
-        if b.item_id in dues:
-            ends[b.item_id] = max(ends.get(b.item_id, 0), b.end_utc)
-    return {i for i, end in ends.items() if end > dues[i]}
-
-
-def said_past(titles: list[str]) -> str:
-    """ "would push Reading 16.4 past its due"."""
-    named = " and ".join(titles[:2]) + (f" and {len(titles) - 2} more" if len(titles) > 2 else "")
-    return f"would push {named} past {'its' if len(titles) == 1 else 'their'} due"
 
 
 def clock(minutes: int | None) -> str | None:
@@ -352,10 +379,13 @@ def summed(
     """What the changes cost together, against the plan without them; days that end later, in the range shown."""
     shown_from, shown_to = inp.start[:10], inp.end[:10]
     titles = {i.id: i.title for i in after.items} | {i.id: i.title for i in before.items}
-    old, new = hard_late(before, was), hard_late(after, plan)
-    late = lambda i, b, a: FitLate(item_id=i, title=titles.get(i, f"T{i}"), before_h=round(b, 2), after_h=round(a, 2))  # noqa: E731
-    later = worst_first(late(i, old.get(i, 0.0), h) for i, h in new.items() if h > old.get(i, 0.0) + NOISE_H)
-    sooner = [late(i, h, new.get(i, 0.0)) for i, h in old.items() if new.get(i, 0.0) < h - NOISE_H]
+    later = later_by(was.report, plan.report, titles, NOISE_H, only=dues_ahead(after, "hard"))
+    old, new, had = late_hours(was.report), late_hours(plan.report), dues_ahead(before, "hard")
+    sooner = [
+        FitLate(item_id=i, title=titles.get(i, f"T{i}"), before_h=round(h, 2), after_h=round(new.get(i, 0.0), 2))
+        for i, h in old.items()
+        if i in had and new.get(i, 0.0) < h - NOISE_H
+    ]
     slipped = sorted(titles.get(i, f"T{i}") for i in soft_past(after, plan) - soft_past(before, was))
     ends_was, ends = work_ends(ctx, before, was), work_ends(ctx, after, plan)
     later_days = [
@@ -369,10 +399,8 @@ def summed(
     moved = len({b for b in blocks(plan) - blocks(was) if b[0] in known})
     if not [o for o in outs if not o.error]:
         verdict, words = "fits", "Nothing to try yet"
-    elif later:
-        verdict, words = "late", listed(later) + (f"; and {said_past(slipped)}" if slipped else "")
-    elif slipped:
-        verdict, words = "late", said_past(slipped)[0].upper() + said_past(slipped)[1:]
+    elif later or slipped:
+        verdict, words = "late", late_words(later, slipped)
     elif later_days:
         named = " and ".join(date.fromisoformat(d.date).strftime("%A") for d in later_days[:2])
         verdict, words = "tight", f"Fits, with work ending later on {named}"
@@ -388,7 +416,7 @@ def summed(
 
 
 @command("whatif_keep", affects_plan=True)
-def whatif_keep(ctx: Ctx, inp: WhatIfKeepInput) -> Changed:
+def whatif_keep(ctx: Ctx, inp: WhatIfKeepInput) -> WhatIfKept:
     """Keep what you tried in What if: every change made, in order, as one; one Undo takes them all back."""
     made: list[list[int]] = []
     for n, (name, payload) in enumerate(staged(inp.changes)):
@@ -396,7 +424,7 @@ def whatif_keep(ctx: Ctx, inp: WhatIfKeepInput) -> Changed:
         if spec is None or not spec.mutates or not spec.logged:
             raise FieldError("changes", f"{name!r} isn't a change Friday can keep")
         before = len(ctx.db.changes)
-        given = spec.input_type.model_validate(resolved(payload, made))
+        given = spec.input_type.model_validate(resolved(as_tried(name, payload), made))
         settings = load_settings(ctx.conn, ctx.user_id)  # a rule kept before it counts for it
         try:
             spec.fn(Ctx(ctx.conn, ctx.db, ctx.now_utc, ctx.actor, ctx.user_id, settings, ctx.command_id), given)
@@ -405,4 +433,4 @@ def whatif_keep(ctx: Ctx, inp: WhatIfKeepInput) -> Changed:
         new = ctx.db.changes[before:]
         made.append([int(c["key"]["id"]) for c in new if c["table"] == "items" and c["op"] == "insert"])
     count = len(inp.changes)
-    return Changed(message=f"Kept {count} change{'' if count == 1 else 's'} from What if")
+    return WhatIfKept(message=f"Kept {count} change{'' if count == 1 else 's'} from What if", made=made)

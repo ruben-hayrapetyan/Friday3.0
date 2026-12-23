@@ -5,11 +5,11 @@ import type { Item, Schemas } from "@/api/client"
 import { H, Icon } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useHorizon } from "@/hooks/queries"
-import { clock, dur, weekday, when } from "@/lib/format"
+import { clock, dur, startWhen, weekday, when } from "@/lib/format"
 import { dayRange, fromMin, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
-import { ahead, dueAt, frame, place } from "./gantt"
+import { dueAt, finishWords, frame, place } from "./gantt"
 
 type Project = Schemas["ProjectOut"]
 type Block = Schemas["BlockOut"]
@@ -32,15 +32,12 @@ export function Timeline({ p, steps, tone }: { p: Project; steps: Item[]; tone: 
   const nowAt = fromMin(now)
   const showNow = nowAt.slice(0, 10) >= f.first && x(nowAt) > 0 && x(nowAt) < 100
   const finish = p.planned_finish
-  const slack = finish && due ? toMin(due) - toMin(finish) : null
   const line =
     p.status === "unplanned"
       ? "Some steps don't fit before the due: free up time, or move the due."  // (a client: "give them a length" showed though all had one)
-      : slack === null
-        ? ""
-        : slack >= 0
-          ? `Planned to finish ${when(finish as string, today)}, ${ahead(slack)} before it's due.`
-          : `Planned to finish ${when(finish as string, today)}, after it's due.`
+      : finish && due
+        ? `Planned to finish ${when(finish, today)}, ${finishWords(finish, due)}.`
+        : ""
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
@@ -135,7 +132,7 @@ function Lane({ top, title, bs, x, skin, done, later, why, today }: { top: numbe
   const from = x(bs[0].start)
   const to = x(bs[bs.length - 1].end)
   const minutes = bs.reduce((sum, b) => sum + toMin(b.end) - toMin(b.start), 0)
-  const note = bs.length === 1 ? `${when(bs[0].start, today)}–${clock(bs[0].end)}` : `${bs.length} sessions, ${dur(minutes)}`
+  const note = bs.length === 1 ? `${startWhen(bs[0].start, today)}–${clock(bs[0].end)}` : `${bs.length} sessions, ${dur(minutes)}`
   return (
     <div style={{ position: "absolute", left: 0, right: 0, top, height: LANE, zIndex: 1 }}>
       {bs.map((b) => {

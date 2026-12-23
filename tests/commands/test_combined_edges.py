@@ -347,12 +347,10 @@ def test_an_exam_more_than_the_focus_days_away_holds_nothing_back(app: App) -> N
     app.do("add", title="MATH 2940 Prelim 2", when="fixed", start="2026-10-23T19:30", end="2026-10-23T21:00")
     essay = app.do("add", title="HIST 1200 essay", preset="Assignment", due="2026-10-26T12:00", duration_min=60)["item"]
     problem = build_problem(build_input(take_snapshot(app.conn, app.now_utc)))
-    assert problem.items[f"item:{essay['id']}"].release_utc in (None, app.now_utc)
+    may_start = lambda p: min(int(p.grid.start[s]) for s in p.items[f"item:{essay['id']}"].allowed)  # noqa: E731
+    assert may_start(problem) == app.now_utc
     later = build_problem(build_input(take_snapshot(app.conn, app.now_utc + 4 * 1440)))  # Friday morning: focusing
-    assert (
-        later.items[f"item:{essay['id']}"].release_utc is not None
-        and later.items[f"item:{essay['id']}"].release_utc > app.now_utc + 4 * 1440
-    )
+    assert may_start(later) >= app.now_utc + 4 * 1440 + 12 * 60  # after the prelim: 9pm
 
 
 # Split preference (38)

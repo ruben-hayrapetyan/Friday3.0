@@ -1,0 +1,175 @@
+// @vitest-environment happy-dom
+// The Plan page's title row and its days with no server (23 Dec, the audit): what "What needs you" says and opens, the
+// Show menu, the arrow keys on a block that's over, days that can't be read, and whose clock the page follows.
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Block, Item, Schemas } from "@/api/client"
+import { noteResponse } from "@/api/offline"
+import { followServer, nowMin } from "@/hooks/useClock"
+import { setDayStart } from "@/lib/dayStart"
+import { addDays, toMin } from "@/lib/time"
+import { never, onePage, refused } from "@/test/onePage"
+import { PlanPage } from "./PlanPage"
+
+const TODAY = "2026-12-22" // a Tuesday; it's 3pm
+const NOW = `${TODAY}T15:00`
+type Asked = { params: URLSearchParams }
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date(2026, 11, 22, 15, 0))
+  followServer(NOW)
+  setDayStart("04:00")
+  window.innerWidth = 1600
+})
+afterEach(() => {
+  cleanup()
+  noteResponse(new Response())
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const status = { ready: true, timer: null, alongside: [], generation: 1, plan_generation: 1, decisions: [], late_items: [], slipping: [], problems: [] }
+/** The days asked for, each with its usual of 4 h. */
+const calendar = ({ params }: Asked, now = NOW) => ({
+  now,
+  today: TODAY,
+  axis_start_min: 450,
+  axis_end_min: 1425,
+  days: Array.from({ length: Number(params.get("days")) }, (_, i) => addDays(params.get("start") as string, i)).map((date) => ({ date, cap_hours: 4, pace: null, bedtime: `${date}T23:30`, core: `${date}T23:45`, wake: `${addDays(date, 1)}T07:00` })),
+  dues: [],
+})
+async function open({ hours = {} as Record<string, number>, blocks = [] as Block[], fixed = [] as Item[], view = 7 as 1 | 3 | 7 | "month", answers = {} as Record<string, unknown> } = {}) {
+  const plan = { plan_id: 1, blocks, fixed, sessions: [], day_hours: hours } as unknown as Schemas["PlanOut"]
+  const page = onePage(TODAY, <PlanPage />, { status, calendar, plan, settings: {}, meals: { on: false }, items: [], ...answers })
+  act(() => page.shell().setPlace({ view, first: null }))
+  await act(() => new Promise((r) => setTimeout(r, 40)))
+  return page
+}
+const pill = () => document.querySelector<HTMLElement>('[data-tour="attention"]')
+
+describe("what needs you", () => {
+  it("names the first day still to come that's over your usual, not one already gone", async () => {
+    await open({ hours: { "2026-12-20": 9, "2026-12-21": 7, "2026-12-23": 6 } })
+    expect(pill()?.textContent).toContain("Wednesday: 6 h planned, 2 h past your usual 4 h.")
+  })
+  it("today counts, and past days alone say nothing", async () => {
+    await open({ hours: { "2026-12-20": 9, [TODAY]: 6 } })
+    expect(pill()?.textContent).toContain("Tuesday: 6 h planned")
+    cleanup()
+    await open({ hours: { "2026-12-20": 9 } })
+    expect(pill()).toBeNull()
+  })
+  it("in the month, looks at the week ahead, not at the month's first seven days", async () => {
+    await open({ view: "month", hours: { "2026-12-03": 9, "2026-12-24": 6 } })
+    expect(pill()?.textContent).toContain("Thursday: 6 h planned")
+  })
+  it("opens Lighten that day over the page, not inside its own pill", async () => {
+    await open({ hours: { "2026-12-23": 6 } })
+    fireEvent.click(pill() as HTMLElement)
+    fireEvent.click(screen.getByRole("button", { name: "Lighten that day" }))
+    const dialog = await screen.findByRole("dialog", { name: "Lighten Wednesday" })
+    // .fr-scrim fills the nearest box with a position of its own: none may be between it and the page
+    const around: string[] = []
+    for (let at = dialog.closest(".fr-scrim")?.parentElement; at && at !== document.body; at = at.parentElement) if (at.style.position) around.push(at.style.position)
+    expect(around).toEqual([])
+    expect((pill()?.parentElement as HTMLElement).contains(dialog)).toBe(false)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("dialog", { name: "Lighten Wednesday" })).toBeNull()
+  })
+  it("closes with Escape, giving the focus back to its pill", async () => {
+    await open({ hours: { "2026-12-23": 6 } })
+    fireEvent.click(pill() as HTMLElement)
+    expect(pill()?.getAttribute("aria-expanded")).toBe("true")
+    screen.getByRole("button", { name: "Lighten that day" }).focus()
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" })
+    expect(pill()?.getAttribute("aria-expanded")).toBe("false")
+    expect(document.activeElement).toBe(pill())
+  })
+})
+
+describe("the Show menu", () => {
+  it("lists every calendar you hid; only the first nine have a key", async () => {
+    const toolbar = Array.from({ length: 11 }, (_, i) => `Calendar ${i + 1}`)
+    await open({ answers: { settings: { calendar_look: { toolbar } } } })
+    const kept = () => (JSON.parse(localStorage.getItem("friday-look-v8") ?? "{}") as { showing?: string[] }).showing ?? []
+    fireEvent.click(screen.getByRole("button", { name: /Show/ }))
+    const row = (name: string) => screen.getByRole("switch", { name: `Show ${name}` }).closest("label") as HTMLElement
+    for (const name of toolbar) expect(row(name).textContent, name).toContain(name)
+    expect(toolbar.map((name) => /⌥⌘\d+/.exec(row(name).textContent ?? "")?.[0] ?? null)).toEqual([...Array.from({ length: 9 }, (_, i) => `⌥⌘${i + 1}`), null, null])
+    fireEvent.keyDown(window, { key: "¡", code: "Digit1", altKey: true, metaKey: true })
+    expect(kept()).toEqual(["Calendar 1"])
+    fireEvent.click(screen.getByRole("switch", { name: "Show Calendar 11" }))
+    expect(kept()).toEqual(["Calendar 1", "Calendar 11"])
+  })
+})
+
+describe("the arrow keys on a selected block", () => {
+  const block = (from: string, to: string, extra: Partial<Block> = {}) => ({ key: `T5@${TODAY}T${from}`, item_id: 5, title: "Essay", start: `${TODAY}T${from}`, end: `${TODAY}T${to}`, cost: {}, ...extra }) as Block
+  const press = async (selected: Block, key: string) => {
+    const page = await open({ blocks: [selected] })
+    act(() => page.shell().select(selected))
+    const kept = fireEvent.keyDown(document.body, { key }) // false when the page took the key for itself
+    await act(() => new Promise((r) => setTimeout(r, 10)))
+    return { ...page, kept, pins: page.asked.filter((a) => a.name === "pin") }
+  }
+  it("move one still to come", async () => {
+    const { pins, kept } = await press(block("16:00", "17:00"), "ArrowDown")
+    expect(pins.map((p) => p.body)).toMatchObject([{ id: 5, start: `${TODAY}T16:15`, end: `${TODAY}T17:15` }])
+    expect(kept).toBe(false)
+  })
+  it("leave one that's over where it was, and the page scrolls as ever", async () => {
+    for (const over of [block("09:00", "10:00", { state: "missed" }), block("09:00", "10:00", { state: "done" }), block("14:00", "15:00")]) {
+      for (const key of ["ArrowDown", "ArrowUp"]) {
+        const { pins, kept, shell } = await press(over, key)
+        expect(pins).toEqual([])
+        expect(kept).toBe(true)
+        expect(shell().selected?.key).toBe(over.key)
+        cleanup()
+      }
+    }
+  })
+  it("the one you're in still moves", async () => {
+    expect((await press(block("14:30", "15:30"), "ArrowUp")).pins).toHaveLength(1)
+  })
+})
+
+describe("days that can't be read", () => {
+  it("say so, and read again when asked", async () => {
+    let down = true
+    const page = await open({ answers: { calendar: (a: Asked) => (down ? refused("Something went wrong inside Friday.", 500) : calendar(a)) } })
+    const said = await screen.findByText("Couldn’t read these days.")
+    down = false
+    fireEvent.click(within(said.closest(".fr-panel") as HTMLElement).getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(document.querySelector('[data-tour="calendar"]')).not.toBeNull())
+    expect(screen.queryByText("Couldn’t read these days.")).toBeNull()
+    expect(page.asked.filter((a) => a.name === "calendar").length).toBeGreaterThan(1)
+  })
+  it("say nothing while they're on their way", async () => {
+    await open({ answers: { calendar: never } })
+    expect(screen.queryByText("Couldn’t read these days.")).toBeNull()
+  })
+})
+
+describe("whose clock the page follows", () => {
+  it("Friday's, from an answer just given", async () => {
+    await open({ answers: { calendar: (a: Asked) => calendar(a, `${TODAY}T17:30`) } })
+    expect(nowMin()).toBe(toMin(`${TODAY}T17:30`))
+  })
+  it("not a kept copy's, from when it was read, with Friday away", async () => {
+    const kept = (body: unknown) => () => new Response(JSON.stringify(body), { headers: { "content-type": "application/json", "x-friday-offline": "1" } })
+    const plan = { plan_id: 1, blocks: [], fixed: [], sessions: [], day_hours: {} }
+    await open({ answers: { items: kept([]), calendar: (a: Asked) => kept(calendar(a, `${TODAY}T08:00`))(), plan: kept(plan), status: kept(status), settings: kept({}), meals: kept({ on: false }), "*": kept([]) } })
+    expect(document.querySelector('[data-tour="calendar"]')).not.toBeNull()
+    expect(nowMin()).toBe(toMin(NOW))
+  })
+  it("nor an answer remembered from earlier, coming back to the page", async () => {
+    const page = await open({ view: 1 })
+    act(() => page.shell().setPlace({ view: 7, first: null }))
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    vi.setSystemTime(new Date(2026, 11, 22, 16, 0)) // an hour on, the day read at 3pm shown again
+    act(() => page.shell().setPlace({ view: 1, first: null }))
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(nowMin()).toBe(toMin(`${TODAY}T16:00`))
+  })
+})

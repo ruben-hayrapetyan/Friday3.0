@@ -46,11 +46,11 @@ from friday.commands.all import REGISTRY
 from friday.commands.integrations import signed_in
 from friday.commands.registry import Spec, run
 from friday.commands.tokens import agent
+from friday.commands.updates import run_for
 from friday.core import problems
 from friday.core.db import connect
 from friday.core.items import FieldError
 from friday.integrations import sync as integrations
-from friday.notify import webhooks
 from friday.planner.store import generation, load_settings
 from friday.server import mcp
 from friday.server.auth import actor_of, bearer, user_of, zone_of
@@ -90,6 +90,8 @@ class Services:
         with self.connection() as conn:
             errors = load_plugins(self.plugin_dir) if load_settings(conn)["server"].allow_plugins else []
             set_problem(conn, 1, "plugins", "; ".join(f"plugin skipped: {e}" for e in errors) or None)
+            # with a version waiting to go in, the page isn't asking each second how a look goes (23 Dec, the audit)
+            run_for(conn).tell = lambda: self.hub.publish("updates.changed")
         if background:
             self.placer.start()
             self.placing = True
@@ -248,6 +250,16 @@ def create_app(
             )
         return await call_next(request)
 
+    @app.middleware("http")
+    async def unframed(request: Request, call_next: Any) -> Any:
+        """Friday is never shown inside another page: any site could put it, unseen, over something you'd click, and
+        your click ticked a to-do off or changed a setting, sent by Friday's own page (23 Dec, the audit). Its own
+        pages frame nothing. Added last, so what the others refuse says it too."""
+        answer = await call_next(request)
+        answer.headers["X-Frame-Options"] = "DENY"
+        answer.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+        return answer
+
     @app.get("/events", response_class=EventSourceResponse)
     async def events() -> AsyncIterable[ServerSentEvent]:
         async for message in services.hub.stream():
@@ -400,8 +412,6 @@ def execute(
                     logging.getLogger("friday.server").exception("quick placement after %s", spec.name)
     if not out.preview and not out.repeated and spec.logged:
         announce(services, spec, out, settings["planner"].debounce_s)
-        if spec.name == "done":
-            webhooks.fire(settings["webhooks"], "item.done", out.result)
     return out
 
 

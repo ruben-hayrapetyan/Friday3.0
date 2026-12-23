@@ -9,6 +9,7 @@ import numpy as np
 from friday.engine.chain import run_chain
 from friday.engine.compile import Compiled
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state
+from friday.engine.moves import touched_items
 
 PENALTY = 1e9
 DEADLINES_ONLY = np.array([1.0, 0.0, 0.0])
@@ -44,7 +45,7 @@ def repair(
     best = owner.copy()
     best_info = np.full(3, np.inf)
     stats = np.zeros((N_MOVES, 3), dtype=np.int64)
-    work = (np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64))
+    work = (touched_items(c.m), touched_items(c.m))
     unprotected = np.zeros(c.m.I, dtype=bool)
     cancel = np.zeros(1, dtype=np.int64) if cancel is None else cancel
     run_chain(

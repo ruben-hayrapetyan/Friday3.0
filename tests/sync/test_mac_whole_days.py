@@ -82,19 +82,22 @@ def test_one_really_deleted_is_still_dropped_and_a_new_one_still_comes_in(app: A
 
 
 def test_only_its_own_day_of_its_own_repeat_on_its_own_calendar(app: App) -> None:
+    """One id on two calendars is one event (copies.py), here a birthday shared with you: each calendar's own copy of
+    it is the one that takes the new id."""
     work = calendar("work", "Work")
-    mine = whole("mom", "Mom's birthday", "2026-10-23", "America/New_York")
-    theirs = whole("mom", "Staff outing", "2026-10-23", "America/New_York", calendar_id="work")
+    mine, shared = (whole("mom", "Mom's birthday", "2026-10-23", "America/New_York", c) for c in ("home", "work"))
     dads = whole("dad", "Dad's birthday", "2026-10-23", "America/New_York")
-    post(app, [mine, theirs, dads], calendars=[HOME, work])
+    post(app, [mine, shared, dads], calendars=[HOME, work])
     before = {i["title"]: i["id"] for i in app.table("items")}
     now = [whole("mom", "Mom's birthday", "2026-10-23"), whole("dad", "Dad's birthday", "2026-10-23")]
     post(app, now, minutes_later=5, calendars=[HOME, work])  # work's own is gone from it
     after = {i["title"]: (i["id"], i["status"]) for i in app.table("items")}
-    assert after == {
-        "Mom's birthday": (before["Mom's birthday"], "todo"),
-        "Dad's birthday": (before["Dad's birthday"], "todo"),
-        "Staff outing": (before["Staff outing"], "dropped"),
+    assert after == {title: (before[title], "todo") for title in ("Mom's birthday", "Dad's birthday")}
+    names = {c["id"]: c["name"] for c in app.table("sources")}
+    assert {(names[r["source_id"]], r["external_id"], r["status"] == "ignored") for r in app.table("raw_inputs")} == {
+        ("Home", now[0]["id"], False),
+        ("Home", now[1]["id"], False),
+        ("Work", shared["id"], True),
     }
 
 

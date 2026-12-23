@@ -81,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add an area. */
+        /** Add an area; one you archived comes back, as it was. */
         post: operations["area_add"];
         delete?: never;
         options?: never;
@@ -576,6 +576,23 @@ export interface paths {
         put?: never;
         /** gmail_app_set */
         post: operations["gmail_app_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/go_on_without": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take work out of what each to-do waiting directly on it waits for: a project's steps, and waits you set. */
+        post: operations["go_on_without"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3295,7 +3312,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Items that fit a gap (until the next block when no length is given), safe, best first. */
+        /** What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first. */
         get: operations["fits"];
         put?: never;
         post?: never;
@@ -3601,7 +3618,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title */
+        /** Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times, */
         get: operations["mac_writes"];
         put?: never;
         post?: never;
@@ -4955,7 +4972,7 @@ export interface components {
         BatchAcceptResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["Changed"];
+            result: components["schemas"]["BatchOut"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;
@@ -4983,6 +5000,19 @@ export interface components {
             edits?: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * BatchOut
+         * @description A batch accepted: which of it couldn't be, still in your Inbox (`message` says why).
+         */
+        BatchOut: {
+            /** Message */
+            message: string;
+            /**
+             * Waiting
+             * @default []
+             */
+            waiting?: number[];
         };
         /**
          * BeatFinish
@@ -5326,6 +5356,11 @@ export interface components {
             late_hours_before?: {
                 [key: string]: number;
             } | null;
+            /**
+             * Late
+             * @default []
+             */
+            late?: components["schemas"]["LateChange"][];
         };
         /**
          * Changed
@@ -5804,7 +5839,7 @@ export interface components {
         DoneResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["ItemResult"];
+            result: components["schemas"]["ItemDone"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;
@@ -6515,6 +6550,32 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** GoOnWithoutInput */
+        GoOnWithoutInput: {
+            /** Id */
+            id: number;
+        };
+        /** GoOnWithoutResult */
+        GoOnWithoutResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** GoogleAccountInput */
         GoogleAccountInput: {
             /** Account */
@@ -7048,6 +7109,12 @@ export interface components {
             /** Cut */
             cut?: string | null;
         };
+        /** ItemDone */
+        ItemDone: {
+            item: components["schemas"]["ItemOut"];
+            /** Finished Project */
+            finished_project?: string | null;
+        };
         /** ItemIds */
         ItemIds: {
             /** Ids */
@@ -7313,6 +7380,20 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /**
+         * LateChange
+         * @description Hard work a plan finishes after its due; two can share a name, so each is told apart by its item (23 Dec).
+         */
+        LateChange: {
+            /** Item Id */
+            item_id: number;
+            /** Title */
+            title: string;
+            /** Hours */
+            hours: number;
+            /** Before */
+            before?: number | null;
         };
         /** LateItem */
         LateItem: {
@@ -12377,6 +12458,8 @@ export interface components {
              * @default false
              */
             alongside?: boolean;
+            /** Replaces */
+            replaces?: number | null;
             /** At */
             at?: string | null;
         };
@@ -13236,6 +13319,16 @@ export interface components {
              */
             late_ids?: number[];
             /**
+             * Late Items
+             * @default []
+             */
+            late_items?: components["schemas"]["LateItem"][];
+            /**
+             * Slipping
+             * @default []
+             */
+            slipping?: components["schemas"]["LateItem"][];
+            /**
              * Events
              * @default []
              */
@@ -14028,7 +14121,7 @@ export interface components {
              * Command
              * @enum {string}
              */
-            command: "add" | "edit" | "series_add" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat";
+            command: "add" | "edit" | "series_add" | "series_edit" | "series_delete" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat";
             /** Input */
             input: {
                 [key: string]: unknown;
@@ -14086,6 +14179,13 @@ export interface components {
         WhatIfKeepInput: {
             /** Changes */
             changes: components["schemas"]["WhatIfChange"][];
+        };
+        /** WhatIfKept */
+        WhatIfKept: {
+            /** Message */
+            message: string;
+            /** Made */
+            made: number[][];
         };
         /**
          * WhatIfOut
@@ -14150,7 +14250,7 @@ export interface components {
         WhatifKeepResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["Changed"];
+            result: components["schemas"]["WhatIfKept"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;
@@ -15474,6 +15574,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GmailAppSetResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    go_on_without: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoOnWithoutInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoOnWithoutResult"];
                 };
             };
             /** @description Validation Error */
@@ -21148,6 +21285,7 @@ export interface operations {
         parameters: {
             query?: {
                 minutes?: number | null;
+                start?: string | null;
             };
             header?: never;
             path?: never;

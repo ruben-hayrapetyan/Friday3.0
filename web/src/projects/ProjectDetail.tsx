@@ -6,6 +6,8 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { Item } from "@/api/client"
 import { Check, Icon, Menu, useMenuClose } from "@/components/fr/controls"
+import { useToast } from "@/components/Toasts"
+import { before, notAdded } from "@/components/todo/QuickAdd"
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useSettings } from "@/hooks/queries"
 import { dur, when } from "@/lib/format"
@@ -15,6 +17,7 @@ import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { Bar, PROJECT_STATUS, type Project, projectPct, StatusTag, TagMenu, TONE, useTag } from "./parts"
 import { Timeline } from "./Timeline"
+import { doneWords } from "@/projects-v2/model"
 import { usePopupStrip } from "@/projects-v2/Rows"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
 import { Renamable } from "@/projects-v2/Rename"
@@ -63,17 +66,21 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
     label: () => "Renamed",
     optimistic: (client, input) => client.setQueryData<Project[]>(["projects"], (list) => list?.map((x) => (x.item.id === input.id ? { ...x, item: { ...x.item, title: input.title ?? x.item.title } } : { ...x, children: x.children.map((c) => (c.id === input.id ? { ...c, title: input.title ?? c.title } : c)) }))),
   })
+  const toast = useToast()
   const [text, setText] = useState("")
-  const sending = useRef(false) // ↩ twice adds the step once
+  const sending = useRef<string | null>(null) // ↩ twice adds the step once
+  const stepBox = useRef<HTMLInputElement>(null)
   const addStep = async () => {
-    if (!text.trim() || sending.current) return
-    sending.current = true
+    // the next step is added while this one is on its way (23 Dec, the audit: its Enter did nothing); only the same one isn't
+    if (!text.trim() || sending.current === text) return
+    sending.current = text
     setText("") // ready for the next at once; what you typed is back if Friday refuses it
-    try {
-      if (!(await add({ text, parent_id: p.item.id, area: tag }))) setText(text)
-    } finally {
-      sending.current = false
-    }
+    const added = await add({ text, parent_id: p.item.id, area: tag })
+    if (sending.current === text) sending.current = null
+    if (added) return
+    // another being typed stays, and this one is a click away
+    if (stepBox.current?.value.trim()) toast(notAdded(text, () => (setText((now) => before(text, now)), stepBox.current?.focus())))
+    else setText(text)
   }
   const steps = p.children.filter((c) => c.parent_id === p.item.id)
   const total = p.done_min + p.remaining_min
@@ -155,6 +162,7 @@ export function ProjectDetail({ p, all, onPick, top, after }: { p: Project; all:
         <div className="fr-row" style={{ display: "flex", gap: 8, alignItems: "center", padding: "10px 0" }}>
           <Icon name="plus" style={{ color: "var(--color-neutral-500)", marginLeft: 40 }} />
           <input
+            ref={stepBox}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addStep()}
@@ -266,7 +274,7 @@ function AddingStep({ title }: { title: string }) {
 function Step({ step, linked, first, last, next, later, note, onMove }: { step: Item; linked?: boolean; first: boolean; last: boolean; next: string | null; later: string | null; note: string | null; onMove: (by: number) => void }) {
   const { today, layout } = useShell()
   const plannedWhen = usePlannedWhen()
-  const done = useCommand("done", { label: () => `${step.title}: done` })
+  const done = useCommand("done", { label: (o) => doneWords(step.title, o.result.finished_project) })
   const reopen = useCommand("reopen", { label: () => "Open again" })
   const edit = useCommand("edit", { label: () => "Saved" })
   // renamed, the step's new name shows at once (7 Dec: on a busy machine it waited for the server's answer)

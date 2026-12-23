@@ -63,7 +63,7 @@ export const STOPS: Stop[] = [
     page: "/inbox",
     title: "Inbox: what needs you",
     body: "Deadlines and events Friday found in your mail, calendars and apps, and its questions for you. Accept, change or reject each one.",
-    tip: "Friday never sends notifications: anything that needs you waits here, with a count.",
+    tip: "What needs you waits here, with a count. Friday can also tell you once of each new thing: Settings → Inbox notifications.",
     target: "nav-inbox",
     gesture: "mail",
   },

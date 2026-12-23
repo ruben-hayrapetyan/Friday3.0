@@ -1,8 +1,10 @@
 // Search (⌘K): to-dos, events, projects, pages and actions, filtered as you type, opened with a click or ↑↓ and
 // Enter; with nothing matching, Enter adds what you typed as a to-do.
-import { screen, waitFor, within } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 import { friday, openFriday, sent, waitForSent } from "@/test/friday"
+import { later, stub } from "@/test/stub"
+import { PAGES } from "./pages"
 
 type User = Awaited<ReturnType<typeof openFriday>>["user"]
 const route = () => window.location.hash.replace(/^#/, "")
@@ -90,7 +92,7 @@ describe("search", () => {
   it("with nothing matching, says Enter adds it as a to-do, and does", async () => {
     const { user } = await openFriday("/")
     await search(user, "zqxj buy stamps")
-    expect(dialog().getByText("Nothing matches. Press Enter to add it as a to-do.")).toBeTruthy()
+    expect(await dialog().findByText("Nothing matches. Press Enter to add it as a to-do.")).toBeTruthy() // once the events are in (23 Dec)
     await user.keyboard("{Enter}")
     expect((await waitForSent("add")).body).toEqual({ text: "zqxj buy stamps" })
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull(), { timeout: 10_000 })
@@ -142,4 +144,135 @@ describe("search", () => {
     await user.click(screen.getByRole("button", { name: "Close" }))
   })
 
+})
+
+// 23 Dec, the audit: the arrows took the choice out of sight, a mouse at rest took it from the first match, and a click
+// on a heading left Escape, the arrows and Enter dead.
+describe("what's picked in search", () => {
+  const box = () => screen.getByRole("textbox", { name: "Search" })
+  const picked = () => document.getElementById(box().getAttribute("aria-activedescendant") ?? "")
+
+  it("stays in view as the arrows move it, and is said to a screen reader", async () => {
+    const seen = vi.fn()
+    const was = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element, how) {
+      seen(this, how)
+    }
+    try {
+      const { user } = await openFriday("/")
+      await search(user, "insights")
+      expect(picked()?.textContent).toMatch(/^Insights/)
+      seen.mockClear()
+      await user.keyboard("{ArrowDown}{ArrowDown}")
+      expect(picked()?.textContent).toMatch(/^Insights → Meals/)
+      expect(seen).toHaveBeenLastCalledWith(picked(), { block: "nearest" })
+      await user.keyboard("{ArrowUp}")
+      expect(picked()?.textContent).toMatch(/^Insights → Sleep/)
+      expect(seen).toHaveBeenLastCalledWith(picked(), { block: "nearest" })
+    } finally {
+      Element.prototype.scrollIntoView = was
+    }
+  })
+
+  it("isn't taken by a mouse at rest where the rows appear; moving the mouse picks a row", async () => {
+    const { user } = await openFriday("/")
+    await search(user, "insights")
+    const meals = dialog().getByRole("button", { name: "Insights → Meals" })
+    // what a browser sends when a row is drawn under a pointer that hasn't moved
+    fireEvent.pointerOver(meals, { clientX: 400, clientY: 300 })
+    fireEvent.mouseOver(meals, { clientX: 400, clientY: 300 })
+    fireEvent.pointerMove(meals, { clientX: 400, clientY: 300 })
+    expect(picked()?.textContent).not.toMatch(/Meals/)
+    fireEvent.pointerMove(meals, { clientX: 402, clientY: 301 })
+    expect(picked()?.textContent).toMatch(/Meals/)
+    // typing starts again at the first match, and the row that comes under the mouse doesn't take it
+    await user.type(box(), " →")
+    expect(picked()?.textContent).toMatch(/Sleep/)
+    fireEvent.pointerMove(dialog().getByRole("button", { name: "Insights → Meals" }), { clientX: 402, clientY: 301 })
+    expect(picked()?.textContent).toMatch(/Sleep/)
+  })
+
+  it("Escape closes it after a click on a heading or the foot, and the box keeps the keys", async () => {
+    const { user } = await openFriday("/")
+    await search(user, "insights")
+    await user.click(dialog().getByText("Go to"))
+    expect(document.activeElement).toBe(box())
+    await user.click(dialog().getByText("Esc to close"))
+    await user.keyboard("{ArrowDown}")
+    expect(picked()?.textContent).toMatch(/Sleep/)
+    act(() => box().blur())
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull())
+  })
+})
+
+describe("while events are still being looked for", () => {
+  // 23 Dec, the audit: Enter pressed quickly on an event's name made a to-do of it, and "Nothing matches" flashed at
+  // every letter
+  const event = { id: 990, title: "Zqxj recital", start: "2027-03-04T19:00", end: "2027-03-04T21:00", series_id: null }
+  it("nothing is said to be missing, and Enter waits: an event found is opened, not added", async () => {
+    const answer = later<unknown[]>()
+    const looking = stub("events", (_, url) => (/text=zqxj\+?(%20)?recital/i.test(url) ? answer.promise : []))
+    try {
+      const { user } = await openFriday("/todo")
+      await search(user, "zqxj recital")
+      expect(dialog().queryByText(/Nothing matches/)).toBeNull()
+      await user.keyboard("{Enter}")
+      expect(sent.some((c) => c.name === "add")).toBe(false)
+      answer.give([event])
+      await waitFor(() => expect(route()).toBe("/"))
+      expect(sent.some((c) => c.name === "add")).toBe(false)
+    } finally {
+      looking.restore()
+    }
+  })
+  it("Enter pressed early adds the to-do once the answer is that there's none", async () => {
+    const answer = later<unknown[]>()
+    const looking = stub("events", (_, url) => (/zqxj/i.test(url) ? answer.promise : undefined))
+    try {
+      const { user } = await openFriday("/")
+      await search(user, "zqxj ring the vet")
+      await user.keyboard("{Enter}{Enter}")
+      expect(sent.some((c) => c.name === "add")).toBe(false)
+      answer.give([])
+      await waitForSent("add")
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull(), { timeout: 10_000 })
+      expect(sent.filter((c) => c.name === "add")).toHaveLength(1)
+    } finally {
+      looking.restore()
+    }
+  })
+  it("the events found stay listed while the next letter is looked up", async () => {
+    const answer = later<unknown[]>()
+    const looking = stub("events", (_, url) => (/zqxjr/i.test(url) ? answer.promise : [{ ...event, title: "Zqxjr recital" }]))
+    try {
+      const { user } = await openFriday("/")
+      await search(user, "zqxj")
+      expect(await dialog().findByText("Zqxjr recital")).toBeTruthy()
+      await user.keyboard("r")
+      expect(dialog().getByText("Zqxjr recital")).toBeTruthy()
+      answer.give([])
+      await waitFor(() => expect(dialog().queryByText("Zqxjr recital")).toBeNull())
+    } finally {
+      looking.restore()
+    }
+  })
+})
+
+describe("settings in search", () => {
+  it("every settings page is found by its name (23 Dec, the audit: five weren't)", async () => {
+    const { user } = await openFriday("/settings/appearance")
+    const pages = await waitFor(() => {
+      const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-tour="settings-nav"] a')].map((a) => a.getAttribute("href")!.replace(/^#/, ""))
+      expect(links.length).toBeGreaterThan(10)
+      return links
+    })
+    await search(user, "")
+    const listed = PAGES.map(([, to]) => to)
+    expect(pages.filter((to) => !listed.includes(to))).toEqual([])
+    for (const name of ["Breaks", "Inbox notifications", "Tokens", "Updates", "Advanced"]) expect(dialog().getByRole("button", { name: new RegExp(`^${name}`) })).toBeTruthy()
+    await user.type(screen.getByRole("textbox", { name: "Search" }), "updates")
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(route()).toBe("/settings/updates"))
+  })
 })

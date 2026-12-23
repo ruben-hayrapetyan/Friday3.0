@@ -244,7 +244,13 @@ def models_of(settings: Any, transport: Any = None) -> list[str]:
     return sorted({str(m.get("id", "")).removeprefix("models/") for m in found if isinstance(m, dict) and m.get("id")})
 
 
-class AIError(RuntimeError):
+class AISaid(RuntimeError):
+    """What a service or its command said when it couldn't answer, or why it can't be asked: words for you, said as they
+    are (core/plain.py). 23 Dec, the audit: "Claude usage limit reached. Your limit will reset at 3pm" was a bare
+    RuntimeError, and Ask Claude said only that something went wrong inside Friday."""
+
+
+class AIError(AISaid):
     """A service's refusal, with its HTTP status (a bad key is 401, a model it doesn't have 404, too many asks 429)."""
 
     def __init__(self, status_code: int, message: str):
@@ -252,7 +258,7 @@ class AIError(RuntimeError):
         self.status_code = status_code
 
 
-class APIConnectionError(RuntimeError):
+class APIConnectionError(AISaid):
     """The service couldn't be reached (named as Anthropic's are, so an outage reads the same: `provider_down`)."""
 
 
@@ -315,7 +321,7 @@ class OpenAIClient:
             elif kind == "document":
                 text = pdf_text(base64.b64decode(source.get("data", "")))
                 if not text:
-                    raise RuntimeError("This AI service can't be handed a PDF, and this one has no text to read out")
+                    raise AISaid("This AI service can't be handed a PDF, and this one has no text to read out")
                 out.append({"type": "text", "text": f"The attached PDF, as text:\n\n{text}"})
         if all(p["type"] == "text" for p in out):
             return "\n\n".join(p["text"] for p in out)
@@ -359,21 +365,23 @@ def reply_of(answer: dict[str, Any], wants_json: bool) -> Any:
     """The chat API's answer as Anthropic's: its text (the JSON alone, when JSON was asked for) and the tokens."""
     choices = answer.get("choices") or []
     if not choices:
-        raise RuntimeError(f"The AI service answered with nothing: {str(answer)[:200]}")
+        raise AISaid(f"The AI service answered with nothing: {str(answer)[:200]}")
     message = choices[0].get("message") or {}
     if message.get("refusal"):
-        raise RuntimeError(f"The AI declined: {message['refusal']}"[:300])
+        raise AISaid(f"The AI declined: {message['refusal']}"[:300])
     content = message.get("content")
     text = content if isinstance(content, str) else "".join(
         p.get("text", "") for p in content or [] if isinstance(p, dict)
     )  # fmt: skip
     if not text.strip() and choices[0].get("finish_reason") == "length":
-        raise RuntimeError("The AI ran out of room before answering (its token limit)")
-    if wants_json:
+        raise AISaid("The AI ran out of room before answering (its token limit)")
+    cut = choices[0].get("finish_reason") == "length"
+    if wants_json and not cut:  # a cut one is handed on as it is, said to be cut: there's no whole object in it
         text = json_in(text)
     usage = answer.get("usage") or {}
     return SimpleNamespace(
         content=[SimpleNamespace(type="text", text=text)],
+        stop_reason="max_tokens" if cut else "end_turn",  # as Anthropic's says
         usage=SimpleNamespace(
             input_tokens=int(usage.get("prompt_tokens", 0) or 0),
             output_tokens=int(usage.get("completion_tokens", 0) or 0),
@@ -396,7 +404,7 @@ def json_in(text: str) -> str:
             inner = stripped[start : end + 1]
             json.loads(inner)  # a ValueError here says the answer had no JSON in it
             return inner
-        raise ValueError(f"The AI's answer wasn't JSON: {text[:200]}") from None
+        raise json.JSONDecodeError(f"The AI's answer wasn't JSON: {text[:200]}", text, 0) from None
 
 
 class Routed:
@@ -508,14 +516,25 @@ class CliClient:
                 args += ["--json-schema", json.dumps(schema)]
             out = self.run(args, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=here)
         if out.returncode != 0:
-            raise RuntimeError(f"claude exited {out.returncode}: {(out.stderr or out.stdout).strip()[:300]}")
+            raise AISaid(f"claude exited {out.returncode}: {reason_given(out.stdout, out.stderr)[:300]}")
         envelope = json.loads(out.stdout)
         if not isinstance(envelope, dict) or envelope.get("is_error"):  # ended well, but said it failed
             said = envelope.get("result") if isinstance(envelope, dict) else envelope
-            raise RuntimeError(f"claude didn't answer: {str(said).strip()[:300]}")
+            raise AISaid(f"claude didn't answer: {str(said).strip()[:300]}")
         structured = envelope.get("structured_output")
         text = json.dumps(structured) if structured is not None else str(envelope.get("result", ""))
         return answered(text, envelope.get("usage"))
+
+
+def reason_given(stdout: str, stderr: str) -> str:
+    """Why the command failed: the `result` of the JSON it prints whole, else what it wrote (23 Dec, the audit: the
+    JSON itself was shown, cut off before its reason: "Not logged in")."""
+    try:
+        envelope = json.loads(stdout)
+    except ValueError:
+        envelope = None
+    said = envelope.get("result") if isinstance(envelope, dict) else None
+    return str(said or stderr.strip() or stdout).strip()
 
 
 class CodexClient:
@@ -541,7 +560,7 @@ class CodexClient:
             folder = Path(here)
             messages, files = as_files(messages, folder)
             if any(f.suffix == ".pdf" for f in files):
-                raise RuntimeError("The codex command can't be handed a scanned PDF (no text in it): it needs a key")
+                raise AISaid("The codex command can't be handed a scanned PDF (no text in it): it needs a key")
             text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
             said = self.ask(folder, f"{system}\n\n{text}", explicit(model), schema, files)
             if said is None:  # the schema turned down: once more, the JSON asked for in words
@@ -565,7 +584,7 @@ class CodexClient:
             said = (out.stderr or out.stdout).strip()
             if schema is not None and "schema" in said.lower():
                 return None
-            raise RuntimeError(f"codex exited {out.returncode}: {said[-300:]}")
+            raise AISaid(f"codex exited {out.returncode}: {said[-300:]}")
         return last.read_text() if last.exists() else out.stdout
 
 
@@ -585,7 +604,7 @@ class GeminiCliClient:
                **_: Any) -> Any:  # fmt: skip
         messages = [pdfs_as_text(m) for m in messages]
         if has_files(messages):
-            raise RuntimeError(f"The {self.path.name} command can't be handed images or scanned PDFs: it needs a key")
+            raise AISaid(f"The {self.path.name} command can't be handed images or scanned PDFs: it needs a key")
         schema = (output_config or {}).get("format", {}).get("schema")
         text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
         agy = self.path.name.startswith("agy")
@@ -609,11 +628,11 @@ class GeminiCliClient:
         except ValueError:
             envelope = None
         if not isinstance(envelope, dict):
-            raise RuntimeError(f"{self.path.name} exited {out.returncode}: {(out.stderr or out.stdout).strip()[-300:]}")
+            raise AISaid(f"{self.path.name} exited {out.returncode}: {(out.stderr or out.stdout).strip()[-300:]}")
         error = envelope.get("error")
         if out.returncode != 0 or error or envelope.get("status") not in (None, "SUCCESS"):
             said = error.get("message") if isinstance(error, dict) else error or out.stderr or envelope.get("status")
-            raise RuntimeError(f"{self.path.name} didn't answer: {str(said).strip()[:300]}")
+            raise AISaid(f"{self.path.name} didn't answer: {str(said).strip()[:300]}")
         structured = envelope.get("structured_output")
         found = json.dumps(structured) if structured is not None else str(envelope.get("response", ""))
         return answered(json_in(found) if schema is not None else found.strip(), envelope.get("usage"))

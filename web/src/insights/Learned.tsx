@@ -12,6 +12,7 @@ import { useAsks } from "@/inbox/asks"
 import { dur } from "@/lib/format"
 import { clockTime } from "@/lib/time"
 import { soFarWords } from "./lengthsWords"
+import { sameMealDays } from "./shapes"
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
 
@@ -44,7 +45,7 @@ function SoFar({ learning }: { learning?: Schemas["LearningOut"] }) {
   const progress = learning?.progress ?? {}
   const durations = learning?.durations as { in_use: boolean; n: number } | null | undefined
   const energy = learning?.energy as { observations: number; worst: unknown[] } | null | undefined
-  const mealDays = (meals?.days ?? []).filter((d) => (d.meals ?? []).length > 0).length
+  const mealDays = sameMealDays(meals?.days ?? [])
   const nights = sleep?.recorded_nights ?? 0
   const needNights = sleep?.min_nights ?? 4
   const learnedMeals = (meals?.learned ?? []).filter((m) => m.usual_start)
@@ -89,7 +90,7 @@ function SoFar({ learning }: { learning?: Schemas["LearningOut"] }) {
               .slice(0, 3)
               .map((m) => `${m.kind[0].toUpperCase()}${m.kind.slice(1)} about ${clockTime(m.usual_start as string)}${m.usual_min ? `, ${dur(m.usual_min)}` : ""}${m.group === "weekends" ? " at weekends" : ""}`)
               .join(" · ")
-          : `${mealDays} of ${meals.min_days ?? 4} days recorded`,
+          : `${mealDays} of ${meals.min_days ?? 4} days of the same meal recorded`,
       to: "/insights?tab=meals",
     },
     {
