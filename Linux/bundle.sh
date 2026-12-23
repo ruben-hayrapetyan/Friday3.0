@@ -17,6 +17,13 @@ RUNTIME="$OUT/friday"
 PYTHON_VERSION="3.12"
 [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || { echo "Build Friday for Linux on Linux x86_64" >&2; exit 1; }
 [ -f "$REPO/web/dist/index.html" ] || { echo "No web/dist: build the web app first" >&2; exit 1; }
+# a key file: the copy scripts/prepare-release.sh sent along, else this checkout's own
+kept() { if [ -f "$REPO/Linux/$1" ]; then echo "$REPO/Linux/$1"; else echo "$REPO/Mac/$1"; fi; }
+KEYS="$(kept app_keys.json)"
+if [ "${FRIDAY_RELEASE:-}" = 1 ] && [ ! -f "$KEYS" ]; then  # said at once, not after everything is built and tried
+  echo "No app keys here for a release: Trello, Microsoft, TickTick and Slack couldn't be signed in to" >&2
+  exit 1
+fi
 
 echo "==> Bundling Python $PYTHON_VERSION"
 uv python install --managed-python "$PYTHON_VERSION" >/dev/null 2>&1
@@ -66,7 +73,7 @@ cp -a "$REPO/web/dist" "$RUNTIME/python/share/friday/web"  # where the server lo
 # Your Google client goes into Linux test users' Friday (H253: they sign in with Google, there being no Mac's
 # calendars to bring theirs in); Linux/build.sh sets FRIDAY_GOOGLE_CLIENT=1 unless told otherwise. Never read here,
 # only copied.
-CLIENT="$REPO/Mac/google_client.json"
+CLIENT="$(kept google_client.json)"
 if [ "${FRIDAY_GOOGLE_CLIENT:-}" = 1 ] && [ -f "$CLIENT" ]; then
   install -m 0644 "$CLIENT" "$RUNTIME/python/share/friday/google_client.json"
 else
@@ -75,7 +82,6 @@ fi
 
 # Friday's own app ids and secrets at Trello, Microsoft, TickTick and Slack (integrations/keys.py), as in the Mac
 # download. Never read here, only copied.
-KEYS="$REPO/Mac/app_keys.json"
 if [ "${FRIDAY_NO_APP_KEYS:-}" != 1 ] && [ -f "$KEYS" ]; then
   install -m 0644 "$KEYS" "$RUNTIME/python/share/friday/app_keys.json"
 else

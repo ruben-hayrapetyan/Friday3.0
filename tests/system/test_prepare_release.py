@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,8 @@ def setup(tmp_path: Path) -> dict[str, Path]:
     (repo / "web" / "package.json").write_text('{\n  "name": "friday-web",\n  "version": "0.1.0"\n}\n')
     (repo / "Mac" / "google_client.json").write_text("{}")  # a stand-in: the real one is never read
     (repo / "Mac" / "app_keys.json").write_text('{"trello_client_id": "stand-in"}')  # downloads carry it (11 Nov)
+    (repo / "Linux").mkdir()
+    (repo / "Linux" / "build.sh").write_text("#!/bin/bash\n")  # what debian runs: a stand-in below
     # as in Friday's repo, git never has the app keys, nor what debian built and said for Friday for Linux
     (repo / ".gitignore").write_text("app_keys.json\n" + "".join(f"{p}\n" for p in LINUX_OUTPUTS))
     git(repo, "init", "-q")
@@ -83,7 +86,18 @@ echo "remote-run $*" >> "{tmp_path}/debian.txt"
 [ -f "{tmp_path}/linux-fails" ] && {{ echo "Ubuntu 24.04: FAIL libraries missing"; exit 1; }}
 v="$(tr -d '[:space:]' < VERSION)"
 mkdir -p Linux/build tests/linux/results
-printf 'Friday %s for Linux' "$v" > "Linux/build/Friday-$v-linux-x86_64.tar.gz"
+# as Linux/build.sh packs it: the app keys are in it when they came whole. A link comes over as a link (tar), to a place
+# debian doesn't have.
+share="friday-$v/friday/python/share/friday"
+mkdir -p "$share"
+for keys in Linux/app_keys.json Mac/app_keys.json; do
+  [ -f "$keys" ] && [ ! -L "$keys" ] && [ ! -f "{tmp_path}/loses-the-keys" ] && cp "$keys" "$share/"
+done
+case "$*" in *FRIDAY_GOOGLE_CLIENT=0*) client="" ;; *) client=Linux/google_client.json ;; esac
+[ ! -f "$client" ] || cp "$client" "$share/"
+[ ! -f "{tmp_path}/with-a-client" ] || echo '{{}}' > "$share/google_client.json"
+tar -czf "Linux/build/Friday-$v-linux-x86_64.tar.gz" "friday-$v"
+rm -r "friday-$v"
 case "$*" in *--keep-packages*)
   printf 'the .deb' > "Linux/build/friday_${{v}}_amd64.deb"
   [ -f "{tmp_path}/no-rpm" ] || printf 'the .rpm' > "Linux/build/friday-$v.x86_64.rpm" ;;
@@ -347,11 +361,12 @@ def two_lines(setup: dict[str, Path], approved: bool = True, clash: bool = False
     return tested
 
 
-def train(setup: dict[str, Path], version: str, tested: str) -> subprocess.CompletedProcess:
+def train(setup: dict[str, Path], version: str, tested: str, *more: str) -> subprocess.CompletedProcess:
     env = {"PATH": f"{setup['bin']}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(setup["laptop"]),
            "FRIDAY_PREPARE_APP": str(setup["app"]), "FRIDAY_RELEASE_HOST": "laptop"}  # fmt: skip
     script = str(setup["repo"] / "scripts" / "prepare-release.sh")
-    return subprocess.run([script, version, "--train", tested], env=env, capture_output=True, text=True, timeout=300)
+    return subprocess.run([script, version, "--train", tested, *more], env=env, capture_output=True, text=True,
+                          timeout=300)  # fmt: skip
 
 
 def test_the_train_prepares_test_users_version_under_everyones_number(setup: dict[str, Path]) -> None:
@@ -410,7 +425,7 @@ def test_friday_for_linux_is_built_on_debian_and_waits_beside_the_disk_image(set
     assert done.returncode == 0, done.stderr
     folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1"
     linux = (folder / "Friday-0.2.0-test-linux-x86_64.tar.gz").read_bytes()  # named as the hub names it (16 Dec)
-    assert linux == b"Friday 0.2.0.1 for Linux"
+    assert linux == (setup["repo"] / "Linux" / "build" / "Friday-0.2.0.1-linux-x86_64.tar.gz").read_bytes()
     waiting = json.loads((folder / "candidate.json").read_text())
     assert waiting["linux"] == {"sha256": hashlib.sha256(linux).hexdigest(), "bytes": len(linux)}
     ran = (setup["tmp"] / "debian.txt").read_text()
@@ -426,7 +441,8 @@ def test_everyones_version_brings_linux_with_its_packages_and_no_google_sign_in(
     done = prepare(setup, "0.2.0.0")
     assert done.returncode == 0, done.stderr
     folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0"
-    files = {"tar.gz": b"Friday 0.2.0.0 for Linux", "deb": b"the .deb", "rpm": b"the .rpm"}
+    built = (setup["repo"] / "Linux" / "build" / "Friday-0.2.0.0-linux-x86_64.tar.gz").read_bytes()
+    files = {"tar.gz": built, "deb": b"the .deb", "rpm": b"the .rpm"}
     for kind, body in files.items():  # named as the hub names them
         assert (folder / f"Friday-0.2.0-linux-x86_64.{kind}").read_bytes() == body
     said = {kind: {"sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)} for kind, body in files.items()}
@@ -443,6 +459,78 @@ def test_test_users_linux_has_no_packages_and_keeps_google_sign_in(setup: dict[s
     assert not [p.name for p in folder.iterdir() if p.suffix in (".deb", ".rpm")]
     ran = (setup["tmp"] / "debian.txt").read_text()
     assert "FRIDAY_GOOGLE_CLIENT=0" not in ran and "--keep-packages" not in ran
+
+
+def test_test_users_line_whose_keys_are_a_link_still_sends_them(setup: dict[str, Path]) -> None:
+    """23 Dec, an audit: their checkout keeps the keys as a link to main's. The Mac's build followed it; debian was sent
+    the link itself, so every Linux download since 0.9.0.1 said Trello, Microsoft, TickTick and Slack weren't ready."""
+    on_test_users_line(setup)
+    keys = setup["repo"] / "Mac" / "app_keys.json"
+    elsewhere = setup["tmp"] / "main" / "app_keys.json"
+    elsewhere.parent.mkdir()
+    keys.rename(elsewhere)
+    keys.symlink_to(elsewhere)
+    done = prepare(setup, "0.2.0.1")
+    assert done.returncode == 0, done.stderr
+    download = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1" / "Friday-0.2.0-test-linux-x86_64.tar.gz"
+    with tarfile.open(download) as packed:
+        inside = packed.extractfile("friday-0.2.0.1/friday/python/share/friday/app_keys.json")
+        assert inside is not None and inside.read() == elsewhere.read_bytes()
+    assert keys.is_symlink() and not (setup["repo"] / "Linux" / "app_keys.json").exists()  # its copy is gone after
+    assert "FRIDAY_RELEASE=1" in (setup["tmp"] / "debian.txt").read_text()  # Linux/bundle.sh stops without them
+
+
+@pytest.mark.parametrize("version", ["0.2.0.0", "0.2.0.1"])
+def test_a_linux_download_without_the_app_keys_is_never_released(setup: dict[str, Path], version: str) -> None:
+    (setup["tmp"] / "loses-the-keys").write_text("")
+    if version.endswith(".1"):
+        on_test_users_line(setup)
+    done = prepare(setup, version)
+    assert done.returncode == 1 and "has no app keys" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / version / "candidate.json").exists()
+
+
+def test_everyones_linux_download_with_googles_client_is_never_released(setup: dict[str, Path]) -> None:
+    """Google lets in only the test users listed there (C77): anyone else would meet its refusal."""
+    (setup["tmp"] / "with-a-client").write_text("")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "holds Google's client" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0" / "candidate.json").exists()
+
+
+@pytest.mark.parametrize("has", [True, False])
+def test_test_users_linux_says_whether_google_can_be_signed_in_to(setup: dict[str, Path], has: bool) -> None:
+    """H253 gives it to them; three versions went out without, unsaid (23 Dec, an audit)."""
+    if not has:
+        git(setup["repo"], "rm", "-q", "Mac/google_client.json")
+        git(setup["repo"], "commit", "-qm", "no client")
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
+    assert done.returncode == 0, done.stderr
+    assert ("Google sign-in isn't in test users' Linux download" in done.stdout) is not has
+
+
+def test_the_keys_copy_for_debian_goes_even_when_the_build_fails(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "linux-fails").write_text("")
+    assert prepare(setup, "0.2.0.0").returncode == 1
+    assert not (setup["repo"] / "Linux" / "app_keys.json").exists()
+
+
+def test_a_train_takes_only_what_a_train_can(setup: dict[str, Path]) -> None:
+    """What came after --train was dropped unread."""
+    two_lines(setup)
+    done = train(setup, "0.2.1.0", "0.3.0.1", "--with", "0.2.2.0")
+    assert done.returncode == 1 and "--with is for test users' versions" in done.stderr
+    done = train(setup, "0.2.1.0", "0.3.0.1", "--nolinux")
+    assert done.returncode == 1 and "unknown option --nolinux" in done.stderr
+
+
+def test_a_train_can_leave_linux_out(setup: dict[str, Path]) -> None:
+    """23 Dec, an audit: --no-linux after --train was dropped, and Linux built all the same."""
+    two_lines(setup)
+    done = train(setup, "0.2.1.0", "0.3.0.1", "--no-linux")
+    assert done.returncode == 0, done.stderr
+    assert not (setup["tmp"] / "debian.txt").exists()
 
 
 def test_everyones_version_with_a_package_missing_isnt_prepared(setup: dict[str, Path]) -> None:

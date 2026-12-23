@@ -8,7 +8,7 @@
 #
 #   scripts/prepare-release.sh VERSION NOTES.json [--with EVERYONES_VERSION] [--no-linux]   (0.8.0.0 on main, 0.9.0.1
 #                                                                                              on test users' line)
-#   scripts/prepare-release.sh VERSION --train TEST_USERS_VERSION
+#   scripts/prepare-release.sh VERSION --train TEST_USERS_VERSION [--no-linux]
 #
 # Friday for Linux (H251–H254): built on debian through remote-run while the Mac app is built, signed and
 # notarized here, then tried there every way (tests/linux/all.sh: fresh systems, a person's own service, its window, its
@@ -64,7 +64,8 @@ if [ "${VERSION##*.}" = 1 ]; then FILE_NAME="Friday-$SHOWN-test" VOLUME="Friday 
 else FILE_NAME="Friday-$SHOWN" VOLUME="Friday $SHOWN"; fi
 WORK="$(mktemp -d)"
 LINUX_PID=""
-trap 'if [ -n "$LINUX_PID" ]; then kill "$LINUX_PID" 2>/dev/null; fi; rm -r "$WORK"' EXIT
+LINUX_KEYS=("$REPO/Linux/app_keys.json" "$REPO/Linux/google_client.json")  # copies for debian, only while this runs
+trap 'if [ -n "$LINUX_PID" ]; then kill "$LINUX_PID" 2>/dev/null; fi; rm -f "${LINUX_KEYS[@]}"; rm -r "$WORK"' EXIT
 TRAIN="" TRAIN_COMMIT=""
 if [ "$NOTES" = "--train" ]; then
   TRAIN="${3:-}"
@@ -88,7 +89,7 @@ print(found["commit"])
 PY
 )" || exit 1
   NOTES="$WORK/notes.json"
-  set -- "$VERSION" "$NOTES"
+  set -- "$VERSION" "$NOTES" "${@:4}"
 fi
 [ -f "$NOTES" ] || die "no notes at '$NOTES'"
 python3 - "$NOTES" <<'PY' || die "the notes need a summary sentence and at least one line under new, changed or fixed"
@@ -109,6 +110,7 @@ while [ $# -gt 0 ]; do
     *) die "unknown option $1" ;;
   esac
 done
+[ -z "$TRAIN" ] || [ -z "$WITH" ] || die "--with is for test users' versions, not the train's"
 unset FRIDAY_GOOGLE_CLIENT  # downloads leave Google's client out (C77): Google lets in only listed test users
 export FRIDAY_RELEASE=1  # downloads carry Friday's own app keys (Mac/app_keys.json): Trello, Microsoft, TickTick,
                         # Slack sign in for anyone (11 Nov); a release without the file says so and stops
@@ -175,8 +177,16 @@ if $LINUX; then
     || die "Friday for Linux is built on debian with remote-run, which isn't here: --no-linux leaves it out"
   echo "==> Building Friday for Linux on debian, alongside the Mac app, then trying it on fresh systems there"
   rm -rf Linux/build tests/linux/results
-  LINUX_RUN='taskset -c 0-5 tests/linux/all.sh'
-  [ "${VERSION##*.}" = 1 ] || LINUX_RUN="FRIDAY_GOOGLE_CLIENT=0 $LINUX_RUN --keep-packages"
+  # the files themselves: test users' checkout keeps the app keys as a link to main's, which debian was sent as a link to
+  # nowhere, so every Linux download since 0.9.0.1 had none (23 Dec, an audit). Never read here, only copied.
+  rm -f "${LINUX_KEYS[@]}"
+  install -m 0600 Mac/app_keys.json Linux/app_keys.json
+  LINUX_RUN='FRIDAY_RELEASE=1 taskset -c 0-5 tests/linux/all.sh'
+  if [ "${VERSION##*.}" = 1 ]; then  # Google lets in the test users listed there (H253)
+    if [ -f Mac/google_client.json ]; then install -m 0600 Mac/google_client.json Linux/google_client.json; fi
+  else
+    LINUX_RUN="FRIDAY_GOOGLE_CLIENT=0 $LINUX_RUN --keep-packages"
+  fi
   ( remote-run -o Linux/build -o tests/linux/results -- bash -lc "$LINUX_RUN" >"$WORK/linux.txt" 2>&1
     echo $? >"$WORK/linux.exit" ) &
   LINUX_PID=$!
@@ -234,6 +244,15 @@ if $LINUX; then
     (cd "$(dirname "$made")" && shasum -a 256 -c "$(basename "$made").sha256" >/dev/null 2>&1) \
       || die "$made isn't the file debian made: it was cut short on its way back. Run this again."
   done
+  # what it holds, by name: Friday's app keys always, Google's client only for test users (C77)
+  tar -tzf "Linux/build/Friday-$VERSION-linux-x86_64.tar.gz" >"$WORK/linux-files.txt" || die "the Linux download can't be read"
+  grep -q '/share/friday/app_keys\.json$' "$WORK/linux-files.txt" \
+    || die "the Linux download has no app keys: Trello, Microsoft, TickTick and Slack couldn't be signed in to"
+  if grep -q '/share/friday/google_client\.json$' "$WORK/linux-files.txt"; then
+    [ "${VERSION##*.}" = 1 ] || die "everyone's Linux download holds Google's client, which lets in only test users"
+  elif [ "${VERSION##*.}" = 1 ]; then
+    echo "    Google sign-in isn't in test users' Linux download: this checkout has no Mac/google_client.json"
+  fi
 fi
 
 python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" ${LINUX_FILES[@]+"${LINUX_FILES[@]}"} \
