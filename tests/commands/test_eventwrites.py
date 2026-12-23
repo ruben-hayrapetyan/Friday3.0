@@ -128,7 +128,9 @@ def test_google_refusing_a_change_keeps_it_to_try_again(app: App, monkeypatch: p
 
     monkeypatch.setattr(eventwrites.gcal, "save_event", refuse)
     assert write_events(app.conn, app.now_utc, google=google) == 0
-    assert failed(app)["error"]
+    (job,) = app.table("event_writes")
+    # Google's own trouble, not a refusal: since 23 Dec it doesn't count towards giving up (it was one try of five)
+    assert job["error"] and (job["done_utc"], job["tries"]) == (None, 0)
 
 
 def test_a_repeat_made_in_google_ends_at_its_local_end_said_in_utc(app: App) -> None:

@@ -13818,7 +13818,7 @@
   },
   "/api/q/mac_writes": {
    "get": {
-    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title",
+    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
     "operationId": "mac_writes",
     "responses": {
      "200": {
@@ -17091,7 +17091,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/BatchOut"
      },
      "provisional": {
       "anyOf": [
@@ -17166,6 +17166,29 @@
      "batch"
     ],
     "title": "BatchInput"
+   },
+   "BatchOut": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "waiting": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Waiting",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message"
+    ],
+    "title": "BatchOut",
+    "description": "A batch accepted: which of it couldn't be, still in your Inbox (`message` says why)."
    },
    "BeatFinish": {
     "properties": {

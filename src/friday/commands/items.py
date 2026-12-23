@@ -76,12 +76,14 @@ PARSED_UNITS = {
 
 
 @command("add", affects_plan=True)
-def add(ctx: Ctx, inp: AddInput) -> AddOutput:
+def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
     """Create an item from fields or from a quick-add line."""
     # the phone's words from when they were typed, never later than now (23 Dec, the audit: "tomorrow 3pm", typed with
     # the Mac shut, was the day after the Mac was opened)
     typed = min(ctx.now_utc, int(tapped_seconds(ctx, inp.at) // 60)) if inp.at else ctx.now_utc
     given, warnings, repeat = from_text(ctx, inp.text, typed) if inp.text else ({}, [], {})
+    if zone is not None:  # a calendar link's repeat, made in another time zone than yours (commands/feeds.py)
+        repeat["zone"] = zone
     given = with_alert(all_day_is_free(given | given_fields(inp)))
     if given.get("duration_min", 0) is None:  # "Friday decides", over a length in the words too: as if you'd given none
         given.pop("duration_min")  # (22 Dec: it was made with no length at all, and never planned)

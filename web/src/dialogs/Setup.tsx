@@ -426,8 +426,8 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   const ai = useAi()
   const llmKnown = !!useInbox().data?.llm
   const local = useLocal(ai.provider === "local").data
-  const docs = useQuery({ queryKey: ["documents"], queryFn: () => query("documents"), refetchInterval: (q) => (at.current === "bring" || q.state.data?.some((d) => d.status === "reading") ? 3000 : false) }).data
-  const reading = !!docs?.some((d) => d.status === "reading")
+  const docs = useQuery({ queryKey: ["documents"], queryFn: () => query("documents"), refetchInterval: (q) => (at.current === "bring" || q.state.data?.some((d) => d.status === "reading" && !d.error) ? 3000 : false) }).data
+  const reading = !!docs?.some((d) => d.status === "reading" && !d.error) // one with an error waits for an AI
   // all that's been brought in, so one more (an upload, a calendar link, the Mac's calendars, a Google account) is a
   // letter in the walk's mailbox
   const sources = useInbox().data?.sources ?? []

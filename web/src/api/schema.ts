@@ -3601,7 +3601,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title */
+        /** Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times, */
         get: operations["mac_writes"];
         put?: never;
         post?: never;
@@ -4955,7 +4955,7 @@ export interface components {
         BatchAcceptResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["Changed"];
+            result: components["schemas"]["BatchOut"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;
@@ -4983,6 +4983,19 @@ export interface components {
             edits?: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * BatchOut
+         * @description A batch accepted: which of it couldn't be, still in your Inbox (`message` says why).
+         */
+        BatchOut: {
+            /** Message */
+            message: string;
+            /**
+             * Waiting
+             * @default []
+             */
+            waiting?: number[];
         };
         /**
          * BeatFinish

@@ -28,8 +28,8 @@ from typing import Any
 
 from friday.commands import updates
 from friday.commands.eating import decide
-from friday.commands.eventwrites import failed_writes, write_events
-from friday.commands.fetching import failing_sources, gone_calendars, sync
+from friday.commands.eventwrites import write_events
+from friday.commands.fetching import failing_sources, gone_calendars, returned_calendars, sync
 from friday.commands.google import publish_plan
 from friday.commands.learned import learn_nightly
 from friday.commands.pointless import archive_pointless
@@ -38,6 +38,7 @@ from friday.commands.refit import prepare_questions
 from friday.commands.registry import run
 from friday.commands.rules import find_clashes
 from friday.commands.series import DAY_START_MOVED
+from friday.commands.unsent import NEEDS_OK, failed_writes, waiting_writes
 from friday.core.db import connect, one
 from friday.core.paths import config_path
 from friday.core.settings import minutes_of
@@ -63,8 +64,9 @@ class JobLoop:
         self.thread.start()
 
     def stop(self) -> None:
-        """A job mid-way (a sync waiting on Google) isn't waited out at shutdown: the thread goes with the process,
-        what it was writing rolls back, and the job runs again at the next start."""
+        """A job mid-way (a sync waiting on Google) isn't waited out at shutdown: the thread goes with the process, and
+        the job runs again at the next start. What a sync had written stays (each event on its own): one it had kept
+        and not yet suggested is still to read then (suggesting.store)."""
         self.stopping.set()
         integrations.READ_NOW.set()
         self.thread.join(1)
@@ -295,8 +297,10 @@ def sync_sources(
     made = sync(conn, now_utc, user_id, folder=backups.parent, **SAMPLE_APIS)
     if made:
         log.info("sync: %d suggestions", made)
-    for calendar, mac in gone_calendars(conn, user_id):  # gone from its account: no longer read, said in the history
-        run(conn, "calendar_set", {"id": calendar, "mac": mac, "on": False}, now_utc=now_utc, actor="job",
+    away = [(c, mac, False) for c, mac in gone_calendars(conn, user_id)]  # gone from its account: no longer read
+    back = [(c, mac, True) for c, mac in returned_calendars(conn, user_id)]  # and back in it: read again
+    for calendar, mac, on in [*away, *back]:  # said in the history
+        run(conn, "calendar_set", {"id": calendar, "mac": mac, "on": on}, now_utc=now_utc, actor="job",
             user_id=user_id, provisional=False)  # fmt: skip
         made += 1
     set_problem(conn, user_id, "sources", "; ".join(failing_sources(conn, user_id)) or None)
@@ -368,7 +372,7 @@ def send_event_writes(
     write_events(conn, now_utc, user_id, backups.parent, google)  # changes to an account short of the OK wait
     waiting = (
         conn.execute(
-            "SELECT 1 FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND tries = 0", [user_id]
+            "SELECT 1 FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND error = ?", [user_id, NEEDS_OK]
         ).fetchone()
         is not None
     )
@@ -384,7 +388,8 @@ def send_event_writes(
             "Settings → Integrations",
         )
         return
-    set_problem(conn, user_id, "event_writes", "; ".join(failed_writes(conn, user_id)) or None)
+    said = [*failed_writes(conn, user_id), *waiting_writes(conn, now_utc, user_id)]
+    set_problem(conn, user_id, "event_writes", " ".join(said) or None)
 
 
 def rate_events(

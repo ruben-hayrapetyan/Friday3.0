@@ -11,7 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from friday.core.plain import kept, plain, status_of, without_links
+from friday.core.plain import kept, passing, plain, status_of, without_links
 from tests.commands.helpers import App, new_app
 
 
@@ -46,6 +46,12 @@ class TestGlassBox:
     )
     def test_each_status_is_said_with_what_to_do(self, status: int, who: str, words: str) -> None:
         assert words in plain(Http(status), who)
+
+    def test_googles_own_way_of_saying_slow_down(self) -> None:
+        # 23 Dec, the audit: Google says 403 for it, which read as a refusal, to be connected again
+        busy, refused = Http(403, "resp", "Rate Limit Exceeded"), Http(403, "resp", "Insufficient Permission")
+        assert "asked Friday to slow down (403" in plain(busy, "Google") and passing(busy)
+        assert "refused Friday's access (403)" in plain(refused, "Google") and not passing(refused)
 
     def test_a_retired_model_is_said_as_that(self) -> None:
         assert "isn't offered any more" in plain(Http(404, text="model: claude-x not found"), "The AI")
@@ -85,11 +91,15 @@ class TestGlassBox:
         assert ("It said: You exceeded your current quota" in said) == (status == 429)  # its reason, when it gives one
         assert ("It said: Invalid image data" in said) == (status == 400)
 
-    @pytest.mark.parametrize("said", ["Rate Limit Exceeded", "rateLimitExceeded", "domain: usageLimits"])
+    @pytest.mark.parametrize(
+        "said", ["Rate Limit Exceeded", "rateLimitExceeded", "domain: usageLimits", "Calendar usage limits exceeded."]
+    )
     def test_googles_limit_is_not_a_refusal(self, said: str) -> None:
         """23 Dec, the audit: a 403 for too many requests said to connect Google again."""
-        words = plain(Http(403, text=said), "Google Calendar")
+        busy = Http(403, text=said)
+        words = plain(busy, "Google Calendar")
         assert "asked Friday to slow down (403: too many requests). Friday waits and tries again by itself" in words
+        assert passing(busy)  # and it is tried again, as the words say
 
     def test_a_calendar_you_can_only_read_is_said_as_that(self) -> None:
         words = plain(Http(403, text="You need to have writer access to this calendar."), "Google Calendar")
