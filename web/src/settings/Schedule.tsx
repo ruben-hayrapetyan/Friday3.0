@@ -8,7 +8,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { usePaces, useSettings } from "@/hooks/queries"
 import { clockTime, dur } from "@/lib/format"
 import { useNavigate } from "react-router"
-import { BUFFER_OPTIONS, bufferLabel, useBuffers } from "./buffers"
+import { bufferChoices, bufferLabel, useBuffers } from "./buffers"
 import { Field, SectionHead } from "./SettingsPage"
 import { TrackMeals, TrackSleep } from "./SleepTracking"
 import { TimeInput } from "@/components/fr/TimeInput"
@@ -70,7 +70,7 @@ export function Schedule() {
         <Seg options={[30, 45, 60, 90].map((m) => ({ value: m, label: dur(m) }))} value={mon.margin_min} onPick={(m) => allNights({ margin_min: m })} size="big" />
       </Field>
       <Field name="Buffer between blocks" note="Breathing room so one thing running long doesn’t knock everything else.">
-        <Seg options={BUFFER_OPTIONS.map((v) => ({ value: v, label: bufferLabel(v) }))} value={buffers.minutes} onPick={(v) => setBuffers({ minutes: v })} size="big" />
+        <Seg options={bufferChoices(buffers.minutes).map((v) => ({ value: v, label: bufferLabel(v) }))} value={buffers.minutes} onPick={(v) => setBuffers({ minutes: v })} size="big" />
         <button className="fr-link" onClick={() => navigate("/settings/tags")} style={{ alignSelf: "flex-start", fontSize: 12 }}>
           {Object.keys(buffers.by_area).length + Object.keys(buffers.by_preset).length ? "Some tags and kinds have their own →" : "Set one per tag or kind →"}
         </button>

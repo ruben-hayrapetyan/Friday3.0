@@ -100,6 +100,32 @@ describe("Schedule", () => {
     fireEvent.change(dial, { target: { value: "0.7" } })
     expect(dial.closest("label")!.textContent).toBe("capacity 0.7")
   })
+
+  it("a buffer picked while its rule is off turns it on; off, it reads None; one set in Rules is among the choices", async () => {
+    // "Buffer saved", and the plan had none: the rule stayed off
+    const { rules } = await settings()
+    const others = (rules as Settings[]).filter((r) => r.type !== "buffer")
+    const buffer = (change: Settings) => [...others, { type: "buffer", name: "buffer", weight: 3, enabled: true, params: { minutes: "30m", by_area: { "CHEM 2090": "45m" }, by_preset: {} }, ...change }]
+    await friday.c("settings_set", { key: "rules", value: buffer({ enabled: false }) })
+    const pressed = () => within(field("Buffer between blocks")).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)
+    const { user, client } = await openFriday("/settings/schedule")
+    await waitFor(() => field("Buffer between blocks"))
+    expect(pressed()).toEqual(["None"])
+    expect(screen.getByRole("button", { name: "Set one per tag or kind →" })).toBeTruthy() // no tag has one while it's off
+    sent.length = 0
+    await user.click(within(field("Buffer between blocks")).getByRole("button", { name: "15 min" }))
+    const saved = ((await waitForSent("settings_set")).body as { value: Settings[] }).value.find((r) => r.type === "buffer")!
+    expect(saved).toMatchObject({ enabled: true, params: { minutes: "15m", by_area: {}, by_preset: {} } })
+    await answered(client)
+    await friday.c("settings_set", { key: "rules", value: buffer({ params: { minutes: "10m", by_area: { "CHEM 2090": "20m" }, by_preset: {} } }) })
+    await client.invalidateQueries()
+    await waitFor(() => expect(pressed()).toEqual(["10 min"]))
+    expect(within(field("Buffer between blocks")).getAllByRole("button").slice(0, 5).map((b) => b.textContent)).toEqual(["None", "10 min", "15 min", "30 min", "45 min"])
+    await user.click(screen.getByRole("link", { name: "Tags/Kinds" }))
+    const chem = await waitFor(() => (screen.getAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).find((t) => t.value === "CHEM 2090")!.closest(".fr-row") as HTMLElement)
+    expect(within(chem).getByRole("button", { name: "20 min" }).getAttribute("aria-pressed")).toBe("true")
+    await friday.c("settings_set", { key: "rules", value: rules })
+  })
 })
 
 describe("Calendars", () => {

@@ -10,7 +10,7 @@ import { useAreas, useSettings } from "@/hooks/queries"
 import { usePresets } from "@/todo/AddBox"
 import { PIGMENTS } from "@/lib/pigments"
 import { AUTO_PAINTS, hueOf, paintOf, useLook } from "@/theme/LookProvider"
-import { BUFFER_OPTIONS, bufferLabel, useBuffers } from "./buffers"
+import { BUFFER_OPTIONS, bufferChoices, bufferLabel, useBuffers } from "./buffers"
 import { SectionHead } from "./SettingsPage"
 import { fitHint } from "@/lib/fitHint"
 import { useTogether } from "./together"
@@ -64,7 +64,7 @@ export function TagsKinds() {
             <span style={{ gridColumn: 3, display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Buffer</span>
               <Seg
-                options={[{ value: "default", label: "Default" }, ...BUFFER_OPTIONS.slice(1).map((v) => ({ value: v, label: bufferLabel(v) }))]}
+                options={[{ value: "default", label: "Default" }, ...bufferChoices(buffers.by_area[a.name], BUFFER_OPTIONS.slice(1)).map((v) => ({ value: v, label: bufferLabel(v) }))]}
                 value={buffers.by_area[a.name] ?? "default"}
                 onPick={(v) => {
                   const { [a.name]: _, ...rest } = buffers.by_area
@@ -251,7 +251,7 @@ function Kinds() {
           <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
             <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Buffer</span>
             <Seg
-              options={[{ value: "default", label: "Default" }, ...BUFFER_OPTIONS.slice(1).map((v) => ({ value: v, label: bufferLabel(v) }))]}
+              options={[{ value: "default", label: "Default" }, ...bufferChoices(buffers.by_preset[k], BUFFER_OPTIONS.slice(1)).map((v) => ({ value: v, label: bufferLabel(v) }))]}
               value={buffers.by_preset[k] ?? "default"}
               onPick={(v) => {
                 const { [k]: _, ...rest } = buffers.by_preset
