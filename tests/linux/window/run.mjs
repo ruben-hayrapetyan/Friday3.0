@@ -209,6 +209,26 @@ await check("bar", "timing: the ring fills, the menu says it and has Pause and D
   await until("the menu back to what's next", async () => (await ask("menu")).menu[0].startsWith("Next:"))
 })
 
+await check("bar", "with two timed, Pause and Done are for the one the menu names, and it says there's another", async () => {
+  // 23 Dec, the audit: Done stopped whichever was started last, one begun on your phone since the menu was read too
+  const timing = (id, ...beside) => (friday.answers.status = { ...friday.answers.status, timer: id && { item_id: id, elapsed_s: 1800 }, alongside: beside.map((b) => ({ item_id: b, elapsed_s: 60 })) })
+  const pressed = async (label) => {
+    const before = friday.sent.length
+    await ask(`press ${label}`)
+    return until(`${label} sent`, () => friday.sent[before])
+  }
+  timing(4, 8)
+  await until("the other said", async () => (await ask("menu")).menu[0] === "Essay · 30m +1 (off)")
+  assert.deepEqual(await pressed("Done"), ["stop", { id: 4, done: true }])
+  assert.deepEqual(await pressed("Pause"), ["stop", { id: 4 }])
+  timing(4)
+  await until("alone again", async () => (await ask("menu")).menu[0] === "Essay · 30m (off)")
+  timing(5) // another of the same name, timed as long: the menu reads the same, and is for this one now
+  await until("Done is for the new one", async () => (await pressed("Done"))[1].id === 5)
+  timing(null)
+  await until("the menu back to what's next", async () => (await ask("menu")).menu[0].startsWith("Next:"))
+})
+
 await check("bar", "something waiting in the Inbox, a suggestion too: a red dot, and the Inbox in the menu, with no number to differ from the page's", async () => {
   const { notifications } = friday.answers
   friday.answers.notifications = { ...notifications, waiting: [{ key: "suggestion:9", title: "Lab report" }] }

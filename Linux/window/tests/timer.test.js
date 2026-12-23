@@ -1,7 +1,7 @@
 // The tray: the same cases as the Mac's menu bar (Mac/Tests/main.swift, MenuBarTimer).
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { estimate, firstLine, fraction, iconPixels, long, short, waitingCount } from "../timer.js"
+import { estimate, firstLine, fraction, iconPixels, long, short, timerActs, waitingCount } from "../timer.js"
 
 test("how long, in whole minutes, as the approved menu has it", () => {
   assert.equal(long(0), "just started")
@@ -40,6 +40,19 @@ test("the menu's first line: what's timed and for how long, else what's on now, 
   assert.equal(firstLine({ now, timing: { title: "Essay", seconds: 62 } }), "Essay · 1m")
   assert.equal(firstLine({ now, off: true }), "Friday isn't running")
   assert.equal(firstLine({ off: true }), "Friday isn't running")
+})
+
+test("the first line says when more is timed beside it, as the page's pill and the Mac's menu bar do (23 Dec, the audit)", () => {
+  assert.equal(firstLine({ timing: { title: "Essay", seconds: 62, more: 1 } }), "Essay · 1m +1")
+  assert.equal(firstLine({ timing: { title: "x".repeat(41), seconds: 0, more: 2 } }), `${"x".repeat(39)}… · just started +2`, "a long title is cut, never this")
+  assert.equal(firstLine({ timing: { title: "Essay", seconds: 62, more: 0 } }), "Essay · 1m", "alone: as before")
+})
+
+test("Pause and Done are for the timer the menu names, not whichever was started last (23 Dec, the audit)", () => {
+  // you switch to Reading on your phone; for five seconds the menu still says Essay, and its Done marked Reading done
+  assert.deepEqual(timerActs({ id: 7, title: "Essay", seconds: 62 }), [{ label: "Pause", send: { id: 7 } }, { label: "Done", send: { id: 7, done: true } }])
+  assert.deepEqual(timerActs(null), [], "nothing timed: neither is there")
+  assert.notDeepEqual(timerActs({ id: 7, title: "Essay", seconds: 62 }), timerActs({ id: 8, title: "Essay", seconds: 62 }), "another of the same name, as long: the menu is built again")
 })
 
 const at = (px, size, x, y) => [...px.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)]

@@ -18,7 +18,7 @@ import { hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
 import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
-import { estimate, firstLine, fraction, iconPixels, waitingCount } from "./timer.js"
+import { estimate, firstLine, fraction, iconPixels, timerActs, waitingCount } from "./timer.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const UNIT = process.env.FRIDAY_UNIT || "friday"
@@ -271,7 +271,7 @@ async function look() {
   drawTray({
     told,
     part: timer ? fraction(item?.done_min ?? 0, timer.elapsed_s, estimate(item)) ?? 0 : 0,
-    timing: timer ? { title: item?.title ?? "Timing", seconds: timer.elapsed_s } : null,
+    timing: timer ? { id: timer.item_id, title: item?.title ?? "Timing", seconds: timer.elapsed_s, more: status.alongside?.length ?? 0 } : null,
     now: now?.current ?? null,
     next: now?.next ?? null,
     off: !status,
@@ -306,14 +306,15 @@ function drawTray({ told, part, timing, now, next, off }) {
   const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
   const first = firstLine({ timing, now, next, clock, today, off })
   // no number: the Inbox's own counts more than what's told (planned time to account for, copies…), in the sidebar
-  const menu = JSON.stringify([first, !!timing, count > 0])
-  if (menu === shownMenu) return // rebuilt only when it says something else: that closes it under your pointer
+  const acts = timerActs(timing)
+  const menu = JSON.stringify([first, acts, count > 0])
+  if (menu === shownMenu) return // rebuilt only when it says or does something else: that closes it under your pointer
   shownMenu = menu
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: plain(first), enabled: false },
       { type: "separator" },
-      ...(timing ? [{ label: "Pause", click: () => void stop({}) }, { label: "Done", click: () => void stop({ done: true }) }, { type: "separator" }] : []),
+      ...(acts.length ? [...acts.map(({ label, send }) => ({ label, click: () => void stop(send) })), { type: "separator" }] : []),
       ...(count ? [{ label: "Inbox", click: () => show({ action: "go", argument: "/inbox" }) }] : []),
       { label: "Open Friday", click: () => show() },
       { label: "New to-do…", click: () => show({ action: "newTodo" }) },

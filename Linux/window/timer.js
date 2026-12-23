@@ -26,12 +26,16 @@ export const fraction = (before, seconds, length) => (length ? (before * 60 + Ma
 /** The menu's first line: what you're timing, else what's on now, else what's next (`today` is the local date). */
 export function firstLine({ timing, now, next, clock = "12h", today = "", off = false }) {
   if (off) return "Friday isn't running"
-  if (timing) return `${short(timing.title)} · ${long(timing.seconds)}`
+  if (timing) return `${short(timing.title)} · ${long(timing.seconds)}${timing.more ? ` +${timing.more}` : ""}` // more timed beside it, as the page's pill
   if (now) return `Now: ${short(now.title)} · until ${time(now.end, clock)}`
   if (!next) return "Nothing planned next"
   const day = next.start.slice(0, 10) === today ? "" : `${weekday(next.start)} `
   return `Next: ${short(next.title)} · ${day}${time(next.start, clock)}`
 }
+
+/** What the menu can do to the timer, and what each asks of the server: for the one the menu names, not whichever was
+ * started last (23 Dec, the audit: one started on your phone moments before was stopped and marked done instead). */
+export const timerActs = (timing) => (timing ? [{ label: "Pause", send: { id: timing.id } }, { label: "Done", send: { id: timing.id, done: true } }] : [])
 
 /** What waits in the Inbox, as the notifications tell it (the `notifications` query): so the dot is there whenever
  * something was told, and gone once it's answered. */
