@@ -99,8 +99,13 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   const [selected, select] = useState<Block | null>(null)
   const [list, setList] = useState(false)
   const [dialog, showDialog] = useState<Dialog>(null)
-  const [place, setPlace] = useState<CalendarPlace>({ view: 7, first: null })
+  const [place, showPlace] = useState<CalendarPlace>({ view: 7, first: null })
   const [agendaDay, setAgendaDay] = useState<string | null>(null)
+  // Back to today is the sidebar's list too (23 Dec, the audit: it stayed on the day picked before)
+  const setPlace = useCallback((next: CalendarPlace) => {
+    if (next.first === null) setAgendaDay(null)
+    showPlace(next)
+  }, [])
   const [event, setEvent] = useState<EventDraft | null>(null)
   const [aside, setAside] = useState<EventDraft | null>(null) // one you were writing when you asked for the list
   // The drawer holds one thing: an event opened covers the list, and the list asked for takes the event's place (23
@@ -149,7 +154,7 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   const over = drawerOver(layout, drawerWidth)
   const value = useMemo(
     () => ({ today, pop, setPop, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
-    [today, pop, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setDrawer],
+    [today, pop, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setDrawer, setPlace],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

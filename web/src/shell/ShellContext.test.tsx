@@ -42,3 +42,15 @@ describe("the to-do list asked for with an event open", () => {
     expect(shell().drawer).toBe(true)
   })
 })
+
+describe("the calendar sent back to today", () => {
+  it("takes the sidebar's list with it (it stayed on the day picked before)", () => {
+    const { shell } = onePage("2026-11-12", null)
+    act(() => (shell().setAgendaDay("2026-11-20"), shell().setPlace({ view: 7, first: "2026-11-20" })))
+    expect(shell().agendaDay).toBe("2026-11-20")
+    act(() => shell().setPlace({ view: 3, first: "2026-11-20" })) // another view of that day: still that day
+    expect(shell().agendaDay).toBe("2026-11-20")
+    act(() => shell().setPlace({ view: 3, first: null }))
+    expect(shell().agendaDay).toBeNull()
+  })
+})

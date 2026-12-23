@@ -140,3 +140,14 @@ describe("a new to-do asked for with an event open", () => {
     await waitFor(() => expect(listed()).toBe(true))
   })
 })
+
+describe("an event in the sidebar's list", () => {
+  it("opens from any page: Friday goes to the plan, where its pane is", async () => {
+    const day = dayOn(0)
+    await friday.c("add", { title: "Opened from To-do", when: "fixed", start: `${day}T22:00`, end: `${day}T23:00` })
+    const { user } = await openFriday("/todo")
+    await user.click((await within(screen.getAllByRole("complementary")[0]).findAllByTitle("Opened from To-do"))[0])
+    await waitFor(() => expect(window.location.hash).toBe("#/"))
+    await waitFor(() => expect(field("Title").value).toBe("Opened from To-do"))
+  })
+})
