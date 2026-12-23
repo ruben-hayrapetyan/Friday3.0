@@ -44,13 +44,18 @@ HOUR_MIN = 60
 
 @dataclass
 class Run:
-    """This server run's updater: a check or download going on."""
+    """This server run's updater: a look or a download going on. What's downloading or waiting to go in is `state`; a
+    look has fields of its own, so it never changes them (23 Dec, the audit: a version waiting for you to quit was
+    forgotten at the next look, and a download begun while it looked was hidden)."""
 
     looked: bool = False  # the launch's look has been made
-    state: Literal["idle", "checking", "downloading", "ready", "failed"] = "idle"
+    looking: bool = False  # one you asked for is going on
+    look_failed: str | None = None  # the last look's trouble, in words
+    state: Literal["idle", "downloading", "ready", "failed"] = "idle"
     progress: float = 0.0
     message: str | None = None
     staged: str | None = None
+    version: str | None = None  # the one staged
     stop: threading.Event | None = None  # this download's own Stop; None once there's nothing left to stop
     thread: threading.Thread | None = field(default=None, repr=False)
 
@@ -203,11 +208,20 @@ def check_due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
         conn.commit()
     try:
         check(conn, now_utc, user_id)
-        if run.state == "failed" and run.staged is None:
-            run.state, run.message = "idle", None
+        look_over(conn, run, user_id)
     except net.UpdateError as wrong:
         log.info("update check: %s", wrong)
-        run.message = f"Couldn't look for an update: {wrong}."
+        run.look_failed = f"Couldn't look for an update: {wrong}."
+
+
+def look_over(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
+    """After a look that worked: what went wrong before it is over, and a version waiting to go in waits on, unless
+    there's now another to update to."""
+    newest = next((e["version"] for e in offered(conn, user_id)), None)
+    with LOCK:
+        run.look_failed = None
+        if run.state == "failed" or (run.state == "ready" and run.version != newest):
+            run.state, run.message, run.staged = "idle", None, None
 
 
 # What the page shows
@@ -242,13 +256,20 @@ def whats_new(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     return sorted(between, key=lambda e: net.version_key(e["version"]), reverse=True)
 
 
+def offered(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """The versions there are to update to, newest first: what's shown, and what Update fetches."""
+    mine = have()
+    notes = kv_get(conn, "update_notes", {}, user_id)
+    newer = [notes[v] for v in kv_get(conn, "update_newer", [], user_id) if v in notes]
+    if mine:  # what you've since installed isn't offered (a move to the other line is, whatever its number)
+        newer = [e for e in newer if net.updates_from(e["version"], mine)]
+    return newer
+
+
 def status(ctx: Ctx) -> UpdateStatusOut:
     run = run_for(ctx.conn)
     mine = have()
-    notes = kv_get(ctx.conn, "update_notes", {}, ctx.user_id)
-    newer = [notes[v] for v in kv_get(ctx.conn, "update_newer", [], ctx.user_id) if v in notes]
-    if mine:  # what you've since installed isn't offered (a move to the other line is, whatever its number)
-        newer = [e for e in newer if net.updates_from(e["version"], mine)]
+    newer = offered(ctx.conn, ctx.user_id)
     checked = kv_get(ctx.conn, "update_checked", None, ctx.user_id)
     joined = kv_get(ctx.conn, "update_test_user", None, ctx.user_id)
     return UpdateStatusOut(
@@ -257,12 +278,12 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         have_shown=net.shown(mine) if mine else None,
         # with its zone (19 Nov: without it, a Mac in another zone than Friday's read it hours off: "just now" always)
         last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes") if checked is not None else None,
-        state=run.state,
+        state="checking" if run.looking and run.state not in ("downloading", "ready") else run.state,
         progress=run.progress,
-        message=run.message,
+        message=run.message or (run.look_failed if run.state != "downloading" else None),
         versions=[entry_out(e) for e in newer],
         popup=bool(newer)
-        and run.state in ("idle", "failed")
+        and run.state in ("idle", "failed")  # up while it looks too: it went, and came back a second later (23 Dec)
         and not put_off(ctx.conn, newer[0]["version"] if newer else None, ctx.now_utc, ctx.user_id),
         whats_new=[entry_out(e) for e in whats_new(ctx.conn, ctx.user_id)],
         restart=ctx.settings["updates"].restart,
@@ -290,6 +311,15 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
     now, user_id = ctx.now_utc, ctx.user_id
     stop, before = run.stop if work == "download" else None, run.thread
 
+    def went_wrong(said: str) -> None:
+        if work == "check":  # a download begun meanwhile, or a version waiting to go in, isn't the look's to change
+            run.look_failed = said
+            with LOCK:
+                if run.state == "idle":
+                    run.state = "failed"
+        elif run.past(stop):
+            run.state, run.message = "failed", said
+
     def go() -> None:
         if before is not None:
             before.join()  # a stopped one, still unpacking into the folder this one uses, which it then clears
@@ -298,13 +328,18 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
             if work == "check":
                 if not check(conn, now, user_id):  # you joined or left while it looked: once more, with the code now
                     check(conn, now, user_id)
-                run.state, run.message = "idle", None
+                look_over(conn, run, user_id)
             else:
                 fetch(conn, run, user_id, stop or threading.Event())
         except net.UpdateError as wrong:
-            if run.past(stop):
-                run.state, run.message = "failed", f"{str(wrong)[0].upper()}{str(wrong)[1:]}."
+            went_wrong(f"{str(wrong)[0].upper()}{str(wrong)[1:]}.")
+        except Exception:  # the database busy, a full disk: left "checking", every later look was ignored (22 Dec)
+            log.exception("update %s", work)
+            what = "look for an update" if work == "check" else "download the update"
+            went_wrong(f"Friday couldn't {what}. Try again.")
         finally:
+            if work == "check":
+                run.looking = False
             conn.close()
 
     run.thread = threading.Thread(target=go, name=f"update-{work}", daemon=True)
@@ -312,12 +347,12 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
 
 
 def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Event) -> None:
-    newest = kv_get(conn, "update_newer", [], user_id)
-    notes = kv_get(conn, "update_notes", {}, user_id)
-    if not newest or newest[0] not in notes:
+    newer = offered(conn, user_id)
+    if not newer:
         raise net.UpdateError("there's no newer version to download")
-    folder = staging_folder() / newest[0]
-    image = net.download(notes[newest[0]], folder, progress=lambda p: setattr(run, "progress", p),
+    entry = newer[0]
+    folder = staging_folder() / entry["version"]
+    image = net.download(entry, folder, progress=lambda p: setattr(run, "progress", p),
                          cancelled=stop.is_set, version=have(), test_code=test_code(conn, user_id),
                          test_key=test_key(conn, user_id))  # fmt: skip
     try:
@@ -327,16 +362,21 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Even
     if not run.past(stop):  # stopped while it unpacked: nothing was changed, as Stop said (23 Dec, the last audit)
         shutil.rmtree(folder, ignore_errors=True)
         return
-    run.staged = staged
-    run.state, run.message = "ready", None
+    run.staged, run.version = staged, entry["version"]
+    run.state, run.message, run.look_failed = "ready", None, None
 
 
 def look_now(ctx: Ctx) -> UpdateStatusOut:
     if not feed_url() or not have():
         raise FieldError("updates", "this Friday is built from its code here, so it doesn't look for updates")
     run = run_for(ctx.conn)
-    if run.state not in ("checking", "downloading"):
-        run.state, run.message = "checking", None
+    with LOCK:  # asked for from two windows at once: one look
+        begin = not run.looking and run.state != "downloading"
+        if begin:
+            run.looking, run.look_failed = True, None
+            if run.state != "ready":
+                run.state, run.message = "idle", None
+    if begin:
         in_background(ctx, run, "check")
     return status(ctx)
 
@@ -432,8 +472,11 @@ def update_start(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
         raise FieldError("updates", "there's no newer version to download")
     if why := cant_replace():
         raise FieldError("updates", why)
-    if run.state not in ("downloading", "ready"):
-        run.state, run.progress, run.message, run.stop = "downloading", 0.0, None, threading.Event()
+    with LOCK:  # pressed in two windows at once: one download
+        begin = run.state not in ("downloading", "ready")
+        if begin:
+            run.state, run.progress, run.message, run.stop = "downloading", 0.0, None, threading.Event()
+    if begin:
         in_background(ctx, run, "download")
     return status(ctx)
 
