@@ -168,10 +168,10 @@ struct EventSheet: View {
                         dismiss()
                         Task {
                             guard let e = editing else { return await phone.addEvent(made) }
-                            await phone.editEvent(e, title: made.title.trimmingCharacters(in: .whitespaces), start: made.start,
-                                                  end: made.end, location: made.location, notes: made.notes, alert: made.alert)
                             let was = s.calendarTargets?.first { $0.name == e.calendar }?.id ?? ""
-                            if let to = made.calendar, to != was, s.movable(e) { await phone.moveCalendar(e, to: to) }
+                            await phone.editEvent(e, title: made.title.trimmingCharacters(in: .whitespaces), start: made.start,
+                                                  end: made.end, location: made.location, notes: made.notes, alert: made.alert,
+                                                  calendar: s.movable(e) && made.calendar != was ? made.calendar : nil)
                         }
                     }
                     .disabled(!draft.valid)

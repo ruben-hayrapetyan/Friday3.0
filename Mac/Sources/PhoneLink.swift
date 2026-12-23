@@ -13,9 +13,9 @@ protocol FridayAPI: AnyObject {
     /// A question the phone asks (PhoneLink.questions), with its input: the server's status and answer, or nil when
     /// nothing answered.
     func ask(_ name: String, _ input: [String: Any]) async -> (status: Int, answer: Any?)?
-    /// A change made on the phone, sent as the phone's (X-Friday-Client: phone) with its id: the server's status
-    /// and answer, or nil when nothing answered.
-    func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)?
+    /// A change made on the phone, sent as the phone's (X-Friday-Client: phone) with its id, and the time zone its times
+    /// are in when the phone said it (X-Friday-Zone): the server's status and answer, or nil when nothing answered.
+    func send(_ command: String, _ input: [String: Any], once: String, zone: String?) async -> (status: Int, answer: Any?)?
     /// Something the Mac app says itself (X-Friday-Client: mac), as its other reports (mac_sync): whether it was taken.
     func tell(_ command: String, _ input: [String: Any]) async -> Bool
 }
@@ -73,6 +73,8 @@ final class PhoneLink {
     /// Saved again this often though nothing changed, so the phone knows this Mac is there (13 Dec, the review: a
     /// quiet hour's unchanged plan read "As your Mac planned it at 2pm" with the Mac on); the phone says so after 15.
     static let heartbeat: TimeInterval = 10 * 60
+    private var answers: [String: Date] = [:]  // the answers in the zone, by name: when each got there
+    private let asked = Questions()
     private(set) var failure: String?  // what kept the last round from going through, in the zone's words
     private(set) var phoneHere = false  // a phone has shown up: the zone it makes when it first opens is there
 
@@ -90,10 +92,13 @@ final class PhoneLink {
     }
 
     /// One round, once a phone has shown up: the phone's changes made, each answered, then what the phone shows saved
-    /// if it changed. Until one has, nothing is read or saved: a Mac without the iPhone app keeps nothing in iCloud.
+    /// if it changed; its questions are answered beside the rounds. Until one has, nothing is read or saved: a Mac without
+    /// the iPhone app keeps nothing in iCloud; nor once the zone is gone (Friday's data deleted in iCloud's settings):
+    /// anything saved would make it again, for no phone.
     func round() async {
         guard await phoneShowedUp() else { return }
         await apply()
+        guard phoneHere else { return }
         await publish()
     }
 
@@ -109,7 +114,8 @@ final class PhoneLink {
 
     /// The phone's changes since the last round, run in the order they were made, each answered. One the server
     /// didn't answer (it was starting, or busy) stays, with every later one, for the next round: the token only moves
-    /// past what's been answered. Returns how many were answered.
+    /// past what's been answered. One made on another Mac's plan is left for that Mac (LinkZone). Returns how many were
+    /// answered; questions aren't among them.
     @discardableResult
     func apply() async -> Int {
         failure = nil  // each round says afresh how it went (it starts here)
@@ -121,28 +127,55 @@ final class PhoneLink {
             published = PhoneLink.steady(saved)  // what this Mac saved before it was restarted: not saved again as new
             publishedAt = clock()  // its heartbeat from here
         }
+        for record in found.records where record.type == "Result" { answers[record.name] = record.at ?? clock() }
+        for name in found.deleted { answers[name] = nil }
         var answered = 0
+        var questions: [LinkRecord] = []
         for record in found.records where record.type == "Command" {
+            guard LinkZone.mac(of: record.name) ?? mac == mac else { continue }
+            if PhoneLink.questions.contains(record.fields["name"] ?? "") {
+                questions.append(record)
+                continue
+            }
             guard let result = await run(record), await attempt({ try await self.store.save(result) }) != nil
             else { return answered }
             _ = await attempt { try await self.store.delete(record.name) }
             answered += 1
         }
         token = found.token
+        await clear()
+        await asked.take(questions, withdrawn: found.deleted) { await self.answer($0) }
         return answered
+    }
+
+    /// How long an answer waits for its phone, seconds: each phone takes out its own (23 Dec), so one that's gone leaves
+    /// its own behind.
+    static let kept: TimeInterval = 3 * 86_400
+
+    private func clear() async {
+        for (name, at) in answers where clock().timeIntervalSince(at) > PhoneLink.kept {
+            if (try? await store.delete(name)) != nil { answers[name] = nil }
+        }
     }
 
     /// The questions the phone may ask, each the server's query of that name (17 Dec, the user chose the Mac's Try
     /// elsewhere and Other ways for the phone): its answer goes back in the Result, packed; nothing is changed.
     static let questions: Set<String> = ["why_not", "other_way"]
 
+    /// After this, seconds, nobody waits for a question's answer any more (the phone gives up after four minutes).
+    static let stale: TimeInterval = 5 * 60
+
+    /// Once the questions found so far are answered: for whoever ends after a round (the tests, tools/PhoneLinkRound).
+    func answered() async { await asked.finish() }
+
     /// What came of one change, as its Result record; nil when the server didn't answer.
     func run(_ command: LinkRecord) async -> LinkRecord? {
         let id = LinkZone.id(of: command.name)
         let name = command.fields["name"] ?? ""
-        let input = command.fields["input"].flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
-        if PhoneLink.questions.contains(name) { return await answer(name, input as? [String: Any] ?? [:], id: id) }
-        guard let reply = await api.send(name, input as? [String: Any] ?? [:], once: id) else { return nil }
+        var input = PhoneLink.input(of: command)
+        // the zone its times are in comes in its input, where iCloud's schema takes it: no field of the command's own
+        let zone = input.removeValue(forKey: "zone") as? String
+        guard let reply = await api.send(name, input, once: id, zone: zone) else { return nil }
         let ok = reply.status == 200
         var fields = ["ok": ok ? "true" : "false", "message": PhoneLink.words(of: reply.answer, ok: ok, command: name),
                       "command": name]
@@ -156,15 +189,28 @@ final class PhoneLink {
         return LinkRecord(type: "Result", name: "result/\(id)", fields: fields)
     }
 
-    /// A question's answer, as its Result: the server's answer packed in its message, or why it couldn't, in words. In
+    private static func input(of command: LinkRecord) -> [String: Any] {
+        command.fields["input"].flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any] ?? [:]
+    }
+
+    /// A question answered, its Result saved: the server's answer packed in its message, or why it couldn't, in words. In
     /// the message, a field iCloud's Production schema has: a new field it refuses until the schema is deployed again.
-    private func answer(_ name: String, _ input: [String: Any], id: String) async -> LinkRecord? {
-        guard let reply = await api.ask(name, input) else { return nil }
+    /// False when it's to be asked again next round: the server isn't there, or iCloud didn't take the answer.
+    private func answer(_ question: LinkRecord) async -> Bool {
+        let id = LinkZone.id(of: question.name)
+        let name = question.fields["name"] ?? ""
+        if let at = question.at, clock().timeIntervalSince(at) > PhoneLink.stale {  // the Mac was asleep: nobody waits now
+            return (try? await store.delete(question.name)) != nil
+        }
+        guard let reply = await api.ask(name, PhoneLink.input(of: question)) else { return false }
         let packed = reply.status == 200 ? reply.answer.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
             .flatMap(LinkZone.packed) : nil
         let message = packed ?? PhoneLink.words(of: reply.answer, ok: false, command: name)
-        return LinkRecord(type: "Result", name: "result/\(id)",
-                          fields: ["ok": packed != nil ? "true" : "false", "command": name, "message": message])
+        let result = LinkRecord(type: "Result", name: "result/\(id)",
+                                fields: ["ok": packed != nil ? "true" : "false", "command": name, "message": message])
+        guard (try? await store.save(result)) != nil else { return false }
+        try? await store.delete(question.name)
+        return true
     }
 
     /// What the phone shows, saved when it changed since the last one saved (its time aside: made every round).
@@ -193,14 +239,31 @@ final class PhoneLink {
             return try await work()
         } catch {
             if failure == nil { failure = store.words(for: error) }
+            if store.gone(error) {  // as before any phone, until one makes the zone again: then all of it anew
+                phoneHere = false
+                token = nil
+                published = nil
+                publishedAt = nil
+                answers = [:]
+            }
             return nil
         }
     }
 
-    /// A snapshot without its time, the same bytes for the same snapshot: what says whether it changed.
+    /// A snapshot without what changes with the clock alone, the same bytes for the same snapshot: what says whether it
+    /// changed. Its time, how long each timer has run (the phone counts from its start), and of what's on now all but the
+    /// block and the next (23 Dec, the audit: with a timer running it was saved every minute, each waking the phone).
+    /// What the server's changes in a minute: tests/commands/test_phone_link.py, a minute apart.
     static func steady(_ snapshot: [String: Any]) -> Data? {
         var steady = snapshot
         steady["made"] = nil
+        steady["made_utc"] = nil
+        let still = { (timer: Any?) -> Any? in
+            (timer as? [String: Any])?.filter { $0.key != "minutes" && $0.key != "elapsed_s" } ?? timer
+        }
+        steady["timer"] = still(snapshot["timer"])
+        steady["alongside"] = (snapshot["alongside"] as? [Any])?.compactMap(still)
+        steady["now"] = (snapshot["now"] as? [String: Any])?.filter { $0.key == "current" || $0.key == "next" }
         return try? JSONSerialization.data(withJSONObject: steady, options: [.sortedKeys])
     }
 
@@ -215,6 +278,10 @@ final class PhoneLink {
         }
         if let message = said?["message"] as? String, !message.isEmpty {
             return withoutKeys(message, field: said?["field"] as? String)
+        }
+        if let detail = said?["detail"] as? [[String: Any]], detail.contains(where: { $0["type"] as? String == "extra_forbidden" }) {
+            // something this Friday doesn't know yet, from a newer phone (23 Dec, the audit: only that it couldn't)
+            return "Update Friday on your Mac to do that from your iPhone"
         }
         return "Friday on your Mac couldn't do that"
     }
@@ -247,6 +314,38 @@ final class PhoneLink {
 
 }
 
+/// The phone's questions, answered one at a time beside the rounds: the planner takes a minute or two over other ways, and
+/// a round that waited for it made no change and saved no plan meanwhile (23 Dec, the audit). One the server didn't answer
+/// stays for the next round.
+private actor Questions {
+    private var waiting: [LinkRecord] = []
+    private var current: String?  // the one being answered
+    private var going: Task<Void, Never>?
+
+    func take(_ found: [LinkRecord], withdrawn: [String], _ answer: @escaping (LinkRecord) async -> Bool) {
+        waiting.removeAll { withdrawn.contains($0.name) }  // given up on the phone
+        if let current, withdrawn.contains(current) { self.current = nil }
+        waiting += found.filter { new in new.name != current && !waiting.contains { $0.name == new.name } }
+        guard going == nil, !waiting.isEmpty else { return }
+        going = Task {
+            while !waiting.isEmpty {
+                let question = waiting.removeFirst()
+                current = question.name
+                let done = await answer(question)
+                let wanted = current == question.name
+                current = nil
+                if !done {
+                    if wanted { waiting.insert(question, at: 0) }
+                    break
+                }
+            }
+            going = nil
+        }
+    }
+
+    func finish() async { await going?.value }
+}
+
 /// Friday's server on this Mac over its own HTTP API.
 final class LocalFriday: FridayAPI {
     let base: URL
@@ -263,23 +362,33 @@ final class LocalFriday: FridayAPI {
         return try? JSONSerialization.jsonObject(with: data)
     }
 
+    /// How long a question may take, seconds: other ways are found by planning again, a minute or two on a big week.
+    static var thinks: TimeInterval = 180
+
     func ask(_ name: String, _ input: [String: Any]) async -> (status: Int, answer: Any?)? {
         var url = URLComponents(url: base.appendingPathComponent("api/q/\(name)"), resolvingAgainstBaseURL: false)
         url?.queryItems = input.keys.sorted().map { URLQueryItem(name: $0, value: "\(input[$0] ?? "")") }
         guard let asked = url?.url else { return nil }
         var request = URLRequest(url: asked)
-        request.timeoutInterval = 180  // other ways are found by planning again: a minute or two on a big week
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
-        return (status, try? JSONSerialization.jsonObject(with: data))
+        request.timeoutInterval = LocalFriday.thinks
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
+            return (status, try? JSONSerialization.jsonObject(with: data))
+        } catch URLError.timedOut {  // it's there, only slow: said, not asked again every round (23 Dec, the audit)
+            return (504, ["message": "Friday on your Mac took too long to work that out. Try again."])
+        } catch {
+            return nil
+        }
     }
 
-    func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)? {
+    func send(_ command: String, _ input: [String: Any], once: String, zone: String?) async -> (status: Int, answer: Any?)? {
         var request = URLRequest(url: base.appendingPathComponent("api/c/\(command)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("phone", forHTTPHeaderField: "X-Friday-Client")
         request.setValue(once, forHTTPHeaderField: "Idempotency-Key")
+        if let zone { request.setValue(zone, forHTTPHeaderField: "X-Friday-Zone") }
         request.httpBody = try? JSONSerialization.data(withJSONObject: input)
         request.timeoutInterval = 30
         guard let (data, response) = try? await URLSession.shared.data(for: request),

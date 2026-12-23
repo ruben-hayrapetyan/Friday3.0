@@ -4,6 +4,9 @@ leaves nothing changed. Tailscale is a stand-in."""
 
 import re
 import sqlite3
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -11,6 +14,7 @@ import segno
 
 from friday.commands import phones
 from friday.commands.registry import run
+from friday.core.db import connect
 from friday.core.items import FieldError
 from friday.planner.store import kv_set
 from friday.sync import tailnet
@@ -198,3 +202,68 @@ def test_the_iphone_app_as_shipped_test_users_only_with_its_apple_id() -> None:
     isn't there. Offered to test users only until the user's word ("launch to everyone"), with the website."""
     assert re.fullmatch(r"[0-9]+", phones.IPHONE_APP_ID), phones.IPHONE_APP_ID
     assert phones.IPHONE_APP_FOR_EVERYONE is False
+
+
+# 23 Dec, the audit: one report of "iCloud isn't ready" took the offer away for good, with no phone ever linked
+
+
+@pytest.mark.parametrize("state", ["unlinked", "failed"])
+def test_a_link_that_never_was_doesnt_end_the_offer(app: App, mac: None, state: str) -> None:
+    joined(app, known=True)
+    app.do("phone_link_report", state=state, said="iCloud isn't ready on this Mac.")
+    assert offered(app) is not None
+    app.at("2026-10-20T09:00")  # the Mac app has said nothing since: there's no phone to say anything about
+    assert offered(app) is not None and app.do("phone_status")["iphone"]["state"] == "stopped"
+    app.do("phone_link_report", state="linked")
+    assert offered(app) is None
+    app.do("phone_link_report", state=state, said="iCloud isn't ready on this Mac.")  # linked before: how it's going
+    assert offered(app) is None
+
+
+# 23 Dec, the audit: every request of a paired phone's, reads too, waited for whatever Friday was saving, and failed
+# after 5 seconds of it; the same question asked on the computer was answered at once
+
+
+def sessions(app: App) -> str:
+    return phones.pair(app.conn, 1, code(app), "iPhone", app.now_utc) or ""
+
+
+def held_by_another(app: App) -> sqlite3.Connection:
+    path = app.conn.execute("PRAGMA database_list").fetchone()["file"]
+    other = connect(path)
+    other.execute("BEGIN IMMEDIATE")
+    return other
+
+
+def test_a_phone_is_let_in_while_friday_is_saving(app: App) -> None:
+    session = sessions(app)
+    assert phones.known(app.conn, 1, session, app.now_utc)  # noted this minute
+    writing = held_by_another(app)
+    began = time.monotonic()
+    assert phones.known(app.conn, 1, session, app.now_utc)
+    assert not phones.known(app.conn, 1, "ph_guess", app.now_utc)
+    assert phones.known(app.conn, 1, session, app.now_utc + 1)  # a minute later: let in, the note left for the next
+    assert time.monotonic() - began < 2
+    assert app.do("phone_status")["phones"][0]["last_used"] == "2026-10-19T09:00"
+    writing.execute("ROLLBACK")
+    assert phones.known(app.conn, 1, session, app.now_utc + 1)
+    assert app.do("phone_status")["phones"][0]["last_used"] == "2026-10-19T09:01"
+    assert app.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000  # the connection as it was
+
+
+def test_a_phone_removed_as_it_asks_is_not_written_back(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """8 Nov: read before it was removed, noted after, it was paired again."""
+    session = sessions(app)
+    (phone,) = app.do("phone_status")["phones"]
+    real = phones.alone
+
+    @contextmanager
+    def removed_meanwhile(conn: sqlite3.Connection) -> Iterator[None]:
+        app.do("phone_forget", id=phone["id"])
+        with real(conn):
+            yield
+
+    monkeypatch.setattr(phones, "alone", removed_meanwhile)
+    assert not phones.known(app.conn, 1, session, app.now_utc + 1)
+    monkeypatch.undo()
+    assert app.do("phone_status")["phones"] == [] and not phones.known(app.conn, 1, session, app.now_utc + 1)

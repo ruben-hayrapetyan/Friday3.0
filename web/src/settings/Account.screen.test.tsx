@@ -169,8 +169,30 @@ describe("Phone", () => {
     await shown({ state: "unlinked", said: "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses.", at: "2026-11-12T14:00", synced: null },
                 "Not linked. Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses.")
     await shown({ state: "stopped", said: null, at: "2026-11-12T13:58", synced: "2026-11-12T13:58" }, "Hasn't synced since 1:58pm.")
-    await shown({ state: "stopped", said: "This Mac isn't online.", at: "2026-11-12T13:58", synced: null }, "Not linked.")
     await shown(link, "Linked through iCloud · last synced 1:58pm")
+  })
+
+  it("still says where to get the app when iCloud wasn't ready once, and never a bare Not linked (23 Dec, the audit)", async () => {
+    // one word from the Mac app that iCloud wasn't ready, before any phone, took the offer away for good: all the page
+    // said from then on was "Not linked."
+    const app = { url: "https://apps.apple.com/app/id6745123456", svg: '<svg viewBox="0 0 198 198" class="segno"></svg>' }
+    const why = "Sign in to iCloud in System Settings on this Mac, with the Apple ID your iPhone uses."
+    const said = { state: "unlinked", said: why, at: "2026-11-12T13:58", synced: null }
+    let state: Record<string, unknown> = { ...off, iphone_app: app, iphone: said }
+    undo.push(answer("phone_status", () => ({ json: state })))
+    const { client } = await openFriday("/settings/phone")
+    const get = () => screen.queryByRole("link", { name: "Get it on the App Store" })
+    await waitFor(() => expect(get()).toBeTruthy())
+    expect(screen.getByText(`Not linked. ${why}`)).toBeTruthy() // what to do about it, beside the offer
+    expect(screen.getAllByText("iPhone app")).toHaveLength(1)
+    state = { ...off, iphone_app: app, iphone: { ...said, state: "stopped" } } // the Mac app has said nothing since
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    await waitFor(() => expect(screen.queryByText(/^Not linked/)).toBeNull())
+    expect(get()).toBeTruthy()
+    state = { ...off, iphone: { ...said, state: "stopped" } } // not offered it: nothing to say about it
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    await waitFor(() => expect(screen.queryByText("iPhone app")).toBeNull())
+    expect(screen.queryByText(/^Not linked/)).toBeNull()
   })
 })
 

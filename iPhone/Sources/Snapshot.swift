@@ -8,6 +8,8 @@ struct Snapshot: Decodable, Equatable {
 
     var version: Int
     var made: String
+    var madeUtc: String? = nil  // the same moment in UTC, "2026-11-01T06:05Z" (23 Dec); none from an older Mac
+    var taps: Bool? = nil  // the Mac takes when Add and Done were tapped, and a change's time zone (23 Dec)
     var alerts: Bool? = nil  // the Mac keeps events' alerts (21 Dec): an event's Alert row shows only then
     var notifications: Telling.Said? = nil  // what the phone tells you, as the Mac does (21 Dec)
     var generation: Int
@@ -122,19 +124,25 @@ struct Snapshot: Decodable, Equatable {
     }
     var ahead: [Event]? = nil
     var sleep: Sleep? = nil  // tracked sleep, for the Meals & sleep tab; none when you don't track it
+    /// The moment it was made: in UTC, as a local time says it twice in autumn's repeated hour (23 Dec, the audit: a plan
+    /// made at 1:05am after one at 1:50am was taken for the older); from an older Mac, its local time's.
+    var moment: Date? { madeUtc.flatMap { Words.date($0, in: "UTC") } ?? Words.date(made, in: timezone) }
     static let aheadIDs = 1_000_000_000  // from here, an event of your calendar's that isn't Friday's yet (ahead, drawn)
 
     /// A work block as the plan has it now: pinned, locked or let go since its card opened (the card stays open and
     /// shows it); planned again around its time (a pinned block grows around where it was put, so its start and key
     /// change), the one of its task over most of that time; as it was when it's no longer there. An event's card reads
-    /// its event, so it's itself.
-    func live(_ b: Block) -> Block {
+    /// its event, so it's itself; and so is what you timed or ate, never the planned block it covered (23 Dec, the audit:
+    /// a sitting's card had that block's hours, with Start, Pin and Delete on time gone by), but what you're timing or
+    /// eating at `now`, which goes on with its card open.
+    func live(_ b: Block, now: String? = nil) -> Block {
         if b.isFixed {  // an event as it is now: edited, its title and times (13 Dec, the review: the card kept the old)
             let date = Words.calendarDay(b.start)
             let now = (plan.fixed + repeating(around: date)).filter { $0.id == b.itemId && !$0.isAllDay }
                 .compactMap(Self.block(of:))
             return now.first { $0.key == b.key } ?? now.first ?? b
         }
+        if b.look != nil { return (timing(now: now) + eaten(now: now)).first { $0.key == b.key && $0.look == b.look } ?? b }
         if let same = plan.blocks.first(where: { $0.key == b.key }) { return same }
         let overlap = { (o: Block) in
             Words.minutes(from: max(o.start, b.start), to: min(o.end, b.end)) ?? 0

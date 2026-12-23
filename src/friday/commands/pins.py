@@ -1,11 +1,12 @@
 """Pins (DESIGN §9.3): place an item at a time, preferred or locked; or let Friday decide again."""
 
-from friday.api.commands import Changed, PinInput, UnpinInput
+from friday.api.commands import Changed, EditInput, PinInput, UnpinInput
 from friday.commands.fields import require_item
-from friday.commands.registry import Ctx, command
+from friday.commands.items import edit
+from friday.commands.registry import PHONE, Ctx, command
 from friday.core.db import rows
-from friday.core.items import FieldError
-from friday.core.time import format_utc, parse_utc
+from friday.core.items import FieldError, Item
+from friday.core.time import UNIT_MIN, format_utc, parse_utc
 from friday.planner.progress import minutes_by_item, remaining_minutes
 
 
@@ -27,6 +28,8 @@ def pin(ctx: Ctx, inp: PinInput) -> Changed:
     if inp.from_start and inp.from_end:
         moved_from = parse_utc(ctx.utc(inp.from_start, "from_start")), parse_utc(ctx.utc(inp.from_end, "from_end"))
         replaced.append(moved_from)
+        if ctx.actor == PHONE and inp.end is not None:
+            lengthen(ctx, item, (end - start) - (moved_from[1] - moved_from[0]))
     for old in rows(ctx.conn, "SELECT * FROM pins WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id]):
         lo, hi = parse_utc(old["start_utc"]), parse_utc(old["end_utc"])
         if any(lo < b and a < hi for a, b in replaced):
@@ -44,6 +47,14 @@ def pin(ctx: Ctx, inp: PinInput) -> Changed:
     return Changed(
         message=f"Pinned {item.title} {ctx.local(format_utc(start))}–{ctx.local(format_utc(end))[-5:]} ({inp.kind})"
     )
+
+
+def lengthen(ctx: Ctx, item: Item, by: int) -> None:
+    """A block resized on the phone changes its item's length by as much as the block grew, as on the Mac, whose page
+    sends the length itself before its pin (web/src/hooks/useDrop.ts lengthen); here, in the same command: one Undo
+    (23 Dec, the audit: the next plan put the old length back, with no word why)."""
+    if by and item.amount == "fixed" and item.duration_units is not None:
+        edit(ctx, EditInput(id=item.id or 0, duration_min=max(UNIT_MIN, item.duration_units * UNIT_MIN + by)))
 
 
 @command("unpin", affects_plan=True)

@@ -94,10 +94,19 @@ def tapped_minute(ctx: Ctx, at: str | None) -> int | None:
         return None
     if chosen(at):
         return parse_utc(ctx.utc(at, "at"))
+    tapped = tapped_before(ctx, at)
+    if tapped is not None and ctx.now_utc - tapped > 1440:
+        raise FieldError("at", "that's more than a day ago")
+    return tapped
+
+
+def tapped_before(ctx: Ctx, at: str | None) -> int | None:
+    """When a phone's tap was, as UTC minutes, when that's a minute or more before its command came, however long ago
+    (a Mac shut for a weekend); None for now."""
+    if not at:
+        return None
     now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
     tapped = tapped_seconds(ctx, at)
-    if now - tapped > 86_400:
-        raise FieldError("at", "that's more than a day ago")
     return None if now - tapped < TAP_LATE_S else int(tapped // 60)
 
 
@@ -163,6 +172,25 @@ def ran(seconds: int) -> str:
     """4 min 40 s, not "5 min": a sitting too short to count, said as long as it really was."""
     m, s = divmod(seconds, 60)
     return f"{m} min {s} s" if m and s else f"{m} min" if m else f"{s} s"
+
+
+def tap_ends(ctx: Ctx, at: int | None, item_id: int | None) -> int | None:
+    """A tap's minute as a timer's end: the minute after it, for one begun in that same minute (23 Dec, the audit: Start
+    and Stop tapped within a minute while the Mac slept, the Stop was refused as before the Start, and the night
+    counted)."""
+    timer = running(ctx, item_id)
+    return at + 1 if at is not None and timer is not None and at == parse_utc(timer["start_utc"]) else at
+
+
+def stop_when_done(ctx: Ctx, item_id: int, when: int | None) -> None:
+    """The timer on something now done stops with it, any other goes on: when it was ticked off (`when`, UTC minutes;
+    None, now), or now if it began after that (on the Mac, before the phone's Done came)."""
+    timer = running(ctx, item_id)
+    if timer is None:
+        return
+    if when is not None and when < parse_utc(timer["start_utc"]):
+        when = None
+    stop_timer(ctx, tap_ends(ctx, when, item_id), item_id)
 
 
 def stop_timer(ctx: Ctx, at: int | None = None, item_id: int | None = None) -> TimerOut:

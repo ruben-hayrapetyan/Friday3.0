@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IOKit
 
 /// Friday on your iPhone, the Mac's side running in the app (C145, step 3): once Friday's server is up, the link
 /// (PhoneLink.swift) makes a round through your iCloud (CloudZone.swift) every 15 seconds and whenever iCloud's
@@ -18,7 +19,7 @@ final class PhoneLinkService {
     private var link: PhoneLink?
     private var reporter: LinkReporter?
     private var timer: Timer?
-    private var going = false
+    private let rounds = Rounds()
     private var cloud: CloudStore?
     private var subscribed = false
 
@@ -39,11 +40,24 @@ final class PhoneLinkService {
     nonisolated static func zone(isTest: Bool) -> String { isTest ? testZone : CloudStore.zoneName }
 
     /// This Mac in the zone ("snapshot/<mac>"): an id of its own, kept, since names can be anything ("Ruben's MacBook").
-    nonisolated static func macID(_ defaults: UserDefaults = .standard) -> String {
-        if let kept = defaults.string(forKey: "phoneLinkMac") { return kept }
+    /// Kept with which Mac it's for: Migration Assistant copies Friday's settings to a new Mac, and both answered to one
+    /// name (23 Dec, the audit). One kept by an older Friday, which didn't say, is this Mac's.
+    nonisolated static func macID(_ defaults: UserDefaults = .standard, hardware: String? = PhoneLinkService.hardware()) -> String {
+        let of = defaults.string(forKey: "phoneLinkMacOf")
+        if let hardware, hardware != of { defaults.set(hardware, forKey: "phoneLinkMacOf") }
+        if let kept = defaults.string(forKey: "phoneLinkMac"), of == nil || hardware == nil || of == hardware { return kept }
         let made = "mac-" + UUID().uuidString.prefix(8).lowercased()
         defaults.set(made, forKey: "phoneLinkMac")
         return made
+    }
+
+    /// Which Mac this is, as its hardware says: the same through a restart, another on another Mac. Stays on this Mac.
+    nonisolated static func hardware() -> String? {
+        let mac = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard mac != 0 else { return nil }
+        defer { IOObjectRelease(mac) }
+        return IORegistryEntryCreateCFProperty(mac, kIOPlatformUUIDKey as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String
     }
 
     /// Whether the app carries its profile: Contents/embedded.provisionprofile, beside Info.plist (not a resource:
@@ -60,16 +74,21 @@ final class PhoneLinkService {
         guard timer == nil, thisBuild != .silent else { return }
         reporter = LinkReporter(api: LocalFriday(base: Server.base))
         timer = Timer.scheduledTimer(withTimeInterval: PhoneLinkService.every, repeats: true) { _ in
-            Task { @MainActor in await PhoneLinkService.shared.round() }
+            Task { @MainActor in
+                guard !PhoneLinkService.shared.rounds.going else { return }  // a long round: this tick's is that one
+                await PhoneLinkService.shared.round()
+            }
         }
         await round()
     }
 
-    /// One round, never two at once: linked first if it isn't yet, then the round, then how it went.
-    func round() async {
-        guard let reporter, !going else { return }
-        going = true
-        defer { going = false }
+    /// A round, never two at once (Rounds): asked by iCloud's push while one runs, one more after it (23 Dec, the audit:
+    /// a Pause just after a Start waited for the next tick, and the Mac's Now bar timed on).
+    func round() async { await rounds.run { await self.go() } }
+
+    /// Linked first if it isn't yet, then the round, then how it went.
+    private func go() async {
+        guard let reporter else { return }
         if link == nil {
             if case .unlinked(let why) = thisBuild {
                 await reporter.say(.unlinked(why))
@@ -86,6 +105,7 @@ final class PhoneLinkService {
         }
         guard let link else { return }
         await link.round()
+        if !link.phoneHere { subscribed = false }  // the zone gone, its subscription with it
         if link.phoneHere, !subscribed, let cloud {  // a phone's here: iCloud's push when it changes something
             subscribed = (try? await cloud.subscribe()) != nil  // (subscribing makes the zone: only once it's there)
             if subscribed { NSApplication.shared.registerForRemoteNotifications() }

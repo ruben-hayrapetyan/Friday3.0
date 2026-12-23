@@ -12,10 +12,11 @@ enum GlanceSync {
 
     /// Gives the widgets' own part, for what must wait for it: their week is worked out off the screen's thread (it takes
     /// longer than a frame, and a tap that changed something waited for it), each after the one before, so the newest is
-    /// what's left.
+    /// what's left. Not while a sample week has the clock (23 Dec, the audit: your first plan, there meanwhile, was in the
+    /// widgets as of a Thursday in November): as it closes, they're given what's shown (FridayPhoneApp).
     @discardableResult
     static func update(_ shown: Snapshot?) -> Task<Void, Never>? {
-        guard let shown else { return nil }
+        guard let shown, !Clock.borrowed else { return nil }
         let now = Clock.now()
         let shift = Clock.shift * 60  // a test's clock, ahead of the real one: iOS draws counts and rings in real time
         let widgets = Task.detached(priority: .userInitiated) { [before = leaving] in
