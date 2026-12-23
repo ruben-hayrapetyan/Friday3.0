@@ -147,7 +147,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           </span>
         </div>
       ) : (
-        <span className="fr-kicker">{pausedWords === "No" ? "Its first week starts soon." : `Paused ${pausedWords.toLowerCase()}: no time is planned for it.`}</span>
+        <span className="fr-kicker">{pausedWords === "No" ? "Its first week starts soon." : `Paused ${pausedWords[0].toLowerCase()}${pausedWords.slice(1)}: no time is planned for it.`}</span>
       )}
       <Rows>
         {/* a client: "can't add a tag on projects of type ongoing" */}

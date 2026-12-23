@@ -3,7 +3,7 @@
 // weeks; and the words the shelves use.
 
 import type { Block, Item, Schemas } from "@/api/client"
-import { dur } from "@/lib/format"
+import { dayLabel, dur, weekday } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
 
 export type Project = Schemas["ProjectOut"]
@@ -119,6 +119,17 @@ export function at(moment: string, today: string, weeks = WEEKS): number {
   const span = weeks * 7 * 1440
   return Math.max(0, Math.min(100, ((toMin(moment) - toMin(`${today}T00:00`)) / span) * 100))
 }
+
+/** A deadline's day on the six weeks: "Fri 12"; with its month once it's off them, over or further on, where it can only
+ * stand at their edge (23 Dec, the audit: one three months away read as one six weeks away does). */
+export function dayOnWeeks(due: string, today: string): string {
+  const day = due.slice(0, 10)
+  return day < today || day >= addDays(today, WEEKS * 7) ? dayLabel(day) : `${weekday(day)} ${Number(day.slice(8, 10))}`
+}
+
+/** What's said when something is done: a project's last step finishes the project too, which leaves its popup and the
+ * shelf for Finished (23 Dec, the audit: only the step was named, and the popup went). */
+export const doneWords = (title: string, finishedProject: string | null | undefined): string => (finishedProject ? `${finishedProject} is finished; it's under Finished` : `${title}: done`)
 
 /** The six weeks' first days, today's first. */
 export const weekStarts = (today: string, weeks = WEEKS) => Array.from({ length: weeks }, (_, i) => addDays(today, i * 7))

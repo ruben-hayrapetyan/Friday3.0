@@ -5,7 +5,7 @@ import { Check, H, Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { weekday } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
-import { aimFor, at, diamonds, left, reached, type Row, STATUS, weekStarts, WEEKS } from "./model"
+import { aimFor, at, dayOnWeeks, diamonds, doneWords, left, reached, type Row, STATUS, weekStarts, WEEKS } from "./model"
 
 const TONE: Record<Row["status"], string> = {
   on_track: "var(--color-accent-300)",
@@ -56,7 +56,7 @@ function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; 
   // the audit: a list of the ticked kept here never let one go)
   const step = r.steps.find((s) => !s.done)
   const tint = color(r.area, r.preset)
-  const flag = r.due && `${weekday(r.due.slice(0, 10))} ${Number(r.due.slice(8, 10))}`
+  const flag = r.due && dayOnWeeks(r.due, today)
   return (
     <div
       role="button"
@@ -102,7 +102,7 @@ function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; 
           <span data-aim title={`Aims to finish ${early} ${early === 1 ? "day" : "days"} early`} style={{ position: "absolute", left: `${at(aimFor(r.due, early), today)}%`, top: 3, height: 20, borderLeft: `2px dotted ${tint}` }} />
         )}
         {diamonds(r).map((m) => (
-          <span key={m.key} data-milestone title={`${named(m.titles)}, due ${weekday(m.due.slice(0, 10))} ${Number(m.due.slice(8, 10))}${m.done ? ", done" : ""}`} style={{ position: "absolute", left: `calc(${at(m.due, today)}% - 5px)`, top: 8, width: 10, height: 10, transform: "rotate(45deg)", background: m.done ? tint : "var(--color-surface)", boxShadow: `0 0 0 2px ${tint}` }} />
+          <span key={m.key} data-milestone title={`${named(m.titles)}, due ${dayOnWeeks(m.due, today)}${m.done ? ", done" : ""}`} style={{ position: "absolute", left: `calc(${at(m.due, today)}% - 5px)`, top: 8, width: 10, height: 10, transform: "rotate(45deg)", background: m.done ? tint : "var(--color-surface)", boxShadow: `0 0 0 2px ${tint}` }} />
         ))}
         {flag && (
           <span data-flag className="tnum" style={{ position: "absolute", ...flagAt(at(r.due ?? "", today)), top: 5, fontSize: 11, color: r.hard ? "var(--fr-due)" : "var(--color-neutral-400)", whiteSpace: "nowrap" }}>

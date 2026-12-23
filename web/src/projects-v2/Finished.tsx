@@ -43,7 +43,7 @@ export function Finished({ today }: { today: string }) {
                 <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{f.title}</span>
                 <span className="fr-kicker">
                   {f.steps} {f.steps === 1 ? "step" : "steps"}
-                  {f.finished ? ` · finished ${when(f.finished, today).toLowerCase()}` : ""}
+                  {f.finished ? ` · finished ${when(f.finished, today)}` : ""}
                 </span>
               </span>
               <span className="tnum" style={{ fontSize: 13, flex: "none" }}>

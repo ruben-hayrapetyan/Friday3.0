@@ -1,7 +1,7 @@
 // Glass box: the new Projects & exams page's rows and words (model.ts).
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
-import { againstPlan, aimFor, at, behindRhythm, deadlineRows, diamonds, gridDays, milestones, nextOf, reached, rhythmWords, share, sinceTouched, touchedWords, weekStarts, type Exam, type Project } from "./model"
+import { againstPlan, aimFor, at, behindRhythm, dayOnWeeks, deadlineRows, diamonds, doneWords, gridDays, milestones, nextOf, reached, rhythmWords, share, sinceTouched, touchedWords, weekStarts, type Exam, type Project } from "./model"
 
 const NOW = "2026-11-16T09:00"
 const TODAY = "2026-11-16"
@@ -59,6 +59,23 @@ describe("deadline rows", () => {
     expect([row.due, row.steps[0].title, row.status, row.hard]).toEqual(["2026-11-20T19:30", "Review sheet", "unplanned", true])
   })
 
+})
+
+describe("a deadline's day in words", () => {
+  // 23 Dec, the audit: a project due in three months was flagged "Due Fri 12", as one six weeks away is
+  it("names its month once it's off the six weeks, over or further on", () => {
+    expect(dayOnWeeks("2026-11-20T17:00", TODAY)).toBe("Fri 20")
+    expect(dayOnWeeks("2026-11-16T17:00", TODAY)).toBe("Mon 16")
+    expect(dayOnWeeks("2026-12-27T17:00", TODAY)).toBe("Sun 27") // the last day shown
+    expect(dayOnWeeks("2026-12-28T00:00", TODAY)).toBe("Mon, Dec 28")
+    expect(dayOnWeeks("2027-02-12T17:00", TODAY)).toBe("Fri, Feb 12")
+    expect(dayOnWeeks("2026-11-13T17:00", TODAY)).toBe("Fri, Nov 13") // overdue
+  })
+  it("done says the project a last step finished, else the step", () => {
+    expect(doneWords("Print it", "Poster")).toBe("Poster is finished; it's under Finished")
+    expect(doneWords("Print it", null)).toBe("Print it: done")
+    expect(doneWords("Print it", undefined)).toBe("Print it: done")
+  })
 })
 
 describe("the six weeks", () => {
