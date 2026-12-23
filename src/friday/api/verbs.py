@@ -706,7 +706,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in; never their passwords or tokens.",
+        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and",
     ),
     "mail_app_forget": Verb(
         "POST", "/api/c/mail_app_forget", commands.MailAppForgetInput, True, False, "mail_app_forget"

@@ -277,6 +277,7 @@ class FakeGmail:
         self.messages_by_id = {m["id"]: m for m in messages}
         self.pdf = pdf
         self.fetched: list[str] = []
+        self.page = 500  # the most it lists at once
 
     def users(self) -> "FakeGmail":
         return self
@@ -287,9 +288,13 @@ class FakeGmail:
     def attachments(self) -> "Attachments":
         return Attachments(self)
 
-    def list(self, userId: str, q: str, maxResults: int) -> Call:  # noqa: N803
-        newest = list(self.messages_by_id.values())[:maxResults]
-        return Call(lambda: {"messages": [{"id": m["id"], "threadId": m.get("threadId", m["id"])} for m in newest]})
+    def list(self, userId: str, q: str, maxResults: int, pageToken: str = "0") -> Call:  # noqa: N803
+        at, end = int(pageToken), int(pageToken) + min(maxResults, self.page)
+        newest = [*self.messages_by_id.values()]
+        found: dict[str, Any] = {
+            "messages": [{"id": m["id"], "threadId": m.get("threadId", m["id"])} for m in newest[at:end]]
+        }
+        return Call(lambda: found | ({"nextPageToken": str(end)} if end < len(newest) else {}))
 
     def get(self, userId: str, id: str, format: str) -> Call:  # noqa: A002, N803
         return Call(lambda: self.fetched.append(id) or self.messages_by_id[id])

@@ -25,6 +25,7 @@ from friday.api.commands import (
     TokenPageOut,
 )
 from friday.api.types import Empty
+from friday.commands.gmail_app import switch_on
 from friday.commands.registry import Ctx, command, query, run
 from friday.commands.suggesting import made_items
 from friday.core.db import one, rows
@@ -194,6 +195,7 @@ def signed_in(conn: sqlite3.Connection, state: str, code: str | None, error: str
             gmail = load_settings(conn, user_id)["gmail"].model_dump() | {"enabled": True}
             run(conn, "settings_set", {"key": "gmail", "value": gmail}, now_utc=int(time.time() // 60),
                 actor="you", user_id=user_id, provisional=False)  # fmt: skip
+        switch_on(conn, user_id, "mail", account)
         kv_set(conn, "sync_now", True, user_id)
         conn.commit()
         return True, f"Friday reads {account}'s new mail from now on. You can close this tab and go back to Friday."

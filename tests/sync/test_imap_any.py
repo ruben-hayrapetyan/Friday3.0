@@ -185,7 +185,10 @@ class TestBlackBox:
     def test_connected_its_mail_goes_the_way_gmails_goes(self, app: App, server: FakeMailServer) -> None:
         said = app.do("mail_app_set", provider="icloud", address=" Maria@iCloud.com ", password=PASSWORD)
         assert "iCloud Mail connected" in said["message"]
-        assert app.do("mail_app_accounts") == [{"provider": "icloud", "name": "iCloud Mail", "address": ADDRESS}]
+        (box,) = app.do("mail_app_accounts")  # with when it was last read and why it can't be now (23 Dec, the audit)
+        assert box == {"provider": "icloud", "name": "iCloud Mail", "address": ADDRESS} | dict.fromkeys(
+            ("last_sync", "last_error")
+        )
         assert PASSWORD not in str(app.table("settings")) + str(app.table("command_log"))  # only in secrets.toml
         assert oct(secrets_path().stat().st_mode)[-3:] == "600"
         sync(app.conn, app.now_utc, client=FakeClient(NOTHING))

@@ -336,6 +336,7 @@ def a_batch(app: App) -> str:
 
 
 def a_skipped_mail(app: App) -> int:
+    app.do("settings_set", key="gmail", value={"enabled": True})  # off, nothing would fetch it (23 Dec, the audit)
     source = app.conn.execute("INSERT INTO sources (user_id, kind, name) VALUES (1, 'gmail', 'Gmail')").lastrowid
     return int(
         app.conn.execute(

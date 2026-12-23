@@ -71,38 +71,80 @@ def sync(
     if forced or kv_get(conn, "mac_sync_now", None, user_id) is not None:
         conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'mac_sync_now'", [user_id])
         made += read_mac(conn, settings, now_utc, user_id, client)
-    if settings["gmail"].enabled and (forced or due(conn, "gmail", settings, now_utc, user_id)):
-        # Each account that lets Friday read its mail, into a source of its own; one failing leaves the others.
-        mail_apis = google_auth.per_account(mail, folder, google_auth.gmail, (google_auth.GMAIL_SCOPE,))
-        for account, api in mail_apis.items():
-            read_mail(conn, settings, now_utc, user_id, api, account)
-        # Each Gmail read with an app password (8 Nov): no Google Cloud project, so anyone's.
-        for address, password in (imap_mail.accounts() if mail is None else {}).items():
-            if address not in mail_apis:
-                service = imap_mail.ImapService(address, password)
-                try:
-                    read_mail(conn, settings, now_utc, user_id, lambda s=service: s, address)
-                finally:
-                    service.close()
-        # Outlook by Microsoft's sign-in (C109), each a source of its own; renewed tokens kept again
-        for box in outlook.accounts() if mail is None else []:
-            keep = lambda token, a=box.address: outlook.renewed(a, token)  # noqa: E731
-            today = planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start))
-            load = lambda a=box.address: next((b.tokens for b in outlook.accounts() if b.address == a), "")  # noqa: E731
-            graph = outlook.GraphMailService(box.tokens, {"_keep": keep, "_load": load}, today=today)
-            read_mail(conn, settings, now_utc, user_id, lambda s=graph: s, box.address, "mail", outlook.NAME)
-        # iCloud Mail, Yahoo, Fastmail and other mail by app password (C99), each a source of its own
-        for box in imap_any.accounts() if mail is None else []:
-            other = imap_any.AnyImapService(box.provider, box.address, box.password, box.host)
-            label = imap_any.PROVIDERS[box.provider].name
-            try:
-                read_mail(conn, settings, now_utc, user_id, lambda s=other: s, box.address, "mail", label)
-            finally:
-                other.close()
+    read_mailboxes(conn, settings, now_utc, user_id, mail, folder, forced)
     made += extract_pending(conn, settings, now_utc, user_id, client)
     # What waits is checked again each pass, read or not: something you added since may be what it proposes.
     set_aside_waiting(conn, settings, user_id, now_utc, write_raw(conn))
     return made
+
+
+def read_mailboxes(
+    conn: sqlite3.Connection,
+    settings: dict,
+    now_utc: int,
+    user_id: int,
+    mail: Any | None,
+    folder: Path | None,
+    forced: bool,
+) -> None:
+    """Each mailbox that's due into a source of its own; one failing leaves the others, and so does one removed while
+    they're read (each is asked for again just before its turn: 23 Dec, the audit, Remove was undone by the reading
+    under way). "Read my Gmail" is Google's connection's alone: the others are read until you remove them (as the
+    audit found, it stopped them all while their boxes said Reading)."""
+    google = google_auth.per_account(mail, folder, google_auth.gmail, (google_auth.GMAIL_SCOPE,))
+    on = settings["gmail"].enabled
+    every = settings["ingest"].poll_min
+
+    def wanted(account: str, kind: str = "gmail") -> bool:
+        return forced or mailbox_due(conn, user_id, kind, account, now_utc, every)
+
+    # Each Google account that lets Friday read its mail
+    for account, api in google.items() if on else ():
+        if not wanted(account):
+            continue
+        if mail is not None or folder is None or account in google_auth.tokens(folder):
+            read_mail(conn, settings, now_utc, user_id, api, account)
+    if mail is not None:
+        return
+    # Each Gmail read with an app password (8 Nov): no Google Cloud project, so anyone's.
+    for address, password in imap_mail.accounts().items():
+        if (on and address in google) or not wanted(address) or address not in imap_mail.accounts():
+            continue
+        service = imap_mail.ImapService(address, password)
+        try:
+            read_mail(conn, settings, now_utc, user_id, lambda s=service: s, address)
+        finally:
+            service.close()
+    # Outlook by Microsoft's sign-in (C109), each a source of its own; renewed tokens kept again
+    for box in outlook.accounts():
+        if not wanted(box.address, "mail") or box.address not in {b.address for b in outlook.accounts()}:
+            continue
+        keep = lambda token, a=box.address: outlook.renewed(a, token)  # noqa: E731
+        today = planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start))
+        load = lambda a=box.address: next((b.tokens for b in outlook.accounts() if b.address == a), "")  # noqa: E731
+        graph = outlook.GraphMailService(box.tokens, {"_keep": keep, "_load": load}, today=today)
+        read_mail(conn, settings, now_utc, user_id, lambda s=graph: s, box.address, "mail", outlook.NAME)
+    # iCloud Mail, Yahoo, Fastmail and other mail by app password (C99), each a source of its own
+    for box in imap_any.accounts():
+        if not wanted(box.address, "mail") or box.address not in {b.address for b in imap_any.accounts()}:
+            continue
+        other = imap_any.AnyImapService(box.provider, box.address, box.password, box.host)
+        label = imap_any.PROVIDERS[box.provider].name
+        try:
+            read_mail(conn, settings, now_utc, user_id, lambda s=other: s, box.address, "mail", label)
+        finally:
+            other.close()
+
+
+def mailbox_due(conn: sqlite3.Connection, user_id: int, kind: str, account: str, now_utc: int, every: int) -> bool:
+    """Whether one mailbox is read now: never read yet, back, asked for again, or `every` minutes since. Each by its
+    own source (23 Dec, the audit: other mail was read every minute, as only Gmail's sources were looked at)."""
+    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = ?", [user_id, kind]):
+        config = json.loads(source["config"] or "{}")
+        if config.get("account", google_auth.LEGACY) == account:
+            last, back = source["last_sync_utc"], bool(config.get("account_removed"))
+            return back or bool(source["enabled"] and (last is None or now_utc - parse_utc(last) >= every))
+    return True
 
 
 def due(conn: sqlite3.Connection, kind: str, settings: dict, now_utc: int, user_id: int) -> bool:
@@ -152,6 +194,9 @@ def read_calendars(
     yesterday as far ahead as the allocator plans: a paper due in five weeks on Canvas is paced from now, not found
     two weeks before it's due."""
     listed, services, broken = list_calendars(conn, apis, user_id, folder)
+    if folder is not None:  # an account removed while they were listed stays removed (23 Dec, the audit)
+        there = google_auth.tokens(folder)
+        listed = [c for c in listed if c.get("account", google_auth.LEGACY) in there]
     kv_set(conn, "google_calendars", listed, user_id)
     seed_calendars(conn, settings["gcal"], listed, user_id, now_utc)
     owners = {c["id"]: c.get("account", google_auth.LEGACY) for c in listed}

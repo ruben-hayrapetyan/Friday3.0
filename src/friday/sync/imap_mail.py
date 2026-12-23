@@ -12,24 +12,48 @@ import base64
 import contextlib
 import email
 import imaplib
+import os
 import re
 import tomllib
 from collections.abc import Callable
+from email.errors import MessageError
 from email.message import EmailMessage
 from email.policy import default
 from email.utils import parseaddr
 from typing import Any
 
 from friday.core.paths import secrets_path
-from friday.sync.gmail import MAX_BODY_CHARS, MAX_PDF_BYTES, Mail, Pdf, strip_html
+from friday.sync.gmail import MAX_BODY_CHARS, MAX_PDF_BYTES, Mail, Pdf, is_pdf, strip_html
 
 HOST = "imap.gmail.com"
-CONNECT: list[Callable[[str], Any]] = [imaplib.IMAP4_SSL]  # how Gmail is reached; tests put a stand-in Gmail here
+TIMEOUT_S = 30
+
+
+def dial(host: str) -> Any:
+    """A mail server, given up on when it goes quiet, now or at any later read (23 Dec, the audit: with no limit, one
+    connection dropped while the Mac slept held Friday's one jobs thread, so calendars, sends and the night's job
+    all stopped until a restart)."""
+    host = os.environ.get("FRIDAY_IMAP") or host  # another address: only in system tests, so none reaches a real one
+    return imaplib.IMAP4_SSL(host, timeout=TIMEOUT_S)
+
+
+CONNECT: list[Callable[[str], Any]] = [dial]  # how a mailbox is reached; tests put a stand-in server here
 APP_PASSWORDS = "https://myaccount.google.com/apppasswords"
 
 
 class ImapRefused(Exception):
     """Gmail said no to the address and app password, in words you can act on."""
+
+
+class NotAMailServer(OSError):
+    """What answered there doesn't speak IMAP, or hung up as it was opened."""
+
+
+def reach(connect: Callable[[str], Any], host: str, name: str) -> Any:
+    try:
+        return connect(host)
+    except imaplib.IMAP4.error as error:  # its own errors, no OSError: said as a fault in Friday (23 Dec, the audit)
+        raise NotAMailServer(f"{name} ({host}) didn't answer as a mail server: check its name, or try again") from error
 
 
 class ImapService:
@@ -41,7 +65,7 @@ class ImapService:
 
     def open(self) -> Any:
         if self.box is None:
-            box = self.connect(HOST)
+            box = reach(self.connect, HOST, "Gmail")
             try:
                 box.login(self.address, self.password.replace(" ", ""))
             except imaplib.IMAP4.error as error:
@@ -85,7 +109,9 @@ class ImapService:
 
     def message(self, message_id: str) -> EmailMessage:
         fetched = self.open().uid("FETCH", self.uid_of(message_id), "(BODY.PEEK[])")[1]
-        raw = next(part[1] for part in fetched if isinstance(part, tuple))
+        raw = next((part[1] for part in fetched or [] if isinstance(part, tuple)), None)
+        if raw is None:  # deleted between being found and asked for
+            raise LookupError("that message isn't in the mailbox any more")
         return email.message_from_bytes(raw, policy=default)  # type: ignore[return-value]
 
     def read(self, message_id: str) -> Mail:
@@ -95,12 +121,12 @@ class ImapService:
         html = [text_of(p) for p in parts if p.get_content_type() == "text/html" and not p.get_filename()]
         body = "\n".join(plain) if plain else "\n".join(strip_html(h) for h in html)
         names = [p.get_filename() for p in parts if p.get_filename()]
-        pdfs = [
-            Pdf(str(i), p.get_filename() or "attachment.pdf")
-            for i, p in enumerate(parts)
-            if p.get_content_type() == "application/pdf" and len(p.get_payload(decode=True) or b"") <= MAX_PDF_BYTES
-        ]
-        header = {k.lower(): str(v) for k, v in message.items()}
+        files = [(i, p) for i, p in enumerate(parts) if is_pdf(p.get_content_type(), p.get_filename())]
+        size = {i: len(p.get_payload(decode=True) or b"") for i, p in files}
+        name = {i: p.get_filename() or "attachment.pdf" for i, p in files}
+        pdfs = [Pdf(str(i), name[i]) for i, _ in files if size[i] <= MAX_PDF_BYTES]
+        left_out = [name[i] for i, _ in files if size[i] > MAX_PDF_BYTES]
+        header = headers_of(message)
         text = (
             f"From: {header.get('from', '')}\nTo: {header.get('to', '')}\nDate: {header.get('date', '')}\n"
             f"Subject: {header.get('subject', '')}\n"
@@ -109,12 +135,25 @@ class ImapService:
         )
         bulk = "list-unsubscribe" in header or header.get("precedence", "").lower() in ("bulk", "list", "junk")
         sender = parseaddr(header.get("from", ""))[1].lower()
-        return Mail(message_id, sender, header.get("subject", ""), text, pdfs, bulk)
+        return Mail(message_id, sender, header.get("subject", ""), text, pdfs, bulk, left_out)
 
     def attachment(self, message_id: str, attachment_id: str) -> str:
         """The file as standard base64, as documents are stored; `attachment_id` is its part's place in the message."""
         parts = [p for p in self.message(message_id).walk() if not p.is_multipart()]
         return base64.b64encode(parts[int(attachment_id)].get_payload(decode=True) or b"").decode()
+
+
+def headers_of(message: Any) -> dict[str, str]:
+    """A message's headers by name, each as it was sent when Python's reader fails on it (23 Dec, the audit: a spam's
+    broken `From: a <b@[x>` raised, and nothing older in the mailbox was ever read)."""
+    found = {}
+    for name, raw in message.raw_items():
+        try:
+            value = str(message.policy.header_fetch_parse(name, raw))
+        except (AttributeError, IndexError, ValueError, TypeError, MessageError):
+            value = " ".join(str(raw).split())
+        found[name.lower()] = value
+    return found
 
 
 def text_of(part: Any) -> str:
