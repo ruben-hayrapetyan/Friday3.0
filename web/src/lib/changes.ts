@@ -67,7 +67,7 @@ const DID: Record<string, string> = {
   add: "added something", edit: "changed something", drop: "deleted something", done: "finished something",
   reopen: "opened something again", start: "started a timer", stop: "stopped a timer", log: "logged time",
   progress: "set how much is done", sitting_edit: "changed a timed sitting", sitting_delete: "deleted a timed sitting",
-  depend: "made one thing wait for another", undepend: "let something go ahead without waiting",
+  depend: "made one thing wait for another", undepend: "let something go ahead without waiting", go_on_without: "let to-dos go on without one they waited for",
   archived_restore: "brought back something archived", duplicates_merge: "merged duplicates", undo: "undid something",
   suggestion_accept: "accepted something from the Inbox", batch_accept: "accepted several things from the Inbox",
   template_apply: "made a project from a template", import_personal: "brought in your old lists",
