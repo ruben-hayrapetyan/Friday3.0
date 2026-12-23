@@ -4,7 +4,7 @@
 // added with Add break. Deleting one is undone the same way, so it asks nothing.
 
 import { type QueryClient, useQuery } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { Icon, Menu, Switch } from "@/components/fr/controls"
 import { Modal } from "@/dialogs/Dialogs"
@@ -12,7 +12,9 @@ import { useItems, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import type { BreakEdit } from "@/shell/ShellContext"
 import { useShell } from "@/shell/ShellContext"
+import { useOnce } from "@/settings/Held"
 import { LengthField } from "@/todo/Pickers"
+import { DayBox } from "./DayBox"
 import { PauseChooser, useBreakChoices } from "./PauseChooser"
 import { BREAK_ICON, daysIn, EVERYTHING, full, nextDay, type Pause, pauseWords, rangeWords, things, type Vacation, WORK_AMOUNTS } from "./words"
 
@@ -56,6 +58,17 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
   const add = useCommand("vacation_add", { label: (o) => o.result.message })
   const remove = useCommand("vacation_delete", { label: (o) => o.result.message })
   const [refused, setRefused] = useState<string | null>(null)
+  const [adding, once] = useOnce() // a second press while it's on its way adds no second break (23 Dec, the audit)
+  // A saved break's name while it's typed: saved on leaving the box, and when the dialog closes with it still there,
+  // as Escape does (23 Dec, the audit: the new name was lost).
+  const typedName = useRef<string | null>(null)
+  const saveName = useRef(() => {})
+  saveName.current = () => {
+    const name = typedName.current?.trim()
+    typedName.current = null
+    if (name && saved && name !== saved.name) change({ id: saved.id, name } as Schemas["VacationEditInput"])
+  }
+  useEffect(() => () => saveName.current(), [])
   if (!v) return null
   const isNew = edit.id === undefined
   const set = (fields: Partial<Vacation>) => {
@@ -87,8 +100,8 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
         key={isNew ? "new" : `name${v.id}`}
         placeholder="Name this break"
         aria-label="Name"
-        onChange={(e) => isNew && setDraft({ ...draft, name: e.target.value })}
-        onBlur={(e) => !isNew && e.target.value.trim() && e.target.value.trim() !== v.name && set({ name: e.target.value.trim() })}
+        onChange={(e) => (isNew ? setDraft({ ...draft, name: e.target.value }) : (typedName.current = e.target.value))}
+        onBlur={() => saveName.current()}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         style={{ fontSize: 28, lineHeight: 1.15, width: "100%", background: "transparent", border: 0, outline: 0, padding: "4px 0", color: "var(--color-text)" }}
       />
@@ -99,18 +112,18 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
         <span className="fr-kicker">Days</span>
         <Value onClick={() => toggle("dates")} icon="calendar-blank">
           {rangeWords(v.start, v.end)}
-          {!badDays && <span style={{ color: "var(--color-neutral-500)" }}> · {daysIn(v.start, v.end)} days</span>}
+          {!badDays && <span style={{ color: "var(--color-neutral-500)" }}> · {daysIn(v.start, v.end) === 1 ? "1 day" : `${daysIn(v.start, v.end)} days`}</span>}
         </Value>
         {open === "dates" && (
           <Panel>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <span className="fr-kicker">From</span>
-                <input className="input tnum" type="date" value={v.start} onChange={(e) => e.target.value && set({ start: e.target.value, ...(e.target.value > v.end ? { end: e.target.value } : {}) })} aria-label="First day" />
+                <DayBox label="First day" value={v.start} onSave={(day) => set({ start: day, ...(day > v.end ? { end: day } : {}) })} />
               </label>
               <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <span className="fr-kicker">To</span>
-                <input className="input tnum" type="date" value={v.end} min={v.start} onChange={(e) => e.target.value && set({ end: e.target.value })} aria-label="Last day" />
+                <DayBox label="Last day" value={v.end} min={v.start} onSave={(day) => set({ end: day })} />
               </label>
             </div>
           </Panel>
@@ -191,7 +204,7 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
         )}
         <span style={{ flex: 1, fontSize: 12, color: "var(--color-neutral-500)" }}>{isNew ? "" : "Changes are saved as you make them."}</span>
         {isNew ? (
-          <button className="btn btn-primary" disabled={badDays} onClick={create}>
+          <button className="btn btn-primary" disabled={badDays || adding} onClick={() => once(create)}>
             Add break
           </button>
         ) : (
