@@ -6,8 +6,10 @@ from datetime import date, datetime, timedelta
 
 from dateutil.rrule import rrulestr
 
-from friday.core.dates import WEEKDAY_NAMES, month_day, read_date
+from friday.core.dates import DAY_NUMBER, WEEKDAY_NAMES, month_day, read_date
+from friday.core.repeats import until_local
 
+OF_THE_MONTH = (("of", "the", "month"), ("of", "every", "month"), ("of", "each", "month"), ("of", "month"))
 RRULE_DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 WEEKDAYS_SET = {"MO", "TU", "WE", "TH", "FR"}
 EVERY_N_WEEKS = re.compile(r"^(\d+)w$")
@@ -20,12 +22,17 @@ def read_repeat(words: list[str], i: int, today: date) -> tuple[str, int] | None
     if not found:
         return None
     rule, used = found
-    if i + used + 1 < len(words) and words[i + used] == "until":
-        until = read_date(words, i + used + 1, today)
-        if until:
-            rule += f";UNTIL={until[0]:%Y%m%d}T235959"
-            used += 1 + until[1]
+    if ended := read_end(words, i + used, today, rule):
+        return ended[0], used + ended[1]
     return rule, used
+
+
+def read_end(words: list[str], i: int, today: date, rule: str) -> tuple[str, int] | None:
+    """`until dec 10` at words[i], as the end of a rule with none yet, and the words used. "Until 9pm" is a time's."""
+    if i + 1 >= len(words) or words[i] not in ("until", "till") or {"UNTIL", "COUNT"} & set(rule_parts(rule)):
+        return None
+    found = read_date(words, i + 1, today)
+    return (with_end(rule, found[0]), 1 + found[1]) if found else None
 
 
 def read_base_rule(words: list[str], i: int) -> tuple[str, int] | None:
@@ -40,38 +47,74 @@ def read_base_rule(words: list[str], i: int) -> tuple[str, int] | None:
         return "FREQ=WEEKLY", 1
     if word in ("weekdays", "weekday"):  # "every weekday" (8 Nov: it was read as one day, today)
         return "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", 1
-    if word == "month" and following.isdecimal() and 1 <= int(following) <= 31:
-        return f"FREQ=MONTHLY;BYMONTHDAY={int(following)}", 2
+    if word == "month":  # every month 1, every month on the 1st (23 Dec, the audit: it repeated on today's date)
+        after = i + 1 + (following == "on")
+        after += words[after : after + 1] == ["the"]
+        if found := day_of_month(words, after):
+            return found[0], after - i + found[1]
+    if (numbered := DAY_NUMBER.match(word)) and not word.isdecimal():
+        if following in UNITS:  # every 3rd day, every 2nd week
+            return (f"FREQ={UNITS[following]};INTERVAL={int(numbered[1])}", 2) if int(numbered[1]) > 1 else None
+        if found := day_of_month(words, i):  # every 1st, every 1st and 15th, every 2nd tuesday
+            of = next((len(tail) for tail in OF_THE_MONTH if words[i + found[1] :][: len(tail)] == [*tail]), 0)
+            return found[0], found[1] + of
+    if word in ("weekend", "weekends"):
+        return "FREQ=WEEKLY;BYDAY=SA,SU", 1
     if word in UNITS and not following.isdecimal():  # every month, every year ("month 40" is no day of a month)
         return f"FREQ={UNITS[word]}", 1
     if word in ("other", "second") and following in UNITS:  # every other week
         return f"FREQ={UNITS[following]};INTERVAL=2", 2
-    if word in ("other", "second") and (days := byday(following)):  # every other tuesday
-        return f"FREQ=WEEKLY;INTERVAL=2;BYDAY={days}", 2
+    if word in ("other", "second") and (listed := day_list(words, i + 1)):  # every other tuesday, or tue and thu
+        return f"FREQ=WEEKLY;INTERVAL=2;BYDAY={listed[0]}", 1 + listed[1]
     if word == "fortnight":
         return "FREQ=WEEKLY;INTERVAL=2", 1
     if word.isdecimal() and 1 <= int(word) <= 99 and following.rstrip("s") in UNITS:  # every 4 weeks, every 3 days
         return f"FREQ={UNITS[following.rstrip('s')]};INTERVAL={int(word)}", 2
-    if (match := EVERY_N_WEEKS.match(word)) and (days := byday(following)):
-        return f"FREQ=WEEKLY;INTERVAL={int(match[1])};BYDAY={days}", 2
-    if byday(word):
-        names, used = word.split(","), 1
-        while i + used < len(words):  # "mon wed fri" and "tue and thu" as well as "mon,wed,fri"
-            nxt = words[i + used]
-            if nxt == "and" and i + used + 1 < len(words) and byday(words[i + used + 1]):
-                used += 1
-            elif byday(nxt):
-                names += nxt.split(",")
-                used += 1
-            else:
-                break
-        return f"FREQ=WEEKLY;BYDAY={byday(','.join(dict.fromkeys(names)))}", used
+    if (match := EVERY_N_WEEKS.match(word)) and (listed := day_list(words, i + 1)):
+        return f"FREQ=WEEKLY;INTERVAL={int(match[1])};BYDAY={listed[0]}", 1 + listed[1]
+    if listed := day_list(words, i):
+        return f"FREQ=WEEKLY;BYDAY={listed[0]}", listed[1]
     return None
 
 
+def day_list(words: list[str], i: int) -> tuple[str, int] | None:
+    """The weekdays from words[i] on, "mon wed fri" and "tue and thu" as well as "mon,wed,fri", as a rule's BYDAY, and
+    how many words said them."""
+    days: list[str] = []
+    used = 0
+    while i + used < len(words):
+        joined = words[i + used] == "and" and used > 0
+        named = byday(words[i + used + joined]) if i + used + joined < len(words) else None
+        if named is None:
+            break
+        days += [d for d in named.split(",") if d not in days]
+        used += 1 + joined
+    return (",".join(days), used) if days else None
+
+
+def day_of_month(words: list[str], i: int) -> tuple[str, int] | None:
+    """The monthly rule for days said by number from words[i] on: "1", "1st and 15th", "2nd tuesday" (the month's
+    second; with "second", every other one)."""
+    days: list[int] = []
+    used = 0
+    while i + used < len(words):
+        at = i + used + (words[i + used] == "and" and used > 0)
+        numbered = DAY_NUMBER.match(words[at]) if at < len(words) else None
+        if not numbered or not 1 <= int(numbered[1]) <= 31 or (used and words[at].isdecimal()):
+            break
+        days.append(int(numbered[1]))
+        used = at + 1 - i
+    if not days:
+        return None
+    weekday = byday(words[i + used]) if i + used < len(words) else None
+    if weekday and "," not in weekday and max(days) <= 5 and not words[i].isdecimal():
+        return "FREQ=MONTHLY;BYDAY=" + ",".join(f"{n}{weekday}" for n in days), used + 1
+    return "FREQ=MONTHLY;BYMONTHDAY=" + ",".join(map(str, days)), used
+
+
 def byday(word: str) -> str | None:
-    names = word.split(",")
-    if not all(name in WEEKDAY_NAMES for name in names):
+    names = [n for n in word.split(",") if n]  # "monday," in a list with spaces
+    if not names or not all(name in WEEKDAY_NAMES for name in names):
         return None
     return ",".join(RRULE_DAYS[WEEKDAY_NAMES[name]] for name in names)
 
@@ -109,6 +152,17 @@ def local_until(part: str) -> str:
     return part
 
 
+def local_rule(rule: str, tz: str) -> str:
+    """A calendar's rule with its end on `tz`'s clock: Google, the Mac and a feed write it in UTC, and the end of
+    10 Dec in New York is 11 Dec there (23 Dec, the audit: "until Dec 11", and a class on a day it has none)."""
+    parts = rule.split(";")
+    for i, part in enumerate(parts):
+        if part.upper().startswith("UNTIL=") and part.upper().endswith("Z"):
+            at = datetime.fromisoformat(until_local(part[6:].upper(), tz))
+            parts[i] = f"UNTIL={at:%Y%m%dT%H%M%S}"
+    return ";".join(parts)
+
+
 def rule_parts(rule: str) -> dict[str, str]:
     return dict(part.split("=", 1) for part in rule.upper().split(";") if "=" in part)
 
@@ -120,7 +174,7 @@ def describe(rule: str) -> str:
         until = datetime.strptime(parts["UNTIL"][:8], "%Y%m%d")
         text += f" until {month_day(until)}"
     if "COUNT" in parts:
-        text += f", {parts['COUNT']} times"
+        text += f", {parts['COUNT']} time{'s' if parts['COUNT'] != '1' else ''}"
     return text
 
 
@@ -237,6 +291,28 @@ def ending_before(rule: str, day: date) -> str:
     """The rule cut off so its last occurrence is before `day` (editing a series from a date on)."""
     kept = [part for part in rule.split(";") if not part.upper().startswith(("UNTIL=", "COUNT="))]
     return ";".join([*kept, f"UNTIL={day - timedelta(days=1):%Y%m%d}T235959"])
+
+
+def days_shifted(rule: str, by: timedelta) -> str:
+    """The rule with its weekdays and days of the month `by` a day or so on, as the repeat's own clock has them:
+    Wednesdays at 1am in Vienna are Tuesday evenings in New York. "The 2nd Tuesday" stays as it's said."""
+    out = []
+    for part in rule.split(";"):
+        key, _, value = part.partition("=")
+        if key.upper() == "BYDAY" and all(d in RRULE_DAYS for d in value.split(",")):
+            value = ",".join(RRULE_DAYS[(RRULE_DAYS.index(d) + by.days) % 7] for d in value.split(","))
+        elif key.upper() == "BYMONTHDAY":
+            value = ",".join(str(month_day_on(int(d), by.days)) for d in value.split(","))
+        out.append(f"{key}={value}" if _ else part)
+    return ";".join(out)
+
+
+def month_day_on(day: int, by: int) -> int:
+    """A day of the month `by` days on: the one before the 1st is the last (-1), the one after the last the 1st."""
+    moved = day + by
+    if moved == 0:
+        return -1 if day > 0 else 1
+    return moved if moved <= 31 else 1
 
 
 SET_DATE_PARTS = ("BYYEARDAY", "BYWEEKNO", "BYSETPOS", "BYEASTER")

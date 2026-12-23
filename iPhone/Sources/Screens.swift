@@ -12,6 +12,43 @@ final class Place: ObservableObject {
     @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
     @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
 
+    // the cards opened over a tab, kept here so a glance's tap can close them
+    @Published var block: Snapshot.Block?  // on the calendar (BlockDetail)
+    @Published var due: DueMarks.Opened?  // a deadline's to-do, opened from under the date
+    @Published var todo: Snapshot.Todo?  // in To-do (TodoDetail)
+
+    /// Closes what's open over the tabs, but a to-do or an event being written; whether anything was.
+    @discardableResult
+    func uncover() -> Bool {
+        let covered = nowOpen || otherWays || breakOpen != nil || block != nil || due != nil || todo != nil
+        (nowOpen, otherWays, breakOpen, block, due, todo) = (false, false, nil, nil, nil, nil)
+        return covered
+    }
+
+    /// A glance tapped: what it says, with nothing left open over it (23 Dec, the audit: the Now sheet stayed over the
+    /// day asked for). The Now sheet comes once what was open has gone: iOS shows one sheet at a time.
+    func follow(_ link: GlanceLink, today: String) {
+        tab = .calendar
+        switch link {
+        case .now:
+            guard !nowOpen else { return }
+            let covered = uncover()
+            Task {
+                if covered { try? await Task.sleep(nanoseconds: 600_000_000) }
+                nowOpen = true
+            }
+        case .day(let day):
+            uncover()
+            show(day, today: today)
+        case .today:
+            uncover()
+            day = nil
+        }
+    }
+
+    /// The calendar on `day`: the one way every screen and glance sets it, so today stays today (Day.keeping).
+    func show(_ day: String, today: String) { self.day = Day.keeping(day, today: today) }
+
     /// A break day, by its date: its list's sheet.
     struct BreakOpen: Identifiable { let id: String }
     // A block or its edge held on the day, and when the last was let go: that drag isn't a swipe to another day
@@ -62,21 +99,9 @@ struct RootView: View {
             .onOpenURL { url in open(url) }
     }
 
-    /// A glance tapped (20 Dec): friday://now opens the Now sheet, friday://day/<date> that day's calendar,
-    /// friday://today today's.
     private func open(_ url: URL) {
-        guard url.scheme == "friday" else { return }
-        switch url.host() {
-        case "now":
-            place.tab = .calendar
-            place.nowOpen = true
-        case "day":
-            place.tab = .calendar
-            place.day = url.lastPathComponent
-        default:
-            place.tab = .calendar
-            place.day = nil
-        }
+        guard let link = GlanceLink(url) else { return }
+        place.follow(link, today: Words.calendarDay(Words.localNow(phone.shown?.timezone ?? TimeZone.current.identifier, at: Clock.now())))
     }
 
     @ViewBuilder private var content: some View {
@@ -105,7 +130,7 @@ struct RootView: View {
                       next: "Update it from the App Store, then open it again. Until then, the sample week shows how it works.")
         } else if phone.looked || !linked || phone.iCloud != nil || phone.failed != nil {
             // nothing read: why, when something's wrong (13 Dec, the review: a first read that failed looked forever)
-            NoMacView(said: phone.iCloud ?? phone.failed.map { "Can't reach iCloud right now: \($0) Friday keeps trying." })
+            NoMacView(said: Phone.firstWords(iCloud: phone.iCloud, failed: phone.failed))
         } else {
             LookingView()
         }
@@ -142,16 +167,19 @@ struct InboxView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if s.decisions.isEmpty { Text("Nothing waiting.").foregroundStyle(.secondary) }
-                ForEach(s.decisions) { decision in
-                    Section { DecisionCard(decision: decision, s: s) }
+            TimelineView(.periodic(from: .now, by: 30)) { context in  // its days, and how old the plan is, by the clock
+                let now = Words.localNow(s.timezone, at: Clock.now(context.date))
+                List {
+                    ForEach(s.decisions) { decision in
+                        Section { DecisionCard(decision: decision, s: s, today: Words.calendarDay(now)) }
+                    }
+                    if let words = s.inboxWords {
+                        Section { Text(words).foregroundStyle(.secondary) }
+                    }
+                    Section {} footer: { PrivacyLink() }  // what the app keeps and sends, a tap away when linked too
                 }
-                Section {} footer: { PrivacyLink() }  // what the app keeps and sends, a tap away when linked too
-            }
-            .onPaper()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Banners(s: s, now: Words.localNow(s.timezone, at: Clock.now()))
+                .onPaper()
+                .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }
             }
             .navigationTitle("Inbox")
         }
@@ -164,9 +192,9 @@ struct DecisionCard: View {
     @EnvironmentObject var phone: Phone
     let decision: Snapshot.Decision
     let s: Snapshot
+    let today: String
 
     var body: some View {
-        let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
         VStack(alignment: .leading, spacing: 10) {
             Text(decision.title).font(Look.head(.headline))
             ForEach(decision.late, id: \.itemId) { item in
@@ -309,6 +337,16 @@ struct NoMacView: View {
     var next = "Friday for Mac is free at"
 
     var body: some View {
+        GeometryReader { screen in
+            ScrollView {  // large type is taller than the screen (23 Dec, the audit); when it fits, as it was
+                all.frame(minHeight: screen.size.height, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Look.desk)
+    }
+
+    private var all: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 FridayRing(size: 26)
@@ -340,7 +378,6 @@ struct NoMacView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Look.desk)
     }
 }
 
@@ -353,7 +390,7 @@ struct Banners: View {
     @EnvironmentObject var samples: SampleSwitch
 
     var body: some View {
-        let old = Words.minutes(from: s.made, to: now).map { $0 >= 15 } ?? false
+        let old = s.isOld(at: now)
         if phone.sample {  // said plainly, with the way back (the rest is about a Mac: none here)
             if !samples.quiet {
                 HStack(spacing: 10) {
@@ -370,7 +407,9 @@ struct Banners: View {
             }
         } else if !phone.reachable || phone.newerMac || old || phone.unsent != nil {
             VStack(alignment: .leading, spacing: 4) {
-                if !phone.reachable { Text("Can't reach iCloud. What you change waits here and goes when it's back.") }
+                if let words = Phone.cloudWords(iCloud: phone.iCloud, failed: phone.failed, reachable: phone.reachable) {
+                    Text(words).accessibilityIdentifier("unreachable")
+                }
                 if phone.reachable, let unsent = phone.unsent {  // the zone reads, but a change won't save (full, say)
                     Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
                 }
@@ -407,10 +446,12 @@ struct Toast: View {
             .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal, 12)
             .accessibilityIdentifier("toast")
-            .task(id: said.message) {
+            .task(id: said.id) {  // each its own six seconds
                 // said aloud too (13 Dec, the review: VoiceOver heard nothing of what came of a change)
-                AccessibilityNotification.Announcement(said.message).post()
-                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if phone.saysAloud(said) { AccessibilityNotification.Announcement(said.message).post() }
+                // stopped, as the next is said or the sheet it was over closes: what's said now isn't this one's to end
+                // (23 Dec, the audit: a second answer's toast, or the calendar's under the sheet, went at once with its Undo)
+                do { try await Task.sleep(nanoseconds: 6_000_000_000) } catch { return }
                 phone.dismiss(said)
             }
         }

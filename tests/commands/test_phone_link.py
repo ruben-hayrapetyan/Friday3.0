@@ -275,6 +275,39 @@ def test_the_phone_moves_and_edits_events_and_moves_and_locks_work_as_the_mac_do
     assert any((b["start"], b["pinned"]) == ("2026-10-20T08:00", "locked") for b in pinned)
 
 
+@pytest.mark.parametrize(
+    ("change", "alert"),
+    [
+        ({"alert_min": 30}, 30),
+        ({"alert_min": None}, None),
+        ({"alert_min": 60, "title": "Lab (room 204)", "start": "2026-10-19T15:00", "end": "2026-10-19T17:00"}, 60),
+        # All-day switched on in the phone's editor changes a usual alert by itself, to the day before at 9am
+        ({"alert_min": 900, "start": "2026-10-20T00:00", "end": "2026-10-21T00:00"}, 900),
+    ],
+)
+def test_the_phone_changes_an_events_alert(app: App, change: dict, alert: int | None) -> None:
+    """23 Dec, the audit: the phone's event editor has an Alert row, and the Mac refused it with everything else saved
+    beside it ("That's done in Friday on your Mac, not on your phone"). A to-do has no alert to change there."""
+    phone = as_phone(app)
+    lab = next(r["id"] for r in app.table("items") if r["title"] == "Lab")
+    out = phone.do("edit", id=lab, **change)["item"]
+    assert out["alert_min"] == alert and out["title"] == change.get("title", "Lab")
+    with pytest.raises(FieldError, match="not on your phone"):
+        phone.do("edit", id=item_id(app, "Essay"), alert_min=30)
+
+
+def test_a_change_sent_twice_says_which_plan_it_is_in(app: App) -> None:
+    """23 Dec, the audit: the second answer had no plan number, so the phone took any snapshot for one with the change
+    in it, and a moved block jumped back until the next plan. A change that isn't about the plan has none."""
+    phone = as_phone(app)
+    first = phone.full("add", payload={"title": "Buy milk"}, idempotency_key="phone-1")
+    again = phone.full("add", payload={"title": "Buy milk"}, idempotency_key="phone-1")
+    assert again.repeated and first.generation is not None and (again.generation or 0) >= first.generation
+    app.actor = "you"
+    app.full("kind_add", payload={"name": "Alpha", "like": "Errand"}, idempotency_key="k")
+    assert app.full("kind_add", payload={"name": "Alpha", "like": "Errand"}, idempotency_key="k").generation is None
+
+
 def test_the_phone_may_do_what_a_blocks_card_offers(app: App) -> None:
     """11 Dec, the user: "when i click an event it should give be basically all the options as in mac": Might not
     happen, Delete, an event gone to or skipped, a past block settled."""
@@ -764,18 +797,6 @@ def test_open_ended_work_has_no_length_to_change(app: App) -> None:
                      from_start="2026-10-20T14:00", from_end="2026-10-20T15:00")  # fmt: skip
     after = app.do("item", id=novel["id"])["item"]
     assert (after["amount"], after["duration_min"]) == (novel["amount"], novel["duration_min"])
-
-
-def test_the_phone_changes_an_events_alert(app: App) -> None:
-    """Its event card has had an Alert row since 21 Dec, for a Mac whose snapshot says it keeps alerts; saved, the Mac
-    refused it, and with it the title and times changed beside it."""
-    as_phone(app)
-    dentist = app.do("add", title="Dentist", start="2026-10-21T10:00", end="2026-10-21T11:00")["item"]["id"]
-    changed = app.do("edit", id=dentist, alert_min=30, title="Dentist, Dr. Lee")["item"]
-    assert (changed["alert_min"], changed["title"]) == (30, "Dentist, Dr. Lee")
-    assert app.do("edit", id=dentist, alert_min=None)["item"]["alert_min"] is None
-    with pytest.raises(FieldError, match="not on your phone"):  # a to-do has none
-        app.do("edit", id=item_id(app, "Essay"), alert_min=30)
 
 
 @pytest.mark.parametrize("held", ["a lock", "an event's time"])

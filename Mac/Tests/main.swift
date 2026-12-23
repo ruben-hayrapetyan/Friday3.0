@@ -16,6 +16,11 @@ if CommandLine.arguments.contains("--hold-a-key") {  // run by a test below as a
     exit(0)
 }
 
+if CommandLine.arguments.contains("--on-another-calendar") {  // run by a test in Bridges.swift, as on another Mac
+    onAnotherCalendar()
+    exit(0)
+}
+
 var failures = 0
 
 func check(_ condition: @autoclosure () -> Bool, _ message: String, line: UInt = #line) {
@@ -87,7 +92,7 @@ test("the server inside the app: chosen in Settings first, then the app's own, t
           "nothing chosen: the app's own, run as a module")
     let chosen = Server.launcher(chosen: "/opt/fridayd", bundled: bundled, home: home, isExecutable: everything,
                                  exists: { _ in false })
-    check(chosen == Server.Launcher(executable: URL(fileURLWithPath: "/opt/fridayd")), "what you chose wins")
+    check(chosen?.executable.path == "/opt/fridayd" && chosen?.prefix == [] && chosen?.bundled == false, "what you chose wins")
     let gone = Server.launcher(chosen: "/opt/gone", bundled: nil, home: home, isExecutable: { $0 != "/opt/gone" },
                                exists: { _ in false })
     check(gone?.executable.path == "/Users/someone/.local/bin/fridayd", "a choice that's gone, no app's own: installed")
@@ -986,9 +991,9 @@ test("Things' to-dos read from its AppleScript answer: the open ones, their dead
 }
 
 test("a Things to-do is ticked only by an id that can't break out of the script; Friday Test ticks none (C108)") {
-    let sneaky = ThingsScript.apply(["id": 3, "external_id": "A1\" to open\ndo shell script \"rm", "op": "done"])
+    let sneaky = waited { await ThingsScript.apply(["id": 3, "external_id": "A1\" to open\ndo shell script \"rm", "op": "done"]) }
     check(sneaky["ok"] as? Bool == false, "an id with quotes isn't put in a script")
-    check(ThingsScript.apply(["id": 4, "external_id": "A1", "op": "delete"])["ok"] as? Bool == false, "only done and reopen")
+    check(waited { await ThingsScript.apply(["id": 4, "external_id": "A1", "op": "delete"]) }["ok"] as? Bool == false, "only done and reopen")
     check(ThingsScript.refuse(["id": 5])["error"] as? String == ThingsScript.refusal, "Friday Test changes none of yours")
 }
 
@@ -1077,10 +1082,10 @@ test("an add link's text is everything after text=, & and # included, as Shortcu
     check(link("friday://open?page=inbox&x=1") == .open(.go("/inbox")), "open and new still read their settings")
 }
 
-test("a server left over from another build is stopped; this build's, a hand-started one or a live app's is used") {
+test("a server left over from a Friday that's gone is stopped; a hand-started one or a live app's is used") {
     let theirs: [String: Any] = ["server_build": "old", "server_orphan": true, "server_pid": 4242]
     check(Server.leftover(theirs, mine: "new") == 4242, "another build's, its app gone: stopped")
-    check(Server.leftover(theirs, mine: "old") == nil, "this build's own: used")
+    check(Server.leftover(theirs, mine: "old") == 4242, "this build's own too, since 23 Dec: Friday can't stop it on Quit")
     check(Server.leftover(theirs.merging(["server_orphan": false]) { $1 }, mine: "new") == nil, "its app still open: used")
     check(Server.leftover(["server_orphan": true, "server_pid": 4242], mine: "new") == nil, "started by hand: used")
     check(Server.leftover(theirs, mine: nil) == nil, "a build without a stamp stops nothing")
@@ -1994,6 +1999,12 @@ test("what's asked before the page has loaded waits for it, in order, once (23 D
     check(asked.loaded().isEmpty, "not again when the page is loaded again")
     check(asked.now(.today) == [.today], "from then on, at once")
 }
+
+calendarTests()
+planCalendarTests()
+reminderAndThingsTests()
+tellingTests()
+appTests()
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

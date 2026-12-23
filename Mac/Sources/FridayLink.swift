@@ -58,3 +58,32 @@ enum FridayLink: Equatable {
         return raw.removingPercentEncoding ?? raw  // a stray % ("100% done") is read as it is
     }
 }
+
+/// A to-do from a link, sent to Friday's server (23 Dec, the audit: one it refused, or that came while Friday took over
+/// twenty seconds to start, was lost without a word, and a slow answer added it up to twenty times).
+enum AddLink {
+    private static let tries = 5
+
+    /// nil once it's added; else why it wasn't, in words. It waits for Friday to start however long that takes, a
+    /// failure is tried again, and `post` is told the key all its tries share, so the server adds it once.
+    static func send(_ text: String, state: () async -> Server.State, pause: () async -> Void,
+                     post: (_ key: String) async -> (status: Int, said: Any?)?) async -> String? {
+        let key = UUID().uuidString
+        var why = "Friday didn't answer"
+        var tried = 0
+        while tried < tries {
+            switch await state() {
+            case .failed: return "“\(text)” wasn't added. Friday's server isn't running"
+            case .looking, .starting: break
+            case .ready:
+                let answer = await post(key), said = answer?.said as? [String: Any]
+                if answer?.status == 200, said?["result"] != nil { return nil }
+                if let message = said?["message"] as? String { why = PhoneLink.withoutKeys(message, field: said?["field"] as? String) }
+                if let answer, (400 ..< 500).contains(answer.status) { return "“\(text)” wasn't added. \(why)" }
+                tried += 1
+            }
+            await pause()
+        }
+        return "“\(text)” wasn't added. \(why)"
+    }
+}

@@ -10,8 +10,10 @@ enum TellingCenter {
 
     static func tell(_ said: Telling.Said, defaults: UserDefaults = .standard) async {
         let center = UNUserNotificationCenter.current()
+        let (tell, seen) = Telling.inbox(said, seen: (defaults.array(forKey: seenKey) as? [String]).map(Set.init))
+        defaults.set(Array(seen).sorted(), forKey: seenKey)  // before it's asked too: what's there now isn't new later
         if await center.notificationSettings().authorizationStatus == .notDetermined {
-            guard said.inbox || !said.events.isEmpty else { return }  // asked the first time there's something to tell
+            guard Telling.asks(said) else { return }  // asked the first time there's something to tell
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
         }
         let waiting = await center.pendingNotificationRequests().map(\.identifier)
@@ -21,12 +23,9 @@ enum TellingCenter {
         for e in add {
             guard let at = Telling.moment(e), at > Date() else { continue }
             let banner = Telling.banner(e, clock: clock)
-            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: at)
             try? await center.add(UNNotificationRequest(identifier: Telling.id(e, clock: clock), content: content(banner),
-                                                        trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+                                                        trigger: UNCalendarNotificationTrigger(dateMatching: Telling.parts(at), repeats: false)))
         }
-        let (tell, seen) = Telling.inbox(said, seen: (defaults.array(forKey: seenKey) as? [String]).map(Set.init))
-        defaults.set(Array(seen).sorted(), forKey: seenKey)
         if let banner = Telling.banner(tell) {
             try? await center.add(UNNotificationRequest(identifier: "friday.inbox.\(UUID().uuidString)", content: content(banner),
                                                         trigger: nil))

@@ -457,6 +457,26 @@ describe("Repeating", () => {
     expect((await waitForSent("series_end")).body).toEqual({ id, last: null, times: null })
   })
 
+  it("says each end once and never \"Never\" of one that ends (23 Dec, the audit: a class of 10 times, \"ends Never\"; \"1 times\")", async () => {
+    const all = await friday.q<Record<string, unknown>[]>("series_list")
+    const lab = all.find((r) => r.title === "CHEM 2090 Lab")!
+    const rule = "FREQ=WEEKLY;BYDAY=TH"
+    const rows = [
+      { ...lab, id: 901, title: "Ten labs", rule: `${rule};COUNT=10`, pattern: "Every Thursday, 10 times", ends: null, left: null },
+      { ...lab, id: 902, title: "One lab", rule: `${rule};COUNT=1`, pattern: "Every Thursday, 1 time", ends: null, left: null },
+      { ...lab, id: 903, title: "Ended here", rule: `${rule};COUNT=10`, pattern: "Every Thursday until Nov 5", ends: "2099-11-05", left: 3 },
+      { ...lab, id: 904, title: "No end", rule, pattern: "Every Thursday", ends: null, left: null },
+    ]
+    undo.push(answer("series_list", () => ({ json: rows })))
+    await openFriday("/settings/repeating")
+    await screen.findByRole("button", { name: "Ten labs" })
+    const said = (title: string) => [line(title).querySelector(".fr-kicker")!.textContent!.split(" · ends")[0], within(line(title)).getByRole("button", { name: `Ends, ${title}` }).textContent]
+    expect(said("Ten labs")).toEqual(["Every Thursday", expect.stringContaining("After 10 times")])
+    expect(said("One lab")).toEqual(["Every Thursday", expect.stringContaining("After 1 time")])
+    expect(said("Ended here")).toEqual(["Every Thursday", expect.stringContaining("3 more times")])
+    expect(said("No end")).toEqual(["Every Thursday", expect.stringContaining("Never")])
+  })
+
   it("stops a repeat, starts it again, and deletes one", async () => {
     const { user, client } = await openFriday("/settings/repeating")
     await screen.findByText("Habits and routines")

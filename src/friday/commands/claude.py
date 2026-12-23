@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from friday.api.commands import AskClaudeInput, AskClaudeOut, ProposedAction
 from friday.commands.inbox import record_spend, spend_check
 from friday.commands.registry import REGISTRY, Ctx, command
+from friday.commands.series import its_rule
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.recurrence import next_occurrence, occurrences
@@ -227,10 +228,10 @@ class Held:
             )  # fmt: skip
         }
         self.repeats = [
-            (same_name(json.loads(r["template"]).get("title") or ""), r["rrule"], parse_local(r["dtstart_local"]))
+            (same_name(json.loads(r["template"]).get("title") or ""), its_rule(ctx, r), parse_local(r["dtstart_local"]))
             for r in rows(
                 ctx.conn,
-                "SELECT template, rrule, dtstart_local FROM series WHERE user_id = ? AND active = 1",
+                "SELECT template, rrule, zone, dtstart_local FROM series WHERE user_id = ? AND active = 1",
                 [ctx.user_id],
             )
         ]
@@ -339,15 +340,15 @@ def context(ctx: Ctx) -> str:
     repeating = []
     for r in rows(
         ctx.conn,
-        "SELECT id, template, rrule, dtstart_local FROM series WHERE user_id = ? AND active = 1",
+        "SELECT id, template, rrule, zone, dtstart_local FROM series WHERE user_id = ? AND active = 1",
         [ctx.user_id],
     ):
         if r["id"] in unnamed:
             continue
-        upcoming = next_occurrence(r["rrule"], parse_local(r["dtstart_local"]), after - timedelta(days=1))
+        upcoming = next_occurrence(its_rule(ctx, r), parse_local(r["dtstart_local"]), after - timedelta(days=1))
         title = json.loads(r["template"]).get("title")
         if upcoming is not None and title:
-            repeating.append({"title": title, "every": r["rrule"], "next": format_local(upcoming)})
+            repeating.append({"title": title, "every": its_rule(ctx, r), "next": format_local(upcoming)})
     repeating = sorted(repeating, key=lambda r: r["next"])[:150]
     return "Context:\n" + json.dumps(
         {

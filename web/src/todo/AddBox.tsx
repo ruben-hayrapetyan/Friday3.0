@@ -69,6 +69,10 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   // What the AI read, when you asked it, stands in for the grammar's reading until the line changes.
   const parsed = readFields(ai.fields ?? reading?.fields ?? {})
   const unread = !!reading && !reading.spans.length && text.trim().split(/\s+/).length > 2 && !ai.fields
+  // A repeat or a day in the line that Friday doesn't know (23 Dec, the audit: "gym every blue moon" was added once with
+  // nothing said), until you set that field yourself. The parser's other notes are on the chips already.
+  const unsaid = [...(manual.repeat ? [] : ["a repeat Friday knows"]), ...("due" in manual ? [] : ["a day Friday knows"])]
+  const unknown = ai.fields ? undefined : reading?.warnings.find((w) => unsaid.some((words) => w.includes(words)))
   const hint = useRef<AddHint>({}) // what was read of the line being sent: its stand-in's title and due
   const add = useAdd(() => hint.current)
   const presets = usePresets()
@@ -252,6 +256,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
           <FitLine command="add" input={payload() as Record<string, unknown>} compact={compact} />
         </div>
       )}
+      {unknown && <div style={{ paddingLeft: compact ? 24 : 28, fontSize: 12, color: "var(--color-neutral-300)" }}>{unknown}</div>}
       {(unread || ai.fields || ai.error) && (
         <div style={{ paddingLeft: compact ? 24 : 28, display: "flex", gap: 8, alignItems: "center", fontSize: 12 }}>
           {ai.fields ? (

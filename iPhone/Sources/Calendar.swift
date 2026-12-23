@@ -10,8 +10,6 @@ struct CalendarView: View {
     @EnvironmentObject var store: ShowStore
     let s: Snapshot
     @AppStorage("friday.calendarView") private var mode = "Day"  // Day, 2 days, Month or List, as Calendar keeps its view
-    @State private var opened: Snapshot.Block?
-    @State private var dueOpen: DueMarks.Opened?  // a deadline's to-do, opened from under the date
     @State private var choosing = false
     @State private var forward = true  // the way the last day change went: the next day slides in from the right
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,12 +17,10 @@ struct CalendarView: View {
     static let modes = ["Day", "2 days", "Month", "List"]
 
     /// Another day, as a page turns: the next from the right, the one before from the left.
-    /// Today is kept as "today", so it follows the clock past midnight (13 Dec, the review: open overnight, the day
-    /// shown stayed yesterday).
     private func go(to day: String, from chosen: String) {
         forward = day >= chosen
         let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
-        withAnimation(.easeInOut(duration: 0.28)) { place.day = day == today ? nil : day }
+        withAnimation(.easeInOut(duration: 0.28)) { place.show(day, today: today) }
     }
 
     /// A drag on the day or the week as a swipe across, if it is one (Day.swiped).
@@ -44,8 +40,8 @@ struct CalendarView: View {
                 VStack(spacing: 0) {
                     Banners(s: s, now: now)
                     if mode == "Month" {
-                        MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $opened,
-                                  open: { day in place.day = day; mode = "Day" }) { place.day = $0 }
+                        MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $place.block,
+                                  open: { day in place.show(day, today: today); mode = "Day" }) { place.show($0, today: today) }
                     } else {
                     if listed {
                         WeekStrip(days: Day.weekOf(today, today: today), today: today, chosen: nil) { day in
@@ -73,13 +69,13 @@ struct CalendarView: View {
                             place.breakOpen = .init(id: $0)
                         }
                         // the day's deadlines as the Mac marks them: a count to open, or a row (17 Dec)
-                        DueMarks(s: s, days: days, now: now, lanes: Look.worn.deadlines == "Lanes") { dueOpen = .init(id: $0) }
-                        AllDayRow(events: s.allDay(days, showing: store.showing))
+                        DueMarks(s: s, days: days, now: now, lanes: Look.worn.deadlines == "Lanes") { place.due = .init(id: $0) }
+                        AllDayRow(s: s, days: days, showing: store.showing, opened: $place.block)
                     }
                     if listed {
-                        Agenda(s: s, today: today, now: now, showing: store.showing, opened: $opened)
+                        Agenda(s: s, today: today, now: now, showing: store.showing, opened: $place.block)
                     } else {
-                        DayTimeline(s: s, days: days, now: now, showing: store.showing, opened: $opened)
+                        DayTimeline(s: s, days: days, now: now, showing: store.showing, opened: $place.block)
                             .id(chosen)
                             // the day turns as a page does, from the side it came from: never a switch unseen
                             .transition(reduceMotion ? .opacity : .push(from: forward ? .trailing : .leading))
@@ -99,7 +95,7 @@ struct CalendarView: View {
                         HStack(spacing: 7) {
                             if mode != "Month" {
                                 FridayRing(size: 11)
-                                Text(Words.monthTitle(chosen, today: today)).font(Look.head(.headline))
+                                Text(Words.monthTitle(listed ? today : chosen, today: today)).font(Look.head(.headline))
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -130,13 +126,14 @@ struct CalendarView: View {
                         }
                         .accessibilityLabel("View")
                         .accessibilityValue(mode)
-                        Button { place.adding = .event(day: chosen) } label: { Image(systemName: "plus") }
+                        // the list is this week's, whatever day you chose before (23 Dec, the audit)
+                        Button { place.adding = .event(day: listed ? today : chosen) } label: { Image(systemName: "plus") }
                             .accessibilityLabel("New event")
                     }
                 }
                 .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
-                .sheet(item: $dueOpen) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
-                .sheet(item: $opened) { block in
+                .sheet(item: $place.due) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
+                .sheet(item: $place.block) { block in
                     BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])
                         .toasted()  // what came of a change made here, above the card (it was under it)
                 }
@@ -164,11 +161,20 @@ struct WeekPager: View {
     @State private var page: Int?
 
     var body: some View {
+        if let at = Day.weekIndex(chosen, today: today, earliest: earliest) {
+            pages(at)
+        } else {  // a day past them, chosen in the month: its own week (23 Dec, the audit: the strip stayed on another)
+            WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: choose)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("calendar.strip")
+        }
+    }
+
+    private func pages(_ at: Int) -> some View {
         let weeks = Day.weeks(today: today, earliest: earliest)
-        let at = Day.weekIndex(chosen, today: today, earliest: earliest)
         // a week's height, not the page's: a sideways scroll knows no height of its own (17 Dec: it swelled to a third
         // of the screen), so an unseen week sizes it and the weeks slide over that
-        WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: { _ in })
+        return WeekStrip(days: Day.weekOf(chosen, today: today), today: today, chosen: chosen, choose: { _ in })
             .hidden()
             .accessibilityHidden(true)
             .overlay {
@@ -278,6 +284,12 @@ struct DayTimeline: View {
         }
     }
 
+    /// Whether a block's edge is on `day`, for its dot (Day.has).
+    static func has(_ edge: Day.Edge, _ b: Snapshot.Block, on day: String) -> Bool {
+        guard let start = Day.minutes(b.start, on: day), let end = Day.minutes(b.end, on: day) else { return true }
+        return Day.has(edge, start: start, end: end)
+    }
+
     /// Minutes a drag of `dy` points comes to, in quarter hours, as the Mac's drag snaps.
     static func snapped(_ dy: CGFloat) -> Int { Day.quarterHours(Double(dy), perHour: Double(hour)) }
 
@@ -333,8 +345,16 @@ struct DayTimeline: View {
                 }
                 .frame(height: tall + 12)
                 .padding(.top, 8)
-                if placed.isEmpty {
-                    Text(Lists.empty(days.last ?? s.today, today: s.today, pastFrom: s.pastFrom)).foregroundStyle(.secondary).padding()
+            }
+            // over the hours you see, as the month's list says it: under them, they were off the screen (23 Dec, the audit)
+            .overlay {
+                if let words = s.nothingOn(days, showing: showing, now: now) {
+                    Text(words).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding()
+                        .allowsHitTesting(false)  // a hold there still makes an event
+                        .accessibilityIdentifier("day.empty")
                 }
             }
             .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))  // the day: a leaf
@@ -399,8 +419,8 @@ struct DayTimeline: View {
                 if moved != 0 { lifted = nil; commit(from, start: moved, end: moved) }  // let go elsewhere: moved
             }
             .overlay { if held { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Look.accent, lineWidth: 1.5) } }
-            .overlay(alignment: .top) { if held && canMove { handle(b, .top, on: day, axis: axis).offset(y: -7) } }
-            .overlay(alignment: .bottom) { if held && canMove { handle(b, .bottom, on: day, axis: axis).offset(y: 7) } }
+            .overlay(alignment: .top) { if held && canMove && Self.has(.top, b, on: day) { handle(b, .top, on: day, axis: axis).offset(y: -7) } }
+            .overlay(alignment: .bottom) { if held && canMove && Self.has(.bottom, b, on: day) { handle(b, .bottom, on: day, axis: axis).offset(y: 7) } }
             .overlay(alignment: .topLeading) {
                 if mine != nil {  // where it'll be, as you drag: the time in Friday's print
                     Text(s.words.span(Repeat.later(b.start, by: mine?.grab == .bottom ? 0 : by),
@@ -458,7 +478,7 @@ struct DayTimeline: View {
     /// A block's new time saved as the Mac saves a drag: work pinned there (locked if it was), an event given it.
     private func commit(_ b: Snapshot.Block, start: Int, end: Int) {
         let from = Repeat.later(b.start, by: start), to = Repeat.later(b.end, by: end)
-        guard (Words.minutes(from: from, to: to) ?? 0) >= 15 else { return }
+        guard Day.saves(start: start, end: end, length: Words.minutes(from: from, to: to) ?? 0) else { return }
         if let held = lifted, Day.same(held, b) { lifted = Day.retimed(b, from, to) }  // still selected, at its new time
         Task { b.isFixed ? await phone.retime(b.itemId, title: b.title, to: from, to) : await phone.move(b, to: from, to) }
     }
@@ -538,6 +558,14 @@ struct HoldGesture: UIGestureRecognizerRepresentable {
     }
 }
 
+extension View {
+    /// A label in the hours' column: one line, smaller where the text size makes it wider than the column (23 Dec, the
+    /// audit: one step up, the red time read "12:4…").
+    func inGutter() -> some View {
+        lineLimit(1).minimumScaleFactor(0.25).frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+    }
+}
+
 struct HourLine: View {
     let label: String
     var hideLabel = false
@@ -547,7 +575,7 @@ struct HourLine: View {
             Text(label)
                 .font(Look.printed(.caption2))
                 .foregroundStyle(.secondary)
-                .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                .inGutter()
                 .offset(y: -7)
                 .opacity(hideLabel ? 0 : 1)
             Rectangle().fill(Color(.separator)).frame(height: 0.5)
@@ -564,7 +592,7 @@ struct NowLine: View {
             Text(label)
                 .font(Look.printed(.caption2, .semibold))
                 .foregroundStyle(Look.now)
-                .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                .inGutter()
                 .padding(.trailing, 2)
             Circle().fill(Look.now).frame(width: 8, height: 8)
             Rectangle().fill(Look.now).frame(height: 1.5)
@@ -608,6 +636,7 @@ struct BlockTile: View {
     var past = false
     var height: CGFloat = 60
     var width: CGFloat = 200
+    @ScaledMetric(relativeTo: .footnote) private var hundred: CGFloat = 100  // the phone's text size, as Day.tileText takes it
 
     /// What you're timing or eating now: drawn in Friday's ink, as the Mac's Plan page draws a running timer.
     private var live: Bool { block.look == "running" || block.look == "eating" }
@@ -616,6 +645,7 @@ struct BlockTile: View {
         let paint = live ? Look.accent : Paint.of(block, in: s)
         let t = live || block.look != nil ? Day.TileLook() : Day.tileLook(block, solid: Look.worn.blocks == "Solid")  // as the Mac draws its kind
         let words = t.solid ? Look.onSolid : Look.ink
+        let text = Day.tileText(height: Double(height), width: Double(width), grown: Double(hundred) / 100)
         HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(t.stripe ? paint : .clear).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
@@ -628,14 +658,14 @@ struct BlockTile: View {
                     }
                     // the title takes the lines the tile has, the line under it one (11 Dec: "squished")
                     Text(block.title)
-                        .font(.system(size: height < 30 || width < 84 ? 11.5 : 13, weight: .semibold))
+                        .font(.system(size: text.title, weight: .semibold))
                         .strikethrough(t.struck)
                         .foregroundStyle(t.faded ? Color.secondary : words)
-                        .lineLimit(height < 44 ? 1 : max(2, Int((height - 26) / 16)))
+                        .lineLimit(text.lines)
                         .minimumScaleFactor(width < 84 ? 0.85 : 1)
                 }
                 .layoutPriority(1)
-                if height >= 44 { second.foregroundStyle(t.solid ? AnyShapeStyle(Look.onSolid.opacity(0.72)) : AnyShapeStyle(.secondary)) }
+                if height >= 44 { second(text.time).foregroundStyle(t.solid ? AnyShapeStyle(Look.onSolid.opacity(0.72)) : AnyShapeStyle(.secondary)) }
             }
             .padding(.horizontal, 5)
             .padding(.vertical, height < 30 ? 1 : 4)
@@ -675,7 +705,7 @@ struct BlockTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         // all of it answers a tap or a hold: an unfilled one (not going, could fit here) is otherwise only its words
         .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .opacity(past ? 0.55 : block.itemId < 0 && block.look == nil ? 0.7 : 1)
+        .opacity(past ? 0.55 : block.isSending ? 0.7 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(said)
         .accessibilityIdentifier(block.look.map { "block.\($0)" } ?? "block")
@@ -683,7 +713,7 @@ struct BlockTile: View {
 
     /// The line under the title: its times; a sitting's with its length, as the Mac's; a timer counting up. One line
     /// always: where the whole doesn't fit, its shorter form ("1:05:32" for "Timing · 1:05:32", the start for 1–4pm).
-    @ViewBuilder private var second: some View {
+    private func second(_ size: Double) -> some View {
         Group {
             if block.look == "running", let since = Words.date(block.start, in: s.timezone) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in  // by the app's clock (a test's is shifted)
@@ -695,13 +725,13 @@ struct BlockTile: View {
                 fitted(["\(s.words.span(block.start, block.end)) · \(length)", length])
             } else if block.look == "eating" {
                 fitted(["Eating since \(s.words.clockTime(block.start))", "since \(s.words.clockTime(block.start))"])
-            } else if block.itemId < 0 {
+            } else if block.isSending {
                 fitted([phone.sendingWords.long, phone.sendingWords.short])
             } else {
                 fitted([s.words.span(block.start, block.end), s.words.clockTime(block.start)])
             }
         }
-        .font(.system(size: 11, design: .monospaced))
+        .font(.system(size: size, design: .monospaced))
     }
 
     /// The first of `forms` that fits on one line, else nothing.
@@ -776,17 +806,17 @@ struct BlockDetail: View {
                             }
                     }
                 }
-                Text("\(Words.longDay(Words.calendarDay(block.start))) · \(s.words.span(block.start, block.end))")
+                Text(s.words.cardTime(block))
                     .font(Look.printed(.subheadline)).foregroundStyle(.secondary)
                 if let event, event.ahead != true, let place = event.location?.nonEmpty {
                     Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
                 }
-                if block.end > now && block.look == nil && block.state == nil && block.itemId > 0
+                if block.end > now && block.look == nil && block.state == nil && block.itemId > 0 && !block.isAllDay
                     && block.itemId < Snapshot.aheadIDs {  // the way to move it, where it's done: on the calendar
                     Text("Hold it on the calendar to move it, or to change its length.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if block.itemId < 0 {
+                if block.isSending {
                     Text(phone.sendingWords.long).font(.subheadline).foregroundStyle(.secondary)
                 } else if let event, event.ahead == true {  // on your calendar, past Friday's weeks: as it is
                     aheadFacts(event)
@@ -810,7 +840,7 @@ struct BlockDetail: View {
                             }
                         }
                     } else if kind == "counted" {
-                        Button("Didn't do it? Plan it again") { Task { await phone.settle(block, done: false); dismiss() } }
+                        Button("Didn't do it? Plan it again") { dismiss(); Task { await phone.settle(block, done: false) } }
                             .font(.footnote)
                     } else if flexible && !past {
                         // large and first: what you came to the block for. Three never share a row (11 Dec: "Along-
@@ -853,7 +883,7 @@ struct BlockDetail: View {
                     actions(kind: kind, flexible: flexible, past: past, todo: todo, event: event)
                     if let series = event?.seriesId {
                         Button("Make this the last one") {
-                            Task { await phone.seriesFrom(block, seriesId: series, endHere: true); dismiss() }
+                            dismiss(); Task { await phone.seriesFrom(block, seriesId: series, endHere: true) }
                         }
                         .font(.footnote)
                     }
@@ -899,11 +929,11 @@ struct BlockDetail: View {
                 }
                 .presentationDetents([.medium, .large])
             }
-        } else if let name = event.calendar {
+        } else if let words = s.calendarWords(event) {
             HStack {
                 Text("Calendar")
                 Spacer()
-                Text(name + (event.calendarRepeat == true ? " · its repeat moves there" : "")).foregroundStyle(.secondary)
+                Text(words).foregroundStyle(.secondary)
             }
             .font(.subheadline)
         }
@@ -919,7 +949,7 @@ struct BlockDetail: View {
         let series = event?.seriesId ?? todo?.seriesId
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                if flexible && !past {
+                if Day.pinnable(kind) {
                     let loose = block.tentative == true || todo?.certainty == "tentative"
                     let looseButton = Button(loose ? "It will happen" : "Might not happen", systemImage: "cloud") {
                         Task { await phone.loosely(block.itemId, !loose) }
@@ -948,17 +978,17 @@ struct BlockDetail: View {
                     if whereToo {
                         Text("Delete it from \(event?.calendar ?? "your calendar") too?").font(.footnote)
                         HStack {
-                            Button("Only in Friday") { Task { await phone.seriesFrom(block, seriesId: series); dismiss() } }
+                            Button("Only in Friday") { dismiss(); Task { await phone.seriesFrom(block, seriesId: series) } }
                             Button("On your calendar too") {
-                                Task { await phone.seriesFrom(block, seriesId: series, fromCalendar: true); dismiss() }
+                                dismiss(); Task { await phone.seriesFrom(block, seriesId: series, fromCalendar: true) }
                             }
                         }
                     } else {
                         HStack {
-                            Button("Just this one") { Task { await phone.skip(block); dismiss() } }
+                            Button("Just this one") { dismiss(); Task { await phone.skip(block) } }
                             Button("From this one on") {
                                 if event?.calendarRepeat == true && event?.savesToCalendar == true { whereToo = true } else {
-                                    Task { await phone.seriesFrom(block, seriesId: series); dismiss() }
+                                    dismiss(); Task { await phone.seriesFrom(block, seriesId: series) }
                                 }
                             }
                         }
@@ -966,12 +996,12 @@ struct BlockDetail: View {
                 } else {
                     HStack {
                         if todo?.seriesId != nil && !block.isFixed {
-                            Button("Skip this one", systemImage: "forward.end") { Task { await phone.skip(block); dismiss() } }
+                            Button("Skip this one", systemImage: "forward.end") { dismiss(); Task { await phone.skip(block) } }
                         }
                         Spacer()
                         if block.itemId < Snapshot.aheadIDs {  // past Friday's weeks: not Friday's to delete yet
                             Button("Delete", systemImage: "trash") {  // no red: kept for now and overdue
-                                if series != nil { asking = true } else { Task { await phone.drop(block.itemId); dismiss() } }
+                                if series != nil { asking = true } else { dismiss(); Task { await phone.drop(block.itemId) } }
                             }
                         }
                     }
@@ -992,7 +1022,8 @@ struct BigButton: View {
 
     var body: some View {
         let content = VStack(spacing: 3) {
-            Label(label, systemImage: icon).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+            // one line, smaller where it doesn't fit (23 Dec, the audit: at large text sizes it ran past the edge)
+            Label(label, systemImage: icon).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
             Text(note).font(.caption2).multilineTextAlignment(.center).opacity(0.8).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1063,13 +1094,13 @@ struct Agenda: View {
         List {
             ForEach((0..<7).compactMap { Words.adding($0, to: today) }, id: \.self) { day in
                 Section {
-                    let rows = s.day(day, showing: showing, now: now)
+                    let rows = s.listed(day, showing: showing, now: now)
                     if rows.isEmpty { Text("Nothing planned.").foregroundStyle(.secondary) }
                     ForEach(rows) { block in
                         Button { opened = block } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 RoundedRectangle(cornerRadius: 2).fill(Paint.of(block, in: s)).frame(width: 4, height: 16)
-                                Text(s.words.span(block.start, block.end))
+                                Text(s.words.listTime(block))
                                     .font(Look.printed(.footnote)).foregroundStyle(.secondary)
                                     .lineLimit(1).minimumScaleFactor(0.75)
                                     .frame(width: 112, alignment: .leading)
@@ -1079,7 +1110,7 @@ struct Agenda: View {
                             }
                             .opacity(block.end <= now ? 0.5 : 1)
                         }
-                        .accessibilityLabel("\(s.words.span(block.start, block.end)), \(block.title)")
+                        .accessibilityLabel("\(s.words.listTime(block)), \(block.title)")
                         .listRowBackground(Look.leaf)
                     }
                 } header: {
@@ -1105,7 +1136,6 @@ struct DueMarks: View {
     let now: String
     let lanes: Bool
     let open: (Int) -> Void
-    @State private var ticked: Set<Int> = []
 
     struct Opened: Identifiable { let id: Int }
 
@@ -1150,7 +1180,7 @@ struct DueMarks: View {
     private func row(_ marked: [(shown: [Snapshot.Due], all: [Snapshot.Due], more: Int)]) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text("Due").font(Look.printed(.caption2)).foregroundStyle(.secondary)
-                .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                .inGutter()
                 .padding(.top, 4)
             ForEach(Array(marked.enumerated()), id: \.offset) { _, due in
                 VStack(alignment: .leading, spacing: 2) {
@@ -1175,22 +1205,20 @@ struct DueMarks: View {
     }
 
     private func line(_ d: Snapshot.Due) -> some View {
-        let late = d.due < now, done = ticked.contains(d.itemId)
+        let late = d.due < now
         return HStack(spacing: 6) {
-            Button {
-                ticked.insert(d.itemId)  // ticked at once; the Mac's answer takes it away
-                Task { await phone.done(d.itemId) }
-            } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 15))
+            // ticked, it goes from the dues at once (Phone.apply), and comes back undone or refused: nothing of its own to
+            // keep (23 Dec, the audit: after Undo the line stayed crossed out, its circle dead)
+            Button { Task { await phone.done(d.itemId) } } label: {
+                Image(systemName: "circle").font(.system(size: 15))
                     .foregroundStyle(late ? Look.now : Color.secondary)
                     .frame(minWidth: 28, minHeight: 28)
             }
             .buttonStyle(Pressable())
-            .disabled(done)
             .accessibilityLabel("Mark \(d.title) done")
             Button { open(d.itemId) } label: {
                 HStack(spacing: 6) {
-                    Text(d.title).font(.footnote.weight(.medium)).strikethrough(done).lineLimit(1)
+                    Text(d.title).font(.footnote.weight(.medium)).lineLimit(1)
                         .foregroundStyle(late ? Look.now : Look.ink)
                     Text(Day.dueAt(d, s.words)).font(Look.printed(.caption2)).foregroundStyle(.secondary)
                 }
@@ -1202,28 +1230,38 @@ struct DueMarks: View {
     }
 }
 
+/// All-day events over the day's hours, each opened by a tap (23 Dec, the audit: they were words alone, so one couldn't
+/// be changed or deleted on the phone); with two days shown, one on only one of them says which.
 struct AllDayRow: View {
-    let events: [Snapshot.Event]
+    let s: Snapshot
+    let days: [String]
+    let showing: Showing
+    @Binding var opened: Snapshot.Block?
 
     var body: some View {
+        let events = s.allDay(days, showing: showing).compactMap(Snapshot.block(of:))
         if !events.isEmpty {
             HStack(alignment: .top, spacing: 6) {
                 Text("all-day").font(Look.printed(.caption2)).foregroundStyle(.secondary)
-                    .frame(width: DayTimeline.gutter - 10, alignment: .trailing)
+                    .inGutter()
                 VStack(spacing: 3) {
-                    ForEach(events, id: \.id) { event in
-                        let paint = Paint.color(event.paint ?? "graphite")
-                        HStack(spacing: 0) {
-                            Rectangle().fill(paint).frame(width: 3)
-                            Text(event.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).padding(.horizontal, 6)
-                            Spacer(minLength: 0)
+                    ForEach(events) { event in
+                        let paint = Paint.of(event, in: s), title = s.allDayTitle(event, among: days)
+                        Button { opened = event } label: {
+                            HStack(spacing: 0) {
+                                Rectangle().fill(paint).frame(width: 3)
+                                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 6)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(minHeight: 22)  // more with a larger text size
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .contentShape(Rectangle())
                         }
-                        .frame(height: 22)
-                        .background(paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .opacity(event.id < 0 ? 0.7 : 1)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("all-day, \(event.title)")
+                        .buttonStyle(Pressable())
+                        .opacity(event.isSending ? 0.7 : 1)
+                        .accessibilityLabel("all-day, \(title)")
                         .accessibilityIdentifier("allday")
                     }
                 }
