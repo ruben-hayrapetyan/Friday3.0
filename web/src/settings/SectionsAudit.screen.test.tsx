@@ -194,6 +194,17 @@ describe("Repeating", () => {
   })
 })
 
+describe("a note about you", () => {
+  it("forgotten is said so", async () => {
+    // answered with "Friday will remember that"
+    await friday.c("settings_set", { key: "notes", value: ["Quizzes are in class"] })
+    const { user } = await openFriday("/rules")
+    await user.click(await screen.findByRole("button", { name: "Forget: Quizzes are in class" }))
+    expect(await screen.findByText("Note forgotten")).toBeTruthy()
+    expect(screen.queryByText("Friday will remember that")).toBeNull()
+  })
+})
+
 describe("Calendars", () => {
   const group = (name: string) => screen.findByRole("group", { name: `${name} on your calendar` })
 
