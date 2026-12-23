@@ -516,6 +516,23 @@ def test_the_keys_copy_for_debian_goes_even_when_the_build_fails(setup: dict[str
     assert not (setup["repo"] / "Linux" / "app_keys.json").exists()
 
 
+def test_a_release_that_stops_here_stops_the_build_on_debian_and_waits_for_it_to_clean_up(
+    setup: dict[str, Path],
+) -> None:
+    """23 Dec, the second look: only the shell around remote-run was told to stop. The build went on for half an hour,
+    the app keys' copy with it, and brought its files back into Linux/build, over whatever was built there since."""
+    (setup["tmp"] / "verdict").write_text("Invalid")  # Apple says no while debian is still building
+    (setup["bin"] / "remote-run").write_text(f"""#!/bin/sh
+trap 'kill $!; sleep 1; echo "cleaned up" > "{setup["tmp"]}/ended.txt"; exit 130' TERM
+sleep 12 & wait
+echo "went on" > "{setup["tmp"]}/ended.txt"
+""")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "didn't notarize it" in done.stderr, done.stderr
+    assert (setup["tmp"] / "ended.txt").exists() and (setup["tmp"] / "ended.txt").read_text() == "cleaned up\n"
+    assert not (setup["repo"] / "Linux" / "app_keys.json").exists()
+
+
 def test_a_train_takes_only_what_a_train_can(setup: dict[str, Path]) -> None:
     """What came after --train was dropped unread."""
     two_lines(setup)

@@ -65,7 +65,13 @@ else FILE_NAME="Friday-$SHOWN" VOLUME="Friday $SHOWN"; fi
 WORK="$(mktemp -d)"
 LINUX_PID=""
 LINUX_KEYS=("$REPO/Linux/app_keys.json" "$REPO/Linux/google_client.json")  # copies for debian, only while this runs
-trap 'if [ -n "$LINUX_PID" ]; then kill "$LINUX_PID" 2>/dev/null; fi; rm -f "${LINUX_KEYS[@]}"; rm -r "$WORK"' EXIT
+stop_linux() {  # remote-run itself, so it stops the build on debian and removes its copy there, the app keys in it
+  [ -n "$LINUX_PID" ] || return 0
+  pkill -TERM -P "$LINUX_PID" 2>/dev/null || true
+  for _ in {1..30}; do kill -0 "$LINUX_PID" 2>/dev/null || return 0; sleep 1; done
+  kill "$LINUX_PID" 2>/dev/null || true
+}
+trap 'stop_linux; rm -f "${LINUX_KEYS[@]}"; rm -r "$WORK"' EXIT
 TRAIN="" TRAIN_COMMIT=""
 if [ "$NOTES" = "--train" ]; then
   TRAIN="${3:-}"
