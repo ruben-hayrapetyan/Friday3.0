@@ -271,7 +271,7 @@ function MacPlan() {
   // Why there's no calendar, as the Mac app last said (23 Dec, the audit: with Calendars refused the switch said On,
   // and nothing came). Asked again while the box is open: the Mac app looks at the plan each minute.
   const plan = useQuery({ queryKey: ["mac_plan"], queryFn: () => query("mac_plan"), enabled: on, refetchInterval: 20_000 }).data
-  const problem = on ? (plan as { problem?: string | null } | undefined)?.problem : null
+  const problem = on ? plan?.problem : null
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>

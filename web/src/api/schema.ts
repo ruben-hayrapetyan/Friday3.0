@@ -990,6 +990,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/mac_plan_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Why the Mac app can't keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch */
+        post: operations["mac_plan_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/mac_sync": {
         parameters: {
             query?: never;
@@ -7897,6 +7914,38 @@ export interface components {
              * @default []
              */
             blocks?: components["schemas"]["MacPlanBlock"][];
+            /** Problem */
+            problem?: string | null;
+        };
+        /**
+         * MacPlanReport
+         * @description From Friday's Mac app: why it can't keep the "Friday" calendar (macOS said no, no account takes one), in words;
+         *     none once it can.
+         */
+        MacPlanReport: {
+            /** Problem */
+            problem?: string | null;
+        };
+        /** MacPlanReportResult */
+        MacPlanReportResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
         };
         /** MacReminder */
         MacReminder: {
@@ -10115,7 +10164,7 @@ export interface components {
         /**
          * RemindersSyncInput
          * @description Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS
-         *     didn't let it read them, `missing` when the app isn't on this Mac.
+         *     didn't let it read them, `missing` when the app isn't on this Mac, `failed` when it didn't answer.
          */
         RemindersSyncInput: {
             /**
@@ -10144,6 +10193,11 @@ export interface components {
              * @default false
              */
             missing?: boolean;
+            /**
+             * Failed
+             * @default false
+             */
+            failed?: boolean;
         };
         /** RemindersSyncResult */
         RemindersSyncResult: {
@@ -16308,6 +16362,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mac_plan_report: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MacPlanReport"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacPlanReportResult"];
                 };
             };
             /** @description Validation Error */
