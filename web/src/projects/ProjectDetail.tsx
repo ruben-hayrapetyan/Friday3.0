@@ -17,6 +17,7 @@ import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { Bar, PROJECT_STATUS, type Project, projectPct, StatusTag, TagMenu, TONE, useTag } from "./parts"
 import { Timeline } from "./Timeline"
+import { doneWords } from "@/projects-v2/model"
 import { usePopupStrip } from "@/projects-v2/Rows"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
 import { Renamable } from "@/projects-v2/Rename"
@@ -273,7 +274,7 @@ function AddingStep({ title }: { title: string }) {
 function Step({ step, linked, first, last, next, later, note, onMove }: { step: Item; linked?: boolean; first: boolean; last: boolean; next: string | null; later: string | null; note: string | null; onMove: (by: number) => void }) {
   const { today, layout } = useShell()
   const plannedWhen = usePlannedWhen()
-  const done = useCommand("done", { label: () => `${step.title}: done` })
+  const done = useCommand("done", { label: (o) => doneWords(step.title, o.result.finished_project) })
   const reopen = useCommand("reopen", { label: () => "Open again" })
   const edit = useCommand("edit", { label: () => "Saved" })
   // renamed, the step's new name shows at once (7 Dec: on a busy machine it waited for the server's answer)

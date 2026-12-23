@@ -51,7 +51,7 @@ export function Deadlines({ rows, today, opened, early, onOpen }: { rows: Row[];
 
 function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; early: number; lit: boolean; onOpen: () => void }) {
   const { color } = useLook()
-  const done = useCommand("done", { label: (o) => `${o.result.item.title}: done` })
+  const done = useCommand("done", { label: (o) => doneWords(o.result.item.title, o.result.finished_project) })
   // A step ticked is done in the row's own data at once (now/instant.ts), so Undo or a refusal brings it back (23 Dec,
   // the audit: a list of the ticked kept here never let one go)
   const step = r.steps.find((s) => !s.done)

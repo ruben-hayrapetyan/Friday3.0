@@ -16,6 +16,7 @@ from friday.api.commands import (
     DependInput,
     DoneInput,
     EditInput,
+    ItemDone,
     ItemRef,
     ItemResult,
     OccurrenceChange,
@@ -574,12 +575,12 @@ def reopen_project_of(ctx: Ctx, step_id: int) -> None:
 
 
 @command("done", affects_plan=True)
-def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
+def done(ctx: Ctx, inp: DoneInput) -> ItemDone:
     """Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone."""
     return finish(ctx, inp.id, inp.actual_min, done_said(ctx, inp.at))
 
 
-def finish(ctx: Ctx, item_id: int, actual_min: int | None = None, when: float | None = None) -> ItemResult:
+def finish(ctx: Ctx, item_id: int, actual_min: int | None = None, when: float | None = None) -> ItemDone:
     """An item done `when` it was, as seconds since 1970; None, now. Ticked off while the Mac slept, it was done then
     (23 Dec, the audit: Monday evening's was done on Tuesday morning, late for its due, its timer run all night)."""
     item = require_item(ctx, item_id)
@@ -612,9 +613,14 @@ def finish(ctx: Ctx, item_id: int, actual_min: int | None = None, when: float | 
     finished = set_status(ctx, item_id, "done", completed)
     back_to_its_app(ctx, item_id, "done")
     finish_open_steps(ctx, item_id, when)
+    over = None
     if (project := last_step_finished(ctx, item_id)) is not None:
-        finish(ctx, project, when=when)  # its last step: the project is done too, undone with it (proposal (h))
-    return ItemResult(item=item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(item_id, 0)))
+        # its last step: the project is done too, undone with it (proposal (h))
+        with_it = finish(ctx, project, when=when)
+        # a project inside another isn't one under Finished: said once the one at the top is
+        over = with_it.finished_project or (with_it.item.title if with_it.item.parent_id is None else None)
+    shown = item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(item_id, 0))
+    return ItemDone(item=shown, finished_project=over)
 
 
 def finish_open_steps(ctx: Ctx, item_id: int, when: float | None = None) -> None:

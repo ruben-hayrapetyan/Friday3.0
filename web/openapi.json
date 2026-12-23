@@ -19383,7 +19383,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/ItemResult"
+      "$ref": "#/components/schemas/ItemDone"
      },
      "provisional": {
       "anyOf": [
@@ -23146,6 +23146,30 @@
      "depends_on"
     ],
     "title": "ItemDetail"
+   },
+   "ItemDone": {
+    "properties": {
+     "item": {
+      "$ref": "#/components/schemas/ItemOut"
+     },
+     "finished_project": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished Project"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "item"
+    ],
+    "title": "ItemDone"
    },
    "ItemIds": {
     "properties": {

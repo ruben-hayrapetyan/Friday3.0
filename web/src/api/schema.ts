@@ -5804,7 +5804,7 @@ export interface components {
         DoneResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["ItemResult"];
+            result: components["schemas"]["ItemDone"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;
@@ -7047,6 +7047,12 @@ export interface components {
             note?: string | null;
             /** Cut */
             cut?: string | null;
+        };
+        /** ItemDone */
+        ItemDone: {
+            item: components["schemas"]["ItemOut"];
+            /** Finished Project */
+            finished_project?: string | null;
         };
         /** ItemIds */
         ItemIds: {
