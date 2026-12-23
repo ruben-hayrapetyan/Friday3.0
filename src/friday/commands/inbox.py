@@ -5,6 +5,7 @@ loop (`commands/fetching.py`), never in a request.
 
 import hashlib
 import json
+import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -321,6 +322,12 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
         typed = keep.get("title") != json.loads(suggestion["input"]).get("title")  # a name you typed is yours
         if "title" in keep and not typed and not source_named_it(ctx, suggestion, item.title):
             del keep["title"]  # your name for it stays (9 Nov: "Chem 2090 Problem Set 11" became the mail's "PS11")
+        if suggestion["command"] == "edit" and is_todo_app(calendar):
+            # a to-do app owns these too (its docstring); your own notes on it stay yours, as a name you gave it does
+            keep |= {k: v for k, v in fields.items() if k == "firmness"}
+            had = source_said(ctx.conn, suggestion["raw_input_id"]).get("notes")
+            if "notes" in fields and (item.notes or "").strip() == (had or "").strip():
+                keep["notes"] = fields["notes"]
         if whole and item.series_id is not None and item.occurrence_date and suggestion["command"] == "edit":
             keep["from_date"] = item.occurrence_date
         return edit(ctx, EditInput(id=target, **keep)).item.id
@@ -349,6 +356,26 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
 
 
 CALENDARS = ("ics", "gcal", "mac")
+
+
+def is_todo_app(kind: str | None) -> bool:
+    from friday.integrations.sync import is_integration  # the sync runs commands: imported here, not at the top
+
+    return kind is not None and is_integration(kind)
+
+
+def source_said(conn: sqlite3.Connection, raw_id: int) -> dict[str, Any]:
+    """What a source said of a to-do as you have it: each field as it last came in (one set aside as the same as yours
+    said it too)."""
+    said: dict[str, Any] = {}
+    for s in rows(
+        conn,
+        "SELECT input FROM suggestions WHERE raw_input_id = ? AND (status = 'accepted' "
+        "OR (status = 'superseded' AND duplicate_of IS NOT NULL)) ORDER BY id",
+        [raw_id],
+    ):
+        said |= json.loads(s["input"])
+    return said
 
 
 def source_named_it(ctx: Ctx, suggestion: dict[str, Any], title: str) -> bool:

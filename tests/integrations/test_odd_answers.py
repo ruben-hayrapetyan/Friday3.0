@@ -4,6 +4,7 @@ service's own odd answer ("answer"), never a crash or a to-do made from half of 
 is "down"; a connector made without its token says where to make one; and a cursor that never ends stops."""
 
 from collections.abc import Callable
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -144,7 +145,7 @@ PAGED: list[tuple[Harness, Callable[[], Any]]] = [
 def test_a_list_paged_one_by_one_stops_after_a_hundred_pages(h: Harness, make: Callable[[], Any]) -> None:
     fake = make()
     for n in range(103):
-        h.add(fake, f"Task {n}", "2026-11-02")
+        h.add(fake, f"Task {n}", (date.today() + timedelta(days=7)).isoformat())  # in the days Canvas is asked for
     assert len(sync.CONNECTORS[h.kind](h.token, h.fields, fake.transport).read()) == 100
 
 

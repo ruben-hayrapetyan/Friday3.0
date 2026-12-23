@@ -32,6 +32,8 @@ class FakeGraph(FakeService):
         self.ids = itertools.count(1)
         self.codes: dict[str, str] = {}  # a sign-in's code → its PKCE challenge
         self.messages: dict[str, dict[str, Any]] = {}  # Outlook's inbox, newest last
+        self.mail_page = 1000  # the most messages Graph lists at once
+        self.attached: dict[str, list[dict[str, Any]]] = {}  # a message's files, when not the one syllabus
         self.issued = 1
 
     def add(self, title: str, due: str | None = None, in_list: str = "L-tasks", body: str = "") -> str:
@@ -89,8 +91,12 @@ class FakeGraph(FakeService):
             since = params["$filter"].removeprefix("receivedDateTime ge ")
             found = sorted((m for m in self.messages.values() if m["receivedDateTime"] >= since),
                            key=lambda m: m["receivedDateTime"], reverse=True)  # fmt: skip
-            return httpx.Response(200, json={"value": [{"id": m["id"], "conversationId": m["conversationId"]}
-                                                       for m in found[: int(params["$top"])]]})  # fmt: skip
+            skip, size = int(params.get("$skip", 0)), min(int(params["$top"]), self.mail_page)
+            listed: dict[str, Any] = {"value": [{"id": m["id"], "conversationId": m["conversationId"]}
+                                                for m in found[skip : skip + size]]}  # fmt: skip
+            if skip + size < len(found):
+                listed["@odata.nextLink"] = str(request.url.copy_merge_params({"$skip": skip + size}))
+            return httpx.Response(200, json=listed)
         if method == "GET" and path.startswith("/me/messages/"):
             parts = path.strip("/").split("/")
             message = self.messages.get(parts[2])
@@ -100,7 +106,8 @@ class FakeGraph(FakeService):
                 return httpx.Response(200, json=message)
             pdf = {"id": "att-1", "name": "Syllabus.pdf", "contentType": "application/pdf", "size": 1200}
             if len(parts) == 4:
-                return httpx.Response(200, json={"value": [pdf] if message["hasAttachments"] else []})
+                files = self.attached.get(parts[2], [pdf] if message["hasAttachments"] else [])
+                return httpx.Response(200, json={"value": files})
             return httpx.Response(200, json=pdf | {"contentBytes": "JVBERi0xLjQ="})
         if method == "GET" and path == "/me/todo/lists":
             return httpx.Response(200, json={"value": self.lists})
@@ -129,8 +136,8 @@ class FakeGraph(FakeService):
         return {k: v for k, v in t.items() if k != "list"}
 
 
-def _move(fake: FakeGraph, task: str, due: str) -> None:
-    fake.tasks[task]["dueDateTime"] = {"dateTime": f"{due[:10]}T00:00:00.0000000", "timeZone": "UTC"}
+def _move(fake: FakeGraph, task: str, due: str | None) -> None:
+    fake.tasks[task]["dueDateTime"] = due and {"dateTime": f"{due[:10]}T00:00:00.0000000", "timeZone": "UTC"}
 
 
 HARNESS = Harness(
@@ -141,6 +148,7 @@ HARNESS = Harness(
     move=_move,
     rename=lambda fake, task, title: fake.tasks[task].update(title=title),
     finish=lambda fake, task: fake.tasks[task].update(status="completed"),
+    open_again=lambda fake, task: fake.tasks[task].update(status="notStarted"),
     is_done=lambda fake, task: fake.tasks[task]["status"] == "completed",
     two_way=True,
     lengths=False,

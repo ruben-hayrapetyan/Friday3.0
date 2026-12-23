@@ -26,7 +26,7 @@ class FakeMacThings(FakeMacReminders):
         return [self.list_name]  # Things' lists by title, as ThingsBridge sends them
 
 
-def _move(fake: FakeMacThings, tid: str, due: str) -> None:
+def _move(fake: FakeMacThings, tid: str, due: str | None) -> None:
     fake.reminders[tid]["due"] = due
 
 
@@ -38,6 +38,7 @@ HARNESS = Harness(
     move=_move,
     rename=lambda fake, tid, title: fake.reminders[tid].update(title=title),
     finish=lambda fake, tid: fake.reminders[tid].update(completed=True),
+    open_again=lambda fake, tid: fake.reminders[tid].update(completed=False),
     is_done=lambda fake, tid: fake.reminders[tid]["completed"],
     two_way=True,
     lengths=False,

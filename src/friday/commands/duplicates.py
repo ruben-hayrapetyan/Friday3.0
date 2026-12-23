@@ -174,6 +174,8 @@ def real_changes(conn: sqlite3.Connection, item_id: int, fields: dict[str, Any],
             continue
         if key in item and value == item[key]:
             continue
+        if value is None and not (stored if key in TIMES else item.get(key)):
+            continue  # a due taken away there, that yours hasn't got (23 Dec)
         if key == "duration_min" and item["duration_units"] and value == item["duration_units"] * 15:
             continue
         out[key] = value

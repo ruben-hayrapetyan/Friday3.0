@@ -72,9 +72,10 @@ class Harness:
     token: str
     fake: Callable[[str], FakeService]  # a fresh fake that accepts this token
     add: Callable[..., str]  # (fake, title, due=None, minutes=None) → its id there
-    move: Callable[[Any, str, str], None]  # (fake, id, new due) as edited there
+    move: Callable[[Any, str, str | None], None]  # (fake, id, new due) as edited there; None: its due taken away
     rename: Callable[[Any, str, str], None]  # (fake, id, new title)
     finish: Callable[[Any, str], None]  # completed (or deleted) there
+    open_again: Callable[[Any, str], None]  # a completed one ticked back there
     is_done: Callable[[Any, str], bool]  # done there now?
     two_way: bool = True
     lengths: bool = False  # the service keeps a length

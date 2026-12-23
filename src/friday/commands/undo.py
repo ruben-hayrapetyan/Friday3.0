@@ -5,6 +5,7 @@ from typing import Any
 
 from friday.api.commands import Changed, UndoInput
 from friday.commands.eventwrites import put_back
+from friday.commands.items import back_to_its_app
 from friday.commands.registry import Ctx, command
 from friday.commands.writer import LaterCommands, StaleUndo
 from friday.core.db import one
@@ -34,6 +35,16 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
                and (c.get("after") or {}).get("status") == "dropped"}  # fmt: skip
     for item_id in sorted({c["after"]["item_id"] for c in sent} | (dropped if sent else set())):
         put_back(ctx, item_id)
+    # The to-do app an item came from is told, as when you open it again (or finish it) by hand (23 Dec, the audit: a
+    # done undone here still went out, or had gone, and the next read ticked it off here again)
+    ticked: dict[int, tuple[bool, bool]] = {}  # each item whose being done changed: was it, was it after
+    for c in changes:
+        if c["table"] == "items" and c["op"] == "update" and "status" in (c.get("after") or {}):
+            item, was, then = int(c["key"]["id"]), c["before"]["status"] == "done", c["after"]["status"] == "done"
+            ticked[item] = (ticked.get(item, (was, then))[0], then)
+    for item, (was, then) in sorted(ticked.items()):
+        if was != then:
+            back_to_its_app(ctx, item, "done" if was else "reopen")
     # The log isn't undo data, so these two marks are kept by hand.
     ctx.conn.execute("UPDATE command_log SET undone_by = ? WHERE id = ?", [ctx.command_id, inp.command_id])
     if logged["command"] == "undo":
