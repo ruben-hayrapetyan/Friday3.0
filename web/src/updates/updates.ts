@@ -23,6 +23,9 @@ export function useUpdates() {
     queryKey: KEY,
     queryFn: () => query("update_status"),
     refetchInterval: (q) => (q.state.data && BUSY.has(q.state.data.state) ? 1000 : false),
+    // with the window closed too ("You can close this and keep working"): this page hands the update over once it's here,
+    // and stopping while hidden left it waiting for the next time you opened Friday, to restart in front of you (23 Dec)
+    refetchIntervalInBackground: true,
   })
 }
 
