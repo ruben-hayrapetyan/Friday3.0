@@ -20,7 +20,7 @@ from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
-from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, status_of
+from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, out_of_credit, status_of
 from friday.core.settings import minutes_of, to_json
 from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.ingest import extract, ics, llm
@@ -484,7 +484,8 @@ def provider_down(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     unreachable = type(error).__name__ in ("APIConnectionError", "APITimeoutError")
     about_model = status in (400, 404) and "model" in str(error)  # a retired model, or a request it won't take
-    return unreachable or about_model or status in (401, 403, 429) or (status or 0) >= 500
+    unpaid = out_of_credit(status, str(error))  # it reads the mail once the account is topped up
+    return unreachable or about_model or unpaid or status in (401, 403, 429) or (status or 0) >= 500
 
 
 def gone_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bool]]:
