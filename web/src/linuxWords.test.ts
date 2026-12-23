@@ -12,7 +12,7 @@ const files = import.meta.glob(["./**/*.tsx", "./**/*.ts", "!./**/*.test.ts", "!
   eager: true,
 }) as Record<string, string>
 
-const A_MAC = /\b([Tt]his|[Yy]our|[Tt]he) Mac\b(?! app)|\bmacOS\b|\bmenu bar\b|\bSystem Settings\b|[⌘⌥⌃⇧]/
+const A_MAC = /\b([Tt]his|[Yy]our|[Tt]he) Mac\b|\bMac app\b|\bmacOS\b|\bmenu bar\b|\bSystem Settings\b|[⌘⌥⌃⇧]/
 const SAYS_IT = new Set(["computerWords", "keyWords", "thisComputer"])
 const ASKS = /\b(linux|onLinux|useOnLinux|inMacApp|onMac|onAMac|here)\b/i
 
@@ -20,10 +20,11 @@ const ASKS = /\b(linux|onLinux|useOnLinux|inMacApp|onMac|onAMac|here)\b/i
 const ONLY_A_MACS: Record<string, [string[], string]> = {
   "lib/shortcuts.ts": [["⌘", "⌥", "⌃", "⇧"], "the caps themselves, which asCaps names"],
   "settings/AiConnect.tsx": [["Anthropic's. Through Claude Code on this Mac", "On this Mac", "Claude Code on this Mac"], "said through computerWords where they're drawn"],
-  "settings/Calendars.tsx": [[". For Google's, add your account to the Mac in"], "the Mac's calendars, none yet: Linux shows them only once it has some"],
+  "settings/Calendars.tsx": [["These appear once the Mac app runs", ". For Google's, add your account to the Mac in"], "the Mac's calendars, none yet: Linux shows them only once it has some"],
   "settings/Integrations.tsx": [["The Mac app reads every calendar", "Calendars on this Mac", "Friday reads every calendar in your Mac", "Add an account to this Mac", "In System Settings"], "the Mac's calendars: MacCalendars says Linux's own first"],
   "settings/MacAccounts.tsx": [["On this Mac"], "byAccount's own default; the page gives it the computer's"],
   "settings/Phone.tsx": [["Point your iPhone's camera"], "the iPhone app, which a Mac's Friday offers"],
+  "settings/TokenIntegration.tsx": [["Your lists show here once Friday's Mac app has read"], "Apple Reminders and Things, which Linux doesn't offer"],
   "settings/gallery.ts": [
     ["Paste it here. If Deputy", "In the Homebase app", "Friday then reads your shifts", "Calendars on this Mac", "Every calendar your Mac has", "Select everything in the editor", "macOS asks once", "Have Things 3 on this Mac"],
     "said through computerWords or keyWords where they're drawn, or onThisComputer's, or Apple Reminders' and Things'",

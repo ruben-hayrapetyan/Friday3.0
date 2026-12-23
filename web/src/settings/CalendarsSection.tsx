@@ -128,7 +128,7 @@ export function CalendarsSection() {
       <AroundEvents kinds={settings.event_kinds as Record<string, Gap>} onSave={(value) => save({ key: "event_kinds", value })} />
       <Field name="Your calendars" note={keyWords("Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).", linux)}>
         {reading.length === 0 ? (
-          <span className="fr-kicker">{linux ? "Your calendars appear here once Google or a calendar link is connected (Settings → Integrations)." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
+          <span className="fr-kicker">{linux ? "Google’s calendars and this computer’s are listed here once connected (Settings → Integrations). Everything in a calendar link is planned around." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
         ) : (
           groups.map(([label, list]) => (
             <Fragment key={label ?? "all"}>
