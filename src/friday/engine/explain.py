@@ -248,7 +248,7 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
     if item.cutoff_utc is not None and start >= item.cutoff_utc:
         return "Past the last day it can be done late"
     if problem.core[s]:
-        return "Sleep"
+        return night_reason(problem, start, int(grid.end[s]))
     if problem.blocked[s]:
         busy = [f for f in problem.fixed if f.blocks_time and f.blocked_lo < grid.end[s] and f.blocked_hi > start]
         return f"Busy: {event_name(busy[0])}" if busy else "Busy"
@@ -259,6 +259,17 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
         if rule.has_forbid and rule.applies(item) and rule.forbids(item, s):
             return rule.reason
     return "Not allowed there"
+
+
+def night_reason(problem: Problem, start: int, end: int) -> str:
+    """What the night's closed time is there: after "Done with work" the evening is yours, and after waking it's your
+    morning routine (23 Dec, the audit: all of it was called "Sleep")."""
+    night = next((n for n in problem.nights.values() if n.core[0] < end and n.core[1] > start), None)
+    if night is None:
+        return "Sleep"
+    if night.done_utc is not None and start < night.bedtime_utc + night.margin_min:
+        return "You're done with work tonight"
+    return "Your morning routine" if start >= night.wake_utc else "Sleep"
 
 
 def event_name(f: FixedOcc) -> str:
