@@ -153,13 +153,14 @@ def read(finish: Finish, nights: Sequence[Night], events: Sequence[Event]) -> Ho
     )
 
 
-def summarize(hows: Sequence[How], margins: Mapping[str, int]) -> Summary:
-    """The finishes' patterns and what each would change; `margins` are each evening's margin now."""
+def summarize(hows: Sequence[How], margins: Mapping[str, int], unanswered: Sequence[How] | None = None) -> Summary:
+    """The finishes' patterns and what each would change; `margins` are each evening's margin now, `unanswered` the
+    finishes since you last said yes to later nights (all of them when left out)."""
     counts: dict[str, int] = {}
     for how in hows:
         for way in how.ways:
             counts[way] = counts.get(way, 0) + 1
-    return Summary(list(hows), later_nights(hows, margins), counts)
+    return Summary(list(hows), later_nights(hows if unanswered is None else unanswered, margins), counts)
 
 
 def later_nights(hows: Sequence[How], margins: Mapping[str, int]) -> LaterNights | None:

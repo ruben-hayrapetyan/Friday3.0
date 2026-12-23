@@ -5,7 +5,7 @@ Replans are reproducible from a saved snapshot: nothing after this point reads t
 
 import json
 import sqlite3
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from statistics import median
@@ -99,6 +99,7 @@ class Snapshot:
     last_command_id: int  # the newest command this snapshot has seen
     multipliers: dict[str, float] = field(default_factory=dict)  # learned θ in effect (DESIGN §21.8)
     profile_version: int = 0  # 0: nothing learned yet
+    weighed: dict[str, float] = field(default_factory=dict)  # each rule's weight now over the one you set (`weighed`)
     cold_once: bool = False  # the next solve starts afresh, not from the current plan (a picked other way)
     last_quotas: dict[int, dict[int, int]] = field(default_factory=dict)  # the current plan's weekly shares, by item
     spacing: Spacing | None = None  # how the current plan kept repeats apart (None: it didn't save it, or no plan)
@@ -165,8 +166,10 @@ def take_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> S
 def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snapshot:
     from friday.planner.holds import held  # it builds PinRows, defined here
 
-    settings = with_learned_energy(conn, load_settings(conn, user_id), user_id)
+    yours = load_settings(conn, user_id)
+    settings = with_learned_energy(conn, yours, user_id)
     settings = with_rule_wins(conn, with_picked_way(conn, now_utc, settings, user_id), user_id)
+    theta = learned(conn, now_utc, settings, user_id)
     plan = current_plan(conn, user_id)
     plan_blocks = (
         tuple(
@@ -238,7 +241,8 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         any_time=frozenset(kv_get(conn, "steps_any_time", [], user_id) or [])
         | frozenset(v for v in (kv_get(conn, "project_rest", {}, user_id) or {}).values() if v),
         step_waits=steps.read(kv_get(conn, steps.KEY, {}, user_id)),
-        **learned(conn, now_utc, settings, user_id),
+        **theta,
+        weighed=weighed(yours, settings, theta.get("multipliers", {})),
         vacations=vacations,
         paused=paused,
         log_since_plan=log_since(conn, json.loads(plan["report"]).get("last_command_id", 0) if plan else 0, user_id),
@@ -518,6 +522,25 @@ def learned(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], us
         effect = np.exp(np.clip(np.array(state["h"]) @ loadings(rules), -5, 5))
         theta = {r: t * float(e) for r, t, e in zip(rules, theta.values(), effect, strict=True)}
     return {"multipliers": theta, "profile_version": int(found["version"])}
+
+
+def weighed(yours: dict[str, Any], settings: dict[str, Any], theta: dict[str, float]) -> dict[str, float]:
+    """What each rule's weight as you set it is multiplied by in the plan being made: a picked way's and "Which should
+    win?" factors, times what's learned; only those that aren't 1. A plan's points hold it, and learning wants them at
+    the weights you set (learn/preferences.py), so each plan's report says it and what's learned from the plan divides
+    by it (23 Dec, the audit: every move made after you took what Friday had learned was read as if at your own
+    weights, and pulled the learned ones back)."""
+    set_by_you = {r.name: r.weight for r in yours["rules"]}
+    times = {r.name: r.weight / (set_by_you.get(r.name) or r.weight or 1.0) * theta.get(r.name, 1.0)
+             for r in settings["rules"]}  # fmt: skip
+    return {name: t for name, t in times.items() if t and abs(t - 1) > 1e-9}
+
+
+def at_your_weights(
+    totals: dict[str, int], rules: Iterable[str], scale: int, times: dict[str, float]
+) -> dict[str, float]:
+    """Each rule's points in a plan as they'd be at the weights you set: what learning compares plans by."""
+    return {r: totals.get(r, 0) / scale / times.get(r, 1.0) for r in rules}
 
 
 def day_overrides(conn: sqlite3.Connection, user_id: int) -> dict[date, dict[str, Any]]:

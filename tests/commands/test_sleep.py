@@ -570,3 +570,35 @@ def test_nights_on_a_break_that_keeps_no_sleep_teach_nothing(app: App) -> None:
         app.do("sleep_mark", kind="up", at=f"{morning}T08:30")
     out = app.do("sleep")
     assert (out["suggested"], out["changes"]) == (None, [])
+
+
+def test_back_to_bed_in_the_night_the_mornings_taps_work(app: App) -> None:
+    """23 Dec, the audit: after bed, up in the night and bed again, "I'm up" at 8am was answered "Good morning" and went
+    on being offered until late that evening, "Ready to work" never was, and the plan took 3am for your waking."""
+    on(app)
+    for kind, at in (("bed", "2026-10-18T23:00"), ("up", "2026-10-19T03:00"), ("bed", "2026-10-19T04:10")):
+        app.do("sleep_mark", kind=kind, at=at)
+    app.at("2026-10-19T08:00")
+    assert app.do("sleep")["next"] == "up"
+    app.do("sleep_mark", kind="up")
+    out = app.do("sleep")
+    assert (out["next"], out["up"], out["average_slept_min"]) == ("ready", "2026-10-19T08:00", 3 * 60 + 50)
+    sleep = take_snapshot(app.conn, app.now_utc).sleep
+    assert sleep is not None and sleep.woke_utc == app.now_utc
+    app.at("2026-10-19T08:30").do("sleep_mark", kind="ready")
+    assert app.do("sleep")["next"] is None
+
+
+def test_a_tap_and_a_nap_taken_back_say_the_time_they_showed(app: App) -> None:
+    """23 Dec, the audit: made in New York and removed once Friday was in Los Angeles, they said 8pm for 11pm."""
+    on(app)
+    app.do("sleep_mark", kind="bed", at="2026-10-18T23:00")
+    app.do("nap_start", at="2026-10-18T14:00")
+    app.do("nap_end", at="2026-10-18T14:30")
+    app.now_utc += 60
+    app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
+    out = app.do("sleep")
+    [night], [nap] = out["nights"], out["naps"]
+    assert (night["bed"], nap["start"]) == ("2026-10-18T23:00", "2026-10-18T14:00")
+    assert app.do("sleep_mark_remove", id=night["bed_id"])["message"] == "Removed good night at 11pm"
+    assert app.do("nap_remove", id=nap["id"])["message"] == "Removed the nap at 2pm"

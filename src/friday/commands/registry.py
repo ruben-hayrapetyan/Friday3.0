@@ -318,9 +318,11 @@ def dispatch(
         # New York time was read as 8:10pm in Vienna, the Mac there before the phone's changes were). Its moments are
         # kept in UTC as any, so only this command reads and says its times on that clock.
         settings = settings | {"time": settings["time"].model_copy(update={"timezone": zone})}
+    # said, the zone isn't worked out from where Friday has been
+    memo: dict[str, Any] = {} if zone is None else {"zones": []}
     with clock_set(settings["clock"]):  # every sentence it writes for you is on your clock
         if not spec.mutates or not spec.logged:
-            ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, solver=solver)
+            ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, memo=memo, solver=solver)
             return CommandResult(command_id=None, result=dump(spec.fn(ctx, inp)))
         if idempotency_key is not None:
             earlier = conn.execute(
@@ -330,7 +332,7 @@ def dispatch(
             if earlier:
                 return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True)
         return run_in_transaction(
-            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional
+            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional, memo
         )
 
 
@@ -345,6 +347,7 @@ def run_in_transaction(
     preview: bool | Literal["full"],
     idempotency_key: str | None,
     provisional: bool,
+    memo: dict[str, Any],
 ) -> CommandResult:
     begin_write(conn, spec.name)
     try:
@@ -358,7 +361,7 @@ def run_in_transaction(
             return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True)
         before = read_snapshot(conn, now_utc, user_id) if preview == "full" else None  # what it's compared with
         command_id = log_start(conn, spec, inp, now_utc, actor, user_id, None if preview else idempotency_key)
-        ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id)
+        ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id, memo=memo)
         written = conn.total_changes
         result = dump(spec.fn(ctx, inp))
         made = None

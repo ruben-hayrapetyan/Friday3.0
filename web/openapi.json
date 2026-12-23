@@ -43411,6 +43411,14 @@
       "type": "object",
       "title": "Note",
       "default": {}
+     },
+     "last_note": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Last Note",
+      "default": {}
      }
     },
     "additionalProperties": false,

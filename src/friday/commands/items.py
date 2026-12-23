@@ -49,7 +49,7 @@ from friday.commands.series import (
 )
 from friday.commands.series_days import move_from, moves_day
 from friday.commands.settings import write_setting
-from friday.commands.timer import stop_timer, stop_when_done, tapped_before, tapped_seconds
+from friday.commands.timer import done_said, stop_timer, stop_when_done, tapped_seconds
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
 from friday.core.items import FieldError, Item, amount_units, apply_preset, validate, with_defaults, would_create_cycle
@@ -571,26 +571,29 @@ def reopen_project_of(ctx: Ctx, step_id: int) -> None:
 @command("done", affects_plan=True)
 def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
     """Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone."""
-    item = require_item(ctx, inp.id)
+    return finish(ctx, inp.id, inp.actual_min, done_said(ctx, inp.at))
+
+
+def finish(ctx: Ctx, item_id: int, actual_min: int | None = None, when: float | None = None) -> ItemResult:
+    """An item done `when` it was, as seconds since 1970; None, now. Ticked off while the Mac slept, it was done then
+    (23 Dec, the audit: Monday evening's was done on Tuesday morning, late for its due, its timer run all night)."""
+    item = require_item(ctx, item_id)
     if item.status == "done":
         raise FieldError("id", "That's done already")
     if item.status == "dropped":  # audit, 8 Nov: a dropped one was marked done, and counted as finished work
         raise FieldError("id", "That one was dropped: open it again first if you did it after all")
-    if inp.actual_min is not None and inp.actual_min < 0:  # it taught Friday a negative length (audit, 12 Nov)
+    if actual_min is not None and actual_min < 0:  # it taught Friday a negative length (audit, 12 Nov)
         raise FieldError("actual_min", "the time it took can't be less than nothing")
-    # Ticked off while the Mac slept, it was done then (23 Dec, the audit: Monday evening's was done on Tuesday morning,
-    # late for its due, and a timer on it had run all night).
-    when = tapped_before(ctx, inp.at)
-    completed = ctx.now_text if when is None else format_utc(when)
-    stop_when_done(ctx, inp.id, when)
-    progress = progress_rows(ctx.conn, ctx.user_id).get(inp.id, [])
+    completed = ctx.now_text if when is None else format_utc(int(when // 60))
+    stop_when_done(ctx, item_id, when)
+    progress = progress_rows(ctx.conn, ctx.user_id).get(item_id, [])
     planned = (amount_units(item) or 0) * UNIT_MIN
-    actual, source = (inp.actual_min, "retro") if inp.actual_min is not None else actual_minutes(progress, planned)
+    actual, source = (actual_min, "retro") if actual_min is not None else actual_minutes(progress, planned)
     area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
     ctx.db.insert(
         "completions",
         {
-            "item_id": inp.id,
+            "item_id": item_id,
             "area": area,
             "preset": item.preset,
             "norm_title": identity_text(norm(item.title, ctx.settings["text"].rules(), area)),
@@ -601,24 +604,23 @@ def done(ctx: Ctx, inp: DoneInput) -> ItemResult:
             "completed_utc": completed,
         },
     )
-    finished = set_status(ctx, inp.id, "done", completed)
-    back_to_its_app(ctx, inp.id, "done")
-    finish_open_steps(ctx, inp.id, when)
-    if (project := last_step_finished(ctx, inp.id)) is not None:
-        # its last step: the project is done too, undone with it (proposal (h))
-        done(ctx, DoneInput(id=project, at=inp.at))
-    return ItemResult(item=item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+    finished = set_status(ctx, item_id, "done", completed)
+    back_to_its_app(ctx, item_id, "done")
+    finish_open_steps(ctx, item_id, when)
+    if (project := last_step_finished(ctx, item_id)) is not None:
+        finish(ctx, project, when=when)  # its last step: the project is done too, undone with it (proposal (h))
+    return ItemResult(item=item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(item_id, 0)))
 
 
-def finish_open_steps(ctx: Ctx, item_id: int, when: int | None = None) -> None:
+def finish_open_steps(ctx: Ctx, item_id: int, when: float | None = None) -> None:
     """A project ticked off finishes the steps under it still to do, and theirs, in this command, so one Undo opens them
     all again (1 Dec, your choice, "Finish its steps too": they stayed open, planned, under a project gone from the
     Projects page). They're done, not timed: no completion is recorded for them, so Friday learns no length from work
-    you didn't time; a timer on one stops, its time kept. `when` it was ticked off, UTC minutes; None, now."""
+    you didn't time; a timer on one stops, its time kept. `when` it was ticked off, as `finish` takes it."""
     for r in rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND parent_id = ? AND status = 'todo'",
                   [ctx.user_id, item_id]):  # fmt: skip
         stop_when_done(ctx, r["id"], when)
-        set_status(ctx, r["id"], "done", ctx.now_text if when is None else format_utc(when))
+        set_status(ctx, r["id"], "done", ctx.now_text if when is None else format_utc(int(when // 60)))
         back_to_its_app(ctx, r["id"], "done")
         finish_open_steps(ctx, r["id"], when)
 

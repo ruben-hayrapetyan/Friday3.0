@@ -24,7 +24,7 @@ from friday.api.commands import (
 )
 from friday.api.views import SeriesRow
 from friday.commands.estimates import decided, whose_length
-from friday.commands.eventwrites import queue_event_write, writes_to
+from friday.commands.eventwrites import put_back, queue_event_write, writes_to
 from friday.commands.fields import (
     all_day_is_free,
     check_parent,
@@ -349,8 +349,23 @@ def remove_occurrence(
         ctx.db.update("items", {"id": item_id}, {"status": "dropped", "updated_utc": ctx.now_text})
         if from_calendar:
             queue_event_write(ctx, dropped, "delete_from" if and_later else "delete")
+    elif worked_on(ctx, item_id):
+        # The hours you put in are yours (23 Dec, the audit: a repeat stopped, or an ongoing project paused, on the
+        # day of a time you'd worked on took that work with it): out of the plan, its time kept in your history.
+        ctx.db.update("items", {"id": item_id}, {"status": "dropped", "updated_utc": ctx.now_text})
     else:
         delete_item(ctx, item_id)
+
+
+def worked_on(ctx: Ctx, item_id: int) -> bool:
+    """Whether time was put in an item: recorded, or planned earlier and not answered yet (the night counts it)."""
+    found = one(
+        ctx.conn,
+        "SELECT 1 FROM progress WHERE item_id = ? AND minutes > 0 UNION SELECT 1 FROM blocks b "
+        "JOIN plans p ON p.id = b.plan_id WHERE p.status = 'current' AND b.item_id = ? AND b.start_utc < ?",
+        [item_id, item_id, ctx.now_text],
+    )
+    return found is not None
 
 
 def delete_item(ctx: Ctx, item_id: int) -> None:
@@ -569,18 +584,37 @@ def series_spacing(ctx: Ctx, inp: SeriesSpacingInput) -> SeriesOut:
 def series_stop(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
     """Stop a series; its undone future occurrences go (an imported calendar repeat stops coming in too)."""
     found = load_series(ctx, inp.id)
-    undone = todo_ids(ctx, inp.id)
+    from_day = week_under_way(ctx, found)
+    undone = todo_ids(ctx, inp.id, from_day)
     ctx.db.update("series", {"id": inp.id}, {"active": 0, "updated_utc": ctx.now_text})
     # in Friday only for a calendar's own repeat: it stays on the calendar, as switching it off says
-    remove_future_occurrences(ctx, inp.id, ctx.today, from_calendar=not found["external_id"], keep_changed=False)
-    # The times taken off a calendar stay here as dropped. Kept, so Start brings back these and not the times you
-    # dropped yourself (audit, 12 Nov: those came back too); stopped again, it adds to them. One stopped before
-    # Friday kept them (NULL) stays as it was.
+    remove_future_occurrences(ctx, inp.id, from_day, from_calendar=not found["external_id"], keep_changed=False)
+    # The times taken off a calendar, or worked on, stay here as dropped. Kept, so Start brings back these and not the
+    # times you dropped yourself (audit, 12 Nov: those came back too); stopped again, it adds to them. One stopped
+    # before Friday kept them (NULL) stays as it was.
     if found["active"] or found["stopped_items"] is not None:
         taken = [i for i in undone if (ctx.db.fetch("items", {"id": i}) or {}).get("status") == "dropped"]
         earlier = [] if found["active"] else json.loads(found["stopped_items"])
         ctx.db.update("series", {"id": inp.id}, {"stopped_items": json.dumps(sorted({*earlier, *taken}))})
     return series_out(ctx, inp.id)
+
+
+def week_under_way(ctx: Ctx, found: dict[str, Any]) -> date:
+    """The day a stopped repeat's undone times go from: today, or for hours a week (an ongoing project) the day its
+    week under way began, as they're planned all through it (23 Dec, the audit: paused on a Wednesday, the rest of the
+    week was planned all the same). A timer on that week stops, its time kept."""
+    if json.loads(found["template"]).get("amount") != "target":
+        return ctx.today
+    open_ = rows(
+        ctx.conn,
+        "SELECT id, occurrence_date FROM items WHERE series_id = ? AND status = 'todo' AND due_utc > ? "
+        "ORDER BY occurrence_date",
+        [found["id"], ctx.now_text],
+    )
+    for r in open_:
+        if one(ctx.conn, "SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, r["id"]]):
+            stop_timer(ctx, item_id=r["id"])
+    return min(ctx.today, date.fromisoformat(open_[0]["occurrence_date"])) if open_ else ctx.today
 
 
 @command("series_end", affects_plan=True)
@@ -689,10 +723,10 @@ def ends_of(row: dict[str, Any]) -> date | None:
     return last_day(row["rrule"], parse_local(row["dtstart_local"]))
 
 
-def todo_ids(ctx: Ctx, series_id: int) -> list[int]:
-    """A repeat's times still to do from today on."""
+def todo_ids(ctx: Ctx, series_id: int, from_day: date | None = None) -> list[int]:
+    """A repeat's times still to do from today on, or from `from_day`."""
     found = rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
-                 [series_id, ctx.today.isoformat()])  # fmt: skip
+                 [series_id, (from_day or ctx.today).isoformat()])  # fmt: skip
     return [r["id"] for r in found]
 
 
@@ -704,6 +738,8 @@ def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
     (today, for the whole repeat). From a time of it (`from_id`), that time and every one after
     it go and the repeat ends the day before; the times before it stay (1 Dec, the user: "when i click delete every
     one i mean delete every one starting from that point on")."""
+    from friday.commands.ongoing import forget  # ongoing projects are made of repeats, so it imports this
+
     found = load_series(ctx, inp.id)
     title = json.loads(found["template"]).get("title", "It")
     if inp.from_id is not None:
@@ -720,6 +756,7 @@ def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
         if inp.from_calendar and delete_on_calendar(ctx, inp.id, ctx.today):
             return Changed(message=f"{title} deleted, from today on on your calendar too")
         return Changed(message=f"{title} switched off; your calendar won't bring it back")
+    forget(ctx, {inp.id})
     remove_future_occurrences(ctx, inp.id, date.min, and_later=True, keep_changed=False)
     for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ?", [inp.id]):
         ctx.db.update("items", {"id": r["id"]}, {"series_id": None, "updated_utc": ctx.now_text})
@@ -873,25 +910,29 @@ def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> Non
     Start (8 Nov: they counted as made, and some 17 weeks stayed empty): one whose delete hasn't gone out is simply
     back; one gone from the calendar already is made afresh, and saved there again. Only the ones Stop took
     (`taken`): a time you dropped yourself stays dropped (audit, 12 Nov). None, for a repeat stopped before Friday
-    kept them: every dropped time from today on, as it was."""
+    kept them: every dropped time from today on, as it was. One you had worked on is open again, its time in it, and so
+    is an ongoing project's week that isn't over (23 Dec, the audit)."""
     only = "" if taken is None else f" AND id IN ({', '.join('?' * len(taken)) or 'NULL'})"
     for row in rows(
         ctx.conn,
         # what Stop took, changed on their own or not; stopped before Friday kept them, the plain ones as before
-        "SELECT id FROM items WHERE series_id = ? AND status = 'dropped' AND occurrence_date >= ?"
+        "SELECT id FROM items WHERE series_id = ? AND status = 'dropped' "
+        "AND (occurrence_date >= ? OR (amount = 'target' AND due_utc > ?))"
         + (" AND detached = 0" if taken is None else "")
         + only,
-        [series_id, ctx.today.isoformat(), *(taken or [])],
+        [series_id, ctx.today.isoformat(), ctx.now_text, *(taken or [])],
     ):
         pending = rows(
             ctx.conn,
             "SELECT id FROM event_writes WHERE item_id = ? AND op IN ('delete', 'delete_from') AND done_utc IS NULL",
             [row["id"]],
         )
-        if pending:
+        if pending or worked_on(ctx, row["id"]):
             for write in pending:
                 ctx.db.delete("event_writes", {"id": write["id"]})
             ctx.db.update("items", {"id": row["id"]}, {"status": "todo", "updated_utc": ctx.now_text})
+            if not pending:
+                put_back(ctx, row["id"])  # one gone from its calendar meanwhile: there again too
         else:
             delete_item(ctx, row["id"])
 

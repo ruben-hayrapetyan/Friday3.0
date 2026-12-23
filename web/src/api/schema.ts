@@ -370,7 +370,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Complete an item, optionally with the time it really took. */
+        /** Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone. */
         post: operations["done"];
         delete?: never;
         options?: never;
@@ -4530,6 +4530,8 @@ export interface components {
             buffer_after_min?: number | null;
             /** Text */
             text?: string | null;
+            /** At */
+            at?: string | null;
             /**
              * After
              * @default []
@@ -5778,6 +5780,8 @@ export interface components {
             id: number;
             /** Actual Min */
             actual_min?: number | null;
+            /** At */
+            at?: string | null;
         };
         /** DoneResult */
         DoneResult: {
@@ -9515,6 +9519,13 @@ export interface components {
             version: number;
             /** Made */
             made: string;
+            /** Made Utc */
+            made_utc: string;
+            /**
+             * Taps
+             * @default true
+             */
+            taps?: boolean;
             /**
              * Alerts
              * @default true
@@ -13943,6 +13954,13 @@ export interface components {
              * @default {}
              */
             note?: {
+                [key: string]: string;
+            };
+            /**
+             * Last Note
+             * @default {}
+             */
+            last_note?: {
                 [key: string]: string;
             };
         };

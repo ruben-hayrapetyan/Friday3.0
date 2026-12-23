@@ -82,7 +82,7 @@ def test_words_typed_just_now_or_seeming_later_than_now_are_read_from_now(app: A
 @pytest.mark.parametrize("verb", ["add", "done"])
 def test_a_time_it_cant_read_is_said(app: App, verb: str) -> None:
     given = {"text": "Call mom"} if verb == "add" else {"id": todo(app)}
-    with pytest.raises(FieldError, match="isn't a time like"):
+    with pytest.raises(FieldError, match="(isn't|is not) a time like"):
         app.do(verb, at="last night", **given)
 
 
@@ -131,7 +131,7 @@ def test_a_done_from_days_ago_is_taken(app: App) -> None:
     essay = todo(app)
     app.at("2026-10-19T20:00")
     app.do("start", id=essay)
-    app.at("2026-10-26T08:00")  # shut for a week: a Start that old is refused, a Done never is
+    app.at("2026-10-26T08:00")  # shut for a week
     app.do("done", id=essay, at=EVENING)
     assert (timed(app, essay), finished(app, essay)) == ([60], AT_9PM)
 
@@ -200,3 +200,15 @@ def test_only_that_change_is(app: App) -> None:
 
 def moved(app: App) -> None:
     app.do("settings_set", key="time", value={"timezone": "Europe/Vienna", "horizon_days": 7})
+
+
+def test_a_done_after_the_timer_was_stopped_elsewhere_is_done_at_its_tap_too(app: App) -> None:
+    """Two of the audit's fixes together: stopped on the Mac at 8:30pm, "Done" tapped on the phone at 9pm."""
+    essay = todo(app)
+    app.at("2026-10-19T20:00")
+    app.do("start", id=essay)
+    app.at("2026-10-19T20:30")
+    app.do("stop", id=essay)
+    app.at(MORNING)
+    app.do("stop", id=essay, done=True, at=EVENING)
+    assert (timed(app, essay), finished(app, essay)) == ([30], AT_9PM)
