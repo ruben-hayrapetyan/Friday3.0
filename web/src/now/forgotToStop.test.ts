@@ -41,14 +41,24 @@ describe("where an empty box's arrows start (glass box)", () => {
   it("else the time it is now, to the 5 minutes", () => expect(nudgeFrom(undefined, now)).toBe("18:20"))
 })
 
-// 8 Dec: "Wrong start time?": the time typed is today's, or yesterday's when it's later than now (begun before midnight)
+// 8 Dec: "Wrong start time?": the time typed is the one nearest the start it has, so the evening's before midnight
 describe("the day a start typed as a time is on", () => {
+  const now = toMin("2026-12-08T14:05")
   it("is today's, by now", () => {
-    expect(startedOn("13:40", toMin("2026-12-08T14:05"))).toBe("2026-12-08T13:40")
-    expect(startedOn("14:05", toMin("2026-12-08T14:05"))).toBe("2026-12-08T14:05")
+    expect(startedOn("13:40", "2026-12-08T13:50", now)).toBe("2026-12-08T13:40")
+    expect(startedOn("14:05", "2026-12-08T13:50", now)).toBe("2026-12-08T14:05")
+    expect(startedOn("01:00", "2026-12-08T13:50", now)).toBe("2026-12-08T01:00") // never a day to come
   })
 
-  it("is yesterday's when later than now: begun before midnight", () => {
-    expect(startedOn("23:40", toMin("2026-12-08T00:10"))).toBe("2026-12-07T23:40")
+  it("is the day before's for one begun before midnight, and either day's for one begun just before it", () => {
+    expect(startedOn("23:40", "2026-12-08T00:05", toMin("2026-12-08T00:10"))).toBe("2026-12-07T23:40")
+    expect(startedOn("00:10", "2026-12-07T23:50", toMin("2026-12-08T00:20"))).toBe("2026-12-08T00:10")
+    expect(startedOn("23:30", "2026-12-07T23:50", toMin("2026-12-08T00:20"))).toBe("2026-12-07T23:30")
+  })
+
+  // 23 Dec, the audit: 2:06 typed while the bar's clock said 2:05 was taken as yesterday's, and a day of work counted
+  it("is now a minute ahead, and further ahead stays today, for Friday to refuse", () => {
+    expect(startedOn("14:06", "2026-12-08T13:50", now)).toBe("2026-12-08T14:05")
+    expect(startedOn("14:30", "2026-12-08T13:50", now)).toBe("2026-12-08T14:30")
   })
 })

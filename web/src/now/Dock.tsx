@@ -22,7 +22,7 @@ import { useNavigate } from "react-router"
 import type { Block, Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
-import { sittingOf, useClock, useElapsed } from "@/hooks/useClock"
+import { nowMin, sittingOf, useClock, useElapsed } from "@/hooks/useClock"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { spanOn } from "@/lib/ampm"
@@ -143,7 +143,8 @@ function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, 
   const done = useCommand("done", { label: () => `${cur?.title}: done` })
   const worked = useItem(cur && !cur.fixed && !timing ? cur.item_id : null).data?.item.done_min ?? 0
   const fit = now.fits[0]
-  const title = cur ? cur.title : now.next?.start ? `Free until ${when(now.next.start, today)}` : "Free for the rest of today"
+  const until = freeLine(now).until // as the opened bar says it (23 Dec, the audit: the next thing's time, past a hidden calendar's)
+  const title = cur ? cur.title : until ? `Free until ${when(until, today)}` : "Free for the rest of today"
   const aside = timing ? hms(seconds) : cur?.fixed ? `until ${clock(cur.end)}` : cur ? `${span(toMin(cur.end) - nowMin)} left` : ""
   const round = { width: 32, height: 32, borderRadius: "50%", boxShadow: "none", flex: "none" } as const
   if (running) return <PillOfSeveral running={running} dot={dot} marks={marks} round={round} onOpen={onOpen} />
@@ -196,7 +197,8 @@ function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, 
   )
 }
 
-/** In an opened Minimal bar, the title folds it back to the pill. */
+/** In an opened Minimal bar, the title folds it back to the pill. A key pressed on something inside it, the time you
+ * started, is that thing's (23 Dec, the audit: Enter on "Timing since 2pm" folded the bar instead of opening it). */
 function foldable(onFold?: () => void) {
   if (!onFold) return {}
   return {
@@ -206,7 +208,7 @@ function foldable(onFold?: () => void) {
     "aria-label": "Fold the Now bar",
     title: "Fold the Now bar",
     onClick: onFold,
-    onKeyDown: (e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onFold()),
+    onKeyDown: (e: KeyboardEvent) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onFold()),
     style: { cursor: "pointer" },
   } as const
 }
@@ -429,7 +431,7 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
         )}
       </div>
       {started && forgot && <ForgotToStop started={started} now={nowMin} onClose={() => setForgot(false)} />}
-      {started && began && <StartedAt started={started} now={nowMin} onClose={() => setBegan(false)} />}
+      {started && began && <StartedAt started={started} onClose={() => setBegan(false)} />}
     </>
   )
 }
@@ -468,13 +470,13 @@ function ForgotToStop({ id, started, now, onClose }: { id?: number; started: str
  * add changing the start time during the work session"): earlier, when you began before pressing Start; later, when
  * you pressed it first. Its own row under the timer, opened at the start it has; the bar times from the new start at
  * once, and Undo is in the toast. */
-function StartedAt({ id, started, now, onClose }: { id?: number; started: string; now: number; onClose: () => void }) {
+function StartedAt({ id, started, onClose }: { id?: number; started: string; onClose: () => void }) {
   const [at, setAt] = useState(started.slice(11, 16))
   const change = useCommand("started_at", {
     label: (o) => o.result.message ?? "Saved",
     optimistic: (client, input) => {
       const from = input.at as string
-      const elapsed = Math.max(0, (now - toMin(from)) * 60 + new Date().getSeconds())
+      const elapsed = Math.max(0, (nowMin() - toMin(from)) * 60 + new Date().getSeconds())
       const fix = (t: Schemas["TimerOut"]) => ({ ...t, started: from, elapsed_s: elapsed, minutes: Math.floor(elapsed / 60) })
       const main = (s?: Schemas["StatusOut"]) => id == null || s?.timer?.item_id === id
       // which timer: the one started last when not said, else the one named, the main one or one beside it
@@ -485,7 +487,7 @@ function StartedAt({ id, started, now, onClose }: { id?: number; started: string
   })
   const save = () => {
     if (!at) return
-    change({ ...(id != null ? { id } : {}), at: startedOn(at, now) })
+    change({ ...(id != null ? { id } : {}), at: startedOn(at, started, nowMin()) }) // now as it is, not the bar's last tick
     onClose()
   }
   const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
@@ -503,11 +505,17 @@ function StartedAt({ id, started, now, onClose }: { id?: number; started: string
   )
 }
 
-/** The day and time a start typed as a time means: today's, or yesterday's when it's later than now (begun before
- * midnight). */
-export function startedOn(time: string, now: number): string {
-  const today = fromMin(now)
-  return `${time <= today.slice(11, 16) ? today.slice(0, 10) : fromMin(now - 1440).slice(0, 10)}T${time}`
+/** The day and time a start typed as a time means: the one nearest the start the timer has, on no day to come; begun
+ * before midnight, that evening's. A minute ahead of the clock is now (23 Dec, the audit: 2:06pm typed while the clock
+ * still said 2:05 was taken as yesterday's, and a whole day counted as work). */
+export function startedOn(time: string, started: string, now: number): string {
+  const today = fromMin(now).slice(0, 10)
+  const from = toMin(started)
+  const at = [-1440, 0, 1440]
+    .map((days) => toMin(`${fromMin(from + days).slice(0, 10)}T${time}`))
+    .filter((m) => fromMin(m).slice(0, 10) <= today)
+    .sort((a, b) => Math.abs(a - from) - Math.abs(b - from))[0]
+  return fromMin(at === now + 1 ? now : at)
 }
 
 /** Where "you stopped at" starts: now, to the 5 minutes before (it was earlier, and the arrows step by 5), never
@@ -619,11 +627,12 @@ function Free({ until, gap, next, fits, today, onFold }: FreeProps) {
                 className={n === 0 ? "btn btn-primary" : "btn btn-secondary"}
                 onClick={() => start({ id: f.item_id })}
                 title="Starts the timer; the plan stays as it is"
-                style={{ whiteSpace: "nowrap", boxShadow: "none", padding: "4px 10px", background: n === 0 ? undefined : "var(--fr-chip-bg)" }}
+                style={{ maxWidth: "100%", whiteSpace: "nowrap", boxShadow: "none", padding: "4px 10px", background: n === 0 ? undefined : "var(--fr-chip-bg)" }}
               >
                 {n === 0 && <Icon name="play" size={13} fill />}
-                {f.title}
-                <span className="tnum" style={{ opacity: 0.65 }}>
+                {/* a long one ends in … beside its length (23 Dec, the audit: it ran out of a narrow window's bar) */}
+                <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.title}</span>
+                <span className="tnum" style={{ flex: "none", opacity: 0.65 }}>
                   {dur(f.minutes)}
                 </span>
               </button>
@@ -873,7 +882,7 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
         </div>
       </div>
       {started && forgot && <ForgotToStop id={id} started={started} now={nowMin} onClose={() => setForgot(false)} />}
-      {started && began && <StartedAt id={id} started={started} now={nowMin} onClose={() => setBegan(false)} />}
+      {started && began && <StartedAt id={id} started={started} onClose={() => setBegan(false)} />}
     </div>
   )
 }

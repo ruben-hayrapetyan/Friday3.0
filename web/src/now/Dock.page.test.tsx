@@ -21,6 +21,36 @@ const minimal = () => localStorage.setItem("friday-look-v8", JSON.stringify({ do
 beforeEach(() => (vi.useFakeTimers({ toFake: ["Date"] }), at("14:00"), localStorage.clear()))
 afterEach(() => (cleanup(), vi.useRealTimers(), vi.restoreAllMocks(), localStorage.clear()))
 
+describe("a switch from one timer to another", () => {
+  const timing = (id: number, title: string, start: string) => ({ status: { timer: timer(id, title, start), alongside: [] }, now: { ...free, current: block(id, title, start, "16:00"), current_source: "timer" } })
+  async function switched(open?: string) {
+    const a = timing(1, "Essay", "14:00")
+    const page = bar(a.status, a.now)
+    await screen.findByText("Essay")
+    const user = userEvent.setup()
+    if (open) await user.click(screen.getByRole("button", { name: open }))
+    at("14:32")
+    const b = timing(2, "Reading", "14:32")
+    act(() => (page.client.setQueryData(["status"], b.status), page.client.setQueryData(["now"], b.now)))
+    await screen.findByText("Reading")
+    return page
+  }
+
+  it("counts the new one from its own start (it showed 32:00 the moment it began)", async () => {
+    await switched()
+    expect(screen.getByText("0:00")).toBeTruthy()
+  })
+
+  it("closes the row that asked about the old one's time (its Save gave the new one the old one's start)", async () => {
+    await switched("Wrong start time?")
+    expect(screen.queryByRole("group", { name: "When you started" })).toBeNull()
+    cleanup()
+    at("14:00")
+    await switched("Forgot to stop?")
+    expect(screen.queryByRole("group", { name: "When you stopped" })).toBeNull()
+  })
+})
+
 describe("something else instead of one of several being timed", () => {
   const several = () => bar({ timer: timer(2, "Essay", "13:30", 1800), alongside: [timer(1, "Laundry", "13:00", 3600)] }, { current: block(2, "Essay", "13:30", "15:00"), current_source: "timer", swaps: [{ item_id: 9, title: "Reading", minutes: 30 }] })
   const swapOn = async (title: string) => {
@@ -41,5 +71,52 @@ describe("something else instead of one of several being timed", () => {
     const { page, user } = await swapOn("Laundry")
     await user.click(await screen.findByTitle("Switch to it: Laundry stops"))
     await vi.waitFor(() => expect(page.asked.filter((a) => a.name === "start").map((a) => a.body)).toEqual([{ id: 9, replaces: 1 }]))
+  })
+})
+
+describe("the pill, free", () => {
+  it("says until when as the opened bar does: busy time on a calendar you hid ends it too", async () => {
+    minimal()
+    bar({}, { next: block(5, "Dinner", "16:00", "17:00"), free_until: t("15:00"), gap_minutes: 60 })
+    const pill = await screen.findByRole("button", { name: /^Open the Now bar/ })
+    expect(pill.textContent).toContain("Free until 3pm")
+    await userEvent.setup().click(pill)
+    expect(await screen.findByText("Free until 3pm")).toBeTruthy()
+  })
+})
+
+describe("an opened Minimal bar, by keyboard", () => {
+  const opened = async () => {
+    minimal()
+    bar({ timer: timer(1, "Essay", "13:30", 1800) }, { current: block(1, "Essay", "13:30", "15:00"), current_source: "timer" })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Open the Now bar: Essay" }))
+    return user
+  }
+
+  it("Enter on the time you started opens it, rather than folding the bar", async () => {
+    const user = await opened()
+    screen.getByTitle("Click to change when you started").focus()
+    await user.keyboard("{Enter}")
+    expect(screen.getByRole("group", { name: "When you started" })).toBeTruthy()
+  })
+
+  it("Enter on its title still folds it", async () => {
+    const user = await opened()
+    screen.getByRole("button", { name: "Fold the Now bar" }).focus()
+    await user.keyboard("{Enter}")
+    expect(await screen.findByRole("button", { name: "Open the Now bar: Essay" })).toBeTruthy()
+  })
+})
+
+describe("a long title to start now", () => {
+  it("ends in an ellipsis within the bar, its length whole beside it", async () => {
+    const title = "Read chapters four to nine of the textbook and write down three questions for each"
+    bar({}, { fits: [{ item_id: 3, title, minutes: 90 }], gap_minutes: 120 })
+    const name = await screen.findByText(title)
+    expect(name.style).toMatchObject({ overflow: "hidden", textOverflow: "ellipsis", minWidth: "0" })
+    expect((name.closest("button") as HTMLElement).style.maxWidth).toBe("100%")
+    expect(name.nextElementSibling?.textContent).toBe("1h 30m")
+    expect((name.nextElementSibling as HTMLElement).style.flex).toMatch(/none|0 0 auto/)
   })
 })
