@@ -11,6 +11,7 @@ import { command, errorWords, query, type Schemas } from "@/api/client"
 import { Icon, Switch } from "@/components/fr/controls"
 import { useSettings, useStatus } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { useGmailAppAccounts } from "./GmailAppForm"
 
 export type GoogleAccess = Schemas["GoogleConnectOut"]
 export type GoogleAccount = Schemas["GoogleAccountOut"]
@@ -331,18 +332,20 @@ export function GmailConnect({ done }: { done?: string }) {
 
 /** Each account's mail: read, waiting for your OK (Allow Gmail), or turned away by Google (Connect again). */
 export function MailAccounts({ accounts, done }: { accounts: GoogleAccount[]; done?: string }) {
+  const byPassword = useGmailAppAccounts().data ?? [] // these need nothing from Google
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {accounts.map((a) => {
         const expired = a.gmail && wantsSignIn(a.mail_error)
-        const [text, tone] = !a.gmail ? ["Its mail isn't allowed yet", "var(--fr-warn)"] : expired ? ["Google stopped letting Friday read its mail", "var(--fr-warn)"] : a.mail_error ? [readable(a.mail_error), offline(a.mail_error) ? "var(--fr-warn)" : "var(--fr-due)"] : ["Its mail is read", "var(--color-accent-300)"]
+        const already = !a.gmail && byPassword.includes((a.email ?? "").toLowerCase())
+        const [text, tone] = already ? ["Its mail is read with an app password", "var(--color-accent-300)"] : !a.gmail ? ["Its mail isn't allowed yet", "var(--fr-warn)"] : expired ? ["Google stopped letting Friday read its mail", "var(--fr-warn)"] : a.mail_error ? [readable(a.mail_error), offline(a.mail_error) ? "var(--fr-warn)" : "var(--fr-due)"] : ["Its mail is read", "var(--color-accent-300)"]
         return (
           <div key={a.email} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px" }}>
             <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, flex: "1 1 200px" }}>
               <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{accountName(a.email)}</span>
               <span style={{ fontSize: 12, color: tone, textWrap: "pretty" }}>{text}</span>
             </span>
-            {(!a.gmail || expired) && <ConnectGoogle need="gmail" account={a.email} again={expired} small done={done} />}
+            {((!a.gmail && !already) || expired) && <ConnectGoogle need="gmail" account={a.email} again={expired} small done={done} />}
           </div>
         )
       })}

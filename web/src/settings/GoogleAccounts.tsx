@@ -7,6 +7,7 @@ import { useState } from "react"
 import { command, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useSettings } from "@/hooks/queries"
+import { useGmailAppAccounts } from "./GmailAppForm"
 import { accountName, ConnectGoogle, type GoogleAccount, KEY, refreshAfterGoogle, said, wantsSignIn } from "./GoogleConnect"
 
 type GoogleCalendar = Schemas["GoogleCalendarOut"]
@@ -35,6 +36,8 @@ export function AccountList({ accounts, calendars, demo = false }: { accounts: G
 
 function Account({ account, calendars, why, removable }: { account: GoogleAccount; calendars: GoogleCalendar[]; why: string | null; removable: boolean }) {
   const mail = ((useSettings().data as Record<string, unknown> | undefined)?.gmail as { enabled: boolean } | undefined)?.enabled
+  // an address read by app password needs nothing from Google (23 Dec, the audit: "Its mail isn't allowed yet")
+  const byPassword = (useGmailAppAccounts().data ?? []).includes((account.email ?? "").toLowerCase())
   const reading = calendars.filter((c) => c.on).map((c) => c.name)
   const what = !calendars.length ? "Its calendars list below after the first sync." : !reading.length ? "No calendars read yet: switch them on below." : reading.length <= 3 ? `Reads ${listed(reading)}.` : `Reads ${reading.length} of its ${calendars.length} calendars.`
   return (
@@ -46,7 +49,7 @@ function Account({ account, calendars, why, removable }: { account: GoogleAccoun
         <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{accountName(account.email)}</span>
         <span className="fr-kicker" style={{ textWrap: "pretty" }}>
           {what}
-          {mail && (account.gmail ? " Its mail is read." : " Its mail isn't allowed yet (Allow Gmail, under Gmail).")}
+          {mail && (account.gmail ? " Its mail is read." : byPassword ? " Its mail is read with an app password." : " Its mail isn't allowed yet (Allow Gmail, under Gmail).")}
         </span>
         {why && (
           <span style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 4 }}>

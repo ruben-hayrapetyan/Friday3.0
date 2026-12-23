@@ -17,8 +17,9 @@ import { useShell } from "@/shell/ShellContext"
 import { Accounts, ACCOUNTS, inMacApp, PRIVACY } from "./MacAccounts"
 import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
 import { AccountList, signInAgain } from "./GoogleAccounts"
-import { APP_PASSWORDS, GmailAppForm } from "./GmailAppForm"
-import { ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offline, readable, useGoogleAccess, wantsSignIn } from "./GoogleConnect"
+import { AskRemove } from "./AskRemove"
+import { APP_PASSWORDS, GmailAppForm, useGmailAppAccounts } from "./GmailAppForm"
+import { accountName, ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offline, readable, useGoogleAccess, wantsSignIn } from "./GoogleConnect"
 import { MailLog } from "./MailLog"
 import { AiConnect, useAi } from "./AiConnect"
 import { SectionHead } from "./SettingsPage"
@@ -224,7 +225,7 @@ function PanelBody({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => vo
     case "google":
       return <GoogleDirect />
     case "gmail":
-      return <GmailApp />
+      return <GmailApp onOpen={onOpen} />
     case "ai":
       return <Ai />
     case "ask-ai":
@@ -541,28 +542,48 @@ function MailFilters() {
 
 /** Gmail with an app password (8 Nov: users "can add their own gmails - right now it just errors out for them"): any
  * Gmail with 2-Step Verification on, no Google Cloud project. The password goes to secrets.toml and never comes back. */
-function GmailApp() {
-  const accounts = useQuery({ queryKey: ["gmail_app_accounts"], queryFn: () => query("gmail_app_accounts") })
+function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
+  const accounts = useGmailAppAccounts()
   const ai = useAi()
   const gmail = usePart<{ enabled: boolean }>("gmail")
   const sources = (useInbox().data?.sources ?? []).filter((s) => s.kind === "gmail")
   const connect = useCommand("gmail_app_set", { label: (o) => o.result.message ?? "Connected" })
   const list = accounts.data ?? []
-  // its source is named with its address once there are several, else it's the one "Gmail"
-  const errorOf = (a: string) => (sources.find((s) => s.name.includes(a)) ?? (sources.length === 1 ? sources[0] : undefined))?.last_error
+  // its own source, by its account (23 Dec, the audit: by its name, the first of two, called plain "Gmail", said
+  // nothing, and ann@ got joann@'s trouble); one from before accounts were kept is the only mailbox's
+  const mine = sources.filter((s) => s.enabled) as (Schemas["SourceOut"] & { account?: string | null })[]
+  const errorOf = (a: string) => (mine.find((s) => s.account?.toLowerCase() === a) ?? (list.length === 1 ? mine.find((s) => !s.account) : undefined))?.last_error
+  const through = useThroughGoogle(list)
   const trouble = list.some((a) => errorOf(a))
   const state: [string, string] = !list.length ? ["Off", "var(--color-neutral-500)"] : !gmail?.enabled ? ["Paused", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : ["Reading", "var(--color-accent-300)"]
+  // until both are read, no word on it: "Off" flashed over one being read
+  const says = !accounts.data || !through ? undefined : list.length || !through.length ? state : throughSays(through)
   return (
-    <Card icon="envelope-simple" title="Gmail" status={state} note="Friday suggests assignments, due dates and events from new mail. It never sends, moves, deletes or marks anything read.">
+    <Card icon="envelope-simple" title="Gmail" status={says} note="Friday suggests assignments, due dates and events from new mail. It never sends, moves, deletes or marks anything read.">
       {list.map((a) => (
-        <div key={a} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div key={a} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <Icon name="google-logo" size={14} />
           <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             <span>{a}</span>
-            {errorOf(a) && <span className="fr-kicker" style={{ color: "var(--fr-due)", textWrap: "pretty" }}>{errorOf(a)}</span>}
+            <Trouble error={errorOf(a)} />
           </span>
-          <button className="btn btn-ghost" onClick={async () => (await connect({ address: a, password: "" })) && accounts.refetch()} style={{ fontSize: 12, color: "var(--fr-due)" }}>
-            Remove
+          <AskRemove
+            className="btn btn-ghost"
+            style={{ color: "var(--fr-due)" }}
+            says={`Remove ${a}? Friday stops reading its mail and deletes its app password: to read it again you'd make a new one. What it already brought in stays.`}
+            onYes={async () => (await connect({ address: a, password: "" })) && accounts.refetch()}
+          />
+        </div>
+      ))}
+      {through?.map((a) => (
+        <div key={a.email} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+          <Icon name="google-logo" size={14} />
+          <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <span>{accountName(a.email)}</span>
+            <Trouble error={wantsSignIn(a.mail_error) ? "Google stopped letting Friday read its mail" : a.mail_error} />
+          </span>
+          <button className="fr-link" onClick={() => onOpen("google")} style={{ fontSize: 12 }}>
+            Read through Google’s connection
           </button>
         </div>
       ))}
@@ -577,13 +598,33 @@ function GmailApp() {
       {!ai.ready && (
         // Mail is read by the AI: without one it waits, unread (9 Nov: what a new user lacks that you have)
         <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>
-          Friday reads mail with an AI, and none is set up yet: choose one in the AI card below. Until then, mail waits unread.
+          Friday reads mail with an AI, and none is set up yet: until then, mail waits unread.{" "}
+          <button className="fr-link" onClick={() => onOpen("ai")}>
+            Choose one in the AI box
+          </button>
         </span>
       )}
       {list.length > 0 && gmail?.enabled && <MailFilters />}
     </Card>
   )
 }
+
+/** Why a mailbox can't be read, in words: no internet as that, not the program's error (23 Dec, the audit). */
+function Trouble({ error }: { error?: string | null }) {
+  if (!error) return null
+  return <span className="fr-kicker" style={{ color: offline(error) ? "var(--fr-warn)" : "var(--fr-due)", textWrap: "pretty" }}>{readable(error)}</span>
+}
+
+/** The Gmails read through Google's own connection, not by one of these app passwords (23 Dec, the audit: with one, the
+ * gallery said Connected and the box Off); undefined until Google's accounts are read. */
+function useThroughGoogle(byPassword: string[]) {
+  const access = useGoogleAccess()
+  const on = usePart<{ enabled: boolean }>("gmail")?.enabled
+  return !access ? undefined : on ? (access.accounts ?? []).filter((a) => a.gmail && !byPassword.includes((a.email ?? "").toLowerCase())) : []
+}
+
+const throughSays = (through: { mail_error?: string | null }[]): [string, string] =>
+  through.some((a) => a.mail_error && !offline(a.mail_error)) ? ["Trouble reading", "var(--fr-due)"] : through.some((a) => a.mail_error) ? ["Offline", "var(--fr-warn)"] : ["Reading", "var(--color-accent-300)"]
 
 /** The AI Friday reads with (28 Oct): which, its key and model, a check, and the day's limit. */
 function Ai() {

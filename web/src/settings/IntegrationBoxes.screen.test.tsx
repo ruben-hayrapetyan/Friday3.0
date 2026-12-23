@@ -3,7 +3,7 @@
 // calendar link takes a new one in its row; pressed twice, one thing; and each error in Friday's words. Answers a real
 // service would give are stood in for: nothing here reaches one.
 
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { friday, holdCommand, sent, waitForSent } from "@/test/friday"
 import { answer, answered, done, openIntegration, refused } from "./screen.test.helpers"
@@ -107,6 +107,20 @@ describe("what can't be undone asks first", () => {
     // with no key saved there's nothing to cancel back to
     expect(await within(dialog).findByLabelText("Anthropic API key")).toBeTruthy()
     expect(within(dialog).queryByRole("button", { name: "Cancel" })).toBeNull()
+  })
+
+  it("a Gmail's app password", async () => {
+    undo.push(answer("gmail_app_accounts", () => ({ json: ["alex@gmail.com"] })))
+    undo.push(answer("gmail_app_set", () => done({ message: "Removed" })))
+    const { user, dialog } = await openBox("Gmail, Connected")
+    sent.length = 0
+    await user.click(await within(dialog).findByRole("button", { name: "Remove" }))
+    expect(within(dialog).getByText(/^Remove alex@gmail\.com\? .*app password/)).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Keep" }))
+    expect(sends("gmail_app_set")).toHaveLength(0)
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    expect((await waitForSent("gmail_app_set")).body).toEqual({ address: "alex@gmail.com", password: "" })
   })
 
   it("another mailbox's app password, and Outlook's sign-in", async () => {
@@ -233,6 +247,17 @@ describe("pressed twice, once", () => {
 
 describe("where to go, said as it's called", () => {
   // 23 Dec, the audit: "the AI card below" in a popup with nothing below, and "Course feeds", which no box is called
+  it("the Gmail box opens the AI's box when there's no AI", async () => {
+    const real = await inbox()
+    await withSources(real.sources, { ready: false, why: "No AI yet" })
+    const { user, dialog } = await openBox("Gmail, Connected")
+    expect(within(dialog).queryByText(/card below/)).toBeNull()
+    expect(within(dialog).getByText(/Friday reads mail with an AI, and none is set up yet/)).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Choose one in the AI box" }))
+    expect(await screen.findByRole("dialog", { name: "AI" })).toBeTruthy()
+    expect(screen.queryByRole("dialog", { name: "Gmail" })).toBeNull()
+  })
+
   it("a calendar's private link goes in Calendar links, and that box says so inside", async () => {
     const mac = await openBox(/^Calendars on this Mac/, "Calendars on this Mac")
     expect(within(mac.dialog).getByText(/paste a calendar’s private link under Calendar links/)).toBeTruthy()
@@ -240,6 +265,59 @@ describe("where to go, said as it's called", () => {
     const { dialog } = await openBox(/^Calendar links/, "Calendar links")
     expect(within(dialog).queryByText("Course feeds")).toBeNull()
     expect(within(dialog).getAllByText("Calendar links").length).toBe(2) // the popup's heading and its card
+  })
+})
+
+describe("a Gmail's row", () => {
+  // 23 Dec, the audit: with two Gmails the first one's trouble was never shown, ann@ was given joann@'s, and one read
+  // through Google said "Off"
+  it("says its own trouble, matched by its account", async () => {
+    undo.push(answer("gmail_app_accounts", () => ({ json: ["alex@gmail.com", "ann@gmail.com", "joann@gmail.com"] })))
+    const real = await inbox()
+    await withSources([
+      ...real.sources.filter((s) => s.kind !== "gmail"),
+      source({ id: 1, name: "Gmail", account: "alex@gmail.com", last_error: "Gmail refused the app password" }),
+      source({ id: 2, name: "Gmail (joann@gmail.com)", account: "joann@gmail.com", last_error: OFFLINE }),
+      source({ id: 3, name: "Gmail (ann@gmail.com)", account: "ann@gmail.com" }),
+      source({ id: 4, name: "Gmail (gone@gmail.com)", account: "gone@gmail.com", enabled: false, last_error: "old trouble" }),
+    ])
+    const { dialog } = await openBox(/^Gmail/, "Gmail")
+    const row = async (a: string) => (await within(dialog).findByText(a)).parentElement as HTMLElement
+    expect((await row("alex@gmail.com")).textContent).toBe("alex@gmail.comGmail refused the app password")
+    // no internet in words, not the program's (23 Dec, the audit: "OSError: [Errno 8] nodename nor servname…")
+    expect((await row("joann@gmail.com")).textContent).toBe(`joann@gmail.com${OFFLINE_SAID}`)
+    expect(within(await row("joann@gmail.com")).getByText(OFFLINE_SAID).style.color).toBe("var(--fr-warn)")
+    expect((await row("ann@gmail.com")).textContent).toBe("ann@gmail.com")
+    expect(within(dialog).getByText("Trouble reading")).toBeTruthy()
+  })
+
+  it("only one mailbox left: an older source without its account still says its trouble", async () => {
+    undo.push(answer("gmail_app_accounts", () => ({ json: ["alex@gmail.com"] })))
+    await withSources([source({ id: 1, last_error: "Gmail refused the app password" })])
+    const { dialog } = await openBox(/^Gmail/, "Gmail")
+    expect(await within(dialog).findByText("Gmail refused the app password")).toBeTruthy()
+  })
+
+  it("one read through Google's connection says so, not Off, with the way to that box", async () => {
+    const { user, dialog } = await openBox("Gmail, Connected") // Alex's, read through Google
+    expect(within(dialog).queryByText("Off")).toBeNull() // nor for the moment before Google's accounts are read
+    expect(await within(dialog).findByText("aj452@cornell.edu")).toBeTruthy()
+    expect(within(dialog).getByText("Reading")).toBeTruthy()
+    expect(within(dialog).queryByText("Off")).toBeNull()
+    await user.click(within(dialog).getByRole("button", { name: "Read through Google’s connection" }))
+    expect(await screen.findByRole("dialog", { name: "Google Calendar" })).toBeTruthy()
+  })
+
+  it("in Google's box, one read by app password isn't waiting for Google's OK", async () => {
+    const access = await friday.q<{ accounts: { email: string }[] }>("google_connect_status")
+    const [first] = access.accounts
+    undo.push(answer("google_connect_status", () => ({ json: { ...access, client_file: true, accounts: [first, { ...first, email: "Alex@gmail.com", gmail: false }, { ...first, email: "sam@gmail.com", gmail: false }] } })))
+    undo.push(answer("gmail_app_accounts", () => ({ json: ["alex@gmail.com"] })))
+    const { dialog } = await openBox("Google Calendar, 7 connected")
+    expect(await within(dialog).findByText(/Its mail is read with an app password\./)).toBeTruthy()
+    // only the other one's waits, in its row and under Gmail
+    expect(within(dialog).getAllByText(/Its mail isn't allowed yet/)).toHaveLength(2)
+    expect(within(dialog).getAllByRole("button", { name: "Allow Gmail" })).toHaveLength(1)
   })
 })
 
