@@ -296,6 +296,18 @@ def test_the_phone_changes_an_events_alert(app: App, change: dict, alert: int | 
         phone.do("edit", id=item_id(app, "Essay"), alert_min=30)
 
 
+def test_a_change_sent_twice_says_which_plan_it_is_in(app: App) -> None:
+    """23 Dec, the audit: the second answer had no plan number, so the phone took any snapshot for one with the change
+    in it, and a moved block jumped back until the next plan. A change that isn't about the plan has none."""
+    phone = as_phone(app)
+    first = phone.full("add", payload={"title": "Buy milk"}, idempotency_key="phone-1")
+    again = phone.full("add", payload={"title": "Buy milk"}, idempotency_key="phone-1")
+    assert again.repeated and first.generation is not None and (again.generation or 0) >= first.generation
+    app.actor = "you"
+    app.full("kind_add", payload={"name": "Alpha", "like": "Errand"}, idempotency_key="k")
+    assert app.full("kind_add", payload={"name": "Alpha", "like": "Errand"}, idempotency_key="k").generation is None
+
+
 def test_the_phone_may_do_what_a_blocks_card_offers(app: App) -> None:
     """11 Dec, the user: "when i click an event it should give be basically all the options as in mac": Might not
     happen, Delete, an event gone to or skipped, a past block settled."""

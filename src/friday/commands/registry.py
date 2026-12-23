@@ -318,10 +318,17 @@ def dispatch(
                 [user_id, idempotency_key],
             ).fetchone()
             if earlier:
-                return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True)
+                return said_before(conn, spec, earlier, user_id)
         return run_in_transaction(
             conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional
         )
+
+
+def said_before(conn: sqlite3.Connection, spec: Spec, earlier: sqlite3.Row, user_id: int) -> CommandResult:
+    """The answer to a change sent again: the first one's, in the plan as of now (23 Dec, the audit: with no plan number
+    the phone took any snapshot for one that had the change, and a moved block jumped back until the next plan)."""
+    made = generation(conn, user_id) if spec.affects_plan else None
+    return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True, generation=made)
 
 
 def run_in_transaction(
@@ -345,7 +352,7 @@ def run_in_transaction(
         ).fetchone()  # fmt: skip
         if earlier:
             conn.execute("ROLLBACK")
-            return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True)
+            return said_before(conn, spec, earlier, user_id)
         before = read_snapshot(conn, now_utc, user_id) if preview == "full" else None  # what it's compared with
         command_id = log_start(conn, spec, inp, now_utc, actor, user_id, None if preview else idempotency_key)
         ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id)
