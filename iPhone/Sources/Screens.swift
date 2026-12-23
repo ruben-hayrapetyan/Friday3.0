@@ -18,8 +18,15 @@ final class Place: ObservableObject {
     // (Day.turns). Not published: nothing is drawn from it.
     var held = false
     var heldEnded: Date?
+    // the screen tests': told as each hold begins, which it is (FRIDAY_SAMPLE_WHILE_HELD, FridayPhoneApp)
+    var whenHeld: ((Int) -> Void)?
+    private var holds = 0
 
     func hold(_ on: Bool) {
+        if on, !held {
+            holds += 1
+            whenHeld?(holds)
+        }
         held = on
         if !on { heldEnded = Date() }
     }

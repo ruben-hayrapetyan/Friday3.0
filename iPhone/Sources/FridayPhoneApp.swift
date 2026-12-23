@@ -94,6 +94,24 @@ struct FridayPhoneApp: App {
         UIApplication.shared.registerForRemoteNotifications()
     }
 
+    /// The screen tests' (FRIDAY_SAMPLE_WHILE_HELD): what happens under a finger that holds a block or its edge, as that
+    /// hold begins: "plan 1", a new plan from the Mac at the first; "day 2", another day shown at the second.
+    private func whileHeld() {
+        let asked = (ProcessInfo.processInfo.environment["FRIDAY_SAMPLE_WHILE_HELD"] ?? "").split(separator: " ")
+        guard asked.count == 2, let nth = Int(asked[1]) else { return }
+        place.whenHeld = { n in
+            guard n == nth else { return }
+            Task {
+                if asked[0] == "day" {
+                    place.day = Words.adding(1, to: String(samples.store?.made.prefix(10) ?? ""))
+                } else {
+                    samples.store?.replan()
+                    await samples.phone?.refresh()
+                }
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(linked: linked || samples.phone != nil)
@@ -117,6 +135,7 @@ struct FridayPhoneApp: App {
                     guard let asked = ProcessInfo.processInfo.environment["FRIDAY_SAMPLE"] else { return }
                     samples.quiet = asked == "quiet"
                     samples.open()
+                    whileHeld()
                 }
                 .task { await linkUp() }
                 .task {  // what was kept from the last launch, before anything changes (`outside` hears the rest)

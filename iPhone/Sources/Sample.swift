@@ -67,6 +67,28 @@ final class SampleStore: RecordStore {
         return (at.timeIntervalSince(now) / 60).rounded(.up)
     }
 
+    /// The Mac planned again, for the screen tests (FRIDAY_SAMPLE_WHILE_HELD): the work still to come half an hour later,
+    /// each block's key with it, as a new plan's are.
+    func replan() {
+        guard let json = records.first?.fields["body"].flatMap(LinkZone.unpacked),
+              var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any],
+              var plan = object["plan"] as? [String: Any], let blocks = plan["blocks"] as? [[String: Any]] else { return }
+        let later = { (at: Any?) in (at as? String).map { Repeat.later($0, by: 30) } ?? "" }
+        plan["blocks"] = blocks.map { b in
+            guard let start = b["start"] as? String, start > made, let id = b["item_id"] as? Int else { return b }
+            var b = b
+            (b["start"], b["end"]) = (later(start), later(b["end"]))
+            b["key"] = "T\(id)@\(later(start))"
+            return b
+        }
+        object["plan"] = plan
+        object["made"] = Repeat.later(made, by: 1)
+        guard let body = (try? JSONSerialization.data(withJSONObject: object)).flatMap(LinkZone.packed) else { return }
+        var fields = records[0].fields
+        (fields["made"], fields["body"]) = (Repeat.later(made, by: 1), body)
+        records.append(LinkRecord(type: "Snapshot", name: "snapshot/sample", fields: fields))
+    }
+
     func save(_ record: LinkRecord) async throws {
         guard record.type == "Command" else { return }
         let name = record.fields["name"] ?? ""
@@ -94,6 +116,7 @@ final class SampleStore: RecordStore {
 @MainActor
 final class SampleSwitch: ObservableObject {
     @Published private(set) var phone: Phone?
+    private(set) var store: SampleStore?  // its made-up Mac
     var quiet = false  // the App Store's screenshots: the sample without its banner
 
     func open(_ sample: SampleStore? = SampleStore.bundled()) {
@@ -102,12 +125,14 @@ final class SampleSwitch: ObservableObject {
         // the App Store's pictures (FRIDAY_HOLD_CLOCK, iPhone/store-shots.sh): held at the sample's minute, the one
         // their status bar shows (16 Dec: a tour past the minute read 2:09 over a 2:10pm now line)
         if ProcessInfo.processInfo.environment["FRIDAY_HOLD_CLOCK"] != nil { Clock.hold(Words.date(store.made, in: store.timezone)) }
+        self.store = store
         phone = Phone(store: store, sample: true)
     }
 
     func close() {
         Clock.shift = Clock.given
         Clock.hold(nil)
+        store = nil
         phone = nil
     }
 }

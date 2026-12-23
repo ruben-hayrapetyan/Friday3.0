@@ -1976,6 +1976,73 @@ await test("a drag a block's hold took isn't a swipe to another day, either way 
     check(Day.turns(held: false, heldEnded: nil, at: start), "no hold: a swipe turns it")
 }
 
+/// The fixture with the Mac's plan made again: the essay at 1pm, not 9am, with a second block of it at 4pm if asked.
+func replanned(second: Bool = false, _ more: (inout [String: Any]) -> Void = { _ in }) -> [String: Any] {
+    changed { json in
+        json["made"] = "2026-10-19T09:05"
+        var plan = json["plan"] as! [String: Any], blocks = plan["blocks"] as! [[String: Any]]
+        let at = blocks.firstIndex { $0["key"] as? String == "T1@2026-10-19T09:00" }!
+        blocks[at]["key"] = "T1@2026-10-19T13:00"
+        (blocks[at]["start"], blocks[at]["end"]) = ("2026-10-19T13:00", "2026-10-19T15:00")
+        if second {
+            var other = blocks[at]
+            other["key"] = "T1@2026-10-19T16:00"
+            (other["start"], other["end"]) = ("2026-10-19T16:00", "2026-10-19T17:00")
+            blocks.append(other)
+        }
+        plan["blocks"] = blocks
+        json["plan"] = plan
+        more(&json)
+    }
+}
+
+await test("while a finger holds a block the day stands still: a new plan shows when it's let go (23 Dec)") {
+    // the block held was taken from under the finger by the Mac's next plan, the drag with it, and Friday stopped
+    let (phone, zone) = await linked()
+    let essay = { phone.shown!.plan.blocks.filter { $0.itemId == 1 }.map(\.start) }
+    var told = 0
+    let hearing = phone.onShown { _ in told += 1 }
+    let settle = { try? await Task.sleep(nanoseconds: 100_000_000) }
+    phone.hold(true)
+    phone.hold(true)  // said again with each move of the finger
+    zone.macSaves(replanned { json in
+        json["look"] = ["theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo", "head_weight": "Black",
+                        "hours": "All day", "deadlines": "Lanes", "todo_rows": "Detailed"]
+    })
+    await phone.refresh()
+    await settle()
+    check(essay() == ["2026-10-19T09:00"], "held: as it was: \(essay())")
+    check(phone.shown?.look?.theme != "Dark", "its look too: a new one draws every screen again")
+    check(phone.snapshot?.made == "2026-10-19T09:05", "read and kept all the same")
+    check(told == 0, "nothing new to the widgets either: \(told)")
+    phone.hold(false)
+    check(essay() == ["2026-10-19T13:00"], "let go: the new plan at once: \(essay())")
+    await settle()
+    check(told == 1, "and to the widgets, once: \(told)")
+    phone.hold(false)  // let go twice (a hold taken back, then its view gone): nothing
+    zone.macSaves(replanned { $0["made"] = "2026-10-19T09:10" })
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:10", "the next plan shows as it comes: no hold left on")
+    hearing.cancel()
+}
+
+await test("while a block is held, what you change shows, and what you had changed stays (23 Dec)") {
+    let (phone, zone) = await linked()
+    await phone.add("Call Sam 15m")
+    let sam = { phone.shown!.todos.filter { $0.title.hasPrefix("Call Sam") }.count }
+    check(sam() == 1, "added before the hold")
+    phone.hold(true)
+    zone.macAnswers(zone.commands[0], ok: true, message: "Added", id: 5)
+    zone.macSaves(replanned())  // the Mac's next: this phone's own copy of what was added goes, for the Mac's
+    await phone.refresh()
+    check(phone.sent.isEmpty, "the phone's copy is done with")
+    check(sam() == 1, "and it stays on the screen, once: \(sam())")
+    await phone.add("Call Kim 15m")  // another finger's
+    check(phone.shown!.todos.contains { $0.title.hasPrefix("Call Kim") }, "added during it: at once")
+    phone.hold(false)
+    check(phone.shown!.todos.filter { $0.title.hasPrefix("Call Kim") }.count == 1, "once, let go")
+}
+
 await test("the phone wears the Mac's look: its theme, its ink and solid blocks (17 Dec)") {
     // the user: "does the app copy over display settings from the real friday or not. if not it should"
     let sent = changed { json in

@@ -134,6 +134,7 @@ final class Phone: ObservableObject {
     private var snapshotFields: [String: String]?  // the snapshot shown, as it came: what's kept
     private var refreshing = false
     private var again = false
+    private var still: (shown: Snapshot, with: Set<String>)?  // while a finger holds a block (hold): what showed, the changes in it
 
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
@@ -171,10 +172,22 @@ final class Phone: ObservableObject {
         sample ? ("Kept on this phone (a sample)", "Kept here") : ("Sending to your Mac", "Sending")
     }
 
+    /// A finger took hold of a block or its edge, or let it go. While it holds one the day stands still, as Calendar's
+    /// does: what the Mac sends meanwhile is read and kept, and shows once it's let go (23 Dec: a new plan took the block
+    /// from under the finger, and the drag with it).
+    func hold(_ on: Bool) {
+        if on {
+            if still == nil, let shown { still = (shown, Set(sent.map(\.id))) }
+        } else if still != nil {
+            objectWillChange.send()
+            still = nil
+        }
+    }
+
     /// The snapshot with the changes made here on top: what every screen shows.
     var shown: Snapshot? {
-        guard var shown = snapshot else { return nil }
-        for each in sent {
+        guard var shown = still?.shown ?? snapshot else { return nil }
+        for each in sent where still?.with.contains(each.id) != true {
             let applied = Phone.apply(each.change, to: shown, local: each.local)
             // in a snapshot already but for the plan's blocks: only those (the list, the timer are the snapshot's own,
             // with any change made after it, as a to-do opened again after it was done)
