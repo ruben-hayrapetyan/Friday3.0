@@ -1,9 +1,10 @@
 // One to-do's detail (v22 To-do aside): tag, kind, due, how hard the deadline is, the estimate, the sessions planned
 // for it and why, and Start, Done, See on plan, Delete.
 
-import { useCallback, useState } from "react"
+import { type ReactNode, useCallback, useState } from "react"
 import { useNavigate } from "react-router"
-import type { Block } from "@/api/client"
+import { type Block, errorWords } from "@/api/client"
+import { useDayList } from "@/breaks/usePlannedWhen"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
@@ -72,7 +73,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   // "See on plan": the calendar shows that block's day, and the block is selected there.
   const seeOnPlan = (b: Block) => (setPlace({ view: place.view === "month" ? 1 : place.view, first: b.start.slice(0, 10) }), navigate("/"), select(b))
   const { color } = useLook()
-  const detail = useItem(id).data
+  const read = useItem(id)
+  const detail = read.data
   const minute = useClock()
   const now = useNow().data
   const status = useStatus().data
@@ -80,13 +82,19 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const presets = usePresets()
   const areas = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
   const [pick, setPick] = useState<"area" | "preset" | "due" | "length" | null>(null)
-  const firstKey = detail?.blocks[0]?.key ?? null
+  // The sessions still ahead; one that's over says what became of it, when Friday knows, and isn't counted, shown on
+  // the plan or asked about (23 Dec, the audit: one over hours ago was "Planned · Friday decides")
+  const ahead = (detail?.blocks ?? []).filter((b) => toMin(b.end) > minute)
+  const sessions = (detail?.blocks ?? []).filter((b) => ahead.includes(b) || (b.state && b.state !== "gone"))
+  const dayList = useDayList()
+  const firstKey = ahead[0]?.key ?? null
   const why = useWhy(firstKey).data
   const edit = useCommand("edit", { label: () => "Saved" })
   const saveLength = useCallback((min: number) => edit({ id, duration_min: min }), [edit, id])
   const done = useCommand("done", { label: () => "Done" })
   const reopen = useCommand("reopen", { label: () => "Open again" })
   const start = useCommand("start", { label: () => "Started" })
+  const stop = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   // How much is done, set by hand: a click along the bar, or Start over (27 Oct: no way to reset it).
   const setProgress = useCommand("progress", { label: () => "Progress set" })
   const drop = useCommand("drop", { label: () => "Deleted" })
@@ -97,10 +105,25 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const series = useSeriesRow(detail?.item.series_id) // a repeating task: its times apart are set here too (8 Nov)
   const project = useProjectOf(detail?.item)?.project
   const projectDue = !detail?.item.due && project?.due ? project : undefined
-  if (!detail) return <aside />
+  // still being read, or it can't be: said, with Close (23 Dec, the audit: an empty panel, and in a narrow window, where
+  // the list is hidden behind it, an empty page)
+  if (!detail)
+    return (
+      <Aside>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <span role={read.isError ? "alert" : undefined} style={{ flex: 1, minWidth: 0, fontSize: 13, color: "var(--color-neutral-400)", textWrap: "pretty" }}>
+            {read.isError ? errorWords(read.error) : "Reading…"}
+          </span>
+          <Close onClose={onClose} />
+        </div>
+      </Aside>
+    )
   const item = detail.item
   const p = progress(item)
   const isDone = item.status === "done"
+  // being timed, alone or beside another, as the plan's card decides it: Pause; else always a start (23 Dec, the audit:
+  // none while the plan had it on now, and "Start now" for one timed alongside, which stopped the other)
+  const timedNow = status?.timer?.item_id === id || !!status?.alongside?.some((t) => t.item_id === id)
   const starting = startWords(other, !!item.done_min, "Start now")
   const toggle = (k: typeof pick) => setPick(pick === k ? null : k)
   const length = item.duration_min
@@ -123,7 +146,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
     </div>
   )
   return (
-    <aside data-panel="todo-detail" className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, padding: `20px 22px ${dockRoom(140)}`, boxShadow: "inset 1px 0 0 color-mix(in srgb, var(--color-text) 7%, transparent)", display: "flex", flexDirection: "column", gap: 18 }}>
+    <Aside>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
           <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
@@ -133,9 +156,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           <BigTitle title={item.title} onRename={(title) => edit({ id, title })} />
           <StepOf item={item} />
         </div>
-        <button className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Close" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
-          <Icon name="x" />
-        </button>
+        <Close onClose={onClose} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <div className="tnum" style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
@@ -210,7 +231,13 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             {item.due ? when(item.due, today) : projectDue ? `${when(projectDue.due as string, today)}, with its project` : "No due date"}
           </>
         ))}
-        {pick === "due" && panel(<DuePicker value={item.due} inherited={projectDue?.due ?? null} today={today} onPick={(v) => edit({ id, due: v })} stacked />)}
+        {pick === "due" &&
+          panel(
+            // it stays open after a pick; Escape from its box, empty, closes it
+            <div onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setPick(null))}>
+              <DuePicker value={item.due} inherited={projectDue?.due ?? null} today={today} onPick={(v) => edit({ id, due: v })} stacked />
+            </div>,
+          )}
         <span className="fr-kicker">Deadline</span>
         {projectDue ? (
           // a step with no due of its own is planned to its project's due and deadline, until it has one
@@ -307,9 +334,9 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           <span className="fr-h" style={{ fontSize: 16 }}>
             Planned sessions
           </span>
-          <span className="fr-kicker">{detail.blocks.length || ""}</span>
+          <span className="fr-kicker">{ahead.length || ""}</span>
         </div>
-        {detail.blocks.map((b) => (
+        {sessions.map((b) => (
           <button
             key={b.key}
             onClick={() => seeOnPlan(b)}
@@ -329,9 +356,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
               {weekday(b.start.slice(0, 10))} {Number(b.start.slice(8, 10))}
             </span>
             <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-              <span className="tnum">
-                {clock(b.start)}–{clock(b.end)}
-              </span>
+              {/* a break day has its list and no times, as its row says (23 Dec, the audit) */}
+              <span className="tnum">{dayList(b.start, today) ?? `${clock(b.start)}–${clock(b.end)}`}</span>
               <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>{sessionWords(b, item.id)}</span>
             </span>
             <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
@@ -339,7 +365,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             </span>
           </button>
         ))}
-        {!detail.blocks.length && <span className="fr-kicker">{nothingPlanned(detail.note, item)}</span>}
+        {!ahead.length && <span className="fr-kicker">{nothingPlanned(detail.note, item)}</span>}
         {/* exam prep your rule cut with every exam's, in the plan's words (30 Nov: planner/even_cut.py) */}
         {detail.cut && <span className="fr-kicker" data-cut style={{ textWrap: "pretty" }}>{detail.cut}.</span>}
       </div>
@@ -350,7 +376,13 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
         </div>
       )}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {!isDone && item.when !== "fixed" && now?.current?.item_id !== id && (
+        {!isDone && item.when !== "fixed" && timedNow && (
+          <button className="btn btn-primary" onClick={() => stop({ id })} title="Keeps the time for next time">
+            <Icon name="pause" />
+            Pause
+          </button>
+        )}
+        {!isDone && item.when !== "fixed" && !timedNow && (
           // one start everywhere (now/startWords): while something else is timed, a Switch that says it stops that,
           // with Alongside beside it (24 Nov: "Start now" here stopped it with no word)
           <button className="btn btn-primary" onClick={() => start({ id })} title={starting.hint}>
@@ -368,8 +400,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           <Icon name="check" />
           {isDone ? "Open again" : "Mark done"}
         </button>
-        {detail.blocks[0] && (
-          <button className="btn btn-ghost" onClick={() => seeOnPlan(detail.blocks[0])}>
+        {ahead[0] && (
+          <button className="btn btn-ghost" onClick={() => seeOnPlan(ahead[0])}>
             <Icon name="calendar-dots" />
             See on plan
           </button>
@@ -390,13 +422,34 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </button>
         )}
       </div>
+    </Aside>
+  )
+}
+
+/** The panel beside the list, whatever it has to say. */
+function Aside({ children }: { children: ReactNode }) {
+  return (
+    <aside data-panel="todo-detail" className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, padding: `20px 22px ${dockRoom(140)}`, boxShadow: "inset 1px 0 0 color-mix(in srgb, var(--color-text) 7%, transparent)", display: "flex", flexDirection: "column", gap: 18 }}>
+      {children}
     </aside>
   )
 }
 
+function Close({ onClose }: { onClose: () => void }) {
+  return (
+    <button className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Close" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
+      <Icon name="x" />
+    </button>
+  )
+}
+
+// One that's over, as the plan's card says it (plan/BlockPopover KIND).
+const OVER: Record<string, string> = { missed: "Missed", timed: "Timed · when you worked on it", done: "Past · counted as done" }
+
 /** What a planned session is: a project's are its steps', named (23 Nov, the agreement check: a project whose steps
- * had time said "Nothing planned"). */
-export function sessionWords(b: { item_id: number; title?: string | null; pinned?: string | null; tentative?: boolean | null }, own: number): string {
+ * had time said "Nothing planned"); one that's over, what became of it. */
+export function sessionWords(b: { item_id: number; title?: string | null; pinned?: string | null; tentative?: boolean | null; state?: string | null }, own: number): string {
+  if (b.state && OVER[b.state]) return b.item_id !== own && b.title ? `${b.title} · ${OVER[b.state][0].toLowerCase()}${OVER[b.state].slice(1)}` : OVER[b.state]
   const how = b.pinned === "locked" ? "Locked · won’t move" : b.pinned ? "Pinned here · resists moving" : b.tentative ? "Tentative · could fit here" : "Planned · Friday decides"
   return b.item_id !== own && b.title ? `${b.title} · ${how.split(" · ")[1]}` : how
 }
