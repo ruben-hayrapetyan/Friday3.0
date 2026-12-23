@@ -480,8 +480,11 @@ def skip_actions(
     out = []
     for _, _, start, event in sorted(found, key=lambda f: f[:3])[:MAX_SKIPS]:
         reason = (ratings.get(rating_key(event.title)) or {}).get("reason")
-        local = to_local(start, snapshot.settings["time"].timezone)
-        when = f"{local:%a} {clock_time(local)}"
+        tz = snapshot.settings["time"].timezone
+        local = to_local(start, tz)
+        # Its date too a week or more out (23 Dec, the audit: three weeks of one club all read "Skip Poker club (Wed
+        # 6pm)", and skipping one marked them all).
+        when = f"{day_name(local.date(), to_local(snapshot.now_utc, tz).date())} {clock_time(local)}"
         done = (did or {}).get(rating_key(event.title))  # "through" or "skip": what you did with it before
         if done == "through":
             out.append(
