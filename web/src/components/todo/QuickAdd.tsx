@@ -3,8 +3,11 @@
 
 import { useEffect, useState } from "react"
 import { command, errorWords, query, type Schemas } from "@/api/client"
+import type { Toast } from "@/components/Toasts"
 import { useCommand } from "@/hooks/useCommand"
+import { when } from "@/lib/format"
 import { type AddHint, addedStandIn } from "@/now/instant"
+import { useShell } from "@/shell/ShellContext"
 
 type Parsed = Schemas["ParseOutput"]
 
@@ -25,31 +28,66 @@ export function useParsed(text: string): Parsed | null {
   return parsed
 }
 
-/** Add, shown in the lists at once (now/instant.ts addedStandIn); `hint`, what the box read of the line just before. */
-export function useAdd(hint: () => AddHint = () => ({})) {
+/** Add, shown in the lists at once (now/instant.ts addedStandIn); `hint`, what the box read of the line just before.
+ * One with a time of its own isn't a to-do: it's on the calendar then, so no row stands in for it, and the message says
+ * where it went (23 Dec, the audit: "call mom sat 3pm" was "Added call mom", and in no list). */
+export function useAdd(hint: () => AddHint & { start?: string | null } = () => ({})) {
+  const { today } = useShell()
   return useCommand("add", {
-    label: (out) => `Added ${out.result.item?.title ?? ""}${out.result.occurrences ? ` (${out.result.occurrences})` : ""}`,
-    optimistic: (client, input) => addedStandIn(client, input as Record<string, unknown>, hint()),
+    label: (out) => {
+      const item = out.result.item
+      const at = item?.when === "fixed" && item.start ? ` to your calendar: ${when(item.start, today)}` : ""
+      return `Added ${item?.title ?? ""}${out.result.occurrences ? ` (${out.result.occurrences})` : ""}${at}`
+    },
+    optimistic: (client, input) => {
+      const { start, ...said } = hint()
+      if (!start) addedStandIn(client, input as Record<string, unknown>, said)
+    },
   })
 }
 
-/** The quick-add AI fallback (DESIGN §22.7): what it read, held until you press Enter; editing the line forgets it. */
+/** Said when a line wasn't added and another is already being typed: which one, and a way back for it (23 Dec, the
+ * audit: only why was said, and the line was gone). */
+export const notAdded = (line: string, putBack: () => void): Toast => ({ message: `“${line.trim()}” wasn’t added.`, tone: "error", action: { label: "Put it back", run: putBack } })
+
+/** A line put back in the box, before what's being typed there. */
+export const before = (line: string, typed: string): string => (typed.trim() ? `${line.trim()} ${typed.trimStart()}` : line)
+
+/** The quick-add AI fallback (DESIGN §22.7): what it read, held until you press Enter; editing the line forgets it, and
+ * a wait or an error of the line as it was (23 Dec, the audit: the error stood under the next line you typed). Like
+ * every wait on your AI, it has its seconds and can be stopped. */
 export function useAsk(text: string) {
   const [result, setResult] = useState<{ for: string; fields: Record<string, unknown> } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [asked, setAsked] = useState<{ for: string; began: number; call: AbortController } | null>(null)
+  const [error, setError] = useState<{ for: string; said: string } | null>(null)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!asked) return
+    const timer = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(timer)
+  }, [asked])
   const ask = async () => {
-    setBusy(true)
+    asked?.call.abort() // asked of another line meanwhile: that one's answer isn't waited for
+    const mine = { for: text, began: Date.now(), call: new AbortController() }
+    setAsked(mine)
     setError(null)
     try {
-      const out = await command("ask_ai", { text })
+      const out = await command("ask_ai", { text }, { signal: mine.call.signal })
       setResult({ for: text, fields: out.result as Record<string, unknown> })
     } catch (e) {
-      setError(errorWords(e))
+      if (!mine.call.signal.aborted) setError({ for: text, said: errorWords(e) })
     }
-    setBusy(false)
+    setAsked((now) => (now === mine ? null : now))
   }
-  return { fields: result && result.for === text ? result.fields : null, ask, busy, error }
+  const busy = asked?.for === text
+  return {
+    fields: result && result.for === text ? result.fields : null,
+    ask,
+    stop: () => asked?.call.abort(),
+    busy,
+    seconds: asked && busy ? Math.max(0, Math.floor((Date.now() - asked.began) / 1000)) : 0,
+    error: error?.for === text ? error.said : null,
+  }
 }
 
 export interface Read {
@@ -59,6 +97,7 @@ export interface Read {
   duration_min: number | null
   every: string | null
   per_window: number | null
+  start: string | null // a time of its own ("sat 3pm"): it goes on the calendar then, and needs no due
 }
 
 /** The fields a line was read as, whether by the grammar (its own names) or the AI (the add command's). */
@@ -74,5 +113,6 @@ export function readFields(f: Record<string, unknown>): Read {
     duration_min: num("duration_min") ?? (units !== null ? units * 15 : null),
     every: text("every") ?? (rule ? `rrule:${rule}` : null),
     per_window: num("per_window"),
+    start: text("start") ?? text("start_local"),
   }
 }

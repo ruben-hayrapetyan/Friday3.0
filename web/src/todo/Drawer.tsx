@@ -9,7 +9,8 @@ import type { Item } from "@/api/client"
 import { useDragging } from "@/components/calendar/useDrag"
 import { DueLabel } from "@/components/DueLabel"
 import { Check, Icon, Seg } from "@/components/fr/controls"
-import { readFields, useAdd, useParsed } from "@/components/todo/QuickAdd"
+import { useToast } from "@/components/Toasts"
+import { before, notAdded, readFields, useAdd, useParsed } from "@/components/todo/QuickAdd"
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useItems, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
@@ -161,10 +162,13 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
   const { today } = useShell()
   const [text, setText] = useState("")
   const parsed = readFields(useParsed(text)?.fields ?? {})
-  const add = useAdd()
+  const add = useAdd(() => ({ start: parsed.start }))
+  const toast = useToast()
+  const box = useRef<HTMLInputElement>(null)
   const chips = [
     ["Kind", parsed.preset],
     ["Tag", parsed.area],
+    ["On your calendar", parsed.start ? when(parsed.start, today) : null], // no to-do of the list's (23 Dec, the audit)
     ["Due", parsed.due ? when(parsed.due, today) : null],
     ["Length", parsed.duration_min ? `~${dur(parsed.duration_min)}` : null],
     ["Repeats", parsed.every ? "yes" : null],
@@ -174,6 +178,7 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
       <div data-tour="drawer-add" style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px", height: 34, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
         <Icon name="plus" style={{ color: "var(--color-neutral-500)" }} />
         <input
+          ref={box}
           {...{ [ADD_BOX]: "" }}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -183,7 +188,10 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
               // was typed during the wait was wiped with the line when the answer came)
               const sent = text
               setText((now) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now))
-              if (!(await add({ text: sent }))) setText((now) => (now.trim() ? now : sent))
+              if (await add({ text: sent })) return
+              const back = () => (setText((now) => before(sent, now)), box.current?.focus())
+              if (box.current?.value.trim()) toast(notAdded(sent, back)) // another is being typed: this one a click away
+              else setText(sent)
             }
             if (e.key === "Escape") setText("")
           }}
