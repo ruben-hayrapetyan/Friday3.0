@@ -176,9 +176,7 @@ def test_a_version_just_put_back_isnt_offered_until_the_next_look_either(app: Ap
 def test_a_version_put_back_isnt_offered_again_and_settings_says_so(app: App, site: Site, root: Path) -> None:
     """6 Dec, in a systemd container: put back, then a look for updates cleared what Settings said."""
     (root / "failed").write_text("0.7.9\n")
-    said = (
-        "Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. You'll be offered the version after it."
-    )
+    said = "Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. It won't be offered here again."
     shown = launch(app)
     assert [v["version"] for v in shown["versions"]] == ["0.7.8"] and shown["message"] == said
     app.do("update_check")
@@ -208,6 +206,15 @@ def test_the_newest_linux_download_is_fetched_checked_and_unpacked_into_updates(
     assert (staged / "VERSION").read_text() == "0.7.9\n" and os.access(staged / "run.sh", os.X_OK)
     assert site.asked[-1] == "https://site.example/test/Friday-0.7.9-linux-x86_64.tar.gz"
     assert sorted(p.name for p in (root / "updates" / "0.7.9").iterdir()) == ["friday-0.7.9"]  # the archive let go
+
+
+def test_later_is_for_the_version_shown_not_the_one_put_back(app: App, site: Site, root: Path) -> None:
+    """23 Dec, the second audit: Later was kept for the one that hadn't started, so the popup stayed."""
+    launch(app)
+    (root / "failed").write_text("0.7.9\n")
+    assert app.do("update_status")["popup"] is True
+    assert app.do("update_later")["popup"] is False
+    assert [v["version"] for v in app.do("update_status")["versions"]] == ["0.7.8"]
 
 
 def test_the_version_just_put_back_isnt_what_update_fetches(app: App, site: Site, root: Path) -> None:

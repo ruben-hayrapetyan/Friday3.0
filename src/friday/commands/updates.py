@@ -228,8 +228,7 @@ def put_back_said() -> str | None:
     if bad is None:
         return None
     bad, here = net.shown(bad), net.shown(have() or "")
-    return (f"Friday {bad} didn't start on this computer, so Friday {here} is back. You'll be offered the version "
-            "after it.")  # fmt: skip
+    return f"Friday {bad} didn't start on this computer, so Friday {here} is back. It won't be offered here again."
 
 
 def entry_out(entry: dict) -> UpdateVersionOut:
@@ -450,9 +449,9 @@ def update_test_leave(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
 @command("update_later", logged=False)
 def update_later(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     """Put the newest version off until the same time tomorrow (H209); a newer one than it asks at once."""
-    newest = kv_get(ctx.conn, "update_newer", [], ctx.user_id)
-    if newest:
-        kv_set(ctx.conn, "update_later", {"version": newest[0], "until": ctx.now_utc + DAY_MIN}, ctx.user_id)
+    if newer := offered(ctx.conn, ctx.user_id):  # not one put back here, which isn't offered again
+        later = {"version": newer[0]["version"], "until": ctx.now_utc + DAY_MIN}
+        kv_set(ctx.conn, "update_later", later, ctx.user_id)
     return status(ctx)
 
 
