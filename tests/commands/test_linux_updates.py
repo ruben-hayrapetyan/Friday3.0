@@ -316,6 +316,34 @@ def test_right_away_it_waits_for_the_next_start_and_the_server_stops(app: App, s
     assert stops == ["shut down"] and linux_app.restart_asked  # to end with RESTART: started again (server/main.py)
 
 
+@pytest.mark.parametrize("restart", ["now", "quit"])
+def test_stopped_while_it_unpacks_nothing_goes_in(app: App, site: Site, root: Path, stops: list, restart: str,
+                                                  monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """23 Dec, the last audit: it said "Stopped. Nothing was changed.", then put the version in and restarted."""
+    begun, on, real = threading.Event(), threading.Event(), net.unpack_linux
+
+    def slow(archive: Path, folder: Path, number: str) -> Path:
+        begun.set()
+        assert on.wait(20)
+        return real(archive, folder, number)
+
+    monkeypatch.setattr(net, "unpack_linux", slow)
+    app.do("settings_set", key="updates", value={"restart": restart})
+    launch(app)
+    app.do("update_start")
+    assert begun.wait(20)
+    assert app.do("update_stop")["message"] == "Stopped. Nothing was changed."
+    thread = updates.run_for(app.conn).thread
+    on.set()
+    thread.join(20)
+    after = app.do("update_status")
+    assert after["state"] == "idle" and after["staged"] is None and after["message"] == "Stopped. Nothing was changed."
+    assert not (root / "pending").exists() and stops == [] and not linux_app.restart_asked
+    assert not list((root / "updates").glob("*/friday-*")), "what was unpacked is gone"
+    ready = downloaded(app)  # Update again: as if it had never been stopped
+    assert ready["state"] == "ready" and (root / "pending").is_file()
+
+
 def test_a_page_handing_it_over_too_doesnt_restart_friday_twice(app: App, site: Site, root: Path,
                                                                 monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     waiting: list[tuple] = []

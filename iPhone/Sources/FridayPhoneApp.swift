@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -49,9 +50,36 @@ struct FridayPhoneApp: App {
             try? FileManager.default.removeItem(at: keep.url)
         }
         linked = !(store is NoZone)
-        _phone = StateObject(wrappedValue: Phone(store: store, keep: keep))
+        let phone = Phone(store: store, keep: keep)
+        _phone = StateObject(wrappedValue: phone)
+        Self.outside(phone)
         Look.registerFaces()  // the Mac's heading faces, before any heading draws
         Look.titles()
+    }
+
+    private static var hearing: AnyCancellable?
+
+    /// What Friday does outside its window (20 Dec): Pause and Done on the live timer are the Now bar's; iCloud's push
+    /// reads the zone, waited for before iOS is told it's done; and the glances and notifications follow what's shown.
+    /// Set as the app starts, not as a window opens: iOS starts it with none for a push or for Pause (23 Dec, the last
+    /// audit: they did nothing until Friday was next opened).
+    private static func outside(_ phone: Phone) {
+        GlanceActions.stop = { itemId, done in
+            await phone.stop(itemId, done: done)
+            await GlanceSync.update(phone.shown)?.value  // the widgets too, before iOS puts Friday back to sleep
+        }
+        Pushes.whenPushed = {
+            await phone.refresh()
+            await GlanceSync.update(phone.shown)?.value
+            if let said = phone.shown?.notifications { await TellingCenter.tell(said) }  // as the Mac's
+        }
+        hearing = phone.onShown { shown in
+            GlanceSync.update(shown)
+            // Friday's own events at their alerts, the Inbox's new things once (21 Dec): the linked Mac's, never the
+            // sample week's
+            if let said = shown?.notifications { Task { await TellingCenter.tell(said) } }
+        }
+        UNUserNotificationCenter.current().delegate = TellingInFront.shared
     }
 
     /// iCloud asked whether it's there (signed in, not restricted); there, the phone asks to be woken when the Mac
@@ -91,23 +119,9 @@ struct FridayPhoneApp: App {
                     samples.open()
                 }
                 .task { await linkUp() }
-                .task {  // the glances outside the window (20 Dec): Pause and Done there are the Now bar's; iCloud's push
-                    // keeps them as the Mac changes things, waited for before iOS is told it's done
-                    GlanceActions.stop = { [phone] itemId, done in await phone.stop(itemId, done: done) }
-                    Pushes.whenPushed = { [phone] in
-                        await phone.refresh()
-                        GlanceSync.update(phone.shown)
-                        if let said = phone.shown?.notifications { await TellingCenter.tell(said) }  // as the Mac's
-                    }
-                    UNUserNotificationCenter.current().delegate = TellingInFront.shared
+                .task {  // what was kept from the last launch, before anything changes (`outside` hears the rest)
                     GlanceSync.update(phone.shown)
                     if let said = phone.shown?.notifications { await TellingCenter.tell(said) }
-                }
-                .onChange(of: phone.shown) { _, shown in
-                    GlanceSync.update(shown)
-                    // Friday's own events at their alerts, the Inbox's new things once (21 Dec): the linked Mac's, never
-                    // the sample week's
-                    if let said = shown?.notifications { Task { await TellingCenter.tell(said) } }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: Pushes.changed)) { _ in
                     Task { await phone.refresh() }
@@ -116,6 +130,9 @@ struct FridayPhoneApp: App {
                     guard phase == .active else { return }
                     Task {
                         await phone.refresh()
+                        // the live timer of what the Mac began while Friday was away: iOS lets it start only in front, and
+                        // a push may have read it already
+                        GlanceSync.update(phone.shown)
                         await linkUp()
                     }
                 }

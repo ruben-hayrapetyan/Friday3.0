@@ -15,6 +15,7 @@ rather than a vanished event and a new one."""
 
 import json
 import re
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Any
 
@@ -26,22 +27,25 @@ from friday.commands.calendars import editable, natural, source_of
 from friday.commands.eventwrites import (
     MAX_TRIES,
     alarms,
+    changed_meanwhile,
     deleted_meanwhile,
     event_body,
-    event_digest,
     land,
     let_go,
     mac_calendar_ids,
+    own,
     realerted,
     relink,
     relocated,
     remember,
     renamed,
+    saved,
 )
+from friday.commands.lastread import FIELDS, last_read
 from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import nearest_pigment
 from friday.core.db import one, rows
-from friday.core.items import FieldError
+from friday.core.items import FieldError, Item
 from friday.core.time import format_local, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.planner.store import event_links, kv_get, load_item
 from friday.sync import gcal
@@ -215,10 +219,11 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
     elif inp.event is not None and job["op"] in ("save", "repeat"):
         # repeating now, this time's id carries its start, as every occurrence's does: the raw input takes it
         if job["item_id"] in event_links(ctx.conn, ctx.user_id):
-            settle(ctx, job["item_id"], inp.event)
+            settle(ctx, job, inp.event)
         else:
-            adopt(ctx, job, inp.event)
-            deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc)  # deleted while the Mac made it
+            made = adopt(ctx, job, inp.event)
+            if not deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc) and made is not None:
+                changed_meanwhile(ctx.conn, made, ctx.tz, ctx.user_id, ctx.now_utc)  # while the Mac made it
     ctx.db.update("event_writes", {"id": inp.id}, {"done_utc": ctx.now_text, "error": None})
     said = {
         "save": "Saved to your calendar",
@@ -239,7 +244,7 @@ def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None) -> None:
     to = job["calendar_id"] or ""
     if to in mac_calendar_ids(ctx.conn, ctx.user_id) and event is not None:
         relink(ctx.conn, link, to, "mac", google_shape(event)["id"], ctx.user_id)
-        settle(ctx, job["item_id"], event)
+        settle(ctx, job, event)
     else:
         land(ctx.conn, job["item_id"], link, to, ctx.now_utc, ctx.user_id)
 
@@ -259,16 +264,21 @@ def remake(ctx: Ctx, job: dict[str, Any]) -> bool:
     return True
 
 
-def adopt(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
+def adopt(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> Item | None:
     """A new event the Mac app made becomes one of its calendar's events here: a raw input as the next reading will
     make it, and the accepted suggestion that ties it to the event (`eventwrites.remember`), so that reading finds it
-    seen rather than new, and later changes here go back to it."""
+    seen rather than new, and later changes here go back to it. Gives the event as it was made."""
     item = load_item(ctx.conn, job["item_id"], ctx.user_id)
     source = source_of(ctx, job["calendar_id"], "mac")
     if item is None or source is None:
-        return
+        return None
     shaped = google_shape(event)
-    remember(ctx.conn, source["id"], shaped, ctx.tz, ctx.settings, ctx.now_utc, ctx.user_id, item)
+    # as it was made: you may have changed it here since the Mac app was handed it
+    start, end = (moment(at, ctx.tz) for at in (event.start, event.end))
+    made = replace(item, title=event.title.strip() or item.title, location=event.location.strip() or None,
+                   alert_min=event.alert_min if says_alert(event) else item.alert_min,
+                   start_utc=start, end_utc=end)  # fmt: skip
+    remember(ctx.conn, source["id"], shaped, ctx.now_utc, ctx.user_id, made)
     # and the last reading the Mac posted has it, as `settle` does for a changed one: read by the sync job before the
     # next reading came, that one (from before it was made) said it was gone, and dropped it (6 Dec, a birthday)
     posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
@@ -276,35 +286,64 @@ def adopt(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
     if mine is not None and all(e.get("id") != shaped["id"] for e in mine):
         mine.append(shaped)
         put(ctx, "mac_events", posted)
+    return made
 
 
-def settle(ctx: Ctx, item_id: int, event: MacEvent) -> None:
-    """The event as the Mac app left it becomes what Friday last read of it: the raw input takes its (maybe new) id
-    and times, and so does the last reading the Mac posted, in case the sync job reads that before the next one."""
-    link = event_links(ctx.conn, ctx.user_id).get(item_id)
+def settle(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
+    """The event as the Mac app left it is what Friday last read of it (`eventwrites.saved`): the raw input takes its
+    (maybe new) id and what was saved, and the last reading the Mac posted takes the event, in case the sync job reads
+    that before the next one."""
+    link = event_links(ctx.conn, ctx.user_id).get(job["item_id"])
     if link is None or link.kind != "mac":
         return
     shaped = google_shape(event)
-    text, digest = event_digest(shaped)
-    raw = one(
-        ctx.conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [link.source_id, link.event_id]
-    )
     taken = one(
         ctx.conn,
         "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ? AND external_id != ?",
-        [link.source_id, event.id, link.event_id],
+        [link.source_id, shaped["id"], link.event_id],
     )
-    if raw is not None and taken is None:
-        title = (shaped.get("summary") or "").strip()
-        ctx.db.update(
-            "raw_inputs",
-            {"id": raw["id"]},
-            {"external_id": event.id, "content": text, "content_hash": digest, "title": title},
-        )
+    if taken is None:
+        saves = job["op"] == "save"
+        waits = one(ctx.conn, "SELECT id FROM event_writes WHERE item_id = ? AND id > ? AND op = 'save' "
+                    "AND done_utc IS NULL", [job["item_id"], job["id"]])  # fmt: skip
+        sent = made_there(ctx, job, event, link, waits is not None) if saves else {}
+        if saves and waits is None and says_alert(event):
+            # nothing more of yours to send: an alert the calendar didn't take isn't promised here
+            ctx.db.update("items", {"id": job["item_id"]}, {"alert_min": event.alert_min})
+            sent["alert_min"] = event.alert_min
+        saved(ctx.conn, link.source_id, link.event_id, shaped, ctx.now_utc, job["item_id"], sent, times=saves)
     posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
     if link.calendar_id in posted:
         posted[link.calendar_id] = [shaped if e.get("id") == link.event_id else e for e in posted[link.calendar_id]]
         put(ctx, "mac_events", posted)
+
+
+def says_alert(event: MacEvent) -> bool:
+    """Whether the Mac app said the event's alert, none being one; a Mac app from before alerts didn't (21 Dec)."""
+    return "alert_min" in event.model_fields_set
+
+
+def made_there(ctx: Ctx, job: dict[str, Any], event: MacEvent, link: Any, waits: bool) -> dict[str, Any]:
+    """Which of an event's title, place and alert a save set: those that aren't as last read there, and are as Friday
+    has them now or may have been when the Mac app was handed the save (you've changed the event again since: that
+    waits behind this one). Any other was changed there by itself."""
+    item = load_item(ctx.conn, job["item_id"], ctx.user_id)
+    raw = one(ctx.conn, "SELECT content FROM raw_inputs WHERE source_id = ? AND external_id = ?",
+              [link.source_id, link.event_id])  # fmt: skip
+    if item is None or raw is None:
+        return {}
+    known = json.loads(raw["content"] or "{}")
+    before = {"title": known.get("summary"), "location": known.get("location"),
+              "alert_min": (last_read(ctx.conn, job["item_id"]) or {}).get("alert_min", "never read")}  # fmt: skip
+    has = {"title": event.title.strip(), "location": event.location.strip() or None,
+           "alert_min": event.alert_min if says_alert(event) else before["alert_min"]}  # fmt: skip
+    mine = own(item)
+    return {f: has[f] for f in FIELDS if has[f] != before[f] and (has[f] == mine[f] or waits)}
+
+
+def moment(at: str, tz: str) -> str:
+    """An event's start or end as Friday keeps it: a moment, or a whole day's midnight on your clock."""
+    return format_utc(parse_utc(at) if "T" in at else to_utc(local_midnight(date.fromisoformat(at)), tz))
 
 
 def event_id(e: MacEvent) -> str:

@@ -23,20 +23,18 @@ struct MacGlanceProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (MacGlanceEntry) -> Void) {
-        completion(entries(from: Date()).first ?? placeholder(in: context))
+        completion(timeline(from: Date()).entries.first ?? placeholder(in: context))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MacGlanceEntry>) -> Void) {
-        let now = Date()
-        let all = entries(from: now)
-        // asked again after its last moment, or in an hour (Friday reloads them as it changes)
-        completion(Timeline(entries: all.isEmpty ? [placeholder(in: context)] : all,
-                            policy: .after(all.last?.date ?? now.addingTimeInterval(3600))))
+        let (entries, again) = timeline(from: Date())
+        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: .after(again)))
     }
 
-    private func entries(from now: Date) -> [MacGlanceEntry] {
-        guard let s = MacGlanceFeed.snapshot(at: GlanceGroup.url()) else { return [] }
-        return MacGlanceFeed.entries(s, from: now).map { MacGlanceEntry(date: $0.date, glance: $0.glance, look: s.look ?? .standard) }
+    private func timeline(from now: Date) -> (entries: [MacGlanceEntry], again: Date) {
+        guard let s = MacGlanceFeed.snapshot(at: GlanceGroup.url()) else { return ([], now.addingTimeInterval(3600)) }
+        let (entries, again) = MacGlanceFeed.timeline(s, from: now)
+        return (entries.map { MacGlanceEntry(date: $0.date, glance: $0.glance, look: s.look ?? .standard) }, again)
     }
 }
 

@@ -65,6 +65,41 @@ def test_switched_off_a_hidden_calendar_leaves_show_and_comes_back_hidden(app: A
     assert dinner["hidden_calendar"] == "Family", "its events back, under Show"
 
 
+def on_phone(app: App) -> set[str]:
+    return {c["name"] for c in app.do("phone_snapshot")["calendars"]}
+
+
+@pytest.mark.parametrize("painted", [False, True])
+def test_one_switched_off_leaves_the_phones_show_whether_or_not_it_was_hidden(app: App, painted: bool) -> None:
+    """23 Dec, the last audit: one that was showing when it went off stayed in the phone's Show, a switch that showed
+    nothing; one you'd given a color did too."""
+    sync(app, [FAMILY, HOME])
+    look = app.do("settings")["calendar_look"]
+    app.do("settings_set", key="calendar_look", value={**look, "colors": {"Family": "pink"} if painted else {}})
+    assert on_phone(app) == {"Family", "Home"}
+    app.do("calendar_set", id="fam", mac=True, on=False)
+    assert on_phone(app) == {"Home"}
+    app.do("calendar_set", id="fam", mac=True, on=True)
+    assert on_phone(app) == {"Family", "Home"}
+
+
+def test_one_off_with_a_namesake_still_read_stays_in_the_phones_show(app: App) -> None:
+    sync(app, [FAMILY, HOME])
+    app.conn.execute(
+        "INSERT INTO sources (user_id, kind, name, config, enabled) VALUES (1, 'gcal', 'Family', ?, 1)",
+        ['{"calendar": "f@g"}'],
+    )
+    app.do("calendar_set", id="fam", mac=True, on=False)
+    assert "Family" in on_phone(app)
+
+
+def test_one_off_whose_past_is_still_on_the_phone_can_be_hidden_there(app: App) -> None:
+    with_the_past(app)
+    assert "Home" in on_phone(app)
+    app.do("calendar_set", id="home", mac=True, on=False)
+    assert "Home" in on_phone(app), "Monday's dinner is still on the calendar"
+
+
 def test_one_shown_switched_off_and_on_stays_shown(app: App) -> None:
     sync(app, [FAMILY, HOME])
     app.do("calendar_set", id="home", mac=True, on=False)

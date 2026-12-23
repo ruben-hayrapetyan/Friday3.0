@@ -18,6 +18,7 @@ version everyone gets that's newer than it."""
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import threading
 from contextlib import nullcontext, suppress
@@ -51,8 +52,16 @@ class Run:
     progress: float = 0.0
     message: str | None = None
     staged: str | None = None
-    stop: bool = False
+    stop: threading.Event | None = None  # this download's own Stop; None once there's nothing left to stop
     thread: threading.Thread | None = field(default=None, repr=False)
+
+    def past(self, stop: threading.Event | None) -> bool:
+        """Whether work with this Stop goes on past where it can be stopped: not if it was, whose word is the last."""
+        with LOCK:
+            if stop is not None and stop.is_set():
+                return False
+            self.stop = None
+            return True
 
 
 RUNS: dict[Path, Run] = {}
@@ -318,8 +327,11 @@ def update_status(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
 def in_background(ctx: Ctx, run: Run, work: str) -> None:
     db = data_file(ctx.conn)
     now, user_id = ctx.now_utc, ctx.user_id
+    stop, before = run.stop if work == "download" else None, run.thread
 
     def go() -> None:
+        if before is not None:
+            before.join()  # a stopped one, still unpacking into the folder this one uses, which it then clears
         conn = connect(db)
         try:
             if work == "check":
@@ -327,13 +339,15 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
                     check(conn, now, user_id)
                 run.state, run.message = "idle", None
             else:
-                fetch(conn, run, user_id)
+                fetch(conn, run, user_id, stop or threading.Event())
         except net.UpdateError as wrong:
-            run.state, run.message = "failed", f"{str(wrong)[0].upper()}{str(wrong)[1:]}."
+            if run.past(stop):
+                run.state, run.message = "failed", f"{str(wrong)[0].upper()}{str(wrong)[1:]}."
         except Exception:  # the database busy, a full disk: left "checking", every later look was ignored (22 Dec)
             log.exception("update %s", work)
             what = "look for an update" if work == "check" else "download the update"
-            run.state, run.message = "failed", f"Friday couldn't {what}. Try again."
+            if run.past(stop):
+                run.state, run.message = "failed", f"Friday couldn't {what}. Try again."
         finally:
             conn.close()
 
@@ -341,7 +355,7 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
     run.thread.start()
 
 
-def fetch(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
+def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Event) -> None:
     newer = offered(conn, user_id)
     if not newer:
         raise net.UpdateError("there's no newer version to download")
@@ -354,15 +368,18 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
             raise net.UpdateError(f"Friday {newest} has no Linux download yet")
         name = net.LINUX_FILE.format(version=newest)
     image = net.download(entry, folder, progress=lambda p: setattr(run, "progress", p),
-                         cancelled=lambda: run.stop, version=have(), test_code=test_code(conn, user_id),
+                         cancelled=stop.is_set, version=have(), test_code=test_code(conn, user_id),
                          test_key=test_key(conn, user_id), name=name)  # fmt: skip
     try:
-        run.staged = str(net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder))
+        staged = str(net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder))
     finally:  # one that couldn't be unpacked too: kept, a full disk had less room for the next try (23 Dec, an audit)
         image.unlink(missing_ok=True)
-    if name and not linux_app.install(run.staged, restarts_now(conn, user_id), stop=2.0):  # the page asks each second
-        run.staged = None
+    if not run.past(stop):  # stopped while it unpacked: nothing was changed, as Stop said (23 Dec, the last audit)
+        shutil.rmtree(folder, ignore_errors=True)
+        return
+    if name and not linux_app.install(staged, restarts_now(conn, user_id), stop=2.0):  # the page asks each second
         raise net.UpdateError(NOT_WHOLE)
+    run.staged = staged
     run.state, run.message = "ready", None
 
 
@@ -475,7 +492,7 @@ def update_start(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     if why := cant_replace():
         raise FieldError("updates", why)
     if run.state not in ("downloading", "ready"):
-        run.state, run.progress, run.message, run.stop = "downloading", 0.0, None, False
+        run.state, run.progress, run.message, run.stop = "downloading", 0.0, None, threading.Event()
         in_background(ctx, run, "download")
     return status(ctx)
 
@@ -499,13 +516,12 @@ def update_install(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
 
 @command("update_stop", logged=False)
 def update_stop(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
-    """Stop a download that's going on; nothing is changed."""
+    """Stop a download that's going on, at once; nothing is changed: one being unpacked is thrown away after."""
     run = run_for(ctx.conn)
-    if run.state == "downloading":
-        run.stop = True
-        if run.thread is not None:
-            run.thread.join(10)
-        run.state, run.message = "idle", "Stopped. Nothing was changed."
+    with LOCK:
+        if run.state == "downloading" and run.stop is not None:
+            run.stop.set()
+            run.state, run.message = "idle", "Stopped. Nothing was changed."
     return status(ctx)
 
 

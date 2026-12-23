@@ -45,6 +45,9 @@ struct Glance: Codable, Equatable {
     var then: [Later] = []
     /// A break day's: what's left on its list.
     var line: String? = nil
+    /// Friday's Clock setting, which its times are said by (nil: one left before 23 Dec).
+    var clock: String? = nil
+    var words: Words { Words(clock: clock ?? "12h") }
 
     /// How far along the estimate at `moment`: 0 to 1, and past it above 1; nil with no estimate.
     func fraction(at moment: Date) -> Double? {
@@ -53,6 +56,12 @@ struct Glance: Codable, Equatable {
     }
 
     static func of(_ s: Snapshot, at moment: Date) -> Glance {
+        var glance = shown(s, at: moment)
+        glance.clock = s.clock
+        return glance
+    }
+
+    private static func shown(_ s: Snapshot, at moment: Date) -> Glance {
         let now = Words.localNow(s.timezone, at: moment)
         let timed = s.timed(at: moment)
         if let t = timed.last, let sitting = Words.date(t.started, in: s.timezone) {
@@ -84,12 +93,7 @@ struct Glance: Codable, Equatable {
     /// The plan's next after `now` (its blocks and timed events, as `nextAfter` reads them), soonest first, without
     /// what's being timed.
     static func upcoming(_ s: Snapshot, after now: String, besides: Set<Int>, count: Int = 3) -> [Later] {
-        let events: [Snapshot.Block] = s.plan.fixed.filter { !$0.isAllDay }.compactMap(Snapshot.block(of:))
-        let ahead: [Snapshot.Block] = (s.plan.blocks + events).filter { block in
-            block.start > now && !besides.contains(block.itemId) && block.look != "running"
-        }
-        let soonest = ahead.sorted { $0.start < $1.start }.prefix(count)
-        return soonest.map { block in
+        s.ahead(of: now, besides: besides).prefix(count).map { block in
             Later(at: block.start, title: block.title, area: block.area, preset: block.preset, isEvent: block.isFixed,
                   shade: s.shade(of: block))
         }
@@ -114,13 +118,15 @@ struct TimerState: Codable, Hashable {
     var nextAt: String? = nil
     /// Friday's Appearance, worn as the app wears it: theme, accent, heading face (20 Dec, the user).
     var look: Snapshot.LookOut = .standard
+    var clock: String? = nil  // and its Clock setting
+    var words: Words { Words(clock: clock ?? "12h") }
 
     static func of(_ s: Snapshot, at moment: Date) -> TimerState? {
         let g = Glance.of(s, at: moment)
         guard g.kind == .timing, let id = g.itemId, let sitting = g.sittingFrom else { return nil }
         return TimerState(itemId: id, title: g.title, shade: g.shade, sittingFrom: sitting, ringFrom: g.ringFrom,
                           ringTo: g.ringTo, more: g.more, nextTitle: g.then.first?.title, nextAt: g.then.first?.at,
-                          look: s.look ?? .standard)
+                          look: s.look ?? .standard, clock: s.clock)
     }
 }
 
@@ -135,13 +141,25 @@ struct GlanceFeed: Codable, Equatable {
     var look: Snapshot.LookOut = .standard
     var entries: [Entry] = []
 
-    /// Now, each start and end of what's planned within `hours`, and when a timer's estimate runs out, then every 15
-    /// minutes past it for two hours, as its ring goes on into red.
-    static func make(_ s: Snapshot, from moment: Date, hours: Double = 12) -> GlanceFeed {
+    /// What a widget draws from `now`: what's showing now (the last moment before it), then a day of what's after, and
+    /// when to ask for more: at the last of those, an hour away at least. 23 Dec, the last audit: with nothing ahead it
+    /// asked again at once, over and over, and iOS stops answering a widget that asks too often.
+    func timeline(from now: Date) -> (entries: [Entry], again: Date) {
+        let day = now.addingTimeInterval(24 * 3600)
+        let before = entries.last { $0.date <= now }
+        let shown = (before.map { [Entry(date: now, glance: $0.glance)] } ?? [])
+            + entries.filter { $0.date > now && $0.date < day }
+        let more = entries.contains { $0.date >= day } ? day.addingTimeInterval(-3600) : shown.last?.date ?? now
+        return (shown, max(more, now.addingTimeInterval(3600)))
+    }
+
+    /// Now, each start and end of what's planned within `hours` (the snapshot's whole week, so a widget is right with the
+    /// Mac out of reach: 23 Dec, the last audit, it kept showing what was on 12 hours in), and when a timer's estimate
+    /// runs out, then every 15 minutes past it for two hours, as its ring goes on into red.
+    static func make(_ s: Snapshot, from moment: Date, hours: Double = 7 * 24) -> GlanceFeed {
         let until = moment.addingTimeInterval(hours * 3600)
-        let events: [Snapshot.Block] = s.plan.fixed.filter { !$0.isAllDay }.compactMap(Snapshot.block(of:))
         var moments: Set<Date> = [moment]
-        for block in s.plan.blocks + events {
+        for block in s.plan.blocks + s.eventsOn {
             for local in [block.start, block.end] {
                 if let date = Words.date(local, in: s.timezone), date > moment, date <= until { moments.insert(date) }
             }

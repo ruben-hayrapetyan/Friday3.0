@@ -29,24 +29,19 @@ struct GlanceProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (GlanceEntry) -> Void) {
-        completion(entries(from: Date()).first ?? placeholder(in: context))
+        completion(timeline(from: Date()).entries.first ?? placeholder(in: context))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GlanceEntry>) -> Void) {
-        let now = Date()
-        let all = entries(from: now)
-        let shown = all.isEmpty ? [placeholder(in: context)] : all
-        // asked again after its last moment, or in an hour when the app left none (it reloads them as it changes)
-        completion(Timeline(entries: shown, policy: .after(all.last?.date ?? now.addingTimeInterval(3600))))
+        let (entries, again) = timeline(from: Date())
+        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: .after(again)))
     }
 
-    /// The app's timeline from `now`: what's showing now (the last moment before it), then each moment after.
-    private func entries(from now: Date) -> [GlanceEntry] {
-        guard let feed = GlanceStore.load() else { return [] }
-        let before = feed.entries.last { $0.date <= now }
-        let after = feed.entries.filter { $0.date > now }
-        let current = before.map { [GlanceEntry(date: now, glance: $0.glance, look: feed.look)] } ?? []
-        return current + after.map { GlanceEntry(date: $0.date, glance: $0.glance, look: feed.look) }
+    /// The app's timeline from `now`, and when to ask again (GlanceFeed.timeline; the app reloads them as it changes).
+    private func timeline(from now: Date) -> (entries: [GlanceEntry], again: Date) {
+        let feed = GlanceStore.load() ?? GlanceFeed()
+        let (entries, again) = feed.timeline(from: now)
+        return (entries.map { GlanceEntry(date: $0.date, glance: $0.glance, look: feed.look) }, again)
     }
 }
 

@@ -8,12 +8,22 @@ import WidgetKit
 /// is open: iOS's rule), changed, or ended (LiveTimerStep). Called as what's shown changes, and after iCloud's push.
 @MainActor
 enum GlanceSync {
-    static func update(_ shown: Snapshot?) {
-        guard let shown else { return }
+    private static var leaving: Task<Void, Never>?
+
+    /// Gives the widgets' own part, for what must wait for it: their week is worked out off the screen's thread (it takes
+    /// longer than a frame, and a tap that changed something waited for it), each after the one before, so the newest is
+    /// what's left.
+    @discardableResult
+    static func update(_ shown: Snapshot?) -> Task<Void, Never>? {
+        guard let shown else { return nil }
         let now = Clock.now()
         let shift = Clock.shift * 60  // a test's clock, ahead of the real one: iOS draws counts and rings in real time
-        GlanceStore.save(GlanceFeed.make(shown, from: now).real(shift))
-        WidgetCenter.shared.reloadAllTimelines()
+        let widgets = Task.detached(priority: .userInitiated) { [before = leaving] in
+            await before?.value
+            GlanceStore.save(GlanceFeed.make(shown, from: now).real(shift))
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        leaving = widgets
         let running = Activity<TimerAttributes>.activities
         let open = UIApplication.shared.applicationState == .active && ActivityAuthorizationInfo().areActivitiesEnabled
         let wanted = TimerState.of(shown, at: now)?.real(shift)
@@ -27,6 +37,7 @@ enum GlanceSync {
         case .end:
             Task { for activity in running { await activity.end(nil, dismissalPolicy: .immediate) } }
         }
+        return widgets
     }
 
     /// Stale when its estimate runs out: the live timer draws the extra in red from then, without the app.

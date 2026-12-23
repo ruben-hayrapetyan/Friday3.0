@@ -1422,13 +1422,27 @@ await test("telling: an event's banner, and the id its alert goes by") {
     let day = Telling.Event(id: 8, title: "Remy's Birthday", start: "2026-10-22T00:00", at: "2026-10-21T09:00:00-04:00",
                             allDay: true, location: nil)
     check(Telling.banner(day, clock: "12h") == ("Remy's Birthday", "Thu, all day"), "\(Telling.banner(day, clock: "12h"))")
-    check(Telling.id(lab) == "friday.event.7.2026-10-19T12:50:00-04:00", "its id: the event and its moment")
+    check(Telling.id(lab, clock: "12h") == "friday.event.7.2026-10-19T12:50:00-04:00.Chem lab.1pm · Baker 200",
+          "its id: the event, its moment and its words")
     check(Telling.moment(lab) == ISO8601DateFormatter().date(from: "2026-10-19T16:50:00Z"), "the moment, as it says")
     let moved = Telling.Event(id: 7, title: "Chem lab", start: "2026-10-19T14:00", at: "2026-10-19T13:50:00-04:00",
                               allDay: false, location: nil)
-    let (remove, add) = Telling.reschedule([moved, day], waiting: [Telling.id(lab), Telling.id(day), "someone.else"])
-    check(remove == [Telling.id(lab)], "moved: the old one taken away, nothing not Friday's: \(remove)")
+    let id = { (e: Telling.Event) in Telling.id(e, clock: "12h") }
+    let (remove, add) = Telling.reschedule([moved, day], clock: "12h", waiting: [id(lab), id(day), "someone.else"])
+    check(remove == [id(lab)], "moved: the old one taken away, nothing not Friday's: \(remove)")
     check(add == [moved], "the new time added, the waiting one left: \(add.map(\.title))")
+    // 23 Dec, the last audit: renamed, or its place changed, the alert waiting still said the old one
+    var renamed = lab, elsewhere = lab
+    renamed.title = "Chem lab (makeup)"
+    elsewhere.location = "Baker 135"
+    for (what, now) in [("renamed", renamed), ("in another room", elsewhere)] {
+        let (gone, new) = Telling.reschedule([now, day], clock: "12h", waiting: [id(lab), id(day)])
+        check(gone == [id(lab)] && new == [now], "\(what): the waiting alert said again: \(gone) \(new)")
+    }
+    let (gone, new) = Telling.reschedule([lab, day], clock: "24h", waiting: [id(lab), id(day)])
+    check(gone == [id(lab)] && new == [lab], "on a 24-hour clock now: its time said so, the all-day one left")
+    check(Telling.reschedule([lab], clock: "12h", waiting: ["friday.event.7.2026-10-19T12:50:00-04:00"]).remove.count == 1,
+          "one waiting from before this: replaced, not told twice")
     let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
     check(s.notifications?.inbox == true, "the snapshot says what to tell: \(String(describing: s.notifications))")
 }
@@ -2526,14 +2540,118 @@ await test("widgets' timeline: now, and each moment what they show changes (20 D
     check(timing.look == .standard, "its Appearance")
 }
 
+/// The fixture, nothing timed, its Chem lab (1pm to 3pm on the 19th) changed.
+func withLab(_ edit: @escaping (inout [String: Any]) -> Void, also: [[String: Any]] = [], timed: Bool = false) -> Snapshot {
+    snapshotOf(changed { json in
+        if !timed { json["timer"] = NSNull() }
+        var plan = json["plan"] as! [String: Any]
+        plan["fixed"] = (plan["fixed"] as! [[String: Any]]).map { given -> [String: Any] in
+            var e = given
+            if e["title"] as? String == "Chem lab" { edit(&e) }
+            return e
+        } + also
+        json["plan"] = plan
+    })
+}
+
+await test("now and next: never an event you hid, aren't going to, or a break pauses (23 Dec, the last audit)") {
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    let off: [(String, (inout [String: Any]) -> Void)] = [
+        ("one you're not going to", { $0["left_out"] = "skipped" }), ("one a break pauses", { $0["left_out"] = "paused" }),
+        ("a hidden calendar's", { $0["calendar"] = "Clubs"; $0["hidden_calendar"] = "Clubs" }),
+        ("one your filter hides", { $0["filtered"] = true })]
+    for (what, edit) in off {
+        let s = withLab(edit)
+        let before = Glance.of(s, at: at("2026-10-19T11:30"))
+        check(before.title == "Late show" && !before.then.contains { $0.title == "Chem lab" }, "\(what): not next: \(before)")
+        check(s.nextAfter("2026-10-19T11:30", besides: [])?.title == "Late show", "\(what): not the Now sheet's next")
+        let during = Glance.of(s, at: at("2026-10-19T13:30"))
+        check(during.kind == .next && during.title == "Late show", "\(what): not on now: \(during)")
+        if case .free(let next) = Day.now(s, at: "2026-10-19T13:30") { check(next?.title != "Chem lab", "\(what): free") }
+        else { check(false, "\(what): the Now bar has it on: \(Day.now(s, at: "2026-10-19T13:30"))") }
+        check(!GlanceFeed.make(s, from: at93947).entries.contains { $0.date == at("2026-10-19T13:00") }, "\(what): no change at 1pm")
+        let timing = withLab(edit, timed: true)
+        check(!Glance.of(timing, at: at93947).then.contains { $0.title == "Chem lab" }, "\(what): not after what's timed")
+    }
+    for still in ["through", "free", "reminder", "calendar"] {  // work may go over it, but it's on
+        let s = withLab { $0["left_out"] = still }
+        check(Glance.of(s, at: at("2026-10-19T11:30")).title == "Chem lab", "\(still): still next")
+        check(Glance.of(s, at: at("2026-10-19T13:30")).kind == .on, "\(still): still on")
+    }
+}
+
+await test("next: an event on two calendars is said once (23 Dec, the last audit)") {
+    let lab = ((fixture["plan"] as! [String: Any])["fixed"] as! [[String: Any]]).first { $0["title"] as? String == "Chem lab" }!
+    let s = withLab({ _ in }, also: [lab.merging(["id": 9001, "calendar": "Work"]) { $1 }])
+    let g = Glance.of(s, at: Words.date("2026-10-19T11:30", in: ny)!)
+    check(([g.title] + g.then.map(\.title)).filter { $0 == "Chem lab" }.count == 1, "once: \(g)")
+}
+
+await test("widgets: right for the week without the Mac, a day given at a time (23 Dec, the last audit)") {
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    let lab = ((fixture["plan"] as! [String: Any])["fixed"] as! [[String: Any]]).first { $0["title"] as? String == "Chem lab" }!
+    let talk = lab.merging(["id": 9002, "title": "Talk", "start": "2026-10-22T10:00", "end": "2026-10-22T11:00"]) { $1 }
+    let feed = GlanceFeed.make(withLab({ _ in }, also: [talk]), from: at93947)
+    check(feed.entries.contains { $0.date == at("2026-10-22T10:00") } && feed.entries.contains { $0.date == at("2026-10-22T11:00") },
+          "Thursday's talk, left on Monday")
+    let monday = feed.timeline(from: at93947)
+    check(monday.entries.first?.date == at93947 && monday.entries.allSatisfy { $0.date < at93947.addingTimeInterval(86_400) },
+          "a day of it at a time: \(monday.entries.map(\.date))")
+    check(monday.again >= at93947.addingTimeInterval(3600) && monday.again <= at93947.addingTimeInterval(86_400), "asked again within the day")
+    let wednesday = feed.timeline(from: at("2026-10-21T20:00"))
+    check(wednesday.entries.first?.glance.title == "Talk" && wednesday.entries.first?.date == at("2026-10-21T20:00"),
+          "Wednesday night, the phone off the network since Monday: \(wednesday.entries.map(\.glance.title))")
+    check(wednesday.entries.contains { $0.glance.kind == .on && $0.glance.title == "Talk" && $0.date == at("2026-10-22T10:00") }, "on at 10am")
+    let after = feed.timeline(from: at("2026-10-23T09:00"))
+    check(after.entries.map(\.glance.kind) == [.nothing], "nothing left: \(after.entries.map(\.glance.kind))")
+    check(after.again == at("2026-10-23T10:00"), "asked in an hour, never at once over and over: \(after.again)")
+    let soon = feed.timeline(from: at("2026-10-22T10:55"))
+    check(soon.again == at("2026-10-22T11:55"), "its last moment 5 minutes off: still an hour")
+    check(GlanceFeed().timeline(from: at93947).entries.isEmpty, "none left by the app: none")
+}
+
+await test("glances say times by your Clock setting (23 Dec, the last audit: always 12-hour)") {
+    let day = snapshotOf(changed { $0["clock"] = "24h" }), half = snapshotOf(changed { $0["clock"] = "12h" })
+    check(Glance.of(day, at: at93947).words.clockTime("2026-10-19T13:00") == "13:00", "a widget's, 24-hour")
+    check(Glance.of(half, at: at93947).words.clockTime("2026-10-19T13:00") == "1pm", "12-hour")
+    check(TimerState.of(day, at: at93947)?.words.clockTime("2026-10-19T13:00") == "13:00", "the live timer's")
+    check(LiveTimerStep.of(running: TimerState.of(half, at: at93947), wanted: TimerState.of(day, at: at93947), open: false)
+          == .update(TimerState.of(day, at: at93947)!), "changed in Settings: the live timer changes")
+    let kept = try JSONSerialization.data(withJSONObject: ["kind": "nothing", "title": "", "isEvent": false, "shade": ["ink": [:]], "more": 0, "then": []] as [String: Any])
+    check((try? JSONDecoder().decode(Glance.self, from: kept))?.words.clockTime("2026-10-19T13:00") == "1pm", "one left before this: read, as before")
+}
+
+await test("with no window drawn, what's shown is still heard as it changes (23 Dec, the last audit)") {
+    // iOS starts Friday in the background, with no window, for Pause or Done on the live timer and for iCloud's push
+    let zone = MemoryZone()
+    let phone = Phone(store: SlowZone(zone))
+    var heard: [Snapshot?] = []
+    let hearing = phone.onShown { heard.append($0) }
+    zone.macSaves(fixture)
+    await phone.refresh()
+    await Task.yield()
+    try await Task.sleep(nanoseconds: 5_000_000)
+    check(heard.last??.timer?.itemId == 1, "the push's snapshot: the essay timed")
+    let before = heard.count
+    let pausing = Task { await phone.stop(1, done: false) }
+    try await Task.sleep(nanoseconds: 8_000_000)  // iCloud takes 20 ms to save it
+    check(heard.count > before && heard.last??.timer == nil, "Pause: heard at once, before iCloud has it")
+    await pausing.value
+    let after = heard.count
+    await phone.refresh()
+    try await Task.sleep(nanoseconds: 5_000_000)
+    check(heard.count == after, "nothing new: nothing said again (\(heard.count - after))")
+    hearing.cancel()
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment
-    let shown = MacGlanceFeed.entries(s, from: later)
+    let shown = MacGlanceFeed.timeline(s, from: later).entries
     check(shown.first?.date == later, "what's showing now, from now: \(String(describing: shown.first?.date))")
     check(shown.first?.glance == Glance.of(s, at: later), "as Glance says now")
     check(shown.dropFirst().allSatisfy { $0.date > later }, "then each moment after")
-    check(shown.dropFirst().map(\.date) == GlanceFeed.make(s, from: later).entries.map(\.date).filter { $0 > later }, "the phone's own")
+    check(shown == GlanceFeed.make(s, from: later).timeline(from: later).entries, "the phone's own")
     let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("friday-mac-glances-\(UUID().uuidString)")
     try? LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!.write(to: file, atomically: true, encoding: .utf8)
     check(MacGlanceFeed.snapshot(at: file)?.today == "2026-10-19", "read as Friday on the Mac left it")

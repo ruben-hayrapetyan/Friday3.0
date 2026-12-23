@@ -48,14 +48,19 @@ enum Telling {
 
     /// What changes among the alerts waiting with the system: those no longer wanted (gone, moved, its alert changed)
     /// taken away, the new ones added; the rest left as they wait.
-    static func reschedule(_ events: [Event], waiting: [String]) -> (remove: [String], add: [Event]) {
+    static func reschedule(_ events: [Event], clock: String, waiting: [String]) -> (remove: [String], add: [Event]) {
+        let id = { (e: Event) in Telling.id(e, clock: clock) }
         let wanted = Set(events.map(id))
         let ours = waiting.filter { $0.hasPrefix("friday.event.") }
         return (ours.filter { !wanted.contains($0) }, events.filter { !waiting.contains(id($0)) })
     }
 
-    /// The id its alert goes by: the event and its moment, so one moved is a new one and the old is taken away.
-    static func id(_ e: Event) -> String { "friday.event.\(e.id).\(e.at)" }
+    /// The id its alert goes by: the event, its moment and what it says, so one moved, renamed or in another room (23
+    /// Dec, the last audit: its alert still said the old) is a new one and the old is taken away.
+    static func id(_ e: Event, clock: String) -> String {
+        let banner = banner(e, clock: clock)
+        return "friday.event.\(e.id).\(e.at).\(banner.title).\(banner.body)"
+    }
 
     /// When it alerts.
     static func moment(_ e: Event) -> Date? { ISO8601DateFormatter().date(from: e.at) }

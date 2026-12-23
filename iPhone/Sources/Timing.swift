@@ -58,10 +58,25 @@ extension Snapshot {
 
     /// What's next on the plan after `now`, other than what's being timed: "then Advising appointment 4:40pm", as the
     /// Mac's Now bar says it.
-    func nextAfter(_ now: String, besides timing: Set<Int>) -> Block? {
-        let events = plan.fixed.filter { !$0.isAllDay }.compactMap(Snapshot.block(of:))
-        return (plan.blocks + events).filter { $0.start > now && !timing.contains($0.itemId) && $0.look != "running" }
-            .min { $0.start < $1.start }
+    func nextAfter(_ now: String, besides timing: Set<Int>) -> Block? { ahead(of: now, besides: timing).first }
+
+    /// The plan's blocks and events that start after `now`, soonest first, without what's being timed.
+    func ahead(of now: String, besides timing: Set<Int>) -> [Block] {
+        (plan.blocks + eventsOn).filter { $0.start > now && !timing.contains($0.itemId) && $0.look != "running" }
+            .sorted { $0.start < $1.start }
+    }
+
+    /// The plan's timed events that are on: those the calendar draws (none your filter or a hidden calendar hides, one
+    /// on two calendars once) but not one you're not going to or a break pauses. What the Now bar, the widgets and the
+    /// live timer go by (23 Dec, the last audit: they said all of those as on now or next).
+    var eventsOn: [Block] {
+        let showing = Showing()
+        var seen = Set<String>()
+        return plan.fixed.compactMap { e in
+            guard !e.isAllDay, showing.shows(e), Day.held(e) != "off", let start = e.start, let end = e.end,
+                  seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
+            return Snapshot.block(of: e)
+        }
     }
 }
 

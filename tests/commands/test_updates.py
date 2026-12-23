@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -207,6 +208,66 @@ def test_stop_ends_a_download_and_changes_nothing(app: App, site: Site, monkeypa
     assert stopped["state"] in ("idle", "ready")
     if stopped["state"] == "idle":
         assert stopped["message"] == "Stopped. Nothing was changed." and stopped["staged"] is None
+
+
+class Unpacking:
+    """A new version whose unpacking lasts until it's let go on."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.begun, self.on, self.times = threading.Event(), threading.Event(), 0
+        self.real = net.unpack
+        monkeypatch.setattr(net, "unpack", self)
+
+    def __call__(self, image: Path, folder: Path) -> Path:
+        self.times += 1
+        self.begun.set()
+        assert self.on.wait(20)
+        return self.real(image, folder)
+
+
+def let_go_on(app: App, unpacking: Unpacking) -> dict:
+    unpacking.on.set()
+    return finish(app)
+
+
+def test_stop_while_it_unpacks_is_at_once_and_leaves_nothing_ready(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23 Dec, the last audit: it said "Stopped. Nothing was changed.", ten seconds later, and then the version was
+    ready anyway (put in by itself, on Linux)."""
+    launch(app)
+    unpacking = Unpacking(monkeypatch)
+    app.do("update_start")
+    assert unpacking.begun.wait(20)
+    asked = time.monotonic()
+    stopped = app.do("update_stop")
+    assert time.monotonic() - asked < 3, "Stop answers at once"
+    assert stopped["state"] == "idle" and stopped["message"] == "Stopped. Nothing was changed."
+    after = let_go_on(app, unpacking)
+    assert after["state"] == "idle" and after["staged"] is None and after["message"] == "Stopped. Nothing was changed."
+    assert not (updates.staging_folder() / "0.3.0").exists(), "what was unpacked is gone"
+
+
+def test_update_pressed_again_while_a_stopped_one_unpacks(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launch(app)
+    unpacking = Unpacking(monkeypatch)
+    app.do("update_start")
+    assert unpacking.begun.wait(20)
+    app.do("update_stop")
+    assert app.do("update_start")["state"] == "downloading"
+    ready = let_go_on(app, unpacking)
+    assert ready["state"] == "ready" and Path(ready["staged"]).is_dir(), "the second one's, not swept by the first"
+    assert unpacking.times == 2
+
+
+def test_stop_once_its_ready_changes_nothing(app: App, site: Site) -> None:
+    launch(app)
+    app.do("update_start")
+    ready = finish(app)
+    assert ready["state"] == "ready"
+    assert app.do("update_stop")["staged"] == ready["staged"] and app.do("update_status")["state"] == "ready"
 
 
 def test_after_updating_what_changed_shows_once(app: App, site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
