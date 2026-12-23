@@ -5,7 +5,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { NavLink, useNavigate } from "react-router"
 import { query } from "@/api/client"
-import { useDragging } from "@/components/calendar/useDrag"
+import { goesBack, useDragging } from "@/components/calendar/useDrag"
 import { Icon } from "@/components/fr/controls"
 import { useStatus } from "@/hooks/queries"
 import { DayAgenda } from "./DayAgenda"
@@ -29,7 +29,7 @@ export function Sidebar({ rail = false, onClose }: { rail?: boolean; onClose?: (
   const navigate = useNavigate()
   const { drag } = useDragging()
   const { setHelp } = useShell()
-  const dropping = !!drag?.moved && drag.kind !== "row" && drag.itemId !== null
+  const dropping = !!drag?.moved && drag.itemId !== null && goesBack(drag)
   if (rail) return <Rail />
   return (
     <aside
