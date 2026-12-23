@@ -51,28 +51,36 @@ export function dueNow(events, { now, last, told }) {
   })
 }
 
-/** Told from the server's `notifications`, looked at each minute; each alert at its own moment between looks, as Linux
- * has nowhere to leave one waiting. `ways`: ask, show(banner, page), load and keep (the Inbox's seen, across starts). */
+/** Told from the server's `notifications`, looked at with the icon every few seconds (23 Dec, the audit: each minute, so
+ * an alert set moments before it was due was never told, and a deleted event's was); each alert at its own moment
+ * between looks, as Linux has nowhere to leave one waiting. `ways`: ask, show(banner, page), load and keep (the Inbox's
+ * seen, across starts). */
 export class Teller {
   #ways
   #said = null
   #last = null
   #told = new Set()
+  #asked = 0
+  #heard = 0
 
   constructor(ways) {
     this.#ways = ways
   }
 
+  /** What the server said, for the icon's count; null when it didn't answer. */
   async look(now = Date.now()) {
+    const mine = ++this.#asked
     const said = await this.#ways.ask()
     this.tick(now) // first: the server no longer lists one whose moment just came
-    if (!said) return
+    if (!said || mine < this.#heard) return said // a look before the last one, answered late: old news
+    this.#heard = mine
     this.#said = said
     const kept = this.#ways.load()
     const { tell, seen } = inbox(said, kept && new Set(kept))
     const banner = inboxBanner(tell)
     if (banner) this.#ways.show(banner, "/inbox")
     this.#ways.keep([...seen])
+    return said
   }
 
   tick(now = Date.now()) {

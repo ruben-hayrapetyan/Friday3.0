@@ -47,9 +47,11 @@ const PAGE = `<!doctype html><title>Friday</title><div id="root"></div><a id="ou
 setTimeout(() => { document.getElementById("root").innerHTML = "<h1>Friday</h1>" }, 700)
 addEventListener("friday:host", (e) => fetch("/heard", { method: "POST", body: JSON.stringify(e.detail) }))
 </script>`
+/** Friday's answer: its notifications without an event's alert whose moment has come (commands/notifying.py). */
 function answer(query) {
   const said = friday.answers[query] ?? null
   if (query === "status") return { ...said, ready: friday.ready() }
+  if (query === "notifications") return { ...said, events: said.events.filter((e) => Date.parse(e.at) > Date.now()) }
   return said
 }
 const web = createServer((q, s) => {
@@ -330,10 +332,10 @@ await check("keys", "a second start shows the open Friday; its link is followed"
 await check("telling", "notifications: an event at its moment, the Inbox's new thing; clicking one opens it", async () => {
   const banners = () => lines().filter((l) => l.notification)
   assert.equal(banners().length, 0, "what waited at the start isn't news")
-  const at = new Date(Date.now() + 66_000).toISOString()
+  const at = new Date(Date.now() + 20_000).toISOString()
   friday.answers.notifications = { ...friday.answers.notifications, waiting: [...friday.answers.notifications.waiting, { key: "suggestion:2", title: "Did you finish the lab?" }],
     events: [{ id: 3, title: "Coffee with Sam", start: `${today}T15:00`, at, all_day: false, location: "Baker 200" }] }
-  await until("the Inbox's", () => banners().some((b) => b.title === "New in your Inbox" && b.body === "Did you finish the lab?"), 65_000)
+  await until("the Inbox's", () => banners().some((b) => b.title === "New in your Inbox" && b.body === "Did you finish the lab?"))
   assert.equal(banners()[0].app, "Friday")
   // a banner shows it about 48 across: whole (512, a megabyte) it's sent again with each one, the window waiting
   assert.ok(banners()[0].picture >= 96 && banners()[0].picture <= 128, `its picture is ${banners()[0].picture} across`)
@@ -343,8 +345,22 @@ await check("telling", "notifications: an event at its moment, the Inbox's new t
   await ask("click")
   await until("opened on the Inbox", () => friday.heard.slice(before).some((h) => h.argument === "/inbox"))
   await until("shown", async () => (await seen()).length === 1)
-  await until("the event's", () => banners().some((b) => b.title === "Coffee with Sam" && b.body === "3pm · Baker 200"), 40_000)
+  await until("the event's", () => banners().some((b) => b.title === "Coffee with Sam" && b.body === "3pm · Baker 200"), 25_000)
   assert.equal(banners().length, 2, "each once")
+})
+
+await check("telling", "an alert set moments before it's due is told; an event deleted moments before its alert isn't", async () => {
+  // 23 Dec, the audit: Friday was asked once a minute, so the first never rang and the second did
+  const soon = (id, title, s) => ({ id, title, start: `${today}T16:00`, at: new Date(Date.now() + s * 1000).toISOString(), all_day: false, location: null })
+  const events = (...e) => (friday.answers.notifications = { ...friday.answers.notifications, events: e })
+  const [gone, stays] = [soon(5, "Call Sam", 14), soon(6, "Office hours", 18)]
+  events(gone)
+  await wait(7000)
+  events(stays)
+  const banners = () => lines().filter((l) => l.notification).map((b) => b.title)
+  await until("the one that's still there", () => banners().includes("Office hours"), 25_000)
+  await wait(6000)
+  assert.deepEqual(banners().filter((t) => ["Call Sam", "Office hours"].includes(t)), ["Office hours"])
 })
 
 await check("staying", "Friday stopped by itself: the menu says so, and the window starts it again", async () => {

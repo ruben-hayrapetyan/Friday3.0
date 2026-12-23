@@ -58,6 +58,46 @@ test("the Inbox's, once, across a restart of the app too", async () => {
   assert.equal(p.shown.length, 1)
 })
 
+test("what it heard is given back: the icon's count is of the same answer", async () => {
+  const p = phone()
+  const t = p.make()
+  assert.equal(await t.look(at - 60_000), p.said)
+  p.said = null
+  assert.equal(await t.look(at - 50_000), null)
+})
+
+test("looked at every few seconds, one set moments before it's due is told, one deleted by then isn't, each once", async () => {
+  // 23 Dec, the audit: looked at once a minute, the first was never told and the second was
+  const p = phone()
+  const t = p.make()
+  const said = (now) => ({ ...p.said, events: [{ ...lab, id: 8, title: "Call Sam" }, lab].filter((e) =>
+    (e.id === 8 ? now < at - 10_000 : now >= at - 20_000) && Date.parse(e.at) > now) }) // as the server lists them
+  for (let now = at - 60_000; now <= at + 60_000; now += 5000) {
+    p.said = said(now + 300)
+    await t.look(now + 300)
+    t.tick(now + 400)
+  }
+  assert.deepEqual(p.shown.map(([title]) => title), ["Chem lab"])
+})
+
+test("a look answered after the one that came next is old news: nothing told twice, or brought back", async () => {
+  const p = phone(["suggestion:1"])
+  const answers = []
+  const t = new Teller({ ask: () => new Promise((r) => answers.push(r)), show: (b) => p.shown.push(b.title), load: () => p.kept, keep: (seen) => (p.kept = seen) })
+  const one = { inbox: true, clock: "12h", events: [lab], waiting: [{ key: "suggestion:1", title: "One" }] }
+  const two = { ...one, events: [], waiting: [...one.waiting, { key: "suggestion:2", title: "Two" }] }
+  const [first, second] = [t.look(at - 60_000), t.look(at - 55_000)]
+  answers[1](two)
+  assert.equal(await second, two)
+  answers[0](one)
+  await first
+  const third = t.look(at - 50_000)
+  answers[2](two)
+  await third
+  t.tick(at + 100)
+  assert.deepEqual(p.shown, ["New in your Inbox"])
+})
+
 test("Friday not answering changes nothing", async () => {
   const p = phone(["suggestion:1"])
   p.said = null

@@ -16,7 +16,7 @@ mkdir -p "$HERE/results"
 "$REPO/Linux/window.sh" "$WORK/window" || exit 1
 export WAYLAND_DISPLAY='' XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE
 
-# Each part on a desktop of its own, side by side, so the whole takes as long as its longest (notifications: a minute)
+# Each part on a desktop of its own, side by side, so the whole takes as long as its longest (about a minute)
 part() {  # NUMBER NAME
   local work="$WORK/parts/$2" window="$WORK/window"
   mkdir -m 0700 -p "$work" "$work/run"

@@ -267,7 +267,9 @@ async function look() {
   const timer = status?.timer
   const item = timer?.item_id ? (await server.get(`item?id=${timer.item_id}`))?.item : null
   const now = status && !timer ? await server.get("now") : null
+  const told = status ? await teller.look() : null
   drawTray({
+    told,
     part: timer ? fraction(item?.done_min ?? 0, timer.elapsed_s, estimate(item)) ?? 0 : 0,
     timing: timer ? { title: item?.title ?? "Timing", seconds: timer.elapsed_s } : null,
     now: now?.current ?? null,
@@ -276,11 +278,10 @@ async function look() {
   })
 }
 
-async function drawTray({ part, timing, now, next, off }) {
-  const told = off ? null : await server.get("notifications")
+function drawTray({ told, part, timing, now, next, off }) {
   const clock = told?.clock ?? "12h"
   const count = waitingCount(told)
-  // nothing to wait for from here on: the icon comes with its menu. GNOME reads the menu as the icon comes, and one
+  // nothing to wait for in here: the icon comes with its menu. GNOME reads the menu as the icon comes, and one
   // that was empty then stayed so, with no way to quit (22 Dec, on a real Ubuntu's first start)
   if (quitting) return
   const icon = `${Math.round(part * 200)} ${count > 0} ${ink()}`
@@ -508,11 +509,9 @@ app.whenReady().then(async () => {
   await follow(process.argv)
   await ensureServer()
   await look()
-  await teller.look()
   if (await keysHere()) await keeper.refresh()
   setInterval(() => void look(), 5000)
   setInterval(() => teller.tick(), 5000)
-  setInterval(() => void teller.look(), 60_000)
   setInterval(async () => (await keysHere()) && void keeper.refresh(), 60_000)
   nativeTheme.on("updated", () => void look())
 })
