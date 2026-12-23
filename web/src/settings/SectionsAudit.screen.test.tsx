@@ -24,6 +24,41 @@ describe("Tags/Kinds", () => {
   const names = () => (screen.queryAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).map((t) => t.value)
   const tagRow = (name: string) => (screen.getAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).find((t) => t.value === name)!.closest(".fr-row") as HTMLElement
 
+  it("an archived tag is said, listed folded under the tags, and brought back from there or by its name", async () => {
+    // the row went with "Saved", nothing listed it any more, and making it again was refused because it exists
+    const { user, client } = await openFriday("/settings/tags")
+    await waitFor(() => expect(names()).toContain("ENGL 1170"))
+    expect(screen.queryByRole("button", { name: /^Archived/ })).toBeNull() // none: nothing to unfold
+    await user.click(within(tagRow("ENGL 1170")).getByRole("button", { name: "Archive" }))
+    expect(await screen.findByText("ENGL 1170 archived")).toBeTruthy()
+    await answered(client)
+    const fold = await screen.findByRole("button", { name: "Archived (1)" })
+    expect(fold.getAttribute("aria-expanded")).toBe("false")
+    expect(names()).not.toContain("ENGL 1170")
+    expect(screen.queryByRole("button", { name: "Bring back ENGL 1170" })).toBeNull()
+    await user.click(fold)
+    sent.length = 0
+    await user.click(screen.getByRole("button", { name: "Bring back ENGL 1170" }))
+    expect((await waitForSent("area_edit")).body).toEqual({ id: 3, archived: false })
+    await waitFor(async () => expect((await areas()).find((a) => a.id === 3)?.archived).toBe(false))
+    await waitFor(() => expect(names()).toContain("ENGL 1170"))
+
+    await friday.c("area_edit", { id: 3, archived: true })
+    await client.invalidateQueries()
+    await screen.findByRole("button", { name: "Archived (1)" })
+    const rocketry = within(tagRow("Rocketry")).getByRole("textbox", { name: "Tag name" })
+    sent.length = 0
+    await user.clear(rocketry)
+    await user.type(rocketry, "engl 1170{Enter}")
+    expect(await screen.findByText("“ENGL 1170” is archived.")).toBeTruthy()
+    expect(names()).toContain("Rocketry") // its own name back
+    expect(sentAs("area_edit")).toEqual([])
+    await user.click(screen.getByRole("button", { name: "Bring it back" }))
+    expect((await waitForSent("area_edit")).body).toEqual({ id: 3, archived: false })
+    await waitFor(() => expect(screen.queryByText("“ENGL 1170” is archived.")).toBeNull())
+    await waitFor(async () => expect((await areas()).find((a) => a.id === 3)?.archived).toBe(false))
+  })
+
   it("deals the tags their paints as one change: one toast, one Undo, and the ones already right left alone", async () => {
     // a toast for each of them, each undoing one, and only the last three stayed
     const before = await areas()
