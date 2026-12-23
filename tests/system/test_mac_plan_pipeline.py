@@ -47,7 +47,7 @@ def today() -> date:
 def test_1_off_until_switched_on(friday: Friday) -> None:
     friday.c("add", title="Essay draft", duration_min=120, due=local(datetime.now(ZoneInfo(TZ)) + timedelta(days=3)))
     settled(friday)
-    assert friday.q("mac_plan") == {"wanted": False, "name": "Friday", "plan": None, "blocks": []}
+    assert friday.q("mac_plan") == {"wanted": False, "name": "Friday", "plan": None, "blocks": [], "problem": None}
 
 
 def test_2_on_it_is_the_plans_work_from_now_with_the_plans_id(friday: Friday) -> None:
