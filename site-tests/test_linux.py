@@ -66,6 +66,15 @@ def test_help_and_privacy_speak_of_linux_only_once_its_out(tmp_path: Path) -> No
     assert all("local/share" not in before[name] and "On Linux" not in before[name] for name in before)
 
 
+def test_help_says_how_to_remove_each_way_it_was_installed(tmp_path: Path) -> None:
+    """23 Dec, the second audit: "remove it where you install apps" isn't enough, as Ubuntu's App Center doesn't list an
+    app that came as a .deb. The package's name is Linux/packages.sh's on the line that has Linux."""
+    page = " ".join(built(tmp_path, LINUX)["help.html"].split())
+    removing = page.split("To remove Friday")[1].split("</p>")[0]
+    for way in ("sudo apt remove friday-planner", "sudo dnf remove friday-planner", "friday-app/uninstall.sh"):
+        assert way in removing, way
+
+
 def test_privacy_doesnt_promise_linux_what_needs_a_mac(tmp_path: Path) -> None:
     """23 Dec, the audit: "where this page says your Mac, read your computer" had Linux feeding the iPhone app."""
     page = " ".join(built(tmp_path, LINUX)["privacy.html"].split())
