@@ -216,12 +216,19 @@ export function boxWidth(width: number, placeholder: string): string {
 }
 
 /** A length typed as people say it ("45", "1h30", "an hour and a half", "2–3 hours"; personal's reader),
- * with a live reading under it; it settles on Enter or leaving the box. */
-export function LengthInput({ value, onPick, width = 110, label = "Length", placeholder = "e.g. an hour and a half", fill = false }: { value: number | null; onPick: (v: number | null) => void; width?: number; label?: string; placeholder?: string; fill?: boolean }) {
+ * with a live reading under it; it settles on Enter or leaving the box, and Escape puts back what was there. Under
+ * `least` minutes it says so and keeps what you typed (23 Dec, the audit: "10m" read back, then Enter emptied the box
+ * with nothing saved or said). */
+export function LengthInput({ value, onPick, width = 110, label = "Length", placeholder = "e.g. an hour and a half", fill = false, least = 0 }: { value: number | null; onPick: (v: number | null) => void; width?: number; label?: string; placeholder?: string; fill?: boolean; least?: number }) {
   const [text, setText] = useState<string | null>(null)
   const typed = text === null ? null : parseLength(text)
+  const short = typed !== null && typed < least
+  // Enter and Escape in a list put the focus back on its button, which leaves the box before it's gone: nothing more to
+  // settle then (23 Dec, the audit: "100h" and Escape saved 100 hours; and 2h with Enter was sent twice)
+  const over = useRef(false)
   const settle = () => {
-    if (text !== null && typed !== null) onPick(typed)
+    const takes = text !== null && typed !== null && !short && !over.current
+    over.current = true
     setText(null)
   }
   return (
@@ -231,18 +238,21 @@ export function LengthInput({ value, onPick, width = 110, label = "Length", plac
         value={text ?? (value == null ? "" : dur(value))}
         placeholder={placeholder}
         aria-label={label}
-        aria-invalid={text !== null && text.trim() !== "" && typed === null}
-        onChange={(e) => setText(e.target.value)}
+        aria-invalid={text !== null && text.trim() !== "" && (typed === null || short)}
+        onChange={(e) => ((over.current = false), setText(e.target.value))}
         onBlur={settle}
         // a plain Enter that settles it goes no further: in a length field it had gone on to the field's own button,
         // which the focus had just come back to, and opened the list again (16 Nov). Shift-Enter still goes on: in the
         // add line it adds the to-do.
-        onKeyDown={(e) => e.key === "Enter" && (e.shiftKey || e.preventDefault(), settle())}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") ((over.current = true), setText(null))
+          if (e.key === "Enter") (e.shiftKey || e.preventDefault(), short || settle())
+        }}
         style={{ width: fill ? "100%" : boxWidth(width, placeholder), padding: "4px 8px", minHeight: 0 }}
       />
       {text !== null && text.trim() !== "" && (
-        <span className="tnum" style={{ fontSize: 11, color: typed === null ? "var(--fr-due)" : "var(--color-neutral-500)" }}>
-          {typed === null ? "Can't read that as a length" : `→ ${dur(typed)}`}
+        <span className="tnum" style={{ fontSize: 11, color: typed === null || short ? "var(--fr-due)" : "var(--color-neutral-500)" }}>
+          {typed === null ? "Can't read that as a length" : short ? `At least ${dur(least)}` : `→ ${dur(typed)}`}
         </span>
       )}
     </span>
@@ -504,7 +514,7 @@ export function LengthField(props: { value: number | null; onPick: (minutes: num
               (28 Nov, the user's screenshot), and whatever the face it fits */}
           <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--color-neutral-300)" }}>
             <span>Or type</span>
-            <LengthInput value={null} onPick={(m) => m && m >= 15 && pick(m)} fill label={`${label}, typed`} placeholder="e.g. 100h, 1.5 hours" />
+            <LengthInput value={null} least={15} onPick={(m) => m && pick(m)} fill label={`${label}, typed`} placeholder="e.g. 100h, 1.5 hours" />
           </label>
         </div>
       )}

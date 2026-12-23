@@ -262,7 +262,7 @@ export function LengthPicks({ value, amounts, label, onPick }: { value: number; 
       </div>
       <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: "var(--color-neutral-300)" }}>
         <span style={{ paddingTop: 5, flex: "none" }}>Or type</span>
-        <LengthInput value={null} onPick={(m) => m && m >= 15 && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
+        <LengthInput value={null} least={15} onPick={(m) => m && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
       </label>
     </div>
   )
