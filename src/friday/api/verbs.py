@@ -1759,7 +1759,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered",
+        "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
     ),
     "vacation_add": Verb(
         "POST",

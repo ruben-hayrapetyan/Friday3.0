@@ -11932,7 +11932,7 @@
   },
   "/api/c/update_test_leave": {
    "post": {
-    "summary": "Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered",
+    "summary": "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
     "operationId": "update_test_leave",
     "parameters": [
      {

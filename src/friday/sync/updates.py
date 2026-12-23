@@ -9,6 +9,7 @@ users' feed and lets their version be downloaded."""
 
 import errno
 import hashlib
+import http.client
 import json
 import logging
 import shutil
@@ -152,11 +153,17 @@ def updates_from(version: str, have: str) -> bool:
     return True
 
 
-def newer(feed: dict, have: str, test_user: bool | None = None) -> list[dict]:
+# The last of everyone's versions that stops while starting on a setting it doesn't know (23 Dec, the audit); a later
+# one passes it over (planner/store.py load_settings). From before: which it can't open is in commands/updates.py.
+CANT_OPEN_NEWER = (0, 8, 2)
+
+
+def newer(feed: dict, have: str, test_user: bool | None = None, newer_data: bool = False) -> list[dict]:
     """The versions offered to you, newest first, each with its notes (H139): your line's newer than yours. Your line
     is test users' while you're one (`test_user`, else what the feed says: a test users' feed names them); on another
     line than yours (you've joined or left), that line's newest, whatever its number. A version from before the lines
-    goes on to its owner's line; a feed from before them is read by number alone."""
+    goes on to its owner's line; a feed from before them is read by number alone. With `newer_data`, settings here
+    that CANT_OPEN_NEWER and before stop at, neither is offered in place of a later one."""
     if test_user is None:
         test_user = isinstance(feed.get("test_user"), str)
     want = TEST if test_user else EVERYONE
@@ -166,7 +173,8 @@ def newer(feed: dict, have: str, test_user: bool | None = None) -> list[dict]:
         return newest_first([v for v in feed["versions"] if version_key(v["version"]) > version_key(have)])
     mine = line(have)
     if mine is not None and mine != want:
-        return newest_first(on_line)[:1]
+        opens = [v for v in on_line if not (newer_data and version_key(v["version"])[:3] <= CANT_OPEN_NEWER)]
+        return newest_first(opens)[:1]
     return newest_first([v for v in on_line if version_key(v["version"]) > version_key(have)])
 
 
@@ -174,6 +182,8 @@ FULL = "this computer's disk is full; free some space and press Update again"
 
 
 def full(wrong: BaseException) -> bool:
+    if isinstance(wrong, subprocess.CalledProcessError):  # ditto's words (23 Dec, the audit)
+        return b"No space left" in (wrong.stderr or b"") or b"quota exceeded" in (wrong.stderr or b"")
     return isinstance(wrong, OSError) and wrong.errno in (errno.ENOSPC, errno.EDQUOT)
 
 
@@ -201,6 +211,7 @@ def download(
             opener(asking(entry["url"], version, test_code, test_key), timeout=TIMEOUT_S) as answer,
             partial.open("wb") as out,
         ):
+            whole = int((getattr(answer, "headers", None) or {}).get("Content-Length") or 0)
             while chunk := answer.read(CHUNK):
                 if cancelled():
                     raise UpdateError("the update was stopped")
@@ -208,7 +219,9 @@ def download(
                 digest.update(chunk)
                 got += len(chunk)
                 progress(min(got / total, 1.0))
-    except OSError as wrong:
+            if got < whole:  # the connection closed part way, which Python says nothing of (23 Dec, the audit)
+                raise http.client.IncompleteRead(b"", whole - got)
+    except (OSError, http.client.HTTPException) as wrong:
         partial.unlink(missing_ok=True)
         log.info("update download %s: %s", entry["url"], wrong)
         if full(wrong):
@@ -240,6 +253,9 @@ def unpack(image: Path, folder: Path, run: Callable[..., Any] = subprocess.run) 
             run(["hdiutil", "detach", "-quiet", str(mount)], capture_output=True, timeout=60)
     except (subprocess.SubprocessError, OSError) as wrong:
         log.info("update disk image %s: %s", image, wrong)
+        shutil.rmtree(staged, ignore_errors=True)  # half of it copied
+        if full(wrong):
+            raise UpdateError(FULL) from wrong
         raise UpdateError("couldn't open the new version's disk image; press Update to try again") from wrong
     finally:
         shutil.rmtree(mount, ignore_errors=True)
