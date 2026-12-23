@@ -109,6 +109,12 @@ def test_a_filled_buttons_words_are_readable_in_the_dark() -> None:
         ), f"{file.name}: {filled}; use .prominent()"
 
 
+def test_pause_and_done_name_the_timer_you_see() -> None:
+    """With no id the Mac stops whichever it has as the main one by then: another task was marked done."""
+    for name in ("Sources/NowBar.swift", "Sources/NowSheet.swift", "Sources/Calendar.swift"):
+        assert re.search(r"phone\.stop\((?!done:)", source(name)) and "phone.stop(done:" not in source(name), name
+
+
 def test_a_widget_draws_its_own_moment_and_no_made_up_plan() -> None:
     mac = (IPHONE.parent / "Mac" / "Glances" / "MacGlances.swift").read_text()
     for text in (source("Glances/FridayGlances.swift"), mac):

@@ -219,12 +219,12 @@ struct NowSheet: View {
                      },
                      WideAction(label: "Done", icon: "checkmark", said: "Mark it done") { await phone.done(block.itemId) })
             }
-        case .timing(_, let title, _, _):  // a timer the snapshot gives no start: what it is, and its two buttons
+        case .timing(let itemId, let title, _, _):  // a timer the snapshot gives no start: what it is, and its two buttons
             head("Timing", since: nil, share: 0)
             Text(title).font(Look.head(.title)).padding(.top, 12).accessibilityIdentifier("now.sheet.title")
-            wide(WideAction(label: "Pause", icon: "pause.fill", said: "Pause the timer") { await phone.stop(done: false) },
+            wide(WideAction(label: "Pause", icon: "pause.fill", said: "Pause the timer") { await phone.stop(itemId, done: false) },
                  WideAction(label: "Done", icon: "checkmark", said: "Stop the timer and mark it done", filled: true) {
-                     await phone.stop(done: true)
+                     await phone.stop(itemId, done: true)
                  })
         case .free(let next):
             head("Free", since: next.map { "until \(s.words.when($0.start, today: today))" }, share: 0)
