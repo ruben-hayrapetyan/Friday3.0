@@ -79,6 +79,12 @@ func serverTests() {
         check(Server.leftover(["server_orphan": true, "server_pid": 4242], mine: "mine") == nil, "started by hand: used")
     }
 
+    test("an app without its server says to reinstall it, and names no page that isn't there (23 Dec)") {
+        check(!Server.missing.contains("Mac app") && Server.missing.contains("Reinstall Friday from friday-scheduler.com"),
+              Server.missing)
+        check(Server.missing.contains("Settings…"), "and for your own server, the button below it")
+    }
+
     test("a command counts as taken only when it's answered 200 (23 Dec)") {
         for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
             let port = sparePort(), log = scratch().appendingPathComponent("log")

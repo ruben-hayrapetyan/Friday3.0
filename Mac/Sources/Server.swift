@@ -185,7 +185,7 @@ final class Server: ObservableObject {
             }
         }
         guard let launcher else {
-            state = .failed("Friday's server, fridayd, wasn't found. Choose it in Settings → Mac app.")
+            state = .failed(Self.missing)
             return
         }
         if attempt == 0, await makeRoom() { return await setUp() }  // a Friday that answered after all
