@@ -13964,6 +13964,13 @@ export interface components {
             note?: {
                 [key: string]: string;
             };
+            /**
+             * Last Note
+             * @default {}
+             */
+            last_note?: {
+                [key: string]: string;
+            };
         };
         /**
          * WhatIfChange

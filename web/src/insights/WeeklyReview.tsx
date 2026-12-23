@@ -22,7 +22,7 @@ export function WeeklyReview() {
   const { today } = useShell()
   const week = useQuery({ queryKey: ["week_review", today], queryFn: () => query("week_review", { date: today }) }).data
   if (!week) return <div className="fr-panel" />
-  const full = { ...week, finished: week.finished ?? [], carried: week.carried ?? [], coming: week.coming ?? [], note: week.note ?? {} }
+  const full = { ...week, finished: week.finished ?? [], carried: week.carried ?? [], coming: week.coming ?? [], note: week.note ?? {}, last_note: week.last_note ?? {} }
   return <Week key={week.start} week={full} />
 }
 
@@ -66,7 +66,7 @@ function Steps({ end, carried }: { end: string; carried: number }) {
   )
 }
 
-type Full = Schemas["WeekOut"] & Required<Pick<Schemas["WeekOut"], "finished" | "carried" | "coming" | "note">>
+type Full = Schemas["WeekOut"] & Required<Pick<Schemas["WeekOut"], "finished" | "carried" | "coming" | "note" | "last_note">>
 
 function Week({ week }: { week: Full }) {
   const { today } = useShell()
@@ -118,6 +118,7 @@ function Week({ week }: { week: Full }) {
     if (paces) failed = !(await setPaceCmd({ name: chosen, for_days: 7, start: from })) || failed
     if (!failed) setFinished(true) // a refusal is said in its toast; the review stays open to try again
   }
+  const changes = Object.values(carry).filter((c) => c !== "Keep").length
   // "October 26 – November 1" across two months, "October 19–25" within one
   const range = week.start.slice(0, 7) === week.end.slice(0, 7) ? `${monthDay(week.start, { long: true })}–${Number(week.end.slice(8, 10))}` : `${monthDay(week.start, { long: true })} – ${monthDay(week.end, { long: true })}`
   return (
@@ -127,9 +128,16 @@ function Week({ week }: { week: Full }) {
           <H size={36}>Week of {range}</H>
           <span style={{ fontSize: 15, color: "var(--color-neutral-300)", textWrap: "pretty", maxWidth: 640 }}>
             You finished {week.finished.length} {week.finished.length === 1 ? "thing" : "things"} and worked {actual.toFixed(1)} of {planned.toFixed(1)} planned hours.
-            {week.carried.length ? ` ${week.carried.length} carry over.` : " Nothing carries over."}
+            {week.carried.length ? ` ${week.carried.length} ${week.carried.length === 1 ? "carries" : "carry"} over.` : " Nothing carries over."}
           </span>
         </div>
+        {/* the promise under last week's box (23 Dec, the audit: it was never shown again) */}
+        {week.last_note.notes?.trim() && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: 640 }}>
+            <span className="fr-eyebrow">Your note from last week</span>
+            <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{week.last_note.notes.trim()}</span>
+          </div>
+        )}
         {!finished && <Steps end={week.end} carried={week.carried.length} />}
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -292,7 +300,7 @@ function Week({ week }: { week: Full }) {
               Finish review and plan the week
             </button>
             <span className="fr-kicker">
-              {Object.values(carry).filter((c) => c !== "Keep").length} changes to carried work; pace {pace ?? suggested}
+              {changes} {changes === 1 ? "change" : "changes"} to carried work; pace {pace ?? suggested}
             </span>
           </div>
         )}
