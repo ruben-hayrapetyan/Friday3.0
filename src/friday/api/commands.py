@@ -561,17 +561,20 @@ class SetupInput(Model):
     """Your answers to the questions Friday asks when it first opens (Setup): each sets the settings and rules it's
     about, all in one change you can undo."""
 
+    # Every answer comes back with the one you changed, so each takes whatever Settings, a rule's pencil or friday.toml
+    # may have set, not only what Setup offers (23 Dec, the audit: with a rule set to 10 hours, or Monday off, no answer
+    # could be saved).
     wake: str = Field(pattern=r"^\d{2}:\d{2}$")
     bedtime: str = Field(pattern=r"^\d{2}:\d{2}$")
     weekend_wake: str = Field(pattern=r"^\d{2}:\d{2}$")  # Saturday and Sunday mornings
     weekend_bedtime: str = Field(pattern=r"^\d{2}:\d{2}$")  # Friday and Saturday nights
-    normal_hours: float = Field(ge=1, le=16)  # a normal day's work: the daily-load rule
-    most_hours: float = Field(ge=1, le=16)  # a heavy day's: the daily limit
-    focus_hours: float = Field(ge=0.5, le=8)  # the longest stretch of focused work
-    evening_free: float = Field(ge=0, le=6)  # hours kept free on weekday evenings; 0: the rule off
+    normal_hours: float = Field(ge=1, le=24)  # a normal day's work: the daily-load rule
+    most_hours: float = Field(ge=0, le=24)  # a heavy day's: the daily limit; 0: no work any day
+    focus_hours: float = Field(gt=0, le=24)  # the longest stretch of focused work
+    evening_free: float = Field(ge=0, le=24)  # hours kept free on weekday evenings; 0: the rule off
     evening_from: str = Field(pattern=r"^\d{2}:\d{2}$")
-    weekend_free: float = Field(ge=0, le=13)  # hours kept free each weekend day; 0: the rule off
-    finish_early_days: int = Field(ge=0, le=7)  # 0: the rule off
+    weekend_free: float = Field(ge=0, le=24)  # hours kept free each weekend day; 0: the rule off
+    finish_early_days: int = Field(ge=0, le=60)  # 0: the rule off
     brief: bool
     school: bool = True  # in school (C97): school kinds shown and guessed; off, Tasks and Work tasks instead
     calendars: list[SetupCalendar] = []
