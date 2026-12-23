@@ -2,6 +2,7 @@
 the inbox with a notification symbol"): late work and locks that make work late, each answered once, asked again
 only when it gets an hour worse. Monday 2026-10-19, 9am, in New York."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -184,3 +185,41 @@ def test_leaving_it_late_stands_a_day_then_until_an_hour_later() -> None:
     assert not answered(answers, 7, 6.0, 1000 + 1440)  # a day on and an hour later: asked again
     assert answered(answers, 7, 5.5, 1000 + 1440)  # a day on, not an hour later: still stands
     assert not answered(answers, 8, 1.0, 1000)  # never answered
+
+
+# 23 Dec, the audit: "Keep" was remembered by the lock's number, and a lock taken away gives its number to the next: a
+# new lock, on other work, that made something late was never asked about. An answer is about that work at that time.
+
+
+def two_locks(app: App) -> int:
+    """The bank call locked at 10am, which makes the essay late; kept. Its number is the newest."""
+    app.do("add", text="essay due mon 12:00 ~3h one-sitting")
+    wall(app, "2026-10-19T12:00", "2026-10-19T23:30")
+    pin = locked(app, "call bank", "2026-10-19T10:00", "2026-10-19T11:00")
+    app.do("lock_keep", pin_ids=[pin])
+    app.do("replan")
+    assert asked(app, "lock") == []
+    return pin
+
+
+def test_a_new_lock_with_an_old_ones_number_is_asked_about(app: App) -> None:
+    pin = two_locks(app)
+    app.do("unpin", id=next(p["item_id"] for p in app.table("pins") if p["id"] == pin))
+    again = locked(app, "call home", "2026-10-19T10:30", "2026-10-19T11:30")
+    assert again == pin  # the number, given out again
+    assert [d["title"] for d in asked(app, "lock")] == ["Keep call home where you locked it?"]
+
+
+def test_a_kept_lock_dragged_elsewhere_is_asked_about_there(app: App) -> None:
+    pin = two_locks(app)
+    call = next(p["item_id"] for p in app.table("pins") if p["id"] == pin)
+    app.do("pin", id=call, start="2026-10-19T10:30", end="2026-10-19T11:30", kind="locked")
+    app.do("replan")
+    assert [d["start"] for d in asked(app, "lock")] == ["2026-10-19T10:30"]
+
+
+def test_answers_about_locks_that_are_gone_arent_kept(app: App) -> None:
+    pin = two_locks(app)
+    app.do("unpin", id=next(p["item_id"] for p in app.table("pins") if p["id"] == pin))
+    app.do("lock_keep", pin_ids=[])
+    assert json.loads(next(k["value"] for k in app.table("kv") if k["key"] == "locks_kept")) == {}

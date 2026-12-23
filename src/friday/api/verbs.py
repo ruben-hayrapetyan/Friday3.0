@@ -47,7 +47,14 @@ VERBS = {
         True,
         "Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived",
     ),
-    "area_add": Verb("POST", "/api/c/area_add", commands.AreaInput, True, False, "Add an area."),
+    "area_add": Verb(
+        "POST",
+        "/api/c/area_add",
+        commands.AreaInput,
+        True,
+        False,
+        "Add an area; one you archived comes back, as it was.",
+    ),
     "area_edit": Verb(
         "POST", "/api/c/area_edit", commands.AreaEditInput, True, True, "Rename, recolor or archive an area."
     ),

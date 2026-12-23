@@ -21,10 +21,11 @@ from friday.api.commands import (
     WhyOut,
 )
 from friday.api.types import ChangeOut, Empty
+from friday.commands.decisions import asked_late
 from friday.commands.fields import require_item
-from friday.commands.horizon import saved_plan
-from friday.commands.owners import shown
+from friday.commands.owners import hours_by_name, shown
 from friday.commands.progress import parse_block_key
+from friday.commands.queries import late_work
 from friday.commands.registry import Ctx, query
 from friday.commands.rules import readings, words
 from friday.commands.timer import running
@@ -37,7 +38,7 @@ from friday.engine.rules import RULE_TYPES, build_rules
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
 from friday.planner.store import current_plan, kv_get, load_item
-from friday.planner.views import UnderWay, by_title, change_list, help_until, why_not_view
+from friday.planner.views import UnderWay, change_list, help_until, why_not_view
 from friday.planner.views import lighten as run_lighten
 from friday.planner.views import preview_weights as run_preview
 from friday.planner.views import triage as run_triage
@@ -293,15 +294,18 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
     _, options = run_triage(snapshot, ratings, going, did)
     # late now is the plan's, as the Plan page says it; each option is still tried on a quick copy (24 Nov, the
     # agreement check: Triage's own quick plan listed work late the plan didn't)
-    _, report = saved_plan(ctx)
-    late = {int(k): h for k, h in (report.get("late_hours") or {}).items()}
-    todo = {
-        r["id"]: r["title"]
-        for r in rows(ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo'", [ctx.user_id])
-    }
+    saved = current_plan(ctx.conn, ctx.user_id)
+    items, slipped = late_work(ctx, saved, json.loads(saved["report"]) if saved else {})
+    late = {i.item_id: i.hours for i in items}
+    # Also what sends you here without being late itself (23 Dec, the audit: "See options" on a reading with no room
+    # before its due opened "Everything fits. Nothing is going late."): the Plan page's note, the Inbox's question.
+    known = {i.item_id for i in slipped} | set(late)
+    held_up = [i for i in asked_late(ctx, items) if i.item_id not in known]
     return TriageOut(
-        late=by_title({k: v for k, v in late.items() if k in todo}, todo.__getitem__),
-        late_ids=[k for k in late if k in todo],
+        late=hours_by_name(ctx, late),
+        late_ids=list(late),
+        late_items=items,
+        slipping=[*slipped, *held_up],
         events=pickable_events(ctx, snapshot, late),
         options=[
             TriageOption(

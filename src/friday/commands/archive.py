@@ -5,11 +5,11 @@ one from there drops it and its steps; Undo brings it back, as any command's doe
 
 import json
 
-from friday.api.commands import Changed, ProjectRef
+from friday.api.commands import Changed, ItemRef, ProjectRef
 from friday.api.types import Empty
 from friday.api.views import FinishedProject
 from friday.commands.fields import require_item
-from friday.commands.items import set_status
+from friday.commands.items import reopen, set_status
 from friday.commands.registry import Ctx, command, query
 from friday.commands.timer import stop_timer
 from friday.core.db import rows
@@ -86,7 +86,9 @@ def project_unarchive(ctx: Ctx, inp: ProjectRef) -> Changed:
     was = kept.pop(str(inp.id), {"steps": []})
     steps = was["steps"]
     bring_rules_back(ctx, was.get("rules", []))
-    set_status(ctx, inp.id, "todo")
+    # As any to-do is opened again: its finish taken back, and told to the app it came from (23 Dec, the audit: finished
+    # a second time, one project counted as two done this week).
+    reopen(ctx, ItemRef(id=inp.id))
     for step in steps:
         if rows(ctx.conn, "SELECT 1 FROM items WHERE id = ? AND status = 'dropped'", [step]):
             set_status(ctx, step, "todo")
@@ -139,7 +141,7 @@ def projects_finished(ctx: Ctx, inp: Empty) -> list[FinishedProject]:
                 title=p["title"],
                 area=areas.get(p["area_id"]) if p["area_id"] else None,
                 finished=ctx.local(p["completed_utc"]),
-                steps=len([s for s in steps if s["id"] not in parents]),
+                steps=len(planned),  # the ones its estimate adds up (23 Dec, the audit: those you deleted counted)
                 estimate_min=estimate,
                 actual_min=done.get(p["id"], 0) + sum(done.get(s["id"], 0) for s in steps),
             )

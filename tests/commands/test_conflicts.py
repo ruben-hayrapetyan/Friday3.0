@@ -208,3 +208,67 @@ def test_meals_are_asked_about_only_when_mostly_skipped_and_kept_by_a_rule_of_yo
     assert d["title"] == "You skip lunch on most weekdays, but your rule says it's never skipped"
     assert answer(app, d, "keep") == "Kept the rule"
     assert next(r for r in app.do("settings")["rules"] if r["name"] == "you:lunch-is-never-skipped")["enabled"]
+
+
+# 23 Dec, the audit: an answer changed the rule but not the words Friday read it from, and the rule is made again from
+# those whenever its strength changes: "Lower the rule to 8 h" was 9 h again, breakfast left out was back in.
+
+
+def mine(app: App) -> dict:
+    return next(r for r in app.do("rules") if r["name"].startswith("you:"))
+
+
+def change_strength(app: App, how: str) -> None:
+    app.do("rule_edit" if how == "edit" else "rule_set", name=mine(app)["name"], strength="Always")
+
+
+@pytest.mark.parametrize("how", ["set", "edit"])
+def test_a_sleep_rule_lowered_keeps_its_nights_and_stays_lowered(app: App, how: str) -> None:
+    app.do("rule_add", text="at least 9 hours of sleep on weekdays", strength="Prefer")
+    before = mine(app)
+    for weeknights in learned(app):
+        answer(app, weeknights, "rule")
+    lowered = mine(app)
+    assert lowered["sentence"] == before["sentence"].replace("9 h", "8 h") and "weekdays" in lowered["sentence"]
+    change_strength(app, how)
+    rule = next(r for r in app.do("settings")["rules"] if r["type"] == "sleep_min")
+    assert rule["params"]["hours"] == 8.0 and rule["params"]["days"] == ["mon", "tue", "wed", "thu", "fri"]
+    assert mine(app)["sentence"] == lowered["sentence"] and mine(app)["strength"] == "Always"
+
+
+@pytest.mark.parametrize("how", ["set", "edit"])
+def test_a_meal_left_out_of_a_rule_stays_out(app: App, monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+    import friday.commands.eating as eating  # noqa: PLC0415
+
+    app.do("rule_add", text="never skip meals for work", strength="Prefer")
+    app.do("settings_set", key="meal_tracking", value={"on": True})
+    breakfast = Learned("breakfast", "weekdays", 8, "08:30", 30, None, 0.75)
+    monkeypatch.setattr(eating, "learned", lambda ctx: [breakfast])
+    (skipped,) = learned(app)
+    answer(app, skipped, "leave")
+    assert learned(app) == []
+    change_strength(app, how)
+    rule = next(r for r in app.do("settings")["rules"] if r["type"] == "elastic_shortfall" and "you:" in r["name"])
+    assert rule["reason"] == "Lunch and dinner are never skipped for work" == mine(app)["sentence"]
+    assert "breakfast" not in str(rule["scope"]) and "lunch" in str(rule["scope"]) and "supper" in str(rule["scope"])
+    assert learned(app) == []
+
+
+def test_an_answer_that_changed_a_rule_is_undone_whole(app: App) -> None:
+    app.do("rule_add", text="at least 9 hours of sleep on weekdays", strength="Prefer")
+    (weeknights,) = learned(app)
+    answer(app, weeknights, "rule")
+    app.do("undo", command_id=app.results[-1].command_id)
+    change_strength(app, "edit")
+    rule = next(r for r in app.do("settings")["rules"] if r["type"] == "sleep_min")
+    assert rule["params"]["hours"] == 9.0
+
+
+@pytest.mark.parametrize("wind", [15, 150])  # you wind down from 11:15pm, or from 9pm; the rule's time is 10pm
+def test_keeping_the_wind_down_rules_time_says_that_time(app: App, monkeypatch: pytest.MonkeyPatch, wind: int) -> None:
+    """It said "from the earlier time" whichever of the two was earlier (23 Dec, the audit)."""
+    nights = dict.fromkeys(("sun", "mon", "tue", "wed", "thu"), wind)
+    monkeypatch.setattr(conflicts, "nights_learned", lambda ctx: (nights, {}))
+    (d,) = learned(app)
+    keep = next(o for o in d["options"] if o["id"] == "keep")
+    assert (keep["label"], keep["detail"]) == ("Keep 10pm", "Late work costs from 10pm, as now.")

@@ -13,6 +13,7 @@ no longer planned when you mostly skip it. A rule can say yes ahead for some mea
 """
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -46,6 +47,7 @@ from friday.core.time import (
     clock_time,
     format_local,
     format_utc,
+    local_midnight,
     parse_local,
     parse_utc,
     planning_date,
@@ -83,14 +85,28 @@ def said(ctx: Ctx, moment: int) -> str:
     return clock_time(to_local(moment, ctx.tz))
 
 
+# A routine that gets a meal ready, by how its name starts: "Pack lunch", "Make breakfast".
+PREPARING = re.compile(r"\s*(?:pack|prep|prepare|make|cook|buy)(?:p?ing|ed)?\b", re.IGNORECASE)
+
+
+def how_near(title: str, kind: str) -> int:
+    """How surely a routine named for a meal is the meal, nearest first: "Lunch", then "Lunch with Mira", then
+    "Pack lunch", which is the meal only where nothing nearer is (your "Cook dinner" may well be your dinner). 23 Dec,
+    the audit: the first one made was taken, so eating lunch ticked off Pack lunch and left Lunch planned."""
+    if title.strip().lower() == kind:
+        return 0
+    return 2 if PREPARING.match(title) else 1
+
+
 def routine_of(ctx: Ctx, kind: str, day: date) -> dict | None:
     """That day's routine named for the meal (Lunch on Tuesday), if you plan one."""
-    return one(
+    named = rows(
         ctx.conn,
         "SELECT * FROM items WHERE user_id = ? AND preset = 'Routine' AND series_id IS NOT NULL "
-        "AND occurrence_date = ? AND lower(title) LIKE ? ORDER BY id LIMIT 1",
+        "AND occurrence_date = ? AND lower(title) LIKE ? ORDER BY id",
         [ctx.user_id, day.isoformat(), f"%{kind}%"],
     )
+    return min(named, key=lambda row: how_near(row["title"], kind), default=None)
 
 
 def open_routine(ctx: Ctx, kind: str, day: date) -> int | None:
@@ -145,16 +161,30 @@ def finish(ctx: Ctx, meal: dict, end: int) -> int:
     return end - start
 
 
+def ended(ctx: Ctx, meal: dict, end: int) -> tuple[int, int | None]:
+    """A meal ended by a tap at `end`: its minutes, and its usual length when it was counted as that. A tap hours after
+    it began was forgotten when you finished, so the meal is as long as it usually is, not four hours."""
+    start = parse_utc(meal["start_utc"])
+    if end - start <= FORGOT_MIN:
+        return finish(ctx, meal, end), None
+    usual = usual_length(ctx, meal["kind"])
+    return finish(ctx, meal, min(start + usual, end)), usual
+
+
 @command("meal_start", affects_plan=True)
 def meal_start(ctx: Ctx, inp: MealStartInput) -> Changed:
     """Eating now (or since the time you give); a meal you were still eating finishes as this one starts."""
     tracking(ctx)
     moment = moment_of(ctx, inp.at)
-    before = eating(ctx)
+    before, forgot = eating(ctx), ""
     if before is not None:
         if parse_utc(before["start_utc"]) >= moment:
             raise FieldError("at", f"you're eating {before['kind']} since then")
-        finish(ctx, before, moment)
+        # the same as Done eating tapped late (23 Dec, the audit: last night's dinner, ended by breakfast, was four
+        # hours long, and learned from)
+        if (usual := ended(ctx, before, moment)[1]) is not None:
+            forgot = (f". Your {before['kind']} before it counted as your usual {usual} min, as Done eating wasn't "
+                      "tapped; change it in Insights → Meals")  # fmt: skip
     kind = inp.kind or kind_at(ctx, moment)
     day = day_of(ctx, moment)
     routine = open_routine(ctx, kind, day)
@@ -164,7 +194,9 @@ def meal_start(ctx: Ctx, inp: MealStartInput) -> Changed:
         {"kind": kind, "date": day.isoformat(), "start_utc": format_utc(moment), "item_id": routine,
          "created_utc": ctx.now_text},
     )  # fmt: skip
-    return Changed(message=f"Eating {'your ' if nth > 1 else ''}{meal_name(kind, nth)} since {said(ctx, moment)}")
+    return Changed(
+        message=f"Eating {'your ' if nth > 1 else ''}{meal_name(kind, nth)} since {said(ctx, moment)}{forgot}"
+    )
 
 
 @command("meal_end", affects_plan=True)
@@ -176,15 +208,13 @@ def meal_end(ctx: Ctx, inp: MealEndInput) -> Changed:
         raise FieldError("at", "you aren't eating")
     end = moment_of(ctx, inp.at)
     start = parse_utc(meal["start_utc"])
-    if not chosen(inp.at) and end - start > FORGOT_MIN:  # tapped hours on, now or as the tap said
-        # Done eating tapped hours later: you finished long ago, so it's the meal's usual length, not four hours.
-        usual = usual_length(ctx, meal["kind"])
-        finish(ctx, meal, start + usual)
+    # a time you chose is when you finished; a tap, now or as the phone says it was, may be hours late
+    minutes, usual = (finish(ctx, meal, end), None) if chosen(inp.at) else ended(ctx, meal, end)
+    if usual is not None:
         return Changed(
             message=f"{meal['kind'].capitalize()}: counted as your usual {usual} min (Done eating came "
             f"{(end - start) // 60} h {(end - start) % 60} min after you started); change it in Insights → Meals"
         )
-    minutes = finish(ctx, meal, end)
     return Changed(message=f"{meal['kind'].capitalize()}: {minutes} min")
 
 
@@ -300,12 +330,13 @@ def planned_routines(ctx: Ctx) -> dict[str, tuple]:
     """Each planned meal's next routine and its planned length in minutes."""
     out = {}
     for kind in PLANNED:
-        row = one(
+        named = rows(
             ctx.conn,
-            "SELECT id FROM items WHERE user_id = ? AND preset = 'Routine' AND series_id IS NOT NULL "
-            "AND status = 'todo' AND occurrence_date >= ? AND lower(title) LIKE ? ORDER BY occurrence_date LIMIT 1",
+            "SELECT id, title FROM items WHERE user_id = ? AND preset = 'Routine' AND series_id IS NOT NULL "
+            "AND status = 'todo' AND occurrence_date >= ? AND lower(title) LIKE ? ORDER BY occurrence_date, id",
             [ctx.user_id, ctx.today.isoformat(), f"%{kind}%"],
         )
+        row = min(named, key=lambda r: how_near(r["title"], kind), default=None)  # its next one: they're in order
         item = load_item(ctx.conn, row["id"], ctx.user_id) if row else None
         if item is not None:
             out[kind] = (item, (item.ideal_units or item.min_units or 1) * UNIT_MIN)
@@ -380,7 +411,13 @@ def meal_use_length(ctx: Ctx, inp: MealLengthInput) -> Changed:
         raise FieldError("kind", f"Friday hasn't learned a different length for {inp.kind}")
     length = planned_length(usual)  # up to the quarter hour that covers it
     low, high = (item.min_units or 1) * UNIT_MIN, (item.max_units or 1) * UNIT_MIN
-    given = {"ideal_min": length, "min_min": min(low, length), "max_min": max(high, length)}
+    given: dict[str, Any] = {"ideal_min": length, "min_min": min(low, length), "max_min": max(high, length)}
+    if item.release_utc and item.due_utc:
+        opens = parse_utc(item.release_utc)
+        if (
+            parse_utc(item.due_utc) - opens < length
+        ):  # a window it can't fit in (23 Dec, the audit: 45 min in 12-12:30pm)
+            given["due"] = format_local(to_local(opens + length, ctx.tz))
     edit_from(ctx, item, ctx.today.isoformat(), given)
     return Changed(message=f"{inp.kind.capitalize()} is planned at {length} min from today (you take about {usual})")
 
@@ -403,7 +440,9 @@ def hhmm(minutes: int) -> str:
 
 
 def time_changes(ctx: Ctx, found: list[Learned], planned: dict[str, tuple]) -> list[MealTimeOut]:
-    """Routines whose window is well off when you eat: moved, the same width, to sit around your usual time."""
+    """Routines whose window is well off when you eat: moved to sit around your usual time, the same width, or as wide
+    as the meal takes you when that's longer (23 Dec, the audit: 45 minutes never fit in 12 to 12:30pm, so the same
+    12 to 12:30pm was offered again after every yes, and applied again each night when Friday decides that meal)."""
     out = []
     for kind, (item, minutes) in planned.items():
         usual = usual_of(found, kind)
@@ -416,9 +455,12 @@ def time_changes(ctx: Ctx, found: list[Learned], planned: dict[str, tuple]) -> l
         inside = lo <= start and start + length <= hi
         if inside and abs((start + length / 2) - (lo + hi) / 2) < SHIFT_OFF_BY:
             continue
-        new_lo = round((start + length / 2 - (hi - lo) / 2) / UNIT_MIN) * UNIT_MIN
+        width = max(hi - lo, planned_length(length))
+        new_lo = round((start + length / 2 - width / 2) / UNIT_MIN) * UNIT_MIN
+        if (new_lo, new_lo + width) == (lo, hi):  # as near as the quarter hours allow already
+            continue
         out.append(MealTimeOut(kind=kind, usual_start=usual.usual_start, start=hhmm(lo), end=hhmm(hi),
-                               new_start=hhmm(new_lo), new_end=hhmm(new_lo + hi - lo)))  # fmt: skip
+                               new_start=hhmm(new_lo), new_end=hhmm(new_lo + width)))  # fmt: skip
     return out
 
 
@@ -436,6 +478,17 @@ def plan_offers(found: list[Learned], planned: dict[str, tuple]) -> list[MealPla
     return out
 
 
+def from_when(ctx: Ctx, kind: str) -> tuple[date, str]:
+    """The first day a meal's new time is for, and that day in words: tomorrow once today's is eaten, skipped or ticked
+    off. 23 Dec, the audit: a time accepted at 2:30pm, after lunch, planned a second lunch at 2:30."""
+    had = one(ctx.conn, "SELECT 1 AS yes FROM meals WHERE user_id = ? AND kind = ? AND date = ?",
+              [ctx.user_id, kind, ctx.today.isoformat()])  # fmt: skip
+    routine = routine_of(ctx, kind, ctx.today)
+    if had or (routine is not None and routine["status"] != "todo"):
+        return ctx.today + timedelta(days=1), "tomorrow"
+    return ctx.today, "today"
+
+
 @command("meal_use_time", affects_plan=True)
 def meal_use_time(ctx: Ctx, inp: MealLengthInput) -> Changed:
     """Plan a meal's routine around when you usually eat it, from today on (what Insights → Meals offers)."""
@@ -449,14 +502,16 @@ def meal_use_time(ctx: Ctx, inp: MealLengthInput) -> Changed:
     base = first.hour * 60 + first.minute
     lo = int(offer.new_start[:2]) * 60 + int(offer.new_start[3:])
     lo += 1440 if lo < ctx.day_start else 0
-    width = day_minutes(item.due_utc, ctx, ctx.day_start) - day_minutes(item.release_utc, ctx, ctx.day_start)
+    hi = int(offer.new_end[:2]) * 60 + int(offer.new_end[3:])
+    width = (hi - lo) % 1440 or 1440
     offsets = {"release_offset_min": lo - base, "due_offset_min": lo - base + width}
     # the time you eat is a time on your clock where you are, so the routine is on it from today (20 Dec: in Vienna,
     # "11am" went into the New York routine as 11am New York, 5pm there, and the offer came back after every answer)
-    edit_series_from(ctx, item.series_id, ctx.today.isoformat(), {}, offsets=offsets, zone=ctx.tz)
+    day, named = from_when(ctx, inp.kind)
+    edit_series_from(ctx, item.series_id, day.isoformat(), {}, offsets=offsets, zone=ctx.tz)
     return Changed(
         message=f"{inp.kind.capitalize()} is planned {clock_time(offer.new_start)} to {clock_time(offer.new_end)} "
-        "from today"
+        f"from {named}"
     )
 
 
@@ -481,9 +536,13 @@ def meal_plan(ctx: Ctx, inp: MealPlanInput) -> Changed:
              "max_min": length}  # fmt: skip
     repeat = {"every": "day", "release_offset_min": start - MEAL_ROOM - ctx.day_start,
               "due_offset_min": start + length + MEAL_ROOM - ctx.day_start}  # fmt: skip
-    create_series(ctx, given, repeat)
+    day, named = from_when(ctx, kind)
+    create_series(
+        ctx, given, repeat | {"dtstart_local": format_local(local_midnight(day) + timedelta(minutes=ctx.day_start))}
+    )
+    since = "" if named == "today" else f" from {named}"
     return Changed(
-        message=f"{kind.capitalize()} is planned around {clock_time(usual.usual_start)}, {length} min, every day"
+        message=f"{kind.capitalize()} is planned around {clock_time(usual.usual_start)}, {length} min, every day{since}"
     )
 
 
@@ -551,12 +610,17 @@ def meals_today(ctx: Ctx) -> MealsOut:
     settings = ctx.settings["meal_tracking"]
     if not settings.on:
         return MealsOut(on=False, min_days=settings.min_days)
-    lately = recorded(ctx, 1)  # pragma: no mutate (any days back: only today's are kept)
-    shown = [linked(ctx, m) for m in lately if m.date >= ctx.today]
-    days, eating, now = as_days(shown)
+    running = eating(ctx)
+    began = (ctx.today - date.fromisoformat(running["date"])).days if running else 0
+    lately = recorded(ctx, max(1, began))  # pragma: no mutate (any days back: only today's, and that one, are kept)
+    # one you're still eating whichever day it began, as the Mac shows it (23 Dec, the audit: after the day turned the
+    # phone offered breakfast over a dinner still running, with no Done eating)
+    shown = [linked(ctx, m) for m in lately if m.date >= ctx.today or (m.start and m.end is None and not m.skipped)]
+    days, now_eating, now = as_days(shown)
+    days = [d for d in days if d.date >= ctx.today.isoformat()]
     offered = None if now or no_meals_today(ctx) else offer(ctx, {m.kind for m in shown})
     routines = {kind: int(r["id"]) for kind in PLANNED if (r := routine_of(ctx, kind, ctx.today)) is not None}
-    return MealsOut(on=True, eating=eating, next=offered, again=None if now else again(ctx, shown), days=days,
+    return MealsOut(on=True, eating=now_eating, next=offered, again=None if now else again(ctx, shown), days=days,
                     min_days=settings.min_days, routines=routines)  # fmt: skip
 
 

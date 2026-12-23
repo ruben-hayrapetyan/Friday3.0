@@ -298,7 +298,7 @@
   },
   "/api/c/area_add": {
    "post": {
-    "summary": "Add an area.",
+    "summary": "Add an area; one you archived comes back, as it was.",
     "operationId": "area_add",
     "parameters": [
      {
@@ -41613,6 +41613,22 @@
       },
       "type": "array",
       "title": "Late Ids",
+      "default": []
+     },
+     "late_items": {
+      "items": {
+       "$ref": "#/components/schemas/LateItem"
+      },
+      "type": "array",
+      "title": "Late Items",
+      "default": []
+     },
+     "slipping": {
+      "items": {
+       "$ref": "#/components/schemas/LateItem"
+      },
+      "type": "array",
+      "title": "Slipping",
       "default": []
      },
      "events": {

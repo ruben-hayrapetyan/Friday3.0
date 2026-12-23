@@ -163,7 +163,11 @@ def other_way(snapshot: Snapshot, seed: int) -> tuple[dict[str, float], Assemble
     rng = np.random.default_rng(seed)
     factors = {r: round(float(np.exp(rng.normal(0, 1.0))), 3) for r in learnable(snapshot.settings)}
     # Made afresh on purpose (`cold_once`): the plan you have doesn't stand against it, or every way were yours.
-    changed = dataclasses.replace(snapshot, settings=picked(snapshot.settings, factors, seed), cold_once=True)
+    now = snapshot.weighed
+    weighed = {r: now.get(r, 1.0) * factors.get(r, 1.0) for r in sorted({*now, *factors})}  # its report says so
+    changed = dataclasses.replace(
+        snapshot, settings=picked(snapshot.settings, factors, seed), cold_once=True, weighed=weighed
+    )
     return factors, assemble(changed, solve(changed, warm=False))
 
 

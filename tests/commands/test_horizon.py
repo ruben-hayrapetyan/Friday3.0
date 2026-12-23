@@ -161,3 +161,44 @@ def test_the_load_ahead_counts_what_runs_by_itself_as_the_quarter_hour_it_needs_
     plan = app.do("plan", start="2026-10-19T00:00", end="2026-10-26T00:00")
     assert any(b["background"] for b in plan["blocks"])
     assert week["hours"] == pytest.approx(sum(plan["day_hours"].values()), abs=0.05)
+
+
+# 23 Dec, the audit: a step timed past its estimate and not ticked off left its project "Done", beside "1 of 2 steps
+# done". Only you finish a step; its time used up, it's open, and late once its due has gone by.
+@pytest.mark.parametrize(("due", "then", "status"), [
+    ("2026-11-20T17:00", "2026-10-19T11:00", "on_track"),
+    ("2026-10-19T17:00", "2026-10-19T18:00", "late"),
+    (None, "2026-10-19T11:00", "on_track"),
+])  # fmt: skip
+def test_a_project_with_a_step_not_ticked_off_isnt_done(app: App, due: str | None, then: str, status: str) -> None:
+    project = app.do("add", title="Talk", preset="Project", due=due)["item"]["id"]
+    outline = app.do("add", title="Outline", parent_id=project, duration_min=60)["item"]["id"]
+    slides = app.do("add", title="Slides", parent_id=project, duration_min=60)["item"]["id"]
+    app.do("done", id=outline)
+    app.do("start", id=slides)
+    app.at("2026-10-19T10:30").do("stop")
+    app.do("replan")
+    (talk,) = app.at(then).do("projects")
+    assert (talk["status"], talk["remaining_min"]) == (status, 0)
+    app.do("done", id=slides)
+    assert app.do("projects") == []
+
+
+def test_a_project_with_time_used_up_on_one_step_goes_by_the_rest(app: App) -> None:
+    project = app.do("add", title="Talk", preset="Project", due="2026-10-23T17:00")["item"]["id"]
+    slides = app.do("add", title="Slides", parent_id=project, duration_min=30)["item"]["id"]
+    app.do("add", title="Rehearse", parent_id=project, duration_min=60)
+    app.do("start", id=slides)
+    app.at("2026-10-19T10:00").do("stop")
+    assert app.do("projects")[0]["status"] == "unplanned"
+    app.do("replan")
+    (talk,) = app.do("projects")
+    assert talk["status"] == "on_track" and talk["planned_finish"] is not None
+
+
+def test_one_task_projects_of_their_own_time_used_up_arent_done_either(app: App) -> None:
+    project = app.do("add", title="Shelf", preset="Project", duration_min=60, due="2026-10-23T17:00")["item"]["id"]
+    app.do("start", id=project)
+    app.at("2026-10-19T10:30").do("stop")
+    app.do("replan")
+    assert app.do("projects")[0]["status"] == "on_track"

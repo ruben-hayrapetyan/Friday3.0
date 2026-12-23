@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections.abc import Collection
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -33,7 +34,7 @@ from friday.commands.decisions import decisions
 from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
-from friday.commands.owners import shown
+from friday.commands.owners import hours_by_name, shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
 from friday.commands.timer import timer_out as timing
@@ -142,6 +143,10 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     covering = next((b for b in planned if b.start_utc <= ctx.now_utc), None)
     # A hidden calendar's events are never named (planner/hidden.py); one it counts as busy still ends the free time.
     events, walls = fixed_events(ctx)
+    # One a break pauses isn't on that day, as the calendar draws it (23 Dec, the audit: the Now bar said a class was
+    # "on now" on Fall break).
+    paused = set(paused_events(ctx, [*events, *walls]))
+    events, walls = ([e for e in found if e["id"] not in paused] for found in (events, walls))
     # One that takes your time comes first, even begun later (16 Nov, a client's note: a free event begun earlier
     # showed over a busy one); one you're working through (marked free) shows only when nothing else is on, and
     # doesn't end your free time.
@@ -154,7 +159,10 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
         current = block_out(ctx, covering.item_id, covering.start_utc, covering.end_utc)
     elif happening is not None:
         current = event_out(ctx, happening)
-    after = parse_utc(ctx.utc(current.end)) if current else ctx.now_utc
+    # An event that doesn't take your time is shown, but it's your free time that goes on: what's next is what comes
+    # after now, during it too (23 Dec, the audit: a career fair you worked through hid the essay planned inside it).
+    free = current is None or (timer is None and covering is None and happening not in taking)
+    after = ctx.now_utc if free or current is None else parse_utc(ctx.utc(current.end))
     block = min((b for b in planned if b.start_utc >= after), key=lambda b: b.start_utc, default=None)
     # Timing what Friday has planned next as well: "then" is the next other thing, and the bar says how long the work
     # has left in all, not this block (21 Nov, a user's notes: "0:09 left · then Preliminary Thesis 20:00" over "48m
@@ -169,8 +177,8 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
         coming = (block.start_utc, block_out(ctx, block.item_id, block.start_utc, block.end_utc))
     elif event is not None:
         coming = (parse_utc(event["start_utc"]), event_out(ctx, event))
-    gap = coming[0] - ctx.now_utc if current is None and coming else 0
-    if current is None and gap:
+    gap = coming[0] - ctx.now_utc if free and coming else 0
+    if gap:
         gap = min([gap, *(max(0, parse_utc(e["start_utc"]) - ctx.now_utc) for e in walls)])
     fits = executor.safe_items(state.problem, state.plan, state.executor, gap) if gap else []
     count = ctx.settings["executor"].swap_count
@@ -191,12 +199,9 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
         then_same=then_same,
         swaps=[swap_out(ctx, w) for w in shown.swaps],
         alerts=alerts,
-        # How long each would take of the gap (what's left of it, or the gap), not the gap itself on every one.
-        fits=[
-            swap_out(ctx, w).model_copy(update={"minutes": min(gap, state.problem.items[w.key].need * 15)})
-            for w in fits
-            if w.chunk_minutes <= gap
-        ][:count],
+        # How long each would take of the gap: what's left of it, or the gap (`safe_items`, for every kind of work: a
+        # weekly goal has no fixed length and read 0 minutes)
+        fits=[swap_out(ctx, w) for w in fits if w.chunk_minutes <= gap][:count],
         gap_minutes=gap,
         free_until=ctx.local(format_utc(ctx.now_utc + gap)) if gap else None,
     )
@@ -234,7 +239,9 @@ def event_out(ctx: Ctx, event: dict[str, Any]) -> BlockOut:
 
 def timed_now(ctx: Ctx, timer: dict[str, Any], planned: list[Any], events: list[dict[str, Any]]) -> BlockOut:
     """The timed item from the timer's start: until its own block ends when it has one now (or starting within the
-    quarter hour the plan rounds to), else until what's left of it runs out, stopped by the next class."""
+    quarter hour the plan rounds to), else until what's left of it runs out, stopped by the next class. What's left
+    counts this sitting (23 Dec, the audit: measured from now each time, an hour's work had an hour left 90 minutes
+    in); past its length it ends now, "past its time"."""
     started = parse_utc(timer["start_utc"])
     mine = next((b for b in planned if b.item_id == timer["item_id"] and b.start_utc <= ctx.now_utc + 15), None)
     if mine is not None:
@@ -242,9 +249,11 @@ def timed_now(ctx: Ctx, timer: dict[str, Any], planned: list[Any], events: list[
     else:
         item = require_item(ctx, timer["item_id"])
         done = minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0)
-        end = ctx.now_utc + max(15, (item.duration_units or 4) * 15 - done)
+        # work with no length yet has no time to be past: it goes on for a while, an hour in all to begin with
+        length, least = (item.duration_units * 15, 0) if item.duration_units else (60, 15)
+        end = ctx.now_utc + max(least, length - done - elapsed_seconds(ctx, timer) // 60)
         end = min([end, *(parse_utc(e["start_utc"]) for e in events if parse_utc(e["start_utc"]) > ctx.now_utc)])
-    return block_out(ctx, timer["item_id"], started, max(end, ctx.now_utc + 1))
+    return block_out(ctx, timer["item_id"], started, max(end, started + 1))
 
 
 @query("fits")
@@ -328,9 +337,12 @@ def hours_by_date(ctx: Ctx, blocks: list[BlockOut]) -> dict[str, float]:
     """Hours planned on each date: work over midnight counts on each side of it, as the week's day headers have since
     15 Nov; one number every page reads (23 Nov, the agreement check: the header said "0.5 h over" of a day the Plan
     page's note, the day panel and the month counted at its usual hours). A task that runs by itself asks only its
-    first quarter hour of you."""
+    first quarter hour of you. A session that didn't happen (missed, or its work deleted) took none of it (23 Dec, the
+    audit: counted beside where it was planned again, a day of 3 h was "3 h past your usual 3 h")."""
     hours: dict[str, float] = {}
     for b in blocks:
+        if b.state in ("missed", "gone"):
+            continue
         lo = parse_utc(ctx.utc(b.start))
         hi = lo + UNIT_MIN if b.background else parse_utc(ctx.utc(b.end))
         day = date.fromisoformat(b.start[:10])
@@ -608,6 +620,12 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
             [saved["id"] if saved else -1, *ids],
         )
     ]
+    # What became of each that's over, as the calendar says it, and why nothing is ahead from those still ahead (23
+    # Dec, the audit: a session gone by read "Planned", and hid "No room before its due")
+    now_local = ctx.local(ctx.now_text) or ""
+    over = [b for b in blocks if b.end <= now_local]
+    ahead = [b for b in blocks if b.end > now_local]
+    blocks = [*past_states(ctx, over), *ahead]
     progress = [
         {"source": r["source"], "minutes": r["minutes"], "start": ctx.local(r["start_utc"])}
         for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY id", [inp.id])
@@ -620,7 +638,7 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     # why it has no time, in the plan's words (the Projects page's: horizon.step_notes), never worked out here
     _, report = saved_plan(ctx)
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items()}
-    note = None if blocks else step_notes(ctx, behind).get(str(inp.id))
+    note = None if ahead else step_notes(ctx, behind).get(str(inp.id))
     cut = prep_said(report.get("even_cut"), inp.id)  # your rule cut its prep with every exam's (planner/even_cut.py)
     return ItemDetail(
         item=item_out(ctx, found, done),
@@ -689,12 +707,13 @@ def paces(ctx: Ctx, inp: Empty) -> PacesOut:
 NOT_SLIPPING = ("Routine", "Habit")  # a meal or a habit missed is missed, not late
 
 
-def slipping(ctx: Ctx, saved: dict | None, late: set[int]) -> list[LateItem]:
+def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[int] = ()) -> list[LateItem]:
     """Work with a due the plan finishes after it, or doesn't plan at all though it's due in the plan's range: soft
     deadlines (readings) and anything hard the report doesn't already call late. Soonest due first. A project is
     judged by its steps, as the planner plans them: the project itself never (it has no blocks of its own, so it read
     "not planned" though its steps were planned days before its due, 13 Nov), and a step with no due of its own is due
-    when its project is."""
+    when its project is. `no_room`: what the plan says it has no room for before its due, said whatever sessions it has
+    (23 Dec, the audit: with an hour of it this morning, the two hours that didn't fit were said nowhere)."""
     if saved is None:
         return []
     horizon_end = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
@@ -722,7 +741,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int]) -> list[LateItem]:
             hours = round((parse_utc(r["last"]) - due) / 60, 1)
             out.append(LateItem(item_id=r["id"], title=r["title"], due=ctx.local(r["due_utc"]), hours=hours))
         elif (
-            r["last"] is None
+            (r["last"] is None or r["id"] in no_room)
             and due <= horizon_end
             and (remaining_minutes(require_item(ctx, r["id"]), done.get(r["id"], 0)) or 0) > 0
         ):
@@ -730,15 +749,9 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int]) -> list[LateItem]:
     return sorted(out, key=lambda i: i.due or "9999")
 
 
-@query("status")
-def status(ctx: Ctx, inp: Empty) -> StatusOut:
-    """The plan generation, the current plan, the timer and whether Friday is set up."""
-    saved = current_plan(ctx.conn, ctx.user_id)
-    timer = running(ctx)
-    timer_out = timing(ctx, timer) if timer is not None else None
-    ready = ctx.settings["time"].timezone is not None and ctx.settings["sleep"] is not None
-    report = json.loads(saved["report"]) if saved else {}
-    notices = report.get("notices", [])
+def late_work(ctx: Ctx, saved: dict | None, report: dict[str, Any]) -> tuple[list[LateItem], list[LateItem]]:
+    """The hard work the plan finishes after its due, and the rest it plans past its due or not at all (`slipping`),
+    each soonest due first: what the Plan page's notes, To-do and What gives all name."""
     found = {  # a step with no due of its own is due when its project is, as the planner judged it late
         r["id"]: r
         for r in rows(
@@ -751,7 +764,6 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         )
     }
     late_hours = {int(k): hours for k, hours in report.get("late_hours", {}).items() if int(k) in found}
-    late = {found[k]["title"]: hours for k, hours in late_hours.items()}
     # what each waits for, when work with no room holds it up: said beside it on the Plan page (1 Dec: a step late
     # behind a soft step past its due, and nothing said why)
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items() if int(v) in found}
@@ -768,10 +780,22 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         ),
         key=lambda i: i.due or "9999",
     )
-    slipped = [
+    return late_items, [
         i.model_copy(update={"waits_for": found[behind[i.item_id]]["title"]}) if i.item_id in behind else i
-        for i in slipping(ctx, saved, set(late_hours))
+        for i in slipping(ctx, saved, set(late_hours), {int(k) for k in report.get("no_room") or []})
     ]
+
+
+@query("status")
+def status(ctx: Ctx, inp: Empty) -> StatusOut:
+    """The plan generation, the current plan, the timer and whether Friday is set up."""
+    saved = current_plan(ctx.conn, ctx.user_id)
+    timer = running(ctx)
+    timer_out = timing(ctx, timer) if timer is not None else None
+    ready = ctx.settings["time"].timezone is not None and ctx.settings["sleep"] is not None
+    report = json.loads(saved["report"]) if saved else {}
+    notices = report.get("notices", [])
+    late_items, slipped = late_work(ctx, saved, report)
     return StatusOut(
         generation=generation(ctx.conn, ctx.user_id),
         plan_id=saved["id"] if saved else None,
@@ -781,7 +805,7 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         settings_version=settings_version(ctx.conn, ctx.user_id),
         ready=ready,
         notices=notices,
-        late=late,
+        late=hours_by_name(ctx, {i.item_id: i.hours for i in late_items}),
         late_items=late_items,
         slipping=slipped,
         problems=list(kv_get(ctx.conn, "server_problems", {}, ctx.user_id).values()),

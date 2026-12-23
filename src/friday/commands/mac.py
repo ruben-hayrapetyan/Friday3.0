@@ -93,7 +93,7 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
     put(ctx, "mac_events", events)
     put(ctx, "mac_window", window | {"until": min(window["until"], cut)})
     if window["until"] > cut:  # a Mac app that reads past Friday's weeks
-        keep_ahead(ctx, inp.calendars, named, events, later, ctx.local(format_utc(window["until"]))[:16])
+        keep_ahead(ctx, inp.calendars, events, later, ctx.local(format_utc(window["until"]))[:16])
     put(ctx, "mac_sync_now", ctx.now_text)
     n = len(inp.events)
     return Changed(message=f"Read {n} event{'' if n == 1 else 's'} on {len(inp.calendars)} Mac calendars")
@@ -461,19 +461,23 @@ def occurrence_of(ctx: Ctx, source_id: int, external_id: str) -> str:
     return f"{external_id}@{seconds}"
 
 
-def keep_ahead(ctx: Ctx, calendars: list[Any], named: dict[str, str], posted: dict[str, list[dict[str, Any]]],
+def keep_ahead(ctx: Ctx, calendars: list[Any], posted: dict[str, list[dict[str, Any]]],
                later: dict[str, list[dict[str, Any]]], until: str) -> None:  # fmt: skip
     """Each Mac calendar's events past Friday's weeks, read as its kind reads (as `read_mac` reads it), kept ahead;
     its repeats past what the app posted (`until`, local), drawn on the phone from their rules."""
     from friday.commands.fetching import event_reading  # noqa: PLC0415 (the sync job imports this module's reader)
 
-    sources = rows(ctx.conn, "SELECT config FROM sources WHERE user_id = ? AND kind = 'mac'", [ctx.user_id])
-    kinds = {json.loads(r["config"]).get("calendar"): json.loads(r["config"]).get("kind") for r in sources}
+    found = rows(ctx.conn, "SELECT id, config FROM sources WHERE user_id = ? AND kind = 'mac'", [ctx.user_id])
+    configs = [(r["id"], json.loads(r["config"])) for r in found]
+    sources = {config.get("calendar"): (source_id, config.get("kind")) for source_id, config in configs}
     tz, all_day = ctx.settings["time"].timezone or "UTC", ctx.settings["gcal"].include_all_day
     for c in calendars:
-        way = event_reading(ctx.settings, kinds.get(c.id), all_day)
-        found = from_mac(posted[c.id] + later[c.id], tz, way, until)
-        keep(ctx.conn, ctx.user_id, named[c.id], read_ahead(later[c.id], tz, way), ctx.now_text, found, tz)
+        if c.id not in sources:
+            continue
+        source_id, kind = sources[c.id]
+        way = event_reading(ctx.settings, kind, all_day)
+        repeats = from_mac(posted[c.id] + later[c.id], tz, way, until)
+        keep(ctx.conn, ctx.user_id, source_id, read_ahead(later[c.id], tz, way), ctx.now_text, repeats, tz)
 
 
 def google_shape(e: MacEvent) -> dict[str, Any]:

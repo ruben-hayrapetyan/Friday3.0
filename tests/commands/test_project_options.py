@@ -161,3 +161,28 @@ def test_front_loaded_work_puts_more_in_the_coming_weeks_than_work_left_toward_t
     hours = {pace: sum(end - start for start, end in found) / 60 for pace, found in planned.items()}
     assert hours["front"] > hours["kind"] > hours["back"], hours
     assert hours["front"] > hours["linear"] > hours["back"], hours
+
+
+# 23 Dec, the audit: "Finish History essay 3 days early" kept the old name once the project was renamed, and stayed in
+# Rules after it was deleted. The rule goes by the project, in its words too.
+def early_words(app: App) -> list[str]:
+    return [r["sentence"] for r in app.do("rules") if r["name"].startswith("you:project:")]
+
+
+def test_a_renamed_projects_rule_says_its_name_now(app: App) -> None:
+    project, _ = essay(app)
+    app.do("project_set", id=project, early_days=3)
+    assert early_words(app) == ["Finish Essay 3 days early"]
+    app.do("edit", id=project, title="Civil War paper")
+    assert early_words(app) == ["Finish Civil War paper 3 days early"]
+    app.do("undo", command_id=app.results[-2].command_id)  # the rename: one Undo, both back
+    assert early_words(app) == ["Finish Essay 3 days early"]
+
+
+def test_a_deleted_projects_rule_goes_with_it_and_undo_brings_both_back(app: App) -> None:
+    project, _ = essay(app)
+    app.do("project_set", id=project, early_days=1)
+    app.do("drop", id=project)
+    assert early_words(app) == []
+    app.do("undo", command_id=app.results[-2].command_id)
+    assert early_words(app) == ["Finish Essay 1 day early"]

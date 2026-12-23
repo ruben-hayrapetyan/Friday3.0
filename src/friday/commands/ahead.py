@@ -3,8 +3,9 @@ i have on my calendar no matter when should show up"). Friday reads your calenda
 (`allocator_weeks`, 12) and makes their events its own: planned around, asked about in the Inbox when the calendar
 isn't one you trust. Past those weeks, the calendars Friday reads are read a year ahead and shown as they are: on the
 calendar, in their calendar's and category's colors, but not Friday's yet (nothing planned around them, nothing asked);
-each becomes Friday's as it comes within its weeks. Kept per calendar (`calendar_ahead`): Google's read once an hour by
-the sync job, the Mac's with each of the Mac app's readings."""
+each becomes Friday's as it comes within its weeks. Kept per calendar (`calendar_ahead`), by its source's number, never
+its name: Google's "Work" and the Mac's are two (23 Dec, the audit: the one switched off showed in place of the one
+read). Google's are read once an hour by the sync job, the Mac's with each of the Mac app's readings."""
 
 import sqlite3
 from datetime import datetime, timedelta
@@ -23,7 +24,7 @@ from friday.ingest import ics
 from friday.planner.store import kv_get, kv_set
 
 AHEAD_WEEKS = 52  # a year: what a calendar shows when you look ahead
-AHEAD = "calendar_ahead"  # kv: {calendar: {"at": when read, "events": [event, ...]}}
+AHEAD = "calendar_ahead"  # kv: {source id: {"at": when read, "events": [event, ...], "repeats": [repeat, ...]}}
 EVERY_MIN = 60  # Google's, read again once an hour
 IDS = 1_000_000_000  # an event that isn't Friday's yet, by its place in the list: never an item's id
 FAR = 520  # weeks a repeat the phone doesn't draw is written out time by time: ten years
@@ -56,41 +57,76 @@ def read_ahead(events: list[dict[str, Any]], tz: str, way: ics.Reading) -> list[
     return [e for e in (compact(ics.google_event(g, tz, way)) for g in events) if e is not None]
 
 
-def keep(conn: sqlite3.Connection, user_id: int, calendar: str, events: list[dict[str, Any]], at: str,
+def keep(conn: sqlite3.Connection, user_id: int, source_id: int, events: list[dict[str, Any]], at: str,
          repeats: list[dict[str, Any]] | None = None, tz: str = "UTC") -> None:  # fmt: skip
     """A calendar's events ahead, as read at `at`, and its repeats past them, in place of what was kept for it: each
     repeat the phone draws kept as its parts; one it doesn't, written out time by time for ten years (`settle`)."""
     drawn, written = settle(repeats or [], tz)
-    held = kv_get(conn, AHEAD, {}, user_id) or {}
-    held[calendar] = {"at": at, "events": events + written, "repeats": drawn}
+    there = {str(r["id"]) for r in rows(conn, "SELECT id FROM sources WHERE user_id = ?", [user_id])}
+    held = {k: v for k, v in (kv_get(conn, AHEAD, {}, user_id) or {}).items() if k in there}  # one gone goes
+    held[str(source_id)] = {"at": at, "events": events + written, "repeats": drawn}
     kv_set(conn, AHEAD, held, user_id)
 
 
 def settle(found: list[dict[str, Any]], tz: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The repeats the phone draws, with the parts it gets (`rules.for_phone`); and the times of those it doesn't,
-    from where they're drawn for ten years, as events."""
+    from where they're drawn for ten years, as events. Nor does it draw one kept by another zone's clock: Tokyo's
+    "Mondays 9am" are Sundays at 8pm or 7pm in New York (23 Dec, the audit: drawn on Mondays at 8pm)."""
     drawn, written = [], []
     for r in found:
-        parts = rules.for_phone(r["rule"], r["start"], tz)
+        stop = (datetime.strptime(r["after"], LOCAL) + timedelta(weeks=FAR)).strftime(LOCAL)
+        elsewhere = by_its_clock(r, tz, stop) if r.get("own") else None
+        parts = rules.for_phone(r["rule"], r["start"], tz) if elsewhere is None else None
         if parts is not None:
             drawn.append(r | {"parts": parts})
             continue
-        stop = (datetime.strptime(r["after"], LOCAL) + timedelta(weeks=FAR)).strftime(LOCAL)
-        for at in rules.times(rules.parse(r["rule"]), r["start"], tz, r["after"], stop, set(r.get("except", []))):
+        gone = set(r.get("except", []))
+        if elsewhere is None:
+            elsewhere = rules.times(rules.parse(r["rule"]), r["start"], tz, r["after"], stop, gone)
+        for at in (at for at in elsewhere if at not in gone):
             end = (datetime.strptime(at, LOCAL) + timedelta(minutes=r["minutes"])).strftime(LOCAL)
             written.append({k: r.get(k) for k in ("title", "location", "free", "all_day")} | {"start": at, "end": end})
     return drawn, written
 
 
-def repeat_of(shape: dict[str, Any], rule: str, gone: list[str], after: str) -> dict[str, Any]:
+def by_its_clock(r: dict[str, Any], tz: str, stop: str) -> list[str] | None:
+    """A repeat's times from where it's drawn to `stop`, worked out by the clock of its own zone and said in yours;
+    None when the two clocks agree all along, so its rule is as true in yours."""
+    first, zone = r["own"]
+    day = timedelta(days=1)  # the two zones' dates may differ by one: read a day wider, then cut in yours
+    low = (datetime.strptime(r["after"], LOCAL) - day).strftime(LOCAL)
+    high = (datetime.strptime(stop, LOCAL) + day).strftime(LOCAL)
+    own = rules.times(rules.parse(r["rule"]), first, zone, low, high)
+    yours = [
+        datetime.strptime(at, LOCAL).replace(tzinfo=ZoneInfo(zone)).astimezone(ZoneInfo(tz)).strftime(LOCAL)
+        for at in own
+    ]
+    return None if own == yours else [at for at in yours if r["after"] <= at < stop]
+
+
+def own_clock(when: dict[str, Any], tz: str) -> list[str] | None:
+    """A repeat's first time by its own zone's clock, and that zone, when Google names another than yours."""
+    zone = when.get("timeZone")
+    if not zone or zone == tz or not when.get("dateTime"):
+        return None
+    try:
+        first = local_of(when, zone)
+    except (KeyError, ValueError):  # a zone this computer doesn't know: by your clock, as before
+        return None
+    return [first, zone] if first else None
+
+
+def repeat_of(
+    shape: dict[str, Any], rule: str, gone: list[str], after: str, own: list[str] | None = None
+) -> dict[str, Any]:
     """A repeat as it's kept: its first time and length (from one time of it, `shape`), its rule, the times taken
-    out of it, and where it's drawn from."""
+    out of it, where it's drawn from, and its first time by its own zone's clock (`own_clock`)."""
     minutes = (datetime.strptime(shape["end"], LOCAL) - datetime.strptime(shape["start"], LOCAL)) // timedelta(
         minutes=1
     )
     return {"title": shape["title"], "start": shape["start"], "minutes": max(1, minutes), "all_day": shape["all_day"],
             "location": shape.get("location"), "free": shape.get("free"), "rule": rule.removeprefix("RRULE:"),
-            "except": sorted(gone), "after": after}  # fmt: skip
+            "except": sorted(gone), "after": after} | ({"own": own} if own else {})  # fmt: skip
 
 
 def local_of(when: dict[str, Any] | str, tz: str, params: str = "") -> str | None:
@@ -148,11 +184,8 @@ def from_google(items: list[dict[str, Any]], tz: str, way: ics.Reading, after: s
         rule = next((r for r in m["recurrence"] if r.upper().startswith("RRULE:")), None)
         shape = compact(ics.google_event(m, tz, way))
         if rule and shape:
-            found.append(
-                repeat_of(
-                    shape, rule, sorted(gone.get(m.get("id", ""), set()) | set(exdates(m["recurrence"], tz))), after
-                )
-            )
+            out = sorted(gone.get(m.get("id", ""), set()) | set(exdates(m["recurrence"], tz)))
+            found.append(repeat_of(shape, rule, out, after, own_clock(m.get("start") or {}, tz)))
     return events, found
 
 
@@ -181,26 +214,32 @@ def from_mac(posted: list[dict[str, Any]], tz: str, way: ics.Reading, after: str
     return found
 
 
-def read_at(conn: sqlite3.Connection, user_id: int, calendar: str) -> str | None:
+def read_at(conn: sqlite3.Connection, user_id: int, source_id: int) -> str | None:
     """When a calendar's events ahead were last read (UTC), if ever."""
-    return ((kv_get(conn, AHEAD, {}, user_id) or {}).get(calendar) or {}).get("at")
+    return ((kv_get(conn, AHEAD, {}, user_id) or {}).get(str(source_id)) or {}).get("at")
+
+
+def held_for(ctx: Ctx) -> list[tuple[str, dict[str, Any]]]:
+    """What's kept ahead of each calendar Friday reads now, with its name, by name."""
+    held = kv_get(ctx.conn, AHEAD, {}, ctx.user_id) or {}
+    reading = rows(
+        ctx.conn,
+        "SELECT id, name FROM sources WHERE user_id = ? AND enabled = 1 AND kind IN ('gcal', 'mac') ORDER BY name, id",
+        [ctx.user_id],
+    )
+    return [(r["name"], held[str(r["id"])]) for r in reading if str(r["id"]) in held]
 
 
 def ahead_events(ctx: Ctx, after: str) -> list[AheadEvent]:
     """The events ahead of the calendars Friday reads that start at `after` (local) or later, as the phone draws an
     event: its calendar's color (yours, else its own), its category's, the filter's say, a hidden calendar's name;
     one on two calendars once."""
-    reading = {r["name"] for r in rows(ctx.conn, "SELECT name FROM sources WHERE user_id = ? AND enabled = 1 "
-                                                 "AND kind IN ('gcal', 'mac')", [ctx.user_id])}  # fmt: skip
-    held = kv_get(ctx.conn, AHEAD, {}, ctx.user_id) or {}
     categories, busy = ctx.settings["categories"], ctx.settings["busy"]
     hidden, chosen = hidden_calendars(ctx.settings["calendar_look"]), ctx.settings["calendar_look"].colors
     found: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
-    for calendar in sorted(held):
-        if calendar not in reading:
-            continue
-        for e in held[calendar].get("events", []):
+    for calendar, kept in held_for(ctx):
+        for e in kept.get("events", []):
             key = (e["title"], e["start"], e["end"])
             if e["start"] < after or key in seen:
                 continue
@@ -223,16 +262,11 @@ def ahead_events(ctx: Ctx, after: str) -> list[AheadEvent]:
 def ahead_repeats(ctx: Ctx) -> list[RepeatOut]:
     """The repeats of the calendars Friday reads, as the phone draws them: in their calendar's and category's colors,
     the filter's say, a hidden calendar's name, as the events ahead (`ahead_events`); one on two calendars once."""
-    reading = {r["name"] for r in rows(ctx.conn, "SELECT name FROM sources WHERE user_id = ? AND enabled = 1 "
-                                                 "AND kind IN ('gcal', 'mac')", [ctx.user_id])}  # fmt: skip
-    held = kv_get(ctx.conn, AHEAD, {}, ctx.user_id) or {}
     categories, busy = ctx.settings["categories"], ctx.settings["busy"]
     hidden, chosen = hidden_calendars(ctx.settings["calendar_look"]), ctx.settings["calendar_look"].colors
     out, seen = [], set()
-    for calendar in sorted(held):
-        if calendar not in reading:
-            continue
-        for r in held[calendar].get("repeats", []):
+    for calendar, kept in held_for(ctx):
+        for r in kept.get("repeats", []):
             key = (r["title"], r["start"], r["rule"])
             if key in seen:
                 continue
@@ -250,7 +284,7 @@ def ahead_repeats(ctx: Ctx) -> list[RepeatOut]:
     return out
 
 
-def due(conn: sqlite3.Connection, user_id: int, calendar: str, now_utc: int) -> bool:
+def due(conn: sqlite3.Connection, user_id: int, source_id: int, now_utc: int) -> bool:
     """Whether a Google calendar's events ahead are to be read again: never read, or not this hour."""
-    at = read_at(conn, user_id, calendar)
+    at = read_at(conn, user_id, source_id)
     return at is None or at <= format_utc(now_utc - EVERY_MIN)

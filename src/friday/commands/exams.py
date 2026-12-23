@@ -10,8 +10,9 @@ from friday.api.views import ExamFocusFor, ExamOut, ExamPrepOut
 from friday.commands.fields import item_out
 from friday.commands.horizon import finishes
 from friday.commands.registry import Ctx, query
+from friday.core import guess
 from friday.core.db import rows
-from friday.core.guess import EXAM, course_word
+from friday.core.guess import EXAM, course_code
 from friday.core.items import Item
 from friday.core.rows import item_from_row
 from friday.core.settings import exam_focus_days, exam_focus_of, exam_focus_start
@@ -154,8 +155,12 @@ def linked_prep(events: list[Item], work: dict[int, Item], waits: dict[int, list
 
 
 def same_course(event: Item, item: Item) -> bool:
+    """Whether prep is for this exam's course: by their numbers when both give one, whatever tag they share, else by a
+    shared tag, else as the plan tells courses apart (core/guess.py). 23 Dec, the audit: by the department alone, MATH
+    2940's prep was listed under MATH 1920's exam, and dropped with it."""
+    numbered = course_code(event.title) is not None and course_code(item.title) is not None
     shared_tag = event.area_id is not None and event.area_id == item.area_id
-    return shared_tag or course_word(event.title) == course_word(item.title)
+    return (shared_tag and not numbered) or guess.same_course(event.title, item.title)
 
 
 def exam_out(

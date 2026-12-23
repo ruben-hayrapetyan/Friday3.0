@@ -77,29 +77,31 @@ def passing(error: BaseException) -> bool:
 
 
 def plain(error: BaseException, who: str = "It", again: bool = True) -> str:
-    """`who` is what failed, as the sentence should start: "Google", "The AI", "The calendar link". Not tried again by
-    itself for long (`again`), it doesn't say so."""
+    """`who` is what failed, as the sentence should start: "Google", "The AI", "The calendar link". `again`: whether
+    Friday tries again by itself; what you asked for yourself, only you do (23 Dec, the audit: Ask Claude)."""
     kind = type(error).__name__
     said = str(error)
     status = status_of(error)
     if kind == "AIError" and status is not None:  # a service's refusal: in words as Anthropic's is, with its reason
         reason = without_links(said).strip().rstrip(".")
-        return by_status(status, who, said) + (f" It said: {reason[:160]}." if tells(reason, status) else "")
+        return by_status(status, who, said, again) + (f" It said: {reason[:160]}." if tells(reason, status) else "")
+    if NOT_SIGNED_IN.search(said):
+        then = "Friday tries again by itself" if again else "then ask again"
+        return f"Claude Code isn't signed in. Run `claude` in a terminal and sign in; {then}."
     # Friday's own words (raised as LookupError, or one of Friday's own errors): just the words
     if said and (kind == "LookupError" or type(error).__module__.startswith("friday.")):
         return said[0].upper() + said[1:]
     if status is not None:
-        return by_status(status, who, said)
-    if NOT_SIGNED_IN.search(said):
-        return "Claude Code isn't signed in. Run `claude` in a terminal and sign in; Friday tries again by itself."
+        return by_status(status, who, said, again)
+    then = "Friday tries again by itself" if again else "Try again in a moment"
     if "Timeout" in kind or isinstance(error, TimeoutError):
-        return f"{who} didn't answer in time. Friday tries again by itself."
+        return f"{who} didn't answer in time. {then}."
     if kind in ("ConnectError", "ConnectionError", "RemoteProtocolError", "APIConnectionError") or isinstance(
         error, ConnectionError
     ):
-        return f"{who} couldn't be reached. Friday tries again by itself; if it lasts, check the address in Settings."
+        return f"{who} couldn't be reached. {then}; if it lasts, check the address in Settings."
     if kind == "JSONDecodeError" or "Expecting value" in said:
-        return f"{who} answered with something Friday couldn't read. Friday tries again by itself; {DETAILS}."
+        return f"{who} answered with something Friday couldn't read. {then}; {DETAILS}."
     # What it said is kept, short and without links: a model's refusal ("tool_choice is not supported") is the reason.
     reason = f"{kind}: {without_links(said)[:160]}" if said else kind
     after = f"Friday tries again by itself; {DETAILS}" if again else DETAILS[0].upper() + DETAILS[1:]
@@ -116,14 +118,13 @@ def out_of_credit(status: int | None, said: str) -> bool:
     return status == 402 or (status in (400, 403) and OUT_OF_CREDIT.search(said) is not None)
 
 
-def by_status(status: int, who: str, said: str) -> str:
+def by_status(status: int, who: str, said: str, again: bool = True) -> str:
     if who == "The AI" and out_of_credit(status, said):
-        return (
-            f"Your AI account is out of credit ({status}). Add some on the AI company's billing page; Friday tries "
-            "again by itself."
-        )
+        then = "Friday tries again by itself" if again else "then ask again"
+        return f"Your AI account is out of credit ({status}). Add some on the AI company's billing page; {then}."
     if status == 429 or (status == 403 and who != "The AI" and TOO_FAST.search(said)):
-        return f"{who} asked Friday to slow down ({status}: too many requests). Friday waits and tries again by itself."
+        then = "Friday waits and tries again by itself" if again else "Try again in a few minutes"
+        return f"{who} asked Friday to slow down ({status}: too many requests). {then}."
     if status == 403 and READ_ONLY.search(said):
         return (
             "This calendar can only be read (403), so Friday can't write to it. Pick another calendar in Settings → "
@@ -141,7 +142,7 @@ def by_status(status: int, who: str, said: str) -> str:
         gone = "it may have moved or been deleted. Check it in Settings → Integrations."
         return f"{who} isn't there any more (404): {gone}"
     if status >= 500:
-        later = "Friday tries again by itself; nothing to do unless it lasts."
+        later = "Friday tries again by itself; nothing to do unless it lasts." if again else "Try again in a moment."
         return f"{who} had a problem on its side ({status}). {later}"
     return f"{who} said no ({status}); {DETAILS}."
 

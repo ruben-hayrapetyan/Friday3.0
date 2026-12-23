@@ -57,3 +57,44 @@ def test_exam_focus_says_when_other_courses_start_waiting(app: App) -> None:
     assert app.do("exams")[0]["focus_from"] is None
     app.do("rule_add", text="focus on exams 2 days before")  # a rule since 14 Nov
     assert app.do("exams")[0]["focus_from"] == "2026-10-21T19:30"
+
+
+# 23 Dec, the audit: MATH 2940's prep, due nearer MATH 1920's exam, was listed under that one (both are "math"), and
+# deleting or moving the 1920 exam dropped or moved the 2940 prep. The course numbers decide, as in the plan.
+
+
+def listed(app: App) -> dict[str, list[str]]:
+    return {e["item"]["title"]: [p["item"]["title"] for p in e["prep"]] for e in app.do("exams")}
+
+
+@pytest.mark.parametrize("tag", [None, "School"])
+def test_prep_goes_to_its_own_courses_exam_though_another_is_nearer(app: App, tag: str | None) -> None:
+    other = prelim(app, "MATH 1920 Prelim", "2026-10-26")
+    prelim(app, "MATH 2940 Prelim", "2026-10-29")
+    prep = app.do("add", title="MATH 2940 prelim prep", preset="Exam prep", due="2026-10-27T12:00", duration_min=60)
+    if tag:  # both under one tag for school: the tag doesn't say which course
+        for row in app.table("items"):
+            app.do("edit", id=row["id"], area=tag)
+    assert listed(app) == {"MATH 1920 Prelim": [], "MATH 2940 Prelim": ["MATH 2940 prelim prep"]}
+    due = lambda: next(r for r in app.table("items") if r["id"] == prep["item"]["id"])  # noqa: E731
+    app.do("edit", id=other, start="2026-10-21T19:30", end="2026-10-21T21:00")
+    assert due()["due_utc"] == "2026-10-27T16:00Z"
+    app.do("drop", id=other)
+    assert due()["status"] == "todo"
+
+
+def test_prep_whose_own_exam_isnt_there_is_no_other_courses(app: App) -> None:
+    prelim(app, "MATH 1920 Prelim", "2026-10-26")
+    app.do("add", title="MATH 2940 prelim prep", preset="Exam prep", due="2026-10-26T12:00", duration_min=60)
+    assert listed(app) == {"MATH 1920 Prelim": []}
+
+
+def test_prep_that_gives_no_number_still_goes_by_its_department_or_tag(app: App) -> None:
+    prelim(app, "MATH 2940 Prelim", "2026-10-29")
+    app.do("add", title="Math prelim prep", preset="Exam prep", due="2026-10-29T12:00", duration_min=60)
+    exam = prelim(app, "Linear algebra final", "2026-11-05")
+    app.do("edit", id=exam, area="Algebra")
+    app.do(
+        "add", title="Practice problems", preset="Exam prep", due="2026-11-05T12:00", duration_min=60, area="Algebra"
+    )
+    assert listed(app) == {"MATH 2940 Prelim": ["Math prelim prep"], "Linear algebra final": ["Practice problems"]}

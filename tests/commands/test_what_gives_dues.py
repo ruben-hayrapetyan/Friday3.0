@@ -198,7 +198,7 @@ def test_two_late_to_dos_of_one_title_are_both_counted(app: App) -> None:
     late = {i["item_id"]: i["hours"] for i in app.do("status")["late_items"]}
     assert len(late) == 2
     out = app.do("triage")
-    assert out["late"] == {"Reading response": pytest.approx(sum(late.values()))} and len(out["late_ids"]) == 2
+    assert sorted(out["late"].values()) == sorted(late.values()) and len(out["late_ids"]) == 2  # each by its due
 
 
 def test_a_previews_late_work_too() -> None:

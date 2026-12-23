@@ -58,7 +58,7 @@ from friday.commands.timer import done_said, stop_timer, stop_when_done, tapped_
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
 from friday.core.items import FieldError, Item, amount_units, apply_preset, validate, with_defaults, would_create_cycle
-from friday.core.presets import in_use
+from friday.core.presets import in_use, kind_called
 from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
@@ -314,7 +314,7 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
         given.get("preset")
         or fallback_kind(title, bool(given.get("due")), presets, ctx.settings["school"], ctx.today.year, tags)
     )
-    preset = next((p for p in presets if p.lower() == typed.lower().replace("_", " ")), None)
+    preset = kind_called(typed, presets)
     kind = presets.get(preset) if preset else None
     if kind is None or (kind.amount or "fixed") != "fixed":
         return None
@@ -443,6 +443,10 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
             keep_rest(ctx, project)  # type: ignore[arg-type]
     if changed.parent_id != item.parent_id:
         reopen_project_of(ctx, item.id or 0)
+    if changed.title != item.title:
+        from friday.commands.project_options import renamed  # it imports this module, through archive
+
+        renamed(ctx, item.id or 0, changed.title)
     return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
@@ -477,6 +481,15 @@ def of_yours(values: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
     return {"duration_source": "you", "your_estimate_units": values["duration_units"]}
 
 
+def takes_in(ctx: Ctx, item: Item, from_date: str) -> bool:
+    """Whether "from this day on" takes in the time you're looking at, whatever day its repeat had it on: an event by
+    the day it's shown on, a to-do while it's open (23 Dec, the audit: Monday's to-do changed on Wednesday, or one time
+    moved to another day, was the only one left as it was). Not when you name a day after it."""
+    fixed = item.when == "fixed"
+    shown = ctx.local(item.start_utc if fixed else item.due_utc) or ""
+    return from_date <= max(item.occurrence_date or "", shown[:10], "" if fixed else ctx.today.isoformat())
+
+
 def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> ItemResult:
     """This occurrence and the later ones changed where they are, and the series' template for those not made yet.
     Each keeps its id and the work recorded on it: remaking them lost both, and failed on the one being edited. New
@@ -494,6 +507,7 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
                 ctx, move_from(ctx, item, times, values), minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0)
             )
         )
+    its_own = item.id if takes_in(ctx, item, from_date) else 0
     if from_date != item.occurrence_date:
         # the page names the day you see it on, which after a move to another timezone may not be the repeat's own
         from_date = own_day(ctx, series, date.fromisoformat(from_date)).isoformat()
@@ -508,9 +522,9 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     ctx.db.update("series", {"id": item.series_id}, {k: series[k] for k in kept} | {"updated_utc": ctx.now_text})
     for row in rows(
         ctx.conn,
-        "SELECT id, occurrence_date FROM items WHERE series_id = ? AND status = 'todo' AND (detached = 0 OR id = ?) "
-        "AND occurrence_date >= ?",
-        [item.series_id, item.id, from_date],
+        "SELECT id, occurrence_date FROM items WHERE series_id = ? AND status = 'todo' AND (id = ? OR (detached = 0 "
+        "AND occurrence_date >= ?))",
+        [item.series_id, its_own, from_date],
     ):
         before = require_item(ctx, row["id"])
         moved = timing_on(ctx, series, row["occurrence_date"]) if row["id"] != item.id else times
@@ -544,6 +558,9 @@ def drop(ctx: Ctx, inp: ItemRef) -> ItemResult:
         set_status(ctx, work.id or 0, "dropped")
     if dropped.parent_id is not None:
         keep_rest(ctx, dropped.parent_id)  # a step gone: what's left of the project's length is "More on" it
+    from friday.commands.project_options import put_rules_away  # it imports this module, through archive
+
+    put_rules_away(ctx, inp.id)  # a project's own rules go with it, as deleting it on its page does (23 Dec)
     return ItemResult(item=item_out(ctx, dropped))
 
 
@@ -704,22 +721,51 @@ def undepend(ctx: Ctx, inp: DependInput) -> Changed:
     return Changed(message=f"T{inp.item_id} no longer waits for T{inp.depends_on_id}")
 
 
+def tag_called(ctx: Ctx, name: str) -> dict[str, Any] | None:
+    """The tag of this name whatever its case, one you archived too."""
+    found = rows(ctx.conn, "SELECT * FROM areas WHERE user_id = ? ORDER BY id", [ctx.user_id])
+    return next((a for a in found if a["name"].lower() == name.strip().lower()), None)
+
+
 @command("area_add")
 def area_add(ctx: Ctx, inp: AreaInput) -> AreaOut:
-    """Add an area."""
+    """Add an area; one you archived comes back, as it was."""
     if not inp.name.strip():
         raise FieldError("name", "give the tag a name")
-    if any(name.lower() == inp.name.lower() for name in area_names(ctx.conn, ctx.user_id).values()):
-        raise FieldError("name", f"an area called {inp.name} exists")
+    there = tag_called(ctx, inp.name)
+    if there is not None and not there["archived"]:
+        raise FieldError("name", f"a tag called {inp.name} exists")
+    if there is not None:  # 23 Dec, the audit: refused as taken, with nothing in Settings showing it
+        color = inp.color or there["color"]
+        ctx.db.update("areas", {"id": there["id"]}, {"archived": 0, "color": color})
+        return AreaOut(id=there["id"], name=there["name"], color=color, archived=False)
     color = inp.color or paint_for_new(ctx)
     area_id = ctx.db.insert("areas", {"name": inp.name, "color": color})
     return AreaOut(id=area_id, name=inp.name, color=color, archived=False)
 
 
 def follow_rename(ctx: Ctx, old: str, new: str) -> None:
-    """The rules that name a tag follow it to its new name: a buffer by tag and a rule about a tag's work named it by
-    its old one, so they stopped reaching anything (audit, 12 Nov). A rule in your words names it in its sentence and
-    its kept reading too, by itself or as one of several ("homework or math", 23 Dec)."""
+    """What names a tag follows it to its new name. The rules: a buffer by tag and a rule about a tag's work named it by
+    its old one, so they stopped reaching anything (audit, 12 Nov); a rule in your words names it in its sentence and
+    its kept reading too, by itself or as one of several ("homework or math", 23 Dec). And what's kept under its name:
+    the finished work Friday learned its lengths from, the breaks that pause it, and the suggestions waiting under it
+    (23 Dec, the audit: a tag planned 1.67 times longer was back to none for a space taken out of its name). All in
+    this command, so one Undo puts it all back."""
+    for finished in rows(ctx.conn, "SELECT id FROM completions WHERE user_id = ? AND area = ?", [ctx.user_id, old]):
+        ctx.db.update("completions", {"id": finished["id"]}, {"area": new})
+    named = lambda tags: [new if t == old else t for t in tags]  # noqa: E731
+    for v in rows(ctx.conn, "SELECT id, pause FROM vacations WHERE user_id = ? AND pause IS NOT NULL", [ctx.user_id]):
+        pause = json.loads(v["pause"])
+        if old in pause.get("tags", []):
+            ctx.db.update("vacations", {"id": v["id"]}, {"pause": json.dumps(pause | {"tags": named(pause["tags"])})})
+    usual = ctx.settings["breaks"].model_dump(mode="json")
+    if old in usual["pause"]["tags"]:
+        write_setting(ctx, "breaks", usual | {"pause": usual["pause"] | {"tags": named(usual["pause"]["tags"])}})
+    waiting = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending'"
+    for s in rows(ctx.conn, waiting, [ctx.user_id]):
+        given = json.loads(s["input"] or "{}")
+        if given.get("area") and plain_words(str(given["area"])) == plain_words(old):
+            ctx.db.update("suggestions", {"id": s["id"]}, {"input": json.dumps(given | {"area": new})})
     rules, readings = (
         [r.model_dump() for r in ctx.settings["rules"]],
         kv_get(ctx.conn, "rule_readings", {}, ctx.user_id),
@@ -767,9 +813,11 @@ def area_edit(ctx: Ctx, inp: AreaEditInput) -> AreaOut:
     if inp.name is not None:  # renamed to one you have was a database error (audit, 12 Nov)
         if not inp.name.strip():
             raise FieldError("name", "give the tag a name")
-        others = [n for i, n in area_names(ctx.conn, ctx.user_id).items() if i != inp.id]
-        if any(n.lower() == inp.name.lower() for n in others):
-            raise FieldError("name", f"an area called {inp.name} exists")
+        there = tag_called(ctx, inp.name)
+        if there is not None and there["id"] != inp.id:
+            if there["archived"]:
+                raise FieldError("name", f"there's an archived tag called {there['name']}: pick another name")
+            raise FieldError("name", f"a tag called {inp.name} exists")
     changes = {k: v for k, v in {"name": inp.name, "color": inp.color}.items() if v is not None}
     if inp.archived is not None:
         changes["archived"] = int(inp.archived)

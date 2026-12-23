@@ -59,6 +59,8 @@ class Ctx:
     solver: Callable[[str], int | None] | None = None
     # A change that can't move anything planned says so (learned lengths are for new items only): no replan for it.
     plan_unchanged: bool = False
+    # What the command's `work_out` found before the database was taken to write (Spec); None: work it out now.
+    worked: Any = None
 
     @property
     def tz(self) -> str:
@@ -143,17 +145,28 @@ class Spec:
     affects_plan: bool
     summary: str
     logged: bool = True  # False: runs outside the registry's transaction and log (replan writes plans itself)
+    # Its slow part (seconds of planning), run before the database is taken to write and found in `ctx.worked`, so
+    # other clicks don't wait for it (23 Dec, the audit: a tick made while Shove listed the must-dos on a full week
+    # failed after five seconds of waiting).
+    work_out: Callable[[Ctx, Any], Any] | None = None
 
 
 log = logging.getLogger("friday.commands")
 REGISTRY: dict[str, Spec] = {}
 
 
-def command(name: str, *, mutates: bool = True, affects_plan: bool = False, logged: bool = True) -> Callable:
+def command(
+    name: str,
+    *,
+    mutates: bool = True,
+    affects_plan: bool = False,
+    logged: bool = True,
+    work_out: Callable[[Ctx, Any], Any] | None = None,
+) -> Callable:
     def register(fn: Callable) -> Callable:
         hints = get_type_hints(fn)
         summary = (fn.__doc__ or name).strip().splitlines()[0]
-        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged)
+        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged, work_out)
         return fn
 
     return register
@@ -337,8 +350,10 @@ def dispatch(
             ).fetchone()
             if earlier:
                 return said_before(conn, spec, earlier, user_id)
+        before = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, memo=memo_in(zone))
+        worked = worked_out(before, spec, inp)
         return run_in_transaction(
-            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional, zone
+            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional, zone, worked
         )
 
 
@@ -364,6 +379,22 @@ def memo_in(zone: str | None) -> dict[str, Any]:
     return {} if zone is None else {"zones": []}
 
 
+WORK_OUT_TRIES = 3  # a plan that changes while it's worked out: again for the new one, then as it is
+
+
+def worked_out(ctx: Ctx, spec: Spec, inp: BaseModel) -> tuple[int, Any] | None:
+    """What a command works out before it writes, and the plan generation it's for: again when the plan changed
+    meanwhile."""
+    if spec.work_out is None:
+        return None
+    for _ in range(WORK_OUT_TRIES):
+        at = generation(ctx.conn, ctx.user_id)
+        found = spec.work_out(ctx, inp)
+        if generation(ctx.conn, ctx.user_id) == at:
+            break
+    return at, found
+
+
 def run_in_transaction(
     conn: sqlite3.Connection,
     spec: Spec,
@@ -376,6 +407,7 @@ def run_in_transaction(
     idempotency_key: str | None,
     provisional: bool,
     zone: str | None,
+    worked: tuple[int, Any] | None = None,
 ) -> CommandResult:
     begin_write(conn, spec.name)
     try:
@@ -395,6 +427,8 @@ def run_in_transaction(
         before = read_snapshot(conn, now_utc, user_id) if preview == "full" else None  # what it's compared with
         command_id = log_start(conn, spec, inp, now_utc, actor, user_id, None if preview else idempotency_key)
         ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id, memo=memo_in(zone))
+        if worked is not None and worked[0] == generation(conn, user_id):  # else it's for a plan you no longer have
+            ctx.worked = worked[1]
         written = conn.total_changes
         result = dump(spec.fn(ctx, inp))
         made = None
@@ -434,6 +468,14 @@ def run_in_transaction(
     return out
 
 
+def as_tried(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """A change's input as it's tried, or kept from What if. A shove there asks nothing: what it would make late is
+    what the try says, so it's made as "Shove anyway" (23 Dec, the audit: asking first, it cleared nothing, and that
+    read as "Fits: nothing gets later" and was kept as nothing)."""
+    asks = name == "shove" and payload.get("decision", "ask") == "ask"
+    return payload | {"decision": "shove_anyway"} if asks else payload
+
+
 def tried[T](
     conn: sqlite3.Connection,
     name: str,
@@ -448,7 +490,7 @@ def tried[T](
     spec = REGISTRY.get(name)
     if spec is None or not spec.mutates or not spec.logged:
         raise FieldError("command", f"{name!r} isn't a change Friday can try")
-    inp = spec.input_type.model_validate(payload)
+    inp = spec.input_type.model_validate(as_tried(name, payload))
     settings = load_settings(conn, user_id)
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -496,7 +538,8 @@ def tried_many[T, S](
             else:
                 conn.execute(f"SAVEPOINT tried_{n}")
                 try:
-                    inp = spec.input_type.model_validate(resolve(payload, done) if resolve else payload)
+                    given = as_tried(name, payload)
+                    inp = spec.input_type.model_validate(resolve(given, done) if resolve else given)
                     writer = Writer(conn, user_id)
                     command_id = log_start(conn, spec, inp, now_utc, "you", user_id, None)
                     spec.fn(Ctx(conn, writer, now_utc, "you", user_id, settings, command_id), inp)

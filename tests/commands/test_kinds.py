@@ -151,3 +151,36 @@ def test_deleting_a_kind_drops_its_buffer(app: App) -> None:
     app.do("kind_remove", name="Errand", move_to="Chore")
     (buffer,) = [r for r in app.do("settings")["rules"] if r["type"] == "buffer"]
     assert buffer["params"]["by_preset"] == {"Chore": "2h"}
+
+
+# 23 Dec, the audit: a kind called "Lab_report" could be made and then never used: "no preset named 'Lab_report'". The
+# underscore a line's "/lab_report" stands for a space was taken out of what was typed and not of the kind's name.
+@pytest.mark.parametrize("typed", ["Lab_report", "lab_report", "lab report", "LAB REPORT"])
+def test_a_kind_with_an_underscore_in_its_name_can_be_used(app: App, typed: str) -> None:
+    app.do("kind_add", name="Lab_report", like="Assignment")
+    item = app.do("add", title="Titration", preset=typed, due="2026-10-23T17:00")["item"]
+    assert item["preset"] == "Lab_report"
+
+
+def test_a_line_names_a_kind_with_an_underscore(app: App) -> None:
+    app.do("kind_add", name="Lab_report", like="Assignment")
+    assert app.do("add", text="titration /lab_report due fri")["item"]["preset"] == "Lab_report"
+
+
+def test_of_two_kinds_an_underscore_apart_each_is_itself(app: App) -> None:
+    app.do("kind_add", name="Lab report", like="Assignment")
+    app.do("kind_add", name="Lab_report", like="Errand")
+    for name in ("Lab report", "Lab_report"):
+        assert app.do("add", title="Titration", preset=name, due="2026-10-23T17:00")["item"]["preset"] == name
+
+
+def test_a_suggestion_of_such_a_kind_has_that_kinds_length(app: App) -> None:
+    app.do("kind_add", name="Lab_report", like="Assignment")
+    app.do("document_add", name="n.txt", content="x")
+    app.conn.execute(
+        "INSERT INTO suggestions (user_id, raw_input_id, command, input, quotes, created_utc) VALUES "
+        '(1, 1, \'add\', \'{"title": "Titration", "preset": "Lab_report", "due": "2026-10-23T17:00"}\', \'{}\', '
+        "'2026-10-19T13:00Z')"
+    )
+    (waiting,) = app.do("inbox")["suggestions"]
+    assert waiting["guess_min"] == app.do("settings")["presets"]["Lab_report"]["duration_units"] * 15

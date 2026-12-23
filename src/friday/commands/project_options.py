@@ -70,10 +70,25 @@ def set_early(ctx: Ctx, project_id: int, title: str, days: float) -> None:
                 "scope": {"project": [str(project_id)]},
                 "params": {"days": days},
                 "enabled": True,
-                "reason": f"Finish {title} {days_words(days)} early",
+                "reason": early_said(title, days),
             }
         )
     write_setting(ctx, "rules", rules)
+
+
+def early_said(title: str, days: float) -> str:
+    return f"Finish {title} {days_words(days)} early"
+
+
+def renamed(ctx: Ctx, project_id: int, title: str) -> None:
+    """A project's rule says its name as it is now (23 Dec, the audit: "Finish History essay 3 days early" went on
+    naming a project that was called something else)."""
+    rules = [r.model_dump() for r in ctx.settings["rules"]]
+    mine = [r for r in rules if r["name"] == early_rule(project_id)]
+    for rule in mine:
+        rule["reason"] = early_said(title, float(rule["params"].get("days", 0)))
+    if mine:
+        write_setting(ctx, "rules", rules)
 
 
 def rules_of(ctx: Ctx, project_id: int) -> list[dict]:

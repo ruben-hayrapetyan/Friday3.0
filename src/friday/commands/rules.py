@@ -607,11 +607,25 @@ def renumber(rule: dict[str, Any], value: float) -> None:
     rule["params"] = rule["params"] | {param: number_param(value, unit)}
 
 
+def remade(ctx: Ctx, rule: dict[str, Any], strength: str | None = None, **changed: Any) -> bool:
+    """A rule of yours made again, where it stands, from the reading Friday kept of your words: at another strength, or
+    with a part of the reading changed (`amount`, `events`…), its words then what it says now. False when it has no
+    reading: built in, or learned. 23 Dec, the audit: the Inbox's "Lower the rule to 8 h" changed only the rule, so
+    the next strength you gave it made it 9 h again, from the reading as it was."""
+    mine = readings(ctx)
+    stored = mine.get(rule["name"])
+    if not stored:
+        return False
+    reading = replace(stored_reading(stored), **changed)
+    strength = strength or stored["strength"]
+    rule.update(made(ctx, reading, strength, rule["name"]))
+    kept = {"strength": strength} | ({"reading": reading.to_dict(), "text": rule["reason"]} if changed else {})
+    keep(ctx, {**mine, rule["name"]: {**stored, **kept}})
+    return True
+
+
 def restrength(ctx: Ctx, rule: dict[str, Any], strength: str) -> None:
-    mine = readings(ctx).get(rule["name"])
-    if mine:
-        rule.update(made(ctx, stored_reading(mine), strength, rule["name"]))
-        keep(ctx, {**readings(ctx), rule["name"]: {**mine, "strength": strength}})
+    if remade(ctx, rule, strength):
         return
     if rule["name"] in ALWAYS or strength == "Always":
         raise FieldError("strength", "this rule's strength can be Prefer or Strongly")

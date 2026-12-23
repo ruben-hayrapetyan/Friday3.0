@@ -1,7 +1,6 @@
 """Your plan published to Google as a calendar called "Friday", and the same Google account in the computer's own
 calendars. 23 Dec, the audit: the computer's copy of it was read back as real events, so the planner worked round its
-own old plan, published that, and read it back again; and each first publish the connection cut short left one more
-"Friday" calendar in Google."""
+own old plan, published that, and read it back again. (A first publish cut short: test_publish_plan.py.)"""
 
 from pathlib import Path
 from typing import Any
@@ -9,10 +8,6 @@ from typing import Any
 import pytest
 
 from friday.commands.fetching import sync
-from friday.commands.google import publish_plan
-from friday.planner.service import replan
-from friday.planner.store import kv_get
-from friday.sim.fakes import Call, Events, FakeGoogle
 from friday.sync.gcal import Block, event_body, same
 from tests.commands.helpers import App, new_app
 
@@ -104,36 +99,3 @@ def test_the_plan_is_published_as_free_time() -> None:
     assert body["transparency"] == "transparent" and same(body, body)
     before = {k: v for k, v in body.items() if k != "transparency"}
     assert not same(before, body)  # one published before is made free
-
-
-class CutShort(FakeGoogle):
-    """Its connection drops on the first few events added."""
-
-    failing = 3
-
-    def events(self) -> Events:
-        google = self
-
-        class Dropping(Events):
-            def insert(self, **given: Any) -> Call:
-                if google.failing:
-                    google.failing -= 1
-                    raise ConnectionError("dropped")
-                return super().insert(**given)
-
-        return Dropping(self)
-
-
-def test_a_first_publish_cut_short_goes_on_in_the_calendar_it_made(app: App) -> None:
-    app.do("add", text="essay due wed 17:00 ~3h")
-    replan(app.conn, app.now_utc)
-    app.do("settings_set", key="gcal", value={"publish": True})
-    google = CutShort()
-    before = set(google.names)
-    for minute in range(3):
-        with pytest.raises(ConnectionError):
-            publish_plan(app.conn, app.now_utc + minute, google=google)
-    assert publish_plan(app.conn, app.now_utc + 3, google=google)
-    (made,) = set(google.names) - before
-    assert kv_get(app.conn, "gcal_publish", {})["calendar"] == made
-    assert "essay" in {e["summary"] for e in google.calendars_by_id[made]}

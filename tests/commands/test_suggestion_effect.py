@@ -91,3 +91,76 @@ def test_finished_or_deleted_work_isnt_said_to_be_in_its_time(app: App, gone: st
     assert [t["title"] for t in app.do("suggestion_effect", id=sid)["takes"]] == ["Essay"]
     app.do(gone, id=essay)
     assert app.do("suggestion_effect", id=sid)["takes"] == []
+
+
+# 23 Dec, the audit: a holiday, a birthday or an event marked free "clashes with Lecture" and "takes the time planned
+# for Essay", though accepted it blocks nothing: what it would block is asked as the plan asks it.
+def from_calendar(app: App, fields: dict[str, Any], calendar: str = "Clubs", command: str = "add") -> int:
+    app.conn.execute("INSERT INTO sources (user_id, kind, name, config) VALUES (1, 'ics', ?, '{}')", [calendar])
+    source = app.table("sources")[-1]["id"]
+    app.conn.execute(
+        "INSERT INTO raw_inputs (source_id, external_id, received_utc, content_hash, content) "
+        "VALUES (?, 'x', '2026-10-01T00:00Z', 'h', '')",
+        [source],
+    )
+    raw = app.table("raw_inputs")[-1]["id"]
+    proposals = [Proposed(command, fields, fixed=True)]
+    suggest(app.conn, load_settings(app.conn, 1), app.now_utc, 1, raw, proposals, False, calendar)
+    return app.table("suggestions")[-1]["id"]
+
+
+def busy_monday(app: App) -> None:
+    app.do("add", title="Lecture", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00")
+    app.do("add", title="Essay", due="2026-10-19T23:00", duration_min=600, preset="Assignment")
+    replan(app.conn, app.now_utc)
+
+
+DAY = {"title": "Indigenous Peoples Day", "preset": "Event", "start": "2026-10-19T00:00", "end": "2026-10-20T00:00"}
+FAIR = {"title": "Career fair", "preset": "Event", "start": "2026-10-19T09:30", "end": "2026-10-19T17:00"}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        DAY | {"blocks_time": False},
+        DAY,  # a whole day named in a mail: accepting it makes it one that blocks nothing
+        FAIR | {"free": True},
+        FAIR | {"title": "Reminder: career fair tickets due"},
+    ],
+    ids=["all day", "all day, not said", "free", "a reminder"],
+)
+def test_an_event_that_blocks_nothing_clashes_with_and_takes_nothing(app: App, fields: dict[str, Any]) -> None:
+    busy_monday(app)
+    out = app.do("suggestion_effect", id=from_calendar(app, fields))
+    assert out == {"event": True, "clashes": [], "takes": [], "later": []}
+
+
+def test_nor_does_one_on_a_calendar_whose_events_dont_count(app: App) -> None:
+    busy_monday(app)
+    app.do("settings_set", key="busy", value=app.do("settings")["busy"] | {"calendars": {"Practice slots": False}})
+    assert app.do("suggestion_effect", id=from_calendar(app, FAIR, "Practice slots"))["clashes"] == []
+    assert app.do("suggestion_effect", id=from_calendar(app, FAIR))["clashes"]
+
+
+def test_one_that_blocks_time_still_says_what_it_changes(app: App) -> None:
+    busy_monday(app)
+    out = app.do("suggestion_effect", id=from_calendar(app, FAIR))
+    assert [c["title"] for c in out["clashes"]] == ["Lecture"] and {t["title"] for t in out["takes"]} == {"Essay"}
+
+
+def test_marked_free_but_counted_by_your_setting_it_takes_time(app: App) -> None:
+    busy_monday(app)
+    app.do("settings_set", key="busy", value=app.do("settings")["busy"] | {"count_free": True})
+    out = app.do("suggestion_effect", id=from_calendar(app, FAIR | {"free": True}))
+    assert out["clashes"] and out["takes"]
+
+
+def test_a_new_time_for_an_event_that_blocks_nothing_blocks_nothing(app: App) -> None:
+    busy_monday(app)
+    fair = app.do("add", title="Career fair", when="fixed", start="2026-10-20T09:30", end="2026-10-20T17:00",
+                  blocks_time=False)["item"]["id"]  # fmt: skip
+    move = {"id": fair, "start": "2026-10-19T09:30", "end": "2026-10-19T17:00"}
+    asked = from_calendar(app, move, command="edit")
+    assert app.do("suggestion_effect", id=asked) == {"event": True, "clashes": [], "takes": [], "later": []}
+    app.do("edit", id=fair, blocks_time=True)
+    assert app.do("suggestion_effect", id=asked)["clashes"]

@@ -23,7 +23,7 @@ from friday.commands.items import edit
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
 from friday.core.calendars import rating_key
-from friday.core.db import rows
+from friday.core.db import rows, transaction
 from friday.core.items import FieldError
 from friday.core.time import format_utc
 from friday.ingest import llm
@@ -76,10 +76,22 @@ def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, clie
         told_,
         examples,
     )
-    kv_set(conn, "event_ratings", kept | rated, user_id)
+    keep_ratings(conn, rated, user_id)
     if retry:
         kv_set(conn, "event_ratings_retried", today, user_id)
     return len(new)
+
+
+def keep_ratings(conn: sqlite3.Connection, rated: dict[str, dict], user_id: int) -> None:
+    """New ratings, onto the ones there are by now: the AI may take a minute to answer, and what you changed meanwhile
+    stands (23 Dec, the audit: a category merged into another while it was asked came back, written over). One put in a
+    category that's gone since is left without one, to be asked about again."""
+    with transaction(conn):
+        there = {c.name for c in load_settings(conn, user_id)["categories"].categories} | {""}
+        for key, said in rated.items():
+            if "category" in said and said["category"] not in there:
+                rated = rated | {key: {k: v for k, v in said.items() if k != "category"}}
+        kv_set(conn, "event_ratings", (kv_get(conn, "event_ratings", {}, user_id) or {}) | rated, user_id)
 
 
 # A meal stays a meal: folded into another category, it isn't taken along but asked about again.
