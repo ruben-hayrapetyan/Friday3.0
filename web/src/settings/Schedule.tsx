@@ -150,6 +150,7 @@ function ByDay({ sleep, caps }: { sleep: Record<string, Night>; caps: Record<str
   const save = useCommand("settings_set", { label: () => "Saved" })
   const night = (d: string, change: Partial<Night>) => save({ key: "sleep", value: { ...sleep, [d]: { ...sleep[d], ...change } } })
   const input = { padding: "3px 6px", minHeight: 0, fontSize: 12 }
+  // each day has both times: a box emptied goes back to its own (23 Dec, the audit: "value: mon: wake: Value error, …")
   return (
     <div style={{ display: "grid", gridTemplateColumns: "48px repeat(4, minmax(0, 1fr))", gap: "6px 8px", alignItems: "center" }}>
       {["", "Wake", "Bedtime", "Past bedtime", "Limit"].map((h) => (
@@ -160,8 +161,8 @@ function ByDay({ sleep, caps }: { sleep: Record<string, Night>; caps: Record<str
       {DAYS.map((d) => (
         <Row key={d}>
           <span style={{ textTransform: "capitalize" }}>{d}</span>
-          <TimeInput value={sleep[d].wake} onChange={(wake) => night(d, { wake })} expect={{ hours: SLEEP_HOURS.up }} label={`${d} wake`} style={input} />
-          <TimeInput value={sleep[d].bedtime} onChange={(bedtime) => night(d, { bedtime })} expect={{ hours: SLEEP_HOURS.bed }} label={`${d} bedtime`} style={input} />
+          <TimeInput value={sleep[d].wake} onChange={(wake) => wake && night(d, { wake })} expect={{ hours: SLEEP_HOURS.up }} label={`${d} wake`} style={input} />
+          <TimeInput value={sleep[d].bedtime} onChange={(bedtime) => bedtime && night(d, { bedtime })} expect={{ hours: SLEEP_HOURS.bed }} label={`${d} bedtime`} style={input} />
           <HeldNumber className="input" min={0} max={240} step={15} value={sleep[d].margin_min} onSave={(margin_min) => night(d, { margin_min })} aria-label={`${d} past bedtime`} style={input} />
           <HeldNumber className="input" min={0} max={16} step={0.5} value={caps[d]} onSave={(cap) => save({ key: "daily_cap", value: { ...caps, [d]: cap } })} aria-label={`${d} limit`} style={input} />
         </Row>

@@ -133,6 +133,21 @@ describe("Schedule", () => {
     await friday.c("settings_set", { key: "sleep", value: sleep })
   })
 
+  it("a wake or bedtime box emptied goes back to the time it had", async () => {
+    // sent as "", and answered "value: mon: bedtime: Value error, …"
+    const { user } = await openFriday("/settings/schedule")
+    await user.click(await screen.findByRole("button", { name: "Set each day" }))
+    sent.length = 0
+    for (const name of ["mon wake", "mon bedtime"]) {
+      const box = screen.getByRole("textbox", { name }) as HTMLInputElement
+      const was = box.value
+      await user.clear(box)
+      await user.tab()
+      expect(box.value).toBe(was)
+    }
+    expect(sentAs("settings_set")).toEqual([])
+  })
+
   it("a buffer picked while its rule is off turns it on; off, it reads None; one set in Rules is among the choices", async () => {
     // "Buffer saved", and the plan had none: the rule stayed off
     const { rules } = await settings()
