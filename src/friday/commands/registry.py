@@ -24,6 +24,7 @@ from friday.core.db import SLOW_MS, begin_write, one, waited
 from friday.core.items import FieldError
 from friday.core.settings import minutes_of
 from friday.core.time import (
+    CLOCK,
     clock_set,
     format_local,
     format_utc,
@@ -362,6 +363,11 @@ def run_in_transaction(
         if earlier:
             conn.execute("ROLLBACK")
             return said_before(conn, spec, earlier, user_id)
+        # Read again now that no one else can write (23 Dec, the audit: two rules switched off one after the other while
+        # a plan was being saved both said Saved, and one was on again: each wrote the whole list as it was before it
+        # waited). The clock its sentences use too; `dispatch` puts back the one before.
+        settings = load_settings(conn, user_id)
+        CLOCK.set(settings["clock"])
         before = read_snapshot(conn, now_utc, user_id) if preview == "full" else None  # what it's compared with
         command_id = log_start(conn, spec, inp, now_utc, actor, user_id, None if preview else idempotency_key)
         ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id)
