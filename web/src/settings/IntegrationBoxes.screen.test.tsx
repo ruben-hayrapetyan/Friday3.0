@@ -166,3 +166,25 @@ describe("pressed twice, once", () => {
     }
   })
 })
+
+describe("signing in again after a disconnect was undone", () => {
+  // 23 Dec, the audit: the row asking for it was already there, so the wait ended as it began, and the box could go on
+  // asking to sign in after it had worked
+  it("waits until the row itself is signed in", async () => {
+    const row = { id: 5, kind: "microsoft_todo", name: "Microsoft To Do", arrival: "inbox_first", last_sync: null, last_error: null, made: 0, waiting: 0, lists: false, off_removes: false, reading: false, signs_in: true, needs_sign_in: true, trusted: false, enabled: true, account: "" }
+    let now: Omit<typeof row, "last_sync"> & { last_sync: string | null } = row
+    undo.push(answer("integrations", () => ({ json: [now] })))
+    undo.push(answer("integration_token_page", () => ({ json: { url: null, ready: true } })))
+    undo.push(answer("integration_sign_in", () => done({ url: "https://login.example/x" })))
+    const { user, dialog } = await openBox(/^Microsoft To Do/, "Microsoft To Do")
+    const sign = await within(dialog).findByRole("button", { name: "Sign in with Microsoft" })
+    await waitFor(() => expect((sign as HTMLButtonElement).disabled).toBe(false))
+    await user.click(sign)
+    expect(await within(dialog).findByText(/Finish on Microsoft To Do's page/)).toBeTruthy()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(within(dialog).getByText(/Finish on Microsoft To Do's page/)).toBeTruthy()
+    now = { ...row, needs_sign_in: false, last_sync: "2026-11-11T09:00:00" }
+    // asked every second and a half while it waits: the box turns connected by itself
+    await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Sign in with Microsoft" })).toBeNull(), { timeout: 8000 })
+  })
+})

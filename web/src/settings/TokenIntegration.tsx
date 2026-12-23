@@ -121,9 +121,12 @@ export function TokenIntegration({ entry }: { entry: Entry }) {
   // while a sign-in page is open in the browser, asked every few seconds: the box turns connected once you're back
   const all = useQuery({ queryKey: ["integrations"], queryFn: () => query("integrations") as Promise<Connected[]>, refetchInterval: pollWhile(waiting) })
   const mine = (all.data ?? []).filter((c) => c.kind === entry.id)
+  // connected: stop asking. Not while a row asks to sign in again, which is what's waited for (23 Dec, the audit: a
+  // disconnect undone, the wait for its sign-in ended as it began)
+  const signedIn = mine.length > 0 && !mine.some((c) => c.needs_sign_in)
   useEffect(() => {
-    if (waiting && mine.length > 0) setWaiting(false) // connected: stop asking
-  }, [waiting, mine.length])
+    if (waiting && signedIn) setWaiting(false)
+  }, [waiting, signedIn])
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {mine.map((c) => (
