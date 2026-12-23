@@ -5,7 +5,7 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import type { Block, Item } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { clockSetting } from "@/lib/clock"
-import { clock, dur, when } from "@/lib/format"
+import { clock, dur, startWhen as when } from "@/lib/format"
 import { eventPaint, wash } from "@/lib/pigments"
 import { type Placed, type Span, toMin } from "@/lib/time"
 import { rangeText, readTimeRange } from "@/lib/timeRange"

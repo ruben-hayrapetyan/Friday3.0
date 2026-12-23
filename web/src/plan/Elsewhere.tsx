@@ -7,7 +7,7 @@ import { type Block, query, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { moveBlock } from "@/hooks/useDrop"
-import { when } from "@/lib/format"
+import { startWhen as when } from "@/lib/format"
 import { fromMin, toMin } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
 

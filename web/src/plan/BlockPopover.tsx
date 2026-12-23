@@ -16,7 +16,7 @@ import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queri
 import { whose } from "@/lib/aiName"
 import { spanOn } from "@/lib/ampm"
 import { likelyTask, openAt, ranked, wholeDay } from "@/lib/holds"
-import { clock, dayLabel, dur, sittings, when } from "@/lib/format"
+import { clock, dayLabel, dur, sittings, startWhen, when } from "@/lib/format"
 import { eventPaint, PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
 import { useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
@@ -463,7 +463,7 @@ function placement(held: { loose?: boolean; here?: [string, string]; elsewhere?:
   // what it waits for, when that isn't done by the event (1 Dec, a tester's LING 1100: Final Presentations waits for
   // Rubric, which took the class's time, and the panel didn't say why)
   const why = held.waits ? `Not planned here: it waits for ${held.waits}, not done by then.` : null
-  if (held.elsewhere) return `${why ?? "Not planned here:"} Friday has it ${when(held.elsewhere, today)}.`
+  if (held.elsewhere) return `${why ?? "Not planned here:"} Friday has it ${startWhen(held.elsewhere, today)}.`
   if (held.elsewhere === null) return why ? `${why} It isn't planned anywhere yet.` : "Not planned here, and not planned anywhere yet."
   // Before the plan has answered (a pick just made) the rule, not a result: "Planned here first" claimed a placement
   // nothing had made yet (24 Nov, the agreement check)
