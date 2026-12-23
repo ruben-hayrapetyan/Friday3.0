@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { feedName, feedUrl } from "./Integrations"
+import { documentSays, feedName, feedUrl } from "./Integrations"
 
 describe("a calendar link pasted in", () => {
   it("is fetched over https, a webcal:// link too (Canvas's, Outlook's)", () => {
@@ -13,5 +13,13 @@ describe("a calendar link pasted in", () => {
     expect(feedName("webcal://outlook.live.com/owa/calendar/abc/calendar.ics")).toBe("Outlook")
     expect(feedName("https://www.canvas.cornell.edu/feeds/x.ics")).toBe("canvas")
     expect(feedName("not a link")).toBe("Feed")
+  })
+})
+
+describe("what became of a syllabus you uploaded", () => {
+  const doc = { id: 1, name: "CS.pdf", kind: "pdf", received: "2026-12-23T09:00", status: "reading", error: null, found: 0, waiting: 0, accepted: 0, aside: 0, elsewhere: 0 } as const
+  it("says what it waits for when nothing can read it (23 Dec, the audit: it was being read… for ever)", () => {
+    expect(documentSays(doc)).toBe("being read…")
+    expect(documentSays({ ...doc, error: "No AI: choose one in Settings → Integrations → AI." })).toBe("waits to be read. No AI: choose one in Settings → Integrations → AI.")
   })
 })

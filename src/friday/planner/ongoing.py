@@ -5,6 +5,7 @@ short by) and their priority (how much of a pace's push or cut each takes, `core
 made as ongoing projects carry or weigh: a Goal repeat made otherwise plans as it always did."""
 
 import sqlite3
+from collections.abc import Mapping
 from typing import Any
 
 from friday.core.db import rows
@@ -22,10 +23,14 @@ def ongoing_options(conn: sqlite3.Connection, user_id: int = 1) -> dict[str, dic
     return dict(kv_get(conn, ONGOING, {}, user_id) or {})
 
 
-def carried_minutes(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> dict[int, int]:
+def carried_minutes(
+    conn: sqlite3.Connection, now_utc: int, user_id: int = 1, done: Mapping[int, int] | None = None
+) -> dict[int, int]:
     """Each ongoing project's open week: what the week before fell short by, times this week's carry, by this week's
     item id. Only once the week before has closed, so a week isn't short while it can still be made up; a week paused
-    (dropped) or skipped isn't short. One week back only: a shortfall carried and missed again isn't carried twice."""
+    (dropped) or skipped isn't short. One week back only: a shortfall carried and missed again isn't carried twice.
+    `done`: the minutes done of each item as the planner counts them (`prepare.progress_minutes`); the recorded ones
+    without it."""
     ongoing = {int(k) for k in ongoing_options(conn, user_id)}
     if not ongoing:
         return {}
@@ -36,7 +41,8 @@ def carried_minutes(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) ->
         f"ORDER BY series_id, occurrence_date, id",
         [user_id, *sorted(ongoing)],
     )
-    done = minutes_by_item(conn, user_id)
+    if done is None:
+        done = minutes_by_item(conn, user_id)
     out: dict[int, int] = {}
     for last, item in zip(found, found[1:], strict=False):
         if last["series_id"] != item["series_id"] or item["status"] != "todo" or not item["neglect_carry"]:

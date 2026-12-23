@@ -54,6 +54,7 @@ from friday.core.recurrence import (
     ordinal,
     read_repeat,
     rule_parts,
+    skips_at,
     with_end,
 )
 from friday.core.rows import item_to_row
@@ -153,43 +154,58 @@ def forget_calendar(ctx: Ctx, series_id: int) -> None:
 
 def new_series(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> int:
     """The series row for item values and a repeat, its occurrences not made yet."""
-    rule = repeat.get("rrule") or rule_from(ctx, repeat["every"])
     values = dict(values)
-    start = values.get("start_utc")
-    if start:
-        begins = parse_utc(start)
-        ends = parse_utc(values["end_utc"]) if values.get("end_utc") else begins + 60
-        dtstart, length = event_local(begins, ends, ctx.tz)[0], lasts(begins, ends, ctx.tz)
-        values |= {"when": "fixed", "length_min": length}
-    else:
-        # a task with a due repeats from its due's day (8 Nov: "pay rent" due the 1st came due the 1st, the 31st, …
-        # as its offset was counted from today)
-        # Friday's day of it, not the calendar's (12 Nov: due at midnight, its copies began at 4am the day it was due,
-        # four hours after it was due)
-        due = planning_date(parse_utc(values["due_utc"]), ctx.tz, ctx.day_start) if values.get("due_utc") else ctx.today
-        dtstart = repeat.get("dtstart_local") or format_local(local_midnight(due) + timedelta(minutes=ctx.day_start))
-    offsets = {k: repeat.get(k) for k in ("release_offset_min", "due_offset_min")}
-    for key, field in (("release_offset_min", "release_utc"), ("due_offset_min", "due_utc")):
-        if not start and offsets[key] is None and values.get(field):
-            # "lunch every day 11:30am-2:30pm": the first day's window, kept for every day after
-            offsets[key] = (to_local(parse_utc(values[field]), ctx.tz) - parse_local(dtstart)) // timedelta(minutes=1)
+    if values.get("start_utc"):
+        values |= {"when": "fixed", "length_min": length_of(values, repeat.get("zone") or ctx.tz)}
+    times = times_of(ctx, values, repeat)
     template = template_of(ctx, values)
     check_parent(ctx, None, template.get("parent_id"))
     series_id = ctx.db.insert(
         "series",
         {
             "template": json.dumps(template),
-            "zone": ctx.tz,  # its times keep their real moment if you move timezone (10 Nov)
-            "rrule": rule,
-            "dtstart_local": dtstart,
+            **times,
             "per_window": repeat.get("per_window") or 1,
-            **offsets,
             "created_utc": ctx.now_text,
             "updated_utc": ctx.now_text,
         },
     )
     forget_calendar(ctx, series_id)  # left by one deleted before Friday forgot it with the repeat
     return series_id
+
+
+def span_of(values: dict[str, Any]) -> tuple[int, int]:
+    begins = parse_utc(values["start_utc"])
+    return begins, parse_utc(values["end_utc"]) if values.get("end_utc") else begins + 60
+
+
+def length_of(values: dict[str, Any], zone: str) -> int:
+    return lasts(*span_of(values), zone)
+
+
+def times_of(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> dict[str, Any]:
+    """When a repeat of item values happens, as its series keeps it: its rule, its first time, the zone whose clock
+    they're on, and a task's window and due counted from there."""
+    rule = repeat.get("rrule") or rule_from(ctx, repeat["every"])
+    # its times keep their real moment if you move timezone (10 Nov); a calendar link's may be on another's clock
+    zone = repeat.get("zone") or ctx.tz
+    start = values.get("start_utc")
+    if start:
+        dtstart = event_local(*span_of(values), zone)[0]
+    else:
+        # a task with a due repeats from its due's day (8 Nov: "pay rent" due the 1st came due the 1st, the 31st, …
+        # as its offset was counted from today)
+        # Friday's day of it, not the calendar's (12 Nov: due at midnight, its copies began at 4am the day it was due,
+        # four hours after it was due)
+        due = planning_date(parse_utc(values["due_utc"]), zone, ctx.day_start) if values.get("due_utc") else ctx.today
+        dtstart = repeat.get("dtstart_local") or format_local(local_midnight(due) + timedelta(minutes=ctx.day_start))
+        rule = skips_at(rule, parse_local(dtstart).time())  # given at its due's time, and its days begin here
+    offsets = {k: repeat.get(k) for k in ("release_offset_min", "due_offset_min")}
+    for key, field in (("release_offset_min", "release_utc"), ("due_offset_min", "due_utc")):
+        if not start and offsets[key] is None and values.get(field):
+            # "lunch every day 11:30am-2:30pm": the first day's window, kept for every day after
+            offsets[key] = (to_local(parse_utc(values[field]), zone) - parse_local(dtstart)) // timedelta(minutes=1)
+    return {"rrule": rule, "dtstart_local": dtstart, "zone": zone, **offsets}
 
 
 # What an item's repeat doesn't copy: who it is, and where it stands.

@@ -67,15 +67,19 @@ class Anthropic:
     ("client", "says"),
     [
         (lambda: command(ended(out=json.dumps({"is_error": True, "result": LIMIT}))), LIMIT),
-        (lambda: command(ended(1, err="Invalid API key. Please run /login")), "Please run /login"),
+        (lambda: command(ended(1, err="Invalid API key. Please run /login")), "sign in; then ask again"),
         (lambda: command(subprocess.TimeoutExpired("claude", 180)), "The AI didn't answer in time"),
         (lambda: service(httpx.Response(401, json={"error": {"message": "Incorrect API key provided"}})),
          "Incorrect API key provided"),
+        (lambda: service(httpx.Response(402, json={"error": {"message": "Insufficient credits"}})),
+         "out of credit (402). Add some on the AI company's billing page; then ask again"),
+        (lambda: service(httpx.Response(429, json={"error": {"message": "Slow down"}})), "Try again in a few minutes"),
         (lambda: service(httpx.ConnectError("nodename nor servname provided")), "Couldn't reach"),
         (lambda: service(chat("", "length")), "ran out of room"),
         (lambda: service(httpx.Response(200, json={"choices": []})), "answered with nothing"),
     ],
-    ids=["over its limit", "not signed in", "too slow", "a refused key", "offline", "out of room", "nothing"],
+    ids=["over its limit", "not signed in", "too slow", "a refused key", "out of credit", "too many requests",
+         "offline", "out of room", "nothing"],
 )  # fmt: skip
 @pytest.mark.parametrize("purpose", ["anything", "rule"])
 def test_a_call_that_fails_says_what_the_ai_said(

@@ -129,6 +129,14 @@ class TestEvents:
         flight = event_on(app, "Flight", THU)
         assert flight not in app.do("plan", start=f"{THU}T04:00", end=f"{THU}T23:59")["paused"]
 
+    def test_the_friday_calendar_picked_pauses_the_repeats_made_here(self, app: App) -> None:
+        """23 Dec, the audit: the chooser said "This pauses 1 repeating event", and it stayed on every break day."""
+        weekly(app, "Seminar", "2026-10-19", "mon,wed")
+        assert {"name": "Friday", "repeats": 1} in app.do("break_choices")["calendars"]
+        add_break(app, pause={"repeating": "only", "calendars": ["Friday"]})
+        seminar = event_on(app, "Seminar", WED)
+        assert seminar in app.do("plan", start=f"{WED}T04:00", end=f"{WED}T23:59")["paused"]
+
     def test_a_repeat_you_keep_stays_on_the_break(self, app: App) -> None:
         weekly(app, "Choir", "2026-10-19", "mon,wed")
         series = next(i["series_id"] for i in app.table("items") if i["title"] == "Choir")
@@ -312,6 +320,10 @@ class TestInside:
         only = Pause(repeating="only", calendars=["Work"])
         assert pauses(only, series_id=4, calendar="Work") and not pauses(only, series_id=4, calendar="Gym")
         assert not pauses(only, series_id=4, calendar=None)  # made in Friday: not on a calendar named here
+        # 23 Dec, the audit: "Friday" picked in the chooser paused nothing, though the page said it did
+        friday = Pause(repeating="only", calendars=["Friday"])
+        assert pauses(friday, series_id=4, calendar=None) and not pauses(friday, series_id=4, calendar="Work")
+        assert not pauses(friday, series_id=None, calendar=None)
         assert pauses(Pause(repeating="only", series_paused=[9]), series_id=9, calendar="Gym")
         assert not pauses(Pause(series_kept=[4]), series_id=4, calendar="Work")
 
@@ -408,6 +420,41 @@ class TestSuggested:
         (one,) = self.suggested(app)
         app.do("break_suggestion", key=one["key"], take=False)
         assert self.suggested(app) == [] and app.do("vacations")["vacations"] == []
+
+    @pytest.mark.parametrize("day", ["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24"])
+    def test_one_declined_stays_declined_once_its_days_begin(self, app: App, day: str) -> None:
+        """23 Dec, the audit: "Friday won't ask about it again", and it did each day the dates had begun, as the days
+        gone by were cut off what it asked about."""
+        app.do("add", title="Out of office", when="fixed", start=f"{WED}T00:00", end="2026-10-25T00:00")
+        (one,) = self.suggested(app)
+        app.do("break_suggestion", key=one["key"], take=False)
+        assert self.suggested(app.at(f"{day}T09:00")) == []
+
+    def test_quiet_days_declined_stay_declined_once_they_begin(self, app: App) -> None:
+        app.do("add", title="Lecture", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00",
+               every="rrule:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+               exceptions=[{"date": d, "skip": True} for d in ("2026-10-28", "2026-10-29", "2026-10-30")])  # fmt: skip
+        (one,) = self.suggested(app)
+        app.do("break_suggestion", key=one["key"], take=False)
+        assert self.suggested(app.at("2026-10-28T09:00")) == [] == self.suggested(app.at("2026-10-29T09:00"))
+
+    def test_more_days_than_you_declined_are_asked_about(self, app: App) -> None:
+        app.do("add", title="Out of office", when="fixed", start=f"{WED}T00:00", end=f"{FRI}T00:00")
+        (one,) = self.suggested(app)
+        app.do("break_suggestion", key=one["key"], take=False)
+        app.do("add", title="Out of office", when="fixed", start=f"{FRI}T00:00", end="2026-10-28T00:00")
+        (longer,) = self.suggested(app)
+        assert (longer["start"], longer["end"]) == (WED, "2026-10-27")
+
+    def test_the_days_a_calendar_names_it_on_are_counted_not_the_events(self, app: App) -> None:
+        """23 Dec, the audit: Thanksgiving on two calendars said "on 2 days"."""
+        for _ in range(2):
+            app.do("add", title="Thanksgiving", when="fixed", start="2026-11-26T00:00", end="2026-11-27T00:00")
+        (one,) = self.suggested(app)
+        assert "Your calendar says “Thanksgiving”. " in one["detail"]
+        app.do("add", title="Thanksgiving", when="fixed", start="2026-11-27T00:00", end="2026-11-29T00:00")
+        (three,) = self.suggested(app)
+        assert "Your calendar says “Thanksgiving” on 3 days. " in three["detail"]
 
     def test_a_birthday_isnt_a_break(self, app: App) -> None:
         app.do("add", title="Remy's Birthday", when="fixed", start=f"{WED}T00:00", end=f"{THU}T00:00")
@@ -670,3 +717,29 @@ def test_a_new_friday_answers_its_status_before_setup(tmp_path: Path) -> None:
     conn = connect(tmp_path / "new.db")
     out = run(conn, "status", {}, now_utc=29_870_000, actor="you", provisional=False).result
     assert out["decisions"] == []
+
+
+class TestDaysThatMakeNoSense:
+    """23 Dec, the audit: typing a year into a saved break saved each half of it, so a break could run from the year 2
+    to this week and take every day out of the plan."""
+
+    @pytest.mark.parametrize("days", [{"start": "0002-12-31"}, {"end": "2226-10-23"}, {"end": "2028-10-23"}])
+    def test_changing_a_break_to_them_is_refused_and_changes_nothing(self, app: App, days: dict[str, str]) -> None:
+        made = add_break(app)
+        with pytest.raises(Exception, match="a year at most|within five years"):
+            app.do("vacation_edit", id=made["id"], **days)
+        (kept,) = app.do("vacations")["vacations"]
+        assert (kept["start"], kept["end"]) == (WED, FRI)
+
+    @pytest.mark.parametrize(
+        ("start", "end"), [("0202-01-01", "0202-01-07"), (WED, "2028-01-01"), ("9999-12-30", "9999-12-31")]
+    )
+    def test_so_is_adding_one(self, app: App, start: str, end: str) -> None:
+        with pytest.raises(Exception, match="a year at most|within five years"):
+            app.do("vacation_add", name="Typed", start=start, end=end)
+        assert app.do("vacations")["vacations"] == []
+
+    def test_a_long_break_and_one_planned_years_ahead_are_still_yours_to_take(self, app: App) -> None:
+        app.do("vacation_add", name="Gap year", start=WED, end="2027-10-20")
+        app.do("vacation_add", name="Olympics", start="2028-07-14", end="2028-07-30")
+        assert [v["name"] for v in app.do("vacations")["vacations"]] == ["Gap year", "Olympics"]

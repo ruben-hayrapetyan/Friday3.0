@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 from friday.api.commands import Changed, UndoInput
+from friday.commands.calendars import read_as_undone
 from friday.commands.eventwrites import put_back, queue_event_write
 from friday.commands.moving import move
 from friday.commands.registry import Ctx, command
@@ -41,7 +42,12 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
     except CantUndo as why:
         said = in_words(ctx, why) if isinstance(why, StaleUndo) else str(why)
         raise FieldError("command_id", f"That can't be undone any more: {said}") from why
-    tell_calendars(ctx, changes, [c["after"] for c in sent])
+    if any(c["table"] == "sources" for c in changes):
+        # what Friday reads: its events go or come back here, and each calendar keeps its own (23 Dec: undoing a switch
+        # on deleted the events made here from the calendar too)
+        read_as_undone(ctx, changes)
+    else:
+        tell_calendars(ctx, changes, [c["after"] for c in sent])
     # The log isn't undo data, so these two marks are kept by hand.
     ctx.conn.execute("UPDATE command_log SET undone_by = ? WHERE id = ?", [ctx.command_id, inp.command_id])
     if logged["command"] == "undo":

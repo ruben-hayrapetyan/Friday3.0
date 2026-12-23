@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from friday.api.commands import Changed, RangeInput, WhatIfChange, WhatIfInput, WhatIfKeepInput
+from friday.api.commands import RangeInput, WhatIfChange, WhatIfInput, WhatIfKeepInput, WhatIfKept
 from friday.api.types import Empty
 from friday.api.views import FitLate, PlanOut, WhatIfChangeOut, WhatIfDay, WhatIfOut, WhatIfReadyOut
 from friday.commands.fitting import (
@@ -38,11 +38,13 @@ from friday.commands.fitting import (
     soft_past,
 )
 from friday.commands.registry import REGISTRY, Ctx, Tried, as_tried, command, query, tried_many
+from friday.commands.series import is_external, rule_from
 from friday.commands.shove import listed, parse_range, spoken
 from friday.commands.writer import Writer
 from friday.core.dates import day_words
 from friday.core.db import rows
 from friday.core.items import FieldError, Item
+from friday.core.recurrence import describe
 from friday.core.rule_text import read, sentence
 from friday.core.settings import minutes_of
 from friday.core.time import clock_time, clock_times, parse_utc, planning_date, to_local
@@ -259,6 +261,8 @@ def said(
 ) -> str:
     """A staged change in words, as things were just after it (`now`): "Add Dinner with Sam, Fri 7pm", "Skip
     Climbing Club, Wed 6pm"."""
+    if name in ("series_edit", "series_delete"):
+        return said_of_repeat(ctx, name, payload, items)
     made = now.get(t.created[0]) if t.created else None
     named = payload.get("id") if isinstance(payload.get("id"), int) else None
     target = now.get(named) or items.get(named)
@@ -285,6 +289,8 @@ def said(
         return f"Plan {title} at {when(ctx, ctx.utc(start))}" if start else f"Pin {title}"
     if name == "unpin":
         return f"Let Friday place {title}"
+    if name == "repeat":
+        return f"Make {title} repeat{repeating(ctx, payload.get('every'))}"
     if name == "shove":
         return f"Keep {range_said(ctx, str(payload.get('range', '')))} free"
     if name == "rule_add":
@@ -312,6 +318,30 @@ def day_said(ctx: Ctx, given: str) -> str:
     if day == ctx.today:
         return "today"
     return f"{day:%A}" if 0 < (day - ctx.today).days < 7 else day_words(day)
+
+
+def said_of_repeat(ctx: Ctx, name: str, payload: dict[str, Any], items: dict[int | None, Item]) -> str:
+    """The whole repeat changed or deleted, its `id` the repeat's own (23 Dec, the audit: these were saved for real
+    while trying): "Delete Gym from Wed 5pm on", "Change Gym to every Tue and Thu, from Wed on"."""
+    series = payload.get("id")
+    title = next((i.title for i in items.values() if i.series_id == series), "a repeat")
+    if name == "series_delete":
+        first = items.get(payload.get("from_id"))
+        words = f"Delete {title}" + (f" from {when(ctx, first.start_utc)} on" if first else ", every time to come")
+        on_calendar = isinstance(series, int) and is_external(ctx, series)
+        return f"{words} (it stays on your calendar)" if on_calendar else words
+    to = repeating(ctx, payload.get("every"))
+    start = payload.get("from_date")
+    return f"Change {title}{f' to{to}' if to else ''}{f', from {date.fromisoformat(start):%a} on' if start else ''}"
+
+
+def repeating(ctx: Ctx, every: Any) -> str:
+    """ " every Friday", from the words or the rule given; nothing for one that can't be read."""
+    try:
+        rule = describe(rule_from(ctx, str(every or "")))
+    except FieldError:
+        return ""
+    return f" {rule[0].lower()}{rule[1:]}"
 
 
 def work_ends(ctx: Ctx, snapshot: Snapshot, plan: AssembledPlan) -> dict[str, int]:
@@ -386,7 +416,7 @@ def summed(
 
 
 @command("whatif_keep", affects_plan=True)
-def whatif_keep(ctx: Ctx, inp: WhatIfKeepInput) -> Changed:
+def whatif_keep(ctx: Ctx, inp: WhatIfKeepInput) -> WhatIfKept:
     """Keep what you tried in What if: every change made, in order, as one; one Undo takes them all back."""
     made: list[list[int]] = []
     for n, (name, payload) in enumerate(staged(inp.changes)):
@@ -403,4 +433,4 @@ def whatif_keep(ctx: Ctx, inp: WhatIfKeepInput) -> Changed:
         new = ctx.db.changes[before:]
         made.append([int(c["key"]["id"]) for c in new if c["table"] == "items" and c["op"] == "insert"])
     count = len(inp.changes)
-    return Changed(message=f"Kept {count} change{'' if count == 1 else 's'} from What if")
+    return WhatIfKept(message=f"Kept {count} change{'' if count == 1 else 's'} from What if", made=made)

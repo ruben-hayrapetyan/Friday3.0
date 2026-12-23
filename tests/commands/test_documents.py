@@ -17,7 +17,8 @@ PDF = Path(__file__).parents[1] / "fixtures" / "syllabus-line.pdf"
 
 
 @pytest.fixture
-def app(tmp_path: Path) -> App:
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> App:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")  # with no AI at all, a document says it waits for one (23 Dec)
     return new_app(tmp_path)
 
 

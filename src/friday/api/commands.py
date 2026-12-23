@@ -294,8 +294,9 @@ class FitInput(Model):
 
 
 WhatIfCommand = Literal[
-    "add", "edit", "series_add", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat"
-]
+    "add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override",
+    "skip", "drop", "repeat",
+]  # fmt: skip
 
 
 class WhatIfChange(Model):
@@ -317,6 +318,10 @@ class WhatIfInput(Model):
 
 class WhatIfKeepInput(Model):
     changes: list[WhatIfChange]  # kept together: one Undo takes them all back
+
+
+class WhatIfKept(Changed):
+    made: list[list[int]]  # the items each change made, in order: what one tried meanwhile names them by
 
 
 class MealStartInput(Model):
@@ -957,6 +962,12 @@ class RepeatBatch(Model):
 class BatchInput(Model):
     batch: str
     edits: dict[str, Any] = {}  # applied to every suggestion in it: a repeating event's kind or tag, say
+
+
+class BatchOut(Changed):
+    """A batch accepted: which of it couldn't be, still in your Inbox (`message` says why)."""
+
+    waiting: list[int] = []
 
 
 class AskInput(Model):

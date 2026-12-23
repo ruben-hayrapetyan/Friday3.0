@@ -128,7 +128,7 @@ def test_the_daily_ai_budget_holds(app: App, monkeypatch: pytest.MonkeyPatch) ->
     asking(monkeypatch, {"reply": "", "actions": []})
     app.do("settings_set", key="llm", value={"daily_calls": 1})
     app.do("ask_claude", text="one")
-    with pytest.raises(FieldError, match="budget"):
+    with pytest.raises(FieldError, match="used today's AI reads. They start again tomorrow"):
         app.do("ask_claude", text="two")
 
 

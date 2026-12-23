@@ -39,6 +39,10 @@ from friday.core.time import format_utc, parse_utc, planning_day_start_utc
 from friday.planner.store import area_names, current_plan, kv_get
 
 DEFAULT_NAME = "Break"
+# A break's days must make sense: a date box gives half a typed year as a date, and one from the year 2 to this week
+# took every day out of the plan (23 Dec, the audit).
+LONGEST_DAYS = 366
+AWAY_DAYS = 5 * 366
 
 
 def said(day: date) -> str:
@@ -68,6 +72,10 @@ def one_of(ctx: Ctx, vacation_id: int) -> breaks.Vacation:
 def check_days(ctx: Ctx, start: date, end: date, other_than: int | None = None) -> None:
     if end < start:
         raise FieldError("end", "a break ends on or after the day it starts")
+    if (end - start).days > LONGEST_DAYS:
+        raise FieldError("end", "a break is a year at most")
+    if abs((start - ctx.today).days) > AWAY_DAYS:
+        raise FieldError("start", "a break is within five years of today")
     for v in all_of(ctx):
         if v.id != other_than and v.first <= end and start <= v.last:
             raise FieldError("start", f"those days are already on {v.name} ({said(v.first)} – {said(v.last)})")
@@ -105,7 +113,8 @@ def vacation_edit(ctx: Ctx, inp: VacationEditInput) -> VacationResult:
     """Change a break; what's named in `defaults` follows your defaults again."""
     was = one_of(ctx, inp.id)
     start, end = inp.start or was.first, inp.end or was.last
-    check_days(ctx, start, end, other_than=inp.id)
+    if inp.start is not None or inp.end is not None:  # an old one, renamed, keeps its days
+        check_days(ctx, start, end, other_than=inp.id)
     changes: dict[str, Any] = {"start_date": start.isoformat(), "end_date": end.isoformat()}
     if inp.name is not None:
         changes["name"] = inp.name.strip() or DEFAULT_NAME
@@ -338,7 +347,7 @@ def suggested(ctx: Ctx) -> list[breaks.Suggested]:
     if ctx.settings["time"].timezone is None:
         return []  # before Setup there's no today to suggest from (18 Nov: `status` failed, "server isn't running")
     declined = kv_get(ctx.conn, breaks.DECLINED, [], ctx.user_id) or []
-    return breaks.suggest(ctx.conn, ctx.user_id, ctx.settings, ctx.today, declined)
+    return breaks.suggest(ctx.conn, ctx.user_id, ctx.settings, ctx.today, declined, ctx.hidden.events)
 
 
 def break_decisions(ctx: Ctx) -> list[Decision]:

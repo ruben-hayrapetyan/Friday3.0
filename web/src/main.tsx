@@ -19,6 +19,7 @@ import "./theme/nocturne.css"
 import "./theme/friday.css"
 import App from "./App"
 import { command } from "./api/client"
+import { applyLook, loadLook } from "./theme/look"
 
 // What breaks on screen goes to the daemon's log, next to what the server did (at most a handful a session).
 let reported = 0
@@ -31,6 +32,8 @@ window.addEventListener("unhandledrejection", (e) => {
   const reason = e.reason as { message?: string; stack?: string } | undefined
   report(`promise ${location.hash}`, String(reason?.message ?? e.reason), reason?.stack)
 })
+
+applyLook(loadLook()) // before the first draw: put on after it, a light page opened dark for a moment (23 Dec, the audit)
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

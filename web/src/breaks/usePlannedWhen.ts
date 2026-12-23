@@ -3,10 +3,10 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { query } from "@/api/client"
-import { when } from "@/lib/format"
+import { startWhen } from "@/lib/format"
 import { plannedWords } from "./words"
 
 export function usePlannedWhen(): (start: string, today: string) => string {
   const breaks = useQuery({ queryKey: ["vacations"], queryFn: () => query("vacations") }).data?.vacations ?? []
-  return (start, today) => plannedWords(start, today, breaks, (at) => when(at, today))
+  return (start, today) => plannedWords(start, today, breaks, (at) => startWhen(at, today))
 }

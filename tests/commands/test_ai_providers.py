@@ -282,7 +282,7 @@ def test_the_days_budget_holds_whichever_ai(app: App, monkeypatch: pytest.Monkey
     app.do("settings_set", key="llm", value={"daily_calls": 1})
     service = serve(monkeypatch, lambda body: {"reply": "", "actions": []})
     app.do("ask_claude", text="first")
-    with pytest.raises(FieldError, match="budget is spent"):
+    with pytest.raises(FieldError, match="used today's AI reads. They start again tomorrow"):
         app.do("ask_claude", text="second")
     assert len(service.seen) == 1
 

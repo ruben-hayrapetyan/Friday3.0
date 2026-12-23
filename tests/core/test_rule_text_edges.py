@@ -90,7 +90,7 @@ def test_a_plural_finds_its_singular(word: str, one: str) -> None:
 
 
 def test_work_during_some_time_is_scoped_to_the_work_alone() -> None:
-    assert scope_of("work during lunch", [], []) is None
+    assert scope_of("work during lunch", [], []) == {"except_preset": ["Routine"]}  # 23 Dec: meals aren't work
     assert scope_of("reading during lunch", [], []) == {"title": "reading"}
 
 
@@ -99,5 +99,8 @@ def test_either_of_two_subjects_scopes_by_both() -> None:
     assert scope_of("reading or chores", [], ["Reading", "Chore"]) == {"preset": ["Reading", "Chore"]}
 
 
-def test_a_subject_mixing_a_course_and_a_kind_has_no_scope() -> None:
-    assert scope_of("math or reading", ["Math"], ["Reading"]) is None
+def test_a_subject_mixing_a_course_and_a_kind_is_either() -> None:
+    """It had no scope, which is all work (23 Dec, the audit: "no homework or math after 9pm" kept everything out)."""
+    assert scope_of("math or reading", ["Math"], ["Reading"]) == {
+        "any_of": [{"subject": ["Math"]}, {"preset": "Reading"}]
+    }

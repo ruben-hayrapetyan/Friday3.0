@@ -6,9 +6,12 @@ calendar, and an alert set on an event just made here was put back by it."""
 
 import json
 import sqlite3
+from datetime import datetime
 from typing import Any
 
-from friday.core.db import rows
+from friday.core.db import one, rows
+from friday.core.time import UNIT_MIN, parse_local, to_local, to_utc
+from friday.ingest.ics import whole_days
 
 FIELDS = ("title", "location", "alert_min")
 
@@ -48,3 +51,43 @@ def now_has(conn: sqlite3.Connection, item_id: int, fields: dict[str, Any]) -> N
     latest, read = said[0]
     kept = read | (last_read(conn, item_id) or {}) | fields
     conn.execute("UPDATE suggestions SET input = ? WHERE id = ?", [json.dumps(kept), latest])
+
+
+def read_times(conn: sqlite3.Connection, item_id: int, tz: str) -> tuple[int, int] | None:
+    """When its calendar has the event, as last read or saved, in UTC minutes; None when that isn't known."""
+    raw = one(
+        conn,
+        "SELECT r.content FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id JOIN sources src "
+        "ON src.id = r.source_id WHERE s.item_id = ? AND s.status = 'accepted' AND src.kind IN ('gcal', 'mac') "
+        "ORDER BY s.id DESC LIMIT 1",
+        [item_id],
+    )
+    return input_times(raw["content"], tz) if raw is not None else None
+
+
+def input_times(content: str | None, tz: str) -> tuple[int, int] | None:
+    """When a calendar input (as Google, and the Mac app, shape an event) starts and ends, in UTC minutes, as Friday
+    keeps them (`ics.classify`): 12:00 AM to 11:59 PM is the whole day, and one of no length has Friday's smallest."""
+    start, end = input_moment(content, "start", tz), input_moment(content, "end", tz)
+    if start is None or end is None:
+        return None
+    if end <= start:
+        return start, start + UNIT_MIN
+    days = whole_days(*(to_local(at, tz).strftime("%Y-%m-%dT%H:%M") for at in (start, end)))
+    if days is None:
+        return start, end
+    first, last = (to_utc(parse_local(f"{day}T00:00"), tz) for day in days)
+    return first, last
+
+
+def input_moment(content: str | None, side: str, tz: str) -> int | None:
+    """When a calendar input starts or ends (`side`); None when it doesn't say (a feed's own text, a message)."""
+    try:
+        at = json.loads(content or "").get(side) or {}
+        if "dateTime" in at:
+            return int(datetime.fromisoformat(at["dateTime"]).timestamp() // 60)
+        if "date" in at:  # an all-day one starts, and ends, at the start of its `date`, there
+            return to_utc(parse_local(f"{at['date']}T00:00"), tz)
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return None

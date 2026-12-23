@@ -24,15 +24,16 @@ export default function App() {
 export function Friday({ client }: { client: QueryClient }) {
   return (
     <QueryClientProvider client={client}>
-      <LookProvider>
-        <Toasts>
+      {/* round the look, so a look that can't be saved says why (23 Dec, the audit: it flipped back without a word) */}
+      <Toasts>
+        <LookProvider>
           <HashRouter>
             <ErrorBoundary whole>
               <Root />
             </ErrorBoundary>
           </HashRouter>
-        </Toasts>
-      </LookProvider>
+        </LookProvider>
+      </Toasts>
     </QueryClientProvider>
   )
 }

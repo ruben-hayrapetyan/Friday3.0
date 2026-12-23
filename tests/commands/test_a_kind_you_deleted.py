@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from friday.commands.kinds import READ_INTO
+from friday.commands.kinds import MADE_AS, READ_INTO
 from friday.core.presets import DEFAULT_PRESETS
 from tests.commands.helpers import App, new_app
 
-DELETABLE = sorted(set(DEFAULT_PRESETS) - set(READ_INTO))
+DELETABLE = sorted(set(DEFAULT_PRESETS) - set(READ_INTO) - set(MADE_AS))
 LINES = [
     "call mom again",
     "buy milk due fri",

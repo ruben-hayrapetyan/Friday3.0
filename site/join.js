@@ -20,8 +20,15 @@
   var at = function (ms, fn) { setTimeout(fn, ms); };
   var asked = local ? new URLSearchParams(location.search).get("state") : null;
   var $ = function (id) { return document.getElementById(id); };
-  // a Linux computer (not a phone): Friday for Linux first
-  if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) main.setAttribute("data-system", "linux");
+  // A phone or a tablet, told as download.js does: it can't join this Mac, nor use its download (23 Dec, the audit: the
+  // button opened Friday for iPhone on today, or nothing). A Linux computer: Friday for Linux first.
+  var platform = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
+  if (/iphone|ipad|android/i.test(navigator.userAgent) || (platform === "macintel" && navigator.maxTouchPoints > 1)) {
+    main.setAttribute("data-system", "phone");
+  } else if (/Linux|X11/.test(navigator.userAgent)) main.setAttribute("data-system", "linux");
+  // Another link opened in this tab: only what's after the # differs, so the browser keeps this page as it is, and it
+  // went on saying "No invite here" (23 Dec, the audit). Nothing here changes it, so this can't go round.
+  window.addEventListener("hashchange", function () { location.reload(); });
 
   // Friday's blocks: what a week holds, in its paints
   var CARDS = [
@@ -242,23 +249,32 @@
       ticket.classList.add("torn");
     });
     at(700, function () { shown = true; go(); });
+    at(1250, function () { stub.style.display = "none"; }); // fallen (1.15s, join.css): it stayed lying over the page (23 Dec)
   }
   $("accept").addEventListener("click", accept);
 
-  // Join this Mac: Friday opens with a pass for this device; if it doesn't, the steps say what to do
+  // Join this Mac: Friday opens with a pass for this device; if it doesn't, the steps say what to do. They're the way on
+  // too once there have been too many passes, which the link itself doesn't need (23 Dec: it spoke of install lines)
   $("join-mac").addEventListener("click", function (e) {
     e.target.disabled = true;
+    unsay($("get-mac"));
     passFor(function (pass, state) {
       e.target.disabled = false;
+      if (state === "limited") {
+        main.classList.add("joined");
+        return say($("get-mac"), "Too many tries at once. Copy your invite link and paste it in Friday: Settings → Updates.");
+      }
       if (!pass) return say($("get-mac"), refused(state));
       main.classList.add("joined");
       launch("friday://join?invite=" + encodeURIComponent(pass));
     });
   });
 
-  // Friday for Linux: a line for the terminal, with a pass for one computer in it (wget, or curl where there's no wget)
+  // Friday for Linux: a line for the terminal, with a pass for one computer in it (wget, or curl where there's no wget);
+  // the button stays, to make one for another computer (23 Dec, the audit: it took opening the link again)
   $("linux-line").addEventListener("click", function (e) {
     e.target.disabled = true;
+    unsay($("get-linux"));
     passFor(function (pass, state) {
       e.target.disabled = false;
       if (!pass) return say($("get-linux"), refused(state));
@@ -266,7 +282,8 @@
       $("linux-wget").textContent = "wget -qO- --header \"X-Friday-Pass: " + pass + "\" " + script + " | bash";
       $("linux-curl").textContent = "curl -fsSL -H \"X-Friday-Pass: " + pass + "\" " + script + " | bash";
       $("linux-box").hidden = false;
-      $("linux-ask").hidden = true;
+      e.target.textContent = "Make another line";
+      $("copy-wget").textContent = $("copy-curl").textContent = "Copy";
     });
   });
   function say(card, words) {
@@ -274,13 +291,20 @@
     line.textContent = words;
     line.hidden = false;
   }
-  ["wget", "curl"].forEach(function (tool) {
-    $("copy-" + tool).addEventListener("click", function (e) {
-      navigator.clipboard.writeText($("linux-" + tool).textContent).then(function () { e.target.textContent = "Copied"; });
+  // tried again: what went wrong the last time isn't so any more (23 Dec, the audit: it stayed, under what had worked)
+  function unsay(card) {
+    var line = card.querySelector(".said");
+    if (line) line.hidden = true;
+  }
+  // Copy, said for a moment, as site.js does
+  function copies(id, words, text) {
+    $(id).addEventListener("click", function (e) {
+      navigator.clipboard.writeText(text()).then(function () {
+        e.target.textContent = "Copied";
+        at(1600, function () { e.target.textContent = words; });
+      });
     });
-  });
-
-  document.getElementById("copy").addEventListener("click", function (e) {
-    navigator.clipboard.writeText(location.href).then(function () { e.target.textContent = "Copied"; });
-  });
+  }
+  ["wget", "curl"].forEach(function (tool) { copies("copy-" + tool, "Copy", function () { return $("linux-" + tool).textContent; }); });
+  ["copy", "copy-phone"].forEach(function (id) { copies(id, "Copy link", function () { return location.href; }); });
 })();

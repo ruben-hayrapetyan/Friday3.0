@@ -561,7 +561,8 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     Tue 1 Dec. The solve was compared with the saved plan however old: one made before the day turned over had a
     horizon a day shorter, and work leaning as late as its pacing allows spread into the new day. A pace that changes
     nothing said the same, so the preview showed the day passing as the pace's doing."""
-    from friday.commands.whatif import planned_from, without  # noqa: PLC0415 (a command module, made with this registry)
+    from friday.commands.owners import named, owner_of  # noqa: PLC0415 (command modules, made with this registry)
+    from friday.commands.whatif import planned_from, without  # noqa: PLC0415
 
     conn = ctx.conn
     was = without(ctx, before)
@@ -570,9 +571,11 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     titles = {item.id: item.title for item in snapshot.items}
 
     def title(item_id: int) -> str:
-        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot.
-        found = titles.get(item_id) or load_item(conn, item_id, snapshot.user_id)
-        return found if isinstance(found, str) else found.title if found else f"T{item_id}"
+        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot; one
+        # it makes is only in the snapshot. Said with whose it is, as everywhere (commands/owners.py).
+        found = load_item(conn, item_id, snapshot.user_id)
+        name = titles.get(item_id) or (found.title if found else f"T{item_id}")
+        return named(name, owner_of(ctx, found)) if found else name
 
     return change_list(plan.report, rule_totals, ctx.tz, title, was.report.get("late_hours", {}))
 
