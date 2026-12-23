@@ -35,7 +35,7 @@ from friday.engine.rules import RULE_TYPES, build_rules
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
 from friday.planner.store import current_plan, kv_get, load_item
-from friday.planner.views import UnderWay, change_list, why_not_view
+from friday.planner.views import UnderWay, by_title, change_list, why_not_view
 from friday.planner.views import lighten as run_lighten
 from friday.planner.views import preview_weights as run_preview
 from friday.planner.views import triage as run_triage
@@ -274,7 +274,7 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
         for r in rows(ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo'", [ctx.user_id])
     }
     return TriageOut(
-        late={todo[k]: v for k, v in late.items() if k in todo},
+        late=by_title({k: v for k, v in late.items() if k in todo}, todo.__getitem__),
         late_ids=[k for k in late if k in todo],
         events=pickable_events(ctx, snapshot, late),
         options=[

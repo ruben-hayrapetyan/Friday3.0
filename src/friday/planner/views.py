@@ -896,6 +896,15 @@ def change_list(
         rule_totals_before=before,
         rule_totals_after=report.get("rule_totals", {}),
         notices=report.get("notices", []) + report.get("pace_notices", []),
-        late_hours={title(int(k)): v for k, v in report.get("late_hours", {}).items()},
-        late_hours_before=None if late_before is None else {title(int(k)): v for k, v in late_before.items()},
+        late_hours=by_title(report.get("late_hours", {}), title),
+        late_hours_before=None if late_before is None else by_title(late_before, title),
     )
+
+
+def by_title(late: Mapping[Any, float], title: Callable[[int], str]) -> dict[str, float]:
+    """Late hours by title, those of one title together (23 Dec, the audit: two weeks of one reading, each late, were
+    counted as the last)."""
+    out: dict[str, float] = {}
+    for k, hours in late.items():
+        out[title(int(k))] = out.get(title(int(k)), 0) + hours
+    return out
