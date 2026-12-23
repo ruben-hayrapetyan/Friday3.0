@@ -183,6 +183,16 @@ func planCalendarTests() {
 func reminderAndThingsTests() {
     let store = EKEventStore()
 
+    test("a reading of Reminders that failed isn't an empty one (23 Dec)") {
+        let home = EKCalendar(for: .reminder, eventStore: store)
+        home.title = "Home"
+        let milk = EKReminder(eventStore: store)
+        milk.title = "Milk"
+        check(RemindersPayload.body(found: nil, lists: [home]) == nil, "nothing came back: nothing to say")
+        check((RemindersPayload.body(found: [], lists: [home])?["reminders"] as? [Any])?.isEmpty == true, "none open: said")
+        check((RemindersPayload.body(found: [milk], lists: [home])?["reminders"] as? [Any])?.count == 1, "one open")
+    }
+
 
     let list = { (items: [NSAppleEventDescriptor]) -> NSAppleEventDescriptor in
         let out = NSAppleEventDescriptor.list()

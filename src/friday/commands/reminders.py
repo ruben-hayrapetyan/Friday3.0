@@ -16,6 +16,8 @@ from friday.commands.registry import Ctx, command, query
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.integrations import sync
+from friday.integrations.reminders import with_away
+from friday.planner.store import kv_get
 
 DENIED = "macOS didn't let Friday read your reminders: System Settings → Privacy & Security → Reminders → Friday"
 SAID = {  # macOS saying no, and the app not being there, by kind
@@ -51,12 +53,31 @@ def reminders_sync(ctx: Ctx, inp: RemindersSyncInput) -> Changed:
     return Changed(message=f"Read {n} to-do{'' if n == 1 else 's'} from {connector.name}")
 
 
+    before = kv_get(ctx.conn, connector.kv, None, ctx.user_id)
+    if before and connector.caps.lists:  # Things' lists are views, always there
+        sent, ids = with_away(before, sent)
+        if sent is None:
+            return Changed(message=f"No lists in {connector.name}: nothing read")
+        renamed(ctx, source["id"], ids)
 @query("reminder_writes")
 def reminder_writes(ctx: Ctx, inp: MacAppInput) -> ReminderWritesOut:
     """Whether the Mac app should read that app, and what you marked done or opened again here, to make there."""
     source = connected(ctx, inp.kind)
     if source is None:
         return ReminderWritesOut(wanted=False)
+def renamed(ctx: Ctx, source_id: int, ids: dict[str, str]) -> None:
+    """What came from reminders that are back under other ids stays theirs, and what waits to be made there goes to
+    them."""
+    for old, new in ids.items():
+        if one(ctx.conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, new]):
+            continue
+        for table in ("raw_inputs", "source_writes"):
+            for row in rows(
+                ctx.conn, f"SELECT id FROM {table} WHERE source_id = ? AND external_id = ?", [source_id, old]
+            ):
+                ctx.db.update(table, {"id": row["id"]}, {"external_id": new})
+
+
     waiting = rows(
         ctx.conn,
         "SELECT id, external_id, op FROM source_writes WHERE source_id = ? AND done_utc IS NULL AND tries < ? "
