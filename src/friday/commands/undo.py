@@ -8,6 +8,7 @@ from typing import Any
 from friday.api.commands import Changed, UndoInput
 from friday.commands.calendars import read_as_undone
 from friday.commands.eventwrites import put_back, queue_event_write
+from friday.commands.items import back_to_its_app
 from friday.commands.moving import move
 from friday.commands.registry import Ctx, command
 from friday.commands.series import end_in_calendar, ends_of, reread_repeat, template_title, written_before_linked
@@ -48,12 +49,26 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
         read_as_undone(ctx, changes)
     else:
         tell_calendars(ctx, changes, [c["after"] for c in sent])
+    tell_its_app(ctx, changes)
     # The log isn't undo data, so these two marks are kept by hand.
     ctx.conn.execute("UPDATE command_log SET undone_by = ? WHERE id = ?", [ctx.command_id, inp.command_id])
     if logged["command"] == "undo":
         target = json.loads(logged["input"])["command_id"]
         ctx.conn.execute("UPDATE command_log SET undone_by = NULL WHERE id = ?", [target])
     return Changed(message=f"Undid C{inp.command_id} ({logged['command']})")
+
+
+def tell_its_app(ctx: Ctx, changes: list[dict[str, Any]]) -> None:
+    """The to-do app an item came from is told, as when you open it again (or finish it) by hand (23 Dec, the audit: a
+    done undone here still went out, or had gone, and the next read ticked it off here again)."""
+    ticked: dict[int, tuple[bool, bool]] = {}  # each item whose being done changed: was it, was it after
+    for c in changes:
+        if c["table"] == "items" and c["op"] == "update" and "status" in (c.get("after") or {}):
+            item, was, then = int(c["key"]["id"]), c["before"]["status"] == "done", c["after"]["status"] == "done"
+            ticked[item] = (ticked.get(item, (was, then))[0], then)
+    for item, (was, then) in sorted(ticked.items()):
+        if was != then:
+            back_to_its_app(ctx, item, "done" if was else "reopen")
 
 
 # Changed how, by which command; any other "changed" it.

@@ -216,6 +216,10 @@ struct Words {
         return format.date(from: String(local.prefix(16)))
     }
 
+    /// A moment to the second in UTC, "2026-10-19T13:08:47Z", and back (a timer's start).
+    static func instant(_ utc: String) -> Date? { ISO8601DateFormatter().date(from: utc) }
+    static func utcSeconds(_ moment: Date) -> String { ISO8601DateFormatter().string(from: moment) }
+
     static func minutes(from start: String, to end: String) -> Int? {
         guard let a = utcMinutes(start), let b = utcMinutes(end) else { return nil }
         return b - a

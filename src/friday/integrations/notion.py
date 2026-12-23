@@ -4,9 +4,11 @@ database holds data sources; `archived` is `in_trash`), with an internal integra
 Your answers (10 Nov): the box walks you through a personal access token (it sees what you see); an integration's
 secret works the same, seeing only the databases shared with it. Every database that looks like a to-do list is
 offered in the box, each with a switch (`config["lists"]`): one with a person column (Assignee, Owner…) is a team's,
-off until you switch it on, and then only pages with you in that column are read; your own lists start on.
+off until you switch it on, and then only pages with you in that column are read; your own lists start on. Which of
+the two a list is, is settled the first time it's read (`config["teams"]`), so a column added later changes nothing.
 
-A to-do list has a title, and a Done checkbox or a Status (Notion's own, whose Complete group means done); its due is
+A to-do list has a title, and a Done checkbox or a Status (Notion's own, whose Complete group means done), or else a
+single checkbox; its due is
 the date property named like one (Due, Deadline, Do date, Date…), else its only date; its length a number named in
 minutes or hours ("Estimate (min)", "Hours"). Open pages come from POST data_sources/{id}/query, filtered to not done
 (and to you); done or opened again here ticks the checkbox, or sets the Status to the first of its Complete (or To-do)
@@ -16,7 +18,7 @@ its own to-dos."""
 import contextlib
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, ClassVar, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -78,6 +80,9 @@ class Notion:
         if not token.strip():
             raise ConnectorError("token", f"No Notion token: make one at {TOKEN_PAGE} and paste it here")
         self.chosen: dict[str, bool] = dict((config or {}).get("lists") or {})
+        self.teams: dict[str, bool] = dict((config or {}).get("teams") or {})  # each list, as it was first read
+        self.remember: dict[str, dict[str, bool]] = {}
+        self.was_read: set[str] = set()
         base = os.environ.get("FRIDAY_API_NOTION") or API  # another address: only a fake service, in system tests
         headers = {"Authorization": f"Bearer {token.strip()}", "Notion-Version": VERSION}
         self.http = Http(self.name, base, headers, transport)
@@ -104,7 +109,7 @@ class Notion:
 
     def on(self, t: TodoList) -> bool:
         """Read now: as you switched it, else your own lists on and a team's off."""
-        return self.chosen.get(t.id, not t.team)
+        return self.chosen.get(t.id, not self.teams.get(t.id, t.team))
 
     def lists(self) -> list[TodoList]:
         """Every data source shared with the integration that's a to-do list."""
@@ -115,15 +120,23 @@ class Notion:
             return listed(found, "shared databases"), found.get("next_cursor") if found.get("has_more") else None
 
         made = (todo_list(d) for d in pages(page) if not d.get("in_trash"))
-        return [t for t in made if t is not None]
+        # A person column added to a list of yours doesn't make it a team's (23 Dec, the audit: it went off, or its
+        # pages with no one in the column were no longer read, and what it had brought was marked done)
+        return [replace(t, people=None) if self.teams.get(t.id) is False else t for t in made if t is not None]
 
     def read(self) -> list[Remote]:
         lists = self.lists()
         if not lists:
             raise ConnectorError("access", f"Friday can't see a to-do list in your Notion: {SHARE}")
+        self.remember = {"teams": {t.id: t.team for t in lists}}
         reading = [t for t in lists if self.on(t)]
+        self.was_read = {t.id for t in reading}
         me = self.my_id() if any(t.team for t in reading) else None
         return [r for t in reading for r in self.open_in(t, me)]
+
+    def unsaid(self, missing: set[str]) -> set[str]:
+        """Those in a list not read this time (off, or no longer shared with Friday): nothing says they were done."""
+        return {i for i in missing if i.split("/", 1)[0] not in self.was_read}
 
     def open_in(self, t: TodoList, me: str | None = None) -> list[Remote]:
         wanted = not_done(t.done)
@@ -159,14 +172,16 @@ def plain(rich: list[dict[str, Any]] | None) -> str:
     return "".join(str(r.get("plain_text") or "") for r in rich or []).strip()
 
 
+def called(props: dict[str, Any], kind: str, names: tuple[str, ...]) -> str | None:
+    """The property of this type whose name is first in `names` (case and spacing aside)."""
+    by = {re.sub(r"[\s_-]+", " ", n.strip().lower()): n for n, p in props.items() if p.get("type") == kind}
+    return next((by[wanted] for wanted in names if wanted in by), None)
+
+
 def named(props: dict[str, Any], kind: str, names: tuple[str, ...]) -> str | None:
-    """The property of this type whose name is first in `names` (case and spacing aside); else the only one."""
+    """The property of this type called one of `names`; else the only one."""
     of = [n for n, p in props.items() if p.get("type") == kind]
-    by = {re.sub(r"[\s_-]+", " ", n.strip().lower()): n for n in of}
-    for wanted in names:
-        if wanted in by:
-            return by[wanted]
-    return of[0] if len(of) == 1 else None
+    return called(props, kind, names) or (of[0] if len(of) == 1 else None)
 
 
 def todo_list(source: dict[str, Any]) -> TodoList | None:
@@ -188,7 +203,9 @@ def todo_list(source: dict[str, Any]) -> TodoList | None:
 
 
 def done_of(props: dict[str, Any]) -> Done | None:
-    box = named(props, "checkbox", DONE_NAMES)
+    """What says done: a checkbox called so, else a Status, else the only checkbox (23 Dec, the audit: a lone
+    "Important" beside a Status was taken for done, and finishing a to-do here ticked it)."""
+    box = called(props, "checkbox", DONE_NAMES)
     if box:
         return Done(box, "checkbox")
     for name, p in props.items():
@@ -201,7 +218,8 @@ def done_of(props: dict[str, Any]) -> Done | None:
         if complete:
             to_do = (groups.get("to-do") or groups.get("to do") or [None])[0]
             return Done(name, "status", complete, to_do)
-    return None
+    only = named(props, "checkbox", DONE_NAMES)
+    return Done(only, "checkbox") if only else None
 
 
 def length_of(props: dict[str, Any]) -> tuple[str, int] | None:

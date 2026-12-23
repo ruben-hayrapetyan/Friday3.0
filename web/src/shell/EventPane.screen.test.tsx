@@ -350,7 +350,8 @@ describe("a repeating event", () => {
     expect(screen.getByRole("button", { name: "This time only" }).hasAttribute("disabled")).toBe(true)
     await user.click(screen.getByRole("button", { name: "This and later times" }))
     const sent = await waitForSent("series_edit")
-    expect(sent.body).toMatchObject({ every: "rrule:FREQ=DAILY", title: "Swim practice" })
+    // only what you changed: this one's own time or name, moved or renamed alone, isn't every later one's (24 Dec)
+    expect(sent.body).toEqual({ id: expect.any(Number), every: "rrule:FREQ=DAILY", from_date: expect.any(String) })
   })
 
   // 6 Dec, the user's choice "Ask each time": a calendar's own repeat, from this one on, on the calendar too or not

@@ -217,6 +217,9 @@ class TimerOut(Model):
     item_id: int | None
     title: str | None = None
     started: str | None
+    # the start to the second, in UTC ("2026-10-19T13:08:47Z"): what a phone's clock counts from, the same however long
+    # it has run; none on one that isn't running
+    began: str | None = None
     minutes: int = 0
     elapsed_s: int = 0  # the running session so far; the bar ticks on from it
     message: str = ""
@@ -302,7 +305,7 @@ class FitInput(Model):
 
 WhatIfCommand = Literal[
     "add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override",
-    "skip", "drop", "repeat",
+    "skip", "drop", "repeat", "event_choice", "event_keep",
 ]  # fmt: skip
 
 
@@ -1138,6 +1141,7 @@ class MacEvent(Model):
     series: str | None = None  # the repeating event it is an occurrence of
     rule: str | None = None  # its repeat, as an RRULE ("FREQ=YEARLY"): Calendar's own, as Google gives its with them
     series_start: str | None = None  # the repeat's first time, as start is written: where its rule counts from
+    zone: str | None = None  # whose clock the repeat keeps ("Asia/Tokyo"); none: the time wherever you are
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
     location: str = ""  # where it is, as Calendar has it
@@ -1153,6 +1157,7 @@ class MacWrittenInput(Model):
     ok: bool
     error: str | None = None  # why not, when it couldn't
     gone: bool = False  # the event wasn't on its calendar any more
+    notes: str | None = None  # its description there, when it was deleted to be made elsewhere (`moving`)
     event: MacEvent | None = None  # the event as it is after the change (its id moves with a one-off event's start)
 
 
@@ -1318,6 +1323,8 @@ class MailAppAccount(Model):
     provider: str
     name: str  # "iCloud Mail"
     address: str
+    last_sync: str | None = None  # when Friday last read it, or tried to; local
+    last_error: str | None = None  # why it couldn't, in words
 
 
 # Apple Reminders, through the Mac app (C100; integrations/reminders.py)

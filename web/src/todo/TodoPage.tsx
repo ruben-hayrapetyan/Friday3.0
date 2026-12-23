@@ -19,7 +19,7 @@ import { undoes } from "@/hooks/useKeys"
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
 import { useClock } from "@/hooks/useClock"
-import { dur, lateBy, named, when } from "@/lib/format"
+import { dur, lateBy, named } from "@/lib/format"
 import { nextBlocks, withoutStepProjects } from "@/lib/todo"
 import { ProjectName, StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { toMin } from "@/lib/time"
@@ -30,6 +30,7 @@ import { AddBox } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
 import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, oncePerSeries, OTHER, plural, progress, type SortBy, summary } from "./groups"
 import { useNameClicks } from "./nameClicks"
+import { startBy } from "./startBy"
 import { useTodoView } from "./todoView"
 import { flashRow, listHolding } from "./found"
 import { DuePicker, LengthInput } from "./Pickers"
@@ -627,17 +628,16 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
 }
 
 
-/** When to start to finish on time, in words (27 Oct: a bare ⚠ said nothing until you hovered over it): "start now"
- * when that's now or past, else "start by 6pm". Work that will be late says so instead (LateTag). */
+/** When to start to finish on time (startBy.ts). Work that will be late says so instead (LateTag). */
 function StartBy({ alert, today }: { alert: { kind: string; latest_start: string }; today: string }) {
-  const urgent = alert.kind !== "soon"
+  const { tag, title } = startBy(alert, today)
   return (
     <span
       className="fr-tag"
-      title={urgent ? "Start now to finish it on time" : `Start by ${when(alert.latest_start, today)} to finish it on time`}
+      title={title}
       style={{ color: "var(--fr-warn)", background: "color-mix(in srgb, var(--fr-mark) 14%, transparent)", flex: "none", alignSelf: "flex-start", whiteSpace: "nowrap" }}
     >
-      {urgent ? "start now" : `start by ${when(alert.latest_start, today)}`}
+      {tag}
     </span>
   )
 }

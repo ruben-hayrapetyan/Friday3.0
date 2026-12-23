@@ -8,12 +8,30 @@ import { query, type Schemas } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
 import { AskRemove } from "./AskRemove"
 import type { Entry } from "./gallery"
+import { offline, readable } from "./GoogleConnect"
 import { useOnce } from "./Held"
 
-export type MailAccount = Schemas["MailAppAccount"]
+export type MailAccount = Schemas["MailAppAccount"] & { last_error?: string | null }
 
 export function useMailAccounts() {
   return useQuery({ queryKey: ["mail_app_accounts"], queryFn: () => query("mail_app_accounts") as Promise<MailAccount[]> })
+}
+
+/** A mailbox's box: a problem first, then connected (23 Dec, the audit: it said connected, refused at every read). */
+export function mailboxesSay(mine: MailAccount[]): [string, string, boolean] | null {
+  if (!mine.length) return null
+  if (mine.some((a) => a.last_error)) return ["Needs a look", "var(--fr-warn)", true]
+  return [mine.length > 1 ? `${mine.length} connected` : "Connected", "var(--color-accent-300)", true]
+}
+
+/** A mailbox read here, or why it can't be. */
+export function MailboxLine({ a }: { a: MailAccount }) {
+  return (
+    <span style={{ flex: 1, minWidth: 0, fontSize: 13, display: "flex", flexDirection: "column" }}>
+      <span>{a.last_error ? a.address : `Reading ${a.address}`}</span>
+      {a.last_error && <span className="fr-kicker" style={{ color: offline(a.last_error) ? "var(--fr-warn)" : "var(--fr-due)", textWrap: "pretty" }}>{readable(a.last_error)}</span>}
+    </span>
+  )
 }
 
 export function MailIntegration({ entry }: { entry: Entry }) {
@@ -41,7 +59,7 @@ export function MailIntegration({ entry }: { entry: Entry }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {mine.map((a) => (
         <div key={a.address} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-          <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>Reading {a.address}</span>
+          <MailboxLine a={a} />
           <AskRemove
             label="Stop reading"
             says={`Stop reading ${a.address}? Friday deletes its app password: to read it again you'd make a new one. What it already brought in stays.`}

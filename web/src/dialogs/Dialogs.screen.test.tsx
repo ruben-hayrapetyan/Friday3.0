@@ -26,7 +26,7 @@ describe("the morning brief", () => {
     expect(await screen.findByText("Good morning")).toBeTruthy()
     const brief = await friday.q<{ summary: string; rocks: { title: string }[]; fixed: unknown[]; alerts: unknown[] }>("brief")
     const dialog = screen.getByRole("dialog")
-    expect(within(dialog).getByText("What matters today")).toBeTruthy()
+    expect(await within(dialog).findByText("What matters today")).toBeTruthy() // with the brief, not before it (23 Dec)
     expect(within(dialog).getByText("Fixed today")).toBeTruthy()
     expect(within(dialog).getByText("Heads up")).toBeTruthy()
     if (brief.summary) await within(dialog).findByText(brief.summary)
@@ -196,20 +196,20 @@ describe("what gives when it can't all fit", () => {
     const option = triage.options.find((o) => !o.skip_title && o.late_hours_saved > 0)
     expect(option, JSON.stringify(triage).slice(0, 400)).toBeTruthy()
     const { user } = await openFriday("/?triage")
-    expect(await screen.findByText(/h of work won’t make it/, {}, { timeout: 20_000 })).toBeTruthy()
+    expect(await screen.findByText(/ won’t make it$/, {}, { timeout: 20_000 })).toBeTruthy()
     expect(screen.getByText(/^Late now: .*Capstone report/)).toBeTruthy()
     expect(screen.getByText("Best options first. Pick one or combine them.")).toBeTruthy()
     expect(screen.getByText("Pick what gives")).toBeTruthy()
     expect(screen.getByText("Best fit")).toBeTruthy()
     const row = screen.getByRole("button", { name: new RegExp(option!.action.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })
     await user.click(row)
-    expect(screen.getByText(/h late after these$/)).toBeTruthy()
+    expect(screen.getByText(/late after these$|^On time after these$/)).toBeTruthy()
     await user.click(row) // picked again: not picked
     expect(screen.getByText("Pick what gives")).toBeTruthy()
     await user.click(row)
     await user.click(screen.getByRole("button", { name: /^Apply/ }))
     await waitForSent("edit")
-    await waitFor(() => expect(screen.queryByText(/h of work won’t make it/)).toBeNull())
+    await waitFor(() => expect(screen.queryByText(/ won’t make it$/)).toBeNull())
     expect(await screen.findByText(option!.action)).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Undo" }))
     await waitForSent("undo")
@@ -224,7 +224,7 @@ describe("what gives when it can't all fit", () => {
     const club = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Club meeting", when: "fixed", start: `${dayOn(1)}T07:00`, end: `${dayOn(1)}T08:00` })).result.item.id
     await friday.planned()
     const { user, client } = await openFriday("/?triage")
-    await screen.findByText(/h of work won’t make it|Everything fits/, {}, { timeout: ANSWERED })
+    await screen.findByText(/ won’t make it$|Everything fits/, {}, { timeout: ANSWERED })
     client.setQueryData(["triage"], {
       late: { "Late report": 2 },
       late_ids: [report],
@@ -246,9 +246,9 @@ describe("what gives when it can't all fit", () => {
   it("says so when nothing it tried would help, and where to go from there", async () => {
     await friday.planned()
     const { client } = await openFriday("/?triage")
-    await screen.findByText(/h of work won’t make it|Everything fits/, {}, { timeout: ANSWERED })
+    await screen.findByText(/ won’t make it$|Everything fits/, {}, { timeout: ANSWERED })
     client.setQueryData(["triage"], { late: { "brain dump study": 2 }, options: [] }) // the answer the notes saw
-    expect(await screen.findByText("2.0 h of work won’t make it")).toBeTruthy()
+    expect(await screen.findByText("brain dump study won’t make it")).toBeTruthy()
     expect(screen.queryByText("Pick what gives")).toBeNull()
     expect(screen.getByText("Nothing to pick")).toBeTruthy()
     expect(screen.getAllByRole("status").find((e) => e.textContent?.startsWith("Nothing Friday tried"))?.textContent).toMatch(/^Nothing Friday tried gets this done in time: .* In the Inbox, leave it late, move its due or drop it\.$/)
@@ -330,7 +330,7 @@ describe("Ask", () => {
     expect(screen.getByText(/wants to$/)).toBeTruthy()
     const movie = screen.getByRole("button", { name: /Add Movie night on the calendar/ })
     const moon = screen.getByRole("button", { name: /Move the moon/ })
-    expect(within(movie).getByRole("checkbox").getAttribute("aria-checked")).toBe("true")
+    expect(movie.getAttribute("aria-pressed")).toBe("true")
     expect(moon.hasAttribute("disabled")).toBe(true)
     expect(screen.getByText("Nothing is called the moon")).toBeTruthy()
     expect((await screen.findAllByText(/Checking whether you have time…|you have time|late/)).length).toBeGreaterThan(0)

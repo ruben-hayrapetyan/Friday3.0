@@ -81,7 +81,8 @@ describe("every screen (the whole app's source)", () => {
   })
   it("no text is under 11px", () => {
     const small = lines.filter(({ line }) => {
-      const sizes = [...line.matchAll(/fontSize: ?([\d.]+)\b|font-size: ?([\d.]+)px/g)].map((m) => Number(m[1] ?? m[2]))
+      // the shorthand's size too (23 Dec, the audit: a heading in Setup at `font: 600 10.5px`)
+      const sizes = [...line.matchAll(/fontSize: ?([\d.]+)\b|font-size: ?([\d.]+)px|\bfont: ?["`]?[^;"`]*?([\d.]+)px/g)].map((m) => Number(m[1] ?? m[2] ?? m[3]))
       return sizes.some((s) => s < 11)
     })
     expect(small.map((s) => s.at)).toEqual([])

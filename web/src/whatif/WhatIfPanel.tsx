@@ -252,7 +252,7 @@ export function WhatIfPanel() {
   )
 }
 
-const ICON: Record<string, string> = { add: "plus-circle", series_add: "repeat", edit: "pencil-simple", pin: "arrows-out-cardinal", unpin: "push-pin-slash", skip: "x-circle", drop: "trash", shove: "hand-palm", rule_add: "list-checks", day_override: "calendar-dots", repeat: "repeat", series_edit: "repeat", series_delete: "trash" }
+const ICON: Record<string, string> = { add: "plus-circle", series_add: "repeat", edit: "pencil-simple", pin: "arrows-out-cardinal", unpin: "push-pin-slash", skip: "x-circle", drop: "trash", shove: "hand-palm", rule_add: "list-checks", day_override: "calendar-dots", repeat: "repeat", series_edit: "repeat", series_delete: "trash", event_choice: "calendar-check", event_keep: "calendar-check" }
 
 function Line({ icon, ink, children }: { icon: string; ink: string; children: React.ReactNode }) {
   return (
@@ -263,11 +263,15 @@ function Line({ icon, ink, children }: { icon: string; ink: string; children: Re
   )
 }
 
+const CHOSEN: Record<string, string> = { going: "Go to an event", through: "Work through an event", skip: "Skip an event" }
+
 /** A change in words before the server has said it. */
 function describe(c: Change): string {
   const input = c.input as Record<string, unknown>
   const named = (input.text ?? input.title) as string | undefined
   const when = typeof input.start === "string" ? ` · ${dayLabel(input.start.slice(0, 10))}, ${clockTime(input.start.slice(11, 16))}` : ""
   const verb: Record<string, string> = { add: "Add", series_add: "Add", edit: "Change", pin: "Move a block", unpin: "Let Friday place a block", skip: "Skip an event", drop: "Delete an item", shove: "Keep a stretch free", rule_add: "Rule:", day_override: "Change a day", repeat: "Make an event repeat", series_edit: "Change a repeat", series_delete: input.from_id ? "Delete a repeat, from one time on" : "Delete a repeat" }
+  if (c.command === "event_choice") return CHOSEN[String(input.choice)] ?? "Choose what you’ll do in an event’s time"
+  if (c.command === "event_keep") return input.going === false ? "Let Friday decide on an event" : CHOSEN.going
   return `${verb[c.command] ?? c.command}${named ? ` ${named}` : ""}${when}`
 }

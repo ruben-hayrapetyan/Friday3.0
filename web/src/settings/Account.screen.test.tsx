@@ -318,7 +318,7 @@ describe("Updates", () => {
     expect(await screen.findByText("Friday's site doesn't know this code")).toBeTruthy()
     expect(screen.getByText(/they may have removed it/)).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Stop being a test user" }))
-    expect(await screen.findByText("You're no longer a test user. You keep the version you have.")).toBeTruthy()
+    expect(await screen.findByText("You're no longer a test user. This version stays until you update.")).toBeTruthy()
     expect(screen.getByRole("textbox", { name: "Test user invite" })).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Undo" }))
     expect((await waitForSent("update_test_join")).body).toEqual({ code: "K7QF-29XM" })
@@ -344,10 +344,11 @@ describe("Updates", () => {
     expect(screen.getByText("Joined with an invite: this Mac has its own key")).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Stop being a test user" }))
     const asked = screen.getByRole("group", { name: "Stop being a test user?" })
-    expect(within(asked).getByText(/joining again takes a new invite/)).toBeTruthy()
+    // 23 Dec, the audit: "you keep the version you have", then everyone's, with a lower number, was offered in its place
+    expect(within(asked).getByText(/joining again takes a new invite. This version stays until you update/)).toBeTruthy()
     expect(sent.some((s) => s.name === "update_test_leave")).toBe(false) // not before you say so
     await user.click(within(asked).getByRole("button", { name: "Stop being a test user" }))
-    expect(await screen.findByText("You're no longer a test user. You keep the version you have.")).toBeTruthy()
+    expect(await screen.findByText("You're no longer a test user. This version stays until you update.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull() // the key can't come back
   })
 
@@ -423,7 +424,7 @@ describe("Updates", () => {
       const { user } = await openFriday("/settings/updates")
       await waitFor(() => expect(told()).toEqual(["atQuit"]))
       await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
-      expect(await screen.findByText("You're no longer a test user. You keep the version you have.")).toBeTruthy()
+      expect(await screen.findByText("You're no longer a test user. This version stays until you update.")).toBeTruthy()
       await user.click(await screen.findByRole("button", { name: "Undo" }))
       expect(await screen.findByText("Code K7QF-29XM")).toBeTruthy()
       expect((await waitForSent("update_test_join")).body).toEqual({ code: "K7QF-29XM" })

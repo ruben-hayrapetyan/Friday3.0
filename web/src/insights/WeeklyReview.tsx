@@ -245,6 +245,7 @@ function Week({ week }: { week: Full }) {
                 <button
                   key={f}
                   onClick={() => (setFeel(f), note({ week: week.start, feel: f }))}
+                  aria-pressed={feel === f}
                   className="fr-plain"
                   style={{
                     padding: "10px 6px",

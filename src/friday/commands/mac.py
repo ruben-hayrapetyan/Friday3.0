@@ -30,6 +30,7 @@ from friday.commands.eventwrites import (
     changed_meanwhile,
     deleted_meanwhile,
     event_body,
+    keep_description,
     land,
     let_go,
     mac_calendar_ids,
@@ -161,7 +162,8 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
         if job["op"] == "move":  # to another of the Mac's calendars; elsewhere: deleted here, made there (`moved`)
             to = job["calendar_id"] or ""
             moving.add(job["item_id"])
-            out.append(MacWriteOut(op="move", to=to, **where) if to in mac else MacWriteOut(op="delete", **where))
+            out.append(MacWriteOut(op="move", to=to, **where) if to in mac
+                       else MacWriteOut(op="delete", moving=True, **where))  # fmt: skip
         elif job["op"] in ("delete", "delete_from"):
             out.append(MacWriteOut(op=job["op"], **where))
         elif job["op"] == "repeat":
@@ -219,7 +221,7 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
     # what it made of it first, then done: a failure between leaves the change to be asked for again, not done with
     # the event's raw input still under its old id (which the next reading would take for gone)
     if job["op"] == "move":
-        moved(ctx, job, inp.event)
+        moved(ctx, job, inp.event, inp.notes)
     elif inp.event is not None and job["op"] in ("save", "repeat"):
         # repeating now, this time's id carries its start, as every occurrence's does: the raw input takes it
         if job["item_id"] in event_links(ctx.conn, ctx.user_id):
@@ -238,10 +240,10 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
     return Changed(message=said.get(job["op"], "Deleted from your calendar"))
 
 
-def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None) -> None:
+def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None, description: str | None = None) -> None:
     """A move the Mac app made (commands/moving.py): on another of the Mac's calendars, the event's record moves with
     it (its id there) and takes it as it now is; deleted from the Mac's to go to Google's or only Friday, it lands
-    there (`eventwrites.land`)."""
+    there (`eventwrites.land`) with its `description`, which Friday doesn't otherwise read from the Mac."""
     link = event_links(ctx.conn, ctx.user_id).get(job["item_id"])
     if link is None:
         return
@@ -257,6 +259,8 @@ def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None) -> None:
             posted[link.calendar_id] = [e for e in posted[link.calendar_id] if e.get("id") != link.event_id]
         put(ctx, "mac_events", with_event(posted, to, shaped))
     else:
+        if (item := load_item(ctx.conn, job["item_id"], ctx.user_id)) is not None:
+            keep_description(ctx.conn, item, {"description": description})
         land(ctx.conn, job["item_id"], link, to, ctx.now_utc, ctx.user_id)
 
 
@@ -490,6 +494,8 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["recurrence"] = e.rule  # kept with the event, read as Google's is (commands/fetching.py)
     if e.series and e.series_start:
         shaped["seriesStart"] = {when: e.series_start}  # where its rule counts from (commands/ahead.from_mac)
+    if e.series and e.zone:
+        shaped["start"]["timeZone"] = e.zone  # as Google names it: whose clock its rule is in
     if e.free:
         shaped["transparency"] = "transparent"
     if e.declined:

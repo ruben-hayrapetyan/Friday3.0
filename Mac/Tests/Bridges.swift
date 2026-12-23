@@ -44,6 +44,19 @@ func onAnotherCalendar() {
 func calendarTests() {
     let store = EKEventStore()
 
+    test("a repeat says whose clock it keeps, for its days far ahead (24 Dec)") {
+        let nine = gregorian("Asia/Tokyo").date(from: DateComponents(year: 2026, month: 10, day: 19, hour: 9))!
+        let standup = madeUp(store, "Standup", nine, nine.addingTimeInterval(3600))
+        standup.timeZone = TimeZone(identifier: "Asia/Tokyo")
+        check(MacPayload.event(standup)?["zone"] == nil, "once: its moment says it all")
+        standup.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil))
+        check(MacPayload.event(standup)?["zone"] as? String == "Asia/Tokyo", "its own zone: \(MacPayload.event(standup) ?? [:])")
+        standup.timeZone = nil
+        check(MacPayload.event(standup)?["zone"] == nil, "one that keeps the time wherever you are has none")
+        standup.isAllDay = true
+        check(MacPayload.event(standup)?["zone"] == nil, "nor has a whole day")
+    }
+
     test("a whole day of a repeat is the same event in every time zone (23 Dec)") {
         let midnight = { (zone: String) in gregorian(zone).date(from: DateComponents(year: 2026, month: 10, day: 23))! }
         let ids = ["America/New_York", "America/Chicago", "Europe/Vienna", "Asia/Tokyo", "UTC"].map {
@@ -156,6 +169,16 @@ func calendarTests() {
               "the event it made or moved: \(String(describing: answer))")
         check(looked == ["ABC@1792764000 on work"], "looked for where it put it: \(looked)")
         check(MacWriter.again(5, made: made, find: { _, _ in nil }) == nil, "gone since: made afresh")
+    }
+
+    test("an event moved off the Mac brings its description along; one deleted says nothing of it (24 Dec)") {
+        let event = madeUp(store, "Dentist", Date(timeIntervalSince1970: 1_792_764_000), Date(timeIntervalSince1970: 1_792_767_600))
+        event.notes = "Join: https://meet.example/abc"
+        check(MacWriter.leaving(event, job: ["op": "delete", "moving": true])["notes"] as? String == "Join: https://meet.example/abc", "moved: sent back")
+        check(MacWriter.leaving(event, job: ["op": "delete", "moving": false]).isEmpty, "deleted: its words stay on the Mac")
+        check(MacWriter.leaving(event, job: ["op": "delete"]).isEmpty, "an older Friday, which doesn't ask")
+        event.notes = nil
+        check(MacWriter.leaving(event, job: ["op": "delete", "moving": true]).isEmpty, "none to send")
     }
 
     test("the calendars allowed later, in System Settings, are read then (23 Dec)") {

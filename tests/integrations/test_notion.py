@@ -13,7 +13,7 @@ from friday.integrations.base import ConnectorError
 from friday.integrations.sync import local_due
 from tests.commands.helpers import new_app
 from tests.integrations.contract import World
-from tests.integrations.fake_notion import HARNESS, ME, STATUS, FakeNotion, notion_date, rich
+from tests.integrations.fake_notion import HARNESS, ME, SOURCES, STATUS, FakeNotion, notion_date, rich
 from tests.integrations.odd import odd
 
 
@@ -242,3 +242,55 @@ def test_a_service_without_lists_has_nothing_to_choose(world: World, monkeypatch
         world.app.do("integration_lists", id=out["source"]["id"])
     with pytest.raises(FieldError, match="no lists"):
         world.app.do("integration_list_set", id=out["source"]["id"], list="x", on=False)
+
+
+def test_a_status_says_done_before_a_checkbox_that_is_about_something_else() -> None:
+    """23 Dec, the audit: a list with a Status and one checkbox, "Important", took Important for done: finishing a
+    to-do here ticked Important in Notion, and pages whose Status was Complete came in as open."""
+    status = {"type": "status", "status": STATUS}
+    title, box = {"type": "title"}, {"type": "checkbox"}
+    assert notion.done_of({"T": title, "Important": box, "Status": status}).prop == "Status"  # type: ignore[union-attr]
+    assert notion.done_of({"T": title, "Done": box, "Status": status}).prop == "Done"  # type: ignore[union-attr]
+    assert notion.done_of({"T": title, "Bought": box}).prop == "Bought"  # type: ignore[union-attr]  # nothing else says it
+
+
+def test_a_person_column_added_since_doesnt_finish_what_the_list_brought(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23 Dec, the audit: it made the list a team's, which starts off: no longer read, its to-dos were taken as done."""
+    world.fake.add("Write", "2026-10-22")
+    source = world.connect()
+    world.sync()
+    tasks = SOURCES["ds-tasks"]
+    column = {"Assignee": {"id": "a9", "type": "people", "people": {}}}
+    monkeypatch.setitem(SOURCES, "ds-tasks", tasks | {"properties": tasks["properties"] | column})
+    world.sync()
+    world.sync()
+    assert [i["title"] for i in world.items()] == ["Write"]
+    lists = {t["name"]: t["on"] for t in world.app.do("integration_lists", id=source)}
+    assert lists["Tasks"] is True, "a list you had on was switched off by a new column"
+
+
+def test_a_list_unshared_since_leaves_its_to_dos_open(world: World) -> None:
+    world.fake.add("Write", "2026-10-22")
+    world.fake.add("Plan launch", "2026-10-23", source="ds-projects", status=1)
+    world.connect()
+    world.sync()
+    world.fake.shared.remove("ds-projects")
+    world.sync()
+    assert {i["title"] for i in world.items()} == {"Write", "Plan launch"}, "not read, so nothing says it was done"
+
+
+def test_a_list_switched_off_while_notion_is_read_keeps_its_to_dos(world: World) -> None:
+    """23 Dec, the audit: the read under way brought them back in step, and the next one, without the list, marked them
+    done though they were open in Notion and you had said to keep them."""
+    world.fake.add("Write", "2026-10-22")
+    world.fake.add("Plan launch", "2026-10-23", source="ds-projects", status=1)
+    source = world.connect()
+    world.sync()
+    off = {"id": source, "list": "ds-projects", "on": False, "keep": True}
+    with world.while_reading(lambda: world.app.do("integration_list_set", **off)):
+        world.sync()
+    world.sync()
+    world.sync()
+    assert {i["title"] for i in world.items()} == {"Write", "Plan launch"}

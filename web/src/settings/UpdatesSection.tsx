@@ -78,7 +78,7 @@ function TestUserField({ status }: { status: UpdateStatus }) {
     const had = user?.device ? null : user?.code
     if (!(await act("update_test_leave"))) return
     // a code joins again; this Mac's own key doesn't (it takes a new invite), so leaving with one was asked first
-    toast({ message: "You're no longer a test user. You keep the version you have.", action: had ? { label: "Undo", run: () => void act("update_test_join", { code: had }) } : undefined })
+    toast({ message: "You're no longer a test user. This version stays until you update.", action: had ? { label: "Undo", run: () => void act("update_test_join", { code: had }) } : undefined })
   }
   return (
     <Field name="Test user" note={user ? "Test users get new versions before everyone else; while you're one, Friday looks every hour." : "Test users get new versions before everyone else. Open the invite you were sent, or paste it here."}>
@@ -95,7 +95,7 @@ function TestUserField({ status }: { status: UpdateStatus }) {
           </div>
           {asking && (
             <div className="fr-well" role="group" aria-label="Stop being a test user?" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px" }}>
-              <span>This Mac's key is forgotten, and joining again takes a new invite. You keep the version you have.</span>
+              <span>This Mac's key is forgotten, and joining again takes a new invite. This version stays until you update.</span>
               <span style={{ display: "flex", gap: 8 }}>
                 <button className="btn btn-primary" onClick={leave}>
                   Stop being a test user

@@ -52,6 +52,7 @@ export function TagsKinds() {
                   key={p.id}
                   onClick={() => edit({ id: a.id, color: p.id })}
                   aria-label={p.name}
+                  aria-pressed={p.id === hue}
                   title={p.name}
                   style={{ width: 22, height: 22, border: 0, borderRadius: 6, background: paintOf(p.id, light), boxShadow: p.id === hue ? "0 0 0 2px var(--color-bg), 0 0 0 3px var(--color-text)" : "none", cursor: "pointer" }}
                 />

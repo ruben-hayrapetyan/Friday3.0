@@ -2,7 +2,9 @@
 todoist-api-python uses it): open tasks from GET tasks in pages of up to 200 (`results`, `next_cursor`); a task's
 `due.date` is a day ("2026-11-20"), a local time ("2026-11-20T17:00:00") or UTC ("…Z"), its `deadline.date` a day,
 its `duration` an amount in minutes or days; done is POST tasks/{id}/close, open again POST tasks/{id}/reopen. A
-personal token from Todoist's Settings → Integrations → Developer, sent as a Bearer token."""
+personal token from Todoist's Settings → Integrations → Developer, sent as a Bearer token. A task in a shared project
+given to someone else (`responsible_uid`) isn't yours, so it stays out (23 Dec, the audit); GET user says which is
+you, asked only when a task is given to someone. That part is from the reference, never seen against the real API."""
 
 import os
 from typing import Any, ClassVar, Literal
@@ -24,6 +26,7 @@ class Todoist:
             raise ConnectorError("token", f"No Todoist token: copy yours from {TOKEN_PAGE}")
         base = os.environ.get("FRIDAY_API_TODOIST") or API  # another address: only a fake service, in system tests
         self.http = Http(self.name, base, {"Authorization": f"Bearer {token.strip()}"}, transport)
+        self.others: set[str] = set()  # tasks given to someone else, as last read
 
     def check(self) -> str:
         """Todoist's API has no "who am I": one project read proves the token (Doist's SDK lists no user call)."""
@@ -38,7 +41,24 @@ class Todoist:
                 raise ConnectorError("answer", "Todoist's list of tasks came back in a shape Friday doesn't know")
             return found["results"], found.get("next_cursor")
 
-        return [remote(t) for t in pages(page) if not t.get("checked") and not t.get("is_deleted")]
+        found = [t for t in pages(page) if not t.get("checked") and not t.get("is_deleted")]
+        me = self.my_id() if any(t.get("responsible_uid") for t in found) else None
+        self.others = {str(t["id"]) for t in found if me and str(t.get("responsible_uid") or me) != me}
+        return [remote(t) for t in found if str(t["id"]) not in self.others]
+
+    def my_id(self) -> str | None:
+        """You, for telling your tasks from the others' in a shared project; None when Todoist won't say (then every
+        task comes in, as before)."""
+        try:
+            me = self.http.json("GET", "/user")
+        except ConnectorError as error:
+            if error.problem in ("access", "answer"):
+                return None
+            raise
+        return str(me["id"]) if isinstance(me, dict) and me.get("id") else None
+
+    def unsaid(self, missing: set[str]) -> set[str]:
+        return missing & self.others  # given to someone else since: not done
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         self.http.call("POST", f"/tasks/{external_id}/{'close' if op == 'done' else 'reopen'}")

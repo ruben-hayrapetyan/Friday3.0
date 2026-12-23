@@ -80,7 +80,7 @@ class FakeAsana(FakeService):
         return httpx.Response(404, json={"errors": [{"message": f"No matching route for request: {method} {path}"}]})
 
 
-def _move(fake: FakeAsana, gid: str, due: str) -> None:
+def _move(fake: FakeAsana, gid: str, due: str | None) -> None:
     fake.tasks[gid].update(asana_due(due))
 
 
@@ -92,6 +92,7 @@ HARNESS = Harness(
     move=_move,
     rename=lambda fake, gid, title: fake.tasks[gid].update(name=title),
     finish=lambda fake, gid: fake.tasks[gid].update(completed=True),
+    open_again=lambda fake, gid: fake.tasks[gid].update(completed=False),
     is_done=lambda fake, gid: fake.tasks[gid]["completed"],
     two_way=True,
     lengths=False,

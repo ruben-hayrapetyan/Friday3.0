@@ -14,6 +14,7 @@ from friday.api.commands import (
     PaceSaveInput,
     SettingsSetInput,
 )
+from friday.commands.ai_command import AiCommand
 from friday.commands.calendars import reread_calendars
 from friday.commands.registry import Ctx, command
 from friday.core.calendars import CategorySettings, compiled
@@ -70,11 +71,13 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
         value = ctx.settings["pace"].model_dump() | value  # "easier on Saturdays" keeps the default pace
     if inp.key == "llm" and isinstance(value, dict):
         # A change to the AI changes only what it names: the daily limit set alone keeps the provider (28 Oct). A
-        # different provider brings its own models, unless the change names them: Claude's don't run on OpenAI.
+        # different provider brings its own models and address, unless the change names them: Claude's don't run on
+        # OpenAI, and OpenAI isn't at the last one's address (23 Dec, the audit: it was asked there, with its key).
         now = ctx.settings["llm"].model_dump()
         if value.get("provider", now["provider"]) != now["provider"]:
-            del now["model"], now["small_model"]
+            del now["model"], now["small_model"], now["base_url"]
         value = now | value
+        AiCommand(ctx.conn, ctx.user_id).ask_now()  # what waits is read with the AI as it is now
     if inp.key == "sleep" and isinstance(value, dict) and ctx.settings["sleep"] is not None:
         # "bed by 11 on weeknights": the nights and times named change, the rest stay (27 Oct).
         now = to_json("sleep", ctx.settings["sleep"])
@@ -301,7 +304,7 @@ def pace_save(ctx: Ctx, inp: PaceSaveInput) -> Changed:
     )
 
 
-@command("pace_delete")
+@command("pace_delete", affects_plan=True)  # days that used it go back to the default
 def pace_delete(ctx: Ctx, inp: PaceDeleteInput) -> Changed:
     """Delete a saved pace (not the default, nor the one in use)."""
     paces = dict(ctx.settings["paces"])

@@ -496,7 +496,7 @@ describe("what needs you", () => {
 })
 
 describe("what needs you, softly", () => {
-  it("says Friday is replanning, then what slips past its due, with the options", async () => {
+  it("says Friday is replanning, then what slips past its due, with the way to it", async () => {
     const due = `${addDays(await today(), 1)}T10:00`
     await friday.c("add", { title: "Reading response, long", when: "window", due, amount: "fixed", duration_min: 3000, firmness: "soft" })
     await openFriday("/")
@@ -510,8 +510,10 @@ describe("what needs you, softly", () => {
     const list = pill.parentElement as HTMLElement
     const item = (await within(list).findAllByRole("button", { name: /Reading response, long/ })).filter((b) => b !== pill)[0]
     expect(item.textContent).toMatch(/not planned|planned about/)
-    await user.click(within(list).getAllByRole("button", { name: "See options" })[0])
-    expect(await screen.findByRole("dialog")).toBeTruthy()
+    // to the to-do, not what gives, which said "Everything fits" of soft work (23 Dec, the audit)
+    await user.click(within(list).getByRole("button", { name: /^(Open it|See them)$/ }))
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/todo/))
+    expect(screen.queryByRole("dialog")).toBeNull()
     const slipping = await friday.q<Schemas["StatusOut"]>("status")
     for (const i of slipping.slipping ?? []) await friday.c("drop", { id: i.item_id })
   })

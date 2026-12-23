@@ -1851,6 +1851,27 @@ await test("timed: oldest first, in one minute what was started alongside first;
     check(bank.lengthAt == "2026-10-19T09:35", "its 15m ran out at 9:35: \(String(describing: bank.lengthAt))")
 }
 
+await test("timed: one just started reads 0:00, and the same as the Mac's after (24 Dec)") {
+    let told = snapshotOf(changed { $0["timer"] = ["item_id": 1, "title": "History essay", "started": "2026-10-19T09:39",
+                                                   "began": "2026-10-19T13:39:40Z", "minutes": 0, "elapsed_s": 0] })
+    check(told.timed(at: at93947).map(\.ranSeconds) == [7], "from its second: \(told.timed(at: at93947).map(\.ranSeconds))")
+    check(told.timed(at: at93947.addingTimeInterval(-30)).map(\.ranSeconds) == [0], "a clock a little behind the Mac's: never less than none")
+    check(told.timed(at: at93947).first?.started == "2026-10-19T09:39", "said to the minute, as before")
+    let older = snapshotOf(changed { $0["timer"] = ["item_id": 1, "title": "History essay", "started": "2026-10-19T09:39", "minutes": 0] })
+    check(older.timed(at: at93947).map(\.ranSeconds) == [47], "a Mac that doesn't say: from the minute")
+}
+
+await test("timed: Start on the phone counts from the tap, and a start you set from its minute (24 Dec)") {
+    let (phone, _) = await linked()
+    Clock.hold(at93947)
+    defer { Clock.hold(nil) }
+    await phone.start(5, "Call the bank")
+    check(phone.shown?.timed(at: at93947).map(\.ranSeconds) == [0], "0:00 at once: \(String(describing: phone.shown?.timed(at: at93947)))")
+    check(phone.shown?.timed(at: at93947.addingTimeInterval(65)).map(\.ranSeconds) == [65], "and 1:05 after 65 seconds")
+    await phone.startedAt(5, at: "2026-10-19T09:30")
+    check(phone.shown?.timed(at: at93947).map(\.ranSeconds) == [587], "from 9:30 sharp, once you say so")
+}
+
 await test("timed: one that fills free time has no length, so nothing left and nothing over; none when nothing's timed") {
     let open = snapshotOf(changed { json in
         json["todos"] = (json["todos"] as! [[String: Any]]).map { t in var t = t; if t["id"] as? Int == 1 { t["amount"] = "open" }; return t }

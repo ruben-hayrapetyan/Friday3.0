@@ -71,6 +71,14 @@ class LlmSettings(Model):
         return url
 
     @model_validator(mode="after")
+    def an_address_only_where_one_is_given(self) -> "LlmSettings":
+        """OpenAI, Gemini and Grok are asked at their own: an address left from the service before them sent them its
+        requests and their key, and the page shows none for them (23 Dec, the audit)."""
+        if self.provider in ("openai", "gemini", "grok"):
+            self.base_url = None
+        return self
+
+    @model_validator(mode="after")
     def models_of_the_provider(self) -> "LlmSettings":
         """Another provider's model names, kept after a switch, become this one's own (or none, to choose from its
         list): a provider set alone (friday.toml) still reads with models it has. Names you gave are left as given; one

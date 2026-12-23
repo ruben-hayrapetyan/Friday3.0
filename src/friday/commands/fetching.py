@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from friday.commands import ahead
+from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
 from friday.commands.mail import read_mail
@@ -20,7 +21,7 @@ from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
-from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, out_of_credit, status_of
+from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, out_of_credit, status_of
 from friday.core.settings import minutes_of, to_json
 from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.ingest import extract, ics, llm
@@ -51,9 +52,11 @@ def sync(
     feeds_from_config(conn, settings, user_id)
     # What you uploaded first: you're waiting on it (30 Oct: a syllabus uploaded in setup waited five minutes behind
     # a new user's first read of every calendar on the Mac).
-    made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     forced = kv_get(conn, "sync_now", None, user_id) is not None
     conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'sync_now'", [user_id])
+    if forced:  # you asked, so the AI's command is asked too, though it didn't answer minutes ago
+        AiCommand(conn, user_id).ask_now()
+    made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND enabled = 1 AND kind = 'ics'", [user_id]):
         last = parse_utc(source["last_sync_utc"]) if source["last_sync_utc"] else None
         if forced or last is None or now_utc - last >= settings["ingest"].poll_min:
@@ -68,38 +71,80 @@ def sync(
     if forced or kv_get(conn, "mac_sync_now", None, user_id) is not None:
         conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'mac_sync_now'", [user_id])
         made += read_mac(conn, settings, now_utc, user_id, client)
-    if settings["gmail"].enabled and (forced or due(conn, "gmail", settings, now_utc, user_id)):
-        # Each account that lets Friday read its mail, into a source of its own; one failing leaves the others.
-        mail_apis = google_auth.per_account(mail, folder, google_auth.gmail, (google_auth.GMAIL_SCOPE,))
-        for account, api in mail_apis.items():
-            read_mail(conn, settings, now_utc, user_id, api, account)
-        # Each Gmail read with an app password (8 Nov): no Google Cloud project, so anyone's.
-        for address, password in (imap_mail.accounts() if mail is None else {}).items():
-            if address not in mail_apis:
-                service = imap_mail.ImapService(address, password)
-                try:
-                    read_mail(conn, settings, now_utc, user_id, lambda s=service: s, address)
-                finally:
-                    service.close()
-        # Outlook by Microsoft's sign-in (C109), each a source of its own; renewed tokens kept again
-        for box in outlook.accounts() if mail is None else []:
-            keep = lambda token, a=box.address: outlook.keep(a, token)  # noqa: E731
-            today = planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start))
-            load = lambda a=box.address: next((b.tokens for b in outlook.accounts() if b.address == a), "")  # noqa: E731
-            graph = outlook.GraphMailService(box.tokens, {"_keep": keep, "_load": load}, today=today)
-            read_mail(conn, settings, now_utc, user_id, lambda s=graph: s, box.address, "mail", outlook.NAME)
-        # iCloud Mail, Yahoo, Fastmail and other mail by app password (C99), each a source of its own
-        for box in imap_any.accounts() if mail is None else []:
-            other = imap_any.AnyImapService(box.provider, box.address, box.password, box.host)
-            label = imap_any.PROVIDERS[box.provider].name
-            try:
-                read_mail(conn, settings, now_utc, user_id, lambda s=other: s, box.address, "mail", label)
-            finally:
-                other.close()
+    read_mailboxes(conn, settings, now_utc, user_id, mail, folder, forced)
     made += extract_pending(conn, settings, now_utc, user_id, client)
     # What waits is checked again each pass, read or not: something you added since may be what it proposes.
     set_aside_waiting(conn, settings, user_id, now_utc, write_raw(conn))
     return made
+
+
+def read_mailboxes(
+    conn: sqlite3.Connection,
+    settings: dict,
+    now_utc: int,
+    user_id: int,
+    mail: Any | None,
+    folder: Path | None,
+    forced: bool,
+) -> None:
+    """Each mailbox that's due into a source of its own; one failing leaves the others, and so does one removed while
+    they're read (each is asked for again just before its turn: 23 Dec, the audit, Remove was undone by the reading
+    under way). "Read my Gmail" is Google's connection's alone: the others are read until you remove them (as the
+    audit found, it stopped them all while their boxes said Reading)."""
+    google = google_auth.per_account(mail, folder, google_auth.gmail, (google_auth.GMAIL_SCOPE,))
+    on = settings["gmail"].enabled
+    every = settings["ingest"].poll_min
+
+    def wanted(account: str, kind: str = "gmail") -> bool:
+        return forced or mailbox_due(conn, user_id, kind, account, now_utc, every)
+
+    # Each Google account that lets Friday read its mail
+    for account, api in google.items() if on else ():
+        if not wanted(account):
+            continue
+        if mail is not None or folder is None or account in google_auth.tokens(folder):
+            read_mail(conn, settings, now_utc, user_id, api, account)
+    if mail is not None:
+        return
+    # Each Gmail read with an app password (8 Nov): no Google Cloud project, so anyone's.
+    for address, password in imap_mail.accounts().items():
+        if (on and address in google) or not wanted(address) or address not in imap_mail.accounts():
+            continue
+        service = imap_mail.ImapService(address, password)
+        try:
+            read_mail(conn, settings, now_utc, user_id, lambda s=service: s, address)
+        finally:
+            service.close()
+    # Outlook by Microsoft's sign-in (C109), each a source of its own; renewed tokens kept again
+    for box in outlook.accounts():
+        if not wanted(box.address, "mail") or box.address not in {b.address for b in outlook.accounts()}:
+            continue
+        keep = lambda token, a=box.address: outlook.renewed(a, token)  # noqa: E731
+        today = planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start))
+        load = lambda a=box.address: next((b.tokens for b in outlook.accounts() if b.address == a), "")  # noqa: E731
+        graph = outlook.GraphMailService(box.tokens, {"_keep": keep, "_load": load}, today=today)
+        read_mail(conn, settings, now_utc, user_id, lambda s=graph: s, box.address, "mail", outlook.NAME)
+    # iCloud Mail, Yahoo, Fastmail and other mail by app password (C99), each a source of its own
+    for box in imap_any.accounts():
+        if not wanted(box.address, "mail") or box.address not in {b.address for b in imap_any.accounts()}:
+            continue
+        other = imap_any.AnyImapService(box.provider, box.address, box.password, box.host)
+        label = imap_any.PROVIDERS[box.provider].name
+        try:
+            read_mail(conn, settings, now_utc, user_id, lambda s=other: s, box.address, "mail", label)
+        finally:
+            other.close()
+
+
+def mailbox_due(conn: sqlite3.Connection, user_id: int, kind: str, account: str, now_utc: int, every: int) -> bool:
+    """Whether one mailbox is read now: never read yet, back, asked for again, or `every` minutes since. Each by its
+    own source (23 Dec, the audit: other mail was read every minute, as only Gmail's sources were looked at)."""
+    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = ?", [user_id, kind]):
+        config = json.loads(source["config"] or "{}")
+        if config.get("account", google_auth.LEGACY) == account:
+            last, back = source["last_sync_utc"], bool(config.get("account_removed"))
+            return back or bool(source["enabled"] and (last is None or now_utc - parse_utc(last) >= every))
+    return True
 
 
 def due(conn: sqlite3.Connection, kind: str, settings: dict, now_utc: int, user_id: int) -> bool:
@@ -148,7 +193,11 @@ def read_calendars(
     """The calendars you switched on (`gcal.read` only picks the first ones), each through its own account, from
     yesterday as far ahead as the allocator plans: a paper due in five weeks on Canvas is paced from now, not found
     two weeks before it's due."""
+    connected = google_auth.tokens(folder) if folder is not None else {}
     listed, services, broken = list_calendars(conn, apis, user_id, folder)
+    if connected:  # an account removed while they were listed stays removed (23 Dec, the audit)
+        gone = connected.keys() - google_auth.tokens(folder).keys()
+        listed = [c for c in listed if c.get("account", google_auth.LEGACY) not in gone]
     kv_set(conn, "google_calendars", listed, user_id)
     seed_calendars(conn, settings["gcal"], listed, user_id, now_utc)
     owners = {c["id"]: c.get("account", google_auth.LEGACY) for c in listed}
@@ -394,8 +443,9 @@ def read_feed(
     return take(conn, source, read, settings, now_utc, user_id, None, client)
 
 
-# The AI answered: what kept your uploads waiting is over. (A mailbox's error is its own reading's to clear.)
-ANSWERS = "UPDATE sources SET last_error = NULL WHERE id = ? AND kind = 'upload'"
+# The AI answered: what kept an upload or a mailbox's messages waiting is over. (One that can't be reached has
+# failures, and keeps its own reason until it's read.)
+ANSWERS = "UPDATE sources SET last_error = NULL WHERE id = ? AND failures = 0"
 
 
 def extract_pending(
@@ -414,7 +464,10 @@ def extract_pending(
         f"WHERE r.user_id = ? AND r.status = 'new' AND s.kind IN ({', '.join('?' for _ in kinds)}) ORDER BY r.id",
         [user_id, *kinds],
     )
-    if not pending:
+    command = AiCommand(conn, user_id)
+    if kinds == ("upload",):  # what the command failed on waits behind everything else (commands/ai_command.py)
+        pending = [r for r in pending if not command.failed_before(r["id"])]
+    if not pending or now_utc < command.next:
         return 0
     client = client or llm.client(settings["llm"])
     if client is None:
@@ -427,7 +480,7 @@ def extract_pending(
     today = planning_date(now_utc, tz, minutes_of(settings["time"].day_start))
     areas, presets = list(area_names(conn, user_id).values()), list(settings["presets"])
     made = 0
-    for r in pending:
+    for r in command.in_line(pending):
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
             break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget
@@ -444,7 +497,8 @@ def extract_pending(
                 settings["notes"],
             )
         except Exception as error:
-            if provider_down(error):  # every input would fail the same way; they wait, the source shows why
+            own = isinstance(error, llm.CommandFailed) and command.failed_on(r["id"], now_utc)
+            if provider_down(error) and not own:  # every input would fail the same way; they wait, the source shows why
                 why = kept(error, "The AI")
                 if status_of(error) in (401, 403):  # where the key came from is what to check
                     where = llm.key_source(settings["llm"].provider)[1]
@@ -452,10 +506,13 @@ def extract_pending(
                     why = f"The AI refused the key from {where} ({status_of(error)}). {fix}"
                 conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, r["source_id"]])
                 break
-            failed = kept(error, "The AI")
+            failed = once(kept(error, "The AI"))  # nothing tries it again by itself: "Read again" does
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
+            if own:
+                break  # the command isn't asked again for a while
             conn.execute(ANSWERS, [r["source_id"]])
             continue
+        command.answered()
         record_spend(conn, user_id, today.isoformat(), tokens)
         conn.execute(ANSWERS, [r["source_id"]])
         batch = f"{r['title'] or 'document'} {uuid.uuid4().hex[:6]}" if syllabus else None
@@ -490,6 +547,8 @@ def provider_down(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     unreachable = type(error).__name__ in ("APIConnectionError", "APITimeoutError")
     about_model = status in (400, 404) and "model" in str(error)  # a retired model, or a request it won't take
+    if isinstance(error, llm.CommandFailed):  # its limit reached, signed out, too slow (23 Dec, the audit)
+        return True
     unpaid = out_of_credit(status, str(error))  # it reads the mail once the account is topped up
     return unreachable or about_model or unpaid or status in (401, 403, 429) or (status or 0) >= 500
 

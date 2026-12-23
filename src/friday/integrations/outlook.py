@@ -6,6 +6,7 @@ the AI reading, your Inbox) is Gmail's (commands/mail.py). Nothing is marked rea
 
 Each mailbox signed in is kept in secrets.toml as `[outlook_mail]`, `[outlook_mail_2]`…: its address and its tokens."""
 
+import itertools
 import json
 import os
 import tomllib
@@ -14,10 +15,10 @@ from datetime import date
 from typing import Any
 
 from friday.core.paths import secrets_path
-from friday.integrations.base import ConnectorError, Http, Transport
+from friday.integrations.base import ConnectorError, Http, Transport, pages
 from friday.integrations.microsoft import API, AUTHORITY, client_id
 from friday.integrations.oauth import Provider, Session
-from friday.sync.gmail import MAX_BODY_CHARS, MAX_PDF_BYTES, Mail, Pdf, strip_html
+from friday.sync.gmail import MAX_BODY_CHARS, MAX_PDF_BYTES, PAGE, Mail, Pdf, is_pdf, strip_html
 from friday.sync.imap_any import since_of
 
 SECTION = "outlook_mail"
@@ -54,18 +55,34 @@ class GraphMailService:
         return found
 
     def message_ids(self, query: str, limit: int) -> list[tuple[str, str]]:
-        """(message, thread) of the inbox's newest `limit` messages since the query's day, newest first."""
+        """(message, thread) of the inbox's newest `limit` messages since the query's day, newest first, however many
+        pages they come in."""
         since = since_of(query, self.today).isoformat()
-        found = self.http.json("GET", "/me/mailFolders/inbox/messages", params={
-            "$filter": f"receivedDateTime ge {since}T00:00:00Z", "$orderby": "receivedDateTime desc",
-            "$top": limit, "$select": "id,conversationId"})  # fmt: skip
-        listed = (found or {}).get("value")
-        if not isinstance(listed, list):
-            raise ConnectorError("answer", "Outlook's list of mail came back in a shape Friday doesn't know")
-        return [(str(m["id"]), str(m.get("conversationId") or m["id"])) for m in listed[:limit]]
+        first = {"$filter": f"receivedDateTime ge {since}T00:00:00Z", "$orderby": "receivedDateTime desc",
+                 "$top": min(limit, PAGE), "$select": "id,conversationId"}  # fmt: skip
+
+        def page(following: str | None) -> tuple[list[Any], str | None]:
+            url, asked = (following, {}) if following else ("/me/mailFolders/inbox/messages", {"params": first})
+            found = self.http.json("GET", url, **asked)
+            if not isinstance((found or {}).get("value"), list):
+                raise ConnectorError("answer", "Outlook's list of mail came back in a shape Friday doesn't know")
+            return found["value"], found.get("@odata.nextLink")
+
+        listed = itertools.islice(pages(page), limit)
+        return [(str(m["id"]), str(m.get("conversationId") or m["id"])) for m in listed]
+
+    def one(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
+        """A message, or part of one; LookupError when it's been deleted."""
+        found = self.http.call("GET", path, allow=(404, 410), **({"params": params} if params else {}))
+        if found.status_code in (404, 410):
+            raise LookupError(f"{NAME} no longer has that message")
+        try:
+            return found.json() or {}
+        except ValueError as error:
+            raise ConnectorError("answer", f"{NAME} answered with something Friday can't read") from error
 
     def read(self, message_id: str) -> Mail:
-        m = self.http.json("GET", f"/me/messages/{message_id}", params={"$select": (
+        m = self.one(f"/me/messages/{message_id}", {"$select": (
             "subject,from,toRecipients,receivedDateTime,body,hasAttachments,internetMessageHeaders")})  # fmt: skip
         sender = str(((m.get("from") or {}).get("emailAddress") or {}).get("address") or "").lower()
         to = ", ".join(str((r.get("emailAddress") or {}).get("address") or "") for r in m.get("toRecipients") or [])
@@ -77,24 +94,28 @@ class GraphMailService:
         }
         pdfs: list[Pdf] = []
         names: list[str] = []
+        left_out: list[str] = []
         if m.get("hasAttachments"):
-            listed = self.http.json("GET", f"/me/messages/{message_id}/attachments",
-                                    params={"$select": "id,name,contentType,size"})  # fmt: skip
-            for a in (listed or {}).get("value") or []:
-                names.append(str(a.get("name") or ""))
-                if a.get("contentType") == "application/pdf" and int(a.get("size") or 0) <= MAX_PDF_BYTES:
-                    pdfs.append(Pdf(str(a["id"]), str(a.get("name") or "attachment.pdf")))
+            listed = self.one(f"/me/messages/{message_id}/attachments", {"$select": "id,name,contentType,size"})
+            for a in listed.get("value") or []:
+                name = str(a.get("name") or "")
+                names.append(name)
+                if not is_pdf(a.get("contentType"), name):
+                    continue
+                if int(a.get("size") or 0) <= MAX_PDF_BYTES:
+                    pdfs.append(Pdf(str(a["id"]), name or "attachment.pdf"))
+                else:
+                    left_out.append(name or "attachment.pdf")
         subject = str(m.get("subject") or "")
         text = (f"From: {sender}\nTo: {to}\nDate: {m.get('receivedDateTime', '')}\nSubject: {subject}\n"
                 + (f"Attachments: {', '.join(n for n in names if n)}\n" if names else "")
                 + f"\n{body.strip()[:MAX_BODY_CHARS]}")  # fmt: skip
         bulk = "list-unsubscribe" in headers or headers.get("precedence", "").lower() in ("bulk", "list", "junk")
-        return Mail(message_id, sender, subject, text, pdfs, bulk)
+        return Mail(message_id, sender, subject, text, pdfs, bulk, left_out)
 
     def attachment(self, message_id: str, attachment_id: str) -> str:
         """The file as standard base64, as documents are stored."""
-        found = self.http.json("GET", f"/me/messages/{message_id}/attachments/{attachment_id}")
-        return str((found or {}).get("contentBytes") or "")
+        return str(self.one(f"/me/messages/{message_id}/attachments/{attachment_id}").get("contentBytes") or "")
 
     def close(self) -> None:
         pass
@@ -118,8 +139,18 @@ def accounts() -> list[Account]:
             if (k == SECTION or k.startswith(f"{SECTION}_")) and isinstance(v, dict) and v.get("tokens")]  # fmt: skip
 
 
+def renewed(address: str, tokens: str) -> None:
+    """A mailbox's renewed tokens, kept again unless it was removed meanwhile (23 Dec, the audit: they were kept as a
+    mailbox of their own, and Friday read it again)."""
+    from friday.sync.google_auth import SECRETS_HELD
+
+    with SECRETS_HELD:
+        if any(a.address == address.lower() for a in accounts()):
+            keep(address, tokens)
+
+
 def keep(address: str, tokens: str) -> None:
-    """A mailbox's tokens, kept (again, when renewed) under its section."""
+    """A mailbox's tokens, kept under its section."""
     from friday.commands.ai import toml_of
     from friday.sync.google_auth import SECRETS_HELD, write_private
 

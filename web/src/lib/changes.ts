@@ -67,13 +67,13 @@ const DID: Record<string, string> = {
   add: "added something", edit: "changed something", drop: "deleted something", done: "finished something",
   reopen: "opened something again", start: "started a timer", stop: "stopped a timer", log: "logged time",
   progress: "set how much is done", sitting_edit: "changed a timed sitting", sitting_delete: "deleted a timed sitting",
-  depend: "made one thing wait for another", undepend: "let something go ahead without waiting",
+  depend: "made one thing wait for another", undepend: "let something go ahead without waiting", go_on_without: "let to-dos go on without one they waited for",
   archived_restore: "brought back something archived", duplicates_merge: "merged duplicates", undo: "undid something",
   suggestion_accept: "accepted something from the Inbox", batch_accept: "accepted several things from the Inbox",
   template_apply: "made a project from a template", import_personal: "brought in your old lists",
   // where things go
   pin: "pinned a block", unpin: "unpinned a block", shove: "cleared some time", unshove: "gave time back",
-  pace: "changed the pace", pace_save: "changed a saved pace", day_override: "changed a day's limits",
+  pace: "changed the pace", pace_delete: "deleted a pace", pace_save: "changed a saved pace", day_override: "changed a day's limits",
   resolve: "let a locked block move", other_way_pick: "picked another way to plan", whatif_keep: "kept what you tried in What if",
   // events and repeats
   event_keep: "said whether you're going to an event", event_choice: "said what you'll do in an event's time",

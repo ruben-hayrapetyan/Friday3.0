@@ -99,9 +99,10 @@ HARNESS = Harness(
     token="lin_api_stand-in-not-a-real-key",  # not shaped like a real one: no scanner takes it for a leak
     fake=FakeLinear,
     add=lambda fake, title, due=None, minutes=None: fake.add(title, due),
-    move=lambda fake, issue, due: fake.issues[issue].update(dueDate=due[:10]),
+    move=lambda fake, issue, due: fake.issues[issue].update(dueDate=due and due[:10]),
     rename=lambda fake, issue, title: fake.issues[issue].update(title=title),
     finish=lambda fake, issue: _set_state(fake, issue, "st-done"),
+    open_again=lambda fake, issue: _set_state(fake, issue, "st-todo"),
     is_done=lambda fake, issue: fake.issues[issue]["state"]["type"] == "completed",
     two_way=True,
     lengths=False,

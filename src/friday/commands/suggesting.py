@@ -346,7 +346,9 @@ def made_item(conn: sqlite3.Connection, raw_id: int) -> dict[str, Any] | None:
     return found[0] if found else None
 
 
-def made_items(conn: sqlite3.Connection, raw_id: int, now_utc: int | None = None) -> list[dict[str, Any]]:
+def made_items(
+    conn: sqlite3.Connection, raw_id: int, now_utc: int | None = None, status: str = "todo"
+) -> list[dict[str, Any]]:
     """What the input made, or found already there: one set aside as the same as an item you had is that item, so
     the calendar moving its copy moves it (audit, 8 Nov: a second Dentist was added, the first kept). A repeat it made
     whole (a calendar link's) stands by its next time from `now_utc`: the first one's day passes, or you skip it, and
@@ -363,7 +365,7 @@ def made_items(conn: sqlite3.Connection, raw_id: int, now_utc: int | None = None
     whole = {i["series_id"] for i in found if i["repeats"] and i["series_id"] is not None}
     if now_utc is not None and whole:
         found = [feeds.next_time(conn, i, now_utc) if i["series_id"] in whole else i for i in found]
-    return [i for i in found if i["status"] == "todo"]
+    return [i for i in found if i["status"] == status]
 
 
 def same_kind(made: list[dict[str, Any]], fields: dict[str, Any]) -> dict[str, Any] | None:

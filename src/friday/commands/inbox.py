@@ -6,6 +6,7 @@ loop (`commands/fetching.py`), never in a request.
 import hashlib
 import json
 import re
+import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -30,6 +31,7 @@ from friday.api.commands import (
 from friday.api.types import Empty
 from friday.api.views import DocumentOut, InboxOut, SetAsideOut, SourceOut, SuggestionOut
 from friday.commands import copies
+from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import RESTORED, returning, set_aside_waiting
 from friday.commands.feeds import as_it_began, coming, follow
 from friday.commands.fields import require_item
@@ -186,6 +188,7 @@ def document_add(ctx: Ctx, inp: DocumentInput) -> Changed:
 
 def reading(ctx: Ctx, name: str, again: str = "", what_comes: str = "its suggestions come") -> str:
     """What happens to a document now: read within the minute, or what it waits for."""
+    AiCommand(ctx.conn, ctx.user_id).ask_now()
     why = waits_for(ctx)
     if why:
         return f"{name} waits to be read. {why}"
@@ -369,6 +372,12 @@ def apply(
         typed = keep.get("title") != json.loads(suggestion["input"]).get("title")  # a name you typed is yours
         if "title" in keep and not typed and not source_named_it(ctx, suggestion, item.title, target):
             del keep["title"]  # your name for it stays (9 Nov: "Chem 2090 Problem Set 11" became the mail's "PS11")
+        if suggestion["command"] == "edit" and is_todo_app(calendar):
+            # a to-do app owns these too (its docstring); your own notes on it stay yours, as a name you gave it does
+            keep |= {k: v for k, v in fields.items() if k == "firmness"}
+            had = source_said(ctx.conn, suggestion["raw_input_id"]).get("notes")
+            if "notes" in fields and (item.notes or "").strip() == (had or "").strip():
+                keep["notes"] = fields["notes"]
         if whole and suggestion["command"] == "edit" and began.get("every"):  # when it repeats has changed
             return repeat_as_said(ctx, item, keep, began)
         if whole and item.series_id is not None and item.occurrence_date and suggestion["command"] == "edit":
@@ -429,6 +438,26 @@ def came_back(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> i
 
 
 CALENDARS = ("ics", "gcal", "mac")
+
+
+def is_todo_app(kind: str | None) -> bool:
+    from friday.integrations.sync import is_integration  # the sync runs commands: imported here, not at the top
+
+    return kind is not None and is_integration(kind)
+
+
+def source_said(conn: sqlite3.Connection, raw_id: int) -> dict[str, Any]:
+    """What a source said of a to-do as you have it: each field as it last came in (one set aside as the same as yours
+    said it too)."""
+    said: dict[str, Any] = {}
+    for s in rows(
+        conn,
+        "SELECT input FROM suggestions WHERE raw_input_id = ? AND (status = 'accepted' "
+        "OR (status = 'superseded' AND duplicate_of IS NOT NULL)) ORDER BY id",
+        [raw_id],
+    ):
+        said |= json.loads(s["input"])
+    return said
 
 
 def source_named_it(ctx: Ctx, suggestion: dict[str, Any], title: str, item_id: int | None = None) -> bool:

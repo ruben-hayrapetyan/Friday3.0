@@ -150,8 +150,9 @@ export function EventPane({ draft }: { draft: EventDraft }) {
       }
       const later = scope === "later" ? { from_date: (draft.was?.start ?? draft.start).slice(0, 10) } : {}
       if (scope === "later" && newPattern && draft.seriesId !== null && draft.every) {
-        // one command: the new pattern with its time, from this one on (an edit first split it twice, 8 Nov)
-        if (await reshape({ id: draft.seriesId, every: draft.every, ...allOf(draft), ...later })) close()
+        // one command: the new pattern with what else you changed, from this one on (an edit first split it twice, 8
+        // Nov); this one's own time or name, moved or renamed alone, isn't every later one's
+        if (await reshape({ id: draft.seriesId, every: draft.every, ...changed, ...later })) close()
         return
       }
       const done = isNew

@@ -706,6 +706,7 @@ class MacWriteOut(Model):
     op: Literal["save", "delete", "delete_from", "create", "repeat", "end_repeat", "move"]
     calendar: str  # EventKit's calendarIdentifier
     to: str | None = None  # a move: the calendar it goes to (another of the Mac's)
+    moving: bool = False  # a delete that is a move off the Mac: its description is sent back with the answer (24 Dec)
     event: str = ""  # the occurrence's id, as the Mac app sent it ("<identifier>@<occurrence start, Unix seconds>")
     title: str | None = None  # only when you renamed it in Friday (always for a new one): else the calendar's stays
     start: str | None = None

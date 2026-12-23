@@ -97,6 +97,11 @@ describe("a suggestion's fields", () => {
     expect(keys(shownFields({ title: "PS 9", due: "2026-10-31T23:59" }, "add", false, {}))).toEqual(["title", "due", "duration_min"])
   })
 
+  it("lists a due date a change takes away (23 Dec: one removed in Todoist leaves it here too)", () => {
+    expect(keys(shownFields({ id: 4, due: null }, "edit", false, {}))).toEqual(["due"])
+    expect(keys(shownFields({ id: 4, end: "2026-10-30T12:10" }, "edit", false, {}))).toEqual(["end"])
+  })
+
   it("keeps a field you emptied while you edit it, to type another", () => {
     const edits = { location: null }
     expect(keys(shownFields({ ...event, ...edits }, "add", true, edits))).toContain("location")

@@ -114,6 +114,9 @@ def trade(provider: Provider, asked: dict[str, str], now: float | None = None) -
             answer = client.post(provider.token, data=body, auth=auth, headers={"Accept": "application/json"})
     except httpx.HTTPError as error:
         raise ConnectorError("down", f"Friday couldn't reach {provider.name} to sign in") from error
+    if answer.status_code == 429 or answer.status_code >= 500:  # its trouble, no word on the sign-in (23 Dec)
+        raise ConnectorError("down", f"{provider.name} is having trouble signing in ({answer.status_code}): "
+                             "Friday tries again")  # fmt: skip
     try:
         found = provider.tokens_of(answer.json())
     except (ValueError, TypeError, AttributeError) as error:

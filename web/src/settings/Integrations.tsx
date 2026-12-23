@@ -25,7 +25,7 @@ import { AiConnect, useAi } from "./AiConnect"
 import { SectionHead } from "./SettingsPage"
 import { CATALOG, type Entry, grouped, search } from "./gallery"
 import { freeName, LinkIntegration, useLinkSources, ViaMac } from "./LinkIntegration"
-import { MailIntegration, useMailAccounts } from "./MailIntegration"
+import { mailboxesSay, MailIntegration, useMailAccounts } from "./MailIntegration"
 import { OutlookMail, Spinner, TokenIntegration, useIntegrations } from "./TokenIntegration"
 import { HeldRange, useOnce } from "./Held"
 import { useDialogKeys } from "@/dialogs/Dialogs"
@@ -116,17 +116,11 @@ function useStatuses(): (e: Entry) => Status {
     if (e.id === "mac-calendars") return mac.some((c) => c.on) ? [`Reading ${mac.filter((c) => c.on).length}`, ok, true] : null
     if (e.id === "calendar-links") return of("ics", null)
     if (e.link) return of("ics", e.id)
-    if (e.mail) {
-      const mine = mailboxes.filter((a) => a.provider === e.mail!.provider)
-      return mine.length ? [mine.length > 1 ? `${mine.length} connected` : "Connected", ok, true] : null
-    }
+    if (e.mail) return mailboxesSay(mailboxes.filter((a) => a.provider === e.mail!.provider))
     if (e.id === "google") return of("gcal")
     if (e.id === "gmail") return of("gmail")
     if (e.id === "ai") return ai.ready ? ["Ready", ok, true] : ["Not set up", warn, false]
-    if (e.id === "outlook_mail") {
-      const mine = mailboxes.filter((a) => a.provider === "outlook")
-      return mine.length ? [mine.length > 1 ? `${mine.length} connected` : "Connected", ok, true] : null
-    }
+    if (e.id === "outlook_mail") return mailboxesSay(mailboxes.filter((a) => a.provider === "outlook"))
     if (e.token || e.onMac || e.signIn || e.script) return integrationStatus(integrations.filter((c) => c.kind === e.id))
     return null
   }
@@ -580,7 +574,6 @@ function MailFilters({ search = true }: { search?: boolean }) {
 function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
   const accounts = useGmailAppAccounts()
   const ai = useAi()
-  const gmail = usePart<{ enabled: boolean }>("gmail")
   const sources = (useInbox().data?.sources ?? []).filter((s) => s.kind === "gmail")
   const connect = useCommand("gmail_app_set", { label: (o) => o.result.message ?? "Connected" })
   const list = accounts.data ?? []
@@ -590,7 +583,7 @@ function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
   const errorOf = (a: string) => (mine.find((s) => s.account?.toLowerCase() === a) ?? (list.length === 1 ? mine.find((s) => !s.account) : undefined))?.last_error
   const through = useThroughGoogle(list)
   const trouble = list.some((a) => errorOf(a))
-  const state: [string, string] = !list.length ? ["Off", "var(--color-neutral-500)"] : !gmail?.enabled ? ["Paused", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : ["Reading", "var(--color-accent-300)"]
+  const state: [string, string] = !list.length ? ["Off", "var(--color-neutral-500)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : ["Reading", "var(--color-accent-300)"]
   // until both are read, no word on it: "Off" flashed over one being read
   const says = !accounts.data || !through ? undefined : list.length || !through.length ? state : throughSays(through)
   return (
@@ -639,7 +632,7 @@ function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
           </button>
         </span>
       )}
-      {list.length > 0 && gmail?.enabled && <MailFilters />}
+      {list.length > 0 && <MailFilters />}
     </Card>
   )
 }

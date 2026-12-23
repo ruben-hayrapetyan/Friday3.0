@@ -77,6 +77,7 @@ HARNESS = Harness(
     move=lambda fake, card, due: fake.cards[card].update(due=trello_due(due)),
     rename=lambda fake, card, title: fake.cards[card].update(name=title),
     finish=lambda fake, card: fake.cards[card].update(dueComplete=True),
+    open_again=lambda fake, card: fake.cards[card].update(dueComplete=False),
     is_done=lambda fake, card: fake.cards[card]["dueComplete"],
     two_way=True,
     lengths=False,

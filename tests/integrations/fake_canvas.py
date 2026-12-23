@@ -83,13 +83,20 @@ class FakeCanvas(FakeService):
             headers["Link"] = f'<{nxt}>; rel="next", <{request.url.copy_merge_params({"page": 1})}>; rel="first"'
         return httpx.Response(200, json=found[(page - 1) * size : page * size], headers=headers)
 
+    @staticmethod
+    def within(item: dict[str, Any], asked: httpx.QueryParams) -> bool:
+        """Due in the days asked for, as Canvas's planner answers (23 Dec: it gave everything, so what lies before
+        the window was never missing here); one with no due is answered too."""
+        due = item["plannable"]["due_at"]
+        return due is None or asked["start_date"] <= due[:10] <= asked["end_date"]
+
     def respond(self, request: httpx.Request) -> httpx.Response:
         path, method = self.path(request), request.method
         if method == "GET" and path == "/users/self":
             return httpx.Response(200, json={"id": 4401, "name": "Maria Lopez", "short_name": "Maria"})
         if method == "GET" and path == "/planner/items":
             assert {"start_date", "end_date"} <= set(request.url.params), request.url  # a window, as Friday asks
-            return self.paged(request, list(self.items.values()))
+            return self.paged(request, [i for i in self.items.values() if self.within(i, request.url.params)])
         if method == "GET" and path == "/planner/overrides":
             return self.paged(request, list(self.overrides.values()))
         body = self.body(request)
@@ -126,6 +133,7 @@ HARNESS = Harness(
     move=lambda fake, key, due: fake.items[key]["plannable"].update(due_at=canvas_due(due)),
     rename=lambda fake, key, title: fake.items[key]["plannable"].update(title=title),
     finish=_finish,
+    open_again=lambda fake, key: fake.items[key]["submissions"].update(submitted=False),
     is_done=_is_done,
     two_way=True,
     lengths=False,

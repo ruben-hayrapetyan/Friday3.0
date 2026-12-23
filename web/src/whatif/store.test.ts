@@ -61,6 +61,25 @@ describe("What if", () => {
     expect(staged().map((c) => c.input.id)).toEqual([4])
   })
 
+  // 23 Dec, the audit: an Undo of what was tried together had nothing to name it by
+  it("takes back the changes named, wherever they are by then, and the rest still point where they did", () => {
+    whatIf.start()
+    whatIf.stage("add", { text: "laundry ~1h" })
+    whatIf.stage("add", { title: "Coffee", when: "fixed" })
+    whatIf.stage("add", { title: "Lunch", when: "fixed" })
+    const together = staged()
+    whatIf.stage("add", { title: "Gym", when: "fixed" })
+    whatIf.learned(staged(), answer([[500], [501], [502], [503]]))
+    whatIf.stage("edit", { id: 503, title: "Gym with Sam" })
+    whatIf.replace(2, { title: "Lunch with Sam", when: "fixed" }) // put another way since: yours now
+    whatIf.remove(0)
+    expect(whatIf.takeBack(together)).toBe(1) // laundry was taken out already
+    expect(staged().map((c) => c.input.title)).toEqual(["Lunch with Sam", "Gym", "Gym with Sam"])
+    expect(staged()[2].input.id).toBe(placeholder(1))
+    whatIf.stop()
+    expect(whatIf.takeBack(together)).toBe(0)
+  })
+
   it("a tried event saved again stays the one change it was", () => {
     whatIf.start()
     whatIf.stage("add", { title: "Coffee", when: "fixed", start: "2026-10-20T14:00", end: "2026-10-20T15:00" })
@@ -332,11 +351,109 @@ describe("keeping", () => {
     expect(staged().map((c) => c.input.text ?? c.input.id)).toEqual(["dishes", 901, placeholder(0)])
   })
 
+  // 23 Dec, the audit: Ask's Undo beside Keep
+  it("taken back together: not while they're being kept, and with what later changes did to them", async () => {
+    const together = staged()
+    let give: (made: number[][] | null) => void = () => undefined
+    const done = whatIf.keep(() => new Promise((go) => (give = go)))
+    expect([whatIf.takeBack(together), staged().length]).toEqual([0, 2]) // on their way
+    give(null)
+    await done
+    whatIf.learned(staged(), answer([[500], [501]]))
+    whatIf.stage("pin", { id: 501, start: "2026-10-23T07:00" })
+    whatIf.stage("add", { text: "dishes" })
+    whatIf.takeBack(together)
+    expect(staged().map((c) => c.input.text)).toEqual(["dishes"])
+  })
+
   it("refused or cut off, it can be pressed again", async () => {
     await whatIf.keep(async () => null)
     expect(whatIf.get()).toMatchObject({ on: true, keeping: 0 })
     await whatIf.keep(() => Promise.reject(new Error("cut off"))).catch(() => undefined)
     expect(whatIf.get()).toMatchObject({ on: true, keeping: 0 })
     expect(staged()).toHaveLength(2)
+  })
+})
+
+describe("what you'll do in an event's time is tried too", () => {
+  beforeEach(() => {
+    whatIf.stop()
+    whatIf.start()
+    whatIf.here(true)
+  })
+  const does = () => staged().map((c) => [c.command, c.input])
+
+  it("staged, never sent", () => {
+    expect([whatIf.stages("event_choice"), whatIf.stages("event_keep")]).toEqual([true, true])
+  })
+
+  it("one choice for each event: a new one takes the last one's place, whichever button said it", () => {
+    whatIf.stage("event_choice", { id: 20, choice: "skip" })
+    whatIf.stage("add", { title: "Coffee", when: "fixed" })
+    whatIf.stage("edit", { id: placeholder(1), title: "Tea" })
+    whatIf.stage("event_choice", { id: 21, choice: "skip" })
+    whatIf.stage("event_choice", { id: 20, choice: "through" })
+    whatIf.stage("event_keep", { id: 21, going: false })
+    expect(does()).toEqual([
+      ["event_choice", { id: 20, choice: "through" }],
+      ["add", { title: "Coffee", when: "fixed" }],
+      ["edit", { id: placeholder(1), title: "Tea" }], // what it names is still in its place
+      ["event_keep", { id: 21, going: false }],
+    ])
+    expect([whatIf.triedChoice(20), whatIf.triedChoice(21), whatIf.triedChoice(22)]).toEqual(["through", null, undefined])
+  })
+
+  it("chosen while the last one is being kept, it's a change of its own", async () => {
+    whatIf.stage("event_choice", { id: 20, choice: "skip" })
+    let answer: (made: number[][]) => void = () => undefined
+    const kept = whatIf.keep(() => new Promise((done) => (answer = done)))
+    whatIf.stage("event_choice", { id: 20, choice: "through" })
+    expect(does().map(([, input]) => input)).toEqual([{ id: 20, choice: "skip" }, { id: 20, choice: "through" }])
+    expect(whatIf.triedChoice(20)).toBe("through")
+    answer([[]])
+    await kept
+    expect(does()).toEqual([["event_choice", { id: 20, choice: "through" }]])
+  })
+
+  it("taken out, whatever it was, the event is as it really is again", () => {
+    whatIf.stage("add", { title: "Coffee", when: "fixed" })
+    whatIf.stage("event_choice", { id: 20, choice: "skip" })
+    whatIf.untryChoice(20)
+    whatIf.untryChoice(99)
+    expect(does().map(([command]) => command)).toEqual(["add"])
+    expect(whatIf.triedChoice(20)).toBeUndefined()
+  })
+
+  it("the calendar draws it at once, and the answer's own word after", () => {
+    const [class_, gym] = [event(20, "Lecture", "2026-10-20T10:00", "2026-10-20T11:00"), { ...event(21, "Gym", "2026-10-20T17:00", "2026-10-20T18:00"), optional: true, going: false, gives_way_to: "Essay" }] as Plan["fixed"]
+    const drawn = (id: number, command: string, input: Record<string, unknown>) => {
+      const view = trialView(plan([class_, gym]), undefined, [{ command, input: { id, ...input } } as unknown as Change], 0)
+      const f = view.fixed.find((x) => x.id === id)
+      return [f?.left_out ?? null, f?.going ?? null, f?.gives_way_to ?? null, view.tried?.changed.has(id), view.tried?.gone.has(id)]
+    }
+    expect(drawn(20, "event_choice", { choice: "skip" })).toEqual(["skipped", null, null, true, false])
+    expect(drawn(20, "event_choice", { choice: "through" })).toEqual(["through", null, null, true, false])
+    expect(drawn(21, "event_choice", { choice: "going" })).toEqual([null, true, null, true, false])
+    expect(drawn(21, "event_keep", { going: true })).toEqual([null, true, null, true, false])
+    expect(drawn(21, "event_keep", { going: false })).toEqual([null, false, null, true, false])
+    const out = answer([[]], { fixed: [{ ...class_, left_out: "through" }] as Plan["fixed"] }, [[20]])
+    const after = trialView(plan([class_]), out, [{ command: "event_choice", input: { id: 20, choice: "skip" } } as unknown as Change], 1)
+    expect(after.fixed.map((f) => f.left_out)).toEqual(["through"])
+  })
+})
+
+describe("what can't be tried is held back, and says what to do", () => {
+  const NAMES = ["vacation_add", "vacation_edit", "vacation_delete", "event_optional", "event_hold", "event_category", "event_calendar", "series_end", "unshove", "pace", "late_accept", "other_way_pick"]
+  it("never saved for real under “Nothing is saved”", () => {
+    whatIf.stop()
+    for (const name of NAMES) expect(whatIf.holdsBack(name), name).toBeNull()
+    whatIf.start()
+    whatIf.here(true)
+    for (const name of NAMES) {
+      expect(whatIf.stages(name), name).toBe(false)
+      expect(whatIf.holdsBack(name), name).toMatch(/^What if can’t try [^.]+\. Keep or discard what you’re trying, then [^.]+\.$/)
+    }
+    whatIf.here(false) // another page saves as usual
+    for (const name of NAMES) expect(whatIf.holdsBack(name), name).toBeNull()
   })
 })

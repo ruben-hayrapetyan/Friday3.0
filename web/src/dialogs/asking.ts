@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from "react"
 import type { Schemas } from "@/api/client"
+import type { Change } from "@/whatif/store"
 
 type Answer = Schemas["AskClaudeOut"]
 
@@ -22,6 +23,7 @@ export interface Asking {
 export interface Applied {
   at: number[] // the answer's actions that ran
   ids: number[] // the log entries that undo them
+  staged?: Change[] // what of them What if tried instead
 }
 
 export const begin = (text: string, purpose: Asking["purpose"], now: number, id: number): Asking => ({ id, text, purpose, began: now, state: "asking" })
@@ -71,8 +73,10 @@ export const asking = {
     set(begin(text, purpose, Date.now(), id))
     return { id, signal: controller.signal }
   },
-  settle: (id: number, answer: Answer) => set(settle(current, id, answer)),
-  applied: (id: number, done: Applied) => set(applied(current, id, done)),
+  /** The answer, with what of it ran by itself: told together, so whichever window is open shows both at once. */
+  settle: (id: number, answer: Answer, done?: Applied) => set(done ? applied(settle(current, id, answer), id, done) : settle(current, id, answer)),
+  /** Whether this question's answer is still wanted: not stopped, nor another asked in its place. */
+  awaits: (id: number) => current?.id === id && current.state === "asking",
   fail: (id: number, error: string) => set(fail(current, id, error)),
   stop(id: number) {
     if (current?.id === id) controller?.abort()

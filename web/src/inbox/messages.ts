@@ -152,10 +152,11 @@ const FIELDS: [string, string][] = [
 
 /** A suggestion's fields as its message lists them, [key, label]: those it has; work's length always, so a 12-hour
  * assignment isn't accepted as Friday's 2-hour guess unnoticed; and while you edit, the kind, tag, due and length to
- * set, and any you've changed, emptied too (audit, 12 Nov: clearing Where to type another took its box away). */
+ * set, and any you've changed, emptied too (audit, 12 Nov: clearing Where to type another took its box away). A
+ * change that takes the due date away says so (23 Dec: a due removed in Todoist leaves it here too). */
 export function shownFields(fields: Record<string, unknown>, command: string, editing: boolean, edits: Record<string, unknown>): [string, string][] {
   const work = fields.start == null && command === "add"
-  return FIELDS.filter(([k]) => fields[k] != null || (k === "duration_min" && work) || (editing && (["preset", "area", "due", "duration_min"].includes(k) || k in edits)))
+  return FIELDS.filter(([k]) => fields[k] != null || (k === "duration_min" && work) || (k === "due" && command === "edit" && k in fields) || (editing && (["preset", "area", "due", "duration_min"].includes(k) || k in edits)))
 }
 
 /** Of a source's suggestions accepted in one go, those Friday couldn't add (its answer names them and says why): they

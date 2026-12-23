@@ -84,7 +84,10 @@ def test_connected_mailboxes_are_listed_by_provider_never_with_their_passwords(f
     ]))  # fmt: skip
     answer = friday.http.get("/api/q/mail_app_accounts")
     assert answer.status_code == 200
-    assert answer.json() == [
+    # when each was last read and why it can't be now go with it (23 Dec, the audit): not checked here, as the server's
+    # own reading may have been round already
+    listed = [{k: v for k, v in box.items() if k not in ("last_sync", "last_error")} for box in answer.json()]
+    assert listed == [
         {"provider": "icloud", "name": "iCloud Mail", "address": "me@icloud.com"},  # addresses lowercased
         {"provider": "other", "name": "Other mail", "address": "work@example.com"},
         {"provider": "outlook", "name": "Outlook", "address": "me@outlook.com"},
@@ -105,7 +108,9 @@ def test_mail_app_forget_removes_that_mailbox_and_switches_its_source_off(friday
     assert "mail_app" not in kept and kept["mail_app_2"]["password"] == "pw-two"  # the others kept as they were
     enabled = dict(db.execute("SELECT json_extract(config, '$.account'), enabled FROM sources WHERE kind = 'mail'"))
     db.close()
-    assert enabled == {"me@icloud.com": 0, "jim.me@icloud.com": 1}  # its own source, not every one containing it
+    # its own source, not every one containing it (the other mailboxes may have been read by now, so have theirs too:
+    # 23 Dec, the audit: they waited for Google's own switch)
+    assert (enabled["me@icloud.com"], enabled["jim.me@icloud.com"]) == (0, 1)
 
 
 def test_mail_app_forget_removes_an_outlook_mailbox_too(friday: Friday) -> None:

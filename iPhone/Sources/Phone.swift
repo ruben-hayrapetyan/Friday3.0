@@ -6,12 +6,12 @@ import Foundation
 enum Change: Equatable, Codable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
     case addedEvent(title: String, start: String, end: String)
-    case started(itemId: Int, title: String, at: String)
+    case started(itemId: Int, title: String, at: String, began: String? = nil)  // began: the tap to the second, UTC
     case stopped(itemId: Int?, done: Bool, at: String? = nil)  // nil: the main timer; else one alongside; at: when
     case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
     case done(itemId: Int, at: String? = nil)  // at: when, so what's behind you of it stays (18 Dec)
     case skipped(key: String, itemId: Int? = nil)
-    case startedAlongside(itemId: Int, title: String, at: String)
+    case startedAlongside(itemId: Int, title: String, at: String, began: String? = nil)
     case settled(key: String, done: Bool)  // a past block: done, or missed (planned again)
     case pinned(itemId: Int, how: String?, key: String? = nil)  // key: that block alone (Pin here, Lock here); else all  // "preferred" (pinned here), "locked", nil (Friday decides)
     case moved(key: String, itemId: Int, start: String, end: String, how: String)  // moved by hand: pinned where let go
@@ -508,7 +508,7 @@ final class Phone: ObservableObject {
         // a meal's routine started is that meal eaten, as the Mac takes it (progress.py meal_of): shown so at once (18 Dec)
         let meal = snapshot?.meals.flatMap { $0.on ? $0.routines?.first { $0.value == itemId }?.key : nil }
         await send("start", timed(["id": itemId]),
-                   shows: meal.map { .mealStarted(kind: $0, at: at) } ?? .started(itemId: itemId, title: title, at: at))
+                   shows: meal.map { .mealStarted(kind: $0, at: at) } ?? .started(itemId: itemId, title: title, at: at, began: Words.utcSeconds(Clock.now())))
     }
 
     /// The main timer stopped, or one timed alongside it (`itemId`), as the Mac's Dock stops either; done marks it done.
@@ -552,7 +552,7 @@ final class Phone: ObservableObject {
         }
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
         await send("start", timed(["id": itemId, "alongside": true]),
-                   shows: .startedAlongside(itemId: itemId, title: title, at: at))
+                   shows: .startedAlongside(itemId: itemId, title: title, at: at, began: Words.utcSeconds(Clock.now())))
     }
 
     /// A past block settled: you did it after all, or you didn't and Friday plans it again.
@@ -830,12 +830,12 @@ final class Phone: ObservableObject {
             s.todos.append(Snapshot.Todo(id: local, title: words))
         case .addedEvent(let title, let start, let end):
             s.plan.fixed.append(Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event"))
-        case .started(let itemId, let title, let at):
+        case .started(let itemId, let title, let at, let began):
             // as the Mac's Start: what was timed stops, the main timer and those alongside, each a sitting at once
             // (18 Dec: Switch left the others running until the Mac's answer)
             for t in [s.timer].compactMap({ $0 }) + (s.alongside ?? []) { sat(&s, t, until: at) }
             s.alongside = []
-            s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)
+            s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, began: began, minutes: 0)
         case .stopped(let itemId, let done, let at):
             let item = itemId ?? s.timer?.itemId
             let main = itemId == nil || s.timer?.itemId == itemId
@@ -876,10 +876,10 @@ final class Phone: ObservableObject {
                 s.dues?.removeAll { $0.itemId == itemId }
             }
         case .startedAt(let itemId, let at):  // the timer on it, the main one or one beside it, from then
-            if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.elapsedS = nil }
-            s.alongside = s.alongside?.map { t in var t = t; if t.itemId == itemId { t.started = at; t.elapsedS = nil }; return t }
-        case .startedAlongside(let itemId, let title, let at):
-            s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)]
+            if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.began = nil; s.timer?.elapsedS = nil }
+            s.alongside = s.alongside?.map { t in var t = t; if t.itemId == itemId { t.started = at; t.began = nil; t.elapsedS = nil }; return t }
+        case .startedAlongside(let itemId, let title, let at, let began):
+            s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, began: began, minutes: 0)]
         case .settled(let key, let done):
             // done, or missed (planned again: where, the Mac says), as the Mac's plan draws it (18 Dec: it went)
             s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.key == key { b.state = done ? "done" : "missed" }; return b }

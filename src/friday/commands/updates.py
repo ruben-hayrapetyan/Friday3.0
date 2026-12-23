@@ -12,8 +12,8 @@ the code) never looks, and Settings says so.
 
 Test users (H224–H227): a code the hub made, typed in Settings → Updates, is kept with your data and sent with
 every look and download from then on; the site answers with the test users' feed (their version on top) and whose code
-it is, or that it doesn't know it. Leaving forgets the code: you keep the version you have, and are offered the next
-version everyone gets that's newer than it."""
+it is, or that it doesn't know it. Leaving forgets the code, and you're offered everyone's newest version, which can
+have a lower number (16 Dec: the two lines' numbers don't line up), unless it couldn't open your data."""
 
 import logging
 import os
@@ -32,7 +32,7 @@ from friday.api.types import Empty
 from friday.api.views import TestUserOut, UpdateStatusOut, UpdateVersionOut
 from friday.commands.connecting import data_file
 from friday.commands.registry import Ctx, command, query
-from friday.core.db import connect, transaction
+from friday.core.db import connect, one, transaction
 from friday.core.items import FieldError
 from friday.core.time import to_zoned
 from friday.planner.store import kv_get, kv_set
@@ -179,10 +179,17 @@ def check(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
         for entry in feed["versions"]:
             notes[entry["version"]] = entry
         kv_set(conn, "update_notes", notes, user_id)
-        kv_set(conn, "update_newer", [v["version"] for v in net.newer(feed, mine, test_user=name is not None)], user_id)
+        offers = net.newer(feed, mine, test_user=name is not None, newer_data=has_newer_data(conn))
+        kv_set(conn, "update_newer", [v["version"] for v in offers], user_id)
         kv_set(conn, "update_checked", now_utc, user_id)
     conn.commit()
     return True
+
+
+def has_newer_data(conn: sqlite3.Connection) -> bool:
+    """Whether the data holds a setting everyone's 0.8.2.0 stops at (sync/updates.py CANT_OPEN_NEWER): your own
+    shortcuts are the only one since."""
+    return one(conn, "SELECT 1 FROM settings WHERE key = 'shortcuts'") is not None
 
 
 def due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
@@ -450,8 +457,8 @@ def update_test_invite(ctx: Ctx, inp: TestInviteInput) -> UpdateStatusOut:
 
 @command("update_test_leave", logged=False)
 def update_test_leave(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
-    """Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered
-    only everyone's versions (a newer one than yours)."""
+    """Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its
+    newest is offered in place of yours, whose number can be higher, unless it couldn't open your data."""
     notes = kv_get(ctx.conn, "update_notes", {}, ctx.user_id)
     newer = [v for v in kv_get(ctx.conn, "update_newer", [], ctx.user_id) if not notes.get(v, {}).get("test")]
     kv_set(ctx.conn, "update_test_user", None, ctx.user_id)

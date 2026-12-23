@@ -85,6 +85,7 @@ HARNESS = Harness(
     move=lambda fake, task, due: fake.tasks[task].update(ticktick_due(due)),
     rename=lambda fake, task, title: fake.tasks[task].update(title=title),
     finish=lambda fake, task: fake.tasks[task].update(status=2),
+    open_again=lambda fake, task: fake.tasks[task].update(status=0),
     is_done=lambda fake, task: fake.tasks[task]["status"] == 2,
     two_way=True,
     lengths=False,

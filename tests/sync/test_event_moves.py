@@ -318,6 +318,48 @@ def test_off_the_macs_calendar_to_only_friday(app: App) -> None:
     assert app.do("item", id=it)["item"]["status"] == "todo" and app.do("item", id=it)["item"]["calendar"] is None
 
 
+LINKED = "Join: https://meet.example/abc\n\nBring the poster."
+
+
+def off_the_mac(app: App, to: str = "") -> tuple[int, dict]:
+    post(app, [WRITABLE, GMAIL], [mac_event("d1", "home", "Dentist", "2026-10-20T10:00", "2026-10-20T11:00")])
+    it = next(i for i in app.table("items") if i["title"] == "Dentist")["id"]
+    app.do("event_calendar", id=it, calendar=to)
+    (job,) = app.do("mac_writes")
+    return it, job
+
+
+def test_off_the_macs_calendar_its_description_comes_along(app: App) -> None:
+    """24 Dec: Friday doesn't read the Mac's descriptions, so an event moved off it lost its meeting's link with the
+    copy there. The Mac app sends it back with its answer, asked for only when the delete is a move."""
+    it, job = off_the_mac(app)
+    assert (job["op"], job["moving"]) == ("delete", True)
+    app.do("mac_written", id=job["id"], ok=True, notes=LINKED)
+    assert app.do("item", id=it)["item"]["notes"] == LINKED
+
+
+def test_notes_you_wrote_here_stay_yours(app: App) -> None:
+    it, job = off_the_mac(app)
+    app.do("edit", id=it, notes="Ask about the crown")
+    app.do("mac_written", id=job["id"], ok=True, notes=LINKED)
+    assert app.do("item", id=it)["item"]["notes"] == "Ask about the crown"
+
+
+def test_an_older_mac_app_that_sends_none_changes_nothing(app: App) -> None:
+    it, job = off_the_mac(app)
+    app.do("mac_written", id=job["id"], ok=True)
+    assert not app.do("item", id=it)["item"]["notes"]
+
+
+def test_the_description_is_asked_for_only_by_a_move_off_the_mac(app: App) -> None:
+    it, job = off_the_mac(app, "gmail-cal")  # between the Mac's own the event itself goes, with all it has
+    assert (job["op"], job["moving"]) == ("move", False)
+    written(app, job, eid="d9", cid="gmail-cal", title="Dentist", start="2026-10-20T10:00", end="2026-10-20T11:00")
+    app.do("drop", id=it)
+    (gone,) = app.do("mac_writes")
+    assert (gone["op"], gone["moving"]) == ("delete", False)
+
+
 def test_from_google_to_the_macs_calendar_deleted_there_and_made_here(app: App) -> None:
     google = calendars()
     read(app, google)

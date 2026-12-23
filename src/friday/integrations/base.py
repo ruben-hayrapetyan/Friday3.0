@@ -10,6 +10,7 @@ import hashlib
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from typing import Any, ClassVar, Literal, Protocol
 
 import httpx
@@ -63,6 +64,17 @@ class ConnectorError(RuntimeError):
         self.problem, self.retry_after_s = problem, retry_after_s
 
 
+@dataclass(frozen=True)
+class Here:
+    """What Friday knows that a connector's read goes by (one with a `here` is told, 23 Dec): the time, your timezone,
+    and each to-do of its that's still kept in step, by its id there, with the due it had when last read (on your
+    clock, None without one)."""
+
+    now: datetime
+    timezone: str | None
+    known: dict[str, str | None]
+
+
 class Connector(Protocol):
     kind: ClassVar[str]  # the source kind ("todoist")
     name: ClassVar[str]  # what the app calls the service ("Todoist")
@@ -79,6 +91,11 @@ class Connector(Protocol):
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         """Mark it done, or open again, there. Done twice is no error."""
         ...
+
+    # And only where a service needs it (the sync asks with hasattr): `here`, what Friday knows (Here), set before a
+    # read; `unsaid(ids)`, those of the to-dos missing from the read that this read couldn't have shown (in a list no
+    # longer read, before the days asked for), so nothing says they were done; `remember`, what a read learnt that the
+    # next ones go by, kept in the source's config.
 
 
 Transport = httpx.BaseTransport | None  # a fake service, in tests

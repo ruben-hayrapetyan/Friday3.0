@@ -115,9 +115,16 @@ describe("a token form (Todoist)", () => {
     expect(within(again.dialog).getByText("Todoist is having trouble (500): Friday tries again")).toBeTruthy()
   })
 
+  /** Three of its to-dos in the plan until it's disconnected: with none, there's nothing to keep or remove (23 Dec). */
+  const withThree = (row: Connected) => {
+    let here = true
+    undo.push(answer("integrations", () => (here ? { json: [{ ...row, made: 3, waiting: 0 }] } : undefined)))
+    undo.push(answer("integration_disconnect", () => ((here = false), undefined)))
+  }
+
   it("asks on Disconnect whether what it brought in stays; Cancel keeps it connected", async () => {
     const [row] = await connected()
-    undo.push(answer("integrations", (_, url) => (url.pathname.endsWith("integrations") ? { json: [{ ...row, made: 3 }] } : undefined)))
+    withThree(row)
     const { user, dialog } = await openBox("Todoist, Connected")
     await user.click(await within(dialog).findByRole("button", { name: "Disconnect" }))
     const asking = within(dialog).getByRole("alertdialog", { name: "Disconnect Todoist" })
@@ -128,8 +135,9 @@ describe("a token form (Todoist)", () => {
   })
 
   it("disconnects keeping what it brought in, and the token form comes back", async () => {
-    const { user, dialog } = await openBox("Todoist, Connected")
     const [row] = await connected()
+    withThree(row)
+    const { user, dialog } = await openBox("Todoist, Connected")
     await user.click(await within(dialog).findByRole("button", { name: "Disconnect" }))
     await user.click(within(dialog).getByRole("button", { name: "Keep them" }))
     expect((await waitForSent("integration_disconnect")).body).toEqual({ id: row.id, keep: true })
@@ -139,11 +147,14 @@ describe("a token form (Todoist)", () => {
   })
 
   it("disconnects removing what it brought in", async () => {
-    const { user, dialog } = await openBox("Todoist")
+    const { user, dialog, client } = await openBox("Todoist")
     await user.type(within(dialog).getByLabelText("Todoist API token"), `${GOOD}{Enter}`)
-    await user.click(await within(dialog).findByRole("button", { name: "Disconnect" }))
+    await within(dialog).findByRole("button", { name: "Disconnect" })
     const [row] = await connected()
-    await user.click(within(dialog).getByRole("button", { name: "Remove them" }))
+    withThree(row)
+    await client.invalidateQueries()
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+    await user.click(await within(dialog).findByRole("button", { name: "Remove them" }))
     expect((await waitForSent("integration_disconnect")).body).toEqual({ id: row.id, keep: false })
     await waitFor(async () => expect(await connected()).toEqual([]))
   })
@@ -256,6 +267,51 @@ describe("a sign-in box", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove" }))
     await user.click(within(dialog).getByRole("button", { name: "Remove" })) // asked first since 23 Dec: it can't be undone
     expect((await waitForSent("mail_app_forget")).body).toEqual({ address: "alex@outlook.com" })
+  })
+
+  it("says when a mailbox can't be read, on its box and beside its address (23 Dec, the audit: it said Reading)", async () => {
+    const why = "Outlook's sign-in ran out: sign in again in its box"
+    undo.push(answer("mail_app_accounts", () => ({ json: [{ provider: "outlook", name: "Outlook", address: "alex@outlook.com", last_sync: null, last_error: why }] })))
+    const { dialog } = await openBox("Outlook, Needs a look")
+    expect(within(dialog).getByText(why)).toBeTruthy()
+    expect(within(dialog).queryByText("Reading alex@outlook.com")).toBeNull()
+    expect(within(dialog).getByText("alex@outlook.com")).toBeTruthy()
+  })
+
+  it("says a sign-in that ran out in its own words, and a disconnect undone in those", async () => {
+    // 23 Dec, the audit: "press Sign in again" with nothing to press; the form shows, and the words aren't of a disconnect
+    const row: Connected = { id: 9, kind: "microsoft_todo", name: "Microsoft To Do", arrival: "review", last_error: "Microsoft To Do's sign-in ran out: press Sign in again", made: 2, waiting: 0, lists: false, last_sync: null, reading: false, off_removes: false }
+    let now: object = { ...row, needs_sign_in: true }
+    undo.push(answer("integrations", () => ({ json: [now] })))
+    const { dialog, unmount } = await openBox("Microsoft To Do, Sign in again")
+    expect(within(dialog).getByText("Microsoft To Do's sign-in ran out: press Sign in again")).toBeTruthy()
+    expect(within(dialog).queryByText(/Its token was removed when you disconnected/)).toBeNull()
+    expect(await within(dialog).findByRole("button", { name: "Sign in with Microsoft" })).toBeTruthy()
+    unmount()
+    now = { ...row, last_error: null, needs_sign_in: true }
+    const again = await openBox("Microsoft To Do, Sign in again")
+    expect(within(again.dialog).getByText(/Its token was removed when you disconnected/)).toBeTruthy()
+  })
+
+  it("disconnecting counts what waits in the Inbox too, which leaves with it", async () => {
+    // 23 Dec, the audit: "Keep the 0 to-dos", with five of its to-dos waiting to be reviewed
+    const row: Connected = { id: 9, kind: "microsoft_todo", name: "Microsoft To Do", arrival: "review", last_error: null, made: 0, waiting: 5, lists: false, last_sync: "2026-11-12T09:00", reading: false, off_removes: false }
+    let now = row
+    undo.push(answer("integrations", () => ({ json: [now] })))
+    const { user, dialog, unmount } = await openBox("Microsoft To Do, Connected")
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+    const asks = within(dialog).getByRole("alertdialog", { name: "Disconnect Microsoft To Do" })
+    expect(asks.textContent).toContain("The 5 waiting in your Inbox go too.")
+    expect(asks.textContent).not.toContain("0 to-dos")
+    expect(within(asks).queryByRole("button", { name: "Keep them" })).toBeNull() // nothing of it in your plan to keep
+    expect(within(asks).getByRole("button", { name: "Disconnect" })).toBeTruthy()
+    unmount()
+    now = { ...row, made: 2, waiting: 1 }
+    const both = await openBox("Microsoft To Do, Connected")
+    await both.user.click(within(both.dialog).getByRole("button", { name: "Disconnect" }))
+    const asked = within(both.dialog).getByRole("alertdialog", { name: "Disconnect Microsoft To Do" })
+    expect(asked.textContent).toContain("Keep the 2 to-dos Microsoft To Do brought in, or remove them from Friday?")
+    expect(asked.textContent).toContain("The one waiting in your Inbox goes too.")
   })
 
   it("says a service isn't ready in this copy of Friday", async () => {

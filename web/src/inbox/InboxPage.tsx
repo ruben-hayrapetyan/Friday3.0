@@ -460,6 +460,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
     return () => window.removeEventListener("keydown", press)
   })
   const value = (key: string, v: unknown): string => {
+    if (v == null && key === "due" && s.command === "edit") return "None any more"
     if (v == null) return key === "duration_min" ? (s.guess_min ? `${dur(s.guess_min)}, Friday’s guess` : "Friday’s guess") : "—"
     if (key === "duration_min") return dur(Number(v))
     if (key === "every") return s.repeat ?? String(v)
@@ -475,7 +476,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
           <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
             <Icon name="sparkle" size={13} style={{ color: "var(--color-accent-300)" }} />
             Found in {s.origin || "a document"}, {s.source}, {when(s.created, today)}
-            {s.confidence < 1 && ` · ${Math.round(s.confidence * 100)}% sure`}
+            {s.confidence < 1 && ` · ${Math.round(s.confidence * 100)}% sure${s.quotes.doubt ? `: ${s.quotes.doubt}` : ""}`}
           </span>
           {editing ? (
             <input className="input" value={String(fields.title ?? "")} onChange={(e) => setEdits({ ...edits, title: e.target.value })} aria-label="Title" style={{ fontSize: 22, fontWeight: 600 }} />

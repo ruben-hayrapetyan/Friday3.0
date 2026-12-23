@@ -4,6 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { fromMin, toMin } from "@/lib/time"
+import { answer } from "@/settings/screen.test.helpers"
 import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 
 type Suggestion = { id: number; command: string; input: Record<string, unknown> }
@@ -87,6 +88,20 @@ describe("the Inbox", () => {
     expect(screen.getByText(/Friday’s guess/)).toBeTruthy()
     expect(screen.getByRole("button", { name: /Accept/ })).toBeTruthy()
     expect(screen.getByText(/Accepting adds it and Friday plans it/)).toBeTruthy()
+  })
+
+  it("says why one is less sure: its words name another day (23 Dec, the audit)", async () => {
+    type Row = { input: { title?: string }; confidence: number; quotes: Record<string, string> }
+    const inbox = await friday.q<{ suggestions: Row[] }>("inbox")
+    const suggestions = inbox.suggestions.map((s) => (s.input.title === "PHYS 1112 practice prelim" ? { ...s, confidence: 0.4, quotes: { ...s.quotes, doubt: "the words don't say Tue, Nov 17" } } : s))
+    const undo = answer("inbox", () => ({ json: { ...inbox, suggestions } }))
+    try {
+      const { user } = await openInbox()
+      await user.click(await findRow("PHYS 1112 practice prelim"))
+      expect((await screen.findByText(/Found in Practice prelim posted, Gmail/)).textContent).toContain("40% sure: the words don't say Tue, Nov 17")
+    } finally {
+      undo()
+    }
   })
 
   it("edits a suggestion's fields, then accepts it with the edits", async () => {

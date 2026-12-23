@@ -82,6 +82,7 @@ def test_stopping_is_quick(w: World, tmp_path: Path) -> None:
 
 
 def test_a_change_the_app_keeps_refusing_is_tried_again_then_said_on_its_box(w: World) -> None:
+    # 23 Dec, the audit: refused, that is; this gave up on an outage too (503), and a done made offline was never sent
     w.h.add(w.fake, "Pay rent", THU)
     source = w.connect()
     w.sync()
@@ -90,7 +91,7 @@ def test_a_change_the_app_keeps_refusing_is_tried_again_then_said_on_its_box(w: 
     def refusing(s: dict[str, Any]) -> Any:
         class Refuses:
             def write(self, external_id: str, op: str) -> None:
-                raise ConnectorError("down", "Todoist is having trouble (503): Friday tries again")
+                raise ConnectorError("answer", "Todoist refused the request (400)")
 
         return Refuses()
 
@@ -98,7 +99,7 @@ def test_a_change_the_app_keeps_refusing_is_tried_again_then_said_on_its_box(w: 
         assert sync.send_writes(w.app.conn, w.app.now_utc, make=refusing) == 0
         said = w.source()["last_error"] if w.source() else None
         assert (said is None) == (n < sync.MAX_TRIES - 1), f"said after {n + 1} tries: {said}"
-    assert said == "Couldn't mark it done in Todoist: Todoist is having trouble (503): Friday tries again"
+    assert said == "Couldn't mark it done in Todoist: Todoist refused the request (400)"
     (write,) = w.app.table("source_writes")
     assert write["tries"] == sync.MAX_TRIES and write["done_utc"] is None and write["source_id"] == source
     assert sync.send_writes(w.app.conn, w.app.now_utc, make=refusing) == 0  # given up: not tried forever
@@ -185,3 +186,46 @@ def test_a_choice_made_while_the_first_read_runs_is_kept(w: World, monkeypatch: 
     w.sync()
     config = json.loads(w.source()["config"])  # type: ignore[index]
     assert config["synced"] is True and config["arrival"] == "inbox"
+
+
+def test_one_that_breaks_doesnt_hold_up_the_others(w: World) -> None:
+    """23 Dec, the audit: one Google account's sign-in, taken back, broke each pass before a try was counted, and the
+    Todoist done behind it never went."""
+    for title in ("Pay rent", "Call mom"):
+        w.h.add(w.fake, title, THU)
+    w.connect()
+    w.sync()
+    first, second = w.item("Pay rent"), w.item("Call mom")
+    for item in (first, second):
+        w.app.do("done", id=item["id"])
+    sent: list[str] = []
+
+    class Breaks:
+        def write(self, external_id: str, op: str) -> None:
+            if not sent and external_id == w.app.table("source_writes")[0]["external_id"]:
+                raise RuntimeError("a bug in one connector")
+            sent.append(external_id)
+
+    assert sync.send_writes(w.app.conn, w.app.now_utc, make=lambda s: Breaks()) == 1
+    broken, went = w.app.table("source_writes")
+    assert broken["tries"] == 1 and broken["error"] and broken["done_utc"] is None and went["done_utc"]
+
+
+def test_notes_and_firmness_changed_there_are_changed_here_and_your_own_notes_are_left(w: World) -> None:
+    """23 Dec, the audit: the service owns its notes, but a change to them never reached Friday."""
+    task = w.h.add(w.fake, "Tax return", THU)
+    w.fake.tasks[task]["description"] = "Form 1040"
+    w.connect()
+    w.sync()
+    w.fake.tasks[task]["description"] = "Form 1040 and schedule C"
+    w.fake.tasks[task]["deadline"] = {"date": "2026-10-23", "lang": "en"}
+    w.sync()
+    now = w.item("Tax return")
+    assert now["notes"].startswith("Form 1040 and schedule C") and now["firmness"] == "hard"
+    w.app.do("edit", id=now["id"], notes="The folder is in the hall")
+    w.h.rename(w.fake, task, "Tax return 2026")
+    w.sync()
+    assert w.item("Tax return 2026")["notes"] == "The folder is in the hall", "a new title there took your notes"
+    w.fake.tasks[task]["description"] = ""
+    w.sync()
+    assert "1040" not in (w.item("Tax return 2026")["notes"] or "")

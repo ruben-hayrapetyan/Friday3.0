@@ -66,12 +66,12 @@ def test_editing_its_days_changes_planning(app: App) -> None:
     assert app.do("exams")[0]["focus_from"] == "2026-10-21T19:30"
     essay = app.do("add", title="HIST 1200 essay", preset="Assignment", due="2026-10-26T12:00", duration_min=60)
     key = f"item:{essay['item']['id']}"
-    before = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[key].release_utc
+    before = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[key].focus_utc
     assert before in (None, app.now_utc)  # the exam is more than 2 days off: nothing waits yet
     app.do("rule_edit", name=NAME, overrides={"amount": 5})
     assert focus_rule(app)["sentence"] == "Focus on an exam's course 5 days before it"
     assert app.do("exams")[0]["focus_from"] == "2026-10-18T19:30"
-    after = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[key].release_utc
+    after = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[key].focus_utc
     assert after is not None and after > app.now_utc  # now it waits until the exam is over
     app.do("rule_set", name=NAME, enabled=False)  # its switch is the old on and off
     assert app.do("exams")[0]["focus_from"] is None

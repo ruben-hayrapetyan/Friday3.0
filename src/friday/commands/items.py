@@ -39,7 +39,7 @@ from friday.commands.fields import (
     update_item,
     with_alert,
 )
-from friday.commands.project_steps import keep_rest, last_step_finished, project_reopened_by
+from friday.commands.project_steps import keep_rest, last_step_finished, project_reopened_by, rest_renamed
 from friday.commands.registry import Ctx, command
 from friday.commands.series import (
     TIME_KEYS,
@@ -447,6 +447,7 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
         from friday.commands.project_options import renamed  # it imports this module, through archive
 
         renamed(ctx, item.id or 0, changed.title)
+        rest_renamed(ctx, item.id or 0, item.title, changed.title)
     return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
@@ -586,6 +587,8 @@ def reopen(ctx: Ctx, inp: ItemRef) -> ItemResult:
     back_to_its_app(ctx, inp.id, "reopen")
     if (project := project_reopened_by(ctx, inp.id)) is not None:
         reopen(ctx, ItemRef(id=project))  # a step to do again: its project isn't done
+    if opened.parent_id is not None:
+        keep_rest(ctx, opened.parent_id)  # one dropped takes its time back from the project's "More on" step
     return ItemResult(item=item_out(ctx, opened, done))
 
 
