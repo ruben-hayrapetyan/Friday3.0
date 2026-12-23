@@ -266,6 +266,7 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
   const presets = usePresets()
   const [area, setArea] = useState(found.tag ?? "")
   const [kind, setKind] = useState(found.kind)
+  const tag = area || (found.tag ? "" : null) // "" is No tag, picked over one, which null let Friday tag again (23 Dec, the audit)
   const facts: [string, string | null | undefined][] = [
     ["When", found.pattern],
     ["Where", found.location],
@@ -295,7 +296,7 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
         <Menu options={[{ value: "", label: "No tag" }, ...areas.map((a) => ({ value: a, label: a }))]} value={area} onPick={setArea} label={`Tag for ${found.title}`} />
       </div>
       <Actions>
-        <button className="btn btn-primary" onClick={() => onDone(go({ repeats: [{ batch: found.batch, area: area || null, kind: kind === found.kind ? null : kind }] }))}>
+        <button className="btn btn-primary" onClick={() => onDone(go({ repeats: [{ batch: found.batch, area: tag, kind: kind === found.kind ? null : kind }] }))}>
           <Icon name="check" />I go: plan around it
         </button>
         <button className="btn btn-secondary" onClick={() => onDone(skip({ batch: found.batch }))}>

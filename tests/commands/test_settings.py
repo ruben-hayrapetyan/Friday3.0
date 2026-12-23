@@ -1,6 +1,7 @@
 """Settings and paces through the registry (DESIGN §17): a pace setting changed in part, switching pace for some
 days or until a date, the refusals in words, deleting a pace your week uses, and a day override's checks."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,32 @@ def test_a_night_that_is_not_its_own_times_is_refused_in_words(app: App) -> None
     with pytest.raises(FieldError, match="mon: give its times") as refused:
         app.do("settings_set", key="sleep", value={"mon": "bad"})
     assert refused.value.field == "value"
+
+
+def test_a_category_or_filter_whose_pattern_cant_be_read_is_refused_by_name(app: App) -> None:
+    """23 Dec, the audit: the page judged the patterns by its own browser's reading, which on macOS 14 can't read the
+    ones Friday came with; Friday reads them, so it says which can't be."""
+    now = app.do("settings")["categories"]
+    travel = now["categories"][1] | {"pattern": "flight("}
+    with pytest.raises(FieldError, match="categories: the pattern of Travel can't be read") as refused:
+        app.do("settings_set", key="categories", value=now | {"categories": [now["categories"][0], travel]})
+    assert refused.value.field == "value"
+    with pytest.raises(FieldError, match="categories: the pattern of the filter can't be read"):
+        app.do("settings_set", key="categories", value=now | {"filter": {"label": "Hours", "pattern": "["}})
+    # the ones it came with, and one of yours only Python reads, are saved
+    mine = now["categories"][1] | {"pattern": r"(?-i:TRIP)|(?P<way>flight|train)"}
+    app.do("settings_set", key="categories", value=now | {"categories": [now["categories"][0], mine]})
+    assert app.do("settings")["categories"]["categories"][1]["pattern"] == mine["pattern"]
+
+
+def test_a_broken_pattern_kept_from_before_stops_nothing(app: App) -> None:
+    kept = app.do("settings")["categories"]
+    kept["categories"][1]["pattern"] = "flight("
+    app.do("settings_set", key="categories", value=app.do("settings")["categories"])
+    app.conn.execute("UPDATE settings SET value = ? WHERE key = 'categories'", [json.dumps(kept)])
+    app.conn.commit()
+    assert app.do("settings")["categories"]["categories"][1]["pattern"] == "flight("  # every page still opens
+    assert app.do("add", text="essay 2h due fri")["item"]["id"]
 
 
 def test_a_setting_from_another_version_is_passed_over_not_a_friday_that_wont_start(

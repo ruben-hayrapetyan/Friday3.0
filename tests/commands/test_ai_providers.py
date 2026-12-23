@@ -247,7 +247,7 @@ def test_a_refused_key_leaves_documents_waiting_and_names_the_key(app: App, monk
     sync(app.conn, app.now_utc)
     assert [r["status"] for r in app.table("raw_inputs")] == ["new", "new"]  # read again later
     said = app.table("sources")[0]["last_error"]
-    assert "refused the key from secrets.toml" in said and "Settings → AI" in said
+    assert "refused the key from secrets.toml" in said and "Settings → Integrations → AI" in said
 
 
 def test_an_unreachable_service_leaves_documents_waiting(app: App, monkeypatch: pytest.MonkeyPatch) -> None:

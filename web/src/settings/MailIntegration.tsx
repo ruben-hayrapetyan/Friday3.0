@@ -6,10 +6,12 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
+import { AskRemove } from "./AskRemove"
 import type { Entry } from "./gallery"
+import { offline, readable } from "./GoogleConnect"
 import { useOnce } from "./Held"
 
-export type MailAccount = Schemas["MailAppAccount"] & { last_error?: string | null }
+export type MailAccount = Schemas["MailAppAccount"]
 
 export function useMailAccounts() {
   return useQuery({ queryKey: ["mail_app_accounts"], queryFn: () => query("mail_app_accounts") as Promise<MailAccount[]> })
@@ -27,7 +29,7 @@ export function MailboxLine({ a }: { a: MailAccount }) {
   return (
     <span style={{ flex: 1, minWidth: 0, fontSize: 13, display: "flex", flexDirection: "column" }}>
       <span>{a.last_error ? a.address : `Reading ${a.address}`}</span>
-      {a.last_error && <span className="fr-kicker" style={{ color: "var(--fr-due)", textWrap: "pretty" }}>{a.last_error}</span>}
+      {a.last_error && <span className="fr-kicker" style={{ color: offline(a.last_error) ? "var(--fr-warn)" : "var(--fr-due)", textWrap: "pretty" }}>{readable(a.last_error)}</span>}
     </span>
   )
 }
@@ -56,11 +58,13 @@ export function MailIntegration({ entry }: { entry: Entry }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {mine.map((a) => (
-        <div key={a.address} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div key={a.address} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
           <MailboxLine a={a} />
-          <button className="btn btn-secondary" onClick={() => forget({ address: a.address })} style={{ fontSize: 12 }}>
-            Stop reading
-          </button>
+          <AskRemove
+            label="Stop reading"
+            says={`Stop reading ${a.address}? Friday deletes its app password: to read it again you'd make a new one. What it already brought in stays.`}
+            onYes={() => forget({ address: a.address })}
+          />
         </div>
       ))}
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
@@ -73,7 +77,7 @@ export function MailIntegration({ entry }: { entry: Entry }) {
           {entry.name}'s own help on this
         </a>
       )}
-      <span className="fr-kicker">Friday only reads: nothing is sent, moved, deleted or marked read. Deadlines and events go to your Inbox, filtered by the senders and words in the Gmail box.</span>
+      <span className="fr-kicker">Friday only reads: nothing is sent, moved, deleted or marked read. Deadlines and events go to your Inbox.</span>
       {other && <input {...field} aria-label="IMAP server" placeholder="IMAP server, like imap.example.com" value={host} onChange={(e) => setHost(e.target.value)} />}
       <input {...field} aria-label="Address" type="email" placeholder="Your address" value={address} onChange={(e) => setAddress(e.target.value)} />
       <div style={{ display: "flex", gap: 8 }}>

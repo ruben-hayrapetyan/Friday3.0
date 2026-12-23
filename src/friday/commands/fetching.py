@@ -502,7 +502,7 @@ def extract_pending(
                 why = kept(error, "The AI")
                 if status_of(error) in (401, 403):  # where the key came from is what to check
                     where = llm.key_source(settings["llm"].provider)[1]
-                    fix = "Check or replace it in Settings → AI."
+                    fix = "Check or replace it in Settings → Integrations → AI."
                     why = f"The AI refused the key from {where} ({status_of(error)}). {fix}"
                 conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, r["source_id"]])
                 break

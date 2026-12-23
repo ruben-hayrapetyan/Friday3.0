@@ -1094,7 +1094,7 @@ class MailLogInput(Model):
 
 class RepeatPick(Model):
     batch: str  # "repeat:<event id>", as calendar_repeats lists it
-    area: str | None = None  # the tag its occurrences get
+    area: str | None = None  # the tag its occurrences get, "" for none; not given, the one Friday reads from its title
     kind: str | None = None  # instead of the kind Friday read
 
 

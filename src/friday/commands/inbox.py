@@ -389,7 +389,7 @@ def apply(
     if before:
         exam = find_item(ctx, before)
         fields["before"] = [exam] if exam else []
-    if not fields.get("area"):  # "CS 2110 A5" goes under the CS 2110 tag, once there is one
+    if fields.get("area") is None:  # "CS 2110 A5" goes under the CS 2110 tag, once there is one; "" is No tag, picked
         tags = list(area_names(ctx.conn, ctx.user_id).values())
         found = course_tag(str(fields.get("title", "")), tags)
         fields["area"] = found if found in tags else None
@@ -742,6 +742,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             last_sync=ctx.local(r["last_sync_utc"]),
             last_error=r["last_error"],
             service=json.loads(r["config"] or "{}").get("service"),
+            account=json.loads(r["config"] or "{}").get("account"),
         )
         for r in rows(ctx.conn, "SELECT * FROM sources WHERE user_id = ? ORDER BY id", [ctx.user_id])
     ]
