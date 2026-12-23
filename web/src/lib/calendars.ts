@@ -1,7 +1,9 @@
 // The calendars a new event can be saved to (27 Oct: "i want new events to go to you@gmail.com"):
 // Google's, through your accounts, and the Mac's, through the Mac app. A calendar on both is offered once, the way
 // Friday reads it: your Gmail calendar comes in through the Mac, so a new event goes there through the Mac, and the
-// Mac's own sync doesn't bring it back as a second one.
+// Mac's own sync doesn't bring it back as a second one. Two calendars that only share a name are both offered, each
+// with its account (23 Dec, the audit: of "Calendar" in iCloud and in Exchange only the first was). The server lists
+// them the same way (commands/moving.py targets_of).
 
 export interface Listed {
   id: string
@@ -24,18 +26,23 @@ export interface Target {
 const bare = (name: string) => name.replace(/\s*\((?:Google|iCloud|Exchange|On My Mac|Other|CalDAV|Local)\)\s*\d*$/i, "").trim().toLowerCase()
 
 export function newEventTargets(google: Listed[], mac: Listed[]): Target[] {
-  const chosen = new Map<string, Target & { on: boolean }>()
-  const consider = (c: Listed, via: Target["via"]) => {
-    if (!c.writable) return
-    const key = bare(c.name)
-    const had = chosen.get(key)
+  const addresses = new Set(google.map((c) => c.account?.toLowerCase()).filter(Boolean))
+  /** Whether a calendar of the Mac's is in a Google account; one with no account said may be. */
+  const googles = (c: Listed) => !c.account || c.account.toLowerCase() === "google" || addresses.has(c.account.toLowerCase())
+  const target = (c: Listed, via: Target["via"]): Target => ({ id: c.id, name: c.name, via, account: c.account ?? null, color: c.color ?? null })
+  const listed = google.filter((c) => c.writable).map((c) => ({ from: c, target: target(c, "google"), both: false }))
+  for (const c of mac) {
+    if (!c.writable) continue
+    const same = googles(c) ? listed.find((l) => l.target.via === "google" && !l.both && bare(l.from.name) === bare(c.name)) : undefined
+    if (!same) {
+      listed.push({ from: c, target: target(c, "mac"), both: false })
+      continue
+    }
+    same.both = true // one of Google's is one of the Mac's, not two
     // The one Friday reads wins; with neither read, Google's, which needs no Mac app.
-    if (had && (had.on || !c.on)) return
-    chosen.set(key, { id: c.id, name: c.name, via, account: c.account ?? null, color: c.color ?? null, on: c.on })
+    if (c.on && !same.from.on) same.target = target(c, "mac")
   }
-  google.forEach((c) => consider(c, "google"))
-  mac.forEach((c) => consider(c, "mac"))
-  return [...chosen.values()].map(({ on: _, ...t }) => t)
+  return listed.map((l) => l.target)
 }
 
 /** The paint of the first category whose pattern finds an event's title, as the server reads it (core/calendars.py

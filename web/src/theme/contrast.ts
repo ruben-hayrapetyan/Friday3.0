@@ -52,3 +52,9 @@ export function contrast(fg: Rgb | string, bg: Rgb | string): number {
   const [a, b] = [fg, bg].map((c) => luminance(typeof c === "string" ? rgb(c) : c))
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
+
+/** `share` (0–100) of `a` over `b`, mixed as `color-mix(in srgb, …)` does. */
+export const mixSrgb = (a: string, b: string, share: number): Rgb => {
+  const [A, B] = [rgb(a), rgb(b)]
+  return A.map((v, i) => (v * share) / 100 + B[i] * (1 - share / 100)) as Rgb
+}

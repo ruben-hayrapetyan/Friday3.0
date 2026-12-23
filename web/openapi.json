@@ -18072,6 +18072,14 @@
        }
       ],
       "title": "Late Hours Before"
+     },
+     "late": {
+      "items": {
+       "$ref": "#/components/schemas/LateChange"
+      },
+      "type": "array",
+      "title": "Late",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -23994,6 +24002,42 @@
      "result"
     ],
     "title": "LateAcceptResult"
+   },
+   "LateChange": {
+    "properties": {
+     "item_id": {
+      "type": "integer",
+      "title": "Item Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "hours": {
+      "type": "number",
+      "title": "Hours"
+     },
+     "before": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "item_id",
+     "title",
+     "hours"
+    ],
+    "title": "LateChange",
+    "description": "Hard work a plan finishes after its due; two can share a name, so each is told apart by its item (23 Dec)."
    },
    "LateItem": {
     "properties": {
@@ -43626,6 +43670,8 @@
        "add",
        "edit",
        "series_add",
+       "series_edit",
+       "series_delete",
        "shove",
        "rule_add",
        "pin",
@@ -43787,6 +43833,31 @@
     ],
     "title": "WhatIfKeepInput"
    },
+   "WhatIfKept": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "made": {
+      "items": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "type": "array",
+      "title": "Made"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message",
+     "made"
+    ],
+    "title": "WhatIfKept"
+   },
    "WhatIfOut": {
     "properties": {
      "plan": {
@@ -43903,7 +43974,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/WhatIfKept"
      },
      "provisional": {
       "anyOf": [

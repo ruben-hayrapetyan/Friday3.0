@@ -16,6 +16,15 @@ describe("lengths read the way people say them", () => {
     for (const [text, minutes] of cases) expect([text, parseLength(text)]).toEqual([text, minutes])
   })
 
+  it("a clock length with its unit said too is that length (23 Dec, the audit: 1:30 hours was 2h 30m, 1:30h nothing)", () => {
+    const cases: [string, number][] = [
+      ["1:30", 90], ["1:30h", 90], ["1:30 h", 90], ["1:30 hr", 90], ["1:30hrs", 90], ["1:30 hours", 90], ["2:15 hours", 135],
+      ["0:45", 45], ["0:45 min", 45], ["0:45m", 45], ["0:05 minutes", 5], ["about 1:30 hours or so", 90],
+      ["1:30-2:30 hours", 120], ["1:30 to 2:30", 120],
+    ] // prettier-ignore
+    for (const [text, minutes] of cases) expect([text, parseLength(text)]).toEqual([text, minutes])
+  })
+
   it("won't guess at what it can't read", () => {
     for (const text of ["", "soon", "0", "tomorrow", "take a while", "2 days"]) expect([text, parseLength(text)]).toEqual([text, null])
   })

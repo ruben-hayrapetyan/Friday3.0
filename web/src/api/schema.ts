@@ -5326,6 +5326,11 @@ export interface components {
             late_hours_before?: {
                 [key: string]: number;
             } | null;
+            /**
+             * Late
+             * @default []
+             */
+            late?: components["schemas"]["LateChange"][];
         };
         /**
          * Changed
@@ -7313,6 +7318,20 @@ export interface components {
             repeated?: boolean;
             /** Generation */
             generation?: number | null;
+        };
+        /**
+         * LateChange
+         * @description Hard work a plan finishes after its due; two can share a name, so each is told apart by its item (23 Dec).
+         */
+        LateChange: {
+            /** Item Id */
+            item_id: number;
+            /** Title */
+            title: string;
+            /** Hours */
+            hours: number;
+            /** Before */
+            before?: number | null;
         };
         /** LateItem */
         LateItem: {
@@ -14028,7 +14047,7 @@ export interface components {
              * Command
              * @enum {string}
              */
-            command: "add" | "edit" | "series_add" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat";
+            command: "add" | "edit" | "series_add" | "series_edit" | "series_delete" | "shove" | "rule_add" | "pin" | "unpin" | "day_override" | "skip" | "drop" | "repeat";
             /** Input */
             input: {
                 [key: string]: unknown;
@@ -14086,6 +14105,13 @@ export interface components {
         WhatIfKeepInput: {
             /** Changes */
             changes: components["schemas"]["WhatIfChange"][];
+        };
+        /** WhatIfKept */
+        WhatIfKept: {
+            /** Message */
+            message: string;
+            /** Made */
+            made: number[][];
         };
         /**
          * WhatIfOut
@@ -14150,7 +14176,7 @@ export interface components {
         WhatifKeepResult: {
             /** Command Id */
             command_id: number | null;
-            result: components["schemas"]["Changed"];
+            result: components["schemas"]["WhatIfKept"];
             /** Provisional */
             provisional?: components["schemas"]["BlockOut"][] | null;
             changes?: components["schemas"]["ChangeOut"] | null;

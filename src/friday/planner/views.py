@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from friday.api.types import BlockOut, ChangeOut
+from friday.api.types import BlockOut, ChangeOut, LateChange
 from friday.core.calendars import fallback_level, rating_key
 from friday.core.dates import day_words
 from friday.core.items import Item
@@ -905,6 +905,7 @@ def change_list(
         }
         for e in changes.get("moved", [])
     ]
+    was = None if late_before is None else {int(k): v for k, v in late_before.items()}
     return ChangeOut(
         added=blocks(changes.get("added", []), "after"),
         moved=moved,
@@ -915,6 +916,16 @@ def change_list(
         notices=report.get("notices", []) + report.get("pace_notices", []),
         late_hours=by_title(report.get("late_hours", {}), title),
         late_hours_before=None if late_before is None else by_title(late_before, title),
+        # item by item: two projects' "Prep" are two (23 Dec, the audit: the maps above add a name's up)
+        late=[
+            LateChange(
+                item_id=int(k),
+                title=title(int(k)),
+                hours=v,
+                before=None if was is None else was.get(int(k), 0),
+            )
+            for k, v in report.get("late_hours", {}).items()
+        ],
     )
 
 
