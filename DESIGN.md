@@ -1040,7 +1040,7 @@ Some rule types are read by the planner rather than compiled into the kernel (`P
 
 - **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam.
 - **Fading once late** (`fading_late`, for the kinds and titles you name): an overdue item's importance halves every `half_life_days` (3) it is late, so a reading a week late gives way to work still on time. Pointless once late wins over it.
-- **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all.
+- **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all, and it and what waits for it say why.
 - **`exam_focus`** (off until you add it): in the days before an exam, other courses' work due after it waits until the exam is over, when there's time enough after it.
 - **`even_cut`** (a rule you add): when exam prep doesn't all fit, it is cut as evenly as the exams' days allow, max-min fair: earliest exam first, the exams still to share take the largest common share that fits before each of them; where that's tightest those exams keep it, and the ones after share what's left. Exams that share their days get the same share, an exam with room of its own isn't cut to an earlier one's, and an exam already begun takes nothing (`planner/even_cut.py`).
 

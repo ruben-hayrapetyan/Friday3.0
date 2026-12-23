@@ -188,6 +188,15 @@ def waiting_behind(ctx: Ctx) -> dict[int, list[tuple[int, str]]]:
     return out
 
 
+# Why work the plan has no room for has none, said of it and of what waits behind it: its due, or the last day a rule of
+# yours gives it once late, over or still ahead (planner/graph.py; 23 Dec, the audit: nothing was said of those).
+NO_ROOM = {
+    "due": ("No room before its due", "has no room before its due"),
+    "past": ("Its last day under your rule has passed", "is past its last day under your rule"),
+    "ahead": ("No room before the last day your rule gives it", "has no room before the last day your rule gives it"),
+}
+
+
 def step_notes(ctx: Ctx, behind: dict[int, int]) -> dict[str, str]:
     """Why work has no time, in the plan's words: no room before its due, waiting behind such work (named, wherever it
     is), or in a loop of waits. The page shows these and nothing it works out itself (23 Nov: it said "No room" of any
@@ -200,19 +209,20 @@ def step_notes(ctx: Ctx, behind: dict[int, int]) -> dict[str, str]:
     marks = ",".join("?" * len(wanted))
     found = rows(ctx.conn, f"SELECT id, title FROM items WHERE id IN ({marks})", list(wanted))  # noqa: S608 (only ?s)
     titles = {r["id"]: r["title"] for r in found}
-    out = {str(i): "No room before its due" for i in no_room(ctx)}
+    last_day = {int(k): str(v) for k, v in (report.get("last_day") or {}).items()}  # its rule's (late_cutoff.py)
+    out = {str(i): NO_ROOM[last_day.get(i, "due")][0] for i in no_room(ctx)}
     for i, loop in loops.items():
         others = [f"“{titles.get(j, 'another step')}”" for j in loop if j != i]
         out[str(i)] = f"Waits for {' and '.join(others)}, which waits for it in turn: remove one of the waits"
     reasons = waiting_why(ctx)
     for step, root in behind.items():
-        why = "which waits for it in turn" if root in loops else "which has no room before its due"
+        why = "which waits for it in turn" if root in loops else f"which {NO_ROOM[last_day.get(root, 'due')][1]}"
         if reasons.get(step) == "short_term":
             # not a step of it: your setting holds long-term work back (4 Dec, the user: "why do they have anything to
             # do with a project")
             out[str(step)] = (
                 "Long-term work waits for this week's short-term work (Short term before long term, in Settings → "
-                f"Tags/Kinds): “{titles.get(root, 'some of it')}” has no room before its due"
+                f"Tags/Kinds): “{titles.get(root, 'some of it')}” {NO_ROOM[last_day.get(root, 'due')][1]}"
             )
             continue
         out[str(step)] = f"Waits for “{titles.get(root, 'another step')}”, {why}"

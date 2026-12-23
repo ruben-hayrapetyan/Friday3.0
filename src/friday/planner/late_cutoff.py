@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 from friday.core.time import WEEKDAYS, local_midnight, to_local, to_utc
-from friday.engine.problem import Problem
+from friday.engine.problem import EngineItem, Problem
 from friday.engine.rules import Scope
 
 PLANNER_TYPE = "late_cutoff"
@@ -41,3 +41,8 @@ def set_cutoffs(problem: Problem, rules: Iterable[Any], tz: str) -> None:
                 continue
             last = cutoff_after(item.due_utc, day, before, tz)
             item.cutoff_utc = last if item.cutoff_utc is None else min(item.cutoff_utc, last)
+
+
+def past_cutoff(problem: Problem, item: EngineItem) -> bool:
+    """Whether its last day is over: it can't be planned at all."""
+    return item.cutoff_utc is not None and item.cutoff_utc <= problem.grid.now

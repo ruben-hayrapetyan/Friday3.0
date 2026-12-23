@@ -42,7 +42,8 @@ from friday.engine.rules import RULE_TYPES, build_rules
 from friday.engine.rules.prices import has_words
 from friday.engine.sampler import SamplerConfig, default_chains
 from friday.engine.scheduler import SchedulerConfig, StepBudget
-from friday.planner.late_cutoff import set_cutoffs
+from friday.engine.waits import Waits, topological
+from friday.planner.late_cutoff import past_cutoff, set_cutoffs
 
 # Rules the build or the job loop applies itself, not the engine's priced or walled rules: time kept around events,
 # and meals Friday decides from tracking (`commands/eating.decide`).
@@ -231,6 +232,10 @@ def build_problem(inp: BuildInput) -> Problem:
     for rule in problem.rules:
         rule.prepare(problem)
     set_cutoffs(problem, settings["rules"], settings["time"].timezone)
+    for item in problem.items.values():  # nor does long-term work wait for what its rule's last day has gone by
+        item.depends_on = tuple(
+            d for d in item.depends_on if d.why != "short_term" or not past_cutoff(problem, problem.items[d.key])
+        )
     prune(problem)
     if demote_unusable_locks(problem):
         prune(problem)

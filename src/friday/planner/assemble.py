@@ -207,6 +207,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "no_room": sorted(id_of(k) for k in held.no_room),
         # and how much of each has no room, in hours: what an exam's popup says "doesn't fit before the exam"
         "no_room_hours": {id_of(k): short[k] * UNIT_MIN / 60 for k in sorted(held.no_room) if short.get(k)},
+        "last_day": {id_of(k): v for k, v in held.last_day.items()},  # a rule's last day for it, "past" or "ahead"
         "waiting": {id_of(k): id_of(root) for k, root in held.waiting.items()},
         "waiting_why": {id_of(k): why for k, why in held.why.items()},
         # each weekly goal's time done as the plan counts it (your record, and past blocks not yet reviewed): the
