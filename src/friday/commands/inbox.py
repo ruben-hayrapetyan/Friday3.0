@@ -501,13 +501,17 @@ def suggestion_reject(ctx: Ctx, inp: SuggestionInput) -> Changed:
 @command("batch_accept", affects_plan=True)
 def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
     """Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so
-    prep can come before them. One that can't be added stays waiting, and is named."""
+    prep can come before them. One that can't be added stays waiting, and is named; so does one whose date the words it
+    was read from don't say (24 Dec: the card said so, and all of them were taken unread), unless you give the date."""
     found = pending_batch(ctx, inp.batch)
     found.sort(key=lambda s: (json.loads(s["input"]) | inp.edits).get("preset") not in FIXED_FIRST)
     refused: dict[int, str] = {}
     for s in found:
         fields = json.loads(s["input"]) | inp.edits
         name = str(fields.get("title") or "One")
+        if (doubt := json.loads(s["quotes"] or "{}").get("doubt")) and not set(extract.DATE_FIELDS) & set(inp.edits):
+            refused[s["id"]] = f"{name} waits for you: {doubt}"
+            continue
         try:
             with ctx.db.together():
                 item_id = apply(ctx, s, fields, inp.edits)
