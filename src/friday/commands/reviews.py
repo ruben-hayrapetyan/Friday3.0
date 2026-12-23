@@ -303,6 +303,7 @@ def week_review(ctx: Ctx, inp: DateInput) -> WeekOut:
     for r in events_from(ctx, "status != 'dropped'", days):
         fixed[r["event_kind"] or "other"] += (parse_utc(r["end_utc"]) - parse_utc(r["start_utc"])) / 60
     following = [d + timedelta(days=7) for d in days]
+    notes = kv_get(ctx.conn, "week_notes", {}, ctx.user_id) or {}
     return WeekOut(
         start=first.isoformat(),
         end=days[-1].isoformat(),
@@ -319,7 +320,8 @@ def week_review(ctx: Ctx, inp: DateInput) -> WeekOut:
         coming=week_items(
             ctx, work_in(ctx, "status = 'todo'", "due_utc", following) + events_from(ctx, "status = 'todo'", following)
         ),
-        note=(kv_get(ctx.conn, "week_notes", {}, ctx.user_id) or {}).get(first.isoformat(), {}),
+        note=notes.get(first.isoformat(), {}),
+        last_note=notes.get((first - timedelta(days=7)).isoformat(), {}),
     )
 
 

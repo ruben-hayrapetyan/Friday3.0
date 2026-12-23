@@ -446,6 +446,7 @@ class WeekOut(Model):
     carried: list[WeekItem] = []  # planned this week, still open
     coming: list[WeekItem] = []  # due or fixed in the next seven days
     note: dict[str, str] = {}  # how the week felt and anything to remember (`week_note`)
+    last_note: dict[str, str] = {}  # the week before's, shown at the top of this one's (23 Dec)
 
 
 class Question(Model):

@@ -225,6 +225,17 @@ describe("Insights → This week", () => {
     expect((screen.getByPlaceholderText(/A note for next Sunday/) as HTMLTextAreaElement).value).toBe("Start problem sets on Mondays")
   })
 
+  it("shows last week's note at the top, not in this week's box", async () => {
+    const before = addDays((await friday.q<{ start: string }>("week_review", { date: day(0) })).start, -7)
+    await friday.c("week_note", { week: before, notes: "Start essays earlier" })
+    await openFriday("/insights?tab=week")
+    const said = await screen.findByText("Start essays earlier")
+    expect(said.parentElement!.textContent).toBe("Your note from last weekStart essays earlier")
+    const steps = screen.getByRole("list", { name: "What to do" })
+    expect(said.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect((screen.getByPlaceholderText(/^A note for next Sunday/) as HTMLTextAreaElement).value).not.toContain("Start essays earlier")
+  })
+
   it("finishes the review: carried work moved or dropped, and the pace for next week", async () => {
     type Week = { start: string; end: string; carried: { item_id: number; title: string; when: string | null }[] }
     const week = await friday.q<Week>("week_review", { date: day(0) })

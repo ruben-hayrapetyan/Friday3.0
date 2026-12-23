@@ -188,3 +188,15 @@ def test_an_all_day_event_is_in_the_week_of_its_date(app: App) -> None:
     assert sum(week["fixed_h"].values()) == 24 + 2  # the fair and the late show, this week's
     after = app.do("week_review", date="2026-10-26")
     assert sum(after["fixed_h"].values()) == 24 + 1 + 2
+
+
+def test_a_weeks_note_is_shown_the_next_week_and_isnt_that_weeks_own(app: App) -> None:
+    """23 Dec, the audit: "Notes show up at the top of next week's review", and it was never seen again."""
+    assert app.do("week_review")["last_note"] == {}
+    app.do("week_note", week="2026-10-19", feel="Fine", notes="Start essays earlier")
+    assert app.do("week_review")["last_note"] == {}  # this week's own: in its box
+    app.at("2026-10-27T09:00")
+    week = app.do("week_review")
+    assert week["last_note"] == {"feel": "Fine", "notes": "Start essays earlier"} and week["note"] == {}
+    app.at("2026-11-03T09:00")
+    assert app.do("week_review")["last_note"] == {}
