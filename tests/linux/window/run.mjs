@@ -72,6 +72,7 @@ const AT_LOGIN = path.join(HOME, ".config/autostart/friday-window.desktop")
 for (const d of [BIN, path.join(ROOT, "versions/1"), path.join(HOME, "Downloads")]) mkdirSync(d, { recursive: true })
 symlinkSync(WINDOW, path.join(ROOT, "versions/1/window"))
 symlinkSync("versions/1", path.join(ROOT, "current"))
+writeFileSync(path.join(ROOT, "port"), `${PORT}\n`) // as run.sh leaves it: told by FRIDAY_PORT, the window never read it (22 Dec)
 const script = (file, body) => writeFileSync(file, `#!/bin/bash\necho "$(basename "$0") $*" >> ${RAN}\n${body}\n`, { mode: 0o755 })
 script(path.join(BIN, "systemctl"), "")
 script(path.join(BIN, "xdg-open"), "")
@@ -98,7 +99,8 @@ await until("the desktop", () => lines().some((l) => l.ready))
 // ---- the window's program
 let app = null
 let output = ""
-const env = { ...process.env, HOME, PATH: `${BIN}:${process.env.PATH}`, XDG_CONFIG_HOME: path.join(HOME, ".config"), FRIDAY_PORT: PORT, FRIDAY_APP_ROOT: ROOT, FRIDAY_UNIT: "friday" }
+const env = { ...process.env, HOME, PATH: `${BIN}:${process.env.PATH}`, XDG_CONFIG_HOME: path.join(HOME, ".config"), FRIDAY_APP_ROOT: ROOT, FRIDAY_UNIT: "friday" }
+delete env.FRIDAY_PORT
 const DEBUG = Number(process.env.DEBUG_PORT)
 function start(...args) {
   const child = spawn(path.join(ROOT, "current/window/friday-window"), [`--remote-debugging-port=${DEBUG}`, ...args], { env, stdio: ["ignore", "pipe", "pipe"] })

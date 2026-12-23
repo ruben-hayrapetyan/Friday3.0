@@ -16,7 +16,7 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeT
 import { KeyKeeper } from "./keys.js"
 import { linkIn, linkOf, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
-import { FridayServer, isFridays, opensOutside } from "./server.js"
+import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
 import { estimate, firstLine, fraction, iconPixels, waitingCount } from "./timer.js"
 
