@@ -98,11 +98,18 @@ def write_plan(
             "UPDATE plans SET status = 'replaced' WHERE user_id = ? AND status IN ('current', 'waiting')",
             [snapshot.user_id],
         )
-        if snapshot.next_stability is not None:
-            conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'next_stability'", [snapshot.user_id])
-        if snapshot.cold_once:
-            conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'next_cold'", [snapshot.user_id])
-    report = plan.report | {"settings_version": plan.settings_version}
+        # Used, unless something changed while this was planned: the next replan is for that, and may have been asked
+        # for loosely or afresh too (23 Dec, the audit: a second rule changed as the first one's plan was about to be
+        # saved had its loosening taken away, so its plan held on to the old one).
+        if generation(conn, snapshot.user_id) == plan.generation:
+            conn.execute(
+                "DELETE FROM kv WHERE user_id = ? AND key IN ('next_stability', 'next_cold')", [snapshot.user_id]
+            )
+    # Nothing deleted while Friday planned (an add undone, a repeat's times made again) is in the plan: saving its
+    # blocks broke in the database, and the plan was lost (23 Dec). The next plan, already asked for, sees the change.
+    there = {r[0] for r in conn.execute("SELECT id FROM items WHERE user_id = ?", [snapshot.user_id])}
+    late = {k: hours for k, hours in plan.report.get("late_hours", {}).items() if int(k) in there}
+    report = plan.report | {"settings_version": plan.settings_version, "late_hours": late}
     plan_id = int(
         conn.execute(
             "INSERT INTO plans (user_id, created_utc, generation, reason, status, stage_values, solve_seconds, "
@@ -123,9 +130,6 @@ def write_plan(
     # The day's past blocks carry over: a replan mustn't lose what was planned earlier. Not while you were asleep or
     # getting ready this morning, nor since tonight's "Done with work" or "Going to bed" (`away`): that didn't happen.
     past = past_blocks(conn, saved, snapshot.now_utc, away(snapshot))
-    # Nor is anything deleted while Friday planned (an add undone, a repeat's times made again) in the plan: saving its
-    # blocks broke in the database, and the plan was lost (23 Dec). The next plan, already asked for, sees the change.
-    there = {r[0] for r in conn.execute("SELECT id FROM items WHERE user_id = ?", [snapshot.user_id])}
     conn.executemany(
         "INSERT INTO blocks (plan_id, user_id, item_id, start_utc, end_utc, cost, tentative) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -144,7 +148,7 @@ def write_plan(
         ],
     )
     if plan.status == "current":
-        remember_late(conn, snapshot.user_id, report.get("late_hours", {}), snapshot.now_utc)
+        remember_late(conn, snapshot.user_id, late, snapshot.now_utc)
     if plan.status == "current" and saved is not None:
         record_drag(conn, snapshot, json.loads(saved["report"]), report)
     return plan_id
