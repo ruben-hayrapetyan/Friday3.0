@@ -810,15 +810,27 @@ def settings(ctx: Ctx, inp: Empty) -> dict[str, Any]:
     return {key: to_json(key, value) for key, value in ctx.settings.items()}
 
 
+# Commands whose `id` is a to-do's or an event's. Another command's is a break's, a repeat's, a calendar's…, which may
+# be the same number (tests/commands/test_item_history.py: a new command with an `id` is said to be one or the other).
+NAMES_AN_ITEM = frozenset({
+    "archived_ok", "archived_restore", "done", "drop", "edit", "event_calendar", "event_category", "event_choice",
+    "event_hold", "event_keep", "log", "pin", "progress", "reopen", "repeat", "sitting_delete", "sitting_edit", "skip",
+    "start", "started_at", "step_any_time", "step_waits", "stop", "stuck", "unpin", "unshove",
+})  # fmt: skip
+
+
 @query("log_list")
 def log_list(ctx: Ctx, inp: LogListInput) -> list[LogEntry]:
     """The latest commands, newest first."""
     sql, params = "SELECT * FROM command_log WHERE user_id = ?", [ctx.user_id]
     if inp.item_id is not None:
-        # Commands name an item in their input, except `add`, whose result holds the new item.
-        paths = ("input, '$.id'", "input, '$.item_id'", "input, '$.depends_on_id'", "result, '$.item.id'")
+        # Commands name an item in their input, except `add`, whose result holds the new item. An `id` counts only in
+        # those whose id is an item's (23 Dec, the audit: "vacation_edit · You" in a to-do's History).
+        paths = ("input, '$.item_id'", "input, '$.depends_on_id'", "result, '$.item.id'")
         named = " OR ".join(f"json_extract({path}) = ?" for path in paths)
-        sql, params = f"{sql} AND ({named})", [*params, *[inp.item_id] * len(paths)]
+        its_id = f"(command IN ({', '.join('?' * len(NAMES_AN_ITEM))}) AND json_extract(input, '$.id') = ?)"
+        sql = f"{sql} AND ({its_id} OR {named})"
+        params = [*params, *sorted(NAMES_AN_ITEM), inp.item_id, *[inp.item_id] * len(paths)]
     found = rows(ctx.conn, sql + " ORDER BY id DESC LIMIT ?", [*params, inp.limit])
     return [
         LogEntry(

@@ -113,18 +113,17 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
 
 
 def read_as_undone(ctx: Ctx, changes: list[dict[str, Any]]) -> None:
-    """After an undo of what Friday reads: read as it's set now, at the next minute. Switching a calendar on undone,
-    what has come in from it since goes too, as when you switch it off (23 Dec, the audit)."""
-    changed = [c for c in changes if c["table"] == "sources" and c["op"] == "update"]
-    for c in changed:
+    """Switching a calendar on undone: what has come in from it since goes too, as when you switch it off (23 Dec, the
+    audit)."""
+    for c in changes:
+        if c["table"] != "sources" or c["op"] != "update":
+            continue
         source = ctx.db.fetch("sources", c["key"])
         if source is None or source["enabled"] or not c["after"]["enabled"] or source["kind"] not in ("gcal", "mac"):
             continue
         config = json.dumps(put_away(ctx, source["id"], json.loads(source["config"])))
         ctx.db.update("sources", {"id": source["id"]}, {"config": config})
         forget_unanswered(ctx, source["id"])
-    if changed:
-        ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "sync_now"}, {"value": json.dumps(ctx.now_text)})
 
 
 def editable(config: dict[str, Any], listed: dict[str, Any]) -> bool:

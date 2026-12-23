@@ -80,7 +80,13 @@ enum Look {
     /// What you're looking at: in the Mac's Heading face and weight (17 Dec), sized with the text style.
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
         if let face = Ink.face(worn.headFont, worn.headWeight, number(weight)) {
-            return .custom(face, size: PlatformFont.preferredFont(forTextStyle: uiStyle(style)).pointSize, relativeTo: style)
+            // the style's size at the usual text size: `relativeTo` grows it (23 Dec, the audit: grown already, it grew twice)
+            #if canImport(UIKit)
+            let usual = UIFont.preferredFont(forTextStyle: uiStyle(style), compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+            #else
+            let usual = NSFont.preferredFont(forTextStyle: uiStyle(style))
+            #endif
+            return .custom(face, size: usual.pointSize, relativeTo: style)
         }
         return .system(style, design: .serif).weight(Self.weight(Ink.serifWeight(worn.headWeight, number(weight))))
     }

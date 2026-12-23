@@ -52,7 +52,8 @@ from friday.planner.store import event_links, kv_get, load_item
 from friday.sync import gcal
 
 OFF_TYPES = ("subscription", "birthday")
-OCCURRENCE = re.compile(r"^(.+)@(\d+)$")  # the Mac app's "<EventKit identifier>@<occurrence start, Unix seconds>"
+# the Mac app's "<EventKit identifier>@<occurrence start, Unix seconds>"; a whole day's start is its midnight in UTC
+OCCURRENCE = re.compile(r"^(.+)@(\d+)$")
 
 
 @command("mac_sync", logged=False)  # a reading of the Mac's calendars, like the sync job's of Google: nothing to undo
@@ -86,6 +87,7 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
     listed = [c.model_dump() | {"source_name": named[c.id]} for c in inp.calendars]
     seed(ctx, inp.calendars, named)
     keep_one_offs(ctx, inp.events)
+    keep_whole_days(ctx, inp.events)
     put(ctx, "mac_calendars", listed)
     stop_reading_the_plan(ctx, plans_copy(ctx, inp.calendars))
     put(ctx, "mac_events", events)
@@ -404,6 +406,44 @@ def keep_one_offs(ctx: Ctx, events: list[MacEvent]) -> None:
                 have.add(bare)
 
 
+def keep_whole_days(ctx: Ctx, events: list[MacEvent]) -> None:
+    """A repeat's whole-day time known under another id takes the one it comes with now, by its series and its date,
+    if it's the only one of that day (23 Dec, the audit: the Mac app named a whole day by the Mac's own midnight, so
+    on a trip every birthday came under a new id, and the ones here were dropped as gone). One time of a repeat made a
+    whole day, or timed again, is carried the same way: its id changes with that."""
+    by_calendar: dict[str, list[MacEvent]] = {}
+    for e in events:
+        if e.series and OCCURRENCE.match(e.id):
+            by_calendar.setdefault(e.calendar, []).append(e)
+    for calendar, found in by_calendar.items():
+        source = source_of(ctx, calendar, "mac")
+        if source is None:
+            continue
+        stored = rows(
+            ctx.conn, "SELECT id, external_id, status, content FROM raw_inputs WHERE source_id = ?", [source["id"]]
+        )
+        have = {r["external_id"]: r for r in stored}
+        here = {e.id for e in found}
+        old: dict[tuple[str, str], list[tuple[dict[str, Any], bool]]] = {}  # and whether it was a whole day
+        for r in stored:
+            m = OCCURRENCE.match(r["external_id"])
+            if m is None or r["external_id"] in here or r["status"] == "ignored":
+                continue
+            start = json.loads(r["content"] or "{}").get("start") or {}
+            day = start.get("date") or (start.get("dateTime") or "")[:10]
+            old.setdefault((m[1], day), []).append((r, "date" in start))
+        for e in found:
+            known = have.get(e.id)
+            if known is not None and known["status"] != "ignored":
+                continue
+            was = old.get((e.id.rpartition("@")[0], e.start[:10]), [])
+            if len(was) != 1 or not (e.all_day or was[0][1]):
+                continue  # a timed one's start is its id: another start is another time
+            if known is not None:  # one gone before, under this very id (London in winter, whose midnight is UTC's)
+                ctx.db.update("raw_inputs", {"id": known["id"]}, {"external_id": f"{e.id} before {known['id']}"})
+            ctx.db.update("raw_inputs", {"id": was[0][0]["id"]}, {"external_id": e.id})
+
+
 def occurrence_of(ctx: Ctx, source_id: int, external_id: str) -> str:
     """The id the Mac app finds an event by: a one-off's (`event_id`) with its start on the calendar put back."""
     if OCCURRENCE.match(external_id):
@@ -414,8 +454,8 @@ def occurrence_of(ctx: Ctx, source_id: int, external_id: str) -> str:
     start = (json.loads(raw["content"] or "{}").get("start") or {}) if raw else {}
     if "dateTime" in start:
         seconds = int(datetime.fromisoformat(start["dateTime"]).timestamp())
-    elif "date" in start:
-        seconds = to_utc(local_midnight(date.fromisoformat(start["date"])), ctx.tz) * 60
+    elif "date" in start:  # a whole day is named by its midnight in UTC, wherever the Mac is
+        seconds = to_utc(local_midnight(date.fromisoformat(start["date"])), "UTC") * 60
     else:
         return external_id
     return f"{external_id}@{seconds}"
@@ -452,7 +492,10 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["attendees"] = [{"self": True, "responseStatus": "declined"}]
     if e.location.strip():
         shaped["location"] = e.location.strip()
-    shaped["reminders"] = gcal.reminders(e.alert_min)  # its alarm, as Google says its own reminder (none: none)
+    # its alarm, as Google says its own reminder (none: none); only a whole day's may come after its start, its
+    # midnight (23 Dec, the audit: "On day of event (9 AM)" read "On the day at 12am")
+    alert = e.alert_min if e.all_day or e.alert_min is None else max(0, e.alert_min)
+    shaped["reminders"] = gcal.reminders(alert)
     return shaped
 
 

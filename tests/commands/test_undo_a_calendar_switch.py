@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from friday.commands.eventwrites import write_events
 from friday.commands.fetching import sync
+from friday.sim.fakes import FakeGoogle
 from tests.commands.helpers import App, new_app
 from tests.sync.test_mac_calendars import calendar, events, mac_event, post
 
@@ -74,3 +76,27 @@ def test_a_new_link_is_undone_after_it_was_read(app: App) -> None:
     seen: list[str] = []
     sync(app.conn, app.now_utc + 2, fetch=lambda url: seen.append(url) or empty)
     assert seen == ["https://example.edu/old.ics"]
+
+
+def undo(app: App, command: int | None) -> int | None:
+    app.do("undo", command_id=command)
+    return app.results[-1].command_id
+
+
+def test_an_event_you_made_there_stays_on_its_calendar(app: App) -> None:
+    """Found putting two of the audit's fixes together (23 Dec): undoing the switch takes its events out of Friday, and
+    an undo that takes out an event made here deletes it from its calendar too. This one only stops reading it."""
+    google = FakeGoogle({"work": []})
+    app.do("settings_set", key="gcal", value={"read": ["work"], "trusted": ["work"], "new_events_to": "work"})
+    sync(app.conn, app.now_utc, google=google)
+    app.do("add", title="Chess", when="fixed", start="2026-10-21T19:00", end="2026-10-21T20:00")
+    write_events(app.conn, app.now_utc, google=google)
+    app.do("calendar_set", id="work", on=False)
+    app.do("calendar_set", id="work", on=True)
+    undone = undo(app, app.results[-1].command_id)  # off again: here it's gone, there it's not
+    assert events(app) == {}
+    write_events(app.conn, app.now_utc, google=google)
+    assert [e["summary"] for e in google.calendars_by_id["work"]] == ["Chess"]
+    undo(app, undo(app, undone))  # on, and off once more, by undos undone
+    write_events(app.conn, app.now_utc, google=google)
+    assert [e["summary"] for e in google.calendars_by_id["work"]] == ["Chess"]

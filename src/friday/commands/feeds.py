@@ -13,7 +13,7 @@ from typing import Any
 
 from friday.commands.fields import require_item, to_item_values, update_item
 from friday.commands.registry import Ctx
-from friday.commands.series import as_series, delete_item, length_of, load_series, materialize_series, times_of
+from friday.commands.series import as_series, length_of, load_series, materialize_series, remove_occurrence, times_of
 from friday.core.db import one, rows
 from friday.core.recurrence import next_occurrence, occurrences, read_repeat
 from friday.core.series import materialize
@@ -144,7 +144,7 @@ def follow(ctx: Ctx, series_id: int, fields: dict[str, Any]) -> int | None:
     values = to_item_values(ctx, {k: fields[k] for k in ("start", "end", "due") if fields.get(k)})
     template = json.loads(row["template"])
     if values.get("start_utc"):
-        template["length_min"] = length_of(values)
+        template["length_min"] = length_of(values, fields.get("zone") or ctx.tz)
     changed = times_of(ctx, values, {"every": fields["every"], "zone": fields.get("zone")})
     changed |= {"template": json.dumps(template), "updated_utc": ctx.now_text}
     ctx.db.update("series", {"id": series_id}, changed)
@@ -159,7 +159,7 @@ def follow(ctx: Ctx, series_id: int, fields: dict[str, Any]) -> int | None:
     ):
         time = now.get((r["occurrence_date"], r["occurrence_n"]))
         if time is None:
-            delete_item(ctx, r["id"])
+            remove_occurrence(ctx, r["id"], on_calendar=False)
             continue
         item = require_item(ctx, r["id"])
         update_item(ctx, item, replace(item, start_utc=time.start_utc, end_utc=time.end_utc, due_utc=time.due_utc,

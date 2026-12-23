@@ -38,6 +38,28 @@ def test_an_assistant_cant_undo_what_is_yours(app: App) -> None:
     app.do("settings_set", key="daily_cap", value=app.do("settings")["daily_cap"])  # the rest is still its to change
 
 
+@pytest.mark.parametrize("times", [1, 2, 3])
+def test_an_assistant_cant_undo_your_undo_of_what_is_yours(app: App, times: int) -> None:
+    """23 Dec, the audit: you switch the phone on, then undo it; an assistant undoing your undo switched it on again.
+    However many undos deep, what the first of them undid is what counts."""
+    last = app.full("settings_set", payload={"key": "phone", "value": {"on": True}}, provisional=False).command_id
+    for _ in range(times):
+        last = app.full("undo", payload={"command_id": last}, provisional=False).command_id
+    was = app.do("settings")["phone"]
+    app.actor = "mcp:claude"
+    with pytest.raises(FieldError, match="undoing settings_set"):
+        app.do("undo", command_id=last)
+    assert app.do("settings")["phone"] == was
+
+
+def test_an_assistant_may_undo_your_undo_of_the_rest(app: App) -> None:
+    essay = app.full("add", payload={"title": "Essay", "duration_min": 60}, provisional=False).command_id
+    undone = app.full("undo", payload={"command_id": essay}, provisional=False).command_id
+    app.actor = "mcp:claude"
+    app.do("undo", command_id=undone)
+    assert [i["title"] for i in app.do("items")] == ["Essay"]
+
+
 def test_a_preview_of_what_cant_be_rolled_back_is_refused(app: App) -> None:
     with pytest.raises(FieldError, match="can't be previewed"):
         app.full("token_add", payload={"name": "trial"}, preview=True)

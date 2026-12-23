@@ -18,7 +18,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -35,7 +35,7 @@ from friday.core.db import one, rows
 from friday.core.html_text import html_text
 from friday.core.items import Item
 from friday.core.plain import kept, passing, status_of
-from friday.core.time import format_utc, parse_utc, to_local
+from friday.core.time import all_day_dates, format_utc, parse_utc
 from friday.planner.hidden import MAX_TRIES
 from friday.planner.store import event_links, kv_get, load_item, load_settings
 from friday.sync import gcal, google_auth
@@ -50,7 +50,9 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
     if item.when != "fixed" or item.id is None or ctx.actor.startswith("sync:"):
         return False
     link = event_links(ctx.conn, ctx.user_id).get(item.id)
+    was = None  # one made on a calendar now: "", it was only in Friday, where an undo puts it back (undo.py)
     if link is None:
+        was = ""
         target = ctx.settings["gcal"].new_events_to if target is None else (target or None)
         if item.id in (kv_get(ctx.conn, "friday_only_events", [], ctx.user_id) or []):
             return False  # you kept it only in Friday
@@ -68,7 +70,8 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
             return False  # it's still to be made, and is made as it is then: a second would make it twice
     elif not writes_to(ctx.conn, ctx.user_id, link.source_id):
         return False
-    ctx.db.insert("event_writes", {"item_id": item.id, "op": op, "calendar_id": target, "queued_utc": ctx.now_text})
+    ctx.db.insert("event_writes", {"item_id": item.id, "op": op, "calendar_id": target, "rule": was,
+                                   "queued_utc": ctx.now_text})  # fmt: skip
     return True
 
 
@@ -180,12 +183,13 @@ def event_body(item: Item, tz: str) -> dict[str, Any]:
     assert item.start_utc and item.end_utc
     start, end = parse_utc(item.start_utc), parse_utc(item.end_utc)
     body: dict[str, Any] = {"summary": item.title, "description": item.notes}
-    body["reminders"] = gcal.reminders(item.alert_min)  # its alert (21 Dec)
+    # its alert (21 Dec); Google takes none after the start (a whole day's at 9am on the day, from the Mac's calendars)
+    body["reminders"] = gcal.reminders(None if item.alert_min is None else max(0, item.alert_min))
     if item.location:
         body["location"] = item.location
-    local_start, local_end = to_local(start, tz), to_local(end, tz)
-    if local_start.hour == local_start.minute == 0 and local_end.hour == local_end.minute == 0 and end > start:
-        body |= {"start": {"date": local_start.date().isoformat()}, "end": {"date": local_end.date().isoformat()}}
+    if (dates := all_day_dates(start, end, tz)) is not None:
+        after = dates[1] + timedelta(days=1)
+        body |= {"start": {"date": dates[0].isoformat()}, "end": {"date": after.isoformat()}}
     else:
         body |= {"start": {"dateTime": gcal.rfc3339(start)}, "end": {"dateTime": gcal.rfc3339(end)}}
     return body

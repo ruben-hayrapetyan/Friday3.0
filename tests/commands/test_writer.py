@@ -31,3 +31,89 @@ def test_an_undo_after_a_change_no_command_made_says_only_that_it_changed(app: A
     app.conn.execute("UPDATE items SET title = 'Essay (from the calendar)'")
     with pytest.raises(FieldError, match=r"changed since$"):
         app.do("undo", command_id=added.command_id)
+
+
+# In words a person knows (23 Dec, the audit: "items {'id': 4} changed since; undo C11 (edit) first": the app shows no
+# such numbers, and nobody knows a row).
+
+
+def refused(app: App, command_id: int | None) -> str:
+    with pytest.raises(FieldError) as said:
+        app.do("undo", command_id=command_id)
+    return str(said.value).removeprefix("command_id: ")
+
+
+def test_what_was_changed_and_how_is_said_in_words(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=60)["item"]["id"]
+    added = app.results[-1].command_id
+    app.do("edit", id=essay, title="Essay draft")
+    assert refused(app, added) == "That can't be undone any more: Essay draft was edited since. Undo that first"
+    app.do("done", id=essay)
+    assert "Essay draft was marked done since" in refused(app, added)
+
+
+def test_the_command_line_and_an_assistant_are_told_its_number_too(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=60)["item"]["id"]
+    added = app.results[-1].command_id
+    later = app.full("edit", payload={"id": essay, "title": "Essay draft"}, provisional=False).command_id
+    for actor in ("cli", "mcp:claude"):
+        app.actor = actor
+        assert refused(app, added).endswith(f"Essay draft was edited since: undo C{later} (edit) first")
+
+
+@pytest.mark.parametrize("name", ["rule", "category", "repeat", "lock"])
+def test_no_refusal_shows_the_database(app: App, name: str) -> None:
+    if name == "rule":
+        rules = [r["name"] for r in app.do("rules") if r["enabled"]]
+        app.do("rule_set", name=rules[0], enabled=False)
+        first = app.results[-1].command_id
+        app.do("rule_set", name=rules[1], enabled=False)
+    elif name == "category":
+        area = app.do("add", title="One", duration_min=30, area="Physics") and app.table("areas")[0]["id"]
+        app.do("area_edit", id=area, color="#112233")
+        first = app.results[-1].command_id
+        app.do("area_edit", id=area, color="#445566")
+    elif name == "repeat":
+        lab = app.do("series_add", title="Lab", every="day", duration_min=30)["id"]
+        app.do("series_spacing", id=lab, days=2)
+        first = app.results[-1].command_id
+        app.do("series_spacing", id=lab, days=3)
+    else:
+        essay = app.do("add", title="Essay", duration_min=60)["item"]["id"]
+        app.do("pin", id=essay, start="2026-10-20T10:00", end="2026-10-20T11:00")
+        first = app.results[-1].command_id
+        app.do("unpin", id=essay)
+    said = refused(app, first)
+    assert "since. Undo that first" in said
+    assert not any(c in said for c in "{}'_") or "can't" in said and not any(c in said for c in "{}_")
+
+
+# After an update (23 Dec, the audit: a version that adds a column made every change before it impossible to undo).
+
+
+def test_a_change_from_before_a_column_was_added_is_undone(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=60)["item"]["id"]
+    added = app.results[-1].command_id
+    app.do("edit", id=essay, title="Essay draft")
+    edited = app.results[-1].command_id
+    app.conn.execute("ALTER TABLE items ADD COLUMN brand_new INTEGER NOT NULL DEFAULT 7")
+    app.do("undo", command_id=edited)
+    assert app.table("items")[0]["title"] == "Essay"
+    app.do("undo", command_id=added)
+    assert app.table("items") == []
+    app.do("undo", command_id=app.results[-1].command_id)
+    assert app.table("items")[0]["brand_new"] == 7
+
+
+def test_a_later_change_to_the_new_column_alone_is_noticed(app: App) -> None:
+    app.do("add", title="Essay", duration_min=60)
+    added = app.results[-1].command_id
+    app.conn.execute("ALTER TABLE items ADD COLUMN brand_new INTEGER")
+    writer = Writer(app.conn, 1)
+    writer.update("items", {"id": app.table("items")[0]["id"]}, {"brand_new": 3})
+    app.conn.execute(
+        "INSERT INTO command_log (at_utc, actor, command, input, result, undo) "
+        "VALUES ('2026-10-19T13:00Z', 'you', 'edit', '{}', '{}', ?)",
+        [writer.undo_data()],
+    )
+    assert "Essay was edited since" in refused(app, added)

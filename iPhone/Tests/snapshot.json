@@ -1093,6 +1093,7 @@
  },
  "look": null,
  "made": "2026-10-19T09:00",
+ "made_utc": "2026-10-19T13:00Z",
  "meals": {
   "again": null,
   "changes": [],
@@ -1452,6 +1453,7 @@
  "show_past_plan": true,
  "sleep": null,
  "suggestions": 0,
+ "taps": true,
  "timer": {
   "elapsed_s": 0,
   "item_id": 1,

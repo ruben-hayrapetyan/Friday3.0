@@ -19,6 +19,7 @@ import httpx
 from icalendar import Calendar
 
 from friday.core.guess import HANDED_IN
+from friday.core.recurrence import local_rule
 from friday.core.time import UNIT_MIN
 
 
@@ -217,14 +218,10 @@ def repeats(component: Any, start: date, zone: str, moved: Iterable[date] = ()) 
     if rule is None:
         return None
 
-    def until(found: re.Match[str]) -> str:
-        at = datetime.strptime(found[1], "%Y%m%dT%H%M%S").replace(tzinfo=ZoneInfo("UTC"))
-        return f"UNTIL={at.astimezone(ZoneInfo(zone)):%Y%m%dT%H%M%S}"
-
     whole_day = not isinstance(start, datetime)
     text = rule.to_ical().decode()
     if not whole_day:  # an end in UTC is another day in another zone (a whole day's is its date)
-        text = re.sub(r"UNTIL=(\d{8}T\d{6})Z", until, text, flags=re.IGNORECASE)
+        text = local_rule(text, zone)
     clock = (local(start, zone) or "T00:00")[-5:]
     found = component.get("EXDATE")
     lists = found if isinstance(found, list) else [found] if found is not None else []

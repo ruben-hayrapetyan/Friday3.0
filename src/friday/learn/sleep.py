@@ -2,7 +2,8 @@
 "I'm up" and "Ready to work" taps make, and what they say. Pure: no database.
 
 - A night belongs to the evening's planning day: bed at 1am Tuesday is Monday's night. Its morning is the next
-  calendar day's first "I'm up", and "Ready to work" that morning's first, else the first timer started after it.
+  calendar day's first "I'm up" since you last went to bed, and "Ready to work" the first after it, else the first
+  timer started after it.
   "Done with work" is that evening's last before bed, else the last timer stopped in the four hours before it.
 - Your bedtime and wake time per weekday are the median of that weekday's nights once it has three, else of its group
   (school nights Sunday to Thursday, weekend nights Friday and Saturday; weekday and weekend mornings) once that has
@@ -101,11 +102,11 @@ def nights_from(
     marks: Iterable[Mark], timer_starts: Iterable[datetime], day_start_min: int, timer_ends: Iterable[datetime] = ()
 ) -> dict[date, Night]:
     """Each night with anything recorded, by its evening: the last bed mark and the last done before it (or the last
-    timer stopped in the four hours before bed), then the next morning's first up and first ready (or first timer
-    after waking)."""
+    timer stopped in the four hours before bed), then the next morning's up (`morning_up`) and the first ready (or
+    timer) after it."""
     beds: dict[date, Mark] = {}
-    ups: dict[date, Mark] = {}
-    readies: dict[date, Mark] = {}
+    ups: dict[date, list[Mark]] = {}
+    readies: dict[date, list[Mark]] = {}
     dones: dict[date, list[Mark]] = {}
     for mark in sorted(marks, key=lambda m: m.at):
         if mark.kind == "done":
@@ -113,23 +114,44 @@ def nights_from(
         elif mark.kind == "bed":
             beds[night_of(mark.at, day_start_min)] = mark  # the last one: back up and to bed again
         elif mark.kind == "up":
-            ups.setdefault(mark.at.date(), mark)
+            ups.setdefault(mark.at.date(), []).append(mark)
         elif mark.kind == "ready":
-            readies.setdefault(mark.at.date(), mark)
+            readies.setdefault(mark.at.date(), []).append(mark)
     starts, ends = sorted(timer_starts), sorted(timer_ends)
     out = {}
     days = set(beds) | set(dones) | {d - timedelta(days=1) for d in ups} | {d - timedelta(days=1) for d in readies}
     for evening in sorted(days):
         morning = evening + timedelta(days=1)
-        up, bed = ups.get(morning), beds.get(evening)
+        bed = beds.get(evening)
+        up, in_the_night = morning_up(ups.get(morning, []), bed, day_start_min)
+        ready = first_ready(readies.get(morning, []), up, in_the_night)
         timed = next((s for s in starts if up is not None and s.date() == morning and s >= up.at), None)
         done = next((m for m in reversed(dones.get(evening, [])) if bed is None or m.at <= bed.at), None)
         stopped = None
         if done is None and bed is not None:
             before = [e for e in ends if bed.at - timedelta(minutes=WIND_DOWN_MAX) <= e <= bed.at]
             stopped = before[-1] if before else None
-        out[evening] = Night(evening, bed, up, readies.get(morning), timed, done, stopped)
+        out[evening] = Night(evening, bed, up, ready, timed, done, stopped)
     return out
+
+
+def morning_up(ups: list[Mark], bed: Mark | None, day_start_min: int) -> tuple[Mark | None, bool]:
+    """That morning's "I'm up", and whether you had been up in the night before it: the first since you last went to
+    bed, or, tapped again once the day has started, that one. None while you're back in bed. (23 Dec, the audit: the
+    day's first was kept, before the last "Going to bed", so the night had no sleep in it, "I'm up" stayed offered all
+    day and the plan took the middle of the night for your waking.)"""
+    since = [u for u in ups if bed is None or u.at > bed.at]
+    if not since:
+        return None, bool(ups)
+    mornings = [u for u in since if u.at.hour * 60 + u.at.minute >= day_start_min]
+    up = (mornings or since)[0]
+    return up, up is not ups[0]
+
+
+def first_ready(readies: list[Mark], up: Mark | None, in_the_night: bool) -> Mark | None:
+    """The first "Ready to work" once you were up for the day; up only once, one before it still shows."""
+    after = [r for r in readies if up is not None and r.at >= up.at]
+    return next(iter(after or ([] if in_the_night else readies)), None)
 
 
 def since_noon(at: datetime, evening: date) -> int:
