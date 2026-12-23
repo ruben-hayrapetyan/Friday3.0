@@ -7,6 +7,7 @@ import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { onePage } from "@/test/onePage"
 import { useShell } from "@/shell/ShellContext"
+import { PacePop } from "./PacePop"
 import { ShovePop } from "./ShovePop"
 
 const answer = (result: object) => ({ result: { created: [], must_do: [], message: null, day: null, ...result }, command_id: 7, generation: 0 })
@@ -125,5 +126,15 @@ describe("closed while Friday works", () => {
     act(() => shell().setPop(null))
     act(() => shell().setPop("shove"))
     expect(screen.getByRole("button", { name: /^Next hour/ })).toBeTruthy()
+  })
+})
+
+describe("the Pace panel in a short window", () => {
+  it("scrolls, as Shove's does, so Apply is within reach", async () => {
+    onePage("2026-11-12", <PacePop />, { paces: { paces: { Easy: {}, Normal: {}, Push: {} }, now_label: "Normal", weekly: {} } })
+    const panel = (await screen.findByRole("button", { name: "Apply pace" })).closest(".fr-float") as HTMLElement
+    expect(panel.style.maxHeight).toBe("calc(100% - 72px)")
+    expect(panel.style.overflowY).toBe("auto")
+    expect(panel.classList.contains("fr-scroll-column")).toBe(true) // its rows keep their height
   })
 })
