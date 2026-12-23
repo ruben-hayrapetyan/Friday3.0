@@ -253,3 +253,78 @@ def test_repeats_come_from_the_calendars_friday_reads_only(app: App) -> None:
          [mac_event("b1", "bday", "Sam's birthday", "2027-05-01T09:00", "2027-05-01T10:00", series="b",
                     rule="FREQ=YEARLY")])  # fmt: skip
     assert repeats_of(app) == {}
+
+
+# 23 Dec, the audit: a Google calendar and one of the Mac's of the same name were kept under that name, so the Mac's
+# "Work", switched off, showed on the phone in place of Google's, which was then not read again that hour.
+
+
+def test_two_calendars_of_one_name_keep_their_own_events_and_only_the_one_you_read_shows(app: App) -> None:
+    google = classes(event("z1", "Commencement", "2027-05-23T09:00", "2027-05-23T12:00"))
+    read(app, google)
+    mac = calendar("mac-classes", "Classes")
+    app.do("mac_sync", calendars=[mac], since=SINCE, until=YEAR,
+           events=[mac_event("m1", "mac-classes", "Yoga retreat", "2027-05-01T09:00", "2027-05-01T10:00")])  # fmt: skip
+    app.conn.execute("UPDATE sources SET enabled = 0 WHERE kind = 'mac'")
+    assert set(shown(app)) == {"Commencement"}
+    google.calendars_by_id[CLASSES].append(event("z2", "Reunion", "2027-06-05T18:00", "2027-06-05T21:00"))
+    app.do("mac_sync", calendars=[mac], events=[], since=SINCE, until=YEAR)  # read a minute ago: Google's still due
+    read(app, google, minutes_later=61)
+    assert set(shown(app)) == {"Commencement", "Reunion"}
+
+
+def test_what_an_earlier_friday_kept_by_name_alone_is_read_again(app: App) -> None:
+    old = {"Classes": {"at": "2026-10-19T12:59Z", "events": [], "repeats": []}}
+    app.conn.execute("INSERT INTO kv (user_id, key, value) VALUES (1, 'calendar_ahead', ?)", [json.dumps(old)])
+    read(app, classes(event("z1", "Commencement", "2027-05-23T09:00", "2027-05-23T12:00")))
+    assert set(shown(app)) == {"Commencement"}
+
+
+# 23 Dec, the audit: "Mondays 9am" in Tokyo is Sundays 8pm in New York; its rule's Monday was drawn at the New York
+# hour, a day late, and stayed at one hour while New York's clocks changed. A repeat its own zone puts elsewhere than
+# yours would is written out by its own clock.
+
+
+def far(app: App, title: str) -> list[str]:
+    return [e["start"] for e in app.do("phone_snapshot")["ahead"] if e["title"] == title]
+
+
+def in_zone(title: str, zone: str, first: str, rule: str, minutes: str) -> dict:
+    return {"id": title, "summary": title, "start": {"dateTime": f"{first}{minutes}", "timeZone": zone},
+            "end": {"dateTime": f"{first[:11]}{int(first[11:13]) + 1:02d}{first[13:]}{minutes}", "timeZone": zone},
+            "recurrence": [f"RRULE:{rule}"]}  # fmt: skip
+
+
+def test_a_repeat_kept_in_another_zone_is_on_its_own_days(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    kept_by_google(
+        monkeypatch, in_zone("Standup", "Asia/Tokyo", "2026-10-19T09:00:00", "FREQ=WEEKLY;BYDAY=MO", "+09:00")
+    )
+    read(app, classes())
+    assert "Standup" not in repeats_of(app)
+    times = far(app, "Standup")
+    assert times[:4] == ["2027-10-24T20:00", "2027-10-31T20:00", "2027-11-07T19:00", "2027-11-14T19:00"]  # Sundays
+
+
+def test_one_taken_out_of_such_a_repeat_stays_out(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    standup = in_zone("Standup", "Asia/Tokyo", "2026-10-19T09:00:00", "FREQ=WEEKLY;BYDAY=MO", "+09:00")
+    standup["recurrence"].append("EXDATE;TZID=Asia/Tokyo:20271101T090000")
+    kept_by_google(monkeypatch, standup)
+    read(app, classes())
+    assert far(app, "Standup")[:2] == ["2027-10-24T20:00", "2027-11-07T19:00"]
+
+
+@pytest.mark.parametrize(("zone", "offset"), [("America/New_York", "-04:00"), ("America/Toronto", "-04:00")])
+def test_a_repeat_whose_zone_keeps_your_clock_is_still_sent_once(
+    app: App, monkeypatch: pytest.MonkeyPatch, zone: str, offset: str
+) -> None:
+    kept_by_google(monkeypatch, in_zone("Seminar", zone, "2026-10-20T19:00:00", "FREQ=WEEKLY;BYDAY=TU", offset))
+    read(app, classes())
+    assert repeats_of(app)["Seminar"]["rule"]["by_day"] == ["TU"] and far(app, "Seminar") == []
+
+
+def test_your_home_class_seen_from_vienna_is_on_the_day_it_is_there(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    app.do("settings_set", key="time", value=app.do("settings")["time"] | {"timezone": "Europe/Vienna"})
+    club = in_zone("Late class", "America/New_York", "2026-10-20T20:00:00", "FREQ=WEEKLY;BYDAY=TU", "-04:00")
+    kept_by_google(monkeypatch, club)
+    read(app, classes())
+    assert far(app, "Late class")[:2] == ["2027-10-20T02:00", "2027-10-27T02:00"]  # Wednesdays, 2am there

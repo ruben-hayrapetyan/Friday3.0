@@ -182,7 +182,7 @@ def read_calendars(
         made += take(conn, source, read, settings, now_utc, user_id, until, client, since)
         calendar_id = config.get("calendar")
         readable = calendar_id in owners and owners[calendar_id] not in broken
-        if readable and ahead.due(conn, user_id, source["name"], now_utc):
+        if readable and ahead.due(conn, user_id, source["id"], now_utc):
             account = google_auth.which(services, owners[calendar_id])
             year_utc = now_utc + ahead.AHEAD_WEEKS * 7 * 24 * 60
             year = gcal.rfc3339(year_utc)
@@ -195,7 +195,7 @@ def read_calendars(
                 far = kept = None
             if far is not None and kept is not None:
                 later, found = ahead.from_google(kept, tz, way, format_local(to_local(year_utc, tz))[:16])
-                ahead.keep(conn, user_id, source["name"], ahead.read_ahead(far, tz, way) + later, format_utc(now_utc),
+                ahead.keep(conn, user_id, source["id"], ahead.read_ahead(far, tz, way) + later, format_utc(now_utc),
                            found, tz)  # fmt: skip
     return made
 
