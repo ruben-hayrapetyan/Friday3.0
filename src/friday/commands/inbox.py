@@ -14,9 +14,11 @@ from friday.api.commands import (
     AddInput,
     AskInput,
     BatchInput,
+    BatchOut,
     Changed,
     DocumentInput,
     EditInput,
+    ItemFields,
     ItemRef,
     RepeatInput,
     SeriesRef,
@@ -287,7 +289,7 @@ def suggestion_accept(ctx: Ctx, inp: SuggestionInput) -> Changed:
     found = one(ctx.conn, "SELECT * FROM suggestions WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
     if found is None or found["status"] != "pending":
         raise FieldError("id", f"no pending suggestion {inp.id}")
-    item_id = apply(ctx, found, json.loads(found["input"]) | inp.edits)
+    item_id = apply(ctx, found, json.loads(found["input"]) | inp.edits, inp.edits)
     ctx.db.update(
         "suggestions", {"id": inp.id}, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id}
     )
@@ -327,8 +329,11 @@ def with_end(fields: dict[str, Any], presets: dict[str, Any]) -> dict[str, Any]:
     return fields | {"end": (start + timedelta(minutes=EVENT_MIN)).isoformat(timespec="minutes")}
 
 
-def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int | None:
-    """Run the suggested command; returns the item it made or changed."""
+def apply(
+    ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any], yours: dict[str, Any] | None = None
+) -> int | None:
+    """Run the suggested command with its fields, `yours` those you set on the card; returns the item it made or
+    changed."""
     before = fields.pop("before_title", None)
     # A feed's repeat changed or gone is the whole repeat, not its first time (audit, 8 Nov); Google's and the Mac's
     # say each time on its own, so a moved time there is that time.
@@ -339,6 +344,8 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
         if whole and item.series_id is not None and not load_series(ctx, item.series_id)["external_id"]:
             series_stop(ctx, SeriesRef(id=item.series_id))
             return item.id if one(ctx.conn, "SELECT 1 FROM items WHERE id = ?", [item.id]) else None
+        if item.status != "todo":  # done or deleted while the card was open: as you left it
+            return item.id
         return drop(ctx, ItemRef(id=fields["id"])).item.id
     back = came_back(ctx, suggestion, fields) if calendar in CALENDARS and suggestion["command"] == "add" else None
     if back is not None:  # on a calendar again: the same event, as that calendar has it now
@@ -356,6 +363,8 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
             # 9–5 here; made busy there, it stayed free)
             keep["blocks_time"] = fields.get("blocks_time", True)
             keep["free"] = bool(fields.get("free", False))
+        # what you set on the card, whatever it is (23 Dec, the audit: a kind, tag or place set there was thrown away)
+        keep |= {k: v for k, v in (yours or {}).items() if k in ItemFields.model_fields and k != "every"}
         item = require_item(ctx, target)
         typed = keep.get("title") != json.loads(suggestion["input"]).get("title")  # a name you typed is yours
         if "title" in keep and not typed and not source_named_it(ctx, suggestion, item.title, target):
@@ -461,17 +470,37 @@ def suggestion_reject(ctx: Ctx, inp: SuggestionInput) -> Changed:
 
 
 @command("batch_accept", affects_plan=True)
-def batch_accept(ctx: Ctx, inp: BatchInput) -> Changed:
+def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
     """Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so
-    prep can come before them."""
+    prep can come before them. One that can't be added stays waiting, and is named."""
     found = pending_batch(ctx, inp.batch)
     found.sort(key=lambda s: (json.loads(s["input"]) | inp.edits).get("preset") not in FIXED_FIRST)
+    refused: dict[int, str] = {}
     for s in found:
-        item_id = apply(ctx, s, json.loads(s["input"]) | inp.edits)
+        fields = json.loads(s["input"]) | inp.edits
+        name = str(fields.get("title") or "One")
+        try:
+            with ctx.db.together():
+                item_id = apply(ctx, s, fields, inp.edits)
+        except ValueError as error:  # one the AI wrote wrong waits, the rest go in (23 Dec, the audit: it refused all)
+            refused[s["id"]] = f"{name} couldn't be added: {why_not(error)}"
+            continue
         ctx.db.update(
             "suggestions", {"id": s["id"]}, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id}
         )
-    return Changed(message=f"Accepted {len(found)}")
+    if len(refused) == len(found):
+        raise FieldError("batch", "; ".join(refused.values()))
+    said = "; ".join([f"Accepted {len(found) - len(refused)}", *refused.values()])
+    return BatchOut(message=said, waiting=sorted(refused))
+
+
+def why_not(error: ValueError) -> str:
+    """Why a suggestion couldn't be added, as a sentence goes on: "its end must be after the start"."""
+    if not isinstance(error, FieldError):
+        return "Friday can't read its times"
+    said = str(error).partition(": ")[2]
+    part = {"start_utc": "its start", "end_utc": "its end", "due_utc": "its due time"}.get(error.field)
+    return f"{part} {said}" if part and said.startswith("must ") else said
 
 
 def pending_batch(ctx: Ctx, batch: str) -> list[dict[str, Any]]:

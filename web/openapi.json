@@ -17002,7 +17002,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/BatchOut"
      },
      "provisional": {
       "anyOf": [
@@ -17077,6 +17077,29 @@
      "batch"
     ],
     "title": "BatchInput"
+   },
+   "BatchOut": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "waiting": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Waiting",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message"
+    ],
+    "title": "BatchOut",
+    "description": "A batch accepted: which of it couldn't be, still in your Inbox (`message` says why)."
    },
    "BeatFinish": {
     "properties": {

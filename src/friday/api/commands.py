@@ -951,6 +951,12 @@ class BatchInput(Model):
     edits: dict[str, Any] = {}  # applied to every suggestion in it: a repeating event's kind or tag, say
 
 
+class BatchOut(Changed):
+    """A batch accepted: which of it couldn't be, still in your Inbox (`message` says why)."""
+
+    waiting: list[int] = []
+
+
 class AskInput(Model):
     text: str
 

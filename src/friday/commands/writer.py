@@ -6,6 +6,8 @@ a delete by inserting the full row again. Undo applies only if every row still l
 
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from friday.core.db import one
@@ -108,6 +110,20 @@ class Writer:
             self.insert(table, key | values)
         else:
             self.update(table, key, values)
+
+    @contextmanager
+    def together(self) -> Iterator[None]:
+        """The writes made inside, all of them or, if one is refused, none; for a command that goes on without it."""
+        kept = len(self.changes)
+        self.conn.execute("SAVEPOINT together")
+        try:
+            yield
+        except BaseException:
+            self.conn.execute("ROLLBACK TO together")
+            del self.changes[kept:]
+            raise
+        finally:
+            self.conn.execute("RELEASE together")
 
     def undo_data(self) -> str | None:
         return json.dumps(self.changes) if self.changes else None

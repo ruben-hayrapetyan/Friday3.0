@@ -219,6 +219,24 @@ def real_changes(conn: sqlite3.Connection, item_id: int, fields: dict[str, Any],
 Write = Callable[[int, dict[str, Any]], None]
 
 
+def withdraw_settled(conn: sqlite3.Connection, user_id: int, write: Write) -> int:
+    """A question about changing or dropping something you have since done or deleted goes (23 Dec, the audit: "Gone"
+    was still asked of finished work, and Drop it deleted it). A calendar link's repeat is asked about by one of its
+    times, and is open while any of it is."""
+    settled = rows(
+        conn,
+        "SELECT s.id FROM suggestions s JOIN items i ON i.id = json_extract(s.input, '$.id') "
+        "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
+        "WHERE s.user_id = ? AND s.status = 'pending' AND s.command IN ('edit', 'drop') AND i.status != 'todo' "
+        "AND NOT (coalesce(src.kind, '') = 'ics' AND EXISTS "
+        "(SELECT 1 FROM items o WHERE o.series_id = i.series_id AND o.status = 'todo'))",
+        [user_id],
+    )
+    for s in settled:
+        write(s["id"], {"status": "superseded"})
+    return len(settled)
+
+
 def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int, write: Write) -> int:
     """Check the suggestions waiting to add something again, as what you have changed: each that's now what you have
     is set aside, one that moves it says so, and of two waiting for the same thing the later goes. How many went."""
@@ -267,6 +285,7 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
             gone += 1
             continue
         seen.append((s["id"], mine))
+    gone += withdraw_settled(conn, user_id, write)
     edits = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending' AND command = 'edit'"
     for s in rows(conn, edits, [user_id]):
         fields = json.loads(s["input"] or "{}")
