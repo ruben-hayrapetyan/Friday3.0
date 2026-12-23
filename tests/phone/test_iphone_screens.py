@@ -130,6 +130,14 @@ def test_a_timers_time_wheel_reads_the_plans_clock_and_has_no_range() -> None:
     assert "Words.lately(" in fix and "pickedWords(at," in fix and ".disabled(!said.ok)" in fix
 
 
+def test_the_other_meals_wrap_when_they_dont_fit() -> None:
+    meals = piece("Sources/MealsSleep.swift", "private func mealsCard(")
+    wraps = after(meals, "ViewThatFits(in: .horizontal)")
+    assert wraps.index("HStack") < wraps.index("GridRow") < wraps.index("VStack"), (
+        "a row, two by two, one under another"
+    )
+
+
 def test_a_widget_draws_its_own_moment_and_no_made_up_plan() -> None:
     mac = (IPHONE.parent / "Mac" / "Glances" / "MacGlances.swift").read_text()
     for text in (source("Glances/FridayGlances.swift"), mac):

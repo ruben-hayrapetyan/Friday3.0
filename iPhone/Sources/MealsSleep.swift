@@ -83,14 +83,14 @@ struct MealsSleepView: View {
                     }
                 }
                 Text(meals.next == nil ? "Eating now?" : "Eating something else?").font(.subheadline).foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    ForEach(["breakfast", "lunch", "dinner", "snack"], id: \.self) { kind in
-                        Button(Snapshot.mealLabel(kind)) { Task { await phone.mealStart(kind) } }
-                            .buttonStyle(.bordered).tapFeedback()
-                            .font(.footnote)
-                            .lineLimit(1)
-                            .fixedSize()
+                // in a row while they fit; larger, two by two, then one under another (23 Dec, the audit: Snack ran off)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { others(["breakfast", "lunch", "dinner", "snack"]) }
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                        GridRow { others(["breakfast", "lunch"]) }
+                        GridRow { others(["dinner", "snack"]) }
                     }
+                    VStack(alignment: .leading, spacing: 8) { others(["breakfast", "lunch", "dinner", "snack"]) }
                 }
             }
             if !eaten.isEmpty {
@@ -106,6 +106,16 @@ struct MealsSleepView: View {
             }
         }
         .accessibilityIdentifier("meals.card")
+    }
+
+    private func others(_ kinds: [String]) -> some View {
+        ForEach(kinds, id: \.self) { kind in
+            Button(Snapshot.mealLabel(kind)) { Task { await phone.mealStart(kind) } }
+                .buttonStyle(.bordered).tapFeedback()
+                .font(.footnote)
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }
 
