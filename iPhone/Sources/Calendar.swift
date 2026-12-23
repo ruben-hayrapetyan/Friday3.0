@@ -932,7 +932,7 @@ struct BlockDetail: View {
         let series = event?.seriesId ?? todo?.seriesId
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                if flexible && !past {
+                if Day.pinnable(kind) {
                     let loose = block.tentative == true || todo?.certainty == "tentative"
                     let looseButton = Button(loose ? "It will happen" : "Might not happen", systemImage: "cloud") {
                         Task { await phone.loosely(block.itemId, !loose) }

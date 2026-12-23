@@ -408,6 +408,10 @@ enum Day {
         return b.tentative == true ? "tentative" : "planned"
     }
 
+    /// Whether a block of this kind can be pinned, locked or planned loosely: work still ahead, never what's happened or
+    /// is being timed now (23 Dec, the audit: a running timer's card offered all three, and they did nothing).
+    static func pinnable(_ kind: String) -> Bool { ["planned", "preferred", "locked", "tentative"].contains(kind) }
+
     // MARK: - To-do
 
     /// To-do's sections, as the Mac's To-do page names them grouped by when (web/src/lib/todo.ts SECTIONS).

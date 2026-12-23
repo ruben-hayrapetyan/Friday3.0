@@ -3546,5 +3546,21 @@ await test("a due ticked off comes back when the Mac refuses or it's undone (23 
     check(due() == [1, 4], "undone: due again: \(due())")
 }
 
+await test("a running timer's card offers no Pin, Lock or Might not happen (23 Dec, the audit)") {
+    // pinned, it said so and nothing changed: its stretch is what has happened, not a planned time
+    let kind = { (edit: (inout Snapshot.Block) -> Void) -> String in
+        var b = Snapshot.Block(key: "T1@2026-10-19T09:00", itemId: 1, title: "Essay", start: "2026-10-19T09:00", end: "2026-10-19T11:00")
+        edit(&b)
+        return Day.cardKind(of: b)
+    }
+    check(!Day.pinnable(kind { $0.look = "running" }), "timing now")
+    for over in [kind { $0.look = "sitting" }, kind { $0.look = "meal" }, kind { $0.look = "eating" }, kind { $0.state = "missed" }, kind { $0.state = "done" }, kind { $0.fixed = true }] {
+        check(!Day.pinnable(over), over)
+    }
+    for ahead in [kind { _ in }, kind { $0.pinned = "locked" }, kind { $0.pinned = "preferred" }, kind { $0.tentative = true }] {
+        check(Day.pinnable(ahead), ahead)
+    }
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
