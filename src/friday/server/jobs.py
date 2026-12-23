@@ -195,7 +195,7 @@ def follow_zone(
             run(conn, "settings_set", {"key": "time", "value": value}, now_utc=now_utc, actor="job", user_id=user_id,
                 provisional=False)  # fmt: skip
         except FieldError as refused:  # friday.toml sets the zone, and stands: asked once, not every minute
-            log.info("the Mac's time zone isn't followed: %s", refused)
+            log.info("this computer's time zone isn't followed: %s", refused)
         else:
             hub.publish("items.changed")
             if supervisor is not None:

@@ -261,11 +261,11 @@ def sync_source(
     if connector.caps.gone_is_done:
         made += done_there(conn, source, open_now | held | unsaid, now_utc, user_id,
                            lambda w: after(w) or w["id"] in waited)  # fmt: skip
-    learnt = getattr(connector, "remember", {})  # what a read learnt first stays: `v | …`, the kept one's on top
+    learned = getattr(connector, "remember", {})  # what a read learned first stays: `v | …`, the kept one's on top
 
     def read_well(config: dict[str, Any]) -> dict[str, Any]:
         rest = {k: v for k, v in config.items() if k not in ("problem", "unsure")}
-        return rest | {k: v | (rest.get(k) or {}) for k, v in learnt.items()} | {"synced": True}
+        return rest | {k: v | (rest.get(k) or {}) for k, v in learned.items()} | {"synced": True}
 
     if read_well(config) != config:
         change_config(conn, int(source["id"]), read_well)

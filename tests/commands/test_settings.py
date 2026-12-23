@@ -90,20 +90,20 @@ def test_a_setting_from_another_version_is_passed_over_not_a_friday_that_wont_st
     put = "INSERT INTO settings (user_id, key, value, version, updated_utc) VALUES (1, ?, ?, 99, '2026-10-19T13:00Z')"
     app.conn.execute(put, ["teleport", '{"to": "the moon"}'])
     app.conn.execute("DELETE FROM settings WHERE key IN ('gmail', 'paces')")
-    app.conn.execute(put, ["gmail", '{"enabled": true, "colour": "blue"}'])
+    app.conn.execute(put, ["gmail", '{"enabled": true, "shade": "blue"}'])
     app.conn.execute(put, ["paces", '{"Easy": {"capacity": 0.6, "rest": 1.0, "spread": 1.0, "growth": 1.0, "odd": 3}}'])
     now = load_settings(app.conn)
     assert "teleport" not in now and now["gmail"].enabled is True and now["paces"]["Easy"].capacity == 0.6
     assert app.do("settings")["time"]["timezone"]  # Friday goes on
-    assert "teleport" in caplog.text and "colour" in caplog.text
+    assert "teleport" in caplog.text and "shade" in caplog.text
     assert [s["value"] for s in app.table("settings") if s["key"] == "teleport"] == ['{"to": "the moon"}']
 
 
 def test_a_setting_you_change_is_still_checked(app: App) -> None:
     with pytest.raises(Exception, match="no such settings key"):
         app.do("settings_set", key="teleport", value=1)
-    with pytest.raises(Exception, match="colour"):
-        app.do("settings_set", key="gmail", value={"colour": "blue"})
+    with pytest.raises(Exception, match="shade"):
+        app.do("settings_set", key="gmail", value={"shade": "blue"})
 
 
 def test_deleting_a_pace_some_days_use_replans_them() -> None:
