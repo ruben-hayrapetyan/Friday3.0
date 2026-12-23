@@ -63,6 +63,19 @@ func calendarTests() {
         check(!MacWriter.names(birthday, "dad", at: at), "nor another event's")
     }
 
+    test("a Mac on the Buddhist calendar reads and writes whole days in the right year (23 Dec)") {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        process.arguments = ["--on-another-calendar", "-AppleLocale", "th_TH@calendar=buddhist"]
+        process.standardOutput = pipe
+        try? process.run()
+        let said = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        process.waitUntilExit()
+        let lines = said.split(separator: "\n").map(String.init)
+        check(lines.first == "this Mac's: buddhist", "the calendar it runs under: \(lines.first ?? "nothing")")
+        check(lines.dropFirst() == ["2026-10-23", "2026-10-24", "1792728000", "2026-10-23"], "\(lines)")
+    }
+
     test("what Friday had made is remembered only until Friday knows (23 Dec)") {
         let name = "friday-tests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

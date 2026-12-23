@@ -422,7 +422,7 @@ enum MacWriter {
 
     /// Puts the job's times, and its title, place and alert if it sends them, on the event; whether that changed
     /// anything.
-    static func change(_ e: EKEvent, to job: [String: Any], calendar: Calendar = .current) -> Bool {
+    static func change(_ e: EKEvent, to job: [String: Any], calendar: Calendar = .gregorian) -> Bool {
         var changed = false
         if let title = job["title"] as? String, e.title != title {
             e.title = title
@@ -462,7 +462,7 @@ enum MacWriter {
     }
 
     /// "2026-10-25T19:30:00Z", or a whole day's "2026-10-25" (its start, on this Mac's calendar).
-    static func moment(_ value: Any?, allDay: Bool, calendar: Calendar = .current) -> Date? {
+    static func moment(_ value: Any?, allDay: Bool, calendar: Calendar = .gregorian) -> Date? {
         guard let text = value as? String else { return nil }
         if allDay {
             let parts = text.split(separator: "-").compactMap { Int($0) }
@@ -640,12 +640,12 @@ enum MacPayload {
     }
 
     /// EventKit ends an all-day event at the end of its last day; Google (and Friday) at the start of the next.
-    static func allDayEnd(start: Date, end: Date, calendar: Calendar = .current) -> Date {
+    static func allDayEnd(start: Date, end: Date, calendar: Calendar = .gregorian) -> Date {
         let last = calendar.startOfDay(for: end == start ? end : end.addingTimeInterval(-1))
         return calendar.date(byAdding: .day, value: 1, to: last)!
     }
 
-    static func day(_ date: Date, calendar: Calendar = .current) -> String {
+    static func day(_ date: Date, calendar: Calendar = .gregorian) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
     }

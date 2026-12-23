@@ -130,7 +130,7 @@ enum ThingsScript {
     /// A date as Friday reads a day ("2026-11-20"), on this Mac's calendar; missing value is none.
     static func day(_ d: NSAppleEventDescriptor) -> String? {
         guard d.descriptorType == typeLongDateTime, let date = d.dateValue else { return nil }
-        return RemindersPayload.due(Calendar.current.dateComponents([.year, .month, .day], from: date))
+        return RemindersPayload.due(Calendar.gregorian.dateComponents([.year, .month, .day], from: date))
     }
 
     static func refuse(_ job: [String: Any]) -> [String: Any] {
