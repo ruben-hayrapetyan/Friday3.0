@@ -172,10 +172,10 @@ function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, 
       </button>
       {timing && cur ? (
         <>
-          <button className="btn btn-icon btn-primary" onClick={() => finish({ done: true })} aria-label="Stop the timer and mark it done" title="Stop the timer and mark it done" style={round}>
+          <button className="btn btn-icon btn-primary" onClick={() => finish({ id: cur.item_id, done: true })} aria-label="Stop the timer and mark it done" title="Stop the timer and mark it done" style={round}>
             <Icon name="check" size={15} />
           </button>
-          <button className="btn btn-icon btn-secondary" onClick={() => pause({})} aria-label="Pause the timer (Space)" title="Pause the timer (Space)" style={{ ...round, background: "var(--fr-chip-bg)" }}>
+          <button className="btn btn-icon btn-secondary" onClick={() => pause({ id: cur.item_id })} aria-label="Pause the timer (Space)" title="Pause the timer (Space)" style={{ ...round, background: "var(--fr-chip-bg)" }}>
             <Icon name="pause" size={15} />
           </button>
         </>
@@ -362,7 +362,9 @@ const kickerTime = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }
 const buttons = { display: "flex", gap: 6, flex: "none" } as const
 const titleStyle = { fontSize: 22, lineHeight: 1.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const
 
-/** The timer running on what you're doing: the seconds, the plan's room for it, then what's next. */
+/** The timer running on what you're doing: the seconds, the plan's room for it, then what's next. Its buttons say which
+ * timer, as every one here does: the one started last may be another by now (23 Dec, the audit: switched on the phone
+ * a moment before, Done stopped what had just begun and marked that done). */
 function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State & { timer: Schemas["TimerOut"]; thenSame: boolean }) {
   const started = timer.started ?? null
   const seconds = useElapsed(timer.elapsed_s ?? 0, sittingOf(timer))
@@ -407,11 +409,11 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
           {hms(seconds)}
         </span>
         <div style={buttons}>
-          <button className="btn btn-primary" onClick={() => finish({ done: true })} title="Stop the timer and mark it done" style={{ whiteSpace: "nowrap" }}>
+          <button className="btn btn-primary" onClick={() => finish({ id: cur.item_id, done: true })} title="Stop the timer and mark it done" style={{ whiteSpace: "nowrap" }}>
             <Icon name="check" size={15} />
             Done
           </button>
-          <IconButton icon="pause" label="Pause the timer (Space)" onClick={() => pause({})} />
+          <IconButton icon="pause" label="Pause the timer (Space)" onClick={() => pause({ id: cur.item_id })} />
           <IconButton icon="swap" label="Do something else" on={menu === "swap"} onClick={() => onMenu("swap")} />
           <IconButton icon="dots-three" label="More" on={menu === "more"} onClick={() => onMenu("more")} />
         </div>
@@ -430,8 +432,8 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
           </span>
         )}
       </div>
-      {started && forgot && <ForgotToStop started={started} now={nowMin} onClose={() => setForgot(false)} />}
-      {started && began && <StartedAt started={started} onClose={() => setBegan(false)} />}
+      {started && forgot && <ForgotToStop id={cur.item_id} started={started} now={nowMin} onClose={() => setForgot(false)} />}
+      {started && began && <StartedAt id={cur.item_id} started={started} onClose={() => setBegan(false)} />}
     </>
   )
 }
@@ -440,12 +442,12 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
  * only that counts as done and as how long it took. Its own row under the timer, opened at the time it is now (9 Nov:
  * an empty box's arrows counted from 9am, so a timer started at 5:34pm was "stopped" at 8:50am), every control the same
  * height, the buttons before Cancel and none moving with the time typed (5 Nov). */
-function ForgotToStop({ id, started, now, onClose }: { id?: number; started: string; now: number; onClose: () => void }) {
+function ForgotToStop({ id, started, now, onClose }: { id: number; started: string; now: number; onClose: () => void }) {
   const [at, setAt] = useState(() => stoppedGuess(now, toMin(started)))
   const stop = useCommand("stop", { label: (o) => o.result.message ?? "Stopped" })
   const end = (done: boolean) => {
     if (!at) return
-    stop({ ...(id != null ? { id } : {}), at: spanOn(started.slice(0, 10), started.slice(11, 16), at).end, done })
+    stop({ id, at: spanOn(started.slice(0, 10), started.slice(11, 16), at).end, done })
     onClose()
   }
   const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
@@ -470,7 +472,7 @@ function ForgotToStop({ id, started, now, onClose }: { id?: number; started: str
  * add changing the start time during the work session"): earlier, when you began before pressing Start; later, when
  * you pressed it first. Its own row under the timer, opened at the start it has; the bar times from the new start at
  * once, and Undo is in the toast. */
-function StartedAt({ id, started, onClose }: { id?: number; started: string; onClose: () => void }) {
+function StartedAt({ id, started, onClose }: { id: number; started: string; onClose: () => void }) {
   const [at, setAt] = useState(started.slice(11, 16))
   const change = useCommand("started_at", {
     label: (o) => o.result.message ?? "Saved",
@@ -478,8 +480,7 @@ function StartedAt({ id, started, onClose }: { id?: number; started: string; onC
       const from = input.at as string
       const elapsed = Math.max(0, (nowMin() - toMin(from)) * 60 + new Date().getSeconds())
       const fix = (t: Schemas["TimerOut"]) => ({ ...t, started: from, elapsed_s: elapsed, minutes: Math.floor(elapsed / 60) })
-      const main = (s?: Schemas["StatusOut"]) => id == null || s?.timer?.item_id === id
-      // which timer: the one started last when not said, else the one named, the main one or one beside it
+      const main = (s?: Schemas["StatusOut"]) => s?.timer?.item_id === id // or one beside it
       client.setQueryData<Schemas["StatusOut"]>(["status"], (s) => (!s ? s : main(s) ? (s.timer ? { ...s, timer: fix(s.timer) } : s) : { ...s, alongside: (s.alongside ?? []).map((t) => (t.item_id === id ? fix(t) : t)) }))
       if (main(client.getQueryData<Schemas["StatusOut"]>(["status"])))
         client.setQueryData<Schemas["NowOut"]>(["now"], (n) => (n?.current && n.current_source === "timer" ? { ...n, current: { ...n.current, start: from } } : n))
@@ -487,7 +488,7 @@ function StartedAt({ id, started, onClose }: { id?: number; started: string; onC
   })
   const save = () => {
     if (!at) return
-    change({ ...(id != null ? { id } : {}), at: startedOn(at, started, nowMin()) }) // now as it is, not the bar's last tick
+    change({ id, at: startedOn(at, started, nowMin()) }) // now as it is, not the bar's last tick
     onClose()
   }
   const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
@@ -715,10 +716,10 @@ function PillOfSeveral({ running, dot, marks, round, onOpen }: { running: Runnin
       </button>
       {main && (
         <>
-          <button className="btn btn-icon btn-primary" onClick={() => finish({ done: true })} aria-label={`Stop the timer and mark ${main.title} done`} title={`Stop the timer and mark ${main.title} done`} style={round}>
+          <button className="btn btn-icon btn-primary" onClick={() => finish({ id: main.item_id, done: true })} aria-label={`Stop the timer and mark ${main.title} done`} title={`Stop the timer and mark ${main.title} done`} style={round}>
             <Icon name="check" size={15} />
           </button>
-          <button className="btn btn-icon btn-secondary" onClick={() => pause({})} aria-label={`Pause the timer on ${main.title} (Space)`} title={`Pause the timer on ${main.title} (Space)`} style={{ ...round, background: "var(--fr-chip-bg)" }}>
+          <button className="btn btn-icon btn-secondary" onClick={() => pause({ id: main.item_id })} aria-label={`Pause the timer on ${main.title} (Space)`} title={`Pause the timer on ${main.title} (Space)`} style={{ ...round, background: "var(--fr-chip-bg)" }}>
             <Icon name="pause" size={15} />
           </button>
         </>

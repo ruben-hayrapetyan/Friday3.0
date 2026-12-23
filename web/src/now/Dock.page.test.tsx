@@ -14,7 +14,7 @@ const timer = (item_id: number, title: string, started: string, elapsed_s = 0) =
 const free = { current: null, current_source: "free", next: null, then_same: false, swaps: [], alerts: [], fits: [], gap_minutes: 0, free_until: null }
 const sentOut = { result: { message: "Timing" }, command_id: 1, generation: 0 }
 
-const bar = (status: object, now: object) => onePage(TODAY, <Dock />, { status: { timer: null, alongside: [], ...status }, now: { ...free, ...now }, start: sentOut, started_at: sentOut })
+const bar = (status: object, now: object) => onePage(TODAY, <Dock />, { status: { timer: null, alongside: [], ...status }, now: { ...free, ...now }, start: sentOut, stop: sentOut, started_at: sentOut })
 const at = (time: string) => vi.setSystemTime(new Date(2026, 10, 12, Number(time.slice(0, 2)), Number(time.slice(3))))
 const minimal = () => localStorage.setItem("friday-look-v8", JSON.stringify({ dockStyle: "Minimal" }))
 
@@ -71,6 +71,51 @@ describe("something else instead of one of several being timed", () => {
     const { page, user } = await swapOn("Laundry")
     await user.click(await screen.findByTitle("Switch to it: Laundry stops"))
     await vi.waitFor(() => expect(page.asked.filter((a) => a.name === "start").map((a) => a.body)).toEqual([{ id: 9, replaces: 1 }]))
+  })
+})
+
+// 23 Dec, the audit: something else started on the phone a moment before, the bar still showed the essay, and its Done
+// stopped what had just begun and marked that done
+describe("a stop or a start time is the shown timer's", () => {
+  const essay = () => bar({ timer: timer(1, "Essay", "13:30", 1800) }, { current: block(1, "Essay", "13:30", "15:00"), current_source: "timer" })
+  const sent = (page: ReturnType<typeof bar>, name: string) => vi.waitFor(() => (expect(page.asked.some((a) => a.name === name)).toBe(true), page.asked.filter((a) => a.name === name).map((a) => a.body)))
+
+  it.each([["the opened bar", false], ["the pill", true]])("Done and Pause, in %s", async (_, folded) => {
+    if (folded) minimal()
+    const user = userEvent.setup()
+    const done = essay()
+    await user.click(await screen.findByTitle("Stop the timer and mark it done"))
+    expect(await sent(done, "stop")).toEqual([{ id: 1, done: true }])
+    cleanup()
+    const paused = essay()
+    await user.click(await screen.findByRole("button", { name: "Pause the timer (Space)" }))
+    expect(await sent(paused, "stop")).toEqual([{ id: 1 }])
+  })
+
+  it("Done and Pause in the pill of several, the one started last's", async () => {
+    minimal()
+    const user = userEvent.setup()
+    const several = () => bar({ timer: timer(2, "Essay", "13:30", 1800), alongside: [timer(1, "Laundry", "13:00", 3600)] }, { current: block(2, "Essay", "13:30", "15:00"), current_source: "timer" })
+    const done = several()
+    await user.click(await screen.findByRole("button", { name: "Stop the timer and mark Essay done" }))
+    expect(await sent(done, "stop")).toEqual([{ id: 2, done: true }])
+    cleanup()
+    const paused = several()
+    await user.click(await screen.findByRole("button", { name: "Pause the timer on Essay (Space)" }))
+    expect(await sent(paused, "stop")).toEqual([{ id: 2 }])
+  })
+
+  it("Forgot to stop, and Wrong start time", async () => {
+    const user = userEvent.setup()
+    const page = essay()
+    await user.click(await screen.findByRole("button", { name: "Forgot to stop?" }))
+    await user.click(screen.getByRole("button", { name: "Stop then" }))
+    expect(await sent(page, "stop")).toMatchObject([{ id: 1, done: false }])
+    cleanup()
+    const again = essay()
+    await user.click(await screen.findByRole("button", { name: "Wrong start time?" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(await sent(again, "started_at")).toEqual([{ id: 1, at: t("13:30") }])
   })
 })
 

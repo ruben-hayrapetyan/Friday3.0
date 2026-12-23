@@ -125,7 +125,7 @@ describe("timing something", () => {
     expect(dot.style.boxShadow).toContain(`0 0 0 ${RING}px`)
     expect(inDock().getByText(/then /)).toBeTruthy()
     await user.click(inDock().getByRole("button", { name: "Pause the timer (Space)" }))
-    expect((await waitForSent("stop")).body).toEqual({})
+    expect((await waitForSent("stop")).body).toEqual({ id: a.item_id }) // which one, said since 23 Dec (the audit)
     // the pause has landed before the timer starts again: sent isn't done, and a stop landing after the start
     // left no timer on a busy machine (13 Nov)
     await waitFor(async () => expect((await friday.q<{ timer: unknown }>("status")).timer).toBeNull(), { timeout: 10_000 })
@@ -134,8 +134,18 @@ describe("timing something", () => {
     cleanup() // the first page gone, so the bar read is the new one's
     const { user: again } = await openDock()
     await again.click(await inDock().findByTitle("Stop the timer and mark it done", {}, { timeout: 20_000 }))
-    expect((await waitForSent("stop")).body).toEqual({ done: true })
+    expect((await waitForSent("stop")).body).toEqual({ id: a.item_id, done: true })
     await friday.c("reopen", { id: a.item_id })
+  })
+
+  it("Space stops the timer it shows, by name (23 Dec, the audit: it stopped whichever was newest)", async () => {
+    const [a] = await work()
+    await friday.c("start", { id: a.item_id })
+    const { user } = await openDock()
+    await inDock().findByText(timingSince)
+    await user.keyboard(" ")
+    expect((await waitForSent("stop")).body).toEqual({ id: a.item_id })
+    await waitFor(async () => expect((await friday.q<{ timer: unknown }>("status")).timer).toBeNull(), { timeout: 10_000 })
   })
 
   it("switches to something else, or starts it alongside, and stops what's alongside", async () => {
@@ -299,7 +309,7 @@ describe("timing something", () => {
       held.release()
       held.restore()
     }
-    expect((await waitForSent("started_at")).body).toEqual({ at: began })
+    expect((await waitForSent("started_at")).body).toEqual({ id: a.item_id, at: began })
     await waitFor(async () => expect((await friday.q<Schemas["StatusOut"]>("status")).timer?.started).toBe(began))
     await friday.c("stop", {})
   })
@@ -329,7 +339,7 @@ describe("timing something", () => {
     // opened, an action folds it back too
     await user.click(inDock().getByRole("button", { name: `Open the Now bar: ${a.title}` }))
     await user.click(await inDock().findByRole("button", { name: "Pause the timer (Space)" }))
-    expect((await waitForSent("stop")).body).toEqual({})
+    expect((await waitForSent("stop")).body).toEqual({ id: a.item_id })
     await waitFor(() => expect(dock().hasAttribute("data-pill")).toBe(true))
     await waitFor(async () => expect((await friday.q<{ timer: unknown }>("status")).timer).toBeNull(), { timeout: 10_000 })
   })
