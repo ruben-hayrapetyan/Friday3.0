@@ -121,3 +121,25 @@ describe("Other ways opened again", () => {
     expect(within(ways()).getByText("Differs by 2")).toBeTruthy()
   })
 })
+
+describe("a card's little week", () => {
+  const bars = (card: number) => {
+    const strip = within(ways()).getAllByLabelText("The next seven days")[card]
+    return Object.fromEntries([...strip.querySelectorAll<HTMLElement>("[title]")].map((b) => [b.title.split(" ")[0], [Number.parseFloat(b.style.top), Number.parseFloat(b.style.height)]]))
+  }
+  it("starts at the earliest hour either way has work, the same for both, so each bar is at its own time", async () => {
+    await open([way(1, [block(1, "Swim", "06:00", "07:00"), block(2, "Essay", "08:00", "09:00")]), way(2, [block(3, "Reading", "08:00", "09:00", "2026-12-24")])])
+    const hour = 100 / 18 // 6am to midnight
+    expect(bars(0).Swim[0]).toBeCloseTo(0)
+    expect(bars(0).Essay[0]).toBeCloseTo(2 * hour)
+    expect(bars(0).Essay[1]).toBeCloseTo(hour)
+    expect(bars(1).Reading[0], "the other card's 8am is as far down").toBeCloseTo(2 * hour)
+  })
+  it("starts at 8am as ever with nothing earlier, and a bar past midnight stops at the strip's foot", async () => {
+    await open([way(1, [block(1, "Late", "23:00", "2026-12-23T01:00"), block(2, "Essay", "08:00", "09:00")]), SECOND])
+    expect(bars(0).Essay[0]).toBeCloseTo(0)
+    const [top, height] = bars(0).Late
+    expect(top).toBeCloseTo((15 / 16) * 100)
+    expect(top + height).toBeCloseTo(100)
+  })
+})
