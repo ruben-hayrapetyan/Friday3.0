@@ -9,7 +9,7 @@ import { useShownPlan } from "@/plan/shown"
 import { useDragging } from "@/components/calendar/useDrag"
 import { useCalendar, useSettings } from "@/hooks/queries"
 import { useDate } from "@/hooks/useClock"
-import { clock } from "@/lib/format"
+import { clock, dayLabel } from "@/lib/format"
 import { eventPaint, wash } from "@/lib/pigments"
 import { addDays } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
@@ -160,8 +160,10 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
                 }}
               >
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: "4px 6px" }}>
-                  <span
-                    className="fr-h tnum"
+                  {/* the day by its date, for the keyboard and a screen reader: its press is the day's, around it */}
+                  <button
+                    className="fr-plain fr-h fr-month-date tnum"
+                    aria-label={dayLabel(date, { long: true })}
                     style={{
                       fontSize: 22,
                       lineHeight: 1,
@@ -171,7 +173,7 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
                   >
                     {date.endsWith("-01") && <small style={{ fontSize: 13 }}>{MONTHS[Number(date.slice(5, 7)) - 1]} </small>}
                     {Number(date.slice(8, 10))}
-                  </span>
+                  </button>
                   {/* the day's deadlines as the week's header has them: one red count that opens the list */}
                   <span onClick={(e) => e.stopPropagation()} style={{ minWidth: 0 }}>
                     <DueCount dues={dues} onPick={(d) => select(dueBlock(d))} />
@@ -186,7 +188,7 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
                     key={it.key}
                     data-month-item=""
                     data-block-key={it.event ? it.key : undefined}
-                    onClick={it.event ? (e) => (e.stopPropagation(), select(it.event)) : undefined}
+                    {...(it.event ? pressable(() => select(it.event)) : {})}
                     style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, padding: "2px 6px 2px 8px", borderRadius: 4, background: it.s.bg, border: it.s.bd, color: it.s.fg, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden" }}
                   >
                     <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, background: it.s.stripe }} />
@@ -207,6 +209,17 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
     </>
   )
 })
+
+/** An event in a day's square, pressed as the week's are, with Enter or Space too (23 Dec, the audit: only the mouse
+ * could): the press is the event's alone, not the day's under it. */
+function pressable(open: () => void) {
+  return {
+    role: "button",
+    tabIndex: 0,
+    onClick: (e: React.MouseEvent) => (e.stopPropagation(), open()),
+    onKeyDown: (e: React.KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), e.stopPropagation(), open()),
+  }
+}
 
 /** A break day in the month (20 Dec, of the round-1 mockup the user kept): how far along it is and its first two
  * things still to do, then how many more; the day opens with its whole list. Off, or nothing to do, in a line. Wraps

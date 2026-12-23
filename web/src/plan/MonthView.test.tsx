@@ -93,3 +93,28 @@ describe("a day in the month", () => {
     expect(line("Conference").style.background).toBe("transparent")
   })
 })
+
+describe("the month with the keyboard", () => {
+  it("each day is a button named by its date, opening the day", async () => {
+    const { onDay } = await open()
+    const day = screen.getByRole("button", { name: "Tuesday, December 22" })
+    expect(day.tagName).toBe("BUTTON") // Enter and Space press it, as on any button
+    fireEvent.click(day)
+    expect(onDay.mock.calls).toEqual([[DAY]]) // once: the day around it takes the same press
+  })
+  it("each event is a button opening its card, and not the day", async () => {
+    const { onDay, shell } = await open({ fixed: [event(4, "Lecture", `${DAY}T13:00`, `${DAY}T14:00`)] })
+    const lecture = screen.getByRole("button", { name: /Lecture/ })
+    expect(lecture.tabIndex).toBe(0)
+    for (const key of ["Enter", " "]) {
+      act(() => shell().select(null))
+      const press = fireEvent.keyDown(lecture, { key })
+      expect(press, "the page doesn't scroll by Space").toBe(false)
+      expect(shell().selected?.key).toBe("F4")
+    }
+    expect(onDay).not.toHaveBeenCalled()
+    fireEvent.click(lecture)
+    expect(shell().selected?.key).toBe("F4")
+    expect(onDay).not.toHaveBeenCalled()
+  })
+})
