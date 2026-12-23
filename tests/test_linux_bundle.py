@@ -19,6 +19,15 @@ def test_the_same_steps_as_the_macs() -> None:
     assert steps("Linux/bundle.sh") == steps("Mac/bundle.sh")
 
 
+def test_both_packages_bring_the_program_that_reads_a_pdf() -> None:
+    """24 Dec: without pdftotext, an AI that takes only text can't read a syllabus or a mail's PDF. Apt and dnf put in
+    what a package recommends, and leave it out when it can't be had."""
+    recommended = [line for line in (REPO / "Linux/packages.sh").read_text().splitlines() if "Recommends:" in line]
+    deb, rpm = recommended
+    assert "poppler-utils" in deb
+    assert "/usr/bin/pdftotext" in rpm  # by its place: Fedora and openSUSE name the package differently
+
+
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
     for folder in ("Linux", "Mac", "web/dist", "bin"):

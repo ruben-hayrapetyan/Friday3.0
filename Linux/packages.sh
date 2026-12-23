@@ -54,7 +54,7 @@ Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$FILES" | cut -f1)
 Depends: libc6 (>= 2.28), systemd, xdg-utils, libgtk-3-0t64 | libgtk-3-0, libnss3, libnotify4, libgbm1, libasound2t64 | libasound2, libxss1, libxtst6, libatspi2.0-0t64 | libatspi2.0-0, libnotify-bin
-Recommends: python3-gi, gir1.2-ecal-2.0
+Recommends: python3-gi, gir1.2-ecal-2.0, poppler-utils
 Description: your week, planned
 $(printf '%s\n' "$ABOUT" | sed 's/^/ /')
 EOF
@@ -75,7 +75,7 @@ BuildArch: x86_64
 Requires: systemd, xdg-utils, tar, gzip, util-linux, /usr/bin/notify-send
 Requires: libgtk-3.so.0()(64bit), libnss3.so()(64bit), libnotify.so.4()(64bit), libgbm.so.1()(64bit)
 Requires: libasound.so.2()(64bit), libXtst.so.6()(64bit), libatspi.so.0()(64bit)
-Recommends: python3-gobject, evolution-data-server
+Recommends: python3-gobject, evolution-data-server, /usr/bin/pdftotext
 AutoReqProv: no
 %global _binary_payload w0.gzdio
 %description
