@@ -466,6 +466,15 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     """This occurrence and the later ones changed where they are, and the series' template for those not made yet.
     Each keeps its id and the work recorded on it: remaking them lost both, and failed on the one being edited. New
     times are this one's, and the series' from then on, so each later one moves to them on its own day."""
+def takes_in(ctx: Ctx, item: Item, from_date: str) -> bool:
+    """Whether "from this day on" takes in the time you're looking at, whatever day its repeat had it on: an event by
+    the day it's shown on, a to-do while it's open (23 Dec, the audit: Monday's to-do changed on Wednesday, or one time
+    moved to another day, was the only one left as it was). Not when you name a day after it."""
+    fixed = item.when == "fixed"
+    shown = ctx.local(item.start_utc if fixed else item.due_utc) or ""
+    return from_date <= max(item.occurrence_date or "", shown[:10], "" if fixed else ctx.today.isoformat())
+
+
     assert item.series_id is not None
     refuse_external(ctx, item.series_id)  # a calendar's own repeat changes there (review, 8 Nov)
     values = to_item_values(ctx, given)
@@ -490,9 +499,9 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     ctx.db.update("series", {"id": item.series_id}, {k: series[k] for k in kept} | {"updated_utc": ctx.now_text})
     for row in rows(
         ctx.conn,
-        "SELECT id, occurrence_date FROM items WHERE series_id = ? AND status = 'todo' AND (detached = 0 OR id = ?) "
-        "AND occurrence_date >= ?",
-        [item.series_id, item.id, from_date],
+        "SELECT id, occurrence_date FROM items WHERE series_id = ? AND status = 'todo' AND (id = ? OR (detached = 0 "
+        "AND occurrence_date >= ?))",
+        [item.series_id, item.id if takes_in(ctx, item, from_date) else 0, from_date],
     ):
         before = require_item(ctx, row["id"])
         moved = timing_on(ctx, series, row["occurrence_date"]) if row["id"] != item.id else times
