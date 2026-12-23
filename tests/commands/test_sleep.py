@@ -587,3 +587,18 @@ def test_back_to_bed_in_the_night_the_mornings_taps_work(app: App) -> None:
     assert sleep is not None and sleep.woke_utc == app.now_utc
     app.at("2026-10-19T08:30").do("sleep_mark", kind="ready")
     assert app.do("sleep")["next"] is None
+
+
+def test_a_tap_and_a_nap_taken_back_say_the_time_they_showed(app: App) -> None:
+    """23 Dec, the audit: made in New York and removed once Friday was in Los Angeles, they said 8pm for 11pm."""
+    on(app)
+    app.do("sleep_mark", kind="bed", at="2026-10-18T23:00")
+    app.do("nap_start", at="2026-10-18T14:00")
+    app.do("nap_end", at="2026-10-18T14:30")
+    app.now_utc += 60
+    app.do("settings_set", key="time", value={"timezone": "America/Los_Angeles", "horizon_days": 7})
+    out = app.do("sleep")
+    [night], [nap] = out["nights"], out["naps"]
+    assert (night["bed"], nap["start"]) == ("2026-10-18T23:00", "2026-10-18T14:00")
+    assert app.do("sleep_mark_remove", id=night["bed_id"])["message"] == "Removed good night at 11pm"
+    assert app.do("nap_remove", id=nap["id"])["message"] == "Removed the nap at 2pm"
