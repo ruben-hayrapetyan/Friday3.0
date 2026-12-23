@@ -160,6 +160,27 @@ describe("the AI's check", () => {
   })
 })
 
+describe("a mail box's filters", () => {
+  // 23 Dec, the audit: with only iCloud or Outlook its box sent you to the Gmail box for the words and senders, which
+  // didn't show them, so mail skipped by the first words couldn't be found or read
+  it("are in the box itself once a mailbox is read, with what it read and when", async () => {
+    undo.push(answer("mail_app_accounts", () => ({ json: [{ provider: "icloud", name: "iCloud Mail", address: "alex@icloud.com" }, { provider: "outlook", name: "Outlook", address: "alex@outlook.com" }] })))
+    const real = await inbox()
+    await withSources([...real.sources.filter((s) => s.kind !== "gmail"), source({ kind: "mail", name: "iCloud Mail", account: "alex@icloud.com", last_sync: "2026-11-11T08:15:00" })])
+    const icloud = await openBox("iCloud Mail, Connected")
+    expect(within(icloud.dialog).queryByText(/in the Gmail box/)).toBeNull()
+    expect(await within(icloud.dialog).findByRole("textbox", { name: "Words" })).toBeTruthy()
+    expect(await within(icloud.dialog).findByText(/^Recent mail · /)).toBeTruthy()
+    expect(within(icloud.dialog).getByText(/^Last read .*8:15am/)).toBeTruthy()
+    icloud.unmount()
+    const outlook = await openBox("Outlook, Connected")
+    expect(await within(outlook.dialog).findByRole("textbox", { name: "Always read mail from" })).toBeTruthy()
+    outlook.unmount()
+    const yahoo = await openBox("Yahoo Mail")
+    expect(within(yahoo.dialog).queryByRole("textbox", { name: "Words" })).toBeNull() // nothing read here yet
+  })
+})
+
 describe("a calendar link that stopped working", () => {
   // 23 Dec, the audit: Paste new link asked through the browser's own prompt, which the Mac app's window doesn't have:
   // nothing happened there, and in a browser a webcal link or any text was saved and never worked

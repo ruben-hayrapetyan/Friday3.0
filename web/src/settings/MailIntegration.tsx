@@ -59,7 +59,7 @@ export function MailIntegration({ entry }: { entry: Entry }) {
           {entry.name}'s own help on this
         </a>
       )}
-      <span className="fr-kicker">Friday only reads: nothing is sent, moved, deleted or marked read. Deadlines and events go to your Inbox, filtered by the senders and words in the Gmail box.</span>
+      <span className="fr-kicker">Friday only reads: nothing is sent, moved, deleted or marked read. Deadlines and events go to your Inbox.</span>
       {other && <input {...field} aria-label="IMAP server" placeholder="IMAP server, like imap.example.com" value={host} onChange={(e) => setHost(e.target.value)} />}
       <input {...field} aria-label="Address" type="email" placeholder="Your address" value={address} onChange={(e) => setAddress(e.target.value)} />
       <div style={{ display: "flex", gap: 8 }}>

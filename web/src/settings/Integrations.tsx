@@ -209,11 +209,23 @@ function Panel({ entry, from, status, onClose, onOpen }: { entry: Entry; from: s
 
 /** What each box opens: the card it has always had, or, for one connected by token, its connect form and settings. */
 function PanelBody({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => void }) {
-  if (entry.id === "outlook_mail") return <OutlookMail entry={entry} />
+  if (entry.id === "outlook_mail")
+    return (
+      <>
+        <OutlookMail entry={entry} />
+        <BoxFilters provider="outlook" />
+      </>
+    )
   if (entry.howTo) return <HowTo entry={entry} />
   if (entry.token || entry.onMac || entry.signIn || entry.script) return <TokenIntegration entry={entry} />
   if (entry.link) return <LinkIntegration entry={entry} />
-  if (entry.mail) return <MailIntegration entry={entry} />
+  if (entry.mail)
+    return (
+      <>
+        <MailIntegration entry={entry} />
+        <BoxFilters provider={entry.mail.provider} />
+      </>
+    )
   if (entry.viaMac) return <ViaMac entry={entry} onOpen={onOpen} />
   switch (entry.id) {
     case "mac-calendars":
@@ -506,23 +518,40 @@ function Gmail() {
   )
 }
 
-/** Which mail the AI reads, and what it read lately, however the mail comes in. */
-function MailFilters() {
+/** The filters in the box of mail that isn't Gmail, once a mailbox is read there (23 Dec, the audit: with only iCloud or
+ * Outlook its box sent you to Gmail's for them, which didn't show them). */
+function BoxFilters({ provider }: { provider: string }) {
+  const read = (useMailAccounts().data ?? []).some((a) => a.provider === provider)
+  if (!read) return null
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <MailFilters search={false} />
+    </div>
+  )
+}
+
+/** Which mail the AI reads, and what it read lately, however the mail comes in; `search`, with the Gmail search it's
+ * found by. */
+function MailFilters({ search = true }: { search?: boolean }) {
   const status = useStatus().data
   const gmail = usePart<{ enabled: boolean; query: string; sender_domains: string[]; keywords: string[] }>("gmail")
   const owned = status?.config_keys ?? []
   const save = useCommand("settings_set", { label: () => "Saved" })
   const { today } = useShell()
-  const read = (useInbox().data?.sources ?? []).filter((s) => s.kind === "gmail" && s.enabled) // one for each account
+  const read = (useInbox().data?.sources ?? []).filter((s) => (s.kind === "gmail" || s.kind === "mail") && s.enabled) // one for each account
   const last = read.map((s) => s.last_sync).filter(Boolean).sort().at(-1)
   const sync = useCommand("sync_now", { label: (o) => o.result.message ?? "Syncing" })
   if (!gmail) return null
   return (
         <>
-          <span className="fr-kicker">Mail it looks at</span>
-          <span style={{ fontSize: 12 }}>
-            <Command text={gmail.query} />
-          </span>
+          {search && (
+            <>
+              <span className="fr-kicker">Mail it looks at</span>
+              <span style={{ fontSize: 12 }}>
+                <Command text={gmail.query} />
+              </span>
+            </>
+          )}
           <span className="fr-kicker" style={{ textWrap: "pretty" }}>
             The AI reads mail with these words, from these senders, or from a person asking for something by a date. Bulk mail only when its subject has one of the words.
           </span>
