@@ -428,6 +428,10 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
             keep_rest(ctx, project)  # type: ignore[arg-type]
     if changed.parent_id != item.parent_id:
         reopen_project_of(ctx, item.id or 0)
+    if changed.title != item.title:
+        from friday.commands.project_options import renamed  # it imports this module, through archive
+
+        renamed(ctx, item.id or 0, changed.title)
     return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
@@ -535,6 +539,9 @@ def drop(ctx: Ctx, inp: ItemRef) -> ItemResult:
         set_status(ctx, work.id or 0, "dropped")
     if dropped.parent_id is not None:
         keep_rest(ctx, dropped.parent_id)  # a step gone: what's left of the project's length is "More on" it
+    from friday.commands.project_options import put_rules_away  # it imports this module, through archive
+
+    put_rules_away(ctx, inp.id)  # a project's own rules go with it, as deleting it on its page does (23 Dec)
     return ItemResult(item=item_out(ctx, dropped))
 
 
