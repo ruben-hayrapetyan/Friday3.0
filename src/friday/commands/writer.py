@@ -41,6 +41,14 @@ class PartOfIt(StaleUndo):
         self.args = (f"you've added to {title} since: undo that first, or delete {title} instead",)
 
 
+class TimesSince(StaleUndo):
+    """Undoing the adding of a repeat, with one of the times Friday made since then changed or done by you."""
+
+    def __init__(self, key: Key, title: str):
+        super().__init__("items", key, None)
+        self.args = (f"you've changed a time of {title} that came since: end it or delete it instead",)
+
+
 class WorkSince(StaleUndo):
     def __init__(self, table: str, key: Key, by: str | None):
         super().__init__(table, key, by)
@@ -109,6 +117,7 @@ class Writer:
         changes = [self.as_now(c) for c in changes]
         kept = self.categories_kept(changes)
         changes = [c for c in changes if not (c["table"] == "areas" and c["key"].get("id") in kept)]
+        changes += self.times_since(changes)
         final: dict[str, dict[str, Any]] = {}  # a command may write one row twice; its last write is what to find
         for change in changes:
             final[json.dumps([change["table"], change["key"]], sort_keys=True)] = change
@@ -136,6 +145,21 @@ class Writer:
                 self.update(table, key, {k: v for k, v in change["before"].items() if k not in key})
             else:
                 self.insert(table, {k: v for k, v in change["before"].items() if k != "user_id"})
+
+    def times_since(self, changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The times of a repeat these changes made that Friday has added since, each night: they go with it (23 Dec:
+        undoing the add of a repeat a day later broke in the database). One you did something with stops the undo."""
+        mine = {c["key"]["id"] for c in changes if c["table"] == "items"}
+        since = []
+        for made in [c["key"]["id"] for c in changes if c["op"] == "insert" and c["table"] == "series"]:
+            for row in self.conn.execute("SELECT * FROM items WHERE series_id = ? ORDER BY id", [made]).fetchall():
+                if row["id"] in mine:
+                    continue
+                pinned = self.conn.execute("SELECT 1 FROM pins WHERE item_id = ?", [row["id"]]).fetchone()
+                if row["status"] != "todo" or row["detached"] or pinned:
+                    raise TimesSince({"id": row["id"]}, row["title"])
+                since.append({"op": "insert", "table": "items", "key": {"id": row["id"]}, "after": dict(row)})
+        return since
 
     def categories_kept(self, changes: list[dict[str, Any]]) -> set[int]:
         """The categories these changes made that stay: something else is in one, or you've changed it since (22 Dec:
