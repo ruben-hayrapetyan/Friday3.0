@@ -45,6 +45,9 @@ struct Glance: Codable, Equatable {
     var then: [Later] = []
     /// A break day's: what's left on its list.
     var line: String? = nil
+    /// Friday's Clock setting, which its times are said by (nil: one left before 23 Dec).
+    var clock: String? = nil
+    var words: Words { Words(clock: clock ?? "12h") }
 
     /// How far along the estimate at `moment`: 0 to 1, and past it above 1; nil with no estimate.
     func fraction(at moment: Date) -> Double? {
@@ -53,6 +56,12 @@ struct Glance: Codable, Equatable {
     }
 
     static func of(_ s: Snapshot, at moment: Date) -> Glance {
+        var glance = shown(s, at: moment)
+        glance.clock = s.clock
+        return glance
+    }
+
+    private static func shown(_ s: Snapshot, at moment: Date) -> Glance {
         let now = Words.localNow(s.timezone, at: moment)
         let timed = s.timed(at: moment)
         if let t = timed.last, let sitting = Words.date(t.started, in: s.timezone) {
@@ -109,13 +118,15 @@ struct TimerState: Codable, Hashable {
     var nextAt: String? = nil
     /// Friday's Appearance, worn as the app wears it: theme, accent, heading face (20 Dec, the user).
     var look: Snapshot.LookOut = .standard
+    var clock: String? = nil  // and its Clock setting
+    var words: Words { Words(clock: clock ?? "12h") }
 
     static func of(_ s: Snapshot, at moment: Date) -> TimerState? {
         let g = Glance.of(s, at: moment)
         guard g.kind == .timing, let id = g.itemId, let sitting = g.sittingFrom else { return nil }
         return TimerState(itemId: id, title: g.title, shade: g.shade, sittingFrom: sitting, ringFrom: g.ringFrom,
                           ringTo: g.ringTo, more: g.more, nextTitle: g.then.first?.title, nextAt: g.then.first?.at,
-                          look: s.look ?? .standard)
+                          look: s.look ?? .standard, clock: s.clock)
     }
 }
 

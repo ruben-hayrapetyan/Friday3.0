@@ -80,7 +80,6 @@ enum GlanceTheme {
         case nil: return Look.leaf
         }
     }
-    static let words = Words(clock: "12h")
 }
 
 // MARK: - the live timer
@@ -132,7 +131,7 @@ struct TimerMore: View {
     private var words: String {
         var parts: [String] = []
         if let from = state.ringFrom, let to = state.ringTo { parts.append("about \(Words.dur(Int(to.timeIntervalSince(from) / 60)))") }
-        if let title = state.nextTitle, let at = state.nextAt { parts.append("\(title) at \(GlanceTheme.words.clockTime(at))") }
+        if let title = state.nextTitle, let at = state.nextAt { parts.append("\(title) at \(state.words.clockTime(at))") }
         return parts.joined(separator: " · ")
     }
 }
@@ -164,7 +163,7 @@ struct GlanceEntryView: View {
             if glance.kind == .timing {
                 LiveRing(from: glance.ringFrom, to: glance.ringTo, color: color, width: 3).frame(width: 20, height: 20)
             } else if let at = glance.at {
-                Text(glance.kind == .on ? "until \(GlanceTheme.words.clockTime(at))" : GlanceTheme.words.clockTime(at))
+                Text(glance.kind == .on ? "until \(glance.words.clockTime(at))" : glance.words.clockTime(at))
                     .foregroundStyle(.secondary)
             }
         }
@@ -209,7 +208,7 @@ struct GlanceEntryView: View {
         case .next:
             if let at = glance.at, let date = glance.atDate {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(GlanceTheme.words.clockTime(at)).font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    Text(glance.words.clockTime(at)).font(.system(size: 15, weight: .semibold, design: .monospaced))
                     Text(date, style: .relative).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -239,7 +238,7 @@ struct GlanceEntryView: View {
                 ForEach(glance.then, id: \.self) { later in
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         RoundedRectangle(cornerRadius: 2).fill(Paint.color(later.shade)).frame(width: 3, height: 14)
-                        Text(GlanceTheme.words.clockTime(later.at)).font(.system(size: 11.5, design: .monospaced))
+                        Text(glance.words.clockTime(later.at)).font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
                         Text(later.title).font(.footnote).lineLimit(1)
                     }
@@ -254,7 +253,7 @@ struct GlanceEntryView: View {
         if glance.kind == .timing {
             LiveRing(from: glance.ringFrom, to: glance.ringTo, color: .primary, width: 4).padding(4)
         } else if let at = glance.at, glance.kind == .next {
-            Text(GlanceTheme.words.clockTime(at)).font(.system(size: 12, weight: .semibold, design: .monospaced))
+            Text(glance.words.clockTime(at)).font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .minimumScaleFactor(0.6)
         } else {
             Image(systemName: "calendar")
@@ -268,12 +267,12 @@ struct GlanceEntryView: View {
                 if glance.kind == .timing, let from = glance.sittingFrom {
                     Text(from, style: .timer).monospacedDigit()
                 } else if let at = glance.at {
-                    Text(glance.kind == .on ? "until \(GlanceTheme.words.clockTime(at))" : GlanceTheme.words.clockTime(at))
+                    Text(glance.kind == .on ? "until \(glance.words.clockTime(at))" : glance.words.clockTime(at))
                 } else if let words = glance.line {
                     Text(words)
                 }
                 if let then = glance.then.first, glance.kind == .timing || glance.kind == .on {
-                    Text("· then \(then.title) \(GlanceTheme.words.clockTime(then.at))").lineLimit(1)
+                    Text("· then \(then.title) \(glance.words.clockTime(then.at))").lineLimit(1)
                 }
             }
             .font(.caption)

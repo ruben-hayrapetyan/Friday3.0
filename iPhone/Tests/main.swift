@@ -2610,6 +2610,17 @@ await test("widgets: right for the week without the Mac, a day given at a time (
     check(GlanceFeed().timeline(from: at93947).entries.isEmpty, "none left by the app: none")
 }
 
+await test("glances say times by your Clock setting (23 Dec, the last audit: always 12-hour)") {
+    let day = snapshotOf(changed { $0["clock"] = "24h" }), half = snapshotOf(changed { $0["clock"] = "12h" })
+    check(Glance.of(day, at: at93947).words.clockTime("2026-10-19T13:00") == "13:00", "a widget's, 24-hour")
+    check(Glance.of(half, at: at93947).words.clockTime("2026-10-19T13:00") == "1pm", "12-hour")
+    check(TimerState.of(day, at: at93947)?.words.clockTime("2026-10-19T13:00") == "13:00", "the live timer's")
+    check(LiveTimerStep.of(running: TimerState.of(half, at: at93947), wanted: TimerState.of(day, at: at93947), open: false)
+          == .update(TimerState.of(day, at: at93947)!), "changed in Settings: the live timer changes")
+    let kept = try JSONSerialization.data(withJSONObject: ["kind": "nothing", "title": "", "isEvent": false, "shade": ["ink": [:]], "more": 0, "then": []] as [String: Any])
+    check((try? JSONDecoder().decode(Glance.self, from: kept))?.words.clockTime("2026-10-19T13:00") == "1pm", "one left before this: read, as before")
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment
