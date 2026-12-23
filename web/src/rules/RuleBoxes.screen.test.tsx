@@ -111,6 +111,30 @@ describe("a part left blank or half made", () => {
     expect(await screen.findByText("No piano between 8am and 12pm")).toBeTruthy()
   })
 
+  // 23 Dec, the audit: a rule that lacks a part comes back read, with no sentence and what's missing said instead
+  it("what a rule still lacks is said, with its boxes there to say it, and it isn't added until then", async () => {
+    const read = { kind: "days", subject: "work", rel: "not_on", at: null, until: null, days: null as string[] | null, amount: null }
+    const answers = stub("rule_read", (_, url) => {
+      const days = /sat/.test(decodeURIComponent(url)) ? ["sat", "sun"] : null
+      return { reading: { ...read, days }, strength: "Prefer", sentence: days ? "No work on weekends" : "", effect: days ? "Friday avoids those hours" : "Pick at least one day", conflicts: [] }
+    })
+    try {
+      const { user } = await typeRule("No work on", "Pick at least one day.")
+      expect(newRule().queryByText("Friday read this as")).toBeNull()
+      expect(box().closest('[data-tour="rule-new"]')!.querySelector(".fr-h")).toBeNull() // no blank rule
+      expect(newRule().queryByText(/unless it has to/)).toBeNull()
+      expect(addButton().disabled).toBe(true)
+      await user.type(box(), "{Enter}")
+      expect(sent.some((s) => s.name === "rule_add")).toBe(false)
+      await user.click(newRule().getByRole("button", { name: "Weekends" }))
+      expect(await screen.findByText("No work on weekends")).toBeTruthy()
+      expect(newRule().queryByText(/Pick at least one day/)).toBeNull()
+      expect(addButton().disabled).toBe(false)
+    } finally {
+      answers.restore()
+    }
+  })
+
   it("a rule about days has no Every day to pick: it would keep it from none", async () => {
     await typeRule("No homework on Sundays", /^No homework on Sun/)
     expect(newRule().getByRole("button", { name: "Weekends" })).toBeTruthy()

@@ -25,6 +25,10 @@ import { useShell } from "@/shell/ShellContext"
 import { inOrder } from "./order"
 
 type Strength = "Prefer" | "Strongly" | "Always"
+// Kinds of reading with nothing to correct under them, and those with only a strength to pick
+const JUST_SAID = ["deadlines", "optional", "ahead", "around", "meals_kept", "meals_learned"]
+const STRENGTH_ONLY = ["night_before", "close", "fit_gaps", "runs_while_working", "sleep_min"]
+const NO_BOXES = ["pace", ...JUST_SAID, ...STRENGTH_ONLY]
 const STRENGTHS: Strength[] = ["Prefer", "Strongly", "Always"]
 const SOURCES: Record<string, [string, string]> = { you: ["user", "Yours"], learned: ["sparkle", "Learned from you"], default: ["sliders-horizontal", "Built in"] }
 
@@ -221,6 +225,9 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const unread = !!text.trim() && !!preview && !reading
   // A sentence with several stretches of the day reads as a rule for each (8 Nov), added together.
   const all = preview && reading ? [preview, ...(preview.also ?? [])] : []
+  // One that still lacks a part (days, with none picked) comes with no sentence, and what's missing as its effect (23 Dec,
+  // the audit)
+  const lacks = all.find((r) => !r.sentence)?.effect
   // Asking the AI: what Friday couldn't read, or what it read and you'd rather the AI read (8 Nov: "the deterministic
   // interpretation might be wrong").
   const asking = unread || !!claude
@@ -255,6 +262,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
     try {
       const now = current && preview ? preview : await query("rule_read", { text, overrides: JSON.stringify(sent), editing: yours?.name ?? "" }).catch((e) => (setFailed(errorWords(e)), null))
       if (!now) return
+      if (!claude && now.reading && [now, ...(now.also ?? [])].some((r) => !r.sentence)) return // what's missing is said
       if (yours) {
         if (!now.reading || now.also?.length) return
         const update = { sentence: now.sentence, strength: chosen, words: text, reading: now.reading }
@@ -285,7 +293,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const unanswered = failed ?? (readingQuery.error ? errorWords(readingQuery.error) : null)
   if (editing && !yours) return <BuiltInEdit key={editing.opened} rule={editing.rule} onDone={onDone} />
   const label = yours ? "Save" : !asking || !ai ? (all.length > 1 ? `Add ${all.length} rules` : "Add rule") : claude?.busy ? `Asking ${aiName}…` : claude?.answer?.actions.length ? `Add ${claude.kept.length > 1 ? `${claude.kept.length} rules` : "rule"}` : claude?.answer ? "Ask again" : `Ask ${aiName}`
-  const blocked = half ? true : yours ? !reading || all.length > 1 : (unread && !ai) || !!claude?.busy || (!!claude?.answer && !claude.kept.length && !!claude.answer.actions.length)
+  const blocked = half || (lacks !== undefined && !claude) ? true : yours ? !reading || all.length > 1 : (unread && !ai) || !!claude?.busy || (!!claude?.answer && !claude.kept.length && !!claude.answer.actions.length)
   return (
     <div ref={box} data-tour="rule-new" data-editing={yours ? yours.name : undefined} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, borderRadius: "var(--radius-lg)", background: "var(--color-bg)", boxShadow: yours ? "inset 0 0 0 1px var(--color-accent-300)" : undefined }}>
       {yours && (
@@ -356,11 +364,11 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
             </span>
           ) : (
             <>
-              <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-accent-300)" }}>
-                <Icon name="check-circle" size={13} />
-                {all.length > 1 ? `Friday read this as ${all.length} rules` : "Friday read this as"}
+              <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: lacks ? "var(--fr-warn)" : "var(--color-accent-300)" }}>
+                <Icon name={lacks ? "question" : "check-circle"} size={13} style={{ flexShrink: 0 }} />
+                {lacks ? `${lacks}.` : all.length > 1 ? `Friday read this as ${all.length} rules` : "Friday read this as"}
               </span>
-              {all.map((r) => (
+              {all.filter((r) => r.sentence).map((r) => (
                 <H key={r.sentence} size={16}>
                   {r.sentence}
                 </H>
@@ -380,7 +388,9 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                 </span>
               )}
               {yours && all.length > 1 && <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>An edit is one rule: say one here, and add the others as new rules.</span>}
-              {all.length > 1 ? (
+              {lacks ? (
+                all.length === 1 && !NO_BOXES.includes(reading.kind) && <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
+              ) : all.length > 1 ? (
                 <>
                   <span className="fr-kicker">{preview.effect}{chosen === "Always" ? ", and never bends." : ", unless it has to."}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -397,9 +407,9 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                   <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}.</span>
                   <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
                 </>
-              ) : ["deadlines", "optional", "ahead", "around", "meals_kept", "meals_learned"].includes(reading.kind) ? (
+              ) : JUST_SAID.includes(reading.kind) ? (
                 <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}.</span>
-              ) : ["night_before", "close", "fit_gaps", "runs_while_working", "sleep_min"].includes(reading.kind) ? (
+              ) : STRENGTH_ONLY.includes(reading.kind) ? (
                 <>
                   <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}{chosen === "Always" ? ". It never bends." : ", unless work would be late."}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
