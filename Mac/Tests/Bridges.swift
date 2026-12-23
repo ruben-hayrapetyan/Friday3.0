@@ -76,6 +76,23 @@ func calendarTests() {
         check(lines.dropFirst() == ["2026-10-23", "2026-10-24", "1792728000", "2026-10-23"], "\(lines)")
     }
 
+    test("a meeting called off isn't sent to Friday (23 Dec)") {
+        let start = Date(timeIntervalSince1970: 1_792_764_000)
+        let meeting = madeUp(store, "Budget review", start, start.addingTimeInterval(3600))
+        check(MacPayload.event(meeting) != nil, "on: sent")
+        object_setClass(meeting, CalledOff.self)
+        check(MacPayload.event(meeting) == nil, "called off by its organiser: it takes none of your time")
+    }
+
+    test("the plan's own events are never read back, whatever calendar they're on (23 Dec)") {
+        let start = Date(timeIntervalSince1970: 1_792_764_000)
+        let block = madeUp(store, "Essay", start, start.addingTimeInterval(3600))
+        block.url = URL(string: "https://example.com/essay")
+        check(MacPayload.event(block) != nil, "another link: an event of yours")
+        block.url = URL(string: PlanCalendar.scheme + "T4@2026-10-23T10:00")
+        check(MacPayload.event(block) == nil, "Friday's plan isn't something it plans around")
+    }
+
     test("a whole day's alert on the day itself keeps its time (23 Dec)") {
         let day = newYork.date(from: DateComponents(year: 2026, month: 10, day: 23))!
         let fair = madeUp(store, "Career fair", day, day, allDay: true)

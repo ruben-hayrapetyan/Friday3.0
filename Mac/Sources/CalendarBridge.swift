@@ -548,7 +548,8 @@ enum MacPayload {
     }
 
     static func event(_ e: EKEvent, seriesStart: Date? = nil) -> [String: Any]? {
-        guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate else { return nil }
+        guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate, e.status != .canceled,
+              e.url?.absoluteString.hasPrefix(PlanCalendar.scheme) != true else { return nil }
         let identifier = e.eventIdentifier ?? e.calendarItemIdentifier
         var out: [String: Any] = [
             "id": occurrence(e),
@@ -557,6 +558,8 @@ enum MacPayload {
             "all_day": e.isAllDay,
             "free": e.availability == .free,
             "declined": e.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined,
+    /// An event as Friday takes it; nil for one called off, which takes no time of yours, as Google's are left out, and
+    /// for one of the plan's own on whatever calendar (23 Dec, the audit).
         ]
         if let location = e.location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty {
             out["location"] = location
