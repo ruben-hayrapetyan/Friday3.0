@@ -411,7 +411,7 @@ struct Toast: View {
                 // said aloud too (13 Dec, the review: VoiceOver heard nothing of what came of a change)
                 AccessibilityNotification.Announcement(said.message).post()
                 try? await Task.sleep(nanoseconds: 6_000_000_000)
-                phone.dismiss()
+                phone.dismiss(said)
             }
         }
     }

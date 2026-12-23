@@ -118,7 +118,7 @@ struct Said: Equatable {
 final class Phone: ObservableObject {
     @Published private(set) var snapshot: Snapshot?
     @Published private(set) var sent: [Sent] = []
-    @Published private(set) var said: Said?
+    @Published private var saying: [Said] = []  // what's to be said: refusals first, then what was done last
     @Published private(set) var looked = false  // the zone has been read once: no snapshot then means no Mac yet
     @Published private(set) var reachable = true
     @Published var iCloud: String?  // what keeps this iPhone from your iCloud, when something does
@@ -126,6 +126,9 @@ final class Phone: ObservableObject {
     @Published private(set) var unreadable = false  // a snapshot this phone can't read: update the phone
     @Published private(set) var unsent: String?  // why a change couldn't be saved to iCloud, in its words; nil: all sent
     @Published private(set) var failed: String?  // why the zone couldn't be read, when it couldn't
+
+    /// What's said now: the toast.
+    var said: Said? { saying.first }
 
     private let store: RecordStore
     private let keep: PhoneKeep?
@@ -311,12 +314,28 @@ final class Phone: ObservableObject {
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let made = Sent(id: id, name: name, input: json, change: change, says: says, local: -counter)
         sent.append(made)
-        said = nil
+        saying.removeAll { $0.ok }  // what was done before is old now; a refusal is said till it's seen
         remember()  // kept before it's sent: closed offline, it goes on the next launch
         await save(made)
     }
 
-    func dismiss() { said = nil }
+    static var patience: Double = 20
+
+    /// To be said: a refusal after those not yet seen, before anything done; of what's done, only the last (23 Dec, the
+    /// audit: of three answers read together only the last was said, and a refused change went without a word).
+    private func say(_ what: Said) {
+        if what.ok {
+            saying.removeAll { $0.ok }
+            saying.append(what)
+        } else if !saying.contains(what) {
+            saying.insert(what, at: saying.firstIndex { $0.ok } ?? saying.count)
+        }
+    }
+
+    /// `what` has been seen: the next is said. Named, as two toasts can show the same one (the calendar's and a sheet's).
+    func dismiss(_ what: Said?) {
+        if let i = saying.firstIndex(where: { $0 == what }) { saying.remove(at: i) }
+    }
 
     // MARK: - the actions each screen offers, with the Mac's commands (registry.PHONE_COMMANDS)
 
@@ -419,7 +438,7 @@ final class Phone: ObservableObject {
         // no more than three at once, as the Mac's Start alongside refuses a fourth: said at once (18 Dec)
         let timing = (shown?.timer != nil ? 1 : 0) + (shown?.alongside?.count ?? 0)
         guard timing < 3 else {
-            said = Said(message: "3 things are being timed already; stop one first", ok: false, undo: nil)
+            say(Said(message: "3 things are being timed already; stop one first", ok: false, undo: nil))
             return
         }
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
@@ -611,7 +630,7 @@ final class Phone: ObservableObject {
             message = says
         }
         let undoable = ok && sent[index].name != "undo"
-        said = Said(message: message, ok: ok, undo: undoable ? result.fields["command_id"].flatMap { Int($0) } : nil)
+        say(Said(message: message, ok: ok, undo: undoable ? result.fields["command_id"].flatMap { Int($0) } : nil))
         if ok {
             sent[index].answered = true
             sent[index].generation = result.fields["generation"].flatMap { Int($0) }

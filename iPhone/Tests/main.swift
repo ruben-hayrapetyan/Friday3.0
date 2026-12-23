@@ -57,6 +57,11 @@ final class MemoryZone: RecordStore {
 
     var commands: [LinkRecord] { records.values.map(\.record).filter { $0.type == "Command" }.sorted { $0.name < $1.name } }
 
+    /// The commands in the order the zone has them, as the Mac runs them.
+    var inOrder: [LinkRecord] {
+        records.values.filter { $0.record.type == "Command" }.sorted { $0.change < $1.change }.map(\.record)
+    }
+
     /// The Mac saving what the phone shows.
     func macSaves(_ json: [String: Any], mac: String = "mac-1") {
         let data = try! JSONSerialization.data(withJSONObject: json)
@@ -2955,6 +2960,39 @@ await test("a Mac still on Friday 0.8.0 takes Start: the tap's time goes only to
     check(starts.count == 2 && starts.allSatisfy { $0["at"] == nil }, "no time with either: \(starts)")
     await phone.stop(done: false)
     check(input(zone.commands.first { $0.fields["name"] == "stop" }!)["at"] != nil, "Stop took one then already")
+}
+
+// MARK: - the audit of 23 Dec: what's said
+
+await test("a refusal is always said: no answer beside it, nor the next change, takes its place (23 Dec, the audit)") {
+    // three answers in one read: the refused change went from the screen, and the toast was the last one's "Added"
+    let (phone, zone) = await linked()
+    await phone.add("One")
+    await phone.add("Two")
+    await phone.add("Three")
+    let sent = zone.inOrder
+    zone.macAnswers(sent[0], ok: true, message: "Added One", id: 1)
+    zone.macAnswers(sent[1], ok: false, message: "Two: no")
+    zone.macAnswers(sent[2], ok: true, message: "Added Three", id: 3)
+    await phone.refresh()
+    let refused = Said(message: "Two: no", ok: false, undo: nil), last = Said(message: "Added Three", ok: true, undo: 3)
+    check(phone.said == refused, "the refusal first: \(String(describing: phone.said))")
+    phone.dismiss(refused)
+    phone.dismiss(refused)  // the calendar's toast and a sheet's, both up: each takes down the one it showed
+    check(phone.said == last, "then the last thing done, with its Undo: \(String(describing: phone.said))")
+    await phone.add("Four")
+    check(phone.said == nil, "a new change: what was done before is old")
+    zone.macAnswers(zone.commands[0], ok: false, message: "Four: no")
+    await phone.refresh()
+    await phone.add("Five")
+    check(phone.said?.message == "Four: no", "a new change before a refusal was read: still said")
+    zone.macAnswers(zone.commands[0], ok: false, message: "Five: no")
+    await phone.refresh()
+    check(phone.said?.message == "Four: no", "the first refusal first")
+    phone.dismiss(phone.said)
+    check(phone.said?.message == "Five: no", "then the next")
+    phone.dismiss(phone.said)
+    check(phone.said == nil, "all said")
 }
 
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
