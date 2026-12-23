@@ -12,11 +12,13 @@ import time
 import tomllib
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
 from friday.core.integrations import Webhook
 from friday.core.paths import secrets_path
+from friday.core.plain import without_links
 
 log = logging.getLogger("friday.webhooks")
 TRIES = 3
@@ -54,13 +56,14 @@ def send_all(urls: list[str], body: bytes, key: str | None) -> None:
 
 
 def send(url: str, body: bytes, headers: dict[str, str], pause_s: float = 2.0) -> bool:
+    host = urlsplit(url).hostname  # in the log by name only: its address is often its key (23 Dec, the audit)
     for attempt in range(TRIES):
         try:
             if httpx.post(url, content=body, headers=headers, timeout=10).is_success:
                 return True
         except httpx.HTTPError as error:
-            log.info("webhook %s: %s", url, error)
+            log.info("webhook %s: %s", host, without_links(str(error)))
         if attempt < TRIES - 1:
             time.sleep(pause_s * (attempt + 1))
-    log.warning("webhook %s failed %d times", url, TRIES)
+    log.warning("webhook %s failed %d times", host, TRIES)
     return False
