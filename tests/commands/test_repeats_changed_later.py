@@ -1,6 +1,7 @@
 """A repeat changed from one of its times on ("this and later") keeps one of each time, on the days and at the times
 you chose (23 Dec, the audit). Monday 19 Oct 2026, 9am in New York."""
 
+import json
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -301,3 +302,26 @@ def test_a_later_start_keeps_the_due_of_those_to_come(app: App, every: str) -> N
     made = [i for i in rows(app, "Vacuum") if i["occurrence_date"] > "2027-01-01"]
     assert made and all(i["due_utc"] and i["due_utc"] > i["release_utc"] for i in made)
     assert next(i["due_utc"] for i in app.table("items") if i["id"] == item) == due
+
+
+# A deleted repeat's calendar isn't the next one's.
+
+
+def test_a_new_repeat_goes_where_new_events_go_whatever_was_deleted_before(app: App) -> None:
+    google = FakeGoogle({"Work@group": []})
+    read(app, google, new_events_to="Work@group")
+    private = weekly(app, "Private", "2026-10-20T10:00", "2026-10-20T11:00", "tue", calendar="")
+    deleted = app.full("series_delete", payload={"id": private}, provisional=False).command_id
+    app.do("undo", command_id=deleted)
+    assert json.loads(next(r["value"] for r in app.table("kv") if r["key"] == "series_calendars")) == {"1": ""}
+    app.do("series_delete", id=private)
+    chess = weekly(app, "Chess", "2026-10-20T10:00", "2026-10-20T11:00", "tue")
+    assert chess == private and len(app.table("event_writes")) == len(rows(app, "Chess"))
+
+
+def test_one_deleted_before_this_leaves_nothing_behind_either(app: App) -> None:
+    google = FakeGoogle({"Work@group": []})
+    read(app, google, new_events_to="Work@group")
+    app.conn.execute("INSERT INTO kv (user_id, key, value) VALUES (1, 'series_calendars', '{\"1\": \"\"}')")
+    weekly(app, "Chess", "2026-10-20T10:00", "2026-10-20T11:00", "tue")
+    assert len(app.table("event_writes")) == len(rows(app, "Chess"))

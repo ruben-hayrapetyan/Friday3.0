@@ -135,6 +135,15 @@ def keep_calendar(ctx: Ctx, series_id: int, calendar: str | None) -> None:
     )
 
 
+def forget_calendar(ctx: Ctx, series_id: int) -> None:
+    """The calendar named for a repeat, let go with it: the database gives a deleted repeat's number to the next one
+    (23 Dec, the audit: a new event that repeats stayed only in Friday, as one deleted before it had)."""
+    kept = kv_get(ctx.conn, "series_calendars", {}, ctx.user_id) or {}
+    if str(series_id) in kept:
+        left = {k: v for k, v in kept.items() if k != str(series_id)}
+        ctx.db.update("kv", {"user_id": ctx.user_id, "key": "series_calendars"}, {"value": json.dumps(left)})
+
+
 def new_series(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> int:
     """The series row for item values and a repeat, its occurrences not made yet."""
     rule = repeat.get("rrule") or rule_from(ctx, repeat["every"])
@@ -171,6 +180,7 @@ def new_series(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> int:
             "updated_utc": ctx.now_text,
         },
     )
+    forget_calendar(ctx, series_id)  # left by one deleted before Friday forgot it with the repeat
     return series_id
 
 
@@ -802,6 +812,7 @@ def series_delete(ctx: Ctx, inp: SeriesDeleteInput) -> Changed:
     for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ?", [inp.id]):
         ctx.db.update("items", {"id": r["id"]}, {"series_id": None, "updated_utc": ctx.now_text})
     ctx.db.delete("series", {"id": inp.id})
+    forget_calendar(ctx, inp.id)
     return Changed(message=f"{title} deleted; what you did stays in your history")
 
 
