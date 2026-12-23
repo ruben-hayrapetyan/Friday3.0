@@ -66,6 +66,13 @@ def test_help_and_privacy_speak_of_linux_only_once_its_out(tmp_path: Path) -> No
     assert all("local/share" not in before[name] and "On Linux" not in before[name] for name in before)
 
 
+def test_privacy_doesnt_promise_linux_what_needs_a_mac(tmp_path: Path) -> None:
+    """23 Dec, the audit: "where this page says your Mac, read your computer" had Linux feeding the iPhone app."""
+    page = " ".join(built(tmp_path, LINUX)["privacy.html"].split())
+    line = page.split("It's the same on Linux")[1].split("</p>")[0]
+    assert "Friday on your iPhone, Apple Reminders and Things need a Mac" in line
+
+
 def test_what_differs_on_linux_is_said_wherever_the_macs_way_is(tmp_path: Path) -> None:
     """22 Dec, the review: where the data is and where the timer shows were the Mac's alone, and with no icon in the top
     bar the only way said to quit Friday wasn't there."""
