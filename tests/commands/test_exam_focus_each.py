@@ -12,13 +12,14 @@ import pytest
 
 from friday.planner.build import build_problem
 from friday.planner.prepare import build_input
+from friday.planner.service import replan
 from friday.planner.snapshot import take_snapshot
 from tests.commands.helpers import App, new_app
 
 
 @pytest.fixture
 def app(tmp_path: Path) -> App:
-    return new_app(tmp_path)
+    return new_app(tmp_path, horizon_days=8)
 
 
 def exam(app: App, title: str, day: str) -> int:
@@ -27,8 +28,13 @@ def exam(app: App, title: str, day: str) -> int:
 
 def waits(app: App, item: int) -> bool:
     """Whether the task is held back until an exam is over."""
-    found = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[f"item:{item}"].release_utc
+    found = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[f"item:{item}"].focus_utc
     return found is not None and found > app.now_utc
+
+
+def first_planned(app: App, item: int) -> str:
+    replan(app.conn, app.now_utc)
+    return min(b["start"] for b in app.do("plan")["blocks"] if b["item_id"] == item)
 
 
 UNSET = object()
@@ -62,6 +68,7 @@ def test_each_exam_has_its_own_days(app: App) -> None:
     assert focus_of(app, final) == ("2026-10-18T19:30", 5, True)
     essay = app.do("add", title="HIST 1200 essay", preset="Assignment", due="2026-10-27T12:00", duration_min=60)
     assert waits(app, essay["item"]["id"])  # the final's five days have begun
+    assert first_planned(app, essay["item"]["id"]) >= "2026-10-23T21:00"  # and the plan holds to it
     own(app, final, None)  # off for the final alone (null; 0 is the exam's own day, 19 Nov)
     assert focus_of(app, final) == (None, None, True)
     assert not waits(app, essay["item"]["id"])  # the quiz's one day hasn't begun
