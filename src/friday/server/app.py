@@ -53,7 +53,7 @@ from friday.integrations import sync as integrations
 from friday.notify import webhooks
 from friday.planner.store import generation, load_settings
 from friday.server import mcp
-from friday.server.auth import actor_of, bearer, user_of
+from friday.server.auth import actor_of, bearer, user_of, zone_of
 from friday.server.events import Hub
 from friday.server.jobs import JobLoop, backup
 from friday.server.phone import PAIR_PAGE, Tailnet, refusal
@@ -376,6 +376,7 @@ def execute(
             idempotency_key=idempotency_key,
             solver=solver,
             provisional=bool(preview),  # a preview shows its placement; a change answers first (server/placer.py)
+            zone=zone_of(request, actor),
         )
         settings = load_settings(conn, user)
         if out._placing is not None and not out.preview:

@@ -179,3 +179,20 @@ class TestFoundInReview:
         listener = TailnetListener(object(), 8765, lambda: True, Tailnet(), lambda: (ADDRESS, NAME))
         listener.step()
         assert listener.serving is None  # not marked as serving, so the next check tries again
+def test_the_phones_changes_are_read_in_the_zone_they_came_with(server: tuple[App, TestClient, TestClient]) -> None:
+    app, mac, _ = server
+    event = {"title": "Lunch", "start": "2026-10-21T12:00", "end": "2026-10-21T13:00"}
+
+    def start(client: str | None, zone: str | None) -> str:
+        headers = {"x-friday-client": client or "", "x-friday-zone": zone or ""}
+        made = mac.post("/api/c/add", json=event, headers={k: v for k, v in headers.items() if v}).json()
+        found = made["result"]["item"]["id"]
+        return next(r["start_utc"] for r in app.table("items") if r["id"] == found)
+
+    here = "2026-10-21T16:00Z"
+    assert start("phone", "Europe/Vienna") == "2026-10-21T10:00Z"
+    assert start("phone", None) == here  # an older phone, or Mac app: as before
+    assert start("phone", "Nowhere/Atall") == here
+    assert start("phone", "../../etc/passwd") == here and start("phone", "America") == here
+    assert start(None, "Europe/Vienna") == here  # only the phone's link says one
+    assert start("phone", "America/New_York") == here

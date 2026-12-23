@@ -413,14 +413,14 @@ final class Phone: ObservableObject {
     func add(_ typed: String) async {
         let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        await send("add", ["text": words], shows: .added(words))
+        await send("add", whenTapped(["text": words]), shows: .added(words))
     }
 
     /// An event, as the Mac's new-event pane sends it (web/src/shell/EventPane.tsx): shown on the calendar at once.
     func addEvent(_ draft: EventDraft) async {
         guard var input = draft.input else { return }
         if snapshot?.alerts == true { input["alert_min"] = draft.alert ?? NSNull() }  // an older Mac doesn't take one
-        await send("add", input, shows: .addedEvent(title: draft.title.trimmingCharacters(in: .whitespaces),
+        await send("add", whenTapped(input), shows: .addedEvent(title: draft.title.trimmingCharacters(in: .whitespaces),
                                                     start: draft.start, end: draft.end))
     }
 
@@ -429,6 +429,12 @@ final class Phone: ObservableObject {
     /// When you tapped, to the second: sent with each tap, so one the Mac gets late counts from it (18 Dec, the audit
     /// for "every action instant"; the Mac's moment_said).
     private var tapped: String { Words.localSeconds(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
+
+    /// An Add or a Done with when it was tapped, for a Mac that takes it (23 Dec, the audit: "tomorrow 3pm" typed with the
+    /// Mac shut was the day after the Mac was opened, and Monday evening's Done was Tuesday morning's).
+    private func whenTapped(_ input: [String: Any]) -> [String: Any] {
+        snapshot?.taps == true ? input.merging(["at": tapped]) { given, _ in given } : input
+    }
 
     /// Eating now, as the Mac's Now bar's Eating now: the meal it's time for, or the one you chose.
     func mealStart(_ kind: String) async {
@@ -489,7 +495,7 @@ final class Phone: ObservableObject {
     }
 
     func done(_ itemId: Int) async {
-        await send("done", ["id": itemId], shows: .done(itemId: itemId, at: localNow))
+        await send("done", whenTapped(["id": itemId]), shows: .done(itemId: itemId, at: localNow))
     }
 
     /// Another way to plan the week, picked, as the Mac's Other ways' Pick this (17 Dec).

@@ -1512,7 +1512,7 @@
   },
   "/api/c/done": {
    "post": {
-    "summary": "Complete an item, optionally with the time it really took.",
+    "summary": "Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone.",
     "operationId": "done",
     "parameters": [
      {
@@ -15774,6 +15774,17 @@
       ],
       "title": "Text"
      },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     },
      "after": {
       "items": {
        "type": "integer"
@@ -19244,6 +19255,17 @@
        }
       ],
       "title": "Actual Min"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
      }
     },
     "additionalProperties": false,
@@ -30308,6 +30330,15 @@
       "type": "string",
       "title": "Made"
      },
+     "made_utc": {
+      "type": "string",
+      "title": "Made Utc"
+     },
+     "taps": {
+      "type": "boolean",
+      "title": "Taps",
+      "default": true
+     },
      "alerts": {
       "type": "boolean",
       "title": "Alerts",
@@ -30625,6 +30656,7 @@
     "required": [
      "version",
      "made",
+     "made_utc",
      "generation",
      "plan_id",
      "timezone",

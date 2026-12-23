@@ -250,7 +250,7 @@ VERBS = {
         commands.DoneInput,
         True,
         True,
-        "Complete an item, optionally with the time it really took.",
+        "Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone.",
     ),
     "drop": Verb(
         "POST",

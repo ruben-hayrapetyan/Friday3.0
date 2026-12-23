@@ -104,6 +104,10 @@ let fixture: [String: Any] = {
 func changed(_ edit: (inout [String: Any]) -> Void) -> [String: Any] {
     var copy = fixture
     edit(&copy)
+    if copy["made_utc"] as? String == fixture["made_utc"] as? String,  // as the server says both: one moment
+       let at = Words.date(copy["made"] as? String ?? "", in: copy["timezone"] as? String ?? "") {
+        copy["made_utc"] = Words.localNow("UTC", at: at) + "Z"
+    }
     return copy
 }
 
@@ -1646,7 +1650,8 @@ await test("phone: a block's card does what the Mac's does, each shown at once (
     check(named("start").first?["alongside"] as? Bool == true, "start alongside: \(named("start"))")
     check(named("pin").first?["kind"] as? String == "preferred" && named("pin").first?["start"] as? String == essay.start, "pin: here")
     check(named("unpin").first?["id"] as? Int == essay.itemId, "unpin")
-    check(named("edit").first.map { Set($0.keys) } == ["id", "certainty"] && named("edit").first?["certainty"] as? String == "tentative",
+    // (and, as every change does since 23 Dec, the zone its times are in: the Mac's link takes that out)
+    check(named("edit").first.map { Set($0.keys) } == ["id", "certainty", "zone"] && named("edit").first?["certainty"] as? String == "tentative",
           "edit: only its certainty, as the phone may")
     check(Set(named("settle").map { "\($0["block_key"] as? String ?? "") \($0["status"] as? String ?? "")" })
           == ["\(essay.key) done", "\(bank.key) not_done"], "settle: by its block")
@@ -1770,7 +1775,7 @@ await test("phone: a to-do's card: Done shows it done at once, Open again brings
     let sent = zone.commands.filter { ["series_delete", "reopen"].contains($0.fields["name"] ?? "") }.map(input)
     check(sent.contains { $0["id"] as? Int == 9 && $0["from_id"] as? Int == weekly.id && $0["from_calendar"] as? Bool == false },
           "from this one on, by the series and this one: \(sent)")
-    check(sent.contains { $0["id"] as? Int == weekly.id && $0.count == 1 }, "Open again, by its id")
+    check(sent.contains { $0["id"] as? Int == weekly.id && Set($0.keys) == ["id", "zone"] }, "Open again, by its id")
 }
 
 await test("phone: meals and sleep, tapped from their tab, show at once as the Mac's Now bar's taps (11 Dec)") {
@@ -3249,6 +3254,37 @@ await test("Friday on two Macs: the phone keeps to one, and a change goes to the
     while !one.commands.contains(where: { $0.fields["name"] == "why_not" }) { try await Task.sleep(nanoseconds: 2_000_000) }
     check(one.commands.contains { $0.fields["name"] == "why_not" && $0.name.hasSuffix("@mac-1") }, "a question too")
     asking.cancel()
+}
+
+await test("add and done go with when they were tapped, and every change with its zone, to a Mac that takes them (23 Dec, the audit)") {
+    // "Call mom tomorrow 3pm" typed on Monday with the Mac shut became Wednesday's when it opened on Tuesday; done on
+    // Monday evening was Tuesday morning's; and after a flight every tap was read on the new zone's clock
+    defer { Clock.hold(nil) }
+    let zone = MemoryZone()
+    zone.macSaves(changed { $0["taps"] = true })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    Clock.hold(Words.date("2026-10-19T21:00", in: ny)!.addingTimeInterval(7))
+    await phone.add("Call mom tomorrow 3pm")
+    await phone.done(5)
+    await phone.stop(done: true)
+    await phone.sleepMark("done")
+    let said = Dictionary(zone.commands.map { ($0.fields["name"]!, input($0)) }, uniquingKeysWith: { a, _ in a })
+    for name in ["add", "done", "stop"] {
+        check(said[name]?["at"] as? String == "2026-10-19T21:00:07", "\(name): \(said[name] ?? [:])")
+    }
+    check(said.count == 4 && said.values.allSatisfy { $0["zone"] as? String == ny }, "each its zone: \(said)")
+    let event = EventDraft(title: "Dinner", start: "2026-10-20T18:00", end: "2026-10-20T19:00")
+    await phone.addEvent(event)
+    let dinner = zone.commands.map(input).first { $0["title"] as? String == "Dinner" }
+    check(dinner?["at"] as? String == "2026-10-19T21:00:07", "an event, its repeat's words too: \(dinner ?? [:])")
+    let old = MemoryZone()
+    old.macSaves(changed { $0["taps"] = nil })
+    let before = Phone(store: old)
+    await before.refresh()
+    await before.add("Milk")
+    await before.done(5)
+    check(old.commands.map(input).allSatisfy { $0["at"] == nil && $0["zone"] == nil }, "an older Mac refuses them: not sent")
 }
 
 await test("the hour that comes twice in autumn: the Mac's newer plan is the newer one (23 Dec, the audit)") {

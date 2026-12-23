@@ -37,6 +37,9 @@ class OccurrenceChange(Model):
 
 class AddInput(ItemFields):
     text: str | None = None  # a quick-add line; fields given alongside it win
+    # when you typed it on the phone (local, to the second): "tomorrow" is the day after then, however long the Mac
+    # slept (23 Dec, the audit)
+    at: str | None = None
     after: list[int] = []
     before: list[int] = []
     every: str | None = None  # repeat shorthand (DESIGN §6.3) or `rrule:…`
@@ -79,6 +82,7 @@ class EffectInput(Model):
 class DoneInput(Model):
     id: int
     actual_min: int | None = Field(None, ge=1)  # what it took (audit, 12 Nov: -30 was kept, and learned from)
+    at: str | None = None  # when you tapped Done on the phone (local, to the second): done then (23 Dec, the audit)
 
 
 class ItemResult(Model):

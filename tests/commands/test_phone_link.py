@@ -656,3 +656,58 @@ def test_the_snapshot_carries_the_four_weeks_before_today_as_the_plan_page_draws
     titles = [f["title"] for f in said["past"]["fixed"]]
     assert "Ten days ago" in titles and "Five weeks ago" not in titles
     assert said["plan"] == week_of(app)  # the week as it was: the past is beside it
+
+
+# 23 Dec, the audit: the phone's side of the link
+
+
+def test_the_snapshot_says_when_it_was_made_for_any_clock_and_that_taps_are_taken(app: App) -> None:
+    """Its moment in UTC: an hour the clocks turn back has two 1:30am's, and a phone that reached two Macs couldn't say
+    which plan was newer. And that Add and Done take when they were tapped (`taps`), so a phone sends it only here."""
+    said = snap(app)
+    assert (said["made"], said["made_utc"], said["taps"]) == ("2026-10-19T09:00", "2026-10-19T13:00Z", True)
+
+
+def test_a_minute_later_with_timers_running_only_their_time_has_changed(app: App) -> None:
+    """The Mac saves the snapshot when it changed, each time waking the phone: with a timer running that was every
+    minute. What changes with the clock alone is what Mac/Sources/PhoneLink.swift `steady` leaves out; anything new that
+    does belongs there too."""
+    app.do("add", title="Laundry", duration_min=60)
+    app.do("add", title="Club meeting", start="2026-10-19T10:00", end="2026-10-19T11:00")
+    app.do("start", id=item_id(app, "Laundry"))
+    app.do("start", id=item_id(app, "Essay"), alongside=True)
+    replan(app.conn, app.now_utc)
+
+    def steady(said: dict) -> dict:
+        still = lambda timer: {k: v for k, v in timer.items() if k not in ("minutes", "elapsed_s")}  # noqa: E731
+        left = {k: v for k, v in said.items() if k not in ("made", "made_utc")}
+        return left | {"timer": still(said["timer"]), "alongside": [still(t) for t in said["alongside"]],
+                       "now": {k: said["now"][k] for k in ("current", "next")}}  # fmt: skip
+
+    first, then = snap(app.at("2026-10-19T09:20")), snap(app.at("2026-10-19T09:21"))
+    assert first["timer"]["minutes"] != then["timer"]["minutes"]  # it does run
+    assert steady(first) == steady(then)
+
+
+def spans(app: App, wanted: int) -> list[tuple[str, str]]:
+    return [(b["start"], b["end"]) for b in week_of(app)["blocks"] if b["item_id"] == wanted]
+
+
+def resized(app: App, wanted: int, end: str) -> list[tuple[str, str]]:
+    """Its (one) block's bottom edge dragged to `end` on the phone, and the plan Friday then makes."""
+    ((start, was),) = spans(app, wanted)
+    as_phone(app).full("pin", payload={"id": wanted, "start": start, "end": end, "kind": "preferred",
+                                       "from_start": start, "from_end": was})  # fmt: skip
+    app.actor = "you"
+    replan(app.conn, app.now_utc)
+    return spans(app, wanted)
+
+
+def placed(app: App, title: str = "Call", minutes: int = 60) -> int:
+    made = app.do("add", title=title, duration_min=minutes)["item"]["id"]
+    app.do("pin", id=made, start="2026-10-20T14:00", end="2026-10-20T15:00", kind="preferred")
+    replan(app.conn, app.now_utc)
+    assert spans(app, made) == [("2026-10-20T14:00", "2026-10-20T15:00")]
+    return made
+
+
