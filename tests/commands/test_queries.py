@@ -80,3 +80,36 @@ def test_an_event_that_repeats_shows_its_next_time_over_ones_gone(app: App) -> N
     app.at("2026-10-21T21:00")
     (salsa,) = app.do("events", text="salsa")
     assert salsa["start"] == "2026-10-22T19:00"
+
+
+# 23 Dec, the audit: a to-do's card listed sessions already over as "Planned · Friday decides", counted them, and so
+# never said why the rest has no time. Each now says what became of it, and the plan's reason is given once nothing is
+# ahead.
+def test_a_to_dos_past_sessions_say_what_became_of_them_and_the_reason_nothing_is_ahead(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=180, due="2026-10-19T22:00")["item"]["id"]
+    app.do("edit", id=essay, expires=True)  # pointless late: never planned after its due
+    app.do("pin", id=essay, start="2026-10-19T09:00", end="2026-10-19T10:00", kind="locked")
+    app.do("add", title="Lab", when="fixed", start="2026-10-19T10:00", end="2026-10-19T23:30")
+    replan(app.conn, app.now_utc)
+    before = app.do("item", id=essay)
+    assert [b["state"] for b in before["blocks"]] == [None]
+    app.at("2026-10-19T12:00")
+    for replanned in (False, True):
+        if replanned:
+            replan(app.conn, app.now_utc)
+        detail = app.do("item", id=essay)
+        assert [(b["start"], b["state"]) for b in detail["blocks"]] == [("2026-10-19T09:00", "done")]
+        assert detail["note"] == "No room before its due"
+    app.do("settle", block_key=f"T{essay}@2026-10-19T09:00", status="not_done")
+    assert [b["state"] for b in app.do("item", id=essay)["blocks"]] == ["missed"]
+
+
+def test_a_session_under_way_is_one_session_still_planned(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=60, due="2026-10-19T22:00")["item"]["id"]
+    app.do("pin", id=essay, start="2026-10-19T09:00", end="2026-10-19T10:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    detail = app.at("2026-10-19T09:30").do("item", id=essay)
+    assert [(b["start"], b["end"], b["state"]) for b in detail["blocks"]] == [
+        ("2026-10-19T09:00", "2026-10-19T10:00", None)
+    ]
+    assert detail["note"] is None

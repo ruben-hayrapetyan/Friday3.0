@@ -335,9 +335,12 @@ def hours_by_date(ctx: Ctx, blocks: list[BlockOut]) -> dict[str, float]:
     """Hours planned on each date: work over midnight counts on each side of it, as the week's day headers have since
     15 Nov; one number every page reads (23 Nov, the agreement check: the header said "0.5 h over" of a day the Plan
     page's note, the day panel and the month counted at its usual hours). A task that runs by itself asks only its
-    first quarter hour of you."""
+    first quarter hour of you. A session that didn't happen (missed, or its work deleted) took none of it (23 Dec, the
+    audit: counted beside where it was planned again, a day of 3 h was "3 h past your usual 3 h")."""
     hours: dict[str, float] = {}
     for b in blocks:
+        if b.state in ("missed", "gone"):
+            continue
         lo = parse_utc(ctx.utc(b.start))
         hi = lo + UNIT_MIN if b.background else parse_utc(ctx.utc(b.end))
         day = date.fromisoformat(b.start[:10])
@@ -615,6 +618,12 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
             [saved["id"] if saved else -1, *ids],
         )
     ]
+    # What became of each that's over, as the calendar says it, and why nothing is ahead from those still ahead (23
+    # Dec, the audit: a session gone by read "Planned", and hid "No room before its due")
+    now_local = ctx.local(ctx.now_text) or ""
+    over = [b for b in blocks if b.end <= now_local]
+    ahead = [b for b in blocks if b.end > now_local]
+    blocks = [*past_states(ctx, over), *ahead]
     progress = [
         {"source": r["source"], "minutes": r["minutes"], "start": ctx.local(r["start_utc"])}
         for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY id", [inp.id])
@@ -627,7 +636,7 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     # why it has no time, in the plan's words (the Projects page's: horizon.step_notes), never worked out here
     _, report = saved_plan(ctx)
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items()}
-    note = None if blocks else step_notes(ctx, behind).get(str(inp.id))
+    note = None if ahead else step_notes(ctx, behind).get(str(inp.id))
     cut = prep_said(report.get("even_cut"), inp.id)  # your rule cut its prep with every exam's (planner/even_cut.py)
     return ItemDetail(
         item=item_out(ctx, found, done),
@@ -772,6 +781,18 @@ def late_work(ctx: Ctx, saved: dict | None, report: dict[str, Any]) -> tuple[lis
         i.model_copy(update={"waits_for": found[behind[i.item_id]]["title"]}) if i.item_id in behind else i
         for i in slipping(ctx, saved, set(late_hours), {int(k) for k in report.get("no_room") or []})
     ]
+
+
+@query("status")
+def status(ctx: Ctx, inp: Empty) -> StatusOut:
+    """The plan generation, the current plan, the timer and whether Friday is set up."""
+    saved = current_plan(ctx.conn, ctx.user_id)
+    timer = running(ctx)
+    timer_out = timing(ctx, timer) if timer is not None else None
+    ready = ctx.settings["time"].timezone is not None and ctx.settings["sleep"] is not None
+    report = json.loads(saved["report"]) if saved else {}
+    notices = report.get("notices", [])
+    late_items, slipped = late_work(ctx, saved, report)
     return StatusOut(
         generation=generation(ctx.conn, ctx.user_id),
         plan_id=saved["id"] if saved else None,
@@ -789,18 +810,6 @@ def late_work(ctx: Ctx, saved: dict | None, report: dict[str, Any]) -> tuple[lis
         config_keys=kv_get(ctx.conn, "config_keys", [], ctx.user_id),
         demo=bool(kv_get(ctx.conn, "demo", False, ctx.user_id)),
         server_pid=os.getpid(),
-
-
-@query("status")
-def status(ctx: Ctx, inp: Empty) -> StatusOut:
-    """The plan generation, the current plan, the timer and whether Friday is set up."""
-    saved = current_plan(ctx.conn, ctx.user_id)
-    timer = running(ctx)
-    timer_out = timing(ctx, timer) if timer is not None else None
-    ready = ctx.settings["time"].timezone is not None and ctx.settings["sleep"] is not None
-    report = json.loads(saved["report"]) if saved else {}
-    notices = report.get("notices", [])
-    late_items, slipped = late_work(ctx, saved, report)
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
         suggestions=waiting_count(ctx),
