@@ -15,13 +15,14 @@ enum TellingCenter {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
         }
         let waiting = await center.pendingNotificationRequests().map(\.identifier)
-        let (remove, add) = Telling.reschedule(said.events, waiting: waiting)
+        let clock = said.clock ?? "12h"
+        let (remove, add) = Telling.reschedule(said.events, clock: clock, waiting: waiting)
         center.removePendingNotificationRequests(withIdentifiers: remove)
         for e in add {
             guard let at = Telling.moment(e), at > Date() else { continue }
-            let banner = Telling.banner(e, clock: said.clock ?? "12h")
+            let banner = Telling.banner(e, clock: clock)
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: at)
-            try? await center.add(UNNotificationRequest(identifier: Telling.id(e), content: content(banner),
+            try? await center.add(UNNotificationRequest(identifier: Telling.id(e, clock: clock), content: content(banner),
                                                         trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
         }
         let (tell, seen) = Telling.inbox(said, seen: (defaults.array(forKey: seenKey) as? [String]).map(Set.init))

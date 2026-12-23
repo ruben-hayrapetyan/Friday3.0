@@ -1422,13 +1422,27 @@ await test("telling: an event's banner, and the id its alert goes by") {
     let day = Telling.Event(id: 8, title: "Remy's Birthday", start: "2026-10-22T00:00", at: "2026-10-21T09:00:00-04:00",
                             allDay: true, location: nil)
     check(Telling.banner(day, clock: "12h") == ("Remy's Birthday", "Thu, all day"), "\(Telling.banner(day, clock: "12h"))")
-    check(Telling.id(lab) == "friday.event.7.2026-10-19T12:50:00-04:00", "its id: the event and its moment")
+    check(Telling.id(lab, clock: "12h") == "friday.event.7.2026-10-19T12:50:00-04:00.Chem lab.1pm · Baker 200",
+          "its id: the event, its moment and its words")
     check(Telling.moment(lab) == ISO8601DateFormatter().date(from: "2026-10-19T16:50:00Z"), "the moment, as it says")
     let moved = Telling.Event(id: 7, title: "Chem lab", start: "2026-10-19T14:00", at: "2026-10-19T13:50:00-04:00",
                               allDay: false, location: nil)
-    let (remove, add) = Telling.reschedule([moved, day], waiting: [Telling.id(lab), Telling.id(day), "someone.else"])
-    check(remove == [Telling.id(lab)], "moved: the old one taken away, nothing not Friday's: \(remove)")
+    let id = { (e: Telling.Event) in Telling.id(e, clock: "12h") }
+    let (remove, add) = Telling.reschedule([moved, day], clock: "12h", waiting: [id(lab), id(day), "someone.else"])
+    check(remove == [id(lab)], "moved: the old one taken away, nothing not Friday's: \(remove)")
     check(add == [moved], "the new time added, the waiting one left: \(add.map(\.title))")
+    // 23 Dec, the last audit: renamed, or its place changed, the alert waiting still said the old one
+    var renamed = lab, elsewhere = lab
+    renamed.title = "Chem lab (makeup)"
+    elsewhere.location = "Baker 135"
+    for (what, now) in [("renamed", renamed), ("in another room", elsewhere)] {
+        let (gone, new) = Telling.reschedule([now, day], clock: "12h", waiting: [id(lab), id(day)])
+        check(gone == [id(lab)] && new == [now], "\(what): the waiting alert said again: \(gone) \(new)")
+    }
+    let (gone, new) = Telling.reschedule([lab, day], clock: "24h", waiting: [id(lab), id(day)])
+    check(gone == [id(lab)] && new == [lab], "on a 24-hour clock now: its time said so, the all-day one left")
+    check(Telling.reschedule([lab], clock: "12h", waiting: ["friday.event.7.2026-10-19T12:50:00-04:00"]).remove.count == 1,
+          "one waiting from before this: replaced, not told twice")
     let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
     check(s.notifications?.inbox == true, "the snapshot says what to tell: \(String(describing: s.notifications))")
 }
