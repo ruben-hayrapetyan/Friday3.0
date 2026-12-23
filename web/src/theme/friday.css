@@ -87,6 +87,7 @@ body {
 /* a heading that's a button or a box (a popup's name, renamed where it is) keeps the heading's face: .fr-plain and
    .input set their own font after .fr-h */
 .fr-editable.fr-h,
+.fr-month-date.fr-h,
 .fr-renaming.fr-h {
   font-family: var(--fr-head);
   font-weight: var(--fr-head-w);
@@ -548,7 +549,7 @@ body {
   border-radius: 4px;
 }
 .fr-tag.due {
-  background: color-mix(in srgb, var(--fr-now) 12%, transparent);
+  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words on more red than this are under 4.5:1 */
   color: var(--fr-due);
 }
 .fr-tag.warn {
@@ -673,7 +674,7 @@ kbd.fr-kbd {
   padding: 0 7px 0 6px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--fr-now) 55%, transparent);
-  background: color-mix(in srgb, var(--fr-now) 14%, transparent);
+  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words on more red than this are under 4.5:1 */
   color: var(--fr-now);
   font-size: 11.5px;
   font-weight: 600;
@@ -683,8 +684,9 @@ kbd.fr-kbd {
 }
 .fr-due-count:hover,
 .fr-due-count[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--fr-now) 24%, transparent);
+  background: color-mix(in srgb, var(--fr-now) 8%, transparent);
   border-color: var(--fr-now);
+  box-shadow: inset 0 0 0 1px var(--fr-now);
 }
 .fr-due-count:focus-visible {
   outline: 2px solid var(--fr-now);

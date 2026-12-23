@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react"
 import { errorWords, queryBody, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
-import { when } from "@/lib/format"
+import { startWhen as when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 
 type Fit = Schemas["FitOut"]

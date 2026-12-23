@@ -8,6 +8,7 @@ raise them (httpx, Google's client, the AI providers' SDKs)."""
 
 import logging
 import re
+from http import HTTPStatus
 
 log = logging.getLogger("friday.sources")
 
@@ -26,6 +27,17 @@ OFFLINE = re.compile(
     re.IGNORECASE,
 )
 
+
+# An account with nothing left to pay with: Anthropic says it with a 400, others with a 402 (23 Dec, the audit: "choose
+# another model", which fails the same way).
+OUT_OF_CREDIT = re.compile(
+    r"credit balance|insufficient (?:credits?|funds|balance)|out of credits?|billing", re.IGNORECASE
+)
+# Google says "too many requests" with a 403 as often as a 429, and a calendar you can only read with a 403 too: neither
+# is an access taken back.
+RATE_LIMITED = re.compile(r"rate ?limit|usageLimits|quota ?exceeded", re.IGNORECASE)
+READ_ONLY = re.compile(r"writer access", re.IGNORECASE)
+NOT_SIGNED_IN = re.compile(r"\bclaude\b.*(?:not logged in|run /login)", re.IGNORECASE | re.DOTALL)
 
 DETAILS = "the details are in Settings → Advanced → Diagnose"
 
@@ -47,11 +59,16 @@ def plain(error: BaseException, who: str = "It") -> str:
     kind = type(error).__name__
     said = str(error)
     status = status_of(error)
+    if kind == "AIError" and status is not None:  # a service's refusal: in words as Anthropic's is, with its reason
+        reason = without_links(said).strip().rstrip(".")
+        return by_status(status, who, said) + (f" It said: {reason[:160]}." if tells(reason, status) else "")
     # Friday's own words (raised as LookupError, or one of Friday's own errors): just the words
     if said and (kind == "LookupError" or type(error).__module__.startswith("friday.")):
         return said[0].upper() + said[1:]
     if status is not None:
         return by_status(status, who, said)
+    if NOT_SIGNED_IN.search(said):
+        return "Claude Code isn't signed in. Run `claude` in a terminal and sign in; Friday tries again by itself."
     if "Timeout" in kind or isinstance(error, TimeoutError):
         return f"{who} didn't answer in time. Friday tries again by itself."
     if kind in ("ConnectError", "ConnectionError", "RemoteProtocolError", "APIConnectionError") or isinstance(
@@ -65,7 +82,29 @@ def plain(error: BaseException, who: str = "It") -> str:
     return f"{who} failed in a way Friday didn't expect ({reason}). Friday tries again by itself; {DETAILS}."
 
 
+def tells(reason: str, status: int) -> bool:
+    """Whether a refusal's words add to its number: not a page of HTML, "HTTP 500" or "Unauthorized"."""
+    bare = {f"http {status}", HTTPStatus(status).phrase.lower() if status in set(HTTPStatus) else ""}
+    return bool(reason) and "<" not in reason and reason.lower() not in bare
+
+
+def out_of_credit(status: int | None, said: str) -> bool:
+    return status == 402 or (status in (400, 403) and OUT_OF_CREDIT.search(said) is not None)
+
+
 def by_status(status: int, who: str, said: str) -> str:
+    if who == "The AI" and out_of_credit(status, said):
+        return (
+            f"Your AI account is out of credit ({status}). Add some on the AI company's billing page; Friday tries "
+            "again by itself."
+        )
+    if status == 429 or (status == 403 and RATE_LIMITED.search(said)):
+        return f"{who} asked Friday to slow down ({status}: too many requests). Friday waits and tries again by itself."
+    if status == 403 and READ_ONLY.search(said):
+        return (
+            "This calendar can only be read (403), so Friday can't write to it. Pick another calendar in Settings → "
+            "Integrations."
+        )
     if status in (401, 403):
         if who == "The AI":
             return f"The AI refused the key ({status}). Check or replace it in Settings → AI."
@@ -77,8 +116,6 @@ def by_status(status: int, who: str, said: str) -> str:
             return "That AI model isn't offered any more (404). Choose another in Settings → AI."
         gone = "it may have moved or been deleted. Check it in Settings → Integrations."
         return f"{who} isn't there any more (404): {gone}"
-    if status == 429:
-        return f"{who} asked Friday to slow down (429: too many requests). Friday waits and tries again by itself."
     if status >= 500:
         later = "Friday tries again by itself; nothing to do unless it lasts."
         return f"{who} had a problem on its side ({status}). {later}"

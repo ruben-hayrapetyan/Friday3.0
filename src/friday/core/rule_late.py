@@ -43,6 +43,6 @@ def read_late_cutoff(text: str) -> Reading | None:
             subject = subject_of(said)
             if not subject:
                 return None
-            rel = "before" if m["rel"] in ("before", "no later than") else "on"
+            rel = "before" if m["rel"] == "before" else "on"  # "no later than Thursday": Thursday will do
             return Reading("late_cutoff", subject, rel=rel, days=(m[m.lastindex or 0][:3],))
     return None

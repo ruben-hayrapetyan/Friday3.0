@@ -36,7 +36,7 @@ export function LookProvider({ children }: { children: ReactNode }) {
   const setLook = useCallback(
     (change: Partial<Look> | null) => {
       setState((old) => {
-        const next = change === null ? loadDefault() : { ...old, ...change }
+        const next = change === null ? resetOf(old) : { ...old, ...change }
         saveLook(next)
         return next
       })
@@ -62,6 +62,8 @@ export function LookProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
+const INK_RESTS_MS = 400
+
 /** The look kept with your settings (`look`), worn here once they've come, and kept there as it changes here; saved
  * quietly, as a view is (no toast, the plan isn't asked to change). A look this window kept before moves there once,
  * when they have none. Returns: keep a change made here. */
@@ -73,10 +75,17 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
   })
   const current = useRef(look)
   current.current = look
+  // Dragged, the ink is painted at each step and saved once it rests (23 Dec, the audit: thirty saves, and Undo took
+  // back one step of them). Until then what's kept is from before it, and isn't put back on.
+  const resting = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // This window's own look is moved into settings once: a save that failed puts "none kept" back, and that had sent it
+  // again, and again, as fast as the server could refuse.
+  const moved = useRef(false)
+  const [refused, setRefused] = useState(0) // a look that couldn't be saved comes off: what's kept is put back on
   const kept = settings?.look
   const loaded = !!settings
   useEffect(() => {
-    if (!loaded) return
+    if (!loaded || resting.current) return
     if (kept) {
       setState((old) => {
         const worn = wearing(old, kept)
@@ -84,24 +93,34 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
         saveLook(worn)
         return worn
       })
-    } else if (kept === null && keptHere()) {
+    } else if (kept === null && keptHere() && !moved.current) {
+      moved.current = true
       save({ key: "look", value: sharedOf(current.current) })
     }
-  }, [loaded, JSON.stringify(kept)]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, JSON.stringify(kept), refused]) // eslint-disable-line react-hooks/exhaustive-deps
   return useCallback(
     (change: Partial<Look> | null) => {
       const next = change === null ? DEFAULT_LOOK : { ...current.current, ...change } // reset: the default, everywhere
       const shared = sharedOf(next)
-      if (JSON.stringify(shared) !== JSON.stringify(sharedOf(current.current)) || change === null) save({ key: "look", value: shared })
+      const waits = resting.current !== null
+      if (!waits && change !== null && JSON.stringify(shared) === JSON.stringify(sharedOf(current.current))) return
+      moved.current = true
+      if (resting.current) clearTimeout(resting.current)
+      resting.current = null
+      const now = async () => {
+        resting.current = null
+        if (!(await save({ key: "look", value: shared }))) setRefused((n) => n + 1)
+      }
+      if (change && Object.keys(change).every((k) => k === "accentHue")) resting.current = setTimeout(() => void now(), INK_RESTS_MS)
+      else void now()
     },
     [save],
   )
 }
 
-function loadDefault(): Look {
-  localStorage.removeItem("friday-look-v8")
-  return loadLook()
-}
+/** The default look; the calendars you switched on under Show stay on, since Appearance doesn't show them (23 Dec, the
+ * audit: a reset took their events off the Plan page). */
+const resetOf = (look: Look): Look => ({ ...DEFAULT_LOOK, showing: look.showing, showFiltered: look.showFiltered })
 
 export function useLook(): LookContext {
   const value = useContext(Ctx)

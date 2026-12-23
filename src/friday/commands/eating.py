@@ -33,6 +33,7 @@ from friday.api.commands import (
     SeriesRef,
 )
 from friday.api.views import MealChangeOut, MealDayOut, MealLearnedOut, MealOut, MealPlanOut, MealsOut, MealTimeOut
+from friday.commands.fields import kind_to_make
 from friday.commands.items import edit_from, set_status
 from friday.commands.registry import Ctx, command, query, run
 from friday.commands.series import create_series, edit_series_from, ends_of, follow_you, load_series, series_stop
@@ -476,7 +477,7 @@ def meal_plan(ctx: Ctx, inp: MealPlanInput) -> Changed:
     length = max(UNIT_MIN, round((usual.usual_min or UNIT_MIN) / UNIT_MIN) * UNIT_MIN)
     start = int(usual.usual_start[:2]) * 60 + int(usual.usual_start[3:])
     start += 1440 if start < ctx.day_start else 0
-    given = {"title": kind.capitalize(), "preset": "Routine", "min_min": length, "ideal_min": length,
+    given = {"title": kind.capitalize(), "preset": kind_to_make(ctx, "Routine"), "min_min": length, "ideal_min": length,
              "max_min": length}  # fmt: skip
     repeat = {"every": "day", "release_offset_min": start - MEAL_ROOM - ctx.day_start,
               "due_offset_min": start + length + MEAL_ROOM - ctx.day_start}  # fmt: skip

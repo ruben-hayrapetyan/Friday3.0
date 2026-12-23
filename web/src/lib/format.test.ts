@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { dayLabel, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, when } from "./format"
+import { dayLabel, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
+import { setDayStart } from "./dayStart"
 import { toMin } from "./time"
 
 describe("rule lengths", () => {
@@ -113,5 +114,25 @@ describe("a task said with whose it is", () => {
     expect(named("Prep: cs final", "CS Final")).toBe("Prep: cs final")
     expect(named("Laundry", null)).toBe("Laundry")
     expect(named("Laundry", undefined)).toBe("Laundry")
+  })
+})
+
+// 23 Dec, the audit: a flight on Thursday at 4am (the usual day start) was "Wed, end of day" in Search and the Now bar:
+// right for a due or the end of a repeat's window, wrong for anything that starts then
+describe("startWhen", () => {
+  it("something that starts at your day start starts that day, at that time", () => {
+    expect(startWhen("2026-12-24T04:00", "2026-12-23")).toBe("Thu 4am")
+    expect(startWhen("2026-12-24T04:00", "2026-12-24")).toBe("4am")
+    expect(startWhen("2027-01-08T04:00", "2026-12-24")).toBe("Fri, Jan 8, 4am")
+    setDayStart("07:00")
+    try {
+      expect(startWhen("2026-12-24T07:00", "2026-12-23")).toBe("Thu 7am") // a 7am class each day
+      expect(when("2026-12-24T07:00", "2026-12-23")).toBe("Wed, end of day") // a due then still is
+    } finally {
+      setDayStart("04:00")
+    }
+  })
+  it("is when() for every other time", () => {
+    for (const at of ["2026-12-24T04:01", "2026-12-23T14:00", "2026-12-22T14:00", "2027-02-01T09:30", "2026-12-24"]) expect(startWhen(at, "2026-12-23")).toBe(when(at, "2026-12-23"))
   })
 })

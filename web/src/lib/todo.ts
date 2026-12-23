@@ -36,10 +36,10 @@ export function sectionOf(item: Item, next: Block | undefined, today: string): S
 }
 
 /** A repeating item shows only its next occurrence, with how many more are open. */
-export function nextOccurrences(items: Item[], next: Map<number, Block>): { item: Item; more: number }[] {
-  const key = (i: Item) => next.get(i.id)?.start ?? i.release ?? i.due ?? ""
-  const bySeries = new Map<number, Item[]>()
-  const out: { item: Item; more: number }[] = []
+export function nextOccurrences<T extends Pick<Item, "id"> & Partial<Pick<Item, "series_id" | "release" | "due">>>(items: readonly T[], next: ReadonlyMap<number, Pick<Block, "start">>): { item: T; more: number }[] {
+  const key = (i: T) => next.get(i.id)?.start ?? i.release ?? i.due ?? ""
+  const bySeries = new Map<number, T[]>()
+  const out: { item: T; more: number }[] = []
   for (const item of items) {
     if (item.series_id == null) out.push({ item, more: 0 })
     else bySeries.set(item.series_id, [...(bySeries.get(item.series_id) ?? []), item])

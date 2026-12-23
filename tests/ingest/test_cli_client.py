@@ -122,3 +122,28 @@ def test_an_error_the_command_answers_with_goes_to_the_api_not_into_the_answer()
     )
     with pytest.raises(RuntimeError, match="Please run /login"):
         llm.CliClient(Path("/bin/claude"), run=answering(said, [])).create(model="m", system="s", messages=[])
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "said"),
+    [
+        (json.dumps({"duration_api_ms": 0, "session_id": "f22f", "usage": {"input_tokens": 0}, "is_error": True,
+                     "result": "Not logged in · Please run /login"}), "", "Not logged in · Please run /login"),
+        (json.dumps({"is_error": True, "result": "Not logged in"}), "a warning", "Not logged in"),
+        ("", "claude: command broken", "claude: command broken"),
+        ("not json", "", "not json"),
+        (json.dumps({"is_error": True}), "out of memory", "out of memory"),
+        (json.dumps(["odd"]), "", '["odd"]'),
+    ],
+)  # fmt: skip
+def test_a_command_that_fails_says_its_own_reason(stdout: str, stderr: str, said: str) -> None:
+    """23 Dec, the audit: signed out, it showed cut-off JSON ('claude exited 1: {"duration_api_ms":0,…'), the reason
+    further along in it."""
+
+    def run(args: list[str], **_: Any) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(args, 1, stdout=stdout, stderr=stderr)
+
+    cli = llm.CliClient(Path("/bin/claude"), run=run)
+    with pytest.raises(RuntimeError) as raised:
+        cli.create(model="m", system="s", messages=[{"role": "user", "content": "Ping"}])
+    assert str(raised.value) == f"claude exited 1: {said}"

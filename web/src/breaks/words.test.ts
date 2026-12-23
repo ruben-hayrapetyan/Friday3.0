@@ -89,4 +89,14 @@ describe("when a task is planned, said on a break (found in the review: rows sai
     expect(plannedWords("2026-11-20T09:00", "2026-11-18", ranges, when)).toBe("Fri's list")
     expect(plannedWords("2026-11-23T09:00", "2026-11-18", ranges, when)).toBe("at 09:00")
   })
+  // 23 Dec, the audit: a day three weeks off said only "Fri's list", so it read as this Friday
+  it("says the date from seven days ahead, and of a day gone by, where a weekday would be the wrong one", async () => {
+    const { plannedWords } = await import("./words")
+    const ranges = [{ start: "2026-11-10", end: "2026-12-30" }]
+    const when = () => "a time"
+    expect(plannedWords("2026-11-24T09:00", "2026-11-18", ranges, when)).toBe("Tue's list") // six days on
+    expect(plannedWords("2026-11-25T09:00", "2026-11-18", ranges, when)).toBe("Wed, Nov 25's list")
+    expect(plannedWords("2026-12-11T09:00", "2026-11-18", ranges, when)).toBe("Fri, Dec 11's list")
+    expect(plannedWords("2026-11-13T09:00", "2026-11-18", ranges, when)).toBe("Fri, Nov 13's list")
+  })
 })

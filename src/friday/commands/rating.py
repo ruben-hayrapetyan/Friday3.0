@@ -184,6 +184,14 @@ def event_hold(ctx: Ctx, inp: EventHoldInput) -> Changed:
     return Changed(message=said)
 
 
+def keep(ctx: Ctx, event_id: int, going: bool) -> None:
+    """An optional event you're going to this time, or not said to be any more."""
+    was = set(kv_get(ctx.conn, "events_kept", [], ctx.user_id))
+    now = was | {event_id} if going else was - {event_id}
+    if now != was:
+        ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "events_kept"}, {"value": json.dumps(sorted(now))})
+
+
 @command("event_choice", affects_plan=True)
 def event_choice(ctx: Ctx, inp: EventChoiceInput) -> Changed:
     """What you'll do in an event's time (12 Nov: "the work through it button should not be the same as the skip
@@ -209,6 +217,9 @@ def event_choice(ctx: Ctx, inp: EventChoiceInput) -> Changed:
     if inp.choice == "going" and event.free:
         going.append(event.id)  # marked free in its calendar: going makes it take your time, in Friday only
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_GOING}, {"value": json.dumps(sorted(going))})
+    # Going keeps an optional event (gym), the others let it go: in this change, so one undo takes it all back (23 Dec,
+    # the audit: the card sent `event_keep` beside it, and ⌘Z undid only the last)
+    keep(ctx, event.id, inp.choice == "going")
     blocks = inp.choice == "going"
     if event.blocks_time != blocks:
         edit(ctx, EditInput(id=event.id, blocks_time=blocks))  # as Edit would: its calendar told, one time alone
@@ -225,8 +236,6 @@ def event_keep(ctx: Ctx, inp: EventKeepInput) -> Changed:
     """Go to an optional event this time (gym on Thursday): work keeps off it as off any event. `going` false
     leaves it to Friday again, to give to work when work needs it."""
     item = require_item(ctx, inp.id)
-    kept = set(kv_get(ctx.conn, "events_kept", [], ctx.user_id))
-    kept = kept | {item.id} if inp.going else kept - {item.id}
-    ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "events_kept"}, {"value": json.dumps(sorted(kept))})
+    keep(ctx, item.id, inp.going)
     said = f"Going to {item.title}: work keeps off it" if inp.going else f"{item.title}: Friday decides"
     return Changed(message=said)

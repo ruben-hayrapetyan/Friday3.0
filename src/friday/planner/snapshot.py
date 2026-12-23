@@ -21,11 +21,19 @@ from friday.core.items import Item
 from friday.core.pace import Dials, PacePeriod
 from friday.core.rows import item_from_row
 from friday.core.settings import breathing_room, minutes_of
-from friday.core.time import format_utc, parse_utc, planning_date, to_local, to_zoned, utc_minutes
+from friday.core.time import (
+    format_utc,
+    parse_utc,
+    planning_date,
+    planning_day_start_utc,
+    to_local,
+    to_zoned,
+    utc_minutes,
+)
 from friday.learn import guard
-from friday.learn.sleep import NAP_USUAL_MIN, Mark, evening_of, learn, nights_from, usual_nap
+from friday.learn.sleep import NAP_USUAL_MIN, Mark, Night, evening_of, learn, night_of, nights_from, usual_nap
 from friday.learn.state import loadings
-from friday.planner.build import Spacing
+from friday.planner.build import Spacing, night_times
 from friday.planner.cushion import cushion, cushioned
 from friday.planner.hidden import event_calendars, hidden_of, with_their_repeats
 from friday.planner.ongoing import carried_minutes, priorities, project_pacing
@@ -69,6 +77,7 @@ class SleepFacts:
     ready: bool = False  # this morning's "Ready to work", or a timer started since waking
     wind_down_min: dict[str, int] = field(default_factory=dict)  # done with work to bed, learned, by the evening
     done_utc: int | None = None  # tonight's first tap, "Done with work" or else "Going to bed": your evening's end
+    done_night: date | None = None  # the night it ends, by its evening
     napped_min: dict[date, int] = field(default_factory=dict)  # naps, by their planning day
     slept_utc: int | None = None  # this morning's night: when you went to bed
     ready_utc: int | None = None  # this morning's "Ready to work" (or the first timer since waking)
@@ -124,6 +133,7 @@ class Snapshot:
     )  # steps waiting for the ones you picked (`step_waits`)
     vacations: tuple[breaks.Vacation, ...] = ()  # your breaks (core/vacations.py)
     paused: frozenset[int] = frozenset()  # events a break pauses: kept, blocking no time, drawn paused
+    finished: tuple[Item, ...] = ()  # worked on today and no longer to do: today's limits still count that time
 
 
 def series_spacing(conn: sqlite3.Connection, user_id: int) -> dict[str, Any]:
@@ -164,8 +174,6 @@ def take_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> S
 
 
 def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snapshot:
-    from friday.planner.holds import held  # it builds PinRows, defined here
-
     yours = load_settings(conn, user_id)
     settings = with_learned_energy(conn, yours, user_id)
     settings = with_rule_wins(conn, with_picked_way(conn, now_utc, settings, user_id), user_id)
@@ -180,23 +188,9 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         else ()
     )
     progress = progress_rows(conn, user_id)
-    # An event that holds a task's time gives it to the task (planner/holds.py).
-    items, pins = held(
-        snapshot_items(conn, now_utc, settings, user_id),
-        tuple(
-            PinRow(r["id"], r["item_id"], parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["kind"])
-            for r in rows(conn, "SELECT * FROM pins WHERE user_id = ? ORDER BY id", [user_id])
-        ),
-        event_holds(conn, user_id),
-        {k: recorded_minutes(v) for k, v in progress.items()},
-        now_utc,
-        frozenset(kv_get(conn, "event_holds_loose", [], user_id) or []),
-        room=room_by_task(settings["rules"], area_names(conn, user_id)),
-    )
-    vacations = breaks.load(conn, user_id, settings["breaks"])
-    items, paused = breaks.on_break(items, vacations, settings, break_calendars(conn, user_id) if vacations else {})
+    items = snapshot_items(conn, now_utc, settings, user_id)
     timed = timers(conn, user_id)
-    return Snapshot(
+    read = Snapshot(
         user_id=user_id,
         now_utc=now_utc,
         generation=generation(conn, user_id),
@@ -207,7 +201,10 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
             (r["item_id"], r["depends_on_id"], r["fraction"], r["lag_min"])
             for r in rows(conn, "SELECT * FROM dependencies WHERE user_id = ?", [user_id])
         ),
-        pins=pins,
+        pins=tuple(
+            PinRow(r["id"], r["item_id"], parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["kind"])
+            for r in rows(conn, "SELECT * FROM pins WHERE user_id = ? ORDER BY id", [user_id])
+        ),
         progress={k: tuple(v) for k, v in progress.items()},
         timer=timed[-1] if timed else None,
         alongside=tuple(timed[:-1]),
@@ -234,7 +231,6 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         going=frozenset(kv_get(conn, "events_kept", [], user_id)),
         hidden=frozenset(hidden_of(conn, settings, user_id).events),
         **series_spacing(conn, user_id),
-        carried=carried_minutes(conn, now_utc, user_id),
         priorities=priorities(conn, user_id),
         project_pacing=project_pacing(conn, user_id),
         project_order={int(k): list(v) for k, v in (kv_get(conn, "project_order", {}, user_id) or {}).items()},
@@ -243,13 +239,41 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         step_waits=steps.read(kv_get(conn, steps.KEY, {}, user_id)),
         **theta,
         weighed=weighed(yours, settings, theta.get("multipliers", {})),
-        vacations=vacations,
-        paused=paused,
+        vacations=breaks.load(conn, user_id, settings["breaks"]),
+        finished=finished_today(conn, now_utc, settings, items, progress, plan_blocks),
         log_since_plan=log_since(conn, json.loads(plan["report"]).get("last_command_id", 0) if plan else 0, user_id),
         last_command_id=int(
             conn.execute("SELECT coalesce(max(id), 0) FROM command_log WHERE user_id = ?", [user_id]).fetchone()[0]
         ),
     )
+    return with_what_is_done(conn, read)
+
+
+def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
+    """The snapshot with each held event given to its task for as long as the task has left, the events a break pauses,
+    and what last week fell short by. What's done is counted from the snapshot, as the planner counts it: the blocks not
+    reviewed yet and the running timer too (23 Dec, the audit: read from the recorded rows alone, a 2-hour to-do held
+    in a longer event was given its whole length again every quarter hour, up to the event's end; and on Mondays an
+    ongoing project asked for Sunday's hour a second time)."""
+    from friday.planner.holds import held  # both build on what's defined here
+    from friday.planner.prepare import progress_minutes
+
+    settings, user_id = read.settings, read.user_id
+    set_up = settings["time"].timezone is not None  # nothing is planned, nor taken as done, before Friday is set up
+    done = progress_minutes(read)[0] if set_up else {k: recorded_minutes(list(v)) for k, v in read.progress.items()}
+    items, pins = held(
+        read.items,
+        read.pins,
+        event_holds(conn, user_id),
+        done,
+        read.now_utc,
+        frozenset(kv_get(conn, "event_holds_loose", [], user_id) or []),
+        room=room_by_task(settings["rules"], read.areas),
+    )
+    calendars = break_calendars(conn, user_id) if read.vacations else {}
+    items, paused = breaks.on_break(items, read.vacations, settings, calendars)
+    carried = carried_minutes(conn, read.now_utc, user_id, done)
+    return replace(read, items=items, pins=pins, paused=paused, carried=carried)
 
 
 LEARN_DAYS = 56
@@ -287,7 +311,9 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
     day_start = minutes_of(settings["time"].day_start)
     nights = nights_from(marks, starts, day_start, ends)
     morning = nights.get(to_local(now_utc, tz).date() - timedelta(days=1))
-    tonight = nights.get(evening_of(to_local(now_utc, tz), day_start))
+    tonight_of = night_now(nights, now_utc, settings, day_overrides(conn, user_id))
+    tonight = nights.get(tonight_of)
+    ended = (tonight.done or tonight.bed) if tonight else None
     learned = learn(nights.values(), tracking.min_nights)
     napped: dict[date, int] = {}
     for r in rows(conn, "SELECT * FROM naps WHERE user_id = ? AND end_utc IS NOT NULL AND start_utc >= ?",
@@ -300,7 +326,8 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
         # 14 Dec, the user: "when i hit going to bed, it then scheduled a task after i said i was going to be asleep":
         # "Done with work" was dropped once "Going to bed" was tapped, and the bed tap itself never read, so the evening
         # was open again until bedtime's margin. Either tap ends it; done comes first when both are there.
-        done_utc=utc_minutes(ended.at) if tonight and (ended := tonight.done or tonight.bed) else None,
+        done_utc=utc_minutes(ended.at) if ended else None,
+        done_night=tonight_of if ended else None,
         slept_min={d: n.slept_min for d, n in nights.items() if n.slept_min is not None},
         woke_utc=utc_minutes(morning.up.at) if morning and morning.up else None,
         ready=bool(morning and morning.ready_at),
@@ -308,6 +335,20 @@ def sleep_facts(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any]
         slept_utc=utc_minutes(morning.bed.at) if morning and morning.bed else None,
         ready_utc=utc_minutes(morning.ready_at) if morning and morning.ready_at else None,
     )
+
+
+def night_now(nights: dict[date, Night], now_utc: int, settings: dict[str, Any], overrides: dict[date, Any]) -> date:
+    """The night you're in, by its evening: last night's until you're up or the time you wake has come, however far
+    past the day's start that is, else tonight's (23 Dec, the audit: it was the planning day's, so a "Going to bed" at
+    or after 4am, when the day starts, wasn't seen, and work was planned right after it)."""
+    tz, day_start = settings["time"].timezone, minutes_of(settings["time"].day_start)
+    at = to_local(now_utc, tz)
+    night = night_of(at, day_start)
+    here = nights.get(night)
+    up = here is not None and here.up is not None
+    if not up and now_utc < night_times(settings, overrides, night, tz, day_start)[1]:
+        return night
+    return evening_of(at, day_start)
 
 
 def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], user_id: int) -> tuple[Item, ...]:
@@ -334,6 +375,30 @@ def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, A
         items |= {r["id"]: item_from_row(r) for r in parents}
         missing = {i.parent_id for i in items.values() if i.parent_id is not None} - set(items)
     return tuple(items[k] for k in sorted(without_finished_projects(items, with_steps(conn, user_id))))
+
+
+def finished_today(
+    conn: sqlite3.Connection,
+    now_utc: int,
+    settings: dict[str, Any],
+    items: tuple[Item, ...],
+    progress: dict[int, list[dict[str, Any]]],
+    blocks: tuple[BlockRow, ...],
+) -> tuple[Item, ...]:
+    """What you've worked on today that isn't among the items to plan: done since, or put off."""
+    time = settings["time"]
+    if time.timezone is None:  # Friday isn't set up yet: there's no today
+        return ()
+    start = minutes_of(time.day_start)
+    since = planning_day_start_utc(planning_date(now_utc, time.timezone, start), time.timezone, start)
+    worked = {k for k, found in progress.items() if any(r["start_utc"] and parse_utc(r["start_utc"]) >= since
+                                                        for r in found)}  # fmt: skip
+    worked |= {b.item_id for b in blocks if since <= b.start_utc < now_utc}  # a block taken as done counts too
+    gone = sorted(worked - {i.id for i in items})
+    if not gone:
+        return ()
+    found = rows(conn, f"SELECT * FROM items WHERE id IN ({', '.join('?' * len(gone))}) ORDER BY id", gone)
+    return tuple(item_from_row(r) for r in found)
 
 
 def without_finished_projects(items: dict[int, Item], projects: set[int]) -> dict[int, Item]:

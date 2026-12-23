@@ -5,17 +5,17 @@ import hashlib
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
 
-from friday.api.types import BlockOut, ChangeOut
+from friday.api.types import BlockOut, ChangeOut, LateChange
 from friday.core.calendars import fallback_level, rating_key
 from friday.core.dates import day_words
 from friday.core.items import Item
 from friday.core.settings import minutes_of
-from friday.core.time import UNIT_MIN, clock_time, format_local, format_utc, parse_utc, planning_date, to_local
+from friday.core.time import UNIT_MIN, clock_time, format_local, format_utc, parse_utc, planning_date, to_local, to_utc
 from friday.engine.allocator import Allocation, allocate
 from friday.engine.compile import compile_problem
 from friday.engine.executor import ExecutorInput, Now, NowSettings, now, safe_items
@@ -26,6 +26,7 @@ from friday.engine.problem import Plan, Problem
 from friday.engine.prune import demote_locks
 from friday.planner.assemble import AssembledPlan, assemble
 from friday.planner.build import BuildInput, build_problem, cap_hours_on, expires, key_of, sleep_on
+from friday.planner.build import held as slots_of
 from friday.planner.contradictions import twins
 from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
@@ -54,7 +55,7 @@ def current(snapshot: Snapshot) -> Current:
     for block in snapshot.plan_blocks:
         key = key_of(block.item_id)
         if key in plan:
-            plan[key].extend(grid.slots_in(block.start_utc, block.end_utc))
+            plan[key].extend(slots_of(grid, block.start_utc, block.end_utc))
     return Current(inp, problem, {k: tuple(sorted(set(v))) for k, v in plan.items()}, executor_input(inp, problem))
 
 
@@ -96,7 +97,7 @@ def why_not_view(
     if start_utc < grid.now and end_utc is not None:
         # Under way: the plan begins at the next quarter hour, so the block's start isn't in it (17 Nov: Try elsewhere
         # on the block you were in said "Nowhere else is better" over a refused query)
-        ahead = [s for s in grid.slots_in(grid.now, end_utc) if owner[s] >= 0 and c.keys[owner[s]] == key]
+        ahead = [s for s in slots_of(grid, grid.now, end_utc) if owner[s] >= 0 and c.keys[owner[s]] == key]
         if not ahead:
             raise UnderWay(f"T{item_id} is under way with nothing of it left ahead")
         slot = ahead[0]
@@ -112,10 +113,12 @@ def why_not_view(
     init_state(c.m, st, owner)
     a, b = chunk_around(c.m, st, slot)
     units, e = int(c.m.units[a : b + 1].sum()), answer.start
+    # A quarter hour in a half-hour slot is a quarter hour wherever it goes (planner/assemble.py coarse_overshoot).
+    spare = max(0, int(grid.end[b]) - end_utc) if end_utc is not None and end_utc > int(grid.start[b]) else 0
     while units > int(c.m.units[e]) and e + 1 < grid.S:
         units -= int(c.m.units[e])
         e += 1
-    return answer, int(grid.start[answer.start]), int(grid.end[e])
+    return answer, int(grid.start[answer.start]), int(grid.end[e]) - spare
 
 
 def preview_weights(
@@ -271,7 +274,9 @@ def because(snapshot: Snapshot, name: str, rival: str, before: AssembledPlan, af
     paid: dict[int, int] = {}
     for sign, plan in ((-1, before), (1, after)):
         for b in plan.blocks:
-            paid[b.item_id] = paid.get(b.item_id, 0) + sign * b.cost.get(rival, 0)
+            # with its parts (past bedtime, after midnight), as the clash itself was counted (23 Dec, the audit: work
+            # moved past midnight wasn't named, and something else was)
+            paid[b.item_id] = paid.get(b.item_id, 0) + sign * as_yours(b.cost).get(rival, 0)
     item_id = max(paid, key=lambda i: paid[i], default=None)
     items = {i.id: i for i in snapshot.items}
     if item_id is None or paid[item_id] <= 0 or item_id not in items:
@@ -438,6 +443,34 @@ def triage(
     return late, sorted(options, key=lambda o: -o.hours_saved)
 
 
+def due_of(snapshot: Snapshot, item: Item) -> int | None:
+    """The due a to-do is held to: its own, else its project's, as the planner has it (build.window; 23 Dec, the audit:
+    a late step of a project due Friday was offered no events, and a "later" due of tomorrow)."""
+    parent = next((i for i in snapshot.items if i.id == item.parent_id), None) if item.parent_id is not None else None
+    due = item.due_utc or (parent.due_utc if parent is not None else None)
+    return parse_utc(due) if due else None
+
+
+def room_until(snapshot: Snapshot, due: int | None) -> int:
+    """Until when giving something up can help work due then: its due, or a day from now once that's past."""
+    return due if due is not None and due > snapshot.now_utc else snapshot.now_utc + 1440
+
+
+def help_until(snapshot: Snapshot, late: Iterable[int]) -> int | None:
+    """Until when an event given up can help this late work; None when none of it has a due."""
+    dues = [due_of(snapshot, i) for i in snapshot.items if i.id in late]
+    return max((room_until(snapshot, due) for due in dues if due is not None), default=None)
+
+
+def later_due(snapshot: Snapshot, due: int, days: int) -> tuple[int, date]:
+    """A due so many days later, and the date it falls on: from today once it's past (23 Dec, the audit: work overdue
+    since Saturday was offered Sunday, on Monday), and at its own time of day, a clock change between or not."""
+    tz = snapshot.settings["time"].timezone
+    at, today = to_local(due, tz), to_local(snapshot.now_utc, tz).date()
+    day = max(at.date(), today) + timedelta(days=days)
+    return to_utc(datetime.combine(day, at.time()), tz), day
+
+
 def skip_actions(
     snapshot: Snapshot,
     late: dict[int, float],
@@ -449,12 +482,7 @@ def skip_actions(
     """Events before the latest late due that aren't required, least important first, then the longest: skipping one
     keeps it on your calendar and only stops it blocking time. Events you said you're going to only with
     `offer_going` (late work that's pointless once late), after the rest, saying so."""
-    by_id = {i.id: i for i in snapshot.items}
-    until = (
-        max(parse_utc(by_id[k].due_utc) for k in late if by_id[k].due_utc)
-        if any(by_id[k].due_utc for k in late)
-        else None
-    )
+    until = help_until(snapshot, late)
     if until is None:
         return []
     rank = {"optional": 0, "likely": 1}
@@ -476,8 +504,11 @@ def skip_actions(
     out = []
     for _, _, start, event in sorted(found, key=lambda f: f[:3])[:MAX_SKIPS]:
         reason = (ratings.get(rating_key(event.title)) or {}).get("reason")
-        local = to_local(start, snapshot.settings["time"].timezone)
-        when = f"{local:%a} {clock_time(local)}"
+        tz = snapshot.settings["time"].timezone
+        local = to_local(start, tz)
+        # Its date too a week or more out (23 Dec, the audit: three weeks of one club all read "Skip Poker club (Wed
+        # 6pm)", and skipping one marked them all).
+        when = f"{day_name(local.date(), to_local(snapshot.now_utc, tz).date())} {clock_time(local)}"
         done = (did or {}).get(rating_key(event.title))  # "through" or "skip": what you did with it before
         if done == "through":
             out.append(
@@ -520,39 +551,36 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
     by_id = {i.id: i for i in snapshot.items}
     worst = max(late, key=lambda k: late[k])
     item = by_id[worst]
-    due = parse_utc(item.due_utc) if item.due_utc else snapshot.now_utc
+    held_to = due_of(snapshot, item)
+    due = room_until(snapshot, held_to)
+    today = to_local(snapshot.now_utc, snapshot.settings["time"].timezone).date()
     out: list[tuple] = []
     for days in () if expires(item, snapshot.settings) else (1, 3):  # pointless once late: a later due won't help
-        later = due + days * 1440
-        out.append(
-            (
-                f"Move {item.title}'s due {days} day{'s' * (days > 1)} later",
-                [("edit", {"id": worst, "due_utc": later})],
-                with_due(worst, format_utc(later)),
-                [],
-            )
-        )
+        later, day = later_due(snapshot, held_to if held_to is not None else snapshot.now_utc, days)
+        ahead = held_to is not None and held_to > snapshot.now_utc
+        by = f"{days} day{'s' * (days > 1)} later" if ahead else f"to {day_name(day, today)}"
+        steps = [("edit", {"id": worst, "due_utc": later})]
+        out.append((f"Move {item.title}'s due {by}", steps, with_due(worst, format_utc(later)), []))
     nights = nights_before(snapshot, due)
     # an hour at a time, never more in all than the late work is long, never on a break (30 Nov, a tester: "clicked
     # 'get up an hour earlier' about 4-5 times ... The task is 2 hours long so this only should have shown up twice")
     longest = math.ceil((item.duration_units or 4) * UNIT_MIN / 60)
     out += sleep_actions(snapshot, nights, longest)
     out += break_hours(snapshot, nights)
-    out.append(
-        (
-            "Use the sleep margin on the nights before it",
-            [("day_override", {"date": d.isoformat(), "margin_min": 0}) for d in nights],
-            without_margin(nights),
-            ["Later nights"],
-        )
-    )
-    locks = [p for p in snapshot.pins if p.kind == "locked"]
+    # The locks still ahead, on work still to do (23 Dec, the audit: every lock ever made was there, and once one was on
+    # a to-do since done, applying was refused). An event's hold (a negative id, planner/holds.py) is let go as one.
+    todo = {i.id for i in snapshot.items if i.status == "todo"}
+    locks = [p for p in snapshot.pins if p.kind == "locked" and p.end_utc > snapshot.now_utc and p.item_id in todo]
     if locks:
         steps = [
             ("pin", {"id": p.item_id, "start_utc": p.start_utc, "end_utc": p.end_utc, "kind": "preferred"})
             for p in locks
+            if p.id > 0
         ]
-        out.append(("Make locked blocks preferred", steps, with_pins_preferred(None), ["Pinned blocks may move"]))
+        if holds := [p.id for p in locks if p.id < 0]:
+            steps.append(("resolve", {"unlock_pin_ids": holds}))
+        change = with_pins_preferred({p.id for p in locks})
+        out.append(("Make locked blocks preferred", steps, change, ["Pinned blocks may move"]))
     elastic = [i for i in competitors(snapshot, item, due) if i.amount == "elastic" and i.min_units is not None]
     if elastic:
         steps = [("edit", {"id": i.id, "ideal_min": i.min_units * 15, "max_min": i.min_units * 15}) for i in elastic]
@@ -578,12 +606,12 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
         # or let it wait a day, if it's due before the late work and a day later still helps it (20 Nov, your answer:
         # "making another event late")
         if other.due_utc and parse_utc(other.due_utc) <= due and not expires(other, snapshot.settings):
-            later_due = parse_utc(other.due_utc) + 1440
+            its_due, _ = later_due(snapshot, parse_utc(other.due_utc), 1)
             out.append(
                 (
                     f"Give {other.title} one more day",
-                    [("edit", {"id": other.id, "due_utc": later_due})],
-                    with_due(other.id or 0, format_utc(later_due)),
+                    [("edit", {"id": other.id, "due_utc": its_due})],
+                    with_due(other.id or 0, format_utc(its_due)),
                     [f"{other.title} due a day later"],
                 )
             )
@@ -609,10 +637,15 @@ def without_item(item_id: int) -> Change:
 
 
 def with_due(item_id: int, due: str) -> Change:
+    """The due moved, as `edit` saves it: a to-do with no deadline of its own gets one (23 Dec, the audit: a project
+    step was tried without, stopped counting as late, and the option that made it later was the best of them)."""
+
+    def moved(item: Item) -> Item:
+        firmness = "hard" if item.firmness == "none" and item.amount == "fixed" else item.firmness
+        return dataclasses.replace(item, due_utc=due, firmness=firmness)
+
     def change(inp: BuildInput) -> BuildInput:
-        return dataclasses.replace(
-            inp, items=[dataclasses.replace(i, due_utc=due) if i.id == item_id else i for i in inp.items]
-        )
+        return dataclasses.replace(inp, items=[moved(i) if i.id == item_id else i for i in inp.items])
 
     return change
 
@@ -708,14 +741,6 @@ def with_sleep(day: date, **times: str) -> Change:
         return dataclasses.replace(
             inp, day_overrides=dict(inp.day_overrides) | {day: {**inp.day_overrides.get(day, {}), **times}}
         )
-
-    return change
-
-
-def without_margin(days: list[date]) -> Change:
-    def change(inp: BuildInput) -> BuildInput:
-        overrides = dict(inp.day_overrides) | {d: {**inp.day_overrides.get(d, {}), "margin_min": 0} for d in days}
-        return dataclasses.replace(inp, day_overrides=overrides)
 
     return change
 
@@ -881,6 +906,7 @@ def change_list(
         }
         for e in changes.get("moved", [])
     ]
+    was = None if late_before is None else {int(k): v for k, v in late_before.items()}
     return ChangeOut(
         added=blocks(changes.get("added", []), "after"),
         moved=moved,
@@ -889,6 +915,25 @@ def change_list(
         rule_totals_before=before,
         rule_totals_after=report.get("rule_totals", {}),
         notices=report.get("notices", []) + report.get("pace_notices", []),
-        late_hours={title(int(k)): v for k, v in report.get("late_hours", {}).items()},
-        late_hours_before=None if late_before is None else {title(int(k)): v for k, v in late_before.items()},
+        late_hours=by_title(report.get("late_hours", {}), title),
+        late_hours_before=None if late_before is None else by_title(late_before, title),
+        # item by item: two projects' "Prep" are two (23 Dec, the audit: the maps above add a name's up)
+        late=[
+            LateChange(
+                item_id=int(k),
+                title=title(int(k)),
+                hours=v,
+                before=None if was is None else was.get(int(k), 0),
+            )
+            for k, v in report.get("late_hours", {}).items()
+        ],
     )
+
+
+def by_title(late: Mapping[Any, float], title: Callable[[int], str]) -> dict[str, float]:
+    """Late hours by title, those of one title together (23 Dec, the audit: two weeks of one reading, each late, were
+    counted as the last)."""
+    out: dict[str, float] = {}
+    for k, hours in late.items():
+        out[title(int(k))] = out.get(title(int(k)), 0) + hours
+    return out

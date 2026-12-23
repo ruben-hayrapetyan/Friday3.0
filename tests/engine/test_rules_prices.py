@@ -4,6 +4,8 @@ avoidance when a free alternative exists, and the 15/30-minute zone boundary. Co
 
 from datetime import date
 
+import pytest
+
 from friday.core.pace import Dials, scales
 from friday.engine.evaluate import evaluate
 from tests.engine.brute import brute_force
@@ -309,6 +311,26 @@ def test_after_event_distance_and_cap() -> None:
     assert cost(p, plan(item_2=(g.slot_at(MON10 + 30),)), "ae") == 0  # starts as the class ends
     assert cost(p, plan(item_2=(g.slot_at(MON10 + 60),)), "ae") == 25  # 30 min later: 2 × 0.5 pt/h
     assert cost(p, plan(item_2=(g.slot_at(MON10 + 105),)), "ae") == round(2.5 * 25)  # 75 min: 2.5 pt/h, under the cap
+
+
+@pytest.mark.parametrize(
+    ("said", "event", "counts"),
+    [
+        ("gym", "Gym with Sam", True),
+        ("gym", "Gym", True),
+        ("gym", "Gymnastics", False),
+        (["my labs", "my lab"], "My Lab: Chem", True),
+    ],
+)
+def test_after_event_finds_the_event_by_the_words_you_named(said: object, event: str, counts: bool) -> None:
+    """23 Dec, the audit: "reading right after gym" counted only an event titled exactly "Gym": on the day of "Gym with
+    Sam" the rule was "added" and did nothing. The other rules that name an event find its words in the title."""
+    after = [dict(type="after_event", name="ae", params=dict(events=dict(title=said), slope=2, cap=3))]
+    gym = item(
+        "class", 9, title=event, start_utc=MON10 - 60, end_utc=MON10 + 30, buffer_after_min=0, buffer_before_min=0
+    )
+    p = problem([gym, item("habit", 2, duration_units=1)], extra=after)
+    assert (cost(p, plan(item_2=(4,)), "ae") > 0) is counts
 
 
 def test_after_event_is_avoided_by_starting_right_after() -> None:

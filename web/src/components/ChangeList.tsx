@@ -17,7 +17,7 @@ export function ChangeList({ changes, today, busy, notices = true }: { changes?:
       ))}
       <ul className="max-h-48 overflow-y-auto text-xs">
         {shown.map((l) => (
-          <li key={l.title} className="flex justify-between gap-3 py-0.5">
+          <li key={l.item_id} className="flex justify-between gap-3 py-0.5">
             <span className="truncate">{l.title}</span>
             <span className="shrink-0 text-muted-foreground">{l.text}</span>
           </li>

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from friday.core.rule_text import DAYS, days_spoken
+from friday.core.rule_text import DAYS, days_spoken, hours_in
 from friday.core.time import MINUTES_PER_DAY, UNIT_MIN
 from friday.engine.rules import as_list, in_hour_window, matching_weekdays, parse_clock, parse_units
 
@@ -72,6 +72,8 @@ def conflict(a: dict[str, Any], b: dict[str, Any]) -> Conflict | None:
     days = no_time(ma, mb)
     if days is None:
         return None
+    if days == DAYS:  # work kept to one day has no other: that day is what the two are at odds on
+        days = kept_to(a) or kept_to(b) or DAYS
     on = "" if days == DAYS else f" on {days_spoken(days)}"
     return Conflict(b["name"], f"together they leave no time for {subject}{on}", days if days != DAYS else ())
 
@@ -133,11 +135,9 @@ def amounts(a: dict[str, Any], b: dict[str, Any], subject: str) -> Conflict | No
     lo, hi = sorted((float(x), float(y)))
     if lo == hi:
         return Conflict(b["name"], f"the same head start for {subject}", overlap=True)
-    said = (  # not "0 and 2 days" for 12 hours (audit, 8 Nov)
-        f"{lo:g} and {hi:g} days"
-        if lo >= 1
-        else " and ".join(f"{d * 24:g} hours" if d < 1 else f"{d:g} days" for d in (lo, hi))
-    )
+    # not "0 and 2 days" for 12 hours (audit, 8 Nov), nor "1 days" (23 Dec, the audit)
+    each = [(hours_in(d), "hour") if d < 1 else (d, "day") for d in (lo, hi)]
+    said = f"{lo:g} and {hi:g} days" if lo >= 1 else " and ".join(f"{n:g} {u}{'s' * (n != 1)}" for n, u in each)
     why = f"both say how early to finish {subject} ({said} before it’s due); the earlier one is what counts"
     return Conflict(b["name"], why, overlap=True)
 
@@ -156,6 +156,12 @@ def no_time(a: list[int], b: list[int]) -> tuple[str, ...] | None:
     return days or None
 
 
+def kept_to(rule: dict[str, Any]) -> tuple[str, ...]:
+    """The days a rule keeps its work to ("reading 9–11am on Saturdays"), or () for one that says nothing of others."""
+    p = rule.get("params") or {}
+    return tuple(d for d in DAYS if d in (p.get("days") or ())) if p.get("other_days") else ()
+
+
 def hours(rule: dict[str, Any]) -> list[int] | None:
     """Each weekday's quarter hours (Monday first) the rule keeps its work out of; None for a rule not about hours."""
     p = rule.get("params") or {}
@@ -168,7 +174,8 @@ def hours(rule: dict[str, Any]) -> list[int] | None:
     start = parse_clock(p["start"]) if p.get("start") is not None else None
     end = parse_clock(p["end"]) if p.get("end") is not None else None
     day = sum(1 << q for q in range(MINUTES_PER_DAY // QUARTER) if in_hour_window(q * QUARTER, start, end))
-    return [day if w in weekdays else 0 for w in range(7)]
+    other = FULL if p.get("other_days") else 0  # kept to these days: the others are out whole
+    return [day if w in weekdays else other for w in range(7)]
 
 
 def wholly_free(p: dict[str, Any]) -> bool:
@@ -189,7 +196,8 @@ def shared(a: dict[str, Any] | None, b: dict[str, Any] | None) -> str | None:
     if general(a) or general(b):
         wide, narrow = (a, b) if general(a) else (b, a)
         left_out = as_list((wide or {}).get("except_preset")) or []
-        if any(p in left_out for p in as_list((narrow or {}).get("preset")) or []):
+        named = (narrow or {}).get("any_of") or [narrow or {}]
+        if all(any(p in left_out for p in as_list(one.get("preset")) or []) for one in named):
             return None
         return words(narrow or {})
     return words(a or {}) if same_work(a, b) else None
@@ -202,11 +210,17 @@ def same_work(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
 
 
 def normal(scope: dict[str, Any]) -> dict[str, list[str]]:
-    return {k: sorted(str(v).lower() for v in as_list(scope[k]) or []) for k in scope if k not in EXCLUDING}
+    """A scope whatever order or case its names are in, and whichever of two was said first."""
+    out = {k: sorted(str(v).lower() for v in as_list(scope[k]) or []) for k in scope if k not in {*EXCLUDING, "any_of"}}
+    if scope.get("any_of"):
+        out["any_of"] = sorted(json.dumps(normal(one), sort_keys=True) for one in scope["any_of"])
+    return out
 
 
 def words(scope: dict[str, Any]) -> str:
-    """deep work; reading; gym."""
+    """deep work; reading; gym; assignment or math."""
+    if scope.get("any_of"):
+        return " or ".join(words(one) for one in scope["any_of"])
     if as_list(scope.get("energy")) == ["deep"]:
         return "deep work"
     for key in ("title", "subject", "area", "preset", "tags", "energy"):
@@ -221,13 +235,17 @@ def twins(a: Any, b: Any) -> bool:
     names or strengths (30 Nov, a tester: the built-in exam prep spread and "Spread exam prep over several days" were
     said to clash: "why were there two of the same rule"). One value and a list of it are the same."""
 
+    def named(scope: Mapping[str, Any]) -> str:
+        said = {k: sorted(v) if isinstance(v, list | tuple) else [v] for k, v in scope.items() if k != "any_of"}
+        either = {"any_of": sorted(named(one) for one in scope["any_of"])} if scope.get("any_of") else {}
+        return json.dumps(said | either, sort_keys=True)
+
     def plain(rule: Any) -> tuple:
         r = rule if isinstance(rule, Mapping) else rule.model_dump()
-        scope = {k: sorted(v) if isinstance(v, list | tuple) else [v] for k, v in (r.get("scope") or {}).items()}
         return (
             r["type"],
             r.get("stage"),
-            json.dumps(scope, sort_keys=True),
+            named(r.get("scope") or {}),
             json.dumps(r.get("params") or {}, sort_keys=True),
         )
 

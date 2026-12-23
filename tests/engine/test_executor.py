@@ -2,6 +2,7 @@
 
 from functools import cache
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -22,7 +23,7 @@ from friday.engine.executor import (
 from friday.planner.build import Pin
 from friday.planner.inputs import executor_input
 from tests.bench.generator import Scenario, bench_settings, reference_rules
-from tests.engine.helpers import at, item
+from tests.engine.helpers import MON10, at, item, problem
 
 
 def brute_min_lmax(jobs: list[Job], free: list[tuple[int, int]]) -> int:
@@ -176,6 +177,16 @@ def test_alerts_say_soon_start_now_or_triage_by_slack() -> None:
     assert kinds == {"item:1": "soon", "item:2": "start_now", "item:3": "triage"}
 
 
+def test_work_that_cant_fit_is_never_said_to_be_startable_in_time() -> None:
+    """23 Dec, the audit: at 1pm, in class until 3, homework you get at 2 that takes 2 hours and is due at 4 can't fit.
+    Its latest start came out a minute before 2pm, still ahead, so it was "start now" instead of not fitting."""
+    now, due = 13 * 60, 16 * 60
+    inp = ExecutorInput(now, [(15 * 60, 20 * 60)], [Job("hw", 14 * 60, due, 120, 3.0, 0)])
+    assert slack(inp)["hw"].minutes < 0
+    late = ExecutorInput(now, [(15 * 60, 20 * 60)], [Job("hw", 12 * 60, due, 120, 3.0, 0)])
+    assert slack(late)["hw"].latest_start == 12 * 60 - 1  # out before now: as before
+
+
 def test_provisional_placement_keeps_unchanged_blocks_and_places_new_work_by_deadline() -> None:
     kept = item("chore", 1)
     pinned = item("chore", 2)
@@ -193,3 +204,19 @@ def test_provisional_placement_keeps_unchanged_blocks_and_places_new_work_by_dea
 def test_provisional_placement_never_adds_open_items() -> None:
     p, _ = day([item("side_project", 1, title="book")])
     assert provisional_plan(p, {}, changed=set())["item:1"] == ()
+
+
+# 23 Dec, the audit: a 30-minute dentist over Monday's Guitar painted Guitar up to its most (one and a half times its
+# hours) for the seconds until the solve: 2 h Monday and 2 h Wednesday became 4 h and 2 h.
+@pytest.mark.parametrize("kind", ["goal", "routine", "assignment"])
+def test_work_that_steps_aside_gets_back_only_the_time_it_lost(kind: str) -> None:
+    fields = {"goal": dict(target_units=16, release_utc=MON10, due_utc=at(3, "20:00"), min_chunk_units=1),
+              "routine": dict(title="Lunch", min_units=2, ideal_units=4, max_units=8, release_utc=MON10,
+                              due_utc=at(0, "20:00")),
+              "assignment": dict(duration_units=40, due_utc=at(3, "20:00"))}[kind]  # fmt: skip
+    p = problem([item(kind, 1, **fields), item("assignment", 2, duration_units=2, due_utc=at(0, "20:00"))],
+                slots=None, days=3, pins=[Pin(2, at(0, "14:00"), at(0, "14:30"), "locked")])  # fmt: skip
+    first = p.grid.slot_at(at(0, "14:00"))
+    was = tuple(range(first, first + 4))
+    after = provisional_plan(p, {"item:1": was}, changed={"item:2"})["item:1"]
+    assert len(after) == 4 and set(was[2:]) <= set(after)

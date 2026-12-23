@@ -1,17 +1,24 @@
 """Kinds (presets) you add and delete (M12b). Deleting moves what used the kind to another one: its items, series,
 priority place and buffer; a calendar reading into it goes back to deciding per event."""
 
+import dataclasses
 import json
 from typing import Any
 
 from friday.api.commands import Changed, KindAddInput, KindRemoveInput
+from friday.commands.fields import update_item
+from friday.commands.items import of_kind
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
-from friday.core.db import rows
+from friday.core.db import one, rows
 from friday.core.items import FieldError
-from friday.engine.rules import as_list
+from friday.core.rows import item_from_row
+from friday.core.rule_text import presets_in
 
 READ_INTO = ("Assignment", "Exam prep", "Class", "Exam", "Event")  # calendars and mail are read into these
+# And Friday makes these itself, by their names (23 Dec, the audit: with Project deleted, a project from a template
+# ended in "no preset named 'Project'"). web/src/settings/TagsKinds.tsx offers no Delete for either list.
+MADE_AS = {"Project": "projects", "Goal": "ongoing projects", "Routine": "meals and breaks"}
 
 
 def presets_json(ctx: Ctx) -> dict[str, Any]:
@@ -38,23 +45,44 @@ def kind_remove(ctx: Ctx, inp: KindRemoveInput) -> Changed:
         raise FieldError("name", f"no kind called {inp.name}")
     if inp.name in READ_INTO:
         raise FieldError("name", f"calendars and mail are read into {inp.name}, so it stays")
+    if inp.name in MADE_AS:
+        raise FieldError("name", f"Friday makes {MADE_AS[inp.name]} of this kind, so {inp.name} stays")
     if inp.move_to not in presets or inp.move_to == inp.name:
         raise FieldError("move_to", "pick another kind for what used it")
     # one kind or several ("no errands or chores after 8pm" names both; audit, 12 Nov: that one was left naming none)
-    bound = [r.name for r in ctx.settings["rules"] if inp.name in (as_list((r.scope or {}).get("preset")) or [])]
+    bound = [r.name for r in ctx.settings["rules"] if inp.name in presets_in(r.scope)]
     if bound:
         raise FieldError("name", f"the rule {bound[0]} is about {inp.name}; change or delete it first")
+    if ctx.settings["presets"][inp.move_to].when == "fixed" and has_to_dos(ctx, inp.name):
+        raise FieldError("move_to", f"{inp.move_to} is for things at a set time; pick another kind for its to-dos")
     moved = move_items(ctx, inp.name, inp.move_to)
     drop_mentions(ctx, inp.name)
     write_setting(ctx, "presets", {k: v for k, v in presets.items() if k != inp.name})
     return Changed(message=f"Deleted {inp.name}" + (f"; {moved} moved to {inp.move_to}" if moved else ""))
 
 
+def has_to_dos(ctx: Ctx, name: str) -> bool:
+    """Whether anything open of this kind has no set time: a to-do, or one that repeats."""
+    open_ones = one(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND preset = ? AND status = 'todo' "
+                              "AND when_kind != 'fixed' LIMIT 1", [ctx.user_id, name])  # fmt: skip
+    series = rows(ctx.conn, "SELECT template FROM series WHERE user_id = ? AND active = 1", [ctx.user_id])
+    templates = [json.loads(s["template"]) for s in series]
+    return open_ones is not None or any(
+        t.get("preset") == name and t.get("when_kind", t.get("when")) != "fixed" for t in templates
+    )
+
+
 def move_items(ctx: Ctx, name: str, move_to: str) -> int:
-    """Its items, series and suggestions waiting in the inbox; returns how many items."""
-    found = rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND preset = ?", [ctx.user_id, name])
+    """Its items, series and suggestions waiting in the inbox; returns how many items. An open to-do takes the new
+    kind's ways as it does when you change its kind yourself (`of_kind`); one that's done stays as it was, and so do
+    a repeat's times, which follow the repeat's own settings."""
+    found = rows(ctx.conn, "SELECT * FROM items WHERE user_id = ? AND preset = ?", [ctx.user_id, name])
     for r in found:
-        ctx.db.update("items", {"id": r["id"]}, {"preset": move_to})
+        if r["status"] == "todo" and r["when_kind"] != "fixed" and r["series_id"] is None:
+            item = item_from_row(r)
+            update_item(ctx, item, dataclasses.replace(of_kind(ctx, item, move_to, {}), preset=move_to))
+        else:
+            ctx.db.update("items", {"id": r["id"]}, {"preset": move_to})
     for s in rows(ctx.conn, "SELECT id, template FROM series WHERE user_id = ?", [ctx.user_id]):
         template = json.loads(s["template"])
         if template.get("preset") == name:

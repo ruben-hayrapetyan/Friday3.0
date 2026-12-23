@@ -75,7 +75,7 @@ def over_caps(problem: Problem, new: set[str]) -> bool:
         due = [
             i
             for i in problem.items.values()
-            if i.amount == "fixed" and i.due_utc is not None and i.due_utc <= item.due_utc
+            if i.amount == "fixed" and i.capped and i.due_utc is not None and i.due_utc <= item.due_utc
         ]
         if sum(i.need for i in due) > room:
             return True
