@@ -22,8 +22,7 @@ type Way = Schemas["OtherWay"]
 export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
   const f = useFinding()
   const now = useTicking(f?.state === "planning")
-  const { setWay, setDialog } = useShell()
-  const client = useQueryClient()
+  const { today, setWay, setDialog, place, setPlace } = useShell()
   const toast = useToast()
   const pick = usePick(onClose)
   const box = useDialogKeys(onClose)
@@ -79,8 +78,8 @@ export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
                 way={slot.way}
                 n={i + 1}
                 onPreview={() => {
-                  setGhosts(client, slot.way!.blocks)
-                  setWay(slot.way!)
+                  setWay(slot.way!) // the grid draws it for as long as it's set (Grid.tsx)
+                  if (place.view === "month") setPlace({ view: 7, first: null }) // the month draws no preview
                   onClose()
                 }}
                 onPick={() => pick(slot.way!)}
@@ -204,13 +203,9 @@ function WeekStrip({ blocks }: { blocks: Schemas["BlockOut"][] }) {
 /** While a way is laid over the calendar: what it is, Pick this, or back to the options. */
 export function WayBanner() {
   const { way, setWay, setDialog } = useShell()
-  const client = useQueryClient()
   const pick = usePick(() => undefined)
   if (!way) return null
-  const back = () => {
-    setGhosts(client, [])
-    setWay(null)
-  }
+  const back = () => setWay(null)
   return (
     <div className="fr-float" role="status" style={{ position: "absolute", top: 66, left: "50%", transform: "translateX(-50%)", zIndex: 8, display: "flex", gap: 10, alignItems: "center", padding: "8px 12px" }}>
       <span className="fr-eyebrow">Previewing</span>

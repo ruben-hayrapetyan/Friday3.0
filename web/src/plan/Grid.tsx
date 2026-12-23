@@ -45,8 +45,11 @@ interface Props {
 
 export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const { drag, begin } = useDragging()
-  const { today, selected, select, drawer, event, setEvent } = useShell()
-  const ghosts = useGhosts().data ?? []
+  const { today, selected, select, drawer, event, setEvent, way } = useShell()
+  // A way previewed stays for as long as its banner says so (23 Dec, the audit: a replan meanwhile cleared it and the
+  // banner stayed over your own plan); one just picked, until the plan it makes.
+  const coming = useGhosts().data ?? []
+  const ghosts = way?.blocks ?? coming
   const nowData = useNow().data
   const current = nowData?.current?.key
   const status = useStatus().data

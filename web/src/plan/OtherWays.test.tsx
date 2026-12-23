@@ -64,6 +64,42 @@ const ways = () => screen.getByRole("dialog", { name: "Other ways" })
 const button = (name: string, nth = 0) => within(ways()).getAllByRole("button", { name })[nth]
 const drawn = (title: string) => screen.queryAllByText(title).length
 
+describe("a way previewed", () => {
+  it("stays on the calendar through a replan, until you stop it", async () => {
+    const { client } = await open()
+    fireEvent.click(button("Preview"))
+    expect([drawn("Essay"), drawn("Previewing")]).toEqual([1, 1])
+    act(() => setGhosts(client, [])) // what a replan does (api/events)
+    await settle()
+    expect([drawn("Essay"), drawn("Previewing")]).toEqual([1, 1])
+    fireEvent.click(screen.getByRole("button", { name: "Stop previewing" }))
+    expect([drawn("Essay"), drawn("Previewing")]).toEqual([0, 0])
+  })
+  it("picked from its banner, shows until the plan it makes, and not a moment without", async () => {
+    const { client } = await open()
+    fireEvent.click(button("Preview", 1))
+    fireEvent.click(screen.getByRole("button", { name: "Pick this" }))
+    expect([drawn("Reading"), drawn("Previewing")]).toEqual([1, 0])
+    await settle()
+    expect(drawn("Reading")).toBe(1)
+    act(() => setGhosts(client, []))
+    await settle()
+    expect(drawn("Reading")).toBe(0)
+  })
+  it("from the month, which draws none, opens on the week around today", async () => {
+    const { shell } = await open()
+    act(() => shell().setPlace({ view: "month", first: "2027-02-01" }))
+    fireEvent.click(button("Preview"))
+    expect(shell().place).toEqual({ view: 7, first: null })
+  })
+  it("from a week or a day, stays there", async () => {
+    const { shell } = await open()
+    act(() => shell().setPlace({ view: 3, first: "2026-12-24" }))
+    fireEvent.click(button("Preview"))
+    expect(shell().place).toEqual({ view: 3, first: "2026-12-24" })
+  })
+})
+
 describe("Other ways opened again", () => {
   it("after a pick plans afresh: what it found was against the plan you left", async () => {
     const { asks, shell } = await open()
