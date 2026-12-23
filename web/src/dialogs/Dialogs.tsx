@@ -3,14 +3,14 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
-import { command, errorWords, query, type Schemas } from "@/api/client"
+import { ApiError, command, errorWords, query, type Schemas } from "@/api/client"
 import { Box, H, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
-import { runTogether, undoTogether, useCommand } from "@/hooks/useCommand"
+import { runTogether, type Together, undoTogether, useCommand } from "@/hooks/useCommand"
 import { useHorizon, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { ChangeList } from "@/components/ChangeList"
 import { because } from "@/lib/changes"
-import { clockSpan, dur, weekday, when } from "@/lib/format"
+import { clockSpan, dur, lateBy, weekday, when } from "@/lib/format"
 import { hoursSaid, overSentence } from "@/lib/load"
 import { nextBlocks } from "@/lib/todo"
 import { useLook } from "@/theme/LookProvider"
@@ -72,6 +72,19 @@ function Close({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** Friday couldn't say (away, or it failed working it out): why, and asking again (23 Dec, the audit: "Everything fits"
+ * and "Friday hasn't made a plan yet" stood for any failure). */
+function NoAnswer({ error, again }: { error: unknown; again: () => void }) {
+  return (
+    <div role="alert" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <span style={{ flex: "1 1 200px", color: "var(--fr-due)", textWrap: "pretty" }}>{errorWords(error)}</span>
+      <button className="btn btn-secondary" onClick={again}>
+        Try again
+      </button>
+    </div>
+  )
+}
+
 /** The brief's switch, kept with your settings (Settings → Schedule, and setup's question): `notify.morning_brief`. */
 export function useBriefSwitch(): [boolean | undefined, (on: boolean) => void] {
   const notify = (useSettings().data as Record<string, unknown> | undefined)?.notify as { morning_brief: boolean } | undefined
@@ -94,8 +107,12 @@ export function ChangesDialog({ onClose }: { onClose: () => void }) {
           <Icon name="x" />
         </button>
       </div>
-      {changes.isError ? (
-        <span style={{ color: "var(--color-neutral-400)" }}>Friday hasn’t made a plan yet. Once it has, what each replan moves shows here.</span>
+      {changes.isError && !changes.isFetching ? (
+        changes.error instanceof ApiError && changes.error.field === "plan" ? (
+          <span style={{ color: "var(--color-neutral-400)" }}>Friday hasn’t made a plan yet. Once it has, what each replan moves shows here.</span>
+        ) : (
+          <NoAnswer error={changes.error} again={() => void changes.refetch()} />
+        )
       ) : (
         <ChangeList changes={changes.data} today={today} busy={changes.isFetching} notices={false} />
       )}
@@ -106,7 +123,8 @@ export function ChangesDialog({ onClose }: { onClose: () => void }) {
 export function BriefDialog({ onClose }: { onClose: () => void }) {
   const { today } = useShell()
   const { color } = useLook()
-  const brief = useQuery({ queryKey: ["brief"], queryFn: () => query("brief") }).data
+  const answer = useQuery({ queryKey: ["brief"], queryFn: () => query("brief") })
+  const brief = answer.data
   const blocks = useHorizon().data?.blocks ?? []
   const paces = usePaces().data
   const pace = useCommand("pace", { label: (o) => o.result.message })
@@ -128,59 +146,64 @@ export function BriefDialog({ onClose }: { onClose: () => void }) {
           <H size={40} style={{ lineHeight: 0.95 }}>
             Good morning
           </H>
-          <span style={{ fontSize: 15, color: "var(--color-neutral-200)", textWrap: "pretty", maxWidth: 560 }}>{brief?.summary}</span>
+          <span style={{ fontSize: 15, color: "var(--color-neutral-200)", textWrap: "pretty", maxWidth: 560 }}>{brief ? brief.summary : answer.isFetching ? "Working out your day…" : ""}</span>
         </div>
         <Close onClose={onClose} />
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <span className="fr-kicker">What matters today</span>
-        {brief?.rocks.map((r) => {
-          const b = next.get(r.item_id)
-          return (
-            <div key={r.item_id} style={{ display: "grid", gridTemplateColumns: "4px minmax(0,1fr) auto", gap: 14, alignItems: "center", padding: "12px 14px 12px 0", borderRadius: "var(--radius-md)", background: "var(--color-bg)" }}>
-              <span style={{ alignSelf: "stretch", borderRadius: "0 2px 2px 0", background: color(b?.area, b?.preset) }} />
-              <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                <H size={18} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {r.title}
-                </H>
-                <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>{r.due ? `${r.hard ? "Hard deadline" : "Due"} ${when(r.due, today)}` : "No due date"}</span>
-              </span>
-              <span className="tnum" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
-                <span style={{ fontWeight: 500 }}>{rockWhen(!!away, r, b)}</span>
-                <span className="fr-kicker">{r.planned_min ? dur(r.planned_min) : ""}</span>
-              </span>
+      {!brief && answer.isError && !answer.isFetching && <NoAnswer error={answer.error} again={() => void answer.refetch()} />}
+      {brief && (
+        <>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <span className="fr-kicker">What matters today</span>
+            {brief.rocks.map((r) => {
+              const b = next.get(r.item_id)
+              return (
+                <div key={r.item_id} style={{ display: "grid", gridTemplateColumns: "4px minmax(0,1fr) auto", gap: 14, alignItems: "center", padding: "12px 14px 12px 0", borderRadius: "var(--radius-md)", background: "var(--color-bg)" }}>
+                  <span style={{ alignSelf: "stretch", borderRadius: "0 2px 2px 0", background: color(b?.area, b?.preset) }} />
+                  <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                    <H size={18} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {r.title}
+                    </H>
+                    <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>{r.due ? `${r.hard ? "Hard deadline" : "Due"} ${when(r.due, today)}` : "No due date"}</span>
+                  </span>
+                  <span className="tnum" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
+                    <span style={{ fontWeight: 500 }}>{rockWhen(!!away, r, b)}</span>
+                    <span className="fr-kicker">{r.planned_min ? dur(r.planned_min) : ""}</span>
+                  </span>
+                </div>
+              )
+            })}
+            {!brief.rocks.length && <span style={{ color: "var(--color-neutral-400)" }}>Nothing big today.</span>}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 24 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span className="fr-kicker">Fixed today</span>
+              {fixedToday(brief.fixed).map(({ item: f, time }) => (
+                <div key={f.id} className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(64px, max-content) minmax(0,1fr)", gap: 10, padding: "6px 0" }}>
+                  {/* a time wider than its column pushed the title past the row on a phone (17 Nov) */}
+                  <span className="tnum" style={{ color: "var(--color-neutral-300)", whiteSpace: "nowrap" }}>
+                    {time}
+                  </span>
+                  <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.title}</span>
+                </div>
+              ))}
+              {!brief.fixed.length && <span style={{ color: "var(--color-neutral-500)" }}>Nothing fixed.</span>}
             </div>
-          )
-        })}
-        {brief && !brief.rocks.length && <span style={{ color: "var(--color-neutral-400)" }}>Nothing big today.</span>}
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 24 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span className="fr-kicker">Fixed today</span>
-          {brief && fixedToday(brief.fixed).map(({ item: f, time }) => (
-            <div key={f.id} className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(64px, max-content) minmax(0,1fr)", gap: 10, padding: "6px 0" }}>
-              {/* a time wider than its column pushed the title past the row on a phone (17 Nov) */}
-              <span className="tnum" style={{ color: "var(--color-neutral-300)", whiteSpace: "nowrap" }}>
-                {time}
-              </span>
-              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.title}</span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span className="fr-kicker">Heads up</span>
+              {brief.alerts.map((a) => (
+                <div key={`${a.item_id}${a.kind}`} className="fr-row" style={{ display: "grid", gridTemplateColumns: "16px minmax(0,1fr)", gap: 10, alignItems: "start", padding: "6px 0" }}>
+                  <Icon name="warning" size={14} style={{ color: "var(--fr-warn)", marginTop: 2 }} />
+                  <span>
+                    {a.title}: start by {when(a.latest_start, today)}
+                  </span>
+                </div>
+              ))}
+              {!brief.alerts.length && <span style={{ color: "var(--color-neutral-500)" }}>Nothing pressing.</span>}
             </div>
-          ))}
-          {brief && !brief.fixed.length && <span style={{ color: "var(--color-neutral-500)" }}>Nothing fixed.</span>}
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span className="fr-kicker">Heads up</span>
-          {brief?.alerts.map((a) => (
-            <div key={`${a.item_id}${a.kind}`} className="fr-row" style={{ display: "grid", gridTemplateColumns: "16px minmax(0,1fr)", gap: 10, alignItems: "start", padding: "6px 0" }}>
-              <Icon name="warning" size={14} style={{ color: "var(--fr-warn)", marginTop: 2 }} />
-              <span>
-                {a.title}: start by {when(a.latest_start, today)}
-              </span>
-            </div>
-          ))}
-          {brief && !brief.alerts.length && <span style={{ color: "var(--color-neutral-500)" }}>Nothing pressing.</span>}
-        </div>
-      </div>
+          </div>
+        </>
+      )}
       {brief?.sleep && (
         // Tracked sleep: a short night, and the Easy day to answer it with.
         <div className="fr-well" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", marginTop: 12 }}>
@@ -253,6 +276,8 @@ export function briefDue(today: string): boolean {
  * "when it says skip salsa... and it says going/skip, neither of those buttons work": Going waited on the options
  * being worked out again, and Skip only marked it for Apply). */
 type Said = "working" | "skipped" | "going"
+/** How much less late an option leaves things: "−3h", "−2 days". */
+const savedSaid = (hours: number) => (hours > 0 ? `−${lateBy(hours)}` : "−0h")
 function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOption"]; said?: Said; onSkip: () => void; onGoing: () => void }) {
   // one you've worked through before is offered to work through, not skip (30 Nov, your answer)
   const through = option.action.startsWith("Work through ")
@@ -265,7 +290,7 @@ function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOpt
         </span>
       </span>
       <span className="tnum" style={{ fontSize: 13, fontWeight: 500, color: "var(--color-accent-300)", whiteSpace: "nowrap" }}>
-        −{option.late_hours_saved} h
+        {savedSaid(option.late_hours_saved)}
       </span>
       <span className="fr-seg big" role="group" aria-label={`Going to ${option.skip_title}?`}>
         <button aria-pressed={said === "going"} onClick={onGoing} disabled={!!said} title="You go to it: Friday stops suggesting it">
@@ -286,6 +311,11 @@ function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
   const through = useCommand("event_choice", { label: (o) => o.result.message ?? "Working through it" })
   const client = useQueryClient()
   const [done, setDone] = useState<number[]>([])
+  const pick = async (id: number) => {
+    setDone((was) => [...was, id])
+    if (!(await through({ id, choice: "through" }))) return setDone((was) => was.filter((x) => x !== id)) // refused: yours to press again
+    client.invalidateQueries({ queryKey: ["triage"] })
+  }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <button className="fr-plain fr-link" onClick={() => setOpen(!open)} aria-expanded={open} style={{ alignSelf: "flex-start", fontSize: 13 }}>
@@ -303,11 +333,7 @@ function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
             <button
               className="btn btn-secondary"
               disabled={done.includes(e.id)}
-              onClick={() => {
-                setDone([...done, e.id])
-                through({ id: e.id, choice: "through" })
-                client.invalidateQueries({ queryKey: ["triage"] })
-              }}
+              onClick={() => pick(e.id)}
               style={{ fontSize: 12 }}
             >
               {done.includes(e.id) ? "Working through it" : "Work through"}
@@ -316,6 +342,11 @@ function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
         ))}
     </div>
   )
+}
+
+/** What picking an option did, said, with its Undo: in What if it's tried, not made. */
+function saidOf(did: Together, what: string): string {
+  return did.staged.length && !did.ids.length ? `In What if: ${what}` : what
 }
 
 export function TriageDialog({ onClose }: { onClose: () => void }) {
@@ -332,21 +363,29 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
       else delete next[action]
       return next
     })
-  const data = triage.data
-  const late = data ? Object.values(data.late).reduce((s, h) => s + h, 0) : 0
+  // Only an answer worked out since it opened: the last one's options stood ready to tick for the seconds the new one
+  // takes, then changed under the pointer (23 Dec, the audit). Later ones take its place where they are.
+  const data = triage.isFetchedAfterMount ? triage.data : undefined
+  const working = triage.isFetching && !data
+  const failed = triage.isError && !triage.isFetching
+  // how long after its due each thing finishes, never hours of work (23 Dec, the audit: "45.5 h of work won't make it",
+  // of a 30-minute report)
+  const lateOnes = Object.entries(data?.late ?? {})
+  const late = lateOnes.reduce((s, [, h]) => s + h, 0)
   const options = data?.options ?? []
-  const counted = options.filter((o) => chosen.includes(o.action) || said[o.action] === "skipped")
+  const picked = options.filter((o) => chosen.includes(o.action)) // what's still offered of what you ticked
+  const counted = options.filter((o) => picked.includes(o) || said[o.action] === "skipped")
   const saved = Math.min(late, counted.reduce((s, o) => s + o.late_hours_saved, 0))
   const best = options.reduce<Schemas["TriageOption"] | null>((b, o) => (!b || o.late_hours_saved > b.late_hours_saved ? o : b), null)
   // An option may take several commands (a night override per day); they apply, and undo, together.
   const [applying, setApplying] = useState(false)
   const apply = async () => {
-    if (applying) return // a second click doesn't apply them twice
+    if (applying || !picked.length) return // a second click doesn't apply them twice
     setApplying(true)
-    const did = await runTogether(client, toast, options.filter((x) => chosen.includes(x.action)).flatMap((o) => o.steps))
+    const did = await runTogether(client, toast, picked.flatMap((o) => o.steps))
     setApplying(false)
     if (!did) return
-    toast({ message: chosen.join(", "), action: { label: "Undo", run: () => undoTogether(client, toast, did) } })
+    toast({ message: saidOf(did, picked.map((o) => o.action).join(", ")), action: { label: "Undo", run: () => void undoTogether(client, toast, did) } })
     client.invalidateQueries()
     onClose()
   }
@@ -371,7 +410,7 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
     const did = await runTogether(client, toast, o.steps)
     if (!did) return say(o.action, null)
     say(o.action, "skipped")
-    toast({ message: `${o.action}: it stays on your calendar`, action: { label: "Undo", run: () => (say(o.action, null), undoTogether(client, toast, did)) } })
+    toast({ message: saidOf(did, `${o.action}: it stays on your calendar`), action: { label: "Undo", run: async () => (await undoTogether(client, toast, did)) && say(o.action, null) } })
     client.invalidateQueries({ queryKey: ["plan"] })
   }
   return (
@@ -379,10 +418,10 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
       <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
           <H size={26} style={{ lineHeight: 1.05 }}>
-            {triage.isLoading ? "Working out what could give" : late ? `${late.toFixed(1)} h of work won’t make it` : "Everything fits"}
+            {working ? "Working out what could give" : !data ? "Couldn’t work out what could give" : lateOnes.length > 1 ? `${lateOnes.length} things won’t make it` : late ? `${lateOnes[0][0]} won’t make it` : "Everything fits"}
           </H>
           <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>
-            {data && late ? `Late now: ${Object.entries(data.late).map(([t, h]) => `${t} (${h} h)`).join(", ")}. Each option was tried on a copy of your plan.` : triage.isLoading ? "Trying options…" : "Nothing is going late."}
+            {late ? `Late now: ${lateOnes.map(([t, h]) => `${t} (${lateBy(h)})`).join(", ")}. Each option was tried on a copy of your plan.` : working ? "Trying options…" : data ? "Nothing is going late." : ""}
           </span>
         </div>
         <Close onClose={onClose} />
@@ -390,17 +429,17 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
       {late > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div className="tnum" style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-            <span style={{ color: "var(--color-neutral-300)" }}>{late.toFixed(1)} h late now</span>
-            <span style={{ color: saved >= late ? "var(--color-accent-300)" : "var(--fr-warn)" }}>{counted.length ? `${(late - saved).toFixed(1)} h late after these` : options.length ? "Pick what gives" : triage.isLoading ? "" : "Nothing to pick"}</span>
+            <span style={{ color: "var(--color-neutral-300)" }}>{lateBy(late)} late {lateOnes.length > 1 ? "in all" : "now"}</span>
+            <span style={{ color: saved >= late ? "var(--color-accent-300)" : "var(--fr-warn)" }}>{counted.length ? (saved < late ? `${lateBy(late - saved)} late after these` : "On time after these") : options.length ? "Pick what gives" : "Nothing to pick"}</span>
           </div>
           <div style={{ position: "relative", height: 8, borderRadius: 4, background: "color-mix(in srgb, var(--color-text) 8%, transparent)", overflow: "hidden" }}>
             <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${(saved / late) * 100}%`, background: saved >= late ? "var(--color-accent)" : "var(--fr-warn)" }} />
           </div>
         </div>
       )}
-      {triage.error && <span style={{ color: "var(--fr-due)" }}>{triage.error.message}</span>}
+      {failed && <NoAnswer error={triage.error} again={() => void triage.refetch()} />}
       {/* nothing tried helps: said so, and where to go from here (20 Nov, a user's notes: "Pick what gives" over nothing) */}
-      {late > 0 && data && !triage.isLoading && !options.length && (
+      {late > 0 && !options.length && (
         <span role="status" style={{ fontSize: 13, color: "var(--color-neutral-300)", textWrap: "pretty" }}>
           Nothing Friday tried gets this done in time: skipping an event, staying up later or getting up earlier, or other work waiting. In the Inbox, leave it late, move its due or drop it.
         </span>
@@ -417,6 +456,7 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
             <button
               key={o.action}
               onClick={() => toggle(o.action)}
+              aria-pressed={chosen.includes(o.action)}
               disabled={o.late_hours_saved <= 0}
               className="fr-plain fr-hover"
               style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: chosen.includes(o.action) ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined }}
@@ -430,7 +470,7 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
                 <span style={{ fontSize: 12, color: "var(--color-neutral-400)", textWrap: "pretty" }}>{o.side_effects?.join("; ") || "Nothing else changes."}</span>
               </span>
               <span className="tnum" style={{ fontSize: 13, fontWeight: 500, color: o.late_hours_saved > 0 ? "var(--color-accent-300)" : "var(--color-neutral-500)", whiteSpace: "nowrap" }}>
-                −{o.late_hours_saved} h
+                {savedSaid(o.late_hours_saved)}
               </span>
             </button>
             ),
@@ -451,8 +491,8 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
             Leave it late
           </button>
         )}
-        <button className="btn btn-primary" onClick={apply} disabled={!chosen.length || applying}>
-          Apply {chosen.length > 1 ? `${chosen.length} changes` : ""}
+        <button className="btn btn-primary" onClick={apply} disabled={!picked.length || applying}>
+          Apply {picked.length > 1 ? `${picked.length} changes` : ""}
         </button>
       </div>
     </Modal>
@@ -469,17 +509,18 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
   const toast = useToast()
   const [chosen, setChosen] = useState<string[]>([])
   const [applying, setApplying] = useState(false)
-  const options = ways.data?.options ?? []
+  const data = ways.isFetchedAfterMount ? ways.data : undefined // as in what gives: never the last answer's options
+  const options = data?.options ?? []
   const picked = options.filter((o) => chosen.includes(o.action))
   const after = planned - picked.reduce((s, o) => s + o.hours_moved, 0)
   const toggle = (a: string) => setChosen(chosen.includes(a) ? chosen.filter((x) => x !== a) : [...chosen, a])
   const apply = async () => {
-    if (applying) return // a second click doesn't apply them twice
+    if (applying || !picked.length) return // a second click doesn't apply them twice
     setApplying(true)
     const did = await runTogether(client, toast, picked.flatMap((o) => o.steps))
     setApplying(false)
     if (!did) return
-    toast({ message: chosen.join(", "), action: { label: "Undo", run: () => undoTogether(client, toast, did) } })
+    toast({ message: saidOf(did, picked.map((o) => o.action).join(", ")), action: { label: "Undo", run: () => void undoTogether(client, toast, did) } })
     client.invalidateQueries()
     onClose()
   }
@@ -504,9 +545,9 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
           <div style={{ position: "absolute", top: 0, bottom: 0, left: `${Math.min(100, (usual / Math.max(planned, 0.1)) * 100)}%`, width: 2, background: "var(--color-text)" }} />
         </div>
       </div>
-      {ways.isLoading && <span style={{ color: "var(--color-neutral-400)" }}>Trying what could move…</span>}
-      {ways.error && <span style={{ color: "var(--fr-due)" }}>{ways.error.message}</span>}
-      {ways.data && !options.length && (
+      {ways.isFetching && !data && <span style={{ color: "var(--color-neutral-400)" }}>Trying what could move…</span>}
+      {ways.isError && !ways.isFetching && <NoAnswer error={ways.error} again={() => void ways.refetch()} />}
+      {data && !options.length && (
         <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>
           Nothing there can move out without being late: the rest is due by then, or fixed in place.
         </span>
@@ -548,8 +589,8 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
         <button className="btn btn-ghost" onClick={onClose}>
           Cancel
         </button>
-        <button className="btn btn-primary" onClick={apply} disabled={!chosen.length || applying}>
-          Apply {chosen.length > 1 ? `${chosen.length} changes` : ""}
+        <button className="btn btn-primary" onClick={apply} disabled={!picked.length || applying}>
+          Apply {picked.length > 1 ? `${picked.length} changes` : ""}
         </button>
       </div>
     </Modal>
