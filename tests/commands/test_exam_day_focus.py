@@ -22,7 +22,7 @@ def app(tmp_path: Path) -> App:
 
 
 def waits(app: App, item: int) -> bool:
-    found = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[f"item:{item}"].release_utc
+    found = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[f"item:{item}"].focus_utc
     return found is not None and found > app.now_utc
 
 
