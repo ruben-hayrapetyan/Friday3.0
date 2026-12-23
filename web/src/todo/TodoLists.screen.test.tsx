@@ -2,8 +2,8 @@
 // what you picked and see, not what another list held; a change said of as many as it changed; nothing said to be empty
 // before the list has come. Over Alex's sample, a real server behind it.
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
-import type { Item } from "@/api/client"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { type Item, query } from "@/api/client"
 import { addDays } from "@/lib/time"
 import { friday, openFriday, sent } from "@/test/friday"
 import { later, stub } from "@/test/stub"
@@ -170,10 +170,15 @@ describe("the words at the foot of the list", () => {
 })
 
 describe("before the list has come", () => {
+  // Reads take turns, four at once, for the whole file (api/client.ts): one the last test's page left waiting would be
+  // held here in this page's place, and nothing at all would come. This one's answer means those before it have gone.
+  beforeEach(async () => void (await query("status")))
+
   it("the page counts nothing and calls nothing empty; turning Show done on keeps its rows", async () => {
     await add("Still there")
     const first = later<void>()
     let wait: Promise<void> | null = first.promise
+    undo.push(() => first.give())
     undo.push(stub("items", async () => (await wait, undefined)).restore)
     const { user } = await openFriday("/todo")
     await screen.findByText("Errands")
@@ -185,6 +190,7 @@ describe("before the list has come", () => {
     expect(open()).toBeGreaterThan(0)
     const second = later<void>()
     wait = second.promise
+    undo.push(() => second.give())
     await user.click(screen.getByRole("button", { name: "View options" }))
     await user.click(screen.getByRole("button", { name: "Show done" }))
     await waitFor(async () => expect((await friday.q<{ todo_view: { show_done: boolean } }>("settings")).todo_view.show_done).toBe(true))
@@ -194,6 +200,7 @@ describe("before the list has come", () => {
 
   it("the drawer says nothing of what's due", async () => {
     const answer = later<void>()
+    undo.push(() => answer.give())
     undo.push(stub("items", async () => (await answer.promise, undefined)).restore)
     const { user } = await openFriday("/")
     await user.click(await screen.findByRole("button", { name: "To-do list" }))

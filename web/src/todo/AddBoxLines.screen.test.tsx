@@ -136,9 +136,9 @@ describe("Escape in the add box", () => {
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Due" })).toBeNull())
     expect(document.activeElement).toBe(line)
     await user.click(chip("What sort of work"))
-    expect(screen.getByRole("button", { name: "Errand" })).toBeTruthy()
+    expect(screen.getByText("What sort of work")).toBeTruthy() // the picker's heading; its chip may say Errand itself
     await user.keyboard("{Escape}")
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Errand" })).toBeNull())
+    await waitFor(() => expect(screen.queryByText("What sort of work")).toBeNull())
     expect(line.value).toBe("water plants")
     await user.keyboard("{Escape}")
     expect(line.value).toBe("")
