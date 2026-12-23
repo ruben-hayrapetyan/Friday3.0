@@ -2494,7 +2494,9 @@ await test("deleting what you time stops its timer, and skipping an event's time
     var s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!  // History essay timed
     s.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
     let gone = Phone.apply(.dropped(itemId: 1), to: s, local: -1)
-    check(gone.timer == nil && gone.alongside?.map(\.itemId) == [5], "its timer stopped, the other goes on")
+    // 23 Dec, the audit: the other stayed "alongside" nothing, and the Now bar, which reads the main timer, said you're free
+    check(gone.timer?.itemId == 5 && gone.alongside?.isEmpty == true, "its timer stopped, the other goes on as the main one")
+    if case .timing(5, _, _, _) = Day.now(gone, at: "2026-10-19T09:41") {} else { check(false, "the Now bar times it") }
     check(Phone.apply(.dropped(itemId: 5), to: s, local: -1).alongside?.isEmpty == true, "one alongside, stopped")
     let event = s.day("2026-10-19").first { $0.isFixed }!
     let skipped = Phone.apply(.skipped(key: event.key, itemId: event.itemId), to: s, local: -1)
@@ -2821,6 +2823,92 @@ await test("with no window drawn, what's shown is still heard as it changes (23 
     try await Task.sleep(nanoseconds: 5_000_000)
     check(heard.count == after, "nothing new: nothing said again (\(heard.count - after))")
     hearing.cancel()
+}
+
+// MARK: - the audit of 23 Dec: what the phone shows of its own changes
+
+await test("done while its time is on: the Now bar moves on at once, timed or not (23 Dec, the audit)") {
+    // Done at 2:40pm on a 2–3pm block left it whole: the Now bar, its sheet and the widgets said "Now, until 3pm" again,
+    // with Start and Done on it, until the Mac's next plan
+    let s = snapshotOf(fixture)  // History essay 9–11am, timed since 9; Call the bank at 11
+    var untimed = s
+    untimed.timer = nil
+    let at = "2026-10-19T09:40"
+    for (how, after) in [("untimed", Phone.apply(.done(itemId: 1, at: at), to: untimed, local: -1)),
+                         ("timed, ticked off", Phone.apply(.done(itemId: 1, at: at), to: s, local: -1)),
+                         ("Stop and done", Phone.apply(.stopped(itemId: nil, done: true, at: at), to: s, local: -1)),
+                         ("its own Done", Phone.apply(.stopped(itemId: 1, done: true, at: at), to: s, local: -1))] {
+        for minute in [at, "2026-10-19T10:30"] {
+            if case .free(let next) = Day.now(after, at: minute) {
+                check(next?.title == "Call the bank", "\(how), \(minute): what's next: \(String(describing: next?.title))")
+            } else {
+                check(false, "\(how), \(minute): \(Day.now(after, at: minute))")
+            }
+        }
+        let kept = after.plan.blocks.filter { $0.itemId == 1 }
+        check(kept.map { "\($0.start)–\($0.end)" } == ["2026-10-19T09:00–\(at)"], "\(how): what's behind you stays, to the tap: \(kept)")
+    }
+    let after = Phone.apply(.done(itemId: 1, at: "2026-10-19T11:30"), to: untimed, local: -1)
+    check(after.plan.blocks.first { $0.itemId == 1 }?.end == "2026-10-19T11:00", "a block over before the tap: as it was")
+}
+
+await test("the main timer marked done: the one beside it goes on, two or three timed (23 Dec, the audit)") {
+    // it moved up twice: with one alongside the Now bar showed nothing timed and the Lock Screen's live timer ended for
+    // good; with two, one of them went
+    var two = snapshotOf(fixture)  // History essay
+    two.alongside = [Snapshot.Timer(itemId: 5, title: "Call the bank", started: "2026-10-19T09:10", minutes: 0)]
+    let three = snapshotOf(threeTimed)
+    for named in [nil, 1] as [Int?] {
+        let one = Phone.apply(.stopped(itemId: named, done: true, at: "2026-10-19T09:40"), to: two, local: -1)
+        check(one.timer?.itemId == 5 && one.alongside?.isEmpty == true, "one beside it: the main one now: \(String(describing: one.timer))")
+        check(!one.todos.contains { $0.id == 1 }, "and the first is done")
+        let left = Phone.apply(.stopped(itemId: named, done: true, at: "2026-10-19T09:40"), to: three, local: -1)
+        check(left.timer?.itemId == 4 && left.alongside?.map(\.itemId) == [5], "two beside it: both go on: \(String(describing: left.timer))")
+    }
+    let beside = Phone.apply(.stopped(itemId: 5, done: true, at: "2026-10-19T09:40"), to: two, local: -1)
+    check(beside.timer?.itemId == 1 && beside.alongside?.isEmpty == true, "the one alongside done: the main one stays")
+    let at = Words.date("2026-10-19T09:40", in: ny)!
+    let wanted = TimerState.of(Phone.apply(.stopped(itemId: 1, done: true, at: "2026-10-19T09:40"), to: two, local: -1), at: at)
+    check(LiveTimerStep.of(running: TimerState.of(two, at: at), wanted: wanted, open: false) == .update(wanted ?? TimerState(title: "")),
+          "the Lock Screen's goes on with it: \(String(describing: wanted))")
+}
+
+await test("the deadlines on the calendar follow what's ticked off or deleted on the phone (23 Dec, the audit)") {
+    // "3 due" counted and listed a to-do done on the phone until the Mac answered
+    let s = snapshotOf(fixture)  // Huge report (4) and History essay (1) due
+    @MainActor func due(_ change: Change) -> [Int] { (Phone.apply(change, to: s, local: -1).dues ?? []).map(\.itemId) }
+    check(due(.done(itemId: 1, at: "2026-10-19T09:40")) == [4], "done")
+    check(due(.stopped(itemId: nil, done: true, at: "2026-10-19T09:40")) == [4], "stopped and done")
+    check(due(.dropped(itemId: 4)) == [1], "deleted")
+    check(due(.skipped(key: "T4@x", itemId: 4)) == [1], "that time skipped")
+    check(due(.settled(key: "T1@2026-10-19T09:00", done: true)) == [4, 1], "one past block settled: still due")
+    check(due(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40")) == [4, 1], "paused: still due")
+    let back = Phone.apply(.reopened(itemId: 1), to: Phone.apply(.done(itemId: 1, at: "2026-10-19T09:40"), to: s, local: -1), local: -2)
+    check((back.dues ?? []).map(\.itemId).sorted() == [1, 4], "opened again: due again: \(back.dues ?? [])")
+    var repeating = s
+    repeating.todos = repeating.todos.map { t in var t = t; t.seriesId = 7; return t }
+    let ended = Phone.apply(.seriesFrom(seriesId: 7, start: "2026-10-21T00:00", ended: false), to: repeating, local: -1)
+    check((ended.dues ?? []).map(\.itemId) == [4], "a repeat's times from one on: theirs go: \(ended.dues ?? [])")
+}
+
+await test("Pause counts what was just timed toward the to-do, at once (23 Dec, the audit)") {
+    // 40 minutes in, Pause: its card said "Start" and the whole length still to do, beside the sitting on the calendar
+    let s = snapshotOf(fixture)  // History essay: 2h, timed since 9
+    func essay(_ after: Snapshot) -> Snapshot.Todo? { after.todos.first { $0.id == 1 } ?? after.doneToday?.first { $0.id == 1 } }
+    let paused = essay(Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1))
+    check(paused?.doneMin == 40 && paused?.remainingMin == 80, "40m done, 1h 20m left: \(String(describing: paused))")
+    let twice = Phone.apply(.started(itemId: 1, title: "History essay", at: "2026-10-19T10:00"),
+                            to: Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:40"), to: s, local: -1), local: -2)
+    let more = essay(Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T10:15"), to: twice, local: -3))
+    check(more?.doneMin == 55 && more?.remainingMin == 65, "and 15 more: \(String(describing: more))")
+    let switched = essay(Phone.apply(.started(itemId: 4, title: "Huge report", at: "2026-10-19T09:30"), to: s, local: -1))
+    check(switched?.doneMin == 30 && switched?.remainingMin == 90, "Switch stops it too: \(String(describing: switched))")
+    let over = essay(Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T12:00"), to: s, local: -1))
+    check(over?.doneMin == 180 && over?.remainingMin == 0, "over its length: nothing left, never below: \(String(describing: over))")
+    let short = essay(Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T09:04"), to: s, local: -1))
+    check(short?.doneMin == s.todos.first { $0.id == 1 }?.doneMin && short?.remainingMin == 120, "4 minutes: too short to count, as on the Mac")
+    let done = Phone.apply(.stopped(itemId: nil, done: true, at: "2026-10-19T09:40"), to: s, local: -1).doneToday?.first
+    check(done?.id == 1 && done?.doneMin == 40, "done with it: its card says so: \(String(describing: done))")
 }
 
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {

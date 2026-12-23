@@ -642,7 +642,11 @@ final class Phone: ObservableObject {
         if s.timer != nil { s.alongside?.removeLast() }
     }
 
-    /// What a timer timed, until `until`, as a sitting on the calendar (as the Mac's sessions are drawn): shown until the
+    /// The Mac's shortest sitting (its Settings start at 5 minutes): under it, a sitting counts for nothing.
+    static let shortestSitting = 5
+
+    /// What a timer timed, until `until`, as a sitting on the calendar (as the Mac's sessions are drawn), and as time done
+    /// on its to-do (23 Dec, the audit: after Pause its card still said "Start", the whole length to do): shown until the
     /// Mac's own comes with its next snapshot.
     private static func sat(_ s: inout Snapshot, _ t: Snapshot.Timer, until: String) {
         guard let id = t.itemId, let start = t.started, until > start else { return }
@@ -650,6 +654,10 @@ final class Phone: ObservableObject {
         let sitting = Snapshot.Block(key: "S\(id)@\(start)", itemId: id, title: t.title ?? "", preset: preset, start: start,
                                      end: until, fixed: false, paint: nil)
         s.plan.sessions = (s.plan.sessions ?? []).filter { $0.key != sitting.key } + [sitting]
+        guard let ran = Words.minutes(from: start, to: until), ran >= shortestSitting,
+              let i = s.todos.firstIndex(where: { $0.id == id }) else { return }
+        s.todos[i].doneMin = (s.todos[i].doneMin ?? 0) + ran
+        s.todos[i].remainingMin = s.todos[i].remainingMin.map { max(0, $0 - ran) }
     }
 
     static func apply(_ change: Change, to snapshot: Snapshot, local: Int) -> Snapshot {
@@ -672,16 +680,29 @@ final class Phone: ObservableObject {
             if let at, let t = main ? s.timer : s.alongside?.first(where: { $0.itemId == itemId }) {
                 sat(&s, t, until: at)
             }
-            if done, let item { s = apply(.done(itemId: item, at: at), to: s, local: local) }
-            if main { promote(&s) } else { s.alongside?.removeAll { $0.itemId == item } }
+            // done takes its timer with it (23 Dec, the audit: moved up here too, the one alongside went as well)
+            if done, let item {
+                s = apply(.done(itemId: item, at: at), to: s, local: local)
+            } else if main {
+                promote(&s)
+            } else {
+                s.alongside?.removeAll { $0.itemId == item }
+            }
         case .done(let itemId, let at):
             if var finished = s.todos.first(where: { $0.id == itemId }) {  // done today: shown so at once (Show done, its card)
                 finished.status = "done"
                 s.doneToday = [finished] + (s.doneToday ?? []).filter { $0.id != itemId }
             }
             s.todos.removeAll { $0.id == itemId }
-            // its blocks from then on go, as the Mac's next plan drops them; what was begun before stays (18 Dec)
+            s.dues?.removeAll { $0.itemId == itemId }  // no longer due (23 Dec, the audit: "3 due" still counted it)
+            // its blocks from then on go, as the Mac's next plan drops them; what was begun before stays (18 Dec), to the
+            // tap (23 Dec, the audit: whole, the Now bar went on with it: "Now, until 3pm", Start and Done again)
             s.plan.blocks.removeAll { b in b.itemId == itemId && (at.map { b.start >= $0 } ?? true) }
+            if let at {
+                for i in s.plan.blocks.indices where s.plan.blocks[i].itemId == itemId && s.plan.blocks[i].end > at {
+                    s.plan.blocks[i].end = at
+                }
+            }
             if s.timer?.itemId == itemId { promote(&s) }
             s.alongside?.removeAll { $0.itemId == itemId }
         case .skipped(let key, let itemId):
@@ -689,6 +710,7 @@ final class Phone: ObservableObject {
             if let itemId {  // that time's own item: an event's time, or a repeating to-do's, off at once (18 Dec)
                 s.plan.fixed.removeAll { $0.id == itemId }
                 s.todos.removeAll { $0.id == itemId }
+                s.dues?.removeAll { $0.itemId == itemId }
             }
         case .startedAt(let itemId, let at):  // the timer on it, the main one or one beside it, from then
             if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.elapsedS = nil }
@@ -734,10 +756,12 @@ final class Phone: ObservableObject {
             s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.tentative = tentative }; return b }
             s.todos = s.todos.map { t in var t = t; if t.id == itemId { t.certainty = tentative ? "tentative" : "planned" }; return t }
         case .dropped(let itemId):
-            // what you time, deleted: its timer stops at once, as the Mac's delete stops it (18 Dec)
-            if s.timer?.itemId == itemId { s.timer = nil }
+            // what you time, deleted: its timer stops at once, as the Mac's delete stops it (18 Dec); one alongside goes on
+            // as the main one (23 Dec, the audit: the Now bar, which reads that one, said you were free)
+            if s.timer?.itemId == itemId { promote(&s) }
             s.alongside?.removeAll { $0.itemId == itemId }
             s.todos.removeAll { $0.id == itemId }
+            s.dues?.removeAll { $0.itemId == itemId }
             s.plan.blocks.removeAll { $0.itemId == itemId }
             s.plan.fixed.removeAll { $0.id == itemId }
         case .seriesFrom(let seriesId, let start, let ended):
@@ -746,6 +770,7 @@ final class Phone: ObservableObject {
                            + s.todos.filter { $0.seriesId == seriesId && goes($0.due ?? $0.release) }.map(\.id))
             s.plan.fixed.removeAll { gone.contains($0.id) }
             s.todos.removeAll { gone.contains($0.id) }
+            s.dues?.removeAll { gone.contains($0.itemId) }
             s.plan.blocks.removeAll { gone.contains($0.itemId) }
         case .recalendared(let eventId, let name, let color):
             s.plan.fixed = s.plan.fixed.map { e in
@@ -809,6 +834,11 @@ final class Phone: ObservableObject {
                 open.status = "todo"
                 s.doneToday?.removeAll { $0.id == itemId }
                 if !s.todos.contains(where: { $0.id == itemId }) { s.todos.append(open) }
+                // due again, as the Mac marks one (commands/calendar.py dues: not where a soft repeat's window ends)
+                if let due = open.due, open.seriesId == nil || open.firmness == "hard",
+                   s.dues?.contains(where: { $0.itemId == itemId }) == false {
+                    s.dues?.append(Snapshot.Due(itemId: itemId, title: open.title, due: due))
+                }
             }
         }
         return s
