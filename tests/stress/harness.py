@@ -8,19 +8,27 @@ key, no `claude` command, no Google sign-in page."""
 import contextlib
 import json
 import os
+import socket
 import sqlite3
 import tempfile
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from friday.commands.all import REGISTRY  # noqa: F401  (registers the commands)
 from friday.commands.registry import run
+from friday.core import vacations
 from friday.core.db import connect, rows
+from friday.core.items import FieldError
 from friday.core.quickadd import MEAL
-from friday.core.time import format_utc, parse_local, parse_utc, to_utc
+from friday.core.rows import item_from_row
+from friday.core.settings import minutes_of
+from friday.core.time import format_utc, parse_local, parse_utc, planning_date, planning_day_start_utc, to_utc
 from friday.engine.checker import check
 from friday.planner.assemble import assemble
 from friday.planner.build import MEAL_REACH_MIN, BuildInput
@@ -28,11 +36,17 @@ from friday.planner.prepare import build_input
 from friday.planner.service import lock_conflicts, save_plan
 from friday.planner.snapshot import take_snapshot
 from friday.planner.solve import solve
+from friday.planner.store import load_settings
+
+# Other computers a run tried to reach (`isolated` stops each, and says so here: code that takes a failed call for being
+# offline would hide it).
+CALLED: list[str] = []
+HERE = {"localhost", "127.0.0.1", "::1", "", None}
 
 
 @contextlib.contextmanager
 def isolated() -> Iterator[Path]:
-    """The tests' isolation for a whole run: nothing reads your config, calls the AI or reaches Google."""
+    """The tests' isolation for a whole run: nothing reads your config, calls the AI or reaches another computer."""
     import google_auth_oauthlib.flow
 
     from friday.ingest import llm
@@ -40,16 +54,34 @@ def isolated() -> Iterator[Path]:
     def no_google_page(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("stress runs don't open Google's sign-in page")
 
+    def here_only(address: Any) -> None:
+        host = address[0] if isinstance(address, tuple) else address
+        if host not in HERE:
+            CALLED.append(str(host))
+            raise OSError(f"a stress run stays on this computer: {host} wasn't called")
+
+    def find(host: Any, *args: Any, **kwargs: Any) -> Any:
+        here_only((host,))
+        return finds(host, *args, **kwargs)
+
+    def connect_here(sock: socket.socket, address: Any) -> Any:
+        if sock.family != getattr(socket, "AF_UNIX", None):
+            here_only(address)
+        return connects(sock, address)
+
+    finds, connects = socket.getaddrinfo, socket.socket.connect
     saved = (os.environ.get("FRIDAY_CONFIG"), os.environ.get("ANTHROPIC_API_KEY"), llm.cli_path,
              google_auth_oauthlib.flow.InstalledAppFlow.run_local_server)  # fmt: skip
     with tempfile.TemporaryDirectory(prefix="friday-stress-") as folder:
         os.environ["FRIDAY_CONFIG"] = str(Path(folder) / "friday.toml")
         os.environ.pop("ANTHROPIC_API_KEY", None)
         llm.cli_path = lambda: None
+        socket.getaddrinfo, socket.socket.connect = find, connect_here  # type: ignore[method-assign,assignment]
         google_auth_oauthlib.flow.InstalledAppFlow.run_local_server = no_google_page  # type: ignore[method-assign]
         try:
             yield Path(folder)
         finally:
+            socket.getaddrinfo, socket.socket.connect = finds, connects  # type: ignore[method-assign]
             llm.cli_path = saved[2]
             google_auth_oauthlib.flow.InstalledAppFlow.run_local_server = saved[3]  # type: ignore[method-assign]
             for key, value in (("FRIDAY_CONFIG", saved[0]), ("ANTHROPIC_API_KEY", saved[1])):
@@ -123,10 +155,11 @@ class World:
         return out.result
 
     def try_do(self, command: str, /, **payload: Any) -> Any:
-        """A command that may rightly be refused: the refusal is returned, not raised."""
+        """A command that may rightly be refused: the refusal is returned, not raised. A crash is no refusal (23 Dec:
+        every error was taken for one here, so no crash in a random world was ever reported)."""
         try:
             return self.do(command, **payload)
-        except Exception as error:  # noqa: BLE001  (a refusal is an answer here)
+        except (FieldError, ValidationError) as error:
             return error
 
     def at(self, local: str) -> "World":
@@ -263,7 +296,10 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
     for a, b in zip(ordered, ordered[1:], strict=False):
         if b[1] < a[2] and not (a[3] or b[3]):
             out.append(f"overlap T{a[0]} and T{b[0]} at {world.local(b[1])}")
-    # Work over an event that holds its time.
+    # Work over an event that holds its time (one a break pauses doesn't: 23 Dec, a gym class on a break's day).
+    settings = load_settings(conn)
+    breaks = vacations.load(conn, 1, settings["breaks"])
+    day_start = minutes_of(settings["time"].day_start)
     events = [
         (parse_utc(i["start_utc"]), parse_utc(i["end_utc"]), i["title"])
         for i in items.values()
@@ -273,6 +309,7 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
         and not i["free"]
         and i["start_utc"]
         and i["end_utc"]
+        and not (breaks and vacations.left_out(item_from_row(i), breaks, settings["time"].timezone, day_start))
     ]
     optional = optional_titles(world)
     for item_id, start, end, _ in future:
@@ -285,6 +322,7 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
     left = remaining(world)
     # Beyond the fine days the grid's slots are 30 minutes, so a 45-minute task fills an hour there: allowed.
     fine_end = coarse_from if coarse_from is not None else now + fine_days(conn) * 1440
+    timed = {r["item_id"] for r in rows(conn, "SELECT item_id FROM timer")}
     per_item: dict[int, int] = {}
     coarse: dict[int, int] = {}
     for item_id, start, end, tentative in future:
@@ -301,6 +339,9 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
         # a lock is kept whole, as you set it, though less is left (26 Nov: an hour's reading locked, a quarter of it
         # logged; trimming the lock to what's left made other worlds' plans later, so it stays your hour)
         rest = None if rest is not None and locked_minutes(conn, item_id, cut) >= minutes else rest
+        # what's being timed keeps its next half hour, with nothing left of it too (§8 rule 2)
+        if rest is not None and item_id in timed:
+            rest = max(rest, settings["planner"].timer_hold_min)
         if rest is not None and item["amount"] == "fixed" and minutes > rest + 14 + 15 * coarse.get(item_id, 0):
             out.append(f"T{item_id} planned {minutes}m but only {rest}m left")
     for item_id, start, end, _ in future:
@@ -331,12 +372,18 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
                 continue
             out.append(f"T{dep['item_id']} starts before T{dep['depends_on_id']} it waits on is done")
     # Locked pins kept (plans before 27 Oct could wait on a lock they couldn't keep).
+    # One past the days the plan covers waits for the plan to reach it.
+    zone = settings["time"].timezone
+    reach = planning_date(now, zone, day_start) + timedelta(days=settings["time"].horizon_days)
+    until = format_utc(planning_day_start_utc(reach, zone, day_start))
     if status != "waiting":
-        for pin in rows(conn, "SELECT * FROM pins WHERE kind = 'locked' AND start_utc >= ?", [format_utc(cut)]):
+        for pin in rows(conn, "SELECT * FROM pins WHERE kind = 'locked' AND start_utc >= ? AND end_utc <= ?",
+                        [format_utc(cut), until]):  # fmt: skip
             got = by_item.get(pin["item_id"], [])
             kept = any(s <= parse_utc(pin["start_utc"]) and e >= parse_utc(pin["end_utc"]) for s, e in got)
             said = any("lock on" in n for n in world.do("status")["notices"])  # a lock the plan said it couldn't keep
-            if not kept and not said and items.get(pin["item_id"], {}).get("status") == "todo":
+            nothing_left = left.get(pin["item_id"]) == 0  # its hours all counted done: there's nothing to lock time for
+            if not kept and not said and not nothing_left and items.get(pin["item_id"], {}).get("status") == "todo":
                 out.append(f"locked pin of T{pin['item_id']} at {world.local(parse_utc(pin['start_utc']))} not kept")
     return out
 

@@ -1,6 +1,7 @@
 """Explanations and triage (DESIGN §16): why, why_not, changes, preview_weights, rule_totals, triage, lighten."""
 
 import json
+from collections.abc import Collection
 from datetime import date
 from typing import Any
 
@@ -20,9 +21,11 @@ from friday.api.commands import (
     WhyOut,
 )
 from friday.api.types import ChangeOut, Empty
+from friday.commands.decisions import asked_late
 from friday.commands.fields import require_item
-from friday.commands.horizon import saved_plan
+from friday.commands.owners import hours_by_name, shown
 from friday.commands.progress import parse_block_key
+from friday.commands.queries import late_work
 from friday.commands.registry import Ctx, query
 from friday.commands.rules import readings, words
 from friday.commands.timer import running
@@ -35,7 +38,7 @@ from friday.engine.rules import RULE_TYPES, build_rules
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
 from friday.planner.store import current_plan, kv_get, load_item
-from friday.planner.views import UnderWay, change_list, why_not_view
+from friday.planner.views import UnderWay, change_list, help_until, why_not_view
 from friday.planner.views import lighten as run_lighten
 from friday.planner.views import preview_weights as run_preview
 from friday.planner.views import triage as run_triage
@@ -69,7 +72,30 @@ def why(ctx: Ctx, inp: BlockRef) -> WhyOut:
     """Why a block is where it is: its cost by rule and one plain sentence."""
     block = find_block(ctx, inp.key)
     costs = json.loads(block["cost"])
-    return WhyOut(key=inp.key, sentence=sentence(ctx, block, costs), costs=costs, total=sum(costs.values()))
+    said = by_rule(costs, {r.name for r in ctx.settings["rules"]})
+    return WhyOut(key=inp.key, sentence=sentence(ctx, block, costs), costs=said, total=sum(costs.values()))
+
+
+# Parts the planner builds beside a rule of yours, named for it, and prices of its own with no rule on the Rules page
+# (planner/build.py), as you'd say them.
+PARTS = ("_undated", ":past_bed", ":after_midnight", ":travel")
+ITS_OWN = {
+    "pin_hold": "Keeping work where you pinned it",
+    "meal_window": "Keeping meals near their usual times",
+    "project_pace": "Keeping to a project's pace",
+    "break_days": "Keeping a break free of what it pauses",
+}
+
+
+def by_rule(costs: dict[str, int], rules: Collection[str]) -> dict[str, int]:
+    """Costs by the rules you know: a part of one counts as it, added up, and a price of the planner's own is in words
+    (23 Dec, the audit: Try elsewhere said "minimize changes undated +1.0")."""
+    out: dict[str, int] = {}
+    for name, cost in costs.items():
+        whole = next((name.removesuffix(p) for p in PARTS if name.endswith(p) and name.removesuffix(p) in rules), name)
+        said = name if name in rules else ITS_OWN.get(whole.partition(":")[0], whole)
+        out[said] = out.get(said, 0) + cost
+    return out
 
 
 def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
@@ -104,7 +130,7 @@ def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
         if r.type == "late_night":
             reasons[f"{r.name}:past_bed"] = "Working past your bedtime"
             reasons[f"{r.name}:after_midnight"] = "Working after midnight"
-    top = sorted(((name, cost) for name, cost in costs.items() if cost), key=lambda nc: -nc[1])[:2]
+    top = sorted(((name, cost) for name, cost in by_rule(costs, reasons).items() if cost), key=lambda nc: -nc[1])[:2]
     parts += [f"costs {cost / 100:.1f} for {reasons.get(name, name).replace('_', ' ')}" for name, cost in top]
     shaped = shaping(ctx, parse_utc(start))
     if shaped:
@@ -187,7 +213,7 @@ def why_not(ctx: Ctx, inp: WhyNotInput) -> WhyNotOut:
         to_start=ctx.local(format_utc(tried)) if tried is not None else None,
         to_end=ctx.local(format_utc(until)) if until is not None else None,
         wall="; ".join(walls) or None,
-        difference=answer.delta,
+        difference=by_rule(answer.delta, {r.name for r in ctx.settings["rules"]}),
         total=answer.total,
     )
 
@@ -203,10 +229,11 @@ def and_list(names: list[str]) -> str:
 
 def change_out(ctx: Ctx, report: dict[str, Any], before: dict[str, int] | None = None) -> ChangeOut:
     # An item the plan placed and you then took back (undo of its add) is gone from the database until the next
-    # replan: said as such, not refused (12 Nov: "changes" failed with "That item isn't there any more").
+    # replan: said as such, not refused (12 Nov: "changes" failed with "That item isn't there any more"). A step or an
+    # exam's prep is said with whose it is, as everywhere (23 Dec, the audit: "Prep" for two projects).
     def title(item_id: int) -> str:
         found = load_item(ctx.conn, item_id, ctx.user_id)
-        return found.title if found else "something since taken back"
+        return shown(ctx, found) if found else "something since taken back"
 
     return change_list(report, before or {}, ctx.tz, title)
 
@@ -267,15 +294,18 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
     _, options = run_triage(snapshot, ratings, going, did)
     # late now is the plan's, as the Plan page says it; each option is still tried on a quick copy (24 Nov, the
     # agreement check: Triage's own quick plan listed work late the plan didn't)
-    _, report = saved_plan(ctx)
-    late = {int(k): h for k, h in (report.get("late_hours") or {}).items()}
-    todo = {
-        r["id"]: r["title"]
-        for r in rows(ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo'", [ctx.user_id])
-    }
+    saved = current_plan(ctx.conn, ctx.user_id)
+    items, slipped = late_work(ctx, saved, json.loads(saved["report"]) if saved else {})
+    late = {i.item_id: i.hours for i in items}
+    # Also what sends you here without being late itself (23 Dec, the audit: "See options" on a reading with no room
+    # before its due opened "Everything fits. Nothing is going late."): the Plan page's note, the Inbox's question.
+    known = {i.item_id for i in slipped} | set(late)
+    held_up = [i for i in asked_late(ctx, items) if i.item_id not in known]
     return TriageOut(
-        late={todo[k]: v for k, v in late.items() if k in todo},
-        late_ids=[k for k in late if k in todo],
+        late=hours_by_name(ctx, late),
+        late_ids=list(late),
+        late_items=items,
+        slipping=[*slipped, *held_up],
         events=pickable_events(ctx, snapshot, late),
         options=[
             TriageOption(
@@ -330,14 +360,14 @@ def events_before(ctx: Ctx) -> dict[str, str]:
 
 def pickable_events(ctx: Ctx, snapshot: Any, late: dict[int, float]) -> list[TriageEvent]:
     """Events from now to the latest late due that keep work off: "Pick an event to work through…" (30 Nov)."""
-    dues = [parse_utc(i.due_utc) for i in snapshot.items if i.id in late and i.due_utc]
-    if not dues:
+    until = help_until(snapshot, late)
+    if until is None:
         return []
     found = [
         e
         for e in snapshot.items
         if e.when == "fixed" and e.blocks_time and e.status == "todo" and e.start_utc and e.end_utc
-        and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < max(dues)
+        and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < until
     ]  # fmt: skip
     found.sort(key=lambda e: e.start_utc or "")
     return [

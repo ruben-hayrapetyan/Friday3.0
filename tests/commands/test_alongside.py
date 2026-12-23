@@ -57,6 +57,27 @@ class TestBlackBox:
         assert (timed_minutes(app, reading), timed_minutes(app, laundry)) == (90, 50)
         assert timing(app) == (None, [])
 
+    def test_started_in_place_of_one_the_others_go_on(self, app: App) -> None:
+        # 23 Dec, the audit: "Do something else" on the essay's card stopped the laundry's timer too, without a word
+        laundry, essay, reading = task(app, "laundry", 60), task(app, "essay"), task(app, "reading")
+        app.do("start", id=laundry)
+        app.do("start", id=essay, alongside=True)
+        app.at("2026-10-19T09:20").do("start", id=reading, replaces=essay)
+        switched = app.results[-1].command_id
+        assert timing(app) == (reading, [laundry])
+        assert (timed_minutes(app, essay), timed_minutes(app, laundry)) == (20, 0)
+        app.do("undo", command_id=switched)  # one command, so one undo
+        assert timing(app) == (essay, [laundry])
+
+    def test_started_in_place_of_one_that_stopped_never_more_than_the_most_at_once(self, app: App) -> None:
+        on = [task(app, f"task {n}") for n in range(MAX_AT_ONCE)]
+        gone, next_one = task(app, "gone"), task(app, "next")
+        for item in on:
+            app.do("start", id=item, alongside=True)
+        with pytest.raises(FieldError, match="being timed already"):
+            app.do("start", id=next_one, replaces=gone)
+        assert timing(app) == (on[-1], on[:-1])
+
     def test_a_plain_start_still_switches_stopping_everything(self, app: App) -> None:
         a, b, c = task(app, "a"), task(app, "b"), task(app, "c")
         app.do("start", id=a)

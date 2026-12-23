@@ -1,0 +1,30 @@
+{
+ "was": "KeyError in occurrence_timing, 23 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "series_add",
+   "input": {
+    "title": "Climbing club",
+    "every": "weekdays",
+    "duration_min": 120
+   }
+  },
+  {
+   "do": "series_edit",
+   "input": {
+    "when": "fixed",
+    "max_min": 5,
+    "daily_ceiling_min": 45,
+    "certainty": "planned",
+    "id": {
+     "made": [
+      0,
+      "series",
+      0
+     ]
+    }
+   }
+  }
+ ]
+}

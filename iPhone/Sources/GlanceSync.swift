@@ -8,12 +8,23 @@ import WidgetKit
 /// is open: iOS's rule), changed, or ended (LiveTimerStep). Called as what's shown changes, and after iCloud's push.
 @MainActor
 enum GlanceSync {
-    static func update(_ shown: Snapshot?) {
-        guard let shown else { return }
+    private static var leaving: Task<Void, Never>?
+
+    /// Gives the widgets' own part, for what must wait for it: their week is worked out off the screen's thread (it takes
+    /// longer than a frame, and a tap that changed something waited for it), each after the one before, so the newest is
+    /// what's left. Not while a sample week has the clock (23 Dec, the audit: your first plan, there meanwhile, was in the
+    /// widgets as of a Thursday in November): as it closes, they're given what's shown (FridayPhoneApp).
+    @discardableResult
+    static func update(_ shown: Snapshot?) -> Task<Void, Never>? {
+        guard let shown, !Clock.borrowed else { return nil }
         let now = Clock.now()
         let shift = Clock.shift * 60  // a test's clock, ahead of the real one: iOS draws counts and rings in real time
-        GlanceStore.save(GlanceFeed.make(shown, from: now).real(shift))
-        WidgetCenter.shared.reloadAllTimelines()
+        let widgets = Task.detached(priority: .userInitiated) { [before = leaving] in
+            await before?.value
+            GlanceStore.save(GlanceFeed.make(shown, from: now).real(shift))
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        leaving = widgets
         let running = Activity<TimerAttributes>.activities
         let open = UIApplication.shared.applicationState == .active && ActivityAuthorizationInfo().areActivitiesEnabled
         let wanted = TimerState.of(shown, at: now)?.real(shift)
@@ -27,6 +38,7 @@ enum GlanceSync {
         case .end:
             Task { for activity in running { await activity.end(nil, dismissalPolicy: .immediate) } }
         }
+        return widgets
     }
 
     /// Stale when its estimate runs out: the live timer draws the extra in red from then, without the app.
@@ -62,8 +74,7 @@ struct GlancePreview: View {
                                 .frame(width: 26, height: 26)
                             Text(state.title).font(Look.head(.headline)).lineLimit(1)
                             Spacer()
-                            Text(state.sittingFrom, style: .timer).font(.system(size: 24, weight: .medium, design: .monospaced))
-                                .monospacedDigit().foregroundStyle(Paint.color(state.shade))
+                            TimerCount(from: state.sittingFrom, color: Paint.color(state.shade))
                         }
                         TimerMore(state: state)
                     }
@@ -73,19 +84,19 @@ struct GlancePreview: View {
                 caption("Home Screen")
                 Themed(look: look) {
                     HStack(spacing: 16) {
-                        GlanceEntryView(glance: glance, size: .small).padding(15).frame(width: 170, height: 170)
+                        GlanceEntryView(glance: glance, at: Date(), size: .small).padding(15).frame(width: 170, height: 170)
                             .background(GlanceTheme.leaf(look), in: RoundedRectangle(cornerRadius: 24))
                         Spacer(minLength: 0)
                     }
-                    GlanceEntryView(glance: glance, size: .medium).padding(15).frame(height: 170)
+                    GlanceEntryView(glance: glance, at: Date(), size: .medium).padding(15).frame(height: 170)
                         .background(GlanceTheme.leaf(look), in: RoundedRectangle(cornerRadius: 24))
                 }
                 .accessibilityIdentifier("glance.home")
                 caption("Lock Screen widgets")
                 HStack(spacing: 12) {
-                    GlanceEntryView(glance: glance, size: .round).frame(width: 56, height: 56)
+                    GlanceEntryView(glance: glance, at: Date(), size: .round).frame(width: 56, height: 56)
                         .background(.white.opacity(0.14), in: Circle())
-                    GlanceEntryView(glance: glance, size: .line).padding(10)
+                    GlanceEntryView(glance: glance, at: Date(), size: .line).padding(10)
                         .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
                 }
                 .foregroundStyle(.white).padding(14)

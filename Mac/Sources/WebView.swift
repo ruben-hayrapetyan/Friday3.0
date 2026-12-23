@@ -9,6 +9,8 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     static let shared = Page()
     let view: WKWebView
     private var loaded = false
+    private var early = EarlyActions()
+    private var saving: [ObjectIdentifier: (coming: URL, chosen: URL)] = [:]  // downloads under way
     /// The app has drawn itself: the start's ring can close (`LaunchView`).
     @Published private(set) var shown = false
 
@@ -32,7 +34,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     }
 
     func send(_ action: HostAction) {
-        view.evaluateJavaScript(action.script)
+        for action in early.now(action) { view.evaluateJavaScript(action.script) }
     }
 
     /// The page again from the server, past any cache (3 Nov: "cmd R did nothing"): a deploy's new web app at once.
@@ -68,14 +70,40 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     /// Where a download goes: you choose, starting in Downloads with the name the server gave it.
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
                   completionHandler: @escaping @MainActor (URL?) -> Void) {
+        if Downloads.refused(response) {  // no file came, only why not: saved as if it were your backup until 23 Dec
+            completionHandler(nil)
+            return say(Downloads.notMade)
+        }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedFilename
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.begin { answer in
-            guard answer == .OK, let url = panel.url else { return completionHandler(nil) }
-            try? FileManager.default.removeItem(at: url)  // the panel already asked about replacing it
-            completionHandler(url)
+            guard answer == .OK, let chosen = panel.url, let folder = Downloads.folder(for: chosen) else {
+                return completionHandler(nil)
+            }
+            let coming = folder.appendingPathComponent(chosen.lastPathComponent)
+            self.saving[ObjectIdentifier(download)] = (coming, chosen)
+            completionHandler(coming)
         }
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let (came, chosen) = saving.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        do { try Downloads.keep(came, at: chosen) } catch { say(error.localizedDescription) }
+        Downloads.clear(came)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if let (coming, _) = saving.removeValue(forKey: ObjectIdentifier(download)) { Downloads.clear(coming) }
+        if !Page.interrupted(error) { say(error.localizedDescription) }  // one you canceled needs no word
+    }
+
+    private func say(_ why: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = Downloads.notSaved
+        alert.informativeText = why
+        alert.runModal()
     }
 
     /// `<input type="file">`: the open panel, for the files the page asked for.
@@ -100,6 +128,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
 
     /// Loaded, then drawn: the page's script fills `#root` once React has run, a moment after the load itself.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        for action in early.loaded() { view.evaluateJavaScript(action.script) }
         waitForApp()
     }
 
@@ -162,13 +191,16 @@ struct RootView: View {
             } else {
                 ZStack {
                     if server.state == .ready { WebPage() }
-                    if !opened {
+                    if LaunchView.covers(opened: opened, state: server.state) {
                         LaunchView(state: server.state, slow: server.slow, ready: server.state == .ready && page.shown) {
                             opened = true
                         }
                     }
                 }
             }
+        }
+        .onChange(of: server.state) { _, now in
+            if now != .ready { opened = false }  // the page comes back as it was, opening as it did the first time
         }
         .frame(minWidth: 360, minHeight: 480)  // the website fits any width (web/src/shell/layout.ts)
     }

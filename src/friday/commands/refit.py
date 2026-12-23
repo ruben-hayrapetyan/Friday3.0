@@ -22,7 +22,7 @@ from friday.learn.queries import choose
 from friday.learn.state import StateModel, Week
 from friday.planner.learning import day_versions, learnable
 from friday.planner.snapshot import read_snapshot
-from friday.planner.store import load_settings
+from friday.planner.store import kv_get, load_settings
 
 NOISY = 0.15  # answer noise above which asking stops (§21.4)
 AUTO_STEP = 1.5  # in auto mode a weight moves at most ×1.5 or ÷1.5 a week
@@ -43,15 +43,23 @@ def profile(conn: sqlite3.Connection, user_id: int, status: str | None = None) -
     }
 
 
-def answered(conn: sqlite3.Connection, user_id: int, drag_weight: float) -> tuple[list[Comparison], list[tuple]]:
-    """Every answered comparison and drag as (winner, loser), and their template hours."""
+def answered(
+    conn: sqlite3.Connection, user_id: int, drag_weight: float, since: str = ""
+) -> tuple[list[Comparison], list[tuple]]:
+    """Every answered comparison and drag as (winner, loser), and their template hours; those answered after `since`."""
     out, extras = [], []
-    for r in rows(conn, "SELECT * FROM comparisons WHERE user_id = ? AND answer IN ('a', 'b') ORDER BY id", [user_id]):
+    found = "SELECT * FROM comparisons WHERE user_id = ? AND answer IN ('a', 'b') AND answered_utc > ? ORDER BY id"
+    for r in rows(conn, found, [user_id, since]):
         a, b = json.loads(r["features_a"]), json.loads(r["features_b"])
         win, lose = (a, b) if r["answer"] == "a" else (b, a)
         out.append(Comparison(win["rules"], lose["rules"], drag_weight if r["source"] == "drag" else 1.0))
         extras.append((win.get("templates", {}), lose.get("templates", {})))
     return out, extras
+
+
+def weights_since(conn: sqlite3.Connection, user_id: int) -> str:
+    """When you last started the weights over: they're learned from the answers after it ("" for all of them)."""
+    return kv_get(conn, "learned_weights_since", None, user_id) or ""
 
 
 def ctx_today(settings: dict[str, Any], now_utc: int) -> date:
@@ -72,7 +80,7 @@ def prepare_questions(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, 
     today_count = sum(1 for r in asked if r["asked_utc"] >= start)
     this_week = sum(1 for r in asked if r["asked_utc"] >= format_utc(now_utc - 7 * 1440))
     room = min(learn.questions_per_day - today_count, learn.questions_per_week - this_week)
-    found, _ = answered(conn, user_id, learn.drag_weight)
+    found, _ = answered(conn, user_id, learn.drag_weight, weights_since(conn, user_id))
     rules = learnable(settings)
     if room <= 0 or (noise(found, rules) > NOISY and not anyway):
         return 0
@@ -136,7 +144,7 @@ def refit(ctx: Ctx) -> int | None:
     if learn.weights == "off":
         return None
     rules = learnable(ctx.settings)
-    found, extras = answered(ctx.conn, ctx.user_id, learn.drag_weight)
+    found, extras = answered(ctx.conn, ctx.user_id, learn.drag_weight, weights_since(ctx.conn, ctx.user_id))
     last = profile(ctx.conn, ctx.user_id)
     evidence = {"comparisons": sum(c.weight == 1.0 for c in found), "drags": sum(c.weight != 1.0 for c in found)}
     if last and last["evidence"] and {k: last["evidence"].get(k) for k in evidence} == evidence:

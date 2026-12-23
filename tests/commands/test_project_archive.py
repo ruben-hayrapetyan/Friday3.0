@@ -48,7 +48,8 @@ def test_the_estimate_is_the_steps_lengths_without_the_dropped_ones(app: App) ->
     app.at("2026-11-10T13:00").do("log", id=steps["Draft"], start="2026-11-10T09:00", end="2026-11-10T12:30")
     app.do("project_archive", id=project)
     [finished] = app.do("projects_finished")
-    assert finished["estimate_min"] == 60 + 180 and finished["actual_min"] == 210 and finished["steps"] == 3
+    # its two steps, as the estimate beside it counts them (23 Dec, the audit: "3 steps" beside two steps' hours)
+    assert finished["estimate_min"] == 60 + 180 and finished["actual_min"] == 210 and finished["steps"] == 2
 
 
 # Black box
@@ -105,13 +106,43 @@ def test_something_that_isnt_a_project_is_refused(app: App) -> None:
 def test_finished_counts_your_steps_not_fridays_more_on_step(app: App) -> None:
     """A guard (24 Nov: a test agent saw Finished count an Essay's own "More on" step among its steps; not reproduced
     here): Finished counts your steps, as the Projects page does, not Friday's "More on" step."""
-    from friday.commands.project_steps import REST
-    from friday.planner.store import kv_get
-
     made = app.do("template_apply", template="Essay", title="Seminar paper", hours=6, due="2026-12-10T17:00")["item"]
     mine = [i for i in app.do("items", status="all") if i["parent_id"] == made["id"]]
-    rest = kv_get(app.conn, REST, {}).get(str(made["id"]))
-    yours = [i for i in mine if i["id"] != rest]
+    # by its name: once its hours are all in your steps it's let go, dropped, and no longer kept as the project's (23
+    # Dec: looked for by its number, it was counted among yours here, and in Finished)
+    yours = [i for i in mine if not i["title"].startswith("More on")]
+    assert [i["title"] for i in yours] == ["Outline", "Draft", "Revise"]
     app.do("project_archive", id=made["id"])
     [finished] = app.do("projects_finished")
     assert finished["steps"] == len(yours), (finished["steps"], [i["title"] for i in mine])
+
+
+# 23 Dec, the audit: a finished project opened again kept its finish, so finished again it counted twice: "Done this
+# week" said 2 of one project, and its length was learned twice. Opened again, it's as if it hadn't been finished.
+def test_a_project_finished_twice_is_finished_once(app: App) -> None:
+    project = app.do("add", title="Shelf", preset="Project", duration_min=60)["item"]["id"]
+    app.do("done", id=project)
+    app.do("project_unarchive", id=project)
+    assert app.table("completions") == [] and app.do("stats")["done_this_week"] == 0
+    app.do("done", id=project)
+    assert len(app.table("completions")) == 1 and app.do("stats")["done_this_week"] == 1
+
+
+def test_one_put_away_and_brought_back_keeps_its_steps_finishes(app: App) -> None:
+    project, steps = essay(app)
+    app.do("done", id=steps["Outline"])
+    app.do("project_archive", id=project)
+    app.do("project_unarchive", id=project)
+    assert [c["item_id"] for c in app.table("completions")] == [steps["Outline"]]
+
+
+def test_opened_again_the_app_it_came_from_hears_of_it(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As reopening any to-do says: a Trello card stayed done there while its project was open here."""
+    from friday.commands import items  # noqa: PLC0415
+
+    told: list[tuple[int, str]] = []
+    monkeypatch.setattr(items, "back_to_its_app", lambda ctx, item_id, op: told.append((item_id, op)))
+    project = app.do("add", title="Shelf", preset="Project", duration_min=60)["item"]["id"]
+    app.do("done", id=project)
+    app.do("project_unarchive", id=project)
+    assert told == [(project, "done"), (project, "reopen")]

@@ -48,8 +48,13 @@ describe("a timer's part of a day's column", () => {
     const [morning] = runningSpans(timerLanes({ key: "main", title: "Essay", seconds: 3 * 3600 }, [], 0), toMin(`${MONDAY}T10:00`))
     expect(layout([morning], MONDAY, { startMin: 420, endMin: 1440 }).map((p) => [p.top, p.height])).toEqual([[0, 180]])
   })
-  it("one just started still shows: a minute at least", () => {
+  it("one just started takes the quarter hour it's drawn at, so nothing is laid out under it", () => {
     const [fresh] = runningSpans(timerLanes({ key: "main", title: "Essay", seconds: 5 }, [], 0), toMin(`${MONDAY}T10:00`))
-    expect(layout([fresh], MONDAY, day).map((p) => p.height)).toEqual([1])
+    expect(layout([fresh], MONDAY, day).map((p) => [p.top, p.height])).toEqual([[599, 15]])
+  })
+  it("but none of the next day's, just before midnight", () => {
+    const [late] = runningSpans(timerLanes({ key: "main", title: "Essay", seconds: 5 }, [], 0), toMin(`${MONDAY}T23:57`))
+    expect(layout([late], MONDAY, day).map((p) => [p.top, p.height])).toEqual([[1436, 4]])
+    expect(layout([late], TUESDAY, day)).toEqual([])
   })
 })

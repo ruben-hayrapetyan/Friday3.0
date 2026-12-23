@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from friday.commands.ways import PHRASES
+from friday.commands.ways import PHRASES, ROUNDING
 from tests.system.test_beat_plan_system import TZ, Friday, local
 
 NOW = datetime.now(ZoneInfo(TZ)).replace(second=0, microsecond=0)
@@ -89,8 +89,10 @@ def test_the_current_costs_are_your_plans(friday: Friday, ways: dict[str, Any]) 
 def test_each_way_says_what_it_gains_and_gives_up_by_rule(friday: Friday, ways: dict[str, Any]) -> None:
     current = ways["current"]
     for way in ways["ways"]:
-        moved = {r: way["rule_totals"].get(r, 0) - current.get(r, 0) for r in way["weights"] if r in PHRASES}
-        moved = {r: d for r, d in moved.items() if d}
+        # read at your own weights: a way's points hold the ones it was made with (23 Dec, the audit: beside your plan's
+        # as they were, a way with your very sittings had "Fewer, longer sittings")
+        costs = {r: (current.get(r, 0), way["rule_totals"].get(r, 0) / w) for r, w in way["weights"].items()}
+        moved = {r: b - a for r, (a, b) in costs.items() if r in PHRASES and abs(b - a) > ROUNDING * max(a, b)}
         if not moved:
             assert way["summary"] == "Much the same, arranged differently"
             continue

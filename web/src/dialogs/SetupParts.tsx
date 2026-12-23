@@ -1,8 +1,9 @@
 // The pieces of setup's stage (Setup.tsx, setup.css): choices as rows you tap, a bar of hours you fill, a time with
 // steps either side, and things to bring in. The pictures above them are onboard/Visuals.tsx.
 
-import { type CSSProperties, type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react"
+import { type CSSProperties, type KeyboardEvent, type ReactNode, type Ref, useRef, useState } from "react"
 import { Icon } from "@/components/fr/controls"
+import { useTyped } from "@/components/fr/DayBox"
 import { TimeInput } from "@/components/fr/TimeInput"
 import type { Expect } from "@/lib/ampm"
 import { shift } from "./setupWeek"
@@ -88,36 +89,37 @@ export function Choices<T extends string | number>({ label, choices, value, onPi
   )
 }
 
-/** Another amount, typed: shown when asked for (or when the amount is none of the choices), read as `read` reads it. */
+/** Another amount, typed: shown when asked for (or when the amount is none of the choices), read as `read` reads it, and
+ * yours once it's finished (useTyped: 23 Dec, the audit: "10.5h" was taken as 1 hour at its first key, and the "3" of a
+ * refused "30h" was kept). While it's typed, what's wrong with it is said. */
 export function Other(props: { value: number; picked: boolean; read: (t: string) => number | null; say: (v: number) => string; min: number; max: number; example: string; ask: string; label: string; onPick: (v: number) => void }) {
   const { value, picked, read, say, min, max, example, ask, label, onPick } = props
   const [open, setOpen] = useState(!picked)
-  const [text, setText] = useState(picked ? "" : say(value))
-  const [problem, setProblem] = useState<string | null>(null)
-  useEffect(() => {
-    // a card was chosen, or the other question moved this one: the box follows
-    if (text.trim() && read(text) !== value && !problem) setText(picked ? "" : say(value))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value])
+  const [gave, setGave] = useState<number | null>(null) // the amount typed here last: the box shows it, though a choice has it too
+  const shown = picked && value !== gave ? "" : say(value)
+  const amount = (t: string) => {
+    const v = read(t)
+    return v !== null && v >= min && v <= max ? v : null
+  }
+  const give = (t: string) => {
+    const v = amount(t)
+    if (v === null) return
+    setGave(v)
+    if (v !== value) onPick(v)
+  }
+  const typed = useTyped(shown, give, (t) => amount(t) !== null)
   if (!open)
     return (
       <button type="button" className="st-link st-rise" style={vars({ "--i": 7 })} onClick={() => setOpen(true)}>
         {ask}
       </button>
     )
-  const type = (t: string) => {
-    setText(t)
-    if (!t.trim()) return setProblem(null)
-    const v = read(t)
-    if (v === null) return setProblem(`Type it like ${example}`)
-    if (v < min || v > max) return setProblem(`Between ${say(min)} and ${say(max)}`)
-    setProblem(null)
-    onPick(v)
-  }
+  const text = typed.value.trim()
+  const problem = !text || typed.value === shown || amount(text) !== null ? null : read(text) === null ? `Type it like ${example}` : `Between ${say(min)} and ${say(max)}`
   return (
     <span className="st-other">
-      <input autoFocus={!picked || undefined} value={text} onChange={(e) => type(e.target.value)} placeholder={example} aria-label={label} data-bad={problem ? "" : undefined} />
-      {problem ? <span className="st-problem">{problem}</span> : <span className="st-hours-say">{text.trim() ? "" : "or choose above"}</span>}
+      <input autoFocus={!picked || undefined} placeholder={example} aria-label={label} data-bad={problem ? "" : undefined} {...typed} />
+      {problem ? <span className="st-problem">{problem}</span> : <span className="st-hours-say">{text ? "" : "or choose above"}</span>}
     </span>
   )
 }

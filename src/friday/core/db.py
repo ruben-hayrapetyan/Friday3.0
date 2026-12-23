@@ -73,7 +73,9 @@ def migrate(conn: sqlite3.Connection) -> None:
     if not ran and schema_version(conn):  # a database from before: every file up to its number ran
         ran = {p.name for p in files if number_of(p) <= schema_version(conn)}
         with transaction(conn):
-            conn.executemany("INSERT INTO schema_migrations (name) VALUES (?)", [[name] for name in sorted(ran)])
+            conn.executemany(
+                "INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", [[name] for name in sorted(ran)]
+            )
     for path in files:
         number = number_of(path)
         if path.name not in ran:
@@ -83,14 +85,21 @@ def migrate(conn: sqlite3.Connection) -> None:
             # keys are off for the migration and checked once it is done (SQLite's documented procedure).
             conn.execute("PRAGMA foreign_keys = OFF")
             try:
+                # The database to itself first, then its name: when another Friday ran it while this one waited (the
+                # app and an assistant starting together after an update), the name stops the script before the rest
+                # (23 Dec, the audit). Within the script, as executescript ends any transaction begun before it.
                 conn.executescript(
-                    f"BEGIN;\n{path.read_text()}\nINSERT INTO schema_migrations (name) VALUES ('{path.name}');\n"
-                    f"PRAGMA user_version = {version};\nCOMMIT;"
+                    f"BEGIN IMMEDIATE;\nINSERT INTO schema_migrations (name) VALUES ('{path.name}');\n"
+                    f"{path.read_text()}\nPRAGMA user_version = {version};\nCOMMIT;"
                 )
-            except BaseException:
+            except BaseException as error:
                 # A statement that fails stops the script inside its transaction: none of it is kept (audit, 12 Nov)
                 if conn.in_transaction:
                     conn.execute("ROLLBACK")
+                if isinstance(error, sqlite3.IntegrityError) and one(
+                    conn, "SELECT 1 FROM schema_migrations WHERE name = ?", [path.name]
+                ):
+                    continue
                 raise
             finally:
                 conn.execute("PRAGMA foreign_keys = ON")
@@ -108,6 +117,18 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         conn.execute("ROLLBACK")
         raise
     conn.execute("COMMIT")
+
+
+@contextmanager
+def joined(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Part of the transaction going on, or one of its own when there's none: for what's read, changed and written back
+    whole. Two threads doing that at once lost one's change (23 Dec, the audit: the planner's banner and the job
+    loop's, 167 times in 200)."""
+    if conn.in_transaction:
+        yield conn
+        return
+    with transaction(conn):
+        yield conn
 
 
 def rows(conn: sqlite3.Connection, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:

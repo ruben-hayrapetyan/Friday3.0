@@ -15,7 +15,7 @@ from friday.api.commands import Changed, ItemRef
 from friday.api.views import ArchivedOut
 from friday.commands.fields import require_item
 from friday.commands.registry import Ctx, command, run
-from friday.core.db import rows
+from friday.core.db import rows, transaction
 from friday.core.items import Item
 from friday.core.rows import item_from_row
 from friday.core.time import format_utc, parse_utc
@@ -41,13 +41,30 @@ def archive_pointless(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) 
         )
     ]
     gone = [i for i in found if expires(i, settings)]
-    noted = {k: v for k, v in (kv_get(conn, ARCHIVED, {}, user_id) or {}).items() if recent(v, now_utc)}
+    note(conn, user_id, now_utc)
     for item in gone:
-        run(conn, "drop", {"id": item.id}, now_utc=now_utc, actor="job", user_id=user_id, provisional=False)
-        noted[str(item.id)] = {"title": item.title, "why": why(item), "at": now}
-    if gone or noted != (kv_get(conn, ARCHIVED, {}, user_id) or {}):
-        kv_set(conn, ARCHIVED, noted, user_id)
+        # Said before each goes, and taken back if it can't go (23 Dec, the audit: noted after the last, one failing, or
+        # Friday stopped part way, left those already gone with no word and nothing to bring them back by).
+        said = {str(item.id): {"title": item.title, "why": why(item), "at": now}}
+        note(conn, user_id, now_utc, said)
+        try:
+            run(conn, "drop", {"id": item.id}, now_utc=now_utc, actor="job", user_id=user_id, provisional=False)
+        except Exception:
+            note(conn, user_id, now_utc, gone=str(item.id))
+            raise
     return len(gone)
+
+
+def note(
+    conn: sqlite3.Connection, user_id: int, now_utc: int, more: dict[str, dict] | None = None, gone: str = ""
+) -> None:
+    """The Inbox's notes as they are now (an OK pressed meanwhile stands), with `more`, and without the ones it has said
+    long enough."""
+    with transaction(conn):
+        noted = kv_get(conn, ARCHIVED, {}, user_id) or {}
+        kept = {k: v for k, v in noted.items() if recent(v, now_utc) and k != gone} | (more or {})
+        if kept != noted:
+            kv_set(conn, ARCHIVED, kept, user_id)
 
 
 def recent(note: dict, now_utc: int) -> bool:

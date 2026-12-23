@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
-import { type Bit, minutes, ORDER, shift, sittings, sleepHours, underBar, weekOf, EDGE } from "./setupWeek"
+import { type Bit, freeOf, KEPT, minutes, ORDER, shift, sittings, sleepHours, underBar, weekOf, EDGE } from "./setupWeek"
 
 type Answers = Schemas["SetupInput"]
 
@@ -55,11 +57,31 @@ describe("the week beside setup's questions", () => {
   it("keeps weekday evenings from when they start, and weekend time at the day's end", () => {
     const { bits } = weekOf(ANSWERS, "free")
     expect(of(bits, "free", 1).map((b) => [b.start, b.end])).toEqual([[18 * 60, 20 * 60]])
-    expect(of(bits, "free", 5).map((b) => [b.start, b.end])).toEqual([[minutes("23:30") - 240, minutes("23:30")]])
-    const all = weekOf({ ...ANSWERS, evening_free: 5, weekend_free: 13 }, "free").bits
-    expect(of(all, "free", 2)[0].end).toBe(minutes("23:30")) // all of it: to bedtime
+    expect(of(bits, "free", 5).map((b) => [b.start, b.end])).toEqual([[minutes("19:00"), minutes("23:00")]])
+    const all = weekOf({ ...ANSWERS, evening_free: 5, weekend_free: 13, weekend_wake: "09:30" }, "free").bits
+    expect(of(all, "free", 2)[0].end).toBe(minutes("23:00")) // all of it: to 11pm, where the rule's evening ends
     expect(of(all, "work", 6)).toEqual([]) // a weekend all yours has no work
     expect(of(weekOf({ ...ANSWERS, evening_free: 0, weekend_free: 0 }, "free").bits, "free")).toEqual([])
+  })
+
+  // 23 Dec, the audit: "All of it" was drawn, and counted, from getting up to bed, while Friday's rules keep 10am to
+  // 11pm of a weekend day and an evening until 11pm, so work came at 8am on a Saturday shown as yours.
+  it("calls yours only the hours Friday keeps", () => {
+    const all = { ...ANSWERS, weekend_wake: "07:00", weekend_bedtime: "00:30", bedtime: "00:30", evening_free: 5, weekend_free: 13 }
+    expect(freeOf(all, 5)).toEqual([minutes("10:00"), minutes("23:00")])
+    expect(freeOf(all, 0)).toEqual([minutes("18:00"), minutes("23:00")])
+    expect(freeOf({ ...all, weekend_free: 4, evening_free: 4, evening_from: "20:00" }, 5)).toEqual([minutes("19:00"), minutes("23:00")])
+    expect(freeOf({ ...all, evening_free: 4, evening_from: "20:00" }, 0)).toEqual([minutes("20:00"), minutes("23:00")]) // three hours are left of it
+    expect(freeOf({ ...all, bedtime: "22:00", weekend_bedtime: "22:00", weekend_wake: "11:00" }, 5)).toEqual([minutes("11:00"), minutes("22:00")]) // never past bed, or before you're up
+    expect(freeOf({ ...all, bedtime: "22:00" }, 0)).toEqual([minutes("18:00"), minutes("22:00")])
+    expect(freeOf({ ...all, evening_free: 0, weekend_free: 0 }, 0)).toBeNull()
+  })
+
+  it("keeps the hours the rules have (core/settings.py), whatever they become", () => {
+    const rules = readFileSync(join(__dirname, "../../../src/friday/core/settings.py"), "utf8")
+    const evenings = /name="weekday_evenings"[\s\S]*?"end": "([\d:]+)"/.exec(rules)
+    const weekends = /name="weekends"[\s\S]*?"start": "([\d:]+)", "end": "([\d:]+)"/.exec(rules)
+    expect([minutes(evenings![1]), minutes(weekends![1]), minutes(weekends![2])]).toEqual([KEPT.to, KEPT.from, KEPT.to])
   })
 
   it("shows a heavy day only on the question about it", () => {

@@ -22,8 +22,10 @@ from friday.core import zones as zones_module
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, one, waited
 from friday.core.items import FieldError
+from friday.core.plain import without_links
 from friday.core.settings import minutes_of
 from friday.core.time import (
+    CLOCK,
     clock_set,
     format_local,
     format_utc,
@@ -57,6 +59,8 @@ class Ctx:
     solver: Callable[[str], int | None] | None = None
     # A change that can't move anything planned says so (learned lengths are for new items only): no replan for it.
     plan_unchanged: bool = False
+    # What the command's `work_out` found before the database was taken to write (Spec); None: work it out now.
+    worked: Any = None
 
     @property
     def tz(self) -> str:
@@ -141,17 +145,28 @@ class Spec:
     affects_plan: bool
     summary: str
     logged: bool = True  # False: runs outside the registry's transaction and log (replan writes plans itself)
+    # Its slow part (seconds of planning), run before the database is taken to write and found in `ctx.worked`, so
+    # other clicks don't wait for it (23 Dec, the audit: a tick made while Shove listed the must-dos on a full week
+    # failed after five seconds of waiting).
+    work_out: Callable[[Ctx, Any], Any] | None = None
 
 
 log = logging.getLogger("friday.commands")
 REGISTRY: dict[str, Spec] = {}
 
 
-def command(name: str, *, mutates: bool = True, affects_plan: bool = False, logged: bool = True) -> Callable:
+def command(
+    name: str,
+    *,
+    mutates: bool = True,
+    affects_plan: bool = False,
+    logged: bool = True,
+    work_out: Callable[[Ctx, Any], Any] | None = None,
+) -> Callable:
     def register(fn: Callable) -> Callable:
         hints = get_type_hints(fn)
         summary = (fn.__doc__ or name).strip().splitlines()[0]
-        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged)
+        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged, work_out)
         return fn
 
     return register
@@ -173,12 +188,16 @@ def run(
     idempotency_key: str | None = None,
     provisional: bool = True,
     solver: Callable[[str], int | None] | None = None,
+    zone: str | None = None,
 ) -> CommandResult:
     """Run one command or query, and log it: commands at info with their input, time and outcome, queries at debug.
-    `provisional` adds the executor's quick placement to plan-changing commands."""
+    `provisional` adds the executor's quick placement to plan-changing commands; `zone` is the time zone its times are
+    in, when it isn't Friday's now."""
     started = time.perf_counter()
     try:
-        out = dispatch(conn, name, payload, now_utc, actor, user_id, preview, idempotency_key, provisional, solver)
+        out = dispatch(
+            conn, name, payload, now_utc, actor, user_id, preview, idempotency_key, provisional, solver, zone
+        )
     except FieldError as error:
         log.warning("%s by %s refused: %s", name, actor, error)
         raise
@@ -197,7 +216,9 @@ def run(
         given = payload.model_dump(mode="json", exclude_none=True) if isinstance(payload, BaseModel) else payload or {}
         said = f"C{out.command_id}" if out.command_id is not None else "preview" if preview else "repeat"
         behind = f" (waited {wait:.0f} ms)" if wait >= 50 else ""
-        log.info("%s by %s: %s, %.0f ms%s, %s", name, actor, said, ms, behind, json.dumps(given)[:120])
+        # a link's address is its key: left out before it's cut to length (23 Dec, the audit)
+        shown = without_links(json.dumps(given))[:120]
+        log.info("%s by %s: %s, %.0f ms%s, %s", name, actor, said, ms, behind, shown)
     else:
         log.debug("%s by %s: %.0f ms", name, actor, ms)
     return out
@@ -211,7 +232,8 @@ YOURS_ONLY = frozenset({
     "gmail_app_set", "google_connect", "google_connect_cancel", "google_remove", "google_client_save",
     "local_model_use", "local_model_cancel", "update_start", "update_stop", "import_personal", "terms_accept",
     "integration_connect", "integration_disconnect", "mail_app_set", "mail_app_forget",
-    "update_test_join", "update_test_leave",  # which versions this Friday is offered (H224): yours to choose
+    # which versions this Friday is offered (H224): yours to choose, however you join
+    "update_test_join", "update_test_invite", "update_test_leave",
 })  # fmt: skip
 YOURS_ONLY_SETTINGS = frozenset({"phone", "llm", "webhooks", "google", "gcal", "gmail", "server", "updates", "notify"})
 
@@ -227,9 +249,7 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
     elif name == "settings_set" and given.get("key") in YOURS_ONLY_SETTINGS:
         why = f"the {given.get('key')} setting"
     elif name == "undo" and given.get("command_id") is not None:
-        undone = conn.execute(
-            "SELECT command, input FROM command_log WHERE user_id = ? AND id = ?", [user_id, given["command_id"]]
-        ).fetchone()
+        undone = undone_by(conn, given["command_id"], user_id)
         key = json.loads(undone["input"]).get("key") if undone and undone["command"] == "settings_set" else None
         if undone and (undone["command"] in YOURS_ONLY or key in YOURS_ONLY_SETTINGS):
             why = f"undoing {undone['command']}"
@@ -237,6 +257,16 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
         raise FieldError(
             "command", f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
         )
+
+
+def undone_by(conn: sqlite3.Connection, command_id: int, user_id: int) -> dict[str, Any] | None:
+    """The change an undo of `command_id` is about: of an undo, what that one undid, however many deep (23 Dec, the
+    audit: an assistant undoing your undo of the phone's setting switched the phone on again)."""
+    found = one(conn, "SELECT command, input FROM command_log WHERE user_id = ? AND id = ?", [user_id, command_id])
+    while found is not None and found["command"] == "undo":
+        earlier = json.loads(found["input"])["command_id"]  # always an earlier one, so this ends
+        found = one(conn, "SELECT command, input FROM command_log WHERE user_id = ? AND id = ?", [user_id, earlier])
+    return found
 
 
 # What Friday on your iPhone may change (C94, C144, 9 Dec): quick add, the timer, done, moving or skipping a block,
@@ -260,10 +290,11 @@ PHONE_COMMANDS = frozenset({
 
 
 # What the phone may change of an item: whether it might happen, as its card offers (a to-do's details are edited on
-# the Mac); of an event, also what the Mac's event editor changes: its title, time, place and notes (12 Dec: "you
-# should be able to do the same kinds of event manipulations as mac").
+# the Mac); of an event, also what the Mac's event editor changes: its title, time, place, notes (12 Dec: "you
+# should be able to do the same kinds of event manipulations as mac") and alert, which the phone's editor has had since
+# 21 Dec (23 Dec, the audit: refused here, it took the new title and time saved with it down too).
 PHONE_EDITS = frozenset({"id", "certainty"})
-PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes"}
+PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes", "alert_min"}
 
 
 def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, user_id: int) -> None:
@@ -297,6 +328,7 @@ def dispatch(
     idempotency_key: str | None,
     provisional: bool,
     solver: Callable[[str], int | None] | None,
+    zone: str | None = None,
 ) -> CommandResult:
     spec = REGISTRY.get(name)
     if spec is None:
@@ -306,10 +338,10 @@ def dispatch(
     phone_may(conn, name, inp, actor, user_id)
     if preview and spec.mutates and not spec.logged:  # it can't be rolled back, so a preview would do it (audit)
         raise FieldError("preview", f"{name} can't be previewed: it isn't a change to your plan, so it can't be undone")
-    settings = load_settings(conn, user_id)
+    settings = settings_in(conn, user_id, zone)
     with clock_set(settings["clock"]):  # every sentence it writes for you is on your clock
         if not spec.mutates or not spec.logged:
-            ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, solver=solver)
+            ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, memo=memo_in(zone), solver=solver)
             return CommandResult(command_id=None, result=dump(spec.fn(ctx, inp)))
         if idempotency_key is not None:
             earlier = conn.execute(
@@ -317,10 +349,50 @@ def dispatch(
                 [user_id, idempotency_key],
             ).fetchone()
             if earlier:
-                return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True)
+                return said_before(conn, spec, earlier, user_id)
+        before = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, memo=memo_in(zone))
+        worked = worked_out(before, spec, inp)
         return run_in_transaction(
-            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional
+            conn, spec, inp, settings, now_utc, actor, user_id, preview, idempotency_key, provisional, zone, worked
         )
+
+
+def said_before(conn: sqlite3.Connection, spec: Spec, earlier: sqlite3.Row, user_id: int) -> CommandResult:
+    """The answer to a change sent again: the first one's, in the plan as of now (23 Dec, the audit: with no plan number
+    the phone took any snapshot for one that had the change, and a moved block jumped back until the next plan)."""
+    made = generation(conn, user_id) if spec.affects_plan else None
+    return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True, generation=made)
+
+
+def settings_in(conn: sqlite3.Connection, user_id: int, zone: str | None) -> dict[str, Any]:
+    """Your settings, in `zone` if the change said one: the phone's, as its plan showed (23 Dec, the audit:
+    a Start tapped on the plane at 8:10pm New York time was read as 8:10pm in Vienna, the Mac there before the phone's
+    changes were). Its moments are kept in UTC as any, so only this command reads and says its times on that clock."""
+    settings = load_settings(conn, user_id)
+    if zone is None:
+        return settings
+    return settings | {"time": settings["time"].model_copy(update={"timezone": zone})}
+
+
+def memo_in(zone: str | None) -> dict[str, Any]:
+    """What a command starts out knowing: a zone said isn't worked out from where Friday has been (timer.py)."""
+    return {} if zone is None else {"zones": []}
+
+
+WORK_OUT_TRIES = 3  # a plan that changes while it's worked out: again for the new one, then as it is
+
+
+def worked_out(ctx: Ctx, spec: Spec, inp: BaseModel) -> tuple[int, Any] | None:
+    """What a command works out before it writes, and the plan generation it's for: again when the plan changed
+    meanwhile."""
+    if spec.work_out is None:
+        return None
+    for _ in range(WORK_OUT_TRIES):
+        at = generation(ctx.conn, ctx.user_id)
+        found = spec.work_out(ctx, inp)
+        if generation(ctx.conn, ctx.user_id) == at:
+            break
+    return at, found
 
 
 def run_in_transaction(
@@ -334,6 +406,8 @@ def run_in_transaction(
     preview: bool | Literal["full"],
     idempotency_key: str | None,
     provisional: bool,
+    zone: str | None,
+    worked: tuple[int, Any] | None = None,
 ) -> CommandResult:
     begin_write(conn, spec.name)
     try:
@@ -344,10 +418,17 @@ def run_in_transaction(
         ).fetchone()  # fmt: skip
         if earlier:
             conn.execute("ROLLBACK")
-            return CommandResult(command_id=earlier["id"], result=json.loads(earlier["result"]), repeated=True)
+            return said_before(conn, spec, earlier, user_id)
+        # Read again now that no one else can write (23 Dec, the audit: two rules switched off one after the other while
+        # a plan was being saved both said Saved, and one was on again: each wrote the whole list as it was before it
+        # waited). The clock its sentences use too; `dispatch` puts back the one before.
+        settings = settings_in(conn, user_id, zone)
+        CLOCK.set(settings["clock"])
         before = read_snapshot(conn, now_utc, user_id) if preview == "full" else None  # what it's compared with
         command_id = log_start(conn, spec, inp, now_utc, actor, user_id, None if preview else idempotency_key)
-        ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id)
+        ctx = Ctx(conn, Writer(conn, user_id), now_utc, actor, user_id, settings, command_id, memo=memo_in(zone))
+        if worked is not None and worked[0] == generation(conn, user_id):  # else it's for a plan you no longer have
+            ctx.worked = worked[1]
         written = conn.total_changes
         result = dump(spec.fn(ctx, inp))
         made = None
@@ -375,9 +456,24 @@ def run_in_transaction(
         if conn.in_transaction:  # a full preview's solve fails after its rollback: its own error, not "no transaction"
             conn.execute("ROLLBACK")
         raise
+    if spec.name != "undo":  # what's done again by taking back a change was told when it was first done
+        from friday.commands.telling import tell_done  # noqa: PLC0415 (it reads items by this module)
+
+        try:
+            tell_done(ctx)
+        except Exception:  # the change is saved: said as done, not as failed
+            log.exception("telling what %s finished", spec.name)
     out = CommandResult(command_id=command_id, result=result, provisional=ghosts, generation=made)
     out._placing = placing
     return out
+
+
+def as_tried(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """A change's input as it's tried, or kept from What if. A shove there asks nothing: what it would make late is
+    what the try says, so it's made as "Shove anyway" (23 Dec, the audit: asking first, it cleared nothing, and that
+    read as "Fits: nothing gets later" and was kept as nothing)."""
+    asks = name == "shove" and payload.get("decision", "ask") == "ask"
+    return payload | {"decision": "shove_anyway"} if asks else payload
 
 
 def tried[T](
@@ -394,7 +490,7 @@ def tried[T](
     spec = REGISTRY.get(name)
     if spec is None or not spec.mutates or not spec.logged:
         raise FieldError("command", f"{name!r} isn't a change Friday can try")
-    inp = spec.input_type.model_validate(payload)
+    inp = spec.input_type.model_validate(as_tried(name, payload))
     settings = load_settings(conn, user_id)
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -442,7 +538,8 @@ def tried_many[T, S](
             else:
                 conn.execute(f"SAVEPOINT tried_{n}")
                 try:
-                    inp = spec.input_type.model_validate(resolve(payload, done) if resolve else payload)
+                    given = as_tried(name, payload)
+                    inp = spec.input_type.model_validate(resolve(given, done) if resolve else given)
                     writer = Writer(conn, user_id)
                     command_id = log_start(conn, spec, inp, now_utc, "you", user_id, None)
                     spec.fn(Ctx(conn, writer, now_utc, "you", user_id, settings, command_id), inp)
@@ -474,7 +571,8 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     Tue 1 Dec. The solve was compared with the saved plan however old: one made before the day turned over had a
     horizon a day shorter, and work leaning as late as its pacing allows spread into the new day. A pace that changes
     nothing said the same, so the preview showed the day passing as the pace's doing."""
-    from friday.commands.whatif import planned_from, without  # noqa: PLC0415 (a command module, made with this registry)
+    from friday.commands.owners import named, owner_of  # noqa: PLC0415 (command modules, made with this registry)
+    from friday.commands.whatif import planned_from, without  # noqa: PLC0415
 
     conn = ctx.conn
     was = without(ctx, before)
@@ -483,9 +581,11 @@ def full_preview(ctx: "Ctx", before: Snapshot, snapshot: Snapshot) -> ChangeOut:
     titles = {item.id: item.title for item in snapshot.items}
 
     def title(item_id: int) -> str:
-        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot.
-        found = titles.get(item_id) or load_item(conn, item_id, snapshot.user_id)
-        return found if isinstance(found, str) else found.title if found else f"T{item_id}"
+        # An item the previewed command dropped is in the database again after the rollback, not in the snapshot; one
+        # it makes is only in the snapshot. Said with whose it is, as everywhere (commands/owners.py).
+        found = load_item(conn, item_id, snapshot.user_id)
+        name = titles.get(item_id) or (found.title if found else f"T{item_id}")
+        return named(name, owner_of(ctx, found)) if found else name
 
     return change_list(plan.report, rule_totals, ctx.tz, title, was.report.get("late_hours", {}))
 

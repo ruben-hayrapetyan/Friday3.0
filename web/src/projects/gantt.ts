@@ -56,3 +56,13 @@ export function ahead(minutes: number): string {
   const [n, unit] = hours < 24 ? [hours, "hour"] : [Math.round(minutes / 1440), "day"]
   return `${n} ${unit}${n === 1 ? "" : "s"}`
 }
+
+/** When a project finishes against its due: "3 days before it's due", "the day it's due", "after it's due". A finish
+ * that's only a day (work past the plan's detailed days) ends with that day, or at the due when that's the day (23 Dec,
+ * the audit: read as its midnight, a finish on Sunday was "2 days before" a due on Monday 11:59pm). */
+export function finishWords(finish: string, due: string): string {
+  const timed = finish.length > 10
+  if (timed ? toMin(finish) > toMin(due) : finish > due.slice(0, 10)) return "after it's due"
+  const slack = toMin(due) - (timed ? toMin(finish) : Math.min(toMin(due), toMin(`${finish}T23:59`)))
+  return slack ? `${ahead(slack)} before it's due` : "the day it's due"
+}

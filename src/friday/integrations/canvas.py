@@ -2,7 +2,9 @@
 token you make in Canvas (Account → Settings → New access token), as a Bearer token.
 
 Your answers (10 Nov): what comes in is anything in Canvas's planner with a due date (assignments, quizzes, graded
-discussions) from four weeks back to six months ahead, not yet submitted or ticked, each with its course and points;
+discussions) from four weeks back to six months ahead, not yet submitted or ticked, each with its course and points
+(one already in Friday is asked after for as long as it's open: 23 Dec, the audit: four weeks late it left the days
+asked for and was marked done, never handed in);
 finishing one in Friday ticks it in Canvas's own To Do ("mark as done", which only you see; nothing is submitted),
 and submitting or ticking it in Canvas is done here. And the API takes over assignments from the Canvas calendar
 feed: that feed keeps bringing course events, but no longer its assignments (commands/fetching.py), and one it
@@ -12,15 +14,16 @@ import json
 import os
 import re
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, ClassVar, Literal
 from urllib.parse import urlsplit
 
 from friday.core.db import rows
-from friday.integrations.base import Caps, ConnectorError, Http, Remote, Transport
+from friday.integrations.base import Caps, ConnectorError, Here, Http, Remote, Transport
 
 KINDS = ("assignment", "quiz", "discussion_topic")
 BACK, AHEAD = timedelta(days=28), timedelta(days=183)
+LONGEST = timedelta(days=365)  # one later than this is no longer asked after: it stays as it is
 HOST = re.compile(r"^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$")
 
 
@@ -47,6 +50,7 @@ class Canvas:
     name: ClassVar[str] = "Canvas"
     caps: ClassVar[Caps] = Caps(two_way=True, lengths=False, kind="Assignment", late_ok=False)
     fields: ClassVar[tuple[str, ...]] = ("site",)
+    here: Here | None = None
 
     def __init__(self, token: str, config: dict[str, Any] | None = None, transport: Transport = None,
                  now: datetime | None = None):  # fmt: skip
@@ -84,10 +88,21 @@ class Canvas:
         return found
 
     def read(self) -> list[Remote]:
-        start, end = (self.now - BACK).date().isoformat(), (self.now + AHEAD).date().isoformat()
-        planned = self.paged("/planner/items", {"start_date": start, "end_date": end})
-        self.items = {external_id(i): i for i in planned if i.get("plannable_type") in KINDS and due_of(i)}
+        now, known = (self.here.now, self.here.known) if self.here else (self.now, {})
+        late = [date.fromisoformat(d[:10]) - timedelta(days=1) for d in known.values() if d]  # a day aside for zones
+        start = max((now - LONGEST).date(), min([(now - BACK).date(), *late])).isoformat()
+        self.asked = start, (now + AHEAD).date().isoformat()
+        planned = self.paged("/planner/items", {"start_date": start, "end_date": self.asked[1]})
+        # one whose due was taken away: only if it's in Friday already, to take it away there too
+        self.items = {external_id(i): i for i in planned
+                      if i.get("plannable_type") in KINDS and (due_of(i) or external_id(i) in known)}  # fmt: skip
         return [remote(i, self.site) for i in self.items.values() if not done(i)]
+
+    def unsaid(self, missing: set[str]) -> set[str]:
+        """Those with no due, or one outside the days asked for: Canvas's planner doesn't say what became of them."""
+        known = self.here.known if self.here else {}
+        start, end = self.asked
+        return {i for i in missing if not start < (known.get(i) or "")[:10] < end}
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         kind, plannable = external_id.split(":", 1)
@@ -116,11 +131,24 @@ class Canvas:
                 conn, "SELECT 1 FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source["id"], ext]
             ):
                 continue
-            conn.execute(
-                f"UPDATE raw_inputs SET source_id = ?, external_id = ?, content_hash = '', status = 'new' "
-                f"WHERE source_id IN ({marks}) AND (external_id = ? OR external_id LIKE ?)",
-                [source["id"], ext, *feeds, f"event-assignment-{assignment}", f"event-assignment-{assignment}#%"],
+            # The feed added twice brought it twice (23 Dec, the audit: both given this one place, every read of Canvas
+            # failed): the one in your plan becomes this one's, else the newest; the other is only no longer read.
+            brought = rows(
+                conn,
+                "SELECT r.id, EXISTS (SELECT 1 FROM suggestions s JOIN items i ON i.id = s.item_id "
+                "WHERE s.raw_input_id = r.id AND s.status = 'accepted' AND i.status = 'todo') AS yours "
+                f"FROM raw_inputs r WHERE r.source_id IN ({marks}) AND (r.external_id = ? OR r.external_id LIKE ?) "
+                "ORDER BY yours DESC, r.id DESC",
+                [*feeds, f"event-assignment-{assignment}", f"event-assignment-{assignment}#%"],
             )
+            for r in brought[:1]:
+                conn.execute(
+                    "UPDATE raw_inputs SET source_id = ?, external_id = ?, content_hash = '', status = 'new' "
+                    "WHERE id = ?",
+                    [source["id"], ext, r["id"]],
+                )
+            for r in brought[1:]:
+                conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [r["id"]])
 
 
 def is_canvas_feed(config: str | None, host: str | None) -> bool:

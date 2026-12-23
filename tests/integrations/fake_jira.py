@@ -101,9 +101,10 @@ HARNESS = Harness(
     token="ATATT-stand-in-not-a-real-token",  # not shaped like a real one: no scanner takes it for a leak
     fake=FakeJira,
     add=lambda fake, title, due=None, minutes=None: fake.add(title, due),
-    move=lambda fake, issue, due: fake.issues[issue].update(duedate=due[:10]),
+    move=lambda fake, issue, due: fake.issues[issue].update(duedate=due and due[:10]),
     rename=lambda fake, issue, title: fake.issues[issue].update(summary=title),
     finish=lambda fake, issue: fake.issues[issue].update(status="done"),
+    open_again=lambda fake, issue: fake.issues[issue].update(status="todo"),
     is_done=lambda fake, issue: fake.issues[issue]["status"] == "done",
     two_way=True,
     lengths=False,

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from friday.core.items import FieldError
 from friday.planner.snapshot import sleep_facts
 from friday.planner.store import load_settings
 from tests.commands.helpers import WEEKDAY_SLEEP, WEEKEND_SLEEP, App, new_app
@@ -116,6 +117,33 @@ def test_a_nap_and_a_bedtime_from_new_york_edited_since_are_edited_on_their_own_
     app.do("sleep_mark_edit", id=night["bed_id"], at="2026-10-16T23:45")
     night = next(n for n in app.do("sleep", weeks=2)["nights"] if n["date"] == "2026-10-16")
     assert (night["bed"], night["slept_min"], night["zone"]) == ("2026-10-16T23:45", 465, NY)
+
+
+def test_a_time_missing_from_a_night_elsewhere_is_filled_in_on_that_nights_clock(tmp_path: Path) -> None:
+    """24 Dec (the audit): the 8am you got up at in New York, filled in from Los Angeles, was saved as 8am there, so the
+    night was three hours longer; and it's shown, moved and removed on that clock too."""
+    app = new_app(tmp_path, now="2026-10-16T18:00")
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    app.at("2026-10-16T23:00")
+    app.do("sleep_mark", kind="bed")
+    app.at("2026-10-19T09:00")
+    app.do("settings_set", key="time", value={"timezone": LA, "horizon_days": 7})
+    said = app.do("sleep_mark", kind="up", at="2026-10-17T08:00", zone=NY)
+    assert "8am" in said["message"]
+    night = lambda: next(n for n in app.do("sleep", weeks=2)["nights"] if n["date"] == "2026-10-16")  # noqa: E731
+    assert (night()["bed"], night()["up"], night()["slept_min"]) == ("2026-10-16T23:00", "2026-10-17T08:00", 540)
+    assert night()["zone"] == NY
+    app.do("sleep_mark_edit", id=night()["up_id"], at="2026-10-17T08:30")
+    assert (night()["up"], night()["slept_min"]) == ("2026-10-17T08:30", 570)
+    assert "8:30am" in app.do("sleep_mark_remove", id=night()["up_id"])["message"]
+
+
+def test_a_zone_that_isnt_one_is_refused(tmp_path: Path) -> None:
+    app = new_app(tmp_path, now="2026-10-17T09:00")
+    app.do("settings_set", key="sleep_tracking", value={"on": True})
+    with pytest.raises(FieldError):
+        app.do("sleep_mark", kind="up", at="2026-10-17T08:00", zone="New York")
+    assert app.table("sleep_marks") == []
 
 
 TOKYO = "Asia/Tokyo"

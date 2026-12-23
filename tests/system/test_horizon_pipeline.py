@@ -1,7 +1,8 @@
 """The Projects page's horizon (tests/features.toml: horizon), the whole pipeline: a real `fridayd serve` on the real
 clock, its worker planning each change. The load ahead (`load`) read week by week against the plan and the work added;
-a project's step made "any time" (`step_any_time`) and back, each read back through `projects`, the plan and what's
-late. The next hours are kept awake whatever the time (sleep starts 14 hours from now)."""
+a project's step made "any time" (`step_any_time`) and back, what waits for a step let go on without it
+(`go_on_without`), each read back through `projects`, the plan and what's late. The next hours are kept awake whatever
+the time (sleep starts 14 hours from now)."""
 
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
@@ -164,3 +165,33 @@ def test_a_step_waits_for_two_steps_above_it_over_http(friday: Friday, paper: di
     friday.c("step_waits", id=last, after=[order[-2]])  # just the step above: the chain as it was
     (project,) = [p for p in friday.q("projects") if p["item"]["id"] == paper["project"]]
     assert project["waits"][str(last)] == [order[-2]] and project["any_time"] == []
+
+
+def test_what_waits_for_a_step_goes_on_without_it_over_http(friday: Friday, paper: dict) -> None:
+    """23 Dec: the Inbox's "Let them go on without it", through a real server: the step right after it waits for
+    nothing, the ones below keep their own waits, the plan no longer holds it back, and where nothing waits it's
+    refused."""
+
+    def waits() -> dict[str, list[int]]:
+        (project,) = [p for p in friday.q("projects") if p["item"]["id"] == paper["project"]]
+        return project["waits"]
+
+    (project,) = [p for p in friday.q("projects") if p["item"]["id"] == paper["project"]]
+    first, second, *below = [c["id"] for c in project["children"] if c["parent_id"] == paper["project"]]
+    titles = {c["id"]: c["title"] for c in project["children"]}
+    before = waits()
+    assert before[str(second)] == [first]
+    said = friday.c("go_on_without", id=first)
+    assert said["message"] == f"{titles[second]} goes on without {titles[first]}"
+    after = waits()
+    assert not after.get(str(second))
+    assert [after[str(s)] for s in below] == [before[str(s)] for s in below]
+    planned(friday)
+    friday.until(
+        lambda: (
+            (free := blocks_of(friday, second))
+            and (late := blocks_of(friday, first))
+            and min(b["start"] for b in free) < min(b["start"] for b in late)
+        )
+    )
+    assert refused(friday, "go_on_without", id=below[-1])["field"] == "id"

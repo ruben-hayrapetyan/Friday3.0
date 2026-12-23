@@ -13,10 +13,12 @@ import { type CommandInput, query } from "@/api/client"
 import { useAreas, useSettings } from "@/hooks/queries"
 import { FitLine } from "@/components/Fit"
 import { Icon } from "@/components/fr/controls"
-import { type Read, readFields, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
-import { dur, when } from "@/lib/format"
+import { useToast } from "@/components/Toasts"
+import { before, notAdded, type Read, readFields, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
+import { dur, startWhen, when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
+import { ADD_BOX } from "./focusAdd"
 import { DuePicker, LengthPicker, ListPicker, type Repeat, RepeatPicker, repeatLabel } from "./Pickers"
 import type { AddHint } from "@/now/instant"
 
@@ -68,7 +70,12 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   // What the AI read, when you asked it, stands in for the grammar's reading until the line changes.
   const parsed = readFields(ai.fields ?? reading?.fields ?? {})
   const unread = !!reading && !reading.spans.length && text.trim().split(/\s+/).length > 2 && !ai.fields
-  const hint = useRef<AddHint>({}) // what was read of the line being sent: its stand-in's title and due
+  // A repeat or a day in the line that Friday doesn't know (23 Dec, the audit: "gym every blue moon" was added once with
+  // nothing said), until you set that field yourself. The parser's other notes are on the chips already.
+  const unsaid = [...(manual.repeat ? [] : ["a repeat Friday knows"]), ...("due" in manual ? [] : ["a day Friday knows"])]
+  const unknown = ai.fields ? undefined : reading?.warnings.find((w) => unsaid.some((words) => w.includes(words)))
+  const hint = useRef<AddHint & { start?: string | null }>({}) // what was read of the line being sent: its stand-in's title and due, or its time
+  const toast = useToast()
   const add = useAdd(() => hint.current)
   const presets = usePresets()
   const areas = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
@@ -84,6 +91,12 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   const set = (change: Manual) => {
     mine.current = { ...mine.current, ...change }
     setManual(mine.current)
+  }
+  /** A line that wasn't added, back in the box with what you set for it (23 Dec, the audit: its chips were gone). */
+  const putBack = (line_: string, manual: Manual) => {
+    setText((now) => before(line_, now))
+    set(manual)
+    line.current?.focus()
   }
   const reset = () => {
     mine.current = {}
@@ -120,16 +133,17 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     reset()
     line.current?.focus()
     sending.current = false
-    hint.current = {}
+    hint.current = { start: parsed.start }
     if (!anyway && !("due" in manual) && !manual.repeat && !longTerm) {
       // The line as read now, not the reading of a moment ago: "pset due today" and a quick Enter has a due.
       let title: string | null = null
       const read = fields
         ? readFields(fields)
         : await query("parse", { text: sent }).then((p) => ((title = typeof p.fields?.title === "string" ? p.fields.title : null), readFields(p.fields ?? {})), () => parsed)
-      hint.current = { title, due: read.due }
-      // No due: back in the box to ask, unless you've gone on to the next line (it's added as it is, not lost)
-      if (!read.due && !read.every && !(line.current?.value ?? "").trim()) {
+      hint.current = { title, due: read.due, start: read.start }
+      // No due: back in the box to ask, unless you've gone on to the next line (it's added as it is, not lost). A time of
+      // its own needs none: it's on your calendar then (23 Dec, the audit: "call mom sat 3pm" was asked its due)
+      if (!read.due && !read.every && !read.start && !(line.current?.value ?? "").trim()) {
         setText(sent)
         mine.current = manual
         setManual(manual)
@@ -137,7 +151,11 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
       }
     }
     const out = await add(body)
-    if (!out) return setText((now) => (now.trim() ? now : sent))
+    if (!out) {
+      // back in the box; another line typed there meanwhile stays, and this one is a click away
+      if ((line.current?.value ?? "").trim()) return toast(notAdded(sent, () => putBack(sent, manual)))
+      return putBack(sent, manual)
+    }
     if (out.result.item) onAdded(out.result.item.id)
   }
 
@@ -151,12 +169,13 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   const chips: { field: Field; icon?: string; swatch?: string; text: string; tip: string; manual: boolean }[] = [
     { field: "preset", icon: "shapes", text: preset ?? "Kind", tip: "What sort of work", manual: "preset" in manual },
     { field: "area", swatch: area ? color(area) : undefined, icon: area ? undefined : "tag", text: area ?? "No tag", tip: "What it belongs to", manual: "area" in manual },
-    { field: "due", icon: "flag", text: due ? `Due ${when(due, today)}` : "No due date", tip: "When it's due", manual: "due" in manual },
+    { field: "due", icon: !due && parsed.start ? "calendar-blank" : "flag", text: due ? `Due ${when(due, today)}` : parsed.start ? `${startWhen(parsed.start, today)}, on your calendar` : "No due date", tip: "When it's due", manual: "due" in manual },
     { field: "length", icon: "clock", text: length ? dur(length) : "Length: Friday guesses", tip: "How long it takes", manual: "duration_min" in manual },
     { field: "repeat", icon: "repeat", text: repeatLabel(repeat), tip: "How often it comes back", manual: !!manual.repeat },
   ]
   const field = (
     <input
+      {...(fill.preset || fill.area ? {} : { [ADD_BOX]: "" })} // not a section's own: what you add may be any kind
       ref={(el) => {
         line.current = el
         inputRef?.(el)
@@ -167,7 +186,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
       onBlur={() => setFocused(false)}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.preventDefault(), submit())
-        if (e.key === "Escape") (text ? (setText(""), reset()) : e.currentTarget.blur())
+        if (e.key === "Escape") (open ? setOpen(null) : text ? (setText(""), reset()) : e.currentTarget.blur())
       }}
       placeholder={placeholder ?? "Add a to-do, the way you’d say it"}
       aria-label={placeholder ?? "Add a to-do"}
@@ -204,7 +223,11 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
         ))}
       </div>
       {open && (
-        <div style={{ marginLeft: compact ? 24 : 28, padding: "10px 12px", borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--color-text) 7%, transparent)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div
+          // Escape in it closes it, back to the line (23 Dec, the audit: the due's box swallowed the key)
+          onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(null), line.current?.focus())}
+          style={{ marginLeft: compact ? 24 : 28, padding: "10px 12px", borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--color-text) 7%, transparent)", display: "flex", flexDirection: "column", gap: 8 }}
+        >
           <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>{chips.find((c) => c.field === open)?.tip}</span>
           {open === "preset" && <ListPicker options={presets.map((p) => ({ value: p as string | null, label: p }))} value={preset} onPick={(v) => (set({ preset: v }), setOpen(null))} />}
           {open === "area" && (
@@ -250,6 +273,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
           <FitLine command="add" input={payload() as Record<string, unknown>} compact={compact} />
         </div>
       )}
+      {unknown && <div style={{ paddingLeft: compact ? 24 : 28, fontSize: 12, color: "var(--color-neutral-300)" }}>{unknown}</div>}
       {(unread || ai.fields || ai.error) && (
         <div style={{ paddingLeft: compact ? 24 : 28, display: "flex", gap: 8, alignItems: "center", fontSize: 12 }}>
           {ai.fields ? (
@@ -257,11 +281,21 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
               <Icon name="sparkle" /> The AI read this line. Add to keep it.
             </span>
           ) : (
-            unread && (
-              <button className="fr-link" onClick={ai.ask} disabled={ai.busy}>
-                <Icon name="sparkle" /> {ai.busy ? "Asking…" : "Ask AI to read this"}
+            unread &&
+            (ai.busy ? (
+              <>
+                <span className="tnum" style={{ color: "var(--color-neutral-400)" }}>
+                  <Icon name="sparkle" /> Asking… {ai.seconds}s
+                </span>
+                <button className="fr-link" onClick={ai.stop} title="Stop waiting">
+                  Stop
+                </button>
+              </>
+            ) : (
+              <button className="fr-link" onClick={ai.ask}>
+                <Icon name="sparkle" /> Ask AI to read this
               </button>
-            )
+            ))
           )}
           {ai.error && <span style={{ color: "var(--fr-due)" }}>{ai.error}</span>}
         </div>
@@ -310,5 +344,5 @@ function givenFor(field: Field, fill: { preset?: string; area?: string }): boole
 
 function parsedFor(field: Field, parsed: Read): boolean {
   const key = ({ preset: "preset", area: "area", due: "due", length: "duration_min", repeat: "every" } as const)[field]
-  return parsed[key] != null
+  return parsed[key] != null || (field === "due" && parsed.start != null)
 }

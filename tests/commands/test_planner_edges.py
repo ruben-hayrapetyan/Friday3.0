@@ -110,7 +110,10 @@ def test_a_save_that_fails_halfway_leaves_no_plan_and_no_open_transaction(app: A
 
 
 def test_a_replan_a_newer_plan_beat_says_it_was_skipped(app: App) -> None:
-    out = app.full("replan", provisional=False, solver=lambda reason: None)
+    """On the server a plan that was beaten is answered with the newer one; without it, this is said."""
+    app.do("replan")
+    app.conn.execute("UPDATE plans SET generation = generation + 100")  # saved by another Friday while this one planned
+    out = app.full("replan", provisional=False)
     assert (out.result["status"], out.result["message"]) == ("skipped", "A newer plan was already saved")
 
 

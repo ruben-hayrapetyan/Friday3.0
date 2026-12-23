@@ -5,6 +5,7 @@ import Foundation
 enum HostAction: Equatable {
     case newEvent
     case newTodo
+    case notAdded(String, why: String)  // a link's to-do Friday didn't take: back in the add box, with the reason
     case search
     case askClaude
     case today, previous, next
@@ -20,7 +21,7 @@ enum HostAction: Equatable {
     var name: String {
         switch self {
         case .newEvent: return "newEvent"
-        case .newTodo: return "newTodo"
+        case .newTodo, .notAdded: return "newTodo"
         case .search: return "search"
         case .askClaude: return "ask"
         case .today: return "today"
@@ -46,15 +47,40 @@ enum HostAction: Equatable {
         case .go(let path): return path
         case .join(let invite): return invite
         case .openDrawer: return "open"
+        case .notAdded(let text, _): return text
         default: return nil
         }
     }
 
+    private var why: String? {
+        if case .notAdded(_, let why) = self { return why }
+        return nil
+    }
+
     /// The JavaScript that sends this action to the page.
     var script: String {
-        let detail: [String: String] = argument.map { ["action": name, "argument": $0] } ?? ["action": name]
+        let detail = ["action": name, "argument": argument, "why": why].compactMapValues { $0 }
         let json = (try? JSONSerialization.data(withJSONObject: detail, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         return "window.dispatchEvent(new CustomEvent('friday:host', { detail: \(json) }))"
+    }
+}
+
+/// What's asked before the page has loaded waits for it: a friday:// link that started Friday was asked of a page still
+/// empty, and lost (23 Dec). From then on the page keeps what comes before it can do it (web/src/shell/host.ts).
+struct EarlyActions {
+    private var waiting: [HostAction]? = []
+
+    /// What to ask of the page now: this, or nothing yet.
+    mutating func now(_ action: HostAction) -> [HostAction] {
+        guard waiting != nil else { return [action] }
+        waiting?.append(action)
+        return []
+    }
+
+    /// The page has loaded: what waited for it.
+    mutating func loaded() -> [HostAction] {
+        defer { waiting = nil }
+        return waiting ?? []
     }
 }

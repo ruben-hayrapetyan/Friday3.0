@@ -65,15 +65,25 @@ class TickTick:
 
     def read(self) -> list[Remote]:
         out: list[Remote] = []
+        self.notes = set()  # a list of notes, and a note in a list of tasks, aren't to-dos (23 Dec, the audit)
         for project in [{"id": INBOX, "name": "Inbox"}, *self.projects()]:
+            if project.get("kind") == "NOTE":
+                self.notes.add(str(project["id"]))
+                continue
             data = self.http.json("GET", f"/project/{project['id']}/data")
             tasks = (data or {}).get("tasks") if isinstance(data, dict) else None
             if not isinstance(tasks, list):
                 raise ConnectorError(
                     "answer", f"TickTick's “{project.get('name')}” came back in a shape Friday doesn't know"
                 )
-            out += [remote(t, project) for t in tasks if t.get("status", 0) == 0]
+            here = [(remote(t, project), t.get("kind") == "NOTE") for t in tasks if t.get("status", 0) == 0]
+            self.notes |= {r.external_id for r, note in here if note}
+            out += [r for r, note in here if not note]
         return out
+
+    def unsaid(self, missing: set[str]) -> set[str]:
+        """Notes brought in before they were left out: not done."""
+        return {i for i in missing if i in self.notes or i.split("/", 1)[0] in self.notes}
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         project, task = external_id.split("/", 1)

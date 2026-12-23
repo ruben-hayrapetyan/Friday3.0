@@ -166,7 +166,7 @@ def test_early_morning_counts_as_the_previous_planning_day() -> None:
     assert fields["due_local"] == "2026-10-19T23:59"
 
 
-from hypothesis import given  # noqa: E402
+from hypothesis import example, given  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from friday.core.quickadd import format_line  # noqa: E402
@@ -202,6 +202,8 @@ OPTIONAL_TOKENS = st.sampled_from(
 )
 
 
+@example(["read"], ["#cs1110", "sat 3pm 45m", "#psych", "+reading", "at sat 9am for 90m"])  # 23 Dec: two times
+@example(["plan"], ["/goal", "1.5h", "sat 3pm 45m", "at sat 9am for 90m"])  # the first a window, by its length
 @given(st.lists(TITLE_WORDS, min_size=1, max_size=3), st.lists(OPTIONAL_TOKENS, max_size=5, unique=True))
 def test_parse_format_parse_is_stable(title: list[str], tokens: list[str]) -> None:
     first = parse(" ".join(title + tokens), NOW, areas=AREAS, presets=DEFAULT_PRESETS).fields

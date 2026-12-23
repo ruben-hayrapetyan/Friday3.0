@@ -23,6 +23,9 @@ export function useUpdates() {
     queryKey: KEY,
     queryFn: () => query("update_status"),
     refetchInterval: (q) => (q.state.data && BUSY.has(q.state.data.state) ? 1000 : false),
+    // with the window closed too ("You can close this and keep working"): this page hands the update over once it's here,
+    // and stopping while hidden left it waiting for the next time you opened Friday, to restart in front of you (23 Dec)
+    refetchIntervalInBackground: true,
   })
 }
 
@@ -69,9 +72,10 @@ export function pastedInvite(typed: string): string | null {
 /** What joining or leaving shows before the server answers (UI-PRINCIPLES 2: every click shows its result at once). */
 function optimistic(status: UpdateStatus, name: Act, input: Record<string, unknown>): UpdateStatus | null {
   if (name === "update_test_leave") return { ...status, test_user: null, versions: (status.versions ?? []).filter((v) => !v.test) }
-  if (name === "update_test_invite") return { ...status, state: "checking", test_user: { code: null, name: null, known: null, device: true } }
+  const state = status.state === "ready" || status.state === "downloading" ? status.state : "checking" // a look leaves those
+  if (name === "update_test_invite") return { ...status, state, test_user: { code: null, name: null, known: null, device: true } }
   const code = name === "update_test_join" ? testCode(String(input.code ?? "")) : null
-  return code ? { ...status, state: "checking", test_user: { code, name: null, known: null, device: false } } : null
+  return code ? { ...status, state, test_user: { code, name: null, known: null, device: false } } : null
 }
 
 /** "You're a test user, as Ana", "Checking your code…" ("Joining…" with an invite), or that the site doesn't know it. */
@@ -143,8 +147,10 @@ export function lookedAgo(at: string | null | undefined, now: Date): string {
   if (minutes < 1) return "Looked just now"
   if (minutes < 60) return `Looked ${minutes} minute${minutes === 1 ? "" : "s"} ago`
   const hours = Math.round(minutes / 60)
-  if (hours < 24) return `Looked ${hours} hour${hours === 1 ? "" : "s"} ago`
-  const days = Math.round(hours / 24)
+  // by the calendar, as people count them (23 Dec, the audit: 35 hours, two nights ago, was "yesterday")
+  const date = (d: Date) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000)
+  const days = date(now) - date(then)
+  if (hours < 24 || days < 1) return `Looked ${hours} hour${hours === 1 ? "" : "s"} ago`
   if (days === 1) return "Looked yesterday"
   if (days < 7) return `Looked ${days} days ago`
   const day = new Date(then.getTime() - then.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) // this machine's date
@@ -164,15 +170,17 @@ export function macMessage(status: UpdateStatus): { update: "install" | "atQuit"
 
 type Bridge = { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }
 
-/** In the Mac app, a ready update is handed over once: it restarts into it now, or swaps it in when you quit. */
+/** In the Mac app, a ready update is handed over once: it restarts into it now, or swaps it in when you quit. Not ready
+ * any more, it's dropped: you stopped being a test user and it was the test users', or a newer one is out (23 Dec, the
+ * audit: a test version still went in, after "You keep the version you have"). */
 export function useSwapWhenReady(status: UpdateStatus | undefined): void {
   const told = useRef<string | null>(null)
   useEffect(() => {
-    const message = status && macMessage(status)
-    if (!message || !inMacApp()) return
-    const said = `${message.update} ${message.app}`
+    if (!status || !inMacApp()) return
+    const message = macMessage(status)
+    const said = message && `${message.update} ${message.app}`
     if (told.current === said) return
     told.current = said
-    ;(window as unknown as Bridge).webkit?.messageHandlers?.friday?.postMessage(message)
+    ;(window as unknown as Bridge).webkit?.messageHandlers?.friday?.postMessage(message ?? { update: "none" })
   }, [status])
 }

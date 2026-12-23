@@ -1,0 +1,32 @@
+{
+ "was": "the plan was lost, 23 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "add",
+   "input": {
+    "title": "Pack lunch",
+    "area": "Home",
+    "preset": "Project",
+    "due": "2026-11-04T10:15"
+   }
+  },
+  {
+   "plan": [
+    {
+     "do": "undo",
+     "input": {
+      "command_id": {
+       "made": [
+        0,
+        "command_log",
+        0
+       ]
+      }
+     }
+    }
+   ],
+   "look": true
+  }
+ ]
+}

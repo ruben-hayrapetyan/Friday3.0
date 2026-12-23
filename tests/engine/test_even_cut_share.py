@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from friday.core.time import GridSpec, make_grid
 from friday.engine.allocator import AllocatorInput, AllocDay, day_capacities
 from friday.engine.problem import EngineItem
 from friday.planner.even_cut import (
@@ -222,3 +223,39 @@ def test_random_exams_get_a_share_that_fits_and_none_bigger_would(seed: int) -> 
         assert needed <= max(0.0, left) + 1e-9, (seed, k)
         tight.append(needed >= max(0.0, left) - 1e-6)
     assert share == 1.0 or any(tight), seed  # below all of it, some exam has no room for more
+
+
+ON = {"rules": [SimpleNamespace(type="even_cut", enabled=True)]}
+
+
+def locked(one: EngineItem, units: int) -> EngineItem:
+    one.locked = frozenset(range(units))
+    one.allowed_set = frozenset(range(1000))
+    return one
+
+
+def with_grid(*items: EngineItem) -> SimpleNamespace:
+    return SimpleNamespace(
+        items={i.key: i for i in items}, grid=make_grid(0, GridSpec("UTC", horizon_days=14), 14 * DAY)
+    )
+
+
+def test_prep_you_locked_is_never_cut_below_that_and_the_others_share_whats_left() -> None:
+    """23 Dec, the audit: 30 hours of prep of which 16 were locked was cut to 14, so the locks were broken up and said
+    not to have been kept."""
+    math, chem = locked(prep("math", 100, 5), 60), prep("chem", 100, 5)
+    p, a = with_grid(math, chem), alloc([20] * 5, [math, chem])  # about 100 units free for 200 of prep
+    found = cut_evenly(ON, p, a)
+    assert found is not None and (math.need, chem.need) == (60, sum(caps([20] * 5)) - 60)
+
+
+def test_a_lock_smaller_than_the_share_changes_nothing() -> None:
+    math, chem = locked(prep("math", 100, 5), 20), prep("chem", 100, 5)
+    cut_evenly(ON, with_grid(math, chem), alloc([20] * 5, [math, chem]))
+    assert math.need == chem.need == sum(caps([20] * 5)) // 2
+
+
+def test_locks_beyond_what_is_free_leave_the_others_nothing_but_a_quarter_hour() -> None:
+    math, chem = locked(prep("math", 100, 5), 100), prep("chem", 100, 5)
+    cut_evenly(ON, with_grid(math, chem), alloc([10] * 5, [math, chem]))
+    assert (math.need, chem.need) == (100, 1)

@@ -39,26 +39,51 @@ enum Telling {
         return ("New in your Inbox", tell.count == 1 ? first.title : "\(tell.count) new things")
     }
 
-    /// An event's banner: its title; when it starts and where ("1pm · Baker 200"; an all-day one, "Thu, all day").
+    /// Whether there's anything to tell: only then is the system's question about notifications worth asking (23 Dec,
+    /// the audit: it came up as Friday first opened, among its other questions).
+    static func asks(_ said: Said) -> Bool {
+        (said.inbox && !said.waiting.isEmpty) || !said.events.isEmpty
+    }
+
+    /// An event's banner: its title; when it starts and where ("1pm · Baker 200"; an all-day one, "Thu, all day"). One
+    /// told on another day names the event's: "Fri 1pm", or "Oct 23, 1pm" from a week off, when a weekday would read as
+    /// a nearer one (23 Dec, the audit: a day before, it said "1pm", as if today).
     static func banner(_ e: Event, clock: String) -> (title: String, body: String) {
-        let when = e.allDay == true ? "\(weekday(e.start)), all day" : time(e.start, clock: clock)
+        let off = days(from: e.at, to: e.start), far = off >= 7
+        let time = time(e.start, clock: clock)
+        let when = e.allDay == true ? "\(far ? date(e.start) : weekday(e.start)), all day"
+            : far ? "\(date(e.start)), \(time)" : off == 0 ? time : "\(weekday(e.start)) \(time)"
         let place = e.location.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
         return (e.title, place.isEmpty ? when : "\(when) · \(place)")
     }
 
     /// What changes among the alerts waiting with the system: those no longer wanted (gone, moved, its alert changed)
     /// taken away, the new ones added; the rest left as they wait.
-    static func reschedule(_ events: [Event], waiting: [String]) -> (remove: [String], add: [Event]) {
+    static func reschedule(_ events: [Event], clock: String, waiting: [String]) -> (remove: [String], add: [Event]) {
+        let id = { (e: Event) in Telling.id(e, clock: clock) }
         let wanted = Set(events.map(id))
         let ours = waiting.filter { $0.hasPrefix("friday.event.") }
         return (ours.filter { !wanted.contains($0) }, events.filter { !waiting.contains(id($0)) })
     }
 
-    /// The id its alert goes by: the event and its moment, so one moved is a new one and the old is taken away.
-    static func id(_ e: Event) -> String { "friday.event.\(e.id).\(e.at)" }
+    /// The id its alert goes by: the event, its moment and what it says, so one moved, renamed or in another room (23
+    /// Dec, the last audit: its alert still said the old) is a new one and the old is taken away. "at": it waits for its
+    /// moment; those from before waited for a time on the clock on the wall, so they're set again.
+    static func id(_ e: Event, clock: String) -> String {
+        let banner = banner(e, clock: clock)
+        return "friday.event.at.\(e.id).\(e.at).\(banner.title).\(banner.body)"
+    }
 
     /// When it alerts.
     static func moment(_ e: Event) -> Date? { ISO8601DateFormatter().date(from: e.at) }
+
+    /// That moment as the system waits for it, in UTC and saying so: parts without a zone ring by the clock on the wall
+    /// wherever the phone is then, hours off after a flight (23 Dec, the audit).
+    static func parts(_ at: Date) -> DateComponents {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.dateComponents([.timeZone, .year, .month, .day, .hour, .minute, .second], from: at)
+    }
 
     /// "1pm", "1:30pm", or "13:00" on a 24-hour clock (Friday's Clock setting).
     static func time(_ local: String, clock: String) -> String {
@@ -70,13 +95,31 @@ enum Telling {
     }
 
     /// "Thu", for a local date or time.
-    static func weekday(_ local: String) -> String {
+    static func weekday(_ local: String) -> String { said(local, "EEE") }
+
+    /// "Oct 23".
+    static func date(_ local: String) -> String { said(local, "MMM d") }
+
+    /// How many days the second's date is after the first's, each a local date or time.
+    static func days(from: String, to: String) -> Int {
+        guard let from = day(from), let to = day(to) else { return 0 }
+        return Int((to.timeIntervalSince(from) / 86400).rounded())
+    }
+
+    private static func said(_ local: String, _ how: String) -> String {
+        guard let day = day(local) else { return "" }
+        let f = formatter
+        f.dateFormat = how
+        return f.string(from: day)
+    }
+
+    private static func day(_ local: String) -> Date? { formatter.date(from: String(local.prefix(10))) }
+
+    private static var formatter: DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyy-MM-dd"
-        guard let day = f.date(from: String(local.prefix(10))) else { return "" }
-        f.dateFormat = "EEE"
-        return f.string(from: day)
+        return f
     }
 }

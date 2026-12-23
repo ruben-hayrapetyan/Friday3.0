@@ -197,17 +197,19 @@ describe("the add line", () => {
     await user.click(within(repeat()).getByRole("button", { name: "Once" }))
     expect(within(repeat()).getByText("Once.")).toBeTruthy()
     // Days: Monday, then Wednesday, then Monday off again.
-    await user.click(within(repeat()).getByRole("button", { name: "M" }))
-    await user.click(within(repeat()).getByRole("button", { name: "W" }))
+    await user.click(within(repeat()).getByRole("button", { name: "Monday" }))
+    await user.click(within(repeat()).getByRole("button", { name: "Wednesday" }))
     expect(within(repeat()).getByText("Every Mon, Wed.")).toBeTruthy()
+    // said by name, and which are on (23 Dec, the audit: "T, T" and a color)
+    expect(within(repeat()).getAllByRole("button", { name: /day$/, pressed: true }).map((b) => b.getAttribute("aria-label"))).toEqual(["Monday", "Wednesday"])
     expect(chip("How often it comes back").textContent).toBe("Every Mon, Wed")
-    await user.click(within(repeat()).getByRole("button", { name: "M" }))
+    await user.click(within(repeat()).getByRole("button", { name: "Monday" }))
     expect(within(repeat()).getByText("Every Wed.")).toBeTruthy()
     await user.click(within(repeat()).getByRole("button", { name: "After 5 times" }))
     expect(within(repeat()).getByText("Every Wed, 5 times.")).toBeTruthy()
     await user.click(within(repeat()).getByRole("button", { name: "Never" }))
     expect(within(repeat()).getByText("Every Wed.")).toBeTruthy()
-    await user.click(within(repeat()).getByRole("button", { name: "W" }))
+    await user.click(within(repeat()).getByRole("button", { name: "Wednesday" }))
     expect(within(repeat()).getByText("Once.")).toBeTruthy()
     // Times a week: Friday picks the days.
     await user.click(within(repeat()).getByRole("button", { name: "3× a week" }))
@@ -232,6 +234,30 @@ describe("the add line", () => {
     await user.keyboard("{Enter}")
     const sent = await waitForSent("add")
     expect(sent.body).toMatchObject({ text: "water plants", every: "rrule:FREQ=WEEKLY;COUNT=10", per_window: 2 })
+  })
+
+  // 23 Dec, the audit: "gym every blue moon" was added once, and "essay due flurbday 5pm" as an event today at 5pm,
+  // neither with a word about it.
+  it("says what of the line Friday doesn't know, until it's put right or set by its chip", async () => {
+    const { user } = await todo()
+    const line = screen.getByLabelText("Add anything else…")
+    await user.type(line, "gym every blue moon ~1h")
+    expect(await screen.findByText("“every blue” isn't a repeat Friday knows, so it won't repeat")).toBeTruthy()
+    await user.click(chip("How often it comes back"))
+    await user.click(within(panel("How often it comes back")).getByRole("button", { name: "Every month" }))
+    expect(screen.queryByText(/Friday knows/)).toBeNull()
+    await user.keyboard("{Escape}")
+    await user.clear(line)
+    await user.type(line, "essay due flurbday 5pm")
+    expect(await screen.findByText("“flurbday” isn't a day Friday knows, so it has no due")).toBeTruthy()
+    await user.clear(line)
+    // 23 Dec, after the audit: this was an event today at 7pm
+    await user.type(line, "party feb 30 7pm")
+    expect(await screen.findByText("“feb 30” isn't a day Friday knows, so it's left in the title")).toBeTruthy()
+    await user.clear(line)
+    await user.type(line, "essay due friday, 2h")
+    await waitFor(() => expect(chip("When it's due").textContent).toMatch(/^Due /))
+    expect(screen.queryByText(/Friday knows/)).toBeNull()
   })
 
   it("clears the line with Escape, and a second Escape leaves it", async () => {

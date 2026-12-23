@@ -8,6 +8,7 @@ from friday.commands.decisions import lock_cost
 from friday.commands.registry import Ctx, command
 from friday.core.db import one, rows
 from friday.core.items import FieldError
+from friday.core.plain import DETAILS
 from friday.planner.service import replan as solve_and_save
 from friday.planner.store import kv_get
 
@@ -19,6 +20,9 @@ def replan(ctx: Ctx, inp: Empty) -> ReplanOutput:
     reason = f"replan by {ctx.actor}"
     if ctx.solver is not None:
         plan_id = ctx.solver(reason)
+        if plan_id is None:  # 23 Dec, the audit: a failed one was said as "A newer plan was already saved"
+            said = f"Friday couldn't make a new plan just now, so the plan it had stays: {DETAILS}."
+            return ReplanOutput(plan_id=None, status="failed", message=said)
     else:
         plan_id = solve_and_save(ctx.conn, ctx.now_utc, ctx.user_id, warm=True, reason=reason)
     if plan_id is None:

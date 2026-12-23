@@ -116,11 +116,26 @@ def test_a_token_endpoint_that_cant_be_reached_or_answers_a_page_is_said(monkeyp
     with pytest.raises(ConnectorError, match="couldn't reach Microsoft To Do to sign in") as said:
         oauth.trade(microsoft.TODO, renew)
     assert said.value.problem == "down"
-    page = httpx.MockTransport(lambda request: httpx.Response(502, text="<html>Bad gateway</html>"))
+    page = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>Sign in to this Wi-Fi</html>"))
     monkeypatch.setitem(oauth.TRANSPORTS, "microsoft_todo", page)
     with pytest.raises(ConnectorError, match="answered the sign-in with something Friday can't read") as said:
         oauth.trade(microsoft.TODO, renew)
     assert said.value.problem == "answer" and REFRESH not in str(said.value)
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(502, text="<html>Bad gateway</html>"), httpx.Response(503, json={"error": "server_error"}),
+    httpx.Response(429, json={"error": "slow_down"}),
+])  # fmt: skip
+def test_the_token_endpoint_having_trouble_is_an_outage_not_a_sign_in_to_renew(
+    monkeypatch: pytest.MonkeyPatch, answer: httpx.Response
+) -> None:
+    """23 Dec, the audit: only an outage lets what waits to be sent wait on, and none asks you to sign in again. A
+    gateway's 502 page was said as an answer Friday can't read, which used up the tries of a to-do ticked meanwhile."""
+    monkeypatch.setitem(oauth.TRANSPORTS, "microsoft_todo", httpx.MockTransport(lambda request: answer))
+    with pytest.raises(ConnectorError, match="Microsoft To Do is having trouble") as said:
+        oauth.trade(microsoft.TODO, {"grant_type": "refresh_token", "refresh_token": REFRESH})
+    assert said.value.problem == "down" and REFRESH not in str(said.value)
 
 
 def test_kept_tokens_that_cant_be_read_say_to_sign_in_again() -> None:

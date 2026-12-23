@@ -104,3 +104,47 @@ def test_it_counts_how_many_finished_things_were_timed(app: App) -> None:
     app.do("done", id=ticked)  # checked off without a time
     out = app.do("insights", weeks=4)
     assert (out["done"], out["timed"]) == (2, 1)
+
+
+# 23 Dec, the audit: a thesis timed for 3 hours and not finished yet read "0 h of work recorded" beside a heat map
+# showing those hours: the number counted only things finished, the map everything recorded. One reading for both.
+def test_the_hours_recorded_are_the_ones_the_map_shows_finished_or_not(app: App) -> None:
+    thesis = app.do("add", title="Thesis", preset="Assignment", duration_min=600, due="2026-10-30T17:00")["item"]["id"]
+    app.do("start", id=thesis)
+    app.at("2026-10-19T12:00").do("stop")
+    out = app.do("insights", weeks=4)
+    assert (out["done"], out["hours"]) == (0, 3.0)
+    assert sum(map(sum, out["heat"])) == 180
+    app.do("done", id=thesis)
+    assert app.do("insights", weeks=4)["hours"] == 3.0  # and once, when it's finished
+
+
+def test_time_said_when_ticking_it_off_counts_once_beside_what_was_timed(app: App) -> None:
+    essay, email = assignment(app, "Essay"), assignment(app, "Email")
+    app.at("2026-10-19T12:00").do("log", id=essay, start="2026-10-19T09:00", end="2026-10-19T10:00")
+    app.do("done", id=essay, actual_min=150)  # an hour of it timed
+    app.do("done", id=email, actual_min=30)
+    out = app.do("insights", weeks=4)
+    assert out["hours"] == 3.0 and sum(map(sum, out["heat"])) == 60
+
+
+def test_hours_recorded_leave_out_meals_breaks_and_the_weeks_before(app: App) -> None:
+    app.do("series_add", title="Lunch", preset="Routine", every="day", release_offset_min=450, due_offset_min=630,
+           min_min=15, ideal_min=30, max_min=60)  # fmt: skip
+    essay = assignment(app, "Essay")
+    lunch = next(r["id"] for r in app.table("items") if r["title"] == "Lunch")
+    app.at("2026-10-19T15:00")
+    app.do("log", id=essay, start="2026-10-19T09:00", end="2026-10-19T10:30")
+    app.do("log", id=lunch, start="2026-10-19T12:00", end="2026-10-19T13:00")
+    assert app.do("insights", weeks=2)["hours"] == 1.5
+    app.at("2026-11-20T15:00")
+    assert app.do("insights", weeks=2)["hours"] == 0 and app.do("insights", weeks=12)["hours"] == 1.5
+    app.do("vacation_add", name="Fall break", start="2026-10-19", end="2026-10-19")
+    assert app.do("insights", weeks=12)["hours"] == 0
+
+
+def test_two_things_timed_at_once_count_each_as_this_week_does(app: App) -> None:
+    for title in ("PS1", "PS2"):
+        item = assignment(app, title)
+        app.at("2026-10-19T12:00").do("log", id=item, start="2026-10-19T09:00", end="2026-10-19T10:00")
+    assert app.do("insights", weeks=4)["hours"] == 2.0

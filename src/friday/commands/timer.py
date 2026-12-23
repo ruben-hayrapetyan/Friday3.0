@@ -8,7 +8,7 @@ Now bar shows first; the others run alongside it, and each gets the whole time i
 import time
 from datetime import UTC, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from friday.api.commands import TimerOut
 from friday.commands.fields import require_item
@@ -17,6 +17,7 @@ from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import EPOCH, clock_time, format_utc, parse_local, parse_utc, to_utc
+from friday.planner.timed import background_ids, sittings_between, timed_over
 
 
 def write_progress(
@@ -42,6 +43,23 @@ def write_progress(
     )
 
 
+def drop_assumed(ctx: Ctx, lo: int, hi: int, all_of_it: bool = False) -> None:
+    """What the night assumed done between two moments, where what you timed says otherwise: a block of the timed task,
+    or one mostly under other things you timed (§8 rule 1, planner/timed.py). 23 Dec: work timed on the phone while the
+    Mac slept came in after the night had closed that day, and counted beside what was assumed of it. `all_of_it`:
+    nothing is assumed any more (your setting)."""
+    sittings = sittings_between(ctx.conn, ctx.user_id, lo - 1440, hi + 1440, ctx.now_utc)
+    background = background_ids(ctx.conn, ctx.user_id)
+    for r in rows(
+        ctx.conn,
+        "SELECT * FROM progress WHERE user_id = ? AND source = 'assumed' AND start_utc < ? AND end_utc > ?",
+        [ctx.user_id, format_utc(hi), format_utc(lo)],
+    ):
+        span = parse_utc(r["start_utc"]), parse_utc(r["end_utc"])
+        if all_of_it or timed_over(r["item_id"], *span, sittings, background) is not None:
+            ctx.db.delete("progress", {"id": r["id"]})
+
+
 MAX_AT_ONCE = 3  # things timed at once: laundry and the dishwasher while you read
 
 
@@ -63,42 +81,71 @@ def on_the_wall_clock(ctx: Ctx) -> bool:
     return ctx.now_utc == int(time.time() // 60)
 
 
-TAP_LATE_S = 60  # a Start tapped this long before its command came counts from the tap
+def now_seconds(ctx: Ctx) -> float:
+    """Now as seconds since 1970, to the second when it can be."""
+    return time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
 
 
-def started_text(ctx: Ctx, at: str | None = None) -> str:
-    """Now, to the second when it can be: a timer that ticked only in whole minutes looked dead for a minute. Or when
-    you tapped Start (`at`, local): a minute or more before its command came, from then (18 Dec); never more than a
-    day back. A tap that seems later than now is now: the phone's clock runs a little apart from this one (19 Dec: such
-    Starts were refused, and the phone took them back); a time you chose later than now is refused."""
-    if at:
-        now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
-        tapped = tapped_seconds(ctx, at)
-        if chosen(at) and tapped > now + 5:
-            raise FieldError("at", "that's later than now")
-        if now - tapped > 86_400:
-            raise FieldError("at", "that's more than a day ago")
-        if now - tapped >= TAP_LATE_S:
-            return datetime.fromtimestamp(tapped, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if on_the_wall_clock(ctx):
-        return datetime.fromtimestamp(time.time(), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return format_utc(ctx.now_utc)
+def begun_seconds(timer: dict[str, Any]) -> float:
+    """When a timer was started, as seconds since 1970."""
+    return (datetime.fromisoformat(timer["start_utc"]).replace(tzinfo=None) - EPOCH).total_seconds()
 
 
-def tapped_minute(ctx: Ctx, at: str | None) -> int | None:
-    """When a stop said it was (`at`, local), as UTC minutes, or None for now: a phone's tap, to the second, a minute or
-    more before its command came, counts from the tap, and within the minute from now (18 Dec); a time to the minute
-    (the Mac's "Forgot to stop?") as said. A tap never more than a day back; one that seems later than now is now (19
-    Dec: the clocks differ, it wasn't tapped in the future)."""
-    if not at:
+TAP_LATE_S = 60  # a tap made this long before its command came counts from the tap
+TAP_AHEAD_S = 5 * 60  # a phone's clock may run this far ahead of this one: such a tap is now, not another hour's
+
+
+def tapped(ctx: Ctx, at: str | None) -> float | None:
+    """When a phone's tap was (`at`, local, to the second), as seconds since 1970: a minute or more before its command
+    came, from the tap, and within the minute None, for now (18 Dec). One that seems later than now is now (19 Dec: the
+    clocks differ, it wasn't tapped in the future). However long ago (23 Dec, the audit: with the Mac shut for a
+    weekend, everything tapped was refused as "more than a day ago", and a timer stopped on Friday ran until Monday)."""
+    if not at or chosen(at):
         return None
-    if chosen(at):
-        return parse_utc(ctx.utc(at, "at"))
-    now = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
-    tapped = tapped_seconds(ctx, at)
-    if now - tapped > 86_400:
+    when = tapped_seconds(ctx, at)
+    return None if now_seconds(ctx) - when < TAP_LATE_S else when
+
+
+def start_said(ctx: Ctx, at: str | None) -> float | None:
+    """When a Start said it was, as seconds since 1970, or None for now: a phone's tap, or a time you chose, by now and
+    within the last day."""
+    if not chosen(at):
+        return tapped(ctx, at)
+    when = parse_utc(ctx.utc(at or "", "at")) * 60
+    if when > now_seconds(ctx) + 5:
+        raise FieldError("at", "that's later than now")
+    if now_seconds(ctx) - when > 86_400:
         raise FieldError("at", "that's more than a day ago")
-    return None if now - tapped < TAP_LATE_S else int(tapped // 60)
+    return when if now_seconds(ctx) - when >= TAP_LATE_S else None
+
+
+def started_text(ctx: Ctx, begun: float | None = None) -> str:
+    """When a timer begins, as stored: `begun`, else now, to the second when it can be (a timer that ticked only in
+    whole minutes looked dead for a minute)."""
+    if begun is None and not on_the_wall_clock(ctx):
+        return format_utc(ctx.now_utc)
+    return datetime.fromtimestamp(now_seconds(ctx) if begun is None else begun, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def stop_said(ctx: Ctx, at: str | None, timer: dict[str, Any] | None) -> float | None:
+    """When a Stop said it was, as seconds since 1970, or None for now: a phone's tap, or a time you chose to the minute
+    ("Forgot to stop?"), after the timer's start, as many whole minutes later as you said."""
+    if not chosen(at) or timer is None:
+        return tapped(ctx, at)
+    ended, began = parse_utc(ctx.utc(at or "", "at")), parse_utc(timer["start_utc"])
+    if ended <= began:
+        raise FieldError("at", f"must be after you started, at {clock_time(ctx.local(timer['start_utc']))}")
+    if ended > ctx.now_utc:
+        raise FieldError("at", "must not be later than now")
+    return begun_seconds(timer) + (ended - began) * 60
+
+
+def done_said(ctx: Ctx, at: str | None) -> float | None:
+    """When a Done said it was, as seconds since 1970, or None for now: a phone's tap, or a time you chose, by now."""
+    if not at or not chosen(at):
+        return tapped(ctx, at)
+    when = parse_utc(ctx.utc(at, "at")) * 60
+    return when if now_seconds(ctx) - when >= TAP_LATE_S else None
 
 
 def chosen(at: str | None) -> bool:
@@ -110,8 +157,8 @@ def moment_said(ctx: Ctx, local: str | None, field: str = "at") -> int:
     """When a meal, nap or sleep tap was, as UTC minutes: a phone's tap from then when it came a minute or more later,
     else now (18 Dec); a time you chose as said, never later than now; none, now."""
     if local and not chosen(local):
-        minute = tapped_minute(ctx, local)
-        return ctx.now_utc if minute is None else minute
+        when = tapped(ctx, local)
+        return ctx.now_utc if when is None else int(when // 60)
     moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
     if moment > ctx.now_utc + 5:
         raise FieldError(field, "that's later than now")
@@ -123,6 +170,10 @@ def moment_in(ctx: Ctx, local: str, zone: str, field: str = "at") -> int:
     shows it (19 Dec: a New York lunch edited from Los Angeles was read on Los Angeles' clock, three hours off); never
     later than now."""
     try:
+        ZoneInfo(zone)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise FieldError("zone", f"{zone!r} isn't a time zone like America/New_York") from error
+    try:
         moment = to_utc(parse_local(local), zone)
     except ValueError as error:
         raise FieldError(field, f"{local!r} isn't a time like 2026-10-19T08:50") from error
@@ -132,19 +183,26 @@ def moment_in(ctx: Ctx, local: str, zone: str, field: str = "at") -> int:
 
 
 def tapped_seconds(ctx: Ctx, at: str) -> float:
-    """A local time, `2026-10-19T08:50` or to the second, in your zone, as seconds since 1970."""
-    for shape in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
-        try:
-            return datetime.strptime(at, shape).replace(tzinfo=ZoneInfo(ctx.tz)).timestamp()
-        except ValueError:
-            continue
-    raise FieldError("at", f"{at!r} isn't a time like 2026-10-19T08:50")
+    """A phone's tap, a local time to the second, as seconds since 1970. It says no zone, so it's read on the clock
+    Friday had when it was tapped, the latest moment it can have been (23 Dec, the audit: a Start tapped at 1pm in Los
+    Angeles, read once Friday had moved to New York, began three hours early; and in the hour that comes twice as the
+    clocks go back, a tap was always read as the first)."""
+    try:
+        said = datetime.strptime(at, "%Y-%m-%dT%H:%M:%S")
+    except ValueError as error:
+        raise FieldError("at", f"{at!r} isn't a time like 2026-10-19T08:50:05") from error
+    latest = now_seconds(ctx) + TAP_AHEAD_S
+    readings = [
+        (zone, said.replace(tzinfo=ZoneInfo(zone), fold=fold).timestamp())
+        for zone in {ctx.tz, *(z for _, z in ctx.zones)}
+        for fold in (0, 1)
+    ]
+    could_be = [when for zone, when in readings if when <= latest and ctx.zone_at(int(when // 60)) == zone]
+    return max(could_be, default=said.replace(tzinfo=ZoneInfo(ctx.tz)).timestamp())
 
 
 def elapsed_seconds(ctx: Ctx, timer: dict[str, Any]) -> int:
-    start_s = (datetime.fromisoformat(timer["start_utc"]).replace(tzinfo=None) - EPOCH).total_seconds()
-    now_s = time.time() if on_the_wall_clock(ctx) else ctx.now_utc * 60
-    return max(0, int(now_s - start_s))
+    return max(0, int(now_seconds(ctx) - begun_seconds(timer)))
 
 
 def timer_out(ctx: Ctx, timer: dict[str, Any], message: str = "") -> TimerOut:
@@ -153,6 +211,7 @@ def timer_out(ctx: Ctx, timer: dict[str, Any], message: str = "") -> TimerOut:
         item_id=timer["item_id"],
         title=shown(ctx, require_item(ctx, timer["item_id"])),
         started=ctx.local(timer["start_utc"]),
+        began=f"{datetime.fromtimestamp(begun_seconds(timer), UTC):%Y-%m-%dT%H:%M:%SZ}",
         minutes=seconds // 60,
         elapsed_s=seconds,
         message=message,
@@ -165,10 +224,22 @@ def ran(seconds: int) -> str:
     return f"{m} min {s} s" if m and s else f"{m} min" if m else f"{s} s"
 
 
-def stop_timer(ctx: Ctx, at: int | None = None, item_id: int | None = None) -> TimerOut:
+def stop_when_done(ctx: Ctx, item_id: int, when: float | None) -> None:
+    """The timer on something now done stops with it, any other goes on: when it was ticked off (`when`, seconds since
+    1970; None, now), or now if it began after that (on the Mac, before the phone's Done came)."""
+    timer = running(ctx, item_id)
+    if timer is None:
+        return
+    stop_timer(ctx, None if when is None or when < begun_seconds(timer) else when, item_id)
+
+
+def stop_timer(ctx: Ctx, at: float | None = None, item_id: int | None = None) -> TimerOut:
     """Write a running session as `timer` progress (to the nearest minute; under `shortest_sitting_min`, nothing)
     and clear its timer: `item_id`'s, else the one started last; the others go on. `at`: when you really stopped,
-    earlier than now (28 Oct: a timer left running counted, and taught Friday, hours you didn't work)."""
+    earlier than now, as seconds since 1970 (28 Oct: a timer left running counted, and taught Friday, hours you didn't
+    work). To the second, so a Start taken back within its minute ends with nothing counted (23 Dec, the audit: it was
+    refused as not after the start, and the timer went on); before the start, it was started again since, and goes
+    on."""
     timer = running(ctx, item_id)
     if timer is None:
         said = "No timer running" if item_id is None else f"T{item_id} isn't being timed"
@@ -176,17 +247,17 @@ def stop_timer(ctx: Ctx, at: int | None = None, item_id: int | None = None) -> T
     seconds = elapsed_seconds(ctx, timer)
     start = parse_utc(timer["start_utc"])
     if at is not None:
-        if at <= start:
+        if at < begun_seconds(timer):
             raise FieldError("at", f"must be after you started, at {clock_time(ctx.local(timer['start_utc']))}")
-        if at > ctx.now_utc:
-            raise FieldError("at", "must not be later than now")
-        seconds = min(seconds, (at - start) * 60)
+        seconds = min(seconds, int(at - begun_seconds(timer)))
     minutes = round(seconds / 60)
     shortest = ctx.settings["planner"].shortest_sitting_min
     counts = seconds >= shortest * 60  # 4 min 40 s is under five, though it rounds to it
     if counts:
         write_progress(ctx, timer["item_id"], minutes, "timer", start, start + minutes)
     ctx.db.delete("timer", {"user_id": ctx.user_id, "item_id": timer["item_id"]})
+    if counts:
+        drop_assumed(ctx, start, start + minutes)
     title = shown(ctx, require_item(ctx, timer["item_id"]))
     said = f"{minutes} min" if counts else f"{ran(seconds)}, too short to count (under {shortest} min)"
     return TimerOut(

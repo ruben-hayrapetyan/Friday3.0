@@ -275,6 +275,39 @@ def test_the_phone_moves_and_edits_events_and_moves_and_locks_work_as_the_mac_do
     assert any((b["start"], b["pinned"]) == ("2026-10-20T08:00", "locked") for b in pinned)
 
 
+@pytest.mark.parametrize(
+    ("change", "alert"),
+    [
+        ({"alert_min": 30}, 30),
+        ({"alert_min": None}, None),
+        ({"alert_min": 60, "title": "Lab (room 204)", "start": "2026-10-19T15:00", "end": "2026-10-19T17:00"}, 60),
+        # All-day switched on in the phone's editor changes a usual alert by itself, to the day before at 9am
+        ({"alert_min": 900, "start": "2026-10-20T00:00", "end": "2026-10-21T00:00"}, 900),
+    ],
+)
+def test_the_phone_changes_an_events_alert(app: App, change: dict, alert: int | None) -> None:
+    """23 Dec, the audit: the phone's event editor has an Alert row, and the Mac refused it with everything else saved
+    beside it ("That's done in Friday on your Mac, not on your phone"). A to-do has no alert to change there."""
+    phone = as_phone(app)
+    lab = next(r["id"] for r in app.table("items") if r["title"] == "Lab")
+    out = phone.do("edit", id=lab, **change)["item"]
+    assert out["alert_min"] == alert and out["title"] == change.get("title", "Lab")
+    with pytest.raises(FieldError, match="not on your phone"):
+        phone.do("edit", id=item_id(app, "Essay"), alert_min=30)
+
+
+def test_a_change_sent_twice_says_which_plan_it_is_in(app: App) -> None:
+    """23 Dec, the audit: the second answer had no plan number, so the phone took any snapshot for one with the change
+    in it, and a moved block jumped back until the next plan. A change that isn't about the plan has none."""
+    phone = as_phone(app)
+    first = phone.full("add", payload={"title": "Buy milk"}, idempotency_key="phone-1")
+    again = phone.full("add", payload={"title": "Buy milk"}, idempotency_key="phone-1")
+    assert again.repeated and first.generation is not None and (again.generation or 0) >= first.generation
+    app.actor = "you"
+    app.full("kind_add", payload={"name": "Alpha", "like": "Errand"}, idempotency_key="k")
+    assert app.full("kind_add", payload={"name": "Alpha", "like": "Errand"}, idempotency_key="k").generation is None
+
+
 def test_the_phone_may_do_what_a_blocks_card_offers(app: App) -> None:
     """11 Dec, the user: "when i click an event it should give be basically all the options as in mac": Might not
     happen, Delete, an event gone to or skipped, a past block settled."""
@@ -656,3 +689,149 @@ def test_the_snapshot_carries_the_four_weeks_before_today_as_the_plan_page_draws
     titles = [f["title"] for f in said["past"]["fixed"]]
     assert "Ten days ago" in titles and "Five weeks ago" not in titles
     assert said["plan"] == week_of(app)  # the week as it was: the past is beside it
+
+
+# 23 Dec, the audit: the phone's side of the link
+
+
+def test_the_snapshot_says_when_it_was_made_for_any_clock_and_that_taps_are_taken(app: App) -> None:
+    """Its moment in UTC: an hour the clocks turn back has two 1:30am's, and a phone that reached two Macs couldn't say
+    which plan was newer. And that Add and Done take when they were tapped (`taps`), so a phone sends it only here."""
+    said = snap(app)
+    assert (said["made"], said["made_utc"], said["taps"]) == ("2026-10-19T09:00", "2026-10-19T13:00Z", True)
+
+
+def test_a_minute_later_with_timers_running_only_their_time_has_changed(app: App) -> None:
+    """The Mac saves the snapshot when it changed, each time waking the phone: with a timer running that was every
+    minute. What changes with the clock alone is what Mac/Sources/PhoneLink.swift `steady` leaves out; anything new that
+    does belongs there too."""
+    app.do("add", title="Laundry", duration_min=60)
+    app.do("add", title="Club meeting", start="2026-10-19T10:00", end="2026-10-19T11:00")
+    app.do("start", id=item_id(app, "Laundry"))
+    app.do("start", id=item_id(app, "Essay"), alongside=True)
+    replan(app.conn, app.now_utc)
+
+    def steady(said: dict) -> dict:
+        still = lambda timer: {k: v for k, v in timer.items() if k not in ("minutes", "elapsed_s")}  # noqa: E731
+        left = {k: v for k, v in said.items() if k not in ("made", "made_utc")}
+        return left | {"timer": still(said["timer"]), "alongside": [still(t) for t in said["alongside"]],
+                       "now": {k: said["now"][k] for k in ("current", "next")}}  # fmt: skip
+
+    first, then = snap(app.at("2026-10-19T09:20")), snap(app.at("2026-10-19T09:21"))
+    assert first["timer"]["minutes"] != then["timer"]["minutes"]  # it does run
+    assert steady(first) == steady(then)
+
+
+def test_a_timers_start_is_said_to_the_second(app: App) -> None:
+    """24 Dec: said to the minute, a timer just started read up to 59 seconds on the phone. The same however long it
+    has run, so it never wakes the phone by itself."""
+    app.do("add", title="Laundry", duration_min=60)
+    app.do("start", id=item_id(app, "Essay"), at="2026-10-19T08:57:12")  # a phone's tap that came three minutes late
+    app.do("start", id=item_id(app, "Laundry"), alongside=True)
+    said = snap(app)
+    assert (said["timer"]["started"], said["timer"]["began"]) == ("2026-10-19T09:00", "2026-10-19T13:00:00Z")
+    (essay,) = said["alongside"]
+    assert (essay["started"], essay["began"]) == ("2026-10-19T08:57", "2026-10-19T12:57:12Z")
+    later = snap(app.at("2026-10-19T09:20"))
+    assert [t["began"] for t in later["alongside"]] == ["2026-10-19T12:57:12Z"]
+    assert app.do("stop")["began"] is None  # nothing runs on from it
+
+
+def spans(app: App, wanted: int) -> list[tuple[str, str]]:
+    return [(b["start"], b["end"]) for b in week_of(app)["blocks"] if b["item_id"] == wanted]
+
+
+def resized(app: App, wanted: int, end: str) -> list[tuple[str, str]]:
+    """Its (one) block's bottom edge dragged to `end` on the phone, and the plan Friday then makes."""
+    ((start, was),) = spans(app, wanted)
+    as_phone(app).full("pin", payload={"id": wanted, "start": start, "end": end, "kind": "preferred",
+                                       "from_start": start, "from_end": was})  # fmt: skip
+    app.actor = "you"
+    replan(app.conn, app.now_utc)
+    return spans(app, wanted)
+
+
+def placed(app: App, title: str = "Call", minutes: int = 60) -> int:
+    made = app.do("add", title=title, duration_min=minutes)["item"]["id"]
+    app.do("pin", id=made, start="2026-10-20T14:00", end="2026-10-20T15:00", kind="preferred")
+    replan(app.conn, app.now_utc)
+    assert spans(app, made) == [("2026-10-20T14:00", "2026-10-20T15:00")]
+    return made
+
+
+@pytest.mark.parametrize(("end", "minutes"), [("16:00", 120), ("14:30", 30)])
+def test_a_blocks_edge_dragged_on_the_phone_changes_its_length_as_on_the_mac(app: App, end: str, minutes: int) -> None:
+    """The Mac's page sends the length and then the pin (web/src/hooks/useDrop.ts `lengthen`); the phone sends the pin,
+    and the next plan put the old length back."""
+    call = placed(app)
+    assert resized(app, call, f"2026-10-20T{end}") == [("2026-10-20T14:00", f"2026-10-20T{end}")]
+    kept = next(r for r in app.table("items") if r["id"] == call)
+    assert (kept["duration_units"] * 15, kept["duration_source"]) == (minutes, "you")
+
+
+def test_one_undo_takes_the_length_and_the_pin_back(app: App) -> None:
+    call = placed(app)
+    before = app.table("pins")
+    as_phone(app)
+    made = app.full("pin", payload={"id": call, "start": "2026-10-20T14:00", "end": "2026-10-20T16:00",
+                                    "kind": "preferred", "from_start": "2026-10-20T14:00",
+                                    "from_end": "2026-10-20T15:00"}).command_id  # fmt: skip
+    app.do("undo", command_id=made)
+    assert app.do("item", id=call)["item"]["duration_min"] == 60
+    assert [(p["start_utc"], p["end_utc"]) for p in app.table("pins")] == [
+        (p["start_utc"], p["end_utc"]) for p in before
+    ]
+
+
+def test_one_block_of_several_changes_the_whole_by_as_much_and_never_under_a_quarter_hour(app: App) -> None:
+    as_phone(app)
+    essay = item_id(app, "Essay")  # two hours: one of its blocks, an hour, made an hour and a half
+    app.do("pin", id=essay, start="2026-10-20T14:00", end="2026-10-20T15:30", from_start="2026-10-20T14:00",
+           from_end="2026-10-20T15:00")  # fmt: skip
+    assert app.do("item", id=essay)["item"]["duration_min"] == 150
+    app.do("pin", id=essay, start="2026-10-20T14:00", end="2026-10-20T14:15", from_start="2026-10-20T14:00",
+           from_end="2026-10-20T18:00")  # fmt: skip
+    assert app.do("item", id=essay)["item"]["duration_min"] == 15
+
+
+def test_moving_it_or_the_macs_own_pin_leaves_the_length(app: App) -> None:
+    essay = item_id(app, "Essay")
+    # the Mac's page has sent the length itself, before
+    app.do("pin", id=essay, start="2026-10-20T14:00", end="2026-10-20T16:00", from_start="2026-10-20T14:00",
+           from_end="2026-10-20T15:00")  # fmt: skip
+    as_phone(app)  # moved
+    app.do("pin", id=essay, start="2026-10-21T14:00", end="2026-10-21T16:00", from_start="2026-10-20T14:00",
+           from_end="2026-10-20T16:00")  # fmt: skip
+    app.do("pin", id=essay, start="2026-10-21T14:00", end="2026-10-21T16:00", kind="locked")  # Lock here
+    assert app.do("item", id=essay)["item"]["duration_min"] == 120
+
+
+def test_open_ended_work_has_no_length_to_change(app: App) -> None:
+    novel = app.do("add", title="Write a novel", preset="Side project")["item"]
+    as_phone(app).do("pin", id=novel["id"], start="2026-10-20T14:00", end="2026-10-20T16:00",
+                     from_start="2026-10-20T14:00", from_end="2026-10-20T15:00")  # fmt: skip
+    after = app.do("item", id=novel["id"])["item"]
+    assert (after["amount"], after["duration_min"]) == (novel["amount"], novel["duration_min"])
+
+
+@pytest.mark.parametrize("held", ["a lock", "an event's time"])
+def test_a_lock_let_move_is_answered_at_once_not_when_friday_has_planned_again(app: App, held: str) -> None:
+    """The Mac saves a snapshot in the round that made the phone's change, before it has planned again: "Keep Call where
+    you locked it?" came back with its badge for the half minute that took, and answering again was refused."""
+    app.do("add", text="Report due mon 12:00 ~3h one-sitting")
+    app.do("add", title="Trip", start="2026-10-19T12:00", end="2026-10-19T23:30")
+    call = app.do("add", title="Call the bank", duration_min=60)["item"]["id"]
+    app.do("pin", id=call, start="2026-10-19T10:00", end="2026-10-19T11:00")
+    replan(app.conn, app.now_utc)
+    lock = next(d for d in snap(app)["decisions"] if d["kind"] == "lock")
+    pin = lock["pin_id"]
+    if held == "an event's time":  # as the plan's report names one: the event's id, negative (planner/holds.py)
+        pin = -next(r["id"] for r in app.table("items") if r["title"] == "Trip")
+        app.conn.execute("UPDATE plans SET report = replace(report, ?, ?)",
+                         [f'"pin_id": {lock["pin_id"]}', f'"pin_id": {pin}'])  # fmt: skip
+    before = snap(app)
+    assert f"lock:{pin}" in [d["key"] for d in before["decisions"]]
+    as_phone(app).full("resolve", payload={"unlock_pin_ids": [pin]}, provisional=False)
+    after = snap(app)
+    assert "lock" not in {d["kind"] for d in after["decisions"]}
+    assert after["badge"] == before["badge"] - 1

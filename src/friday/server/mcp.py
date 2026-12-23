@@ -22,6 +22,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from friday.api.nearby import on_this_computer
 from friday.commands.registry import REGISTRY, YOURS_ONLY, Spec
 
 Call = Callable[[str, dict[str, Any], Any], Awaitable[Any]]  # (tool, arguments, the HTTP request or None)
@@ -114,12 +115,15 @@ def forward(base_url: str, token: str, query_by_get: Callable[[Spec], bool]) -> 
     async def call(name: str, arguments: dict[str, Any], request: Any) -> Any:
         spec = REGISTRY[name]
         headers = {"authorization": f"Bearer {token}"}
-        async with httpx.AsyncClient(base_url=base_url, headers=headers, timeout=180) as client:
+        near = on_this_computer(base_url)
+        async with httpx.AsyncClient(base_url=base_url, headers=headers, timeout=180, trust_env=not near) as client:
             if spec.mutates:
                 preview = "true" if arguments.pop("preview", False) else "false"
                 reply = await client.post(f"/api/c/{name}", params={"preview": preview}, json=arguments)
             elif query_by_get(spec):
-                reply = await client.get(f"/api/q/{name}", params=arguments)
+                # null, "not given" in a tool's own schema, went as an empty value and was refused (23 Dec, the audit)
+                given = {k: v for k, v in arguments.items() if v is not None}
+                reply = await client.get(f"/api/q/{name}", params=given)
             else:
                 reply = await client.post(f"/api/q/{name}", json=arguments)
         body = reply.json()

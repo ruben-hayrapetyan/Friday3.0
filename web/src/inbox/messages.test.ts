@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Item, Schemas } from "@/api/client"
-import { type Message, messagesOf, nextAfter, rowOf, shownFields, type Sources, spans, waitingCount } from "./messages"
+import { leftWaiting, type Message, messagesOf, nextAfter, rowOf, shownFields, type Sources, spans, waitingCount } from "./messages"
 
 const TODAY = "2026-10-29"
 const YESTERDAY = "2026-10-28"
@@ -97,9 +97,25 @@ describe("a suggestion's fields", () => {
     expect(keys(shownFields({ title: "PS 9", due: "2026-10-31T23:59" }, "add", false, {}))).toEqual(["title", "due", "duration_min"])
   })
 
+  it("lists a due date a change takes away (23 Dec: one removed in Todoist leaves it here too)", () => {
+    expect(keys(shownFields({ id: 4, due: null }, "edit", false, {}))).toEqual(["due"])
+    expect(keys(shownFields({ id: 4, end: "2026-10-30T12:10" }, "edit", false, {}))).toEqual(["end"])
+  })
+
   it("keeps a field you emptied while you edit it, to type another", () => {
     const edits = { location: null }
     expect(keys(shownFields({ ...event, ...edits }, "add", true, edits))).toContain("location")
     expect(keys(shownFields({ ...event, ...edits }, "add", false, edits))).not.toContain("location")
+  })
+})
+
+describe("a syllabus accepted in one go (23 Dec, the audit)", () => {
+  const three = [{ id: 1 }, { id: 2 }, { id: 3 }]
+  it("leaves the one Friday couldn't add waiting, the rest answered", () => {
+    expect(leftWaiting(three, { message: "Accepted 2; CS section couldn't be added: its end must be after the start", waiting: [2] })).toEqual([{ id: 2 }])
+  })
+  it("leaves none when all went in, or from a Friday that doesn't say", () => {
+    expect(leftWaiting(three, { message: "Accepted 3", waiting: [] })).toEqual([])
+    expect(leftWaiting(three, { message: "Accepted 3" })).toEqual([])
   })
 })

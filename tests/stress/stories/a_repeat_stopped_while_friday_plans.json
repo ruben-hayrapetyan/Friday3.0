@@ -1,0 +1,45 @@
+{
+ "was": "the plan was lost, 23 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "series_add",
+   "input": {
+    "title": "Gym",
+    "every": "month",
+    "duration_min": 120
+   }
+  },
+  {
+   "do": "pin",
+   "input": {
+    "id": {
+     "made": [
+      0,
+      "items",
+      1
+     ]
+    },
+    "start": "2026-10-31T16:45",
+    "end": "2026-10-31T18:15"
+   },
+   "as": "phone"
+  },
+  {
+   "plan": [
+    {
+     "do": "series_stop",
+     "input": {
+      "id": {
+       "made": [
+        0,
+        "series",
+        0
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

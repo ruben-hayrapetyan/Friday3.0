@@ -66,8 +66,8 @@ final class Server: ObservableObject {
     /// server/planner_cache.py), and the data folder is chosen by `dataPlace`.
     /// It also passes its version, its place and the update feed's address when the build carries one (every build
     /// but Friday Test, H169), so the server can look for a newer Friday (commands/updates.py).
-    nonisolated static func bundledLauncher(_ python: URL, home: URL, exists: (String) -> Bool,
-                                            app: ThisApp? = nil) -> Launcher {
+    nonisolated static func bundledLauncher(_ python: URL, home: URL, exists: (String) -> Bool, last: String? = nil,
+                                            written: (String) -> Date? = { _ in nil }, app: ThisApp? = nil) -> Launcher {
         let cache = home.appendingPathComponent("Library/Caches/Friday/planner").path
         var settings = ["NUMBA_CPU_NAME": "generic", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
                         "NUMBA_CACHE_DIR": cache]
@@ -77,17 +77,43 @@ final class Server: ObservableObject {
             if let build = app.build { settings["FRIDAY_APP_BUILD"] = build }
             if let feed = app.feed { settings["FRIDAY_UPDATE_FEED"] = feed }
         }
-        return Launcher(executable: python, prefix: ["-m", "friday.server.main"],
-                        settings: settings.merging(dataPlace(home: home, exists: exists)) { a, _ in a }, bundled: true)
+        // -P: it's started in your home folder, whose random.py or calendar.py would be taken for Python's (23 Dec)
+        return Launcher(executable: python, prefix: ["-P", "-m", "friday.server.main"],
+                        settings: settings.merging(dataPlace(home: home, exists: exists, last: last, written: written)) { a, _ in a },
+                        bundled: true)
     }
 
     /// Where Friday keeps its data (H114, H115): a Friday already set up in ~/.local/share/friday stays there (yours);
-    /// anyone new gets ~/Library/Application Support/Friday, with its friday.toml beside the data.
-    nonisolated static func dataPlace(home: URL, exists: (String) -> Bool) -> [String: String] {
-        if exists(home.appendingPathComponent(".local/share/friday/friday.db").path) { return [:] }
+    /// anyone new gets ~/Library/Application Support/Friday, with its friday.toml beside the data. With data in both, the
+    /// one opened last (`last`), or, nothing remembered, the one written to last: `fridayd init` run once made a second
+    /// place, empty, and the app opened that from then on (23 Dec, the audit).
+    nonisolated static func dataPlace(home: URL, exists: (String) -> Bool, last: String? = nil,
+                                      written: (String) -> Date? = { _ in nil }) -> [String: String] {
+        let old = home.appendingPathComponent(".local/share/friday")
         let support = home.appendingPathComponent("Library/Application Support/Friday")
+        let used = [old, support].filter { exists($0.appendingPathComponent("friday.db").path) }
+        func time(_ folder: URL) -> Date { written(folder.path) ?? .distantPast }
+        let place = used.first { $0.path == last } ?? used.max { time($0) < time($1) } ?? support
+        if place == old { return [:] }  // the server's own default
         return ["FRIDAY_DATA_DIR": support.path, "FRIDAY_CONFIG": support.appendingPathComponent("friday.toml").path]
     }
+
+    nonisolated static let dataKey = "fridayDataPlace"  // the folder this app opened last
+
+    /// When a folder's data was last written: its database, or the changes waiting beside it.
+    nonisolated static func written(_ folder: String) -> Date? {
+        ["friday.db", "friday.db-wal"].compactMap {
+            try? FileManager.default.attributesOfItem(atPath: "\(folder)/\($0)")[.modificationDate] as? Date
+        }.max()
+    }
+
+    /// The folder a server started this way keeps its data in, to be remembered.
+    nonisolated static func dataFolder(_ launcher: Launcher, home: URL) -> String {
+        launcher.settings["FRIDAY_DATA_DIR"] ?? home.appendingPathComponent(".local/share/friday").path
+    }
+
+    nonisolated static let missing = "This copy of Friday is missing its server. Reinstall Friday from "
+        + "friday-scheduler.com, then open it again. If you run your own server, choose it with Settings…"
 
     /// This app as the updater needs it: its version, where it is, and the update feed if it's a downloaded copy.
     struct ThisApp: Equatable {
@@ -110,12 +136,18 @@ final class Server: ObservableObject {
         }
     }
 
-    /// The server to run: the one you chose in Settings, else the app's own, else one installed in the usual places.
+    /// The server to run: the one you chose in Settings, else the app's own, else one installed in the usual places. Each
+    /// opens the same data: choosing one never changes whose data is shown (23 Dec, the audit).
     nonisolated static func launcher(chosen: String?, bundled: URL?, home: URL, isExecutable: (String) -> Bool,
-                                     exists: (String) -> Bool, app: ThisApp? = nil) -> Launcher? {
-        if let chosen, !chosen.isEmpty, isExecutable(chosen) { return Launcher(executable: URL(fileURLWithPath: chosen)) }
-        if let bundled { return bundledLauncher(bundled, home: home, exists: exists, app: app) }
-        return candidates(chosen: nil, home: home).first { isExecutable($0.path) }.map { Launcher(executable: $0) }
+                                     exists: (String) -> Bool, last: String? = nil,
+                                     written: (String) -> Date? = { _ in nil }, app: ThisApp? = nil) -> Launcher? {
+        let place = dataPlace(home: home, exists: exists, last: last, written: written)
+        if let chosen, !chosen.isEmpty, isExecutable(chosen) {
+            return Launcher(executable: URL(fileURLWithPath: chosen), settings: place)
+        }
+        if let bundled { return bundledLauncher(bundled, home: home, exists: exists, last: last, written: written, app: app) }
+        return candidates(chosen: nil, home: home).first { isExecutable($0.path) }
+            .map { Launcher(executable: $0, settings: place) }
     }
 
     var launcher: Launcher? {
@@ -124,34 +156,37 @@ final class Server: ObservableObject {
         return Self.launcher(chosen: UserDefaults.standard.string(forKey: "fridaydPath"),
                              bundled: Self.bundledPython(resources: Bundle.main.resourceURL, isExecutable: isExecutable),
                              home: files.homeDirectoryForCurrentUser, isExecutable: isExecutable,
-                             exists: { files.fileExists(atPath: $0) }, app: ThisApp.running)
+                             exists: { files.fileExists(atPath: $0) },
+                             last: UserDefaults.standard.string(forKey: Self.dataKey), written: Self.written, app: ThisApp.running)
     }
 
     var executable: URL? { launcher?.executable }
 
-    /// A server left over from another build of the app (10 Nov: Friday Test kept talking to its first build's server,
-    /// orphaned when that app went away): started by a Friday app, not this build, and its app gone. Its process, to
-    /// stop; nil for one to use (this build's, one started by hand, or one whose app is still open).
+    /// A server left over from a Friday that's gone (10 Nov: Friday Test kept talking to its first build's server,
+    /// orphaned when that app went away): started by a Friday app, and its app gone. This build's too: after a force quit
+    /// it was used, but it went on running when you quit, and nothing started it again if it stopped (23 Dec, the audit).
+    /// Its process, to stop; nil for one to use (started by hand, or one whose app is still open).
     nonisolated static func leftover(_ status: [String: Any], mine: String?) -> Int32? {
-        guard let mine, let theirs = status["server_build"] as? String, theirs != mine,
+        guard mine != nil, status["server_build"] is String,
               status["server_orphan"] as? Bool == true, let pid = status["server_pid"] as? Int, pid > 1 else { return nil }
         return Int32(pid)
     }
 
     /// Running already (another copy, or `fridayd` started by hand), or start it.
     func ensureRunning(attempt: Int = 0) async {
+        // Try again: said at once, not after the port and the server were asked (23 Dec, the audit: up to 14 seconds of
+        // nothing, as if the button were dead)
+        if case .failed = state { state = .starting }
         if let found = await Self.status() {
             guard let stale = Self.leftover(found, mine: ThisApp.running?.build) else {
                 await setUp()
                 return
             }
-            kill(stale, SIGTERM)
-            for _ in 0 ..< 30 where await Self.status() != nil {  // until the port is free, three seconds at most
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+            let port = Self.port  // until it's free, a few seconds at most
+            await Task.detached { PortChoice.stop(stale) { TestUser.isFree(port) } }.value
         }
         guard let launcher else {
-            state = .failed("Friday's server, fridayd, wasn't found. Choose it in Settings → Mac app.")
+            state = .failed(Self.missing)
             return
         }
         if attempt == 0, await makeRoom() { return await setUp() }  // a Friday that answered after all
@@ -182,6 +217,10 @@ final class Server: ObservableObject {
                 return
             }
             process = started
+            if TestUser.current == nil {  // Friday Test has a folder of its own
+                UserDefaults.standard.set(
+                    Self.dataFolder(launcher, home: FileManager.default.homeDirectoryForCurrentUser), forKey: Self.dataKey)
+            }
         }
         for tick in 0 ..< 120 {
             slow = tick >= 16  // its first start compiles the scheduler: up to a minute
@@ -197,7 +236,10 @@ final class Server: ObservableObject {
                     log = ""
                     return await ensureRunning(attempt: attempt + 1)
                 }
-                if log.contains("already in use") { heldBy = PortChoice.listening(on: Self.port).first.map(PortChoice.name) }
+                if log.contains("already in use") {
+                    let port = Self.port
+                    heldBy = await Task.detached { PortChoice.listening(on: port).first.map(PortChoice.name) }.value
+                }
                 state = .failed(Self.startupWords(started: true, log: log, heldBy: heldBy))
                 return
             }
@@ -273,31 +315,18 @@ final class Server: ObservableObject {
         return detail.isEmpty ? what : what + "\n\nWhat it said:\n" + detail.suffix(600)
     }
 
-    /// A server that isn't set up yet gets your time zone and personal's sleep times. Waited for off the main thread
-    /// (the window kept drawing), and a setup that didn't take says so with Try again, rather than opening onto a
-    /// Friday with no user.
     /// The port taken by something that doesn't answer as Friday (19 Nov, a client's screenshot: "Another app is using
     /// Friday's port"). Asked a few seconds more first: a busy Friday answers, and is used (true). A Friday server that
     /// still doesn't is stopped, so a fresh one starts on the same port; another app (Anki's AnkiConnect listens on
     /// 8765 too) keeps it, and Friday moves to the next free port, kept for next time and told to the `friday` command.
     /// Friday Test never moves: its port is its own, picked free.
     private func makeRoom() async -> Bool {
-        guard !TestUser.isFree(Self.port) else { return false }
-        let holders = PortChoice.listening(on: Self.port)
-        guard !holders.isEmpty else { return false }  // let go of already: the start waits for it as before
-        for _ in 0 ..< 3 {
-            if await Self.status() != nil { return true }
-            try? await Task.sleep(for: .seconds(2))
-        }
-        if let stuck = holders.first(where: { PortChoice.isFriday(arguments: PortChoice.arguments(of: $0.pid)) }) {
-            let port = Self.port
-            PortChoice.stop(stuck.pid) { TestUser.isFree(port) }
-            if TestUser.isFree(port) { return false }
-        }
-        guard TestUser.current == nil else { return false }
+        let room = await PortChoice.room(on: Self.port, answers: { await Self.status() != nil },
+                                         pause: { try? await Task.sleep(for: .seconds(2)) })
+        guard case .taken(let holder) = room, TestUser.current == nil else { return room == .answers }
         let moved = PortChoice.next(after: Self.port, isFree: TestUser.isFree)
         guard moved != Self.port else { return false }
-        heldBy = holders.first.map(PortChoice.name)
+        heldBy = holder.map(PortChoice.name)
         UserDefaults.standard.set(moved, forKey: PortChoice.defaultsKey)
         PortChoice.tellCommand(port: moved)
         return false
@@ -312,6 +341,9 @@ final class Server: ObservableObject {
         await Self.post("settings_set", ["key": "server", "value": server])
     }
 
+    /// A server that isn't set up yet gets your time zone and personal's sleep times. Waited for off the main thread
+    /// (the window kept drawing), and a setup that didn't take says so with Try again, rather than opening onto a
+    /// Friday with no user.
     private func setUp() async {
         if let status = await Self.status(), status["ready"] as? Bool == false, let launcher {
             let init_ = Process()
@@ -379,15 +411,30 @@ final class Server: ObservableObject {
         return try? JSONSerialization.jsonObject(with: data)
     }
 
+    /// A command run, its answer read whatever it is: a refusal's words too.
     @discardableResult
     nonisolated static func post(_ command: String, _ body: [String: Any] = [:]) async -> Any? {
+        await send(command, body)?.said
+    }
+
+    /// Whether a command was taken: answered 200. A reading refused, or one the server failed on, answers too, and
+    /// counted as sent, so the change in it could be missing for an hour (23 Dec, the audit).
+    @discardableResult
+    nonisolated static func took(_ command: String, _ body: [String: Any] = [:], base: URL = base) async -> Bool {
+        await send(command, body, base: base)?.status == 200
+    }
+
+    /// `key`: the same for every try of one thing, so the server does it once.
+    nonisolated static func send(_ command: String, _ body: [String: Any], key: String? = nil,
+                                 base: URL = base) async -> (status: Int, said: Any?)? {
         var request = URLRequest(url: base.appendingPathComponent("api/c/\(command)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("mac", forHTTPHeaderField: "X-Friday-Client")
+        if let key { request.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         request.timeoutInterval = 10
-        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data)
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, try? JSONSerialization.jsonObject(with: data))
     }
 }

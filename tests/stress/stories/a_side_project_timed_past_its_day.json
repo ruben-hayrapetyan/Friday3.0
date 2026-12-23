@@ -1,0 +1,44 @@
+{
+ "was": "found unhinted on the version before its fix (20 Dec): every new plan stopped that day",
+ "start": "2026-10-19T09:00",
+ "steps": [
+  {
+   "do": "add",
+   "input": {
+    "title": "Call mom",
+    "area": "Math",
+    "preset": "Side project"
+   }
+  },
+  {
+   "pass": 1440
+  },
+  {
+   "plan": []
+  },
+  {
+   "pass": 1440
+  },
+  {
+   "pass": 720
+  },
+  {
+   "do": "log",
+   "input": {
+    "start": "2026-10-21T19:30",
+    "end": "2026-10-21T19:45",
+    "id": {
+     "made": [
+      0,
+      "items",
+      0
+     ]
+    }
+   }
+  },
+  {
+   "do": "preview_weights",
+   "input": {}
+  }
+ ]
+}

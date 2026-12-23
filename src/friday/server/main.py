@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +94,11 @@ def main(argv: list[str] | None = None) -> None:
         folder = args.data_dir if args.data_dir != DATA_DIR else DATA_DIR.with_name(name)
         return run_demo(folder, args.port, serve_forever, initialize, args.case, args.ready, args.shift_minutes)
     args.data_dir.mkdir(parents=True, exist_ok=True)
+    if args.data_dir == DATA_DIR:
+        # Friday's own folder, one made before too: yours alone (23 Dec, the audit: in a home others may read, every
+        # account on the computer could copy your calendar and mail). One you name yourself keeps who may read it.
+        with suppress(OSError):  # a disk that keeps no permissions
+            args.data_dir.chmod(0o700)
     db_path = args.data_dir / "friday.db"
     if args.command == "init":
         initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min)
@@ -135,6 +141,9 @@ def serve_forever(db_path: Path, host: str, port: int | None, clock: Callable[[]
         host=host,
         port=port or server.port,
         log_level=server.log_level,
+        # what's asked, the words you're typing in its address, isn't written out: on Linux it went to the system's
+        # journal, kept for months (23 Dec, the audit). Friday's own log names each change instead.
+        access_log=False,
         timeout_graceful_shutdown=2,
         proxy_headers=False,  # the client is the socket's: an X-Forwarded-For from this Mac can't pose as another
     )

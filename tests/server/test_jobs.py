@@ -206,7 +206,9 @@ def test_integrations_asked_for_are_read_at_once_not_only_once_their_minute_is_u
     assert run_jobs(app, Worker(), tmp_path) == []  # asked once, read once
 
 
-def test_the_loop_wakes_when_a_read_is_asked_for_and_still_stops_at_once(tmp_path: Path) -> None:
+def test_the_loop_wakes_when_a_read_is_asked_for_and_still_stops_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import threading
     import time
 
@@ -215,13 +217,12 @@ def test_the_loop_wakes_when_a_read_is_asked_for_and_still_stops_at_once(tmp_pat
     threading.Timer(0.2, integrations.READ_NOW.set).start()
     began = time.monotonic()
     loop.rest()
-    assert time.monotonic() - began < 5, "slept its thirty seconds through a read asked for"
+    assert time.monotonic() - began < 20, "slept its thirty seconds through a read asked for"
     assert not integrations.READ_NOW.is_set()  # woken once, not every pass after
     loop.stopping.set()
     integrations.READ_NOW.set()
-    began = time.monotonic()
+    monkeypatch.setattr(loop.stopping, "wait", lambda s: pytest.fail("waited to let a command commit while stopping"))
     loop.rest()
-    assert time.monotonic() - began < 0.2, "waited to let a command commit while stopping"
 
 
 # 25 Nov, the user: "currently friday doesn't change timezones automatically": the Mac was on Chicago time

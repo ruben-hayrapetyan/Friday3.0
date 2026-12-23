@@ -95,8 +95,14 @@ describe("what you're timing, with what else you did meanwhile", () => {
     expect(apart(laundry, across("Breakfast"))).toBe(true)
   })
 
+  it("one just started isn't drawn over the block that begins in a few minutes", () => {
+    // 22 Dec, on a real Ubuntu: "Essay draft · 0:08" lay over the title of the block at the next quarter hour
+    open({ timer: { ...LAUNDRY, elapsed_s: 60 }, sessions: [sitting("10:05", "11:00")], meals: [] })
+    expect(apart(across(/Laundry/), across("CHEM 2090 prep"))).toBe(true)
+  })
+
   it("still counts its time", () => {
     open({ sessions: [], meals: [] })
-    expect(screen.getByText(/Laundry · 2:00:00/)).toBeTruthy()
+    expect(document.querySelector("[data-timer-lane]")?.textContent).toMatch(/Laundry · 2:00:00$/) // title and time each their own (23 Dec)
   })
 })

@@ -26,6 +26,23 @@ def demote_unusable_locks(problem: Problem) -> bool:
     return changed
 
 
+def let_timed_work_be_short(problem: Problem) -> None:
+    """What you're timing keeps its time though too little of it is left there for its shortest piece: a class in half
+    an hour, or an Easy day, on which open-ended work has only that time (23 Dec, the audit: a side project being timed
+    had no time in the plan at all). You're on it already."""
+    units = problem.grid.units
+    for item in problem.items.values():
+        run = [s for s in sorted(item.held) if s in item.allowed_set]
+        if not run or item.shape == "one_sitting":
+            continue
+        lo = hi = run[0]
+        while lo - 1 in item.allowed_set:
+            lo -= 1
+        while hi + 1 in item.allowed_set:
+            hi += 1
+        item.min_chunk = max(1, min(item.min_chunk, sum(int(units[s]) for s in range(lo, hi + 1))))
+
+
 def locked_runs(locked: frozenset[int]) -> list[list[int]]:
     runs: list[list[int]] = []
     for s in sorted(locked):
@@ -46,7 +63,15 @@ def prune(problem: Problem) -> None:
         release = grid.now if item.release_utc is None else item.release_utc
         keep = []
         for s in range(grid.S):
+            # What you put there yourself is where you said: exam focus, an Easy pace and the rules hold off only what
+            # Friday places (27 Oct: "no work after 10pm the night before climbing club" moved a block you'd pinned at
+            # 9pm, again each time you put it back; 23 Dec, the audit: a side project dragged to 3pm on an Easy day,
+            # another course's essay before an exam, or whichever you were timing, dropped without a word). Your own
+            # "not before", events and the night still do.
+            yours = item.yours(s)
             if int(grid.start[s]) < release:
+                continue
+            if not yours and item.focus_utc is not None and int(grid.start[s]) < item.focus_utc:
                 continue
             if item.window_is_hard and item.due_utc is not None and int(grid.start[s]) >= item.due_utc:
                 continue
@@ -54,17 +79,14 @@ def prune(problem: Problem) -> None:
                 continue
             if problem.blocked[s] or problem.core[s]:
                 continue
-            if item.amount == "open" and problem.scales[grid.slots[s].day].open_value_slopes == 0:
+            if not yours and item.amount == "open" and problem.scales[grid.slots[s].day].open_value_slopes == 0:
                 continue  # at growth 0 an open item is worth nothing that day, so it isn't placed at all
             if s in item.kept_clear:
                 continue
             owner = problem.lock_owner.get(s)
             if owner is not None and owner != item.key:
                 continue
-            # A pin you placed is where you said: no rule forbids it there (27 Oct: "no work after 10pm the night before
-            # climbing club" moved a block you'd pinned at 9pm, again each time you put it back). Events and the
-            # night still do.
-            if s not in item.preferred and any(r.forbids(item, s) for r in mine):
+            if not yours and any(r.forbids(item, s) for r in mine):
                 continue
             keep.append(s)
         item.set_allowed(keep)

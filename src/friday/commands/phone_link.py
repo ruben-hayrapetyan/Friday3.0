@@ -101,6 +101,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
     return PhoneSnapshot(
         version=VERSION,
         made=format_local(to_local(ctx.now_utc, ctx.tz)),
+        made_utc=ctx.now_text,
         notifications=notifications_of(ctx),  # what the phone tells you, as the Mac does (21 Dec)
         generation=week.generation,  # its plan's: a change of the phone's shows as made once this reaches its answer's
         provisional=week.provisional,  # and once it's a plan made again, not the quick placement meanwhile
@@ -116,7 +117,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         badge=len(said.decisions),
         suggestions=said.suggestions,
         timer=said.timer,
-        calendars=calendars_of(ctx, week),
+        calendars=calendars_of(ctx, [past, week, later]),
         show_past_plan=ctx.settings["calendar_look"].show_past_plan,
         filter=filter_of(ctx),
         alongside=said.alongside,
@@ -187,16 +188,16 @@ def sleep_of(ctx: Ctx) -> PhoneSleep | None:
                       napping=said.napping, usual_nap_min=said.usual_nap_min)  # fmt: skip
 
 
-def calendars_of(ctx: Ctx, week: PlanOut) -> list[PhoneCalendar]:
-    """Your calendars, by name: every one Friday reads, painted or hidden in Settings → Calendars, or that the week's
-    events come from."""
+def calendars_of(ctx: Ctx, plans: list[PlanOut]) -> list[PhoneCalendar]:
+    """Your calendars, by name: every one Friday reads, painted or hidden in Settings → Calendars, or that the phone
+    has events of. One switched off leaves it, painted or not, once none of its events are there (23 Dec, the last
+    audit: off means off)."""
     look = ctx.settings["calendar_look"]
     hidden = hidden_calendars(look)
     names = (
         calendar_names(ctx.conn, ctx.user_id)
-        | set(look.colors)
-        | hidden
-        | {f.calendar for f in week.fixed if f.calendar}
+        | ((set(look.colors) | hidden) - calendar_names(ctx.conn, ctx.user_id, read=False))
+        | {f.calendar for p in plans for f in p.fixed if f.calendar}
     )
     ordered = sorted(names, key=str.casefold)
     return [PhoneCalendar(name=n, color=look.colors.get(n), hidden=n in hidden) for n in ordered]

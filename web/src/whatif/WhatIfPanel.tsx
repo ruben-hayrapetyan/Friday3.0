@@ -4,8 +4,8 @@
 // with what it alone leaves short, Edit for a new event, ✕ to take it out), what they cost together, and a line to
 // try something new in your words. While Friday plans, a bar runs and the last answer stays.
 
-import { useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useRef, useState } from "react"
 import { ApiError, type Schemas } from "@/api/client"
 import { LOOK } from "@/components/Fit"
 import { Icon } from "@/components/fr/controls"
@@ -14,23 +14,23 @@ import { runCommand } from "@/hooks/useCommand"
 import { clockTime, dayLabel } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { draftOf } from "@/shell/EventPane"
-import { type Change, placeholder, useTrial, useWhatIf, whatIf } from "./store"
+import { asked, kindSaid } from "./kind"
+import { pastDue } from "./pastDue"
+import { type Change, placeholder, useSettled, useTrial, useWhatIf, whatIf } from "./store"
 
 const EXAMPLES = ["dinner with Sam fri 7–10pm", "essay ~3h due thu 5pm", "No work after 10pm"]
-const RULE = /^(no |never |don't |dont |always |keep |at most |only |prefer |avoid |finish )/i
 const SHORT: Record<Schemas["WhatIfOut"]["verdict"], string> = { fits: "Fits", tight: "Tight", late: "Late" }
 
 function useKeep() {
   const client = useQueryClient()
   const toast = useToast()
-  return async () => {
-    const changes = whatIf.get().changes
-    const kept = await runCommand(client, toast, "whatif_keep", { changes }, { label: (o) => o.result.message ?? "Kept" })
-    if (kept) {
-      whatIf.stop()
+  return () =>
+    whatIf.keep(async (changes) => {
+      const kept = await runCommand(client, toast, "whatif_keep", { changes }, { label: (o) => o.result.message ?? "Kept" })
+      if (!kept) return null
       client.invalidateQueries()
-    }
-  }
+      return kept.result.made
+    })
 }
 
 function discard(client: ReturnType<typeof useQueryClient>) {
@@ -78,12 +78,12 @@ export function WhatIfBar({ tight }: { tight: boolean }) {
         ) : null}
         {n > 0 && !tight && <span style={{ color: "var(--color-neutral-500)" }}>· {n} change{n === 1 ? "" : "s"}</span>}
       </button>
-      <button className="btn btn-ghost" onClick={() => discard(client)} style={{ fontSize: 12, padding: "2px 10px" }} title="Leave What if; nothing you tried is kept">
+      <button className="btn btn-ghost" onClick={() => discard(client)} disabled={!!w.keeping} style={{ fontSize: 12, padding: "2px 10px" }} title="Leave What if; nothing you tried is kept">
         {n ? "Discard" : "Leave"}
       </button>
       {n > 0 && (
-        <button className="btn btn-primary" onClick={keep} disabled={trial.planning || refused || !out} style={{ fontSize: 12, padding: "2px 12px" }} title={refused ? "Take out what can’t be done first" : "Make these changes for real; one Undo takes them all back"}>
-          Keep
+        <button className="btn btn-primary" onClick={keep} disabled={!!w.keeping || trial.planning || refused || !out} style={{ fontSize: 12, padding: "2px 12px" }} title={refused ? "Take out what can’t be done first" : "Make these changes for real; one Undo takes them all back"}>
+          {w.keeping ? "Keeping…" : "Keep"}
         </button>
       )}
     </div>
@@ -102,12 +102,22 @@ export function WhatIfPanel() {
   const out = trial.out
   const current = out && trial.answered === n ? out : null
   const look = current ? LOOK[current.verdict] : null
-  const rule = RULE.test(text.trim())
-  const tryIt = () => {
-    const said = text.trim()
-    if (!said) return
-    whatIf.stage(rule ? "rule_add" : "add", { text: said })
-    setText("")
+  const typed = text.trim()
+  const said = kindSaid(typed)
+  const settled = useSettled(typed, 200)
+  const read = useQuery({ ...asked(settled), enabled: !!settled && kindSaid(settled) === null })
+  const rule = (said ?? (settled === typed ? read.data : undefined)) === "rule"
+  const trying = useRef(false) // Enter pressed again while the words are read tries them once
+  const tryIt = async () => {
+    if (!typed || trying.current) return
+    trying.current = true
+    try {
+      const kind = said ?? (await client.fetchQuery(asked(typed)).catch(() => "todo" as const))
+      whatIf.stage(kind === "rule" ? "rule_add" : "add", { text: typed })
+      setText((now) => (now.trim() === typed ? "" : now)) // what you typed meanwhile stays
+    } finally {
+      trying.current = false
+    }
   }
   const error = trial.error ? (trial.error instanceof ApiError || trial.error instanceof Error ? trial.error.message : String(trial.error)) : null
   const refused = (current?.changes ?? []).some((c) => c.error)
@@ -163,7 +173,7 @@ export function WhatIfPanel() {
                 </span>
                 {(out.later ?? []).slice(0, 4).map((x) => (
                   <Line key={`l${x.item_id}`} icon="warning" ink="var(--fr-due)">
-                    {x.title} <span style={{ color: "var(--color-neutral-500)" }}>+{Math.round((x.after_h - x.before_h) * 10) / 10} h past its due</span>
+                    {x.title} <span style={{ color: "var(--color-neutral-500)" }}>{pastDue(x)}</span>
                   </Line>
                 ))}
                 {(out.later_days ?? []).slice(0, 3).map((d) => (
@@ -213,7 +223,7 @@ export function WhatIfPanel() {
           <span className="fr-eyebrow">Try something</span>
           <div style={{ display: "flex", gap: 6 }}>
             <input className="input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && tryIt()} placeholder="An event, a to-do or a rule" aria-label="Something to try" style={{ flex: 1, minWidth: 0, fontSize: 13 }} />
-            <button className="btn btn-secondary" onClick={tryIt} disabled={!text.trim()} style={{ fontSize: 12 }}>
+            <button className="btn btn-secondary" onClick={tryIt} disabled={!typed} style={{ fontSize: 12 }}>
               {rule ? "Try rule" : "Try"}
             </button>
           </div>
@@ -227,14 +237,14 @@ export function WhatIfPanel() {
         </section>
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "10px 0 14px", borderTop: "1px solid var(--fr-hairline)" }}>
-        <button className="btn btn-ghost" onClick={() => discard(client)}>
+        <button className="btn btn-ghost" onClick={() => discard(client)} disabled={!!w.keeping}>
           {n ? "Discard" : "Leave What if"}
         </button>
         <span style={{ flex: 1 }} />
         {n > 0 && (
-          <button className="btn btn-primary" onClick={keep} disabled={trial.planning || refused || !current} title={refused ? "Take out what can’t be done first" : "One Undo takes them all back"}>
+          <button className="btn btn-primary" onClick={keep} disabled={!!w.keeping || trial.planning || refused || !current} title={refused ? "Take out what can’t be done first" : "One Undo takes them all back"}>
             <Icon name="check" />
-            Keep {n === 1 ? "it" : `all ${n}`}
+            {w.keeping ? "Keeping…" : `Keep ${n === 1 ? "it" : `all ${n}`}`}
           </button>
         )}
       </div>
@@ -242,7 +252,7 @@ export function WhatIfPanel() {
   )
 }
 
-const ICON: Record<string, string> = { add: "plus-circle", series_add: "repeat", edit: "pencil-simple", pin: "arrows-out-cardinal", unpin: "push-pin-slash", skip: "x-circle", drop: "trash", shove: "hand-palm", rule_add: "list-checks", day_override: "calendar-dots" }
+const ICON: Record<string, string> = { add: "plus-circle", series_add: "repeat", edit: "pencil-simple", pin: "arrows-out-cardinal", unpin: "push-pin-slash", skip: "x-circle", drop: "trash", shove: "hand-palm", rule_add: "list-checks", day_override: "calendar-dots", repeat: "repeat", series_edit: "repeat", series_delete: "trash", event_choice: "calendar-check", event_keep: "calendar-check" }
 
 function Line({ icon, ink, children }: { icon: string; ink: string; children: React.ReactNode }) {
   return (
@@ -253,11 +263,15 @@ function Line({ icon, ink, children }: { icon: string; ink: string; children: Re
   )
 }
 
+const CHOSEN: Record<string, string> = { going: "Go to an event", through: "Work through an event", skip: "Skip an event" }
+
 /** A change in words before the server has said it. */
 function describe(c: Change): string {
   const input = c.input as Record<string, unknown>
   const named = (input.text ?? input.title) as string | undefined
   const when = typeof input.start === "string" ? ` · ${dayLabel(input.start.slice(0, 10))}, ${clockTime(input.start.slice(11, 16))}` : ""
-  const verb: Record<string, string> = { add: "Add", series_add: "Add", edit: "Change", pin: "Move a block", unpin: "Let Friday place a block", skip: "Skip an event", drop: "Delete an item", shove: "Keep a stretch free", rule_add: "Rule:", day_override: "Change a day" }
+  const verb: Record<string, string> = { add: "Add", series_add: "Add", edit: "Change", pin: "Move a block", unpin: "Let Friday place a block", skip: "Skip an event", drop: "Delete an item", shove: "Keep a stretch free", rule_add: "Rule:", day_override: "Change a day", repeat: "Make an event repeat", series_edit: "Change a repeat", series_delete: input.from_id ? "Delete a repeat, from one time on" : "Delete a repeat" }
+  if (c.command === "event_choice") return CHOSEN[String(input.choice)] ?? "Choose what you’ll do in an event’s time"
+  if (c.command === "event_keep") return input.going === false ? "Let Friday decide on an event" : CHOSEN.going
   return `${verb[c.command] ?? c.command}${named ? ` ${named}` : ""}${when}`
 }

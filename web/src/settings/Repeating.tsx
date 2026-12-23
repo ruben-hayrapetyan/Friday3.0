@@ -7,14 +7,13 @@ import { query, type Schemas } from "@/api/client"
 import { H, Icon, Menu, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useAreas } from "@/hooks/queries"
-import { when } from "@/lib/format"
+import { startWhen as when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { useNavigate } from "react-router"
 import { draftOf } from "@/shell/EventPane"
 import { foundHref } from "@/todo/found"
-import { EndsChoice } from "@/shell/EndsChoice"
-import { splitCount } from "@/shell/repeats"
+import { EndsChoice, endOf } from "@/shell/EndsChoice"
 import { RepeatImport } from "./RepeatImport"
 import { SectionHead } from "./SettingsPage"
 
@@ -86,12 +85,13 @@ function SeriesLine({ row }: { row: Row }) {
           {row.fixed ? (
             <>
               {/* an event's stop date (4 Dec, the user's choice: "until …" here too), the rule's own end words dropped */}
-              {row.pattern.replace(/ until [A-Z][a-z]{2} \d{1,2}|, \d+ times/, "")} · ends
+              {row.pattern.replace(/ until [A-Z][a-z]{2} \d{1,2}|, \d+ times?/, "")} · ends
               <EndsChoice
                 label={`Ends, ${row.title}`}
-                end={{ last: row.ends ?? null, times: row.external ? null : splitCount(`rrule:${row.rule}`).count }}
+                end={endOf(row)}
                 left={row.left}
                 today={today}
+                next={row.next}
                 onPick={(e) => end({ id: row.id, last: e.last, times: e.times })}
               />
             </>

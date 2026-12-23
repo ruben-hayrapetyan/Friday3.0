@@ -10,7 +10,7 @@ from friday.core.pace import dials_on, scales
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, planning_date, planning_day_start_utc, to_local
 from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours_on, night_times
-from friday.planner.progress import recorded_minutes, remaining_minutes
+from friday.planner.progress import recorded_minutes, remaining_minutes, slid_since
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.spacing import LastDone, brought_closer, let_go_of, over_of, spaced, still_late
 from friday.planner.timed import timed_over, with_running
@@ -118,9 +118,7 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
         settled = any(r["block_key"] == block_key(block.item_id, block.start_utc) for r in recorded)
         # A sitting of it replaces the block (§8 rule 1); one mostly under other things you timed wasn't done.
         timed = timed_over(block.item_id, block.start_utc, block.end_utc, sittings, background) is not None
-        # The slider sets the total as of when you moved it: a block begun before then is in that total already.
-        slid = any(r["source"] == "slider" and parse_utc(r["created_utc"]) > block.start_utc for r in recorded)
-        if not settled and not timed and not slid:
+        if not settled and not timed and not slid_since(recorded, block.start_utc):
             out.extend(
                 dataclasses.replace(block, start_utc=lo, end_utc=hi)
                 for lo, hi in awake_all(block.start_utc, block.end_utc, gone)
@@ -265,6 +263,35 @@ def break_tags(snapshot: Snapshot) -> dict[tuple[str, ...], list[str]]:
     return breaks.paused_tags(snapshot.vacations, *break_days(snapshot)) if snapshot.vacations else {}
 
 
+def running(snapshot: Snapshot, done: dict[int, int]) -> dict[int, tuple[int, int]]:
+    """What runs by itself and has begun, not yet marked done: when it began, and how long it runs, in minutes. It's in
+    no plan any more, but what waits for it still does until it's over (`build.hold_while_running`)."""
+    starts: list[tuple[int, int]] = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    starts += [(b.item_id, b.start_utc) for b in assumed_blocks(snapshot)]
+    out = {}
+    for i in snapshot.items:
+        if i.id is None or not i.background or not i.duration_units or done.get(i.id, 0) < UNIT_MIN:
+            continue  # begun as the plan sees it: a quarter hour of it done, all it asks of you
+        began = [parse_utc(r["start_utc"]) for r in snapshot.progress.get(i.id, ()) if r["start_utc"]]
+        began += [start for item_id, start in starts if item_id == i.id]
+        if began:
+            out[i.id] = (min(began), i.duration_units * UNIT_MIN)
+    return out
+
+
+def off_repeats(snapshot: Snapshot) -> frozenset[int]:
+    """Times of repeating tasks that an Off break plans as usual, on its days with no hours for work."""
+    if not snapshot.vacations:
+        return frozenset()
+    time = snapshot.settings["time"]
+    start = minutes_of(time.day_start)
+    return frozenset(
+        i.id
+        for i in snapshot.items
+        if i.id is not None and breaks.on_an_off_day(i, snapshot.vacations, time.timezone, start)
+    )
+
+
 def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing: bool = False) -> BuildInput:
     """What the planner plans from. Spaced repeats are kept apart as the current plan kept them (`Snapshot.spacing`):
     a replan works that out afresh (`work_out_spacing`), as does anything when the plan didn't save it."""
@@ -303,6 +330,9 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         away=away_hold(snapshot),
         day_overrides=break_caps(snapshot),
         paused_tags=break_tags(snapshot),
+        off_repeats=off_repeats(snapshot),
+        finished=snapshot.finished,
+        running=running(snapshot, done),
         last_quotas=snapshot.last_quotas,
         end_utc=end_utc,
         multipliers=snapshot.multipliers,
@@ -312,6 +342,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         ready_today=bool(snapshot.sleep and snapshot.sleep.ready),
         wind_down_min=snapshot.sleep.wind_down_min if snapshot.sleep else {},
         done_utc=snapshot.sleep.done_utc if snapshot.sleep else None,
+        done_night=snapshot.sleep.done_night if snapshot.sleep else None,
         going=snapshot.going,
         hidden=snapshot.hidden,
     )
@@ -321,6 +352,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
     kept = snapshot.spacing
     if kept is None or work_out_spacing:
         kept = kept_apart(inp, waits, originals, others)
+    kept = kept.among(originals)
     items, waits = brought_closer(list(inp.items), waits, originals, kept.closer)
     items, waits = let_go_of(items, waits, originals, kept.let_go)
     return dataclasses.replace(inp, items=items, dependencies=[*others, *waits], spacing=kept)

@@ -44,6 +44,17 @@ def project_reopened_by(ctx: Ctx, item_id: int) -> int | None:
     return parent["id"] if parent is not None and parent["status"] == "done" else None
 
 
+def rest_title(project: str) -> str:
+    return f"More on {project}"
+
+
+def rest_renamed(ctx: Ctx, project_id: int, was: str, title: str) -> None:
+    """The "More on" step names its project as it's called now, unless you gave it a name of your own (24 Dec)."""
+    rest = one(ctx.conn, "SELECT id, title FROM items WHERE id = ?", [rest_of(ctx).get(str(project_id)) or 0])
+    if rest is not None and rest["title"] == rest_title(was):
+        ctx.db.update("items", {"id": rest["id"]}, {"title": rest_title(title), "updated_utc": ctx.now_text})
+
+
 def keep_rest(ctx: Ctx, project_id: int) -> None:
     """Make, resize or let go of a project's "More on" step: its length is the project's beyond its other steps."""
     project = one(ctx.conn, "SELECT * FROM items WHERE id = ? AND user_id = ?", [project_id, ctx.user_id])
@@ -52,16 +63,22 @@ def keep_rest(ctx: Ctx, project_id: int) -> None:
     if project is None or project["status"] != "todo" or mine == 0:
         return
     steps = rows(ctx.conn, "SELECT * FROM items WHERE parent_id = ? AND status != 'dropped'", [project_id])
-    others = [s for s in steps if s["id"] != mine]
+    yours = [s for s in steps if s["id"] != mine]
     rest = one(ctx.conn, "SELECT * FROM items WHERE id = ?", [mine]) if mine else None
     if rest is not None and rest["status"] == "dropped":  # deleted by you: not made again for this project
         save(ctx, rests | {str(project_id): 0})
         return
-    if not others:  # no steps of yours: the project is worked on as a whole, as it always was
+    if not yours:  # no steps of yours: the project is worked on as a whole, as it always was
         if rest is not None and rest["status"] == "todo" and not logged(ctx, rest["id"]):
             ctx.db.update("items", {"id": rest["id"]}, {"status": "dropped", "updated_utc": ctx.now_text})
             save(ctx, {k: v for k, v in rests.items() if k != str(project_id)})
         return
+    # Finished, it's one of the finished steps, its length counted with theirs; what's left beyond it is another (23
+    # Dec, the audit: "More on Thesis", ticked off, came back with 5 h to do when a step was added).
+    finished = rest is not None and rest["status"] == "done"
+    others = steps if finished else yours
+    if finished:
+        rest = None
     # only a length you gave it: a Project's own ten hours are a guess, not more work than its steps
     whole = (project["duration_units"] or 0) * UNIT_MIN if project["duration_source"] == "you" else 0
     left = whole - sum((s["duration_units"] or 0) * UNIT_MIN for s in others)
@@ -79,17 +96,19 @@ def keep_rest(ctx: Ctx, project_id: int) -> None:
     units = max(1, round(left / UNIT_MIN))
     if rest is not None and rest["status"] != "dropped":
         if rest["duration_units"] != units or rest["status"] != "todo":
-            change = {"duration_units": units, "status": "todo", "completed_utc": None, "updated_utc": ctx.now_text}
+            change = {"duration_units": units, "min_chunk_units": min(project["min_chunk_units"], units),
+                      "status": "todo", "completed_utc": None, "updated_utc": ctx.now_text}  # fmt: skip
             ctx.db.update("items", {"id": rest["id"]}, change)
         return
     made = ctx.db.insert(
         "items",
         {key: project[key] for key in REST_COPIED if key in project}
         | {
-            "title": f"More on {project['title']}",
+            "title": rest_title(project["title"]),
             "parent_id": project_id,
             "duration_units": units,
-            "preset": kind_of(others),
+            "min_chunk_units": min(project["min_chunk_units"], units),  # a short rest is done in one piece
+            "preset": kind_of(yours),
             "status": "todo",
             "created_utc": ctx.now_text,
             "updated_utc": ctx.now_text,

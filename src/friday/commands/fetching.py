@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from friday.commands import ahead
+from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
 from friday.commands.mail import read_mail
@@ -20,13 +21,13 @@ from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
-from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, status_of
-from friday.core.settings import minutes_of
+from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, out_of_credit, status_of
+from friday.core.settings import minutes_of, to_json
 from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.ingest import extract, ics, llm
 from friday.ingest.ics import Found
 from friday.integrations import canvas, outlook
-from friday.planner.store import area_names, kv_get, kv_set, load_settings
+from friday.planner.store import area_names, kv_get, kv_set, load_settings, settings_version
 from friday.sync import gcal, google_auth, imap_any, imap_mail
 
 Fetch = Callable[[str], str]
@@ -51,9 +52,11 @@ def sync(
     feeds_from_config(conn, settings, user_id)
     # What you uploaded first: you're waiting on it (30 Oct: a syllabus uploaded in setup waited five minutes behind
     # a new user's first read of every calendar on the Mac).
-    made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     forced = kv_get(conn, "sync_now", None, user_id) is not None
     conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'sync_now'", [user_id])
+    if forced:  # you asked, so the AI's command is asked too, though it didn't answer minutes ago
+        AiCommand(conn, user_id).ask_now()
+    made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND enabled = 1 AND kind = 'ics'", [user_id]):
         last = parse_utc(source["last_sync_utc"]) if source["last_sync_utc"] else None
         if forced or last is None or now_utc - last >= settings["ingest"].poll_min:
@@ -68,38 +71,80 @@ def sync(
     if forced or kv_get(conn, "mac_sync_now", None, user_id) is not None:
         conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'mac_sync_now'", [user_id])
         made += read_mac(conn, settings, now_utc, user_id, client)
-    if settings["gmail"].enabled and (forced or due(conn, "gmail", settings, now_utc, user_id)):
-        # Each account that lets Friday read its mail, into a source of its own; one failing leaves the others.
-        mail_apis = google_auth.per_account(mail, folder, google_auth.gmail, (google_auth.GMAIL_SCOPE,))
-        for account, api in mail_apis.items():
-            read_mail(conn, settings, now_utc, user_id, api, account)
-        # Each Gmail read with an app password (8 Nov): no Google Cloud project, so anyone's.
-        for address, password in (imap_mail.accounts() if mail is None else {}).items():
-            if address not in mail_apis:
-                service = imap_mail.ImapService(address, password)
-                try:
-                    read_mail(conn, settings, now_utc, user_id, lambda s=service: s, address)
-                finally:
-                    service.close()
-        # Outlook by Microsoft's sign-in (C109), each a source of its own; renewed tokens kept again
-        for box in outlook.accounts() if mail is None else []:
-            keep = lambda token, a=box.address: outlook.keep(a, token)  # noqa: E731
-            today = planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start))
-            load = lambda a=box.address: next((b.tokens for b in outlook.accounts() if b.address == a), "")  # noqa: E731
-            graph = outlook.GraphMailService(box.tokens, {"_keep": keep, "_load": load}, today=today)
-            read_mail(conn, settings, now_utc, user_id, lambda s=graph: s, box.address, "mail", outlook.NAME)
-        # iCloud Mail, Yahoo, Fastmail and other mail by app password (C99), each a source of its own
-        for box in imap_any.accounts() if mail is None else []:
-            other = imap_any.AnyImapService(box.provider, box.address, box.password, box.host)
-            label = imap_any.PROVIDERS[box.provider].name
-            try:
-                read_mail(conn, settings, now_utc, user_id, lambda s=other: s, box.address, "mail", label)
-            finally:
-                other.close()
+    read_mailboxes(conn, settings, now_utc, user_id, mail, folder, forced)
     made += extract_pending(conn, settings, now_utc, user_id, client)
     # What waits is checked again each pass, read or not: something you added since may be what it proposes.
     set_aside_waiting(conn, settings, user_id, now_utc, write_raw(conn))
     return made
+
+
+def read_mailboxes(
+    conn: sqlite3.Connection,
+    settings: dict,
+    now_utc: int,
+    user_id: int,
+    mail: Any | None,
+    folder: Path | None,
+    forced: bool,
+) -> None:
+    """Each mailbox that's due into a source of its own; one failing leaves the others, and so does one removed while
+    they're read (each is asked for again just before its turn: 23 Dec, the audit, Remove was undone by the reading
+    under way). "Read my Gmail" is Google's connection's alone: the others are read until you remove them (as the
+    audit found, it stopped them all while their boxes said Reading)."""
+    google = google_auth.per_account(mail, folder, google_auth.gmail, (google_auth.GMAIL_SCOPE,))
+    on = settings["gmail"].enabled
+    every = settings["ingest"].poll_min
+
+    def wanted(account: str, kind: str = "gmail") -> bool:
+        return forced or mailbox_due(conn, user_id, kind, account, now_utc, every)
+
+    # Each Google account that lets Friday read its mail
+    for account, api in google.items() if on else ():
+        if not wanted(account):
+            continue
+        if mail is not None or folder is None or account in google_auth.tokens(folder):
+            read_mail(conn, settings, now_utc, user_id, api, account)
+    if mail is not None:
+        return
+    # Each Gmail read with an app password (8 Nov): no Google Cloud project, so anyone's.
+    for address, password in imap_mail.accounts().items():
+        if (on and address in google) or not wanted(address) or address not in imap_mail.accounts():
+            continue
+        service = imap_mail.ImapService(address, password)
+        try:
+            read_mail(conn, settings, now_utc, user_id, lambda s=service: s, address)
+        finally:
+            service.close()
+    # Outlook by Microsoft's sign-in (C109), each a source of its own; renewed tokens kept again
+    for box in outlook.accounts():
+        if not wanted(box.address, "mail") or box.address not in {b.address for b in outlook.accounts()}:
+            continue
+        keep = lambda token, a=box.address: outlook.renewed(a, token)  # noqa: E731
+        today = planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start))
+        load = lambda a=box.address: next((b.tokens for b in outlook.accounts() if b.address == a), "")  # noqa: E731
+        graph = outlook.GraphMailService(box.tokens, {"_keep": keep, "_load": load}, today=today)
+        read_mail(conn, settings, now_utc, user_id, lambda s=graph: s, box.address, "mail", outlook.NAME)
+    # iCloud Mail, Yahoo, Fastmail and other mail by app password (C99), each a source of its own
+    for box in imap_any.accounts():
+        if not wanted(box.address, "mail") or box.address not in {b.address for b in imap_any.accounts()}:
+            continue
+        other = imap_any.AnyImapService(box.provider, box.address, box.password, box.host)
+        label = imap_any.PROVIDERS[box.provider].name
+        try:
+            read_mail(conn, settings, now_utc, user_id, lambda s=other: s, box.address, "mail", label)
+        finally:
+            other.close()
+
+
+def mailbox_due(conn: sqlite3.Connection, user_id: int, kind: str, account: str, now_utc: int, every: int) -> bool:
+    """Whether one mailbox is read now: never read yet, back, asked for again, or `every` minutes since. Each by its
+    own source (23 Dec, the audit: other mail was read every minute, as only Gmail's sources were looked at)."""
+    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = ?", [user_id, kind]):
+        config = json.loads(source["config"] or "{}")
+        if config.get("account", google_auth.LEGACY) == account:
+            last, back = source["last_sync_utc"], bool(config.get("account_removed"))
+            return back or bool(source["enabled"] and (last is None or now_utc - parse_utc(last) >= every))
+    return True
 
 
 def due(conn: sqlite3.Connection, kind: str, settings: dict, now_utc: int, user_id: int) -> bool:
@@ -148,9 +193,13 @@ def read_calendars(
     """The calendars you switched on (`gcal.read` only picks the first ones), each through its own account, from
     yesterday as far ahead as the allocator plans: a paper due in five weeks on Canvas is paced from now, not found
     two weeks before it's due."""
+    connected = google_auth.tokens(folder) if folder is not None else {}
     listed, services, broken = list_calendars(conn, apis, user_id, folder)
+    if connected:  # an account removed while they were listed stays removed (23 Dec, the audit)
+        gone = connected.keys() - google_auth.tokens(folder).keys()
+        listed = [c for c in listed if c.get("account", google_auth.LEGACY) not in gone]
     kv_set(conn, "google_calendars", listed, user_id)
-    seed_calendars(conn, settings["gcal"], listed, user_id)
+    seed_calendars(conn, settings["gcal"], listed, user_id, now_utc)
     owners = {c["id"]: c.get("account", google_auth.LEGACY) for c in listed}
     alerts = {c["id"]: c.get("alert") for c in listed}  # each calendar's default alert, for events that don't say
     tz, since = settings["time"].timezone, now_utc - 24 * 60
@@ -182,7 +231,7 @@ def read_calendars(
         made += take(conn, source, read, settings, now_utc, user_id, until, client, since)
         calendar_id = config.get("calendar")
         readable = calendar_id in owners and owners[calendar_id] not in broken
-        if readable and ahead.due(conn, user_id, source["name"], now_utc):
+        if readable and ahead.due(conn, user_id, source["id"], now_utc):
             account = google_auth.which(services, owners[calendar_id])
             year_utc = now_utc + ahead.AHEAD_WEEKS * 7 * 24 * 60
             year = gcal.rfc3339(year_utc)
@@ -195,7 +244,7 @@ def read_calendars(
                 far = kept = None
             if far is not None and kept is not None:
                 later, found = ahead.from_google(kept, tz, way, format_local(to_local(year_utc, tz))[:16])
-                ahead.keep(conn, user_id, source["name"], ahead.read_ahead(far, tz, way) + later, format_utc(now_utc),
+                ahead.keep(conn, user_id, source["id"], ahead.read_ahead(far, tz, way) + later, format_utc(now_utc),
                            found, tz)  # fmt: skip
     return made
 
@@ -204,7 +253,6 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
     """The Mac's calendars you switched on, from what the Mac app last posted (`mac_sync`): read as Google's are, in
     the window it posted, so an event gone from it is suggested dropped."""
     listed = {c["id"] for c in kv_get(conn, "mac_calendars", [], user_id)}
-    events = kv_get(conn, "mac_events", {}, user_id)
     window = kv_get(conn, "mac_window", None, user_id)
     if window is None:
         return 0
@@ -216,7 +264,8 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
         def read(calendar_id: str | None = config.get("calendar"), way: ics.Reading = way) -> list[Found]:
             if calendar_id not in listed:
                 raise LookupError("no longer on your Mac")
-            mine = events.get(calendar_id, [])
+            # as it is now, not as the sync began: what the Mac app made or moved since is in it (23 Dec, the audit)
+            mine = kv_get(conn, "mac_events", {}, user_id).get(calendar_id, [])
             rules = {
                 e["recurringEventId"]: e["recurrence"]
                 for e in mine
@@ -295,7 +344,9 @@ def named(listed: list[dict]) -> list[dict]:
     return out
 
 
-def seed_calendars(conn: sqlite3.Connection, wanted: GcalSettings, listed: list[dict], user_id: int) -> None:
+def seed_calendars(
+    conn: sqlite3.Connection, wanted: GcalSettings, listed: list[dict], user_id: int, now_utc: int
+) -> None:
     """A calendar `gcal.read` names becomes a source the first time it is seen; after that, Settings decides. One
     that was read until its account was removed is read again once the account is back."""
     found = rows(conn, "SELECT config FROM sources WHERE user_id = ? AND kind = 'gcal'", [user_id])
@@ -307,18 +358,41 @@ def seed_calendars(conn: sqlite3.Connection, wanted: GcalSettings, listed: list[
             "AND json_extract(config, '$.calendar') = ?",
             [name, user_id, c["id"]],
         )
-        conn.execute(
-            "UPDATE sources SET enabled = 1, config = json_remove(config, '$.account_removed') "
-            "WHERE user_id = ? AND kind = 'gcal' AND json_extract(config, '$.calendar') = ? "
-            "AND json_extract(config, '$.account_removed')",
+        back = one(
+            conn,
+            "SELECT id, name, config FROM sources WHERE user_id = ? AND kind = 'gcal' "
+            "AND json_extract(config, '$.calendar') = ? AND json_extract(config, '$.account_removed')",
             [user_id, c["id"]],
         )
+        if back is not None:
+            if json.loads(back["config"]).get("hidden"):
+                hide_again(conn, back["name"], user_id, now_utc)
+            conn.execute(
+                "UPDATE sources SET enabled = 1, config = json_remove(config, '$.account_removed', '$.hidden') "
+                "WHERE id = ?",
+                [back["id"]],
+            )
         named = [n for n in wanted.read if n in (c["id"], c["name"]) or (n == "primary" and c["primary"])]
         if named and c["id"] not in have:
             conn.execute(
                 "INSERT OR IGNORE INTO sources (user_id, kind, name, config, trusted) VALUES (?, 'gcal', ?, ?, ?)",
                 [user_id, name, json.dumps({"calendar": c["id"]}), int(bool(set(named) & set(wanted.trusted)))],
             )
+
+
+def hide_again(conn: sqlite3.Connection, name: str, user_id: int, now_utc: int) -> None:
+    """A calendar kept as hidden while it was off, its Show button back as Friday reads it again: what switching it on
+    does (commands/calendars.py back_on_show)."""
+    look = load_settings(conn, user_id)["calendar_look"]
+    if name in look.toolbar:
+        return
+    value = json.dumps(to_json("calendar_look", look) | {"toolbar": [*look.toolbar, name]})
+    conn.execute(
+        "INSERT INTO settings (user_id, key, value, version, updated_utc) VALUES (?, 'calendar_look', ?, ?, ?) "
+        "ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, version = excluded.version, "
+        "updated_utc = excluded.updated_utc",
+        [user_id, value, settings_version(conn, user_id) + 1, format_utc(now_utc)],
+    )
 
 
 def event_reading(
@@ -369,6 +443,11 @@ def read_feed(
     return take(conn, source, read, settings, now_utc, user_id, None, client)
 
 
+# The AI answered: what kept an upload or a mailbox's messages waiting is over. (One that can't be reached has
+# failures, and keeps its own reason until it's read.)
+ANSWERS = "UPDATE sources SET last_error = NULL WHERE id = ? AND failures = 0"
+
+
 def extract_pending(
     conn: sqlite3.Connection,
     settings: dict,
@@ -385,7 +464,10 @@ def extract_pending(
         f"WHERE r.user_id = ? AND r.status = 'new' AND s.kind IN ({', '.join('?' for _ in kinds)}) ORDER BY r.id",
         [user_id, *kinds],
     )
-    if not pending:
+    command = AiCommand(conn, user_id)
+    if kinds == ("upload",):  # what the command failed on waits behind everything else (commands/ai_command.py)
+        pending = [r for r in pending if not command.failed_before(r["id"])]
+    if not pending or now_utc < command.next:
         return 0
     client = client or llm.client(settings["llm"])
     if client is None:
@@ -398,10 +480,10 @@ def extract_pending(
     today = planning_date(now_utc, tz, minutes_of(settings["time"].day_start))
     areas, presets = list(area_names(conn, user_id).values()), list(settings["presets"])
     made = 0
-    for r in pending:
+    for r in command.in_line(pending):
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
-            break  # the rest wait for tomorrow; Settings and the inbox show the budget
+            break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget
         try:
             proposals, syllabus, tokens = extract.extract(
                 client,
@@ -415,7 +497,8 @@ def extract_pending(
                 settings["notes"],
             )
         except Exception as error:
-            if provider_down(error):  # every input would fail the same way; they wait, the source shows why
+            own = isinstance(error, llm.CommandFailed) and command.failed_on(r["id"], now_utc)
+            if provider_down(error) and not own:  # every input would fail the same way; they wait, the source shows why
                 why = kept(error, "The AI")
                 if status_of(error) in (401, 403):  # where the key came from is what to check
                     where = llm.key_source(settings["llm"].provider)[1]
@@ -423,10 +506,15 @@ def extract_pending(
                     why = f"The AI refused the key from {where} ({status_of(error)}). {fix}"
                 conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, r["source_id"]])
                 break
-            failed = kept(error, "The AI")
+            failed = once(kept(error, "The AI"))  # nothing tries it again by itself: "Read again" does
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
+            if own:
+                break  # the command isn't asked again for a while
+            conn.execute(ANSWERS, [r["source_id"]])
             continue
+        command.answered()
         record_spend(conn, user_id, today.isoformat(), tokens)
+        conn.execute(ANSWERS, [r["source_id"]])
         batch = f"{r['title'] or 'document'} {uuid.uuid4().hex[:6]}" if syllabus else None
         made += suggest(conn, settings, now_utc, user_id, r["id"], proposals, bool(r["trusted"]), r["source"], batch)
         conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [r["id"]])
@@ -459,7 +547,10 @@ def provider_down(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     unreachable = type(error).__name__ in ("APIConnectionError", "APITimeoutError")
     about_model = status in (400, 404) and "model" in str(error)  # a retired model, or a request it won't take
-    return unreachable or about_model or status in (401, 403, 429) or (status or 0) >= 500
+    if isinstance(error, llm.CommandFailed):  # its limit reached, signed out, too slow (23 Dec, the audit)
+        return True
+    unpaid = out_of_credit(status, str(error))  # it reads the mail once the account is topped up
+    return unreachable or about_model or unpaid or status in (401, 403, 429) or (status or 0) >= 500
 
 
 def gone_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bool]]:
@@ -477,6 +568,22 @@ def gone_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bo
             if calendar and calendar not in listed:
                 gone.append((calendar, kind == "mac"))
     return gone
+
+
+def returned_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str, bool]]:
+    """The calendars Friday stopped reading by itself (`gone_calendars`) that their account lists again (id, whether
+    the Mac's): read again by itself (23 Dec, the audit: signed out of iCloud and in again, or missing from one of the
+    Mac's lists, they stayed off without a word). One you switched off yourself stays off (`went_away` is only for
+    Friday's own stop)."""
+    back = []
+    for kind, key in (("mac", "mac_calendars"), ("gcal", "google_calendars")):
+        listed = {c["id"] for c in kv_get(conn, key, [], user_id)}
+        for source in rows(conn, "SELECT config FROM sources WHERE user_id = ? AND kind = ? AND enabled = 0",
+                           [user_id, kind]):  # fmt: skip
+            config = json.loads(source["config"])
+            if config.get("went_away") and config.get("calendar") in listed:
+                back.append((config["calendar"], kind == "mac"))
+    return back
 
 
 def failing_sources(conn: sqlite3.Connection, user_id: int) -> list[str]:

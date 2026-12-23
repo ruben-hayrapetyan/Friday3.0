@@ -47,7 +47,14 @@ VERBS = {
         True,
         "Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived",
     ),
-    "area_add": Verb("POST", "/api/c/area_add", commands.AreaInput, True, False, "Add an area."),
+    "area_add": Verb(
+        "POST",
+        "/api/c/area_add",
+        commands.AreaInput,
+        True,
+        False,
+        "Add an area; one you archived comes back, as it was.",
+    ),
     "area_edit": Verb(
         "POST", "/api/c/area_edit", commands.AreaEditInput, True, True, "Rename, recolor or archive an area."
     ),
@@ -178,7 +185,7 @@ VERBS = {
         commands.DateInput,
         True,
         True,
-        "Write `assumed` progress for a past day's unreviewed blocks (§8; the nightly job runs this for yesterday).",
+        "Write `assumed` progress for a past day's unreviewed blocks (§8). The nightly job runs this with no day: every",
     ),
     "compare_answer": Verb(
         "POST",
@@ -250,7 +257,7 @@ VERBS = {
         commands.DoneInput,
         True,
         True,
-        "Complete an item, optionally with the time it really took.",
+        "Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone.",
     ),
     "drop": Verb(
         "POST",
@@ -394,7 +401,7 @@ VERBS = {
         commands.FitsInput,
         False,
         False,
-        "Items that fit a gap (until the next block when no length is given), safe, best first.",
+        "What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first.",
     ),
     "gmail_app_accounts": Verb(
         "GET",
@@ -405,6 +412,14 @@ VERBS = {
         "The addresses read with an app password; never their passwords.",
     ),
     "gmail_app_set": Verb("POST", "/api/c/gmail_app_set", commands.GmailAppInput, True, False, "gmail_app_set"),
+    "go_on_without": Verb(
+        "POST",
+        "/api/c/go_on_without",
+        commands.GoOnWithoutInput,
+        True,
+        True,
+        "Take work out of what each to-do waiting directly on it waits for: a project's steps, and waits you set.",
+    ),
     "google_calendars": Verb(
         "GET",
         "/api/q/google_calendars",
@@ -676,6 +691,14 @@ VERBS = {
         False,
         'Whether the Mac app should keep the "Friday" calendar, and the plan\'s blocks for it.',
     ),
+    "mac_plan_report": Verb(
+        "POST",
+        "/api/c/mac_plan_report",
+        commands.MacPlanReport,
+        True,
+        False,
+        'Why the Mac app can\'t keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch',
+    ),
     "mac_sync": Verb(
         "POST",
         "/api/c/mac_sync",
@@ -690,7 +713,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title",
+        "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
     ),
     "mac_written": Verb(
         "POST",
@@ -706,7 +729,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in; never their passwords or tokens.",
+        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and",
     ),
     "mail_app_forget": Verb(
         "POST", "/api/c/mail_app_forget", commands.MailAppForgetInput, True, False, "mail_app_forget"
@@ -932,7 +955,7 @@ VERBS = {
         "/api/c/pace_delete",
         commands.PaceDeleteInput,
         True,
-        False,
+        True,
         "Delete a saved pace (not the default, nor the one in use).",
     ),
     "pace_save": Verb(
@@ -1735,7 +1758,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Stop a download that's going on; nothing is changed.",
+        "Stop a download that's going on, at once; nothing is changed: one being unpacked is thrown away after.",
     ),
     "update_test_invite": Verb(
         "POST",
@@ -1759,7 +1782,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered",
+        "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
     ),
     "vacation_add": Verb(
         "POST",

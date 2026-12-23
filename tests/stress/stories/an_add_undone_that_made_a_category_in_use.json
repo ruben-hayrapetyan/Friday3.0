@@ -1,0 +1,37 @@
+{
+ "was": "found unhinted: the fault of 22 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "add",
+   "input": {
+    "title": "Reading ch 4",
+    "area": "Math",
+    "duration_min": 60,
+    "firmness": "none"
+   }
+  },
+  {
+   "do": "add",
+   "input": {
+    "title": "Laundry",
+    "area": "Math",
+    "preset": "Project",
+    "due": "2026-11-09T15:00"
+   },
+   "as": "phone"
+  },
+  {
+   "do": "undo",
+   "input": {
+    "command_id": {
+     "made": [
+      0,
+      "command_log",
+      0
+     ]
+    }
+   }
+  }
+ ]
+}

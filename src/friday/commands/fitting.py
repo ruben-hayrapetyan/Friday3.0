@@ -13,7 +13,9 @@ an event (going to an optional one is an event over its time), a shove, a rule, 
 """
 
 import time
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import Any
 
 from friday.api.commands import FitInput
@@ -23,7 +25,8 @@ from friday.core.items import Item
 from friday.core.time import format_local, parse_utc, to_local
 from friday.engine.executor import ExecutorInput, Interval, edf, slack, subtract
 from friday.engine.problem import Problem
-from friday.planner.build import build_problem, id_of, key_of
+from friday.planner.assemble import AssembledPlan
+from friday.planner.build import build_problem, firmness_of, id_of, key_of
 from friday.planner.inputs import executor_input
 from friday.planner.prepare import build_input
 from friday.planner.service import plan_snapshot
@@ -75,7 +78,7 @@ def over_caps(problem: Problem, new: set[str]) -> bool:
         due = [
             i
             for i in problem.items.values()
-            if i.amount == "fixed" and i.due_utc is not None and i.due_utc <= item.due_utc
+            if i.amount == "fixed" and i.capped and i.due_utc is not None and i.due_utc <= item.due_utc
         ]
         if sum(i.need for i in due) > room:
             return True
@@ -101,17 +104,91 @@ def hours(minutes: float) -> str:
 
 
 def listed(later: list[FitLate]) -> str:
-    """What it would make late, the worst first: `Would leave Essay 2 h short of its due` (quick: the work that no
-    longer fits before it), `Would make Essay finish 9 h 30 min after its due` (exact), and how many more."""
+    """What it would make late, the worst first: `Would leave Essay 2 h short of its due` (the work that no longer
+    fits before it), `Would make Essay finish 9 h 30 min after its due` (planned past it), and how many more. Each is
+    said for what happens to it (23 Dec, the audit: prep, never planned after its exam, was said to "finish 1 h after
+    its due" when the plan had left that hour out)."""
     more = f", and {len(later) - 2} more" if len(later) > 2 else ""
-    if all(x.short_h is not None for x in later):
+    if len(later) > 1 and all(x.short_h is not None for x in later):
         named = " and ".join(f"{x.title} {hours((x.short_h or 0) * 60)}" for x in later[:2])
-        return f"Would leave {named} short of {'its due' if len(later) == 1 else 'their dues'}{more}"
-    named = " and ".join(
-        f"{x.title} finish {hours((x.after_h - x.before_h) * 60)} {'later past' if x.before_h else 'after'} its due"
-        for x in later[:2]
-    )
-    return f"Would make {named}{more}"
+        return f"Would leave {named} short of their dues{more}"
+    return f"Would {' and '.join(late_said(x) for x in later[:2])}{more}"
+
+
+def late_said(x: FitLate) -> str:
+    if x.short_h is not None:
+        return f"leave {x.title} {hours(x.short_h * 60)} short of its due"
+    by = hours((x.after_h - x.before_h) * 60)
+    return f"make {x.title} finish {by} {'later past' if x.before_h else 'after'} its due"
+
+
+def later_by(was: dict[str, Any], now: dict[str, Any], titles: dict[int, str], over: float,
+             only: Collection[int] | None = None) -> list[FitLate]:  # fmt: skip
+    """What a plan (its report) makes later past a hard due than another does, by more than `over` hours, worst first:
+    Fit's exact answer and What if's ask this one place. Work the plan has no room for before a due it's never done
+    after says how much more of it that is (`short_h`): it isn't planned late, it isn't planned."""
+    before, after = late_hours(was), late_hours(now)
+    lacked, lacks = by_item(was.get("no_room_hours")), by_item(now.get("no_room_hours"))
+    out = []
+    for i, h in after.items():
+        if h > before.get(i, 0.0) + over and (only is None or i in only):
+            short = lacks.get(i, 0.0) - lacked.get(i, 0.0)
+            out.append(FitLate(item_id=i, title=titles.get(i, f"T{i}"), before_h=round(before.get(i, 0.0), 2),
+                               after_h=round(h, 2), short_h=round(short, 2) if short > 0 else None))  # fmt: skip
+    return worst_first(out)
+
+
+def by_item(hours_by_key: dict[Any, float] | None) -> dict[int, float]:
+    return {int(k): float(h) for k, h in (hours_by_key or {}).items()}
+
+
+def late_hours(report: dict[str, Any]) -> dict[int, float]:
+    return by_item(report.get("late_hours"))
+
+
+def dues_ahead(snapshot: Snapshot, firmness: str) -> dict[int, int]:
+    """Tasks due from now on, by firmness, each due as the planner has it: a step with none of its own is due when its
+    project is, as firmly (planner/build.py `window`; 23 Dec, the audit: What if said "Fits" of a step it made late for
+    its project's due). Work already overdue is left out: it's late wherever it goes, so the plan moves it freely, and
+    on a full week that read as days of slipping for one dinner."""
+    by_id = {i.id: i for i in snapshot.items if i.id is not None}
+    out = {}
+    for i in by_id.values():
+        parent = by_id.get(i.parent_id) if i.parent_id is not None else None
+        due = i.due_utc or (parent.due_utc if parent is not None else None)
+        if not due or i.when == "fixed" or i.preset == "Routine" or parse_utc(due) <= snapshot.now_utc:
+            continue
+        if (firmness_of(i, by_id) == "hard") == (firmness == "hard"):
+            out[i.id] = parse_utc(due)
+    return out
+
+
+def soft_past(snapshot: Snapshot, plan: AssembledPlan) -> set[int]:
+    """Soft dues ahead the plan finishes after. Only whether: past a soft due, any time costs the plan the same, so
+    how far past it lands means nothing (one dinner moved a reading "166 hours")."""
+    dues = dues_ahead(snapshot, "soft")
+    ends: dict[int, int] = {}
+    for b in plan.blocks:
+        if b.item_id in dues:
+            ends[b.item_id] = max(ends.get(b.item_id, 0), b.end_utc)
+    return {i for i, end in ends.items() if end > dues[i]}
+
+
+def said_past(titles: list[str]) -> str:
+    """ "would push Reading 16.4 past its due"."""
+    named = " and ".join(titles[:2]) + (f" and {len(titles) - 2} more" if len(titles) > 2 else "")
+    return f"would push {named} past {'its' if len(titles) == 1 else 'their'} due"
+
+
+def late_words(later: list[FitLate], slipped: list[str]) -> str:
+    """What a change makes late, hard dues first, then the soft ones it pushes work past."""
+    if not later:
+        return said_past(slipped)[0].upper() + said_past(slipped)[1:]
+    return listed(later) + (f"; and {said_past(slipped)}" if slipped else "")
+
+
+def moving(moved: int) -> str:
+    return f", {moved} block{' moves' if moved == 1 else 's move'}" if moved else ""
 
 
 def quickly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut:
@@ -136,8 +213,11 @@ def quickly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
     if spare_h is not None and spare_h * 60 < TIGHT_MIN:
         return FitOut(verdict="tight", said=f"Fits, only just: {hours(spare_h * 60)} to spare before it's due",
                       exact=False, spare_h=spare_h)  # fmt: skip
+    # hard dues are all it looks at, so they're all it answers for (23 Dec, the audit)
     said = (
-        f"Fits: {hours(spare_h * 60)} free before it must start" if spare_h is not None else "Fits: nothing gets later"
+        f"Fits: {hours(spare_h * 60)} free before it must start"
+        if spare_h is not None
+        else "Fits: no deadline gets later"
     )
     return FitOut(verdict="fits", said=said, exact=False, spare_h=spare_h)
 
@@ -145,25 +225,18 @@ def quickly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
 def exactly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut:
     with ThreadPoolExecutor(2) as pool:
         without, plan = pool.map(lambda snapshot: plan_snapshot(snapshot, warm=True), (before, after))
-    report = without.report
-    was = {int(k): v for k, v in report.get("late_hours", {}).items()}
-    now = {int(k): v for k, v in plan.report.get("late_hours", {}).items()}
-    later = worst_first(
-        FitLate(item_id=i, title=titles.get(i, f"T{i}"), before_h=round(was.get(i, 0.0), 2), after_h=round(h, 2))
-        for i, h in now.items()
-        if h > was.get(i, 0.0) + 0.05
-    )
+    later = later_by(without.report, plan.report, titles, 0.05)
+    slipped = sorted(titles.get(i, f"T{i}") for i in soft_past(after, plan) - soft_past(before, without))
     blocks = lambda assembled: {(b.item_id, b.start_utc, b.end_utc) for b in assembled.blocks}  # noqa: E731
     known = {i.id for i in before.items}
     moved = sum(1 for b in blocks(plan) - blocks(without) if b[0] in known)  # yours that move, not the new one's
-    later_nights = nights(plan.report) > nights(report)
-    if later:
-        return FitOut(verdict="late", said=listed(later), exact=True, later=later, moved=moved)
+    later_nights = nights(plan.report) > nights(without.report)
+    if later or slipped:
+        return FitOut(verdict="late", said=late_words(later, slipped), exact=True, later=later, moved=moved)
     if later_nights:
         return FitOut(verdict="tight", said="Fits, but only with later nights than you have now", exact=True,
                       later_nights=True, moved=moved)  # fmt: skip
-    return FitOut(verdict="fits", said="Fits: nothing gets later" + (f", {moved} blocks move" if moved else ""),
-                  exact=True, moved=moved)  # fmt: skip
+    return FitOut(verdict="fits", said="Fits: nothing gets later" + moving(moved), exact=True, moved=moved)
 
 
 def worst_first(found) -> list[FitLate]:  # noqa: ANN001
@@ -180,12 +253,13 @@ def moved_event(before: Snapshot, after: Snapshot) -> Item | None:
 
 def other_times(ctx: Ctx, before: Snapshot, event: Item) -> list[FitTime]:
     """The event at nearby times where nothing gets later than without it: half an hour apart on its day, nearest
-    first, then the same time on the next three days; never over another event or your sleep, nor in the past."""
-    base = deadlines(before)
+    first, then the same time on the next three days; never over another event or your sleep, nor in the past. An
+    event moved from its place leaves that free (23 Dec, the audit: its old time counted as busy beside its new one)."""
+    base = deadlines(replace(before, items=[i for i in before.items if i.id != event.id]))
     start, end = parse_utc(event.start_utc), parse_utc(event.end_utc)  # type: ignore[arg-type]
     if end - start > 12 * 60:
         return []
-    was = sum(late_minutes(base).values())
+    was = sum(late_minutes(deadlines(before)).values())
     shifts = sorted(range(-24 * STEP_MIN, 24 * STEP_MIN + 1, STEP_MIN), key=abs)[1:] + [d * 1440 for d in (1, 2, 3)]
     out: list[FitTime] = []
     for shift in shifts:

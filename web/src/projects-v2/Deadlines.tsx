@@ -1,12 +1,11 @@
 // The deadline shelf: projects and exams as rows on six weeks across. Each row's bar runs from today to
 // its due (an exam's start), filled as far as it's done, with its next step or prep to tick in place.
 
-import { useState } from "react"
 import { Check, H, Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { weekday } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
-import { aimFor, at, diamonds, left, reached, type Row, STATUS, weekStarts, WEEKS } from "./model"
+import { aimFor, at, dayOnWeeks, diamonds, doneWords, left, reached, type Row, STATUS, weekStarts, WEEKS } from "./model"
 
 const TONE: Record<Row["status"], string> = {
   on_track: "var(--color-accent-300)",
@@ -20,13 +19,14 @@ const LINE = "color-mix(in srgb, var(--color-text) 7%, transparent)"
 // The row's columns: what it is, and the six weeks. Narrow windows give the name less room, never the weeks none.
 const COLUMNS = "minmax(150px, 260px) minmax(0,1fr)"
 
-export function Deadlines({ rows, today, opened, early, onOpen }: { rows: Row[]; today: string; opened: { kind: string; id: number } | null; early: Record<number, number>; onOpen: (r: Row) => void }) {
+/** `ready`: both projects and exams have come; until then nothing is counted or said to be missing. */
+export function Deadlines({ rows, ready, today, opened, early, onOpen }: { rows: Row[]; ready: boolean; today: string; opened: { kind: string; id: number } | null; early: Record<number, number>; onOpen: (r: Row) => void }) {
   const weeks = weekStarts(today)
   return (
     <section aria-label="With a deadline" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", paddingBottom: 6 }}>
         <H size={20}>With a deadline</H>
-        <span className="fr-kicker">{rows.length} · soonest first</span>
+        <span className="fr-kicker">{ready && `${rows.length} · soonest first`}</span>
       </div>
       <div aria-hidden style={{ display: "grid", gridTemplateColumns: COLUMNS, fontSize: 11, color: "var(--color-neutral-400)", paddingBottom: 4 }}>
         <span />
@@ -41,7 +41,7 @@ export function Deadlines({ rows, today, opened, early, onOpen }: { rows: Row[];
       {rows.map((r) => (
         <DeadlineRow key={`${r.kind}${r.id}`} r={r} today={today} early={r.kind === "project" ? (early[r.id] ?? 0) : 0} lit={opened?.kind === r.kind && opened.id === r.id} onOpen={() => onOpen(r)} />
       ))}
-      {!rows.length && (
+      {ready && !rows.length && (
         <span className="fr-kicker" style={{ textWrap: "pretty" }}>
           Nothing with a deadline. A project is something with steps, like an essay or a presentation; exams come in from your class calendar. Add one with New project or New exam.
         </span>
@@ -52,12 +52,12 @@ export function Deadlines({ rows, today, opened, early, onOpen }: { rows: Row[];
 
 function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; early: number; lit: boolean; onOpen: () => void }) {
   const { color } = useLook()
-  const done = useCommand("done", { label: (o) => `${o.result.item.title}: done` })
-  // A step ticked shows ticked at once; the next one comes when the server says which it is.
-  const [ticked, setTicked] = useState<number[]>([])
-  const step = r.steps.find((s) => !s.done && !ticked.includes(s.id))
+  const done = useCommand("done", { label: (o) => doneWords(o.result.item.title, o.result.finished_project) })
+  // A step ticked is done in the row's own data at once (now/instant.ts), so Undo or a refusal brings it back (23 Dec,
+  // the audit: a list of the ticked kept here never let one go)
+  const step = r.steps.find((s) => !s.done)
   const tint = color(r.area, r.preset)
-  const flag = r.due && `${weekday(r.due.slice(0, 10))} ${Number(r.due.slice(8, 10))}`
+  const flag = r.due && dayOnWeeks(r.due, today)
   return (
     <div
       role="button"
@@ -78,7 +78,7 @@ function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; 
           {step ? (
             <span style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)", minWidth: 0 }}>
               <span onClick={(e) => e.stopPropagation()} style={{ display: "inline-flex", flex: "none" }}>
-                <Check small done={false} onToggle={() => (setTicked([...ticked, step.id]), done({ id: step.id }))} />
+                <Check small done={false} onToggle={() => done({ id: step.id })} />
               </span>
               <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.title}</span>
             </span>
@@ -103,7 +103,7 @@ function DeadlineRow({ r, today, early, lit, onOpen }: { r: Row; today: string; 
           <span data-aim title={`Aims to finish ${early} ${early === 1 ? "day" : "days"} early`} style={{ position: "absolute", left: `${at(aimFor(r.due, early), today)}%`, top: 3, height: 20, borderLeft: `2px dotted ${tint}` }} />
         )}
         {diamonds(r).map((m) => (
-          <span key={m.key} data-milestone title={`${named(m.titles)}, due ${weekday(m.due.slice(0, 10))} ${Number(m.due.slice(8, 10))}${m.done ? ", done" : ""}`} style={{ position: "absolute", left: `calc(${at(m.due, today)}% - 5px)`, top: 8, width: 10, height: 10, transform: "rotate(45deg)", background: m.done ? tint : "var(--color-surface)", boxShadow: `0 0 0 2px ${tint}` }} />
+          <span key={m.key} data-milestone title={`${named(m.titles)}, due ${dayOnWeeks(m.due, today)}${m.done ? ", done" : ""}`} style={{ position: "absolute", left: `calc(${at(m.due, today)}% - 5px)`, top: 8, width: 10, height: 10, transform: "rotate(45deg)", background: m.done ? tint : "var(--color-surface)", boxShadow: `0 0 0 2px ${tint}` }} />
         ))}
         {flag && (
           <span data-flag className="tnum" style={{ position: "absolute", ...flagAt(at(r.due ?? "", today)), top: 5, fontSize: 11, color: r.hard ? "var(--fr-due)" : "var(--color-neutral-400)", whiteSpace: "nowrap" }}>

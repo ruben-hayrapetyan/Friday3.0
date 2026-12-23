@@ -391,7 +391,8 @@ def test_undoing_a_change_before_the_mac_app_asks_takes_it_back(app: App) -> Non
 
 
 def test_a_change_the_mac_cant_make_is_tried_again_then_reported(app: App) -> None:
-    from friday.commands.eventwrites import MAX_TRIES, failed_writes
+    from friday.commands.unsent import failed_writes
+    from friday.planner.hidden import MAX_TRIES
 
     post(app, [WRITABLE], [LECTURE])
     app.do("edit", id=events(app)["Dentist"]["id"], title="Dentist at noon")
@@ -400,14 +401,15 @@ def test_a_change_the_mac_cant_make_is_tried_again_then_reported(app: App) -> No
         assert app.do("mac_written", id=job["id"], ok=False, error="The event isn't on the calendar any more")
     assert app.do("mac_writes") == []
     assert failed_writes(app.conn) == [
-        "Couldn't save Dentist at noon to your calendar (The event isn't on the calendar any more)"
+        "Couldn't save Dentist at noon to your calendar: the event isn't on the calendar any more. Friday has stopped "
+        "trying; change it again to try once more."
     ]
 
 
 def test_an_event_gone_from_the_mac_is_made_again_when_changed_here(app: App) -> None:
     # 31 Oct: one Saturday's Salsa, made here, had gone from Google; "Couldn't save Salsa to your calendar (The event
     # isn't on that calendar any more)" after five tries, for good.
-    from friday.commands.eventwrites import failed_writes
+    from friday.commands.unsent import failed_writes
 
     post(app, [GMAIL], [])
     app.do("settings_set", key="gcal", value={"new_events_to": "gmail-cal"})
@@ -433,7 +435,8 @@ def test_an_event_gone_from_the_mac_is_made_again_when_changed_here(app: App) ->
 
 
 def test_a_change_given_up_on_stops_being_reported_once_a_later_one_is_saved(app: App) -> None:
-    from friday.commands.eventwrites import MAX_TRIES, failed_writes
+    from friday.commands.unsent import failed_writes
+    from friday.planner.hidden import MAX_TRIES
 
     post(app, [WRITABLE], [LECTURE])
     dentist = events(app)["Dentist"]["id"]

@@ -5,15 +5,27 @@ keeps a "Friday" calendar in your iCloud account equal to the plan, from now to 
 removes the calendar it made. Friday never reads that calendar back (the Mac app leaves it out of `mac_sync`), so the
 plan never becomes busy time."""
 
+import json
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
-from friday.api.commands import MacPlanBlock, MacPlanOut
+from friday.api.commands import Changed, MacPlanBlock, MacPlanOut, MacPlanReport
 from friday.api.types import Empty
 from friday.commands.google import blocks, break_blocks
-from friday.commands.registry import Ctx, query
+from friday.commands.owners import owners
+from friday.commands.registry import Ctx, command, query
 from friday.core.vacations import on_a_break
-from friday.planner.store import current_plan
+from friday.planner.store import current_plan, kv_get
+
+PROBLEM = "mac_plan_problem"  # kv: why there's no calendar, as the Mac app last said
+
+
+@command("mac_plan_report", logged=False)  # a reading, like the phone link's: nothing to undo
+def mac_plan_report(ctx: Ctx, inp: MacPlanReport) -> Changed:
+    """Why the Mac app can't keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch
+    (23 Dec, the audit: the switch said On, no calendar came, and nothing said why)."""
+    ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": PROBLEM}, {"value": json.dumps(inp.problem)})
+    return Changed(message="Noted")
 
 
 @query("mac_plan")
@@ -21,11 +33,13 @@ def mac_plan(ctx: Ctx, inp: Empty) -> MacPlanOut:
     """Whether the Mac app should keep the "Friday" calendar, and the plan's blocks for it."""
     if not ctx.settings["mac_plan"]:
         return MacPlanOut(wanted=False)
+    problem = kv_get(ctx.conn, PROBLEM, None, ctx.user_id)
     saved = current_plan(ctx.conn, ctx.user_id)
     if saved is None:
-        return MacPlanOut(wanted=True)
+        return MacPlanOut(wanted=True, problem=problem)
     until = ctx.now_utc + ctx.settings["time"].horizon_days * 24 * 60
-    found = blocks(ctx.conn, saved["id"], ctx.now_utc, until, None, on_a_break(ctx.conn, ctx.user_id, ctx.settings))
+    on_break = on_a_break(ctx.conn, ctx.user_id, ctx.settings)
+    found = blocks(ctx.conn, saved["id"], ctx.now_utc, until, None, on_break, owners(ctx))
     found += break_blocks(ctx.conn, ctx.user_id, ctx.settings, ctx.now_utc, until)
     zone = ZoneInfo(ctx.tz)
 
@@ -34,6 +48,7 @@ def mac_plan(ctx: Ctx, inp: Empty) -> MacPlanOut:
 
     return MacPlanOut(
         wanted=True,
+        problem=problem,
         plan=saved["id"],
         blocks=[
             MacPlanBlock(

@@ -33,6 +33,25 @@ describe("Friday, opened", () => {
     for (const page of ["Plan", "To-do", "Inbox", "Insights", "Rules"]) expect(screen.getAllByText(page).length).toBeGreaterThan(0)
   })
 
+  it("goes where it was asked to before it could listen, once (23 Dec)", async () => {
+    // a friday:// link that starts Friday is told to the page while its first answers are still to come
+    host("go", "/todo")
+    host("go", "https://example.com") // one Friday doesn't know is forgotten, as ever
+    const { user } = await openFriday("/")
+    await waitFor(() => expect(route()).toBe("/todo"))
+    await user.click(sidebar().getByRole("link", { name: /^Rules/ }))
+    await waitFor(() => expect(route()).toBe("/rules"))
+    cleanup()
+    await openFriday("/")
+    await waitFor(() => expect(marked()).toBeTruthy())
+    expect(route()).toBe("/") // done the first time: not again
+    host("go", "/rules")
+    await waitFor(() => expect(route()).toBe("/rules"))
+    await reopen("/")
+    await waitFor(() => expect(marked()).toBeTruthy())
+    expect(route()).toBe("/") // heard as it was asked: not kept as well
+  })
+
   it("says it's the demo, with made-up data", async () => {
     await openFriday("/")
     expect(await sidebar().findByText("Demo", {}, { timeout: 10_000 })).toBeTruthy()
@@ -184,6 +203,52 @@ describe("the keys that work on every page", () => {
     const again = await reopen("/insights")
     await again.user.keyboard("n")
     await waitFor(() => expect(route()).toBe("/todo"))
+  })
+
+  it("N, and the app's New to-do, put the cursor in the add box, wherever you are", async () => {
+    // 22 Dec, on a real Ubuntu: the list opened, and what was typed next ran as shortcuts (Shove, Month…)
+    const box = () => document.activeElement as HTMLInputElement
+    const inTheBox = (name: RegExp) => waitFor(() => expect(box().placeholder ?? "").toMatch(name))
+    const { user } = await openFriday("/")
+    await user.keyboard("n")
+    await inTheBox(/^Add a to-do$/)
+    expect(box().value, "the key itself isn't typed").toBe("")
+    await user.keyboard("Email Sam")
+    expect(box().value).toBe("Email Sam")
+    await user.keyboard("{Escape}")
+    box().blur()
+    await host("newTodo") // the list open already
+    await inTheBox(/^Add a to-do$/)
+    for (const from of ["/insights", "/todo"]) {
+      const again = await reopen(from)
+      await again.user.keyboard("n")
+      await waitFor(() => expect(route()).toBe("/todo"))
+      await inTheBox(/^Add anything else…$/)
+      expect(box().value).toBe("")
+      box().blur()
+      await host("newTodo")
+      await inTheBox(/^Add anything else…$/)
+    }
+  })
+
+  it("puts a link's to-do Friday didn't take back in the add box, saying why (23 Dec)", async () => {
+    // 23 Dec, the audit: friday://add?text=due fri was refused, and neither the to-do nor a word of why was anywhere
+    const box = () => document.activeElement as HTMLInputElement
+    const notAdded = (argument: string, why: string) => act(() => void window.dispatchEvent(new CustomEvent("friday:host", { detail: { action: "newTodo", argument, why } })))
+    const { user } = await openFriday("/")
+    await notAdded("due fri", "“due fri” wasn't added. Give it a title")
+    await waitFor(() => expect(box().value).toBe("due fri"))
+    expect(box().placeholder).toMatch(/^Add a to-do$/)
+    expect(await screen.findByText("“due fri” wasn't added. Give it a title")).toBeTruthy()
+    await user.keyboard(" email Sam") // the cursor is after it, to go on
+    expect(box().value).toBe("due fri email Sam")
+    await notAdded("/task 2h", "“/task 2h” wasn't added. Give it a title") // another, while you type: yours stays
+    expect(await screen.findByText("“/task 2h” wasn't added. Give it a title")).toBeTruthy()
+    expect(box().value).toBe("due fri email Sam")
+    await reopen("/insights")
+    await notAdded("read ch. 4", "“read ch. 4” wasn't added. Friday didn't answer")
+    await waitFor(() => expect(route()).toBe("/todo"))
+    await waitFor(() => expect(box().value).toBe("read ch. 4"))
   })
 
   it("T opens and closes the to-do list", async () => {

@@ -516,10 +516,18 @@ export class World {
     const stop = STOPS[this.step] ?? STOPS.hello
     const minutes = stop.at(a)
     const act = this.actFor(stop.place, stop.spot, a)
-    if (this.trip) {
-      this.trip.delta += shortest(minutes - this.trip.minutes)
-      this.trip.minutes = minutes
-      if (act) this.trip.to = act
+    const trip = this.trip
+    if (trip) {
+      trip.delta += shortest(minutes - trip.minutes)
+      trip.minutes = minutes
+      if (!act) return
+      // elsewhere in the place than they're on the way to (the bench, not the blanket): they walk there, rather than to
+      // the old one and be at the new the next moment (23 Dec, the audit)
+      if (act.at.distanceTo(trip.to.at) > 0.1) {
+        if (!trip.wipe || trip.wipe.jumped) return this.go(this.step, a)
+        trip.wipe.enter = this.entry(act)
+      }
+      trip.to = act
       return
     }
     if (act && this.act && act.at.distanceTo(this.act.at) > 0.1) return this.go(this.step, a) // elsewhere in the same place now (the park: the blanket, or the bench)

@@ -41,7 +41,7 @@ struct NowSheet: View {
         .presentationDetents([.height(height), .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Look.desk)
-        .sheet(item: $fixing) { ask in TimeFix(ask: ask, timezone: s.timezone).environmentObject(phone) }
+        .sheet(item: $fixing) { ask in TimeFix(ask: ask, s: s).environmentObject(phone) }
     }
 
     // MARK: - timing one, two or three
@@ -219,12 +219,12 @@ struct NowSheet: View {
                      },
                      WideAction(label: "Done", icon: "checkmark", said: "Mark it done") { await phone.done(block.itemId) })
             }
-        case .timing(_, let title, _, _):  // a timer the snapshot gives no start: what it is, and its two buttons
+        case .timing(let itemId, let title, _, _):  // a timer the snapshot gives no start: what it is, and its two buttons
             head("Timing", since: nil, share: 0)
             Text(title).font(Look.head(.title)).padding(.top, 12).accessibilityIdentifier("now.sheet.title")
-            wide(WideAction(label: "Pause", icon: "pause.fill", said: "Pause the timer") { await phone.stop(done: false) },
+            wide(WideAction(label: "Pause", icon: "pause.fill", said: "Pause the timer") { await phone.stop(itemId, done: false) },
                  WideAction(label: "Done", icon: "checkmark", said: "Stop the timer and mark it done", filled: true) {
-                     await phone.stop(done: true)
+                     await phone.stop(itemId, done: true)
                  })
         case .free(let next):
             head("Free", since: next.map { "until \(s.words.when($0.start, today: today))" }, share: 0)
@@ -335,7 +335,7 @@ struct NowSheet: View {
 
     private func showDay() {
         place.tab = .calendar
-        place.day = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
+        place.day = nil  // today, as the calendar keeps it (Day.keeping)
         dismiss()
     }
 
@@ -426,6 +426,7 @@ struct SliceView: View {
                         .offset(x: ruler - 6, y: y(mark))
                     if slice.hours.contains(mark) && abs(y(mark) - yNow) >= 15 {
                         Text(words.clockTime(mark)).font(Look.printed(.caption2)).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.25).frame(width: 40, alignment: .leading)
                             .offset(x: 12, y: y(mark) - 7)
                     }
                 }
@@ -435,8 +436,10 @@ struct SliceView: View {
                 }
                 Rectangle().fill(Look.now).frame(width: width - ruler - edge + 8, height: 2).offset(x: ruler - 8, y: yNow - 1)
                 Circle().fill(Look.now).frame(width: 8, height: 8).offset(x: ruler - 10, y: yNow - 4)
+                // up to the dot, never over it, at any text size (23 Dec, the audit: "12:45pm" ran over it)
                 Text(words.clockTime(now)).font(Look.printed(.caption2, .semibold)).foregroundStyle(Look.now)
-                    .offset(x: 12, y: yNow - 7)
+                    .lineLimit(1).minimumScaleFactor(0.25).frame(width: 48, alignment: .trailing)
+                    .offset(x: 3, y: yNow - 7)
             }
         }
         .frame(height: height)
@@ -540,45 +543,51 @@ struct TimeFix: View {
     @EnvironmentObject var phone: Phone
     @Environment(\.dismiss) var dismiss
     let ask: Ask
-    let timezone: String
+    let s: Snapshot
     @State private var picked = Date()
 
     var body: some View {
-        let start = Words.date(ask.timed.started, in: timezone) ?? Clock.now()
-        let now = Clock.now()
-        let at = Words.localNow(timezone, at: picked)
+        let now = Words.localNow(s.timezone, at: Clock.now())
+        // the wheel has hours and minutes alone, in the plan's zone as every time here: the last such time gone by
+        let at = Words.lately(Words.localNow(s.timezone, at: picked), now: now)
+        let said = s.words.pickedWords(at, started: ask.timed.started, stopping: ask.kind == .stop, now: now)
         VStack(alignment: .leading, spacing: 12) {
             Text(ask.kind == .start ? "When did you start?" : "When did you stop?").font(Look.head(.title3))
                 .accessibilityIdentifier("fix.title")
             Text(ask.timed.title).font(.subheadline).foregroundStyle(.secondary)
-            DatePicker(ask.kind == .start ? "Started at" : "Stopped at", selection: $picked,
-                       in: (ask.kind == .start ? now.addingTimeInterval(-86_400) : start)...now,
-                       displayedComponents: [.hourAndMinute])
+            DatePicker(ask.kind == .start ? "Started at" : "Stopped at", selection: $picked, displayedComponents: [.hourAndMinute])
                 .datePickerStyle(.wheel)
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
+                .environment(\.timeZone, TimeZone(identifier: s.timezone) ?? .current)
+            if let note = said.words {
+                Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity).accessibilityIdentifier("fix.note")
+            }
             HStack(spacing: 10) {
                 if ask.kind == .start {
                     WideAction(label: "Save", icon: "checkmark", said: "Save: started then", filled: true) {
+                        dismiss()  // at once, then it's sent (23 Dec, the audit: it stayed up until iCloud had it)
                         await phone.startedAt(ask.timed.itemId, at: at)
-                        dismiss()
                     }
                 } else {
                     WideAction(label: "Stop then", icon: "pause.fill", said: "Stop then") {
-                        await phone.stop(ask.timed.itemId, done: false, at: at)
                         dismiss()
+                        await phone.stop(ask.timed.itemId, done: false, at: at)
                     }
                     WideAction(label: "Done then", icon: "checkmark", said: "Done then", filled: true) {
-                        await phone.stop(ask.timed.itemId, done: true, at: at)
                         dismiss()
+                        await phone.stop(ask.timed.itemId, done: true, at: at)
                     }
                 }
             }
+            .disabled(!said.ok)
+            .opacity(said.ok ? 1 : 0.4)
             Button("Cancel") { dismiss() }.frame(maxWidth: .infinity).padding(.top, 2)
         }
         .padding(22)
         .presentationDetents([.medium])
         .presentationBackground(Look.desk)
-        .onAppear { picked = ask.kind == .start ? start : now }
+        .onAppear { picked = ask.kind == .start ? Words.date(ask.timed.started, in: s.timezone) ?? Clock.now() : Clock.now() }
     }
 }

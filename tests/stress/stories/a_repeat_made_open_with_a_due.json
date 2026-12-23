@@ -1,0 +1,29 @@
+{
+ "was": "left times nothing could be changed on, 23 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "ongoing_add",
+   "input": {
+    "title": "Midterm",
+    "hours_per_week": 4
+   }
+  },
+  {
+   "do": "series_edit",
+   "input": {
+    "release": "2026-12-03T09:00",
+    "amount": "open",
+    "importance": 1,
+    "id": {
+     "made": [
+      0,
+      "series",
+      0
+     ]
+    },
+    "every": "tue and thu"
+   }
+  }
+ ]
+}

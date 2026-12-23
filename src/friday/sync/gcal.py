@@ -49,6 +49,23 @@ def reminders(alert_min: int | None) -> dict[str, Any]:
     return {"useDefault": False, "overrides": [] if alert_min is None else [{"method": "popup", "minutes": alert_min}]}
 
 
+MOST_REMINDERS = 5  # an event's own in Google
+
+
+def beside_the_rest(service: Any, calendar_id: str, event_id: str, alert: dict[str, Any]) -> dict[str, Any]:
+    """The alert Friday sends (`reminders`) with the event's other reminders, which a patch would take off: its email
+    ones, and pop-ups further out than the alert, so it stays the nearest, as the Mac app keeps a Mac event's alarms
+    (23 Dec, the last audit). One on its calendar's defaults has those."""
+    had = service.events().get(calendarId=calendar_id, eventId=event_id).execute().get("reminders") or {}
+    if had.get("useDefault", "overrides" not in had):
+        found = service.calendarList().get(calendarId=calendar_id).execute().get("defaultReminders") or []
+    else:
+        found = had.get("overrides") or []
+    set_to = [r["minutes"] for r in alert["overrides"]]
+    rest = [r for r in found if r.get("method", "popup") != "popup" or (set_to and r.get("minutes", 0) > set_to[0])]
+    return {"useDefault": False, "overrides": (alert["overrides"] + rest)[:MOST_REMINDERS]}
+
+
 def default_alert(calendar: dict[str, Any]) -> int | None:
     """A calendar's default pop-up reminder, minutes before its events: the one nearest them; None for none."""
     popups = [r["minutes"] for r in calendar.get("defaultReminders") or []
@@ -59,7 +76,27 @@ def default_alert(calendar: dict[str, Any]) -> int | None:
 def save_event(service: Any, calendar_id: str, event_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """Change the fields in `body` of an event (a patch: its guests, place and the rest stay); new ones are made by
     `insert_once`."""
+    if "reminders" in body:
+        body = body | {"reminders": beside_the_rest(service, calendar_id, event_id, body["reminders"])}
+    body = body | {side: one_form(body[side]) for side in ("start", "end") if side in body}
     return dict(service.events().patch(calendarId=calendar_id, eventId=event_id, body=body).execute())
+
+
+def one_form(at: dict[str, Any]) -> dict[str, Any]:
+    """A patch's start or end, with the form it had taken off: Google keeps what a patch doesn't name, and refuses a
+    day and a time together (23 Dec, the audit: an event made all day here never was there)."""
+    return at | ({"dateTime": None, "timeZone": None} if "date" in at else {"date": None})
+
+
+def read_event(service: Any, calendar_id: str, event_id: str) -> dict[str, Any] | None:
+    """An event as Google has it; None for one deleted there."""
+    try:
+        event = dict(service.events().get(calendarId=calendar_id, eventId=event_id).execute())
+    except HttpError as error:
+        if error.resp.status not in (404, 410):
+            raise
+        return None
+    return None if event.get("status") == "cancelled" else event
 
 
 def insert_once(service: Any, calendar_id: str, event_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -252,6 +289,7 @@ def event_body(block: Block) -> dict[str, Any]:
         "start": {at: block.start},
         "end": {at: block.end},
         "status": "tentative" if block.tentative else "confirmed",
+        "transparency": "transparent",  # free, as on the Mac: read back from anywhere, it blocks no time (23 Dec)
         "description": block.link or "",
         "extendedProperties": {"private": {KEY: block.key}},
     }
@@ -265,6 +303,7 @@ def same(event: dict[str, Any], body: dict[str, Any]) -> bool:
     return (
         event.get("summary") == body["summary"]
         and event.get("status") == body["status"]
+        and event.get("transparency") == body["transparency"]
         and (event.get("description") or "") == body["description"]
         and moment(event.get("start", {})) == moment(body["start"])
         and moment(event.get("end", {})) == moment(body["end"])

@@ -20,7 +20,7 @@ from friday.api.commands import (
 from friday.api.types import Empty, ItemOut
 from friday.api.views import ProjectOut, WeekLoad
 from friday.commands.calendar import dues
-from friday.commands.fields import item_out, require_item, waiting_on
+from friday.commands.fields import item_out, kind_to_make, require_item, waiting_on
 from friday.commands.items import add, add_dependency
 from friday.commands.project_steps import REST
 from friday.commands.registry import Ctx, command, query
@@ -139,12 +139,18 @@ def project_out(
     as far as it goes, so it isn't "Not planned yet", and behind (8 Dec)."""
     parents = {c.parent_id for c in tree}
     leaves = [c for c in tree if c.id not in parents] or [project]
-    open_leaves = [c for c in leaves if c.status == "todo" and (c.remaining_min or 0) > 0]
+    now = ctx.local(ctx.now_text) or ""
+    # Yours to finish: a step not ticked off is open though its time is used up (23 Dec, the audit: timed past its
+    # estimate, it left its project "Done" beside "1 of 2 steps done"). An event is, until it's over.
+    todo = [c for c in leaves if c.status == "todo" and not (c.when == "fixed" and (c.end or "") <= now)]
+    open_leaves = [c for c in todo if (c.remaining_min or 0) > 0]
     planned = [finish[c.id] for c in open_leaves if c.id in finish]
     late = any(
         c.id in finish and (c.due or project.due) and finish[c.id] > (c.due or project.due or "") for c in open_leaves
     ) or any(c.id in (short or set()) for c in open_leaves)
-    if not open_leaves:
+    used_up = [c for c in todo if c not in open_leaves and c.when != "fixed"]  # late once its due has gone by
+    late = late or any((c.due or project.due or now) < now for c in used_up)
+    if not todo:
         status = "done"
     elif any(c.id not in finish and c.id not in (short or set()) for c in open_leaves):
         status = "unplanned"  # nothing of it planned, and not for want of room
@@ -188,6 +194,15 @@ def waiting_behind(ctx: Ctx) -> dict[int, list[tuple[int, str]]]:
     return out
 
 
+# Why work the plan has no room for has none, said of it and of what waits behind it: its due, or the last day a rule of
+# yours gives it once late, over or still ahead (planner/graph.py; 23 Dec, the audit: nothing was said of those).
+NO_ROOM = {
+    "due": ("No room before its due", "has no room before its due"),
+    "past": ("Its last day under your rule has passed", "is past its last day under your rule"),
+    "ahead": ("No room before the last day your rule gives it", "has no room before the last day your rule gives it"),
+}
+
+
 def step_notes(ctx: Ctx, behind: dict[int, int]) -> dict[str, str]:
     """Why work has no time, in the plan's words: no room before its due, waiting behind such work (named, wherever it
     is), or in a loop of waits. The page shows these and nothing it works out itself (23 Nov: it said "No room" of any
@@ -200,19 +215,20 @@ def step_notes(ctx: Ctx, behind: dict[int, int]) -> dict[str, str]:
     marks = ",".join("?" * len(wanted))
     found = rows(ctx.conn, f"SELECT id, title FROM items WHERE id IN ({marks})", list(wanted))  # noqa: S608 (only ?s)
     titles = {r["id"]: r["title"] for r in found}
-    out = {str(i): "No room before its due" for i in no_room(ctx)}
+    last_day = {int(k): str(v) for k, v in (report.get("last_day") or {}).items()}  # its rule's (late_cutoff.py)
+    out = {str(i): NO_ROOM[last_day.get(i, "due")][0] for i in no_room(ctx)}
     for i, loop in loops.items():
         others = [f"“{titles.get(j, 'another step')}”" for j in loop if j != i]
         out[str(i)] = f"Waits for {' and '.join(others)}, which waits for it in turn: remove one of the waits"
     reasons = waiting_why(ctx)
     for step, root in behind.items():
-        why = "which waits for it in turn" if root in loops else "which has no room before its due"
+        why = "which waits for it in turn" if root in loops else f"which {NO_ROOM[last_day.get(root, 'due')][1]}"
         if reasons.get(step) == "short_term":
             # not a step of it: your setting holds long-term work back (4 Dec, the user: "why do they have anything to
             # do with a project")
             out[str(step)] = (
                 "Long-term work waits for this week's short-term work (Short term before long term, in Settings → "
-                f"Tags/Kinds): “{titles.get(root, 'some of it')}” has no room before its due"
+                f"Tags/Kinds): “{titles.get(root, 'some of it')}” {NO_ROOM[last_day.get(root, 'due')][1]}"
             )
             continue
         out[str(step)] = f"Waits for “{titles.get(root, 'another step')}”, {why}"
@@ -363,7 +379,8 @@ def template_apply(ctx: Ctx, inp: TemplateApplyInput) -> ItemResult:
     common: dict[str, Any] = {"due": inp.due, "release": inp.release, "area": inp.area}
     if inp.due is None:
         common["firmness"] = "none"  # a hard item needs a due date
-    parent = add(ctx, AddInput(title=inp.title, preset="Project", duration_min=round(inp.hours * 60), **common)).item
+    kind = kind_to_make(ctx, "Project")
+    parent = add(ctx, AddInput(title=inp.title, preset=kind, duration_min=round(inp.hours * 60), **common)).item
     assert parent is not None
     total = sum(s.share for s in steps)
     aims = step_aims(ctx, inp, [s.share / total for s in steps])
@@ -372,8 +389,8 @@ def template_apply(ctx: Ctx, inp: TemplateApplyInput) -> ItemResult:
         minutes = max(UNIT_MIN, math.ceil(inp.hours * 60 * step.share / total / UNIT_MIN) * UNIT_MIN)
         fields = {
             "title": step.title,
-            "preset": step.preset
-            or ("Assignment" if ctx.settings["school"] else "Work task"),  # never a school kind out of school
+            # never a school kind out of school
+            "preset": kind_to_make(ctx, step.preset or ("Assignment" if ctx.settings["school"] else "Work task")),
             "duration_min": minutes,
             "parent_id": parent.id,
         }

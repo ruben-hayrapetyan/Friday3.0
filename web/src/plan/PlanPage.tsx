@@ -4,12 +4,14 @@
 import { useAi } from "@/settings/AiConnect"
 import { useShownPlan } from "@/plan/shown"
 import { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useNavigate } from "react-router"
+import type { Block } from "@/api/client"
 import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
 import { useKeymap, useKeys } from "@/hooks/useKeys"
-import { followServer, useDate } from "@/hooks/useClock"
+import { followServer, nowMin, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { pigment } from "@/lib/pigments"
 import { said } from "@/lib/shortcuts"
@@ -33,6 +35,7 @@ import { WhatIfBar } from "@/whatif/WhatIfPanel"
 import { BreaksButton } from "@/breaks/BreaksButton"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
+import { slippingLine, slippingSaid } from "@/lib/slipping"
 import { BreakLane } from "@/breaks/BreakLane"
 
 export type { View }
@@ -61,9 +64,13 @@ export function PlanPage() {
   // Only with a block selected, or several picked, do the arrows move them, not the page. Both hooks every render:
   // `selected || usePicks()` skipped the second when a block was selected, and React, finding a hook fewer than the
   // render before, threw and left the window black (27 Oct, "f.getSnapshot").
-  const selectedBlock = !!useShell().selected?.key.startsWith("T")
+  const { selected } = useShell()
+  const selectedBlock = !!selected?.key.startsWith("T")
   const picking = usePicks().length > 0
   const block = selectedBlock || picking
+  // A block that's over stays where it was, and the arrows scroll as ever (23 Dec, the audit: a missed one was pinned at
+  // a time already gone, and the toast said "Moved later").
+  const movable = picking || (selectedBlock && !isOver(selected as Block))
   useKeys({
     day: () => setView(1),
     three: () => setView(3),
@@ -71,8 +78,8 @@ export function PlanPage() {
     month: () => setView("month"),
     previous: () => step(-1),
     next: () => step(1),
-    earlier: block ? () => nudge(-15) : undefined,
-    later: block ? () => nudge(15) : undefined,
+    earlier: movable ? () => nudge(-15) : undefined,
+    later: movable ? () => nudge(15) : undefined,
     open: block ? () => nudge(0) : undefined,
   })
   const { on: whatIfOn, panel: whatIfPanel } = useWhatIf()
@@ -88,6 +95,9 @@ export function PlanPage() {
   )
 }
 
+/** Whether a block's time has gone: Friday says what became of it, or it ended by now. */
+const isOver = (b: Block) => !!b.state || toMin(b.end) <= nowMin()
+
 /** ↑ and ↓ move the selected block 15 minutes, pinned there, or all those picked; Enter opens its item. */
 function useNudge(): (by: number) => void {
   const { selected, select } = useShell()
@@ -98,6 +108,7 @@ function useNudge(): (by: number) => void {
     if (picks.get().length) return void (by && moveGroup(client, toast, picks.get(), by))
     if (!selected || !selected.key.startsWith("T")) return
     if (by === 0) return navigate(`/todo?item=${selected.item_id}`)
+    if (isOver(selected)) return // since the keys were given it
     const start = fromMin(toMin(selected.start) + by)
     const end = fromMin(toMin(selected.end) + by)
     const key = selected.key
@@ -113,15 +124,33 @@ function useNudge(): (by: number) => void {
 }
 
 function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; drawer: number; aside: boolean }) {
-  const calendar = useCalendar(addDays(first, -1), view + 1).data
-  const plan = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`).data
+  const days = useCalendar(addDays(first, -1), view + 1)
+  const planned = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`)
+  const calendar = days.data
+  const plan = planned.data
   const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
+  // The page's clock follows Friday's from an answer just given, not from one remembered or, with Friday away, kept from
+  // before: its `now` is from when it was read (23 Dec, the audit: the now line went back to that hour).
+  const offline = useOffline()
   useEffect(() => {
-    if (calendar) followServer(calendar.now)
-  }, [calendar])
+    if (calendar && !offline && Date.now() - days.dataUpdatedAt < 60_000) followServer(calendar.now)
+  }, [calendar]) // eslint-disable-line react-hooks/exhaustive-deps
   const w = useWhatIf()
   const trying = w.on
-  if (!calendar || !plan) return <div className="fr-panel" />
+  if (!calendar || !plan) {
+    return (
+      <div className="fr-panel">
+        {(days.isError || planned.isError) && (
+          <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 24 }}>
+            <span style={{ color: "var(--color-neutral-300)" }}>Couldn’t read these days.</span>
+            <button className="btn btn-secondary" onClick={() => (days.refetch(), planned.refetch())}>
+              Try again
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
   // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
   // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
   const away = view === 1 ? calendar.days.find((d) => d.date === first)?.vacation : undefined
@@ -173,7 +202,7 @@ function Header(props: { view: View; first: string; onView: (v: View) => void; o
           )}
         </div>
         <div style={{ flex: 1, minWidth: 0 }} />
-        <Attention first={first} days={view === "month" ? 7 : view} />
+        <Attention first={view === "month" ? today : first} days={view === "month" ? 7 : view} />
         {!folded && (
           <span data-tour="views" style={{ flex: "none", display: "flex" }}>
             <Seg options={views} value={view} onPick={onView} label="View" />
@@ -278,7 +307,7 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
 function ShowMenu() {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const { look, light, setLook } = useLook()
-  const toolbar = ((settings?.calendar_look as { toolbar?: string[] } | undefined)?.toolbar ?? []).slice(0, 9)
+  const toolbar = (settings?.calendar_look as { toolbar?: string[] } | undefined)?.toolbar ?? []
   const colors = (settings?.calendar_look as { colors?: Record<string, string> } | undefined)?.colors ?? {}
   const filter = (settings?.categories as { filter?: { label: string } | null } | undefined)?.filter
   const calendarLook = settings?.calendar_look as Record<string, unknown> | undefined
@@ -295,7 +324,7 @@ function ShowMenu() {
   }
   const flip = (name: string) => setLook({ showing: look.showing.includes(name) ? look.showing.filter((h) => h !== name) : [...look.showing, name] })
   useEffect(() => {
-    // ⌥⌘1–9 show or hide the calendars with buttons, in order, as in personal.
+    // ⌥⌘1–9 show or hide the first nine calendars with buttons, in order, as in personal; the rest only here.
     const press = (e: KeyboardEvent) => {
       if (!(e.altKey && (e.metaKey || e.ctrlKey))) return
       const name = toolbar[Number(e.code.replace("Digit", "")) - 1]
@@ -332,7 +361,7 @@ function ShowMenu() {
               {/* a long name ends in "…" on its line, whole on hover (27 Nov, a user's notes: "anonymous.dragon.888@gmail.com"
                   ran out of the menu over its shortcut) */}
               <span title={name} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
-              <span className="fr-kicker" style={{ flex: "none" }}>⌥⌘{i + 1}</span>
+              {i < 9 && <span className="fr-kicker" style={{ flex: "none" }}>⌥⌘{i + 1}</span>}
             </label>
           ))}
         </>
@@ -374,22 +403,22 @@ function Attention({ first, days }: { first: string; days: number }) {
   // Soft deadlines slipping, and work due soon with no time for it: less urgent than late work, still said.
   const slipping = status?.slipping ?? []
   if (slipping.length) {
-    const unplanned = slipping.filter((i) => i.planned === false).length
-    const text =
-      slipping.length === 1
-        ? `${slipping[0].title} ${slipping[0].planned === false ? "isn't planned before it's due" : "is planned after it's due"}`
-        : `${slipping.length} to-dos past their due${unplanned ? `, ${unplanned} not planned` : ""}`
+    const text = slippingSaid(slipping)
     const list = slipping.map((i) => ({
       key: i.item_id,
       title: i.title,
-      sub: `${i.due ? `due ${when(i.due, today)} · ` : ""}${i.planned === false ? "not planned" : `planned about ${lateBy(i.hours)} late`}${i.waits_for ? ` · waits for ${i.waits_for}` : ""}`,
+      sub: slippingLine(i, today),
       onOpen: () => navigate(`/todo?item=${i.item_id}`),
     }))
-    notes.push({ tone: "mark", icon: "clock-countdown", text, action: { label: "See options", run: () => setDialog("triage") }, list })
+    // To the to-dos themselves: what gives is worked out for hard deadlines only, and said "Everything fits" of these
+    // (23 Dec, the audit).
+    const action = slipping.length === 1 ? { label: "Open it", run: () => navigate(`/todo?item=${slipping[0].item_id}`) } : { label: "See them", run: () => navigate("/todo") }
+    notes.push({ tone: "mark", icon: "clock-countdown", text, action, list })
   }
   // A day past its most isn't late work: said plainly, as the Load ahead says a week, with ways to lighten it (15 Nov:
-  // its "See options" opened what gives when work is late, which said everything fits).
-  const over = calendar?.days.map((d) => ({ date: d.date, planned: plan?.day_hours[d.date] ?? 0, usual: d.cap_hours })).find((d) => d.planned - d.usual > 0.05)
+  // its "See options" opened what gives when work is late, which said everything fits). Only today and later: a day gone
+  // can't be lightened, and it hid the one coming that could (23 Dec, the audit).
+  const over = calendar?.days.map((d) => ({ date: d.date, planned: plan?.day_hours[d.date] ?? 0, usual: d.cap_hours })).find((d) => d.date >= today && d.planned - d.usual > 0.05)
   const [lighten, setLighten] = useState(false)
   if (over) notes.push({ tone: "mark", icon: "warning", text: overSentence(FULL_DAY[weekday(over.date)], over.planned, over.usual, late.length), action: { label: "Lighten that day", run: () => setLighten(true) } })
   const [open, setOpen] = useState(false)
@@ -398,8 +427,10 @@ function Attention({ first, days }: { first: string; days: number }) {
     if (!open) return
     // pointerdown: a block's press prevents the mousedown that would follow (the audit, 31 Oct)
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (setOpen(false), box.current?.querySelector("button")?.focus({ preventScroll: true }))
     document.addEventListener("pointerdown", away)
-    return () => document.removeEventListener("pointerdown", away)
+    window.addEventListener("keydown", esc)
+    return () => (document.removeEventListener("pointerdown", away), window.removeEventListener("keydown", esc))
   }, [open])
   // on a narrow window the list is moved left until it fits, rather than running off the right edge
   const pillAt = open ? box.current?.getBoundingClientRect() : undefined
@@ -422,7 +453,8 @@ function Attention({ first, days }: { first: string; days: number }) {
         {solving && layout.tight && <span aria-hidden style={{ ...DOT, position: "absolute", top: -2, right: -2 }} />}
       </button>
       {solving && (layout.tight ? <span role="status" className="sr-only">Replanning…</span> : <Replanning tight={false} />)}
-      {over && lighten && <LightenDialog start={over.date} days={1} label={FULL_DAY[weekday(over.date)]} planned={over.planned} usual={over.usual} late={late.length} onClose={() => setLighten(false)} />}
+      {/* over the page: a dialog fills the box it's in, and in this pill's it was crushed to the pill's height (23 Dec) */}
+      {over && lighten && createPortal(<LightenDialog start={over.date} days={1} label={FULL_DAY[weekday(over.date)]} planned={over.planned} usual={over.usual} late={late.length} onClose={() => setLighten(false)} />, document.body)}
       {open && (
         <div className="fr-float" style={{ position: "absolute", top: "calc(100% + 6px)", left: shift, zIndex: 20, width: "min(380px, calc(100vw - 24px))", maxHeight: "60vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
           {notes.map((n, i) => (

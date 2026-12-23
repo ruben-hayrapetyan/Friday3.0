@@ -137,7 +137,8 @@ def stop(url: str) -> None:
     if not back.startswith(("http://localhost:", "http://127.0.0.1:")):
         return
     try:
-        with urllib.request.urlopen(f"{back}?{urlencode({'error': 'access_denied', 'state': state})}", timeout=3):
+        ask = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # here, never through a proxy
+        with ask(f"{back}?{urlencode({'error': 'access_denied', 'state': state})}", timeout=3):
             pass
     except OSError:  # it had finished or given up already
         pass
@@ -233,6 +234,8 @@ def credentials(folder: Path, account: str | None = None) -> Credentials | None:
                 creds = Credentials.from_authorized_user_info(again)
             if not creds.valid and creds.refresh_token:
                 creds.refresh(Request())
+                if account not in tokens(folder):  # removed meanwhile (23 Dec, the audit: this put it back)
+                    return None
                 save(folder, account, creds)
     return creds
 

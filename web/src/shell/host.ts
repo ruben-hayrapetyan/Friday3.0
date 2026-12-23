@@ -29,6 +29,7 @@ export type HostName =
 export interface HostRequest {
   action: HostName
   argument?: string
+  why?: string // newTodo: why Friday didn't add this to-do, which came by a link (23 Dec)
 }
 
 const NAMES = new Set<string>(["newEvent", "newTodo", "search", "ask", "today", "previous", "next", "view", "drawer", "go", "ways", "shove", "pace", "brief", "triage", "tour", "setup", "join"])
@@ -38,14 +39,15 @@ const PAGES = ["/", "/todo", "/projects", "/review", "/inbox", "/insights", "/bo
 /** The request in an event's detail, or null for anything Friday doesn't know. */
 export function readHost(detail: unknown): HostRequest | null {
   if (typeof detail !== "object" || detail === null) return null
-  const { action: name, argument } = detail as Record<string, unknown>
+  const { action: name, argument, why } = detail as Record<string, unknown>
   if (typeof name !== "string" || !NAMES.has(name)) return null
   const action = name as HostName
   if (argument !== undefined && typeof argument !== "string") return null
+  if (why !== undefined && typeof why !== "string") return null
   if (action === "view" && !["day", "three", "week", "month"].includes(argument ?? "")) return null
   if (action === "go" && !PAGES.some((p) => argument === p || (p !== "/" && argument?.startsWith(`${p}/`)))) return null
   if (action === "join" && !/^[A-Za-z0-9_-]{16,}$/.test(argument ?? "")) return null // an invite (H233), nothing else
-  return argument === undefined ? { action } : { action, argument }
+  return { action, ...(argument === undefined ? {} : { argument }), ...(why === undefined ? {} : { why }) }
 }
 
 export function shiftMonth(first: string, by: number): string {
@@ -99,6 +101,15 @@ export function nextHour(nowMinutes: number): string {
   return fromMin(Math.floor(nowMinutes / 60) * 60 + 60)
 }
 
+// What was asked before anything here could do it, in order: a friday:// link that starts Friday is told to the page
+// while its first answers, or your OK to the terms, are still to come (23 Dec: it opened the Plan, not its page).
+const early: HostRequest[] = []
+let listening = 0
+globalThis.window?.addEventListener("friday:host", (e) => { // (none in a test without a page)
+  const request = listening ? null : readHost((e as CustomEvent).detail)
+  if (request) early.push(request)
+})
+
 export function useHost(handle: (request: HostRequest) => void): void {
   const current = useRef(handle)
   current.current = handle
@@ -108,6 +119,11 @@ export function useHost(handle: (request: HostRequest) => void): void {
       if (request) current.current(request)
     }
     window.addEventListener("friday:host", listen)
-    return () => window.removeEventListener("friday:host", listen)
+    listening++
+    for (const request of early.splice(0)) current.current(request)
+    return () => {
+      listening--
+      window.removeEventListener("friday:host", listen)
+    }
   }, [])
 }

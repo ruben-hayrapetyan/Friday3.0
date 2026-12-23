@@ -31,6 +31,7 @@ PAGES = [
     "contact-sent.html",
     "contact-wait.html",
     "terms.html",
+    "404.html",
 ]
 
 
@@ -576,3 +577,25 @@ def test_the_iphone_app_is_shown_with_what_it_does_now() -> None:
     features = " ".join((SITE / "features.html").read_text().split())
     for part in ("Your timer on the Lock Screen", "<b>Widgets:</b>", "<b>Alerts:</b>"):
         assert part in features, part
+
+
+def test_an_address_with_nothing_there_has_a_page_with_a_way_home(site: str) -> None:
+    """23 Dec, the audit: a mistyped address showed {"detail":"Not Found"}. The site's server answers with this page,
+    whatever the address, so what it links and loads is named from the root."""
+    parts = parsed(site, "404.html")
+    main = (SITE / "404.html").read_text().split("<main")[1].split("</main>")[0]
+    assert 'href="/"' in main and 'href="/help.html"' in main
+    named = [*parts.links, *parts.scripts, *(i["src"] or "" for i in parts.images)]
+    assert all(link.startswith(("/", "https://", "mailto:", "#")) for link in named), named
+    assert '<meta name="robots" content="noindex">' in (SITE / "404.html").read_text()
+    assert "404" not in (SITE / "sitemap.xml").read_text()
+
+
+def test_privacy_says_a_test_users_friday_looks_every_hour() -> None:
+    """23 Dec, the audit: it said once a day of everyone's, and only that each look of a test user's sends a key."""
+    page = " ".join((SITE / "privacy.html").read_text().split())
+    theirs = page.split("<b>Test users.</b>")[1].split("</li>")[0]
+    assert "while you're one, Friday looks every hour, and each look sends a key for this Mac" in theirs
+    assert "Once a day, and when you open Friday's window" in page.split("<b>Looking for updates.</b>")[1]  # everyone's
+    code = (ROOT / "src" / "friday" / "commands" / "updates.py").read_text()
+    assert "every = HOUR_MIN if test_code(conn, user_id) or test_key(conn, user_id) else DAY_MIN" in code

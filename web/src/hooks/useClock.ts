@@ -2,6 +2,7 @@
 // the calendar query reports, so a browser in another zone (or a test server's clock) still agrees with the plan.
 
 import { useEffect, useMemo, useState } from "react"
+import { isOffline } from "@/api/offline"
 import { fromMin, toMin } from "@/lib/time"
 
 let offsetMin = 0
@@ -12,6 +13,8 @@ function browserMin(): number {
 }
 
 export function followServer(serverNow: string): void {
+  // an answer kept from before says when it was kept (23 Dec, the audit: the now line went back two hours)
+  if (isOffline()) return
   offsetMin = toMin(serverNow) - browserMin()
 }
 
@@ -35,10 +38,15 @@ export function useDate(): string {
   return fromMin(useClock()).slice(0, 10)
 }
 
-/** Seconds on a running timer, ticking once a second. `elapsed` is as of its fetch, so every fetch rebases it. */
-export function useElapsed(elapsed: number | null | undefined): number {
+/** Which sitting a timer is on, for useElapsed: another one, or the same one started at another time, counts afresh. */
+export const sittingOf = (t: { item_id?: number | null; started?: string | null } | null | undefined): string | null => (t ? `${t.item_id}|${t.started}` : null)
+
+/** Seconds on a running timer, ticking once a second. `elapsed` is as of its fetch, so every fetch rebases it; so does
+ * another sitting (`of`), whose seconds may be the same number (23 Dec, the audit: B, started the second A was, counted
+ * from A's beginning). */
+export function useElapsed(elapsed: number | null | undefined, of: string | null): number {
   const [, tick] = useState(0)
-  const base = useMemo(() => ({ at: Date.now(), elapsed: elapsed ?? 0 }), [elapsed])
+  const base = useMemo(() => ({ at: Date.now(), elapsed: elapsed ?? 0 }), [elapsed, of])
   useEffect(() => {
     if (elapsed == null) return
     const id = setInterval(() => tick((n) => n + 1), 1000)

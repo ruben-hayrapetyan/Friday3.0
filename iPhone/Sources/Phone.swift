@@ -6,12 +6,12 @@ import Foundation
 enum Change: Equatable, Codable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
     case addedEvent(title: String, start: String, end: String)
-    case started(itemId: Int, title: String, at: String)
+    case started(itemId: Int, title: String, at: String, began: String? = nil)  // began: the tap to the second, UTC
     case stopped(itemId: Int?, done: Bool, at: String? = nil)  // nil: the main timer; else one alongside; at: when
     case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
     case done(itemId: Int, at: String? = nil)  // at: when, so what's behind you of it stays (18 Dec)
     case skipped(key: String, itemId: Int? = nil)
-    case startedAlongside(itemId: Int, title: String, at: String)
+    case startedAlongside(itemId: Int, title: String, at: String, began: String? = nil)
     case settled(key: String, done: Bool)  // a past block: done, or missed (planned again)
     case pinned(itemId: Int, how: String?, key: String? = nil)  // key: that block alone (Pin here, Lock here); else all  // "preferred" (pinned here), "locked", nil (Friday decides)
     case moved(key: String, itemId: Int, start: String, end: String, how: String)  // moved by hand: pinned where let go
@@ -48,6 +48,8 @@ struct Sent: Equatable, Codable {
     var generation: Int? = nil  // which of the plan's changes it was, as the Mac answered (none: it didn't touch the plan)
     var seen = false  // a snapshot saved after the Mac made it came: all of it is in that but, maybe, the plan's blocks
     var commandId: Int? = nil  // the Mac's id for it once made: what its Undo names
+    var savedAt: Date? = nil  // when it last went into the zone, by this phone's clock; none: an older Friday's, kept
+    var mac: String? { LinkZone.mac(of: id) }  // the Mac whose plan it was made on, which alone makes it
 
     /// Whether a snapshot has it: one the Mac made, in a snapshot saved after; a change to the plan's blocks only once
     /// the snapshot's plan has seen it (12 Dec: else a block moved here jumped back while the Mac planned again), and is
@@ -108,9 +110,13 @@ final class FileKeep: PhoneKeep {
 /// What came of a change, in Friday's words, with Undo when it can be undone (UI principles §1: anything that can be
 /// undone just happens, with Undo in its toast).
 struct Said: Equatable {
+    let id = UUID()  // each time something's said, for its own six seconds: the same words twice are two
     let message: String
     let ok: Bool
     let undo: Int?  // the command to undo: the Mac's id for it
+
+    init(message: String, ok: Bool, undo: Int?) { (self.message, self.ok, self.undo) = (message, ok, undo) }
+    static func == (a: Said, b: Said) -> Bool { (a.message, a.ok, a.undo) == (b.message, b.ok, b.undo) }
 }
 
 /// Friday on your iPhone: the snapshot the Mac saved, the changes made here on top of it, and what came of them.
@@ -118,7 +124,7 @@ struct Said: Equatable {
 final class Phone: ObservableObject {
     @Published private(set) var snapshot: Snapshot?
     @Published private(set) var sent: [Sent] = []
-    @Published private(set) var said: Said?
+    @Published private var saying: [Said] = []  // what's to be said: refusals first, then what was done last
     @Published private(set) var looked = false  // the zone has been read once: no snapshot then means no Mac yet
     @Published private(set) var reachable = true
     @Published var iCloud: String?  // what keeps this iPhone from your iCloud, when something does
@@ -127,13 +133,46 @@ final class Phone: ObservableObject {
     @Published private(set) var unsent: String?  // why a change couldn't be saved to iCloud, in its words; nil: all sent
     @Published private(set) var failed: String?  // why the zone couldn't be read, when it couldn't
 
+    /// What the banner says of iCloud, with a plan on the phone: why it can't be reached, when that's known (23 Dec, the
+    /// audit: signed out, it said "goes when it's back", and never to sign in).
+    nonisolated static func cloudWords(iCloud: String?, failed: String?, reachable: Bool) -> String? {
+        if reachable { return nil }
+        guard let why = iCloud ?? failed else { return "Can't reach iCloud. What you change waits here and goes when it's back." }
+        return "\(why) What you change waits here."
+    }
+
+    /// Why there's no plan yet, on the first screen: iCloud's own words are whole sentences, and say it once (23 Dec, the
+    /// audit: "Can't reach iCloud right now: iCloud can't be reached right now.").
+    nonisolated static func firstWords(iCloud: String?, failed: String?) -> String? {
+        if let iCloud { return iCloud }
+        return failed.map { why in
+            (why.contains("iCloud") ? why : "Can't reach iCloud right now: \(why)")
+                + (why.contains("tries again") ? "" : " Friday keeps trying.")
+        }
+    }
+
+    private var aloud: UUID?  // the last thing said aloud
+
+    /// Whether this toast is still to be said aloud: once, though a sheet's toast is up over the calendar's (23 Dec, the
+    /// audit: VoiceOver said each twice).
+    func saysAloud(_ what: Said) -> Bool {
+        guard aloud != what.id else { return false }
+        aloud = what.id
+        return true
+    }
+
+    /// What's said now: the toast.
+    var said: Said? { saying.first }
+
     private let store: RecordStore
     private let keep: PhoneKeep?
     private var token: String?
     private var counter = 0
     private var snapshotFields: [String: String]?  // the snapshot shown, as it came: what's kept
-    private var refreshing = false
-    private var again = false
+    private let rounds = Rounds()
+    private var sending: Task<Void, Never>?  // what goes into the zone, going
+    private var givenUp: Set<String> = []  // questions nobody waits for any more, by id: their answers are taken out
+    private var still: (shown: Snapshot, with: Set<String>)?  // while a finger holds a block (hold): what showed, the changes in it
 
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
@@ -148,6 +187,19 @@ final class Phone: ObservableObject {
         if let fields = kept.snapshot { seen(LinkRecord(type: "Snapshot", name: "snapshot/kept", fields: fields)) }
     }
 
+    /// Tells `hear` each time what's shown changes, whether or not a window draws it: iOS starts Friday in the background,
+    /// with none, for iCloud's push and for Pause or Done on the live timer (23 Dec, the last audit).
+    func onShown(_ hear: @escaping (Snapshot?) -> Void) -> AnyCancellable {
+        var last = shown
+        return objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in  // once it has changed
+            MainActor.assumeIsolated {
+                guard let now = self?.shown, now != last else { return }
+                last = now
+                hear(now)
+            }
+        }
+    }
+
     /// What's kept between launches, written after each change to it.
     private func remember() {
         keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter))
@@ -158,10 +210,29 @@ final class Phone: ObservableObject {
         sample ? ("Kept on this phone (a sample)", "Kept here") : ("Sending to your Mac", "Sending")
     }
 
+    /// A finger took hold of a block or its edge, or let it go. While it holds one the day stands still, as Calendar's
+    /// does: what the Mac sends meanwhile is read and kept, and shows once it's let go (23 Dec: a new plan took the block
+    /// from under the finger, and the drag with it).
+    func hold(_ on: Bool) {
+        if on {
+            if still == nil, let shown { still = (shown, Set(sent.map(\.id))) }
+        } else if still != nil {
+            objectWillChange.send()
+            still = nil
+        }
+    }
+
+    /// The Mac whose plan shows (its name in the zone); none before any.
+    private var mac: String? { snapshotFields?["mac"] }
+
+    /// Whether a change was made on this Mac's plan: another's isn't drawn on it, or taken for made by it. An older
+    /// Friday's change names none.
+    private func ours(_ change: Sent) -> Bool { change.mac == nil || mac == nil || change.mac == mac }
+
     /// The snapshot with the changes made here on top: what every screen shows.
     var shown: Snapshot? {
-        guard var shown = snapshot else { return nil }
-        for each in sent {
+        guard var shown = still?.shown ?? snapshot else { return nil }
+        for each in sent where still?.with.contains(each.id) != true && ours(each) {
             let applied = Phone.apply(each.change, to: shown, local: each.local)
             // in a snapshot already but for the plan's blocks: only those (the list, the timer are the snapshot's own,
             // with any change made after it, as a to-do opened again after it was done)
@@ -174,28 +245,19 @@ final class Phone: ObservableObject {
     /// Whether a to-do shown is one added here that the Mac hasn't shown yet.
     static func isSending(_ todo: Snapshot.Todo) -> Bool { todo.id < 0 }
 
-    /// One round at a time (13 Dec, the review: a push's round beside the timed one changed `sent` under the other's
-    /// feet, and the app crashed): asked again while one runs, it runs once more after.
+    /// How long a round is waited for, seconds: iOS gives a push half a minute, then stops Friday whatever it's doing.
+    static var patience: Double = 20
+
+    /// The zone read, by a round that begins now or, while one runs, by the one after it (Rounds).
     func refresh() async {
-        if refreshing {
-            again = true
-            return
-        }
-        refreshing = true
-        repeat {
-            again = false
-            await round()
-        } while again
-        refreshing = false
+        await rounds.run(within: Phone.patience) { await self.round() }
     }
 
     /// Changes not yet saved are saved, then what changed in the zone is read: results, then snapshots; the results
-    /// read are taken out of the zone (each launch read every one ever made).
+    /// read are taken out of the zone (each launch read every one ever made), this phone's own alone: another phone's
+    /// are its to hear (23 Dec, the audit: read here first and deleted, its change stayed "Sending" for good).
     private func round() async {
-        for id in sent.filter({ !$0.saved }).map(\.id) {
-            guard let change = sent.first(where: { $0.id == id }) else { continue }
-            await save(change)
-        }
+        await sendWaiting()
         let found: (records: [LinkRecord], deleted: [String], token: String?)
         do {
             found = try await store.changes(after: token)  // a token refused: read from the start (15 Dec)
@@ -208,34 +270,64 @@ final class Phone: ObservableObject {
         }
         if !reachable { reachable = true }
         if failed != nil { failed = nil }
-        var read: [String] = []
-        for record in found.records {
-            switch record.type {
-            case "Result":
-                heard(record)
-                read.append(record.name)
-            case "Snapshot": seen(record)
-            default: break
-            }
-        }
-        let moved = found.token != token || !read.isEmpty
+        let read = found.records.filter { $0.type == "Result" && heard($0) }.map(\.name)
+        take(found.records.filter { $0.type == "Snapshot" })
+        let lost = unsendLost()
+        let moved = found.token != token || !read.isEmpty || lost
         token = found.token
         if !looked { looked = true }
         if moved { remember() }
+        if lost { await sendWaiting() }
         for name in read where !sample { try? await store.delete(name) }
     }
 
-    /// A change into the zone, said when it can't be (iCloud full, signed out) and cleared when one goes.
-    private func save(_ change: Sent) async {
-        do {
-            try await store.save(record(of: change))
-            if let index = sent.firstIndex(where: { $0.id == change.id }) { sent[index].saved = true }
-            if unsent != nil { unsent = nil }
-            remember()
-        } catch {
-            let words = store.words(for: error)
-            if unsent != words { unsent = words }
+    /// The changes not yet in the zone, put there one at a time in the order they were made, each at once when there's
+    /// none before it: one sender for every tap and round (23 Dec, the audit: a Pause just out of a tunnel went before the
+    /// Start still waiting, so the Mac refused it, then started the timer, and it ran on).
+    private func sendWaiting() async {
+        let going = sending ?? Task { await self.sendAll() }
+        sending = going
+        await going.value
+    }
+
+    /// What can't go now (offline, iCloud full) stops the rest too, for the next round; what iCloud never takes is passed
+    /// over. Either says why.
+    private func sendAll() async {
+        var refused: Set<String> = []
+        var why: String?
+        while let change = sent.first(where: { !$0.saved && !refused.contains($0.id) }) {
+            do {
+                try await store.save(record(of: change))
+                if let index = sent.firstIndex(where: { $0.id == change.id }) {
+                    sent[index].saved = true
+                    sent[index].savedAt = Clock.now()
+                }
+                remember()
+            } catch {
+                why = store.words(for: error)
+                if store.passing(error) { break }
+                refused.insert(change.id)
+            }
         }
+        if unsent != why { unsent = why }
+        sending = nil  // no wait between the last look at what's waiting and this: nothing can slip between
+    }
+
+    /// How much later than a change the Mac's plan is, seconds, when the Mac must have read it: its rounds are 15 seconds
+    /// apart, and the phone's clock and the Mac's nearly the same.
+    static let answered: TimeInterval = 120
+
+    /// The changes in the zone whose answer was lost, to be sent again: a plan their Mac made clearly later is here, and
+    /// no answer (23 Dec, the audit: another phone's older Friday deleted it, or the zone was made again; the change
+    /// stayed on the screen over every later plan). The Mac makes each id once, so sending one again is harmless; those
+    /// after it go again too, to keep their order. Whether there were any.
+    private func unsendLost() -> Bool {
+        guard let made = snapshot?.moment else { return false }
+        let waiting = sent.indices.filter { sent[$0].saved && !sent[$0].answered && ours(sent[$0]) }
+        for i in waiting where sent[i].savedAt == nil { sent[i].savedAt = Clock.now() }  // an older Friday's: from now
+        guard let first = waiting.first(where: { sent[$0].savedAt.map { made >= $0 + Phone.answered } ?? false }) else { return false }
+        for i in waiting where i >= first { sent[i].saved = false }
+        return true
     }
 
     /// Keeps reading the zone while the app is open (iCloud tells the phone when it changes in step 3).
@@ -257,54 +349,110 @@ final class Phone: ObservableObject {
 
     /// A question for Friday on your Mac (its PhoneLink.questions: why_not, other_way; 17 Dec, the user chose Try
     /// elsewhere and Other ways for the phone): asked as a command is sent, answered in its Result; nothing changes, so
-    /// nothing shows meanwhile and there's nothing to undo. Within `seconds`, else unanswered (the Mac asleep, say).
+    /// nothing shows meanwhile and there's nothing to undo. Within `seconds`, else unanswered (the Mac asleep, say); then,
+    /// or when whoever asked stops waiting (Stop, on Other ways), it's withdrawn (23 Dec, the audit: it stayed, and the
+    /// Mac planned the week again for nobody before it made your changes).
     func ask(_ name: String, _ input: [String: Any], within seconds: Double) async -> Asked {
         counter += 1
-        let id = "\(UUID().uuidString.lowercased())-q\(counter)"
+        let id = named("q\(counter)")
         let json = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         do {
             try await store.save(LinkRecord(type: "Command", name: "command/\(id)", fields: ["name": name, "input": json]))
         } catch {
-            return .refused(store.words(for: error))
+            guard Task.isCancelled else { return .refused(store.words(for: error)) }
+            Task { try? await store.delete("command/\(id)") }  // stopped meanwhile: it may have got there
+            return .unanswered
         }
-        return await withCheckedContinuation { waiting in
-            asking[id] = waiting
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                self?.asking.removeValue(forKey: id)?.resume(returning: .unanswered)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting in
+                asking[id] = waiting
+                if Task.isCancelled { giveUp(id) }  // stopped while iCloud took it
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    self?.giveUp(id)
+                }
             }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.giveUp(id) }
         }
+    }
+
+    /// Nobody waits for a question any more: over at once, and taken out of the zone, with its answer if one still comes.
+    private func giveUp(_ id: String) {
+        guard let waiting = asking.removeValue(forKey: id) else { return }  // answered already
+        waiting.resume(returning: .unanswered)
+        givenUp.insert(id)
+        Task { try? await store.delete("command/\(id)") }
+    }
+
+    /// An id for what's sent: its own, for the Mac whose plan it's about (LinkZone).
+    private func named(_ which: String) -> String {
+        "\(UUID().uuidString.lowercased())-\(which)" + (mac.map { "@\($0)" } ?? "")
+    }
+
+    /// A change to be sent: the Mac's command with its input, what it shows at once, its toast's words.
+    private struct Making {
+        let name: String
+        let input: [String: Any]
+        let shows: Change
+        var says: String? = nil
     }
 
     /// A change made here: shown at once, sent as a command for the Mac to make.
     func send(_ name: String, _ input: [String: Any], shows change: Change, says: String? = nil) async {
-        counter += 1
-        let id = "\(UUID().uuidString.lowercased())-\(counter)"
-        let json = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]))
-            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let made = Sent(id: id, name: name, input: json, change: change, says: says, local: -counter)
-        sent.append(made)
-        said = nil
-        remember()  // kept before it's sent: closed offline, it goes on the next launch
-        await save(made)
+        await send([Making(name: name, input: input, shows: change, says: says)])
     }
 
-    func dismiss() { said = nil }
+    /// Changes made with one tap, each a command of its own: all shown and kept at once, then sent in order (23 Dec, the
+    /// audit: the second waited for iCloud to have the first, so Going on an optional event showed nothing for a second
+    /// or two, and Friday closed meanwhile lost it).
+    private func send(_ all: [Making]) async {
+        for each in all {
+            counter += 1
+            var input = each.input
+            // its times are this zone's, whatever the Mac's has become when it gets it (23 Dec, the audit: after a flight,
+            // each was read on the new zone's clock); the Mac's link takes it out (PhoneLink.run)
+            if snapshot?.taps == true { input["zone"] = snapshot?.timezone }
+            let json = (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            sent.append(Sent(id: named("\(counter)"), name: each.name, input: json, change: each.shows, says: each.says,
+                             local: -counter))
+        }
+        saying.removeAll { $0.ok }  // what was done before is old now; a refusal is said till it's seen
+        remember()  // kept before it's sent: closed offline, it goes on the next launch
+        await sendWaiting()
+    }
+
+    /// To be said: a refusal after those not yet seen, before anything done; of what's done, only the last (23 Dec, the
+    /// audit: of three answers read together only the last was said, and a refused change went without a word).
+    private func say(_ what: Said) {
+        if what.ok {
+            saying.removeAll { $0.ok }
+            saying.append(what)
+        } else if !saying.contains(what) {
+            saying.insert(what, at: saying.firstIndex { $0.ok } ?? saying.count)
+        }
+    }
+
+    /// `what` has been seen: the next is said. Named, as two toasts can show the same one (the calendar's and a sheet's).
+    func dismiss(_ what: Said?) {
+        if let i = saying.firstIndex(where: { $0 == what }) { saying.remove(at: i) }
+    }
 
     // MARK: - the actions each screen offers, with the Mac's commands (registry.PHONE_COMMANDS)
 
     func add(_ typed: String) async {
         let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        await send("add", ["text": words], shows: .added(words))
+        await send("add", whenTapped(["text": words]), shows: .added(words))
     }
 
     /// An event, as the Mac's new-event pane sends it (web/src/shell/EventPane.tsx): shown on the calendar at once.
     func addEvent(_ draft: EventDraft) async {
         guard var input = draft.input else { return }
         if snapshot?.alerts == true { input["alert_min"] = draft.alert ?? NSNull() }  // an older Mac doesn't take one
-        await send("add", input, shows: .addedEvent(title: draft.title.trimmingCharacters(in: .whitespaces),
+        await send("add", whenTapped(input), shows: .addedEvent(title: draft.title.trimmingCharacters(in: .whitespaces),
                                                     start: draft.start, end: draft.end))
     }
 
@@ -313,6 +461,12 @@ final class Phone: ObservableObject {
     /// When you tapped, to the second: sent with each tap, so one the Mac gets late counts from it (18 Dec, the audit
     /// for "every action instant"; the Mac's moment_said).
     private var tapped: String { Words.localSeconds(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
+
+    /// An Add or a Done with when it was tapped, for a Mac that takes it (23 Dec, the audit: "tomorrow 3pm" typed with the
+    /// Mac shut was the day after the Mac was opened, and Monday evening's Done was Tuesday morning's).
+    private func whenTapped(_ input: [String: Any]) -> [String: Any] {
+        snapshot?.taps == true ? input.merging(["at": tapped]) { given, _ in given } : input
+    }
 
     /// Eating now, as the Mac's Now bar's Eating now: the meal it's time for, or the one you chose.
     func mealStart(_ kind: String) async {
@@ -324,7 +478,10 @@ final class Phone: ObservableObject {
     }
 
     func mealSkip(_ kind: String) async {
-        await send("meal_skip", ["kind": kind], shows: .mealSkipped(kind: kind, day: String(localNow.prefix(10))))
+        // its day too (23 Dec, the audit: the Mac took it for the day it got it, and skipped the next day's), the one you're
+        // living: at 1am still the day before's, as the Mac says it
+        let day = (snapshot?.words ?? Words()).planningDay(localNow)
+        await send("meal_skip", ["kind": kind, "date": day], shows: .mealSkipped(kind: kind, day: day))
     }
 
     /// Done with work, going to bed, up, ready to work: the Mac's sleep taps.
@@ -340,12 +497,18 @@ final class Phone: ObservableObject {
         await send("nap_end", ["at": tapped], shows: .napEnded)
     }
 
+    /// A Start with the tap's time, when the Mac takes one: 0.8.0's refused the whole Start for it (23 Dec, the audit).
+    /// `week_start` came to the snapshot with it.
+    private func timed(_ start: [String: Any]) -> [String: Any] {
+        snapshot?.weekStart == nil ? start : start.merging(["at": tapped]) { given, _ in given }
+    }
+
     func start(_ itemId: Int, _ title: String) async {
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
         // a meal's routine started is that meal eaten, as the Mac takes it (progress.py meal_of): shown so at once (18 Dec)
         let meal = snapshot?.meals.flatMap { $0.on ? $0.routines?.first { $0.value == itemId }?.key : nil }
-        await send("start", ["id": itemId, "at": tapped],
-                   shows: meal.map { .mealStarted(kind: $0, at: at) } ?? .started(itemId: itemId, title: title, at: at))
+        await send("start", timed(["id": itemId]),
+                   shows: meal.map { .mealStarted(kind: $0, at: at) } ?? .started(itemId: itemId, title: title, at: at, began: Words.utcSeconds(Clock.now())))
     }
 
     /// The main timer stopped, or one timed alongside it (`itemId`), as the Mac's Dock stops either; done marks it done.
@@ -364,7 +527,7 @@ final class Phone: ObservableObject {
     }
 
     func done(_ itemId: Int) async {
-        await send("done", ["id": itemId], shows: .done(itemId: itemId, at: localNow))
+        await send("done", whenTapped(["id": itemId]), shows: .done(itemId: itemId, at: localNow))
     }
 
     /// Another way to plan the week, picked, as the Mac's Other ways' Pick this (17 Dec).
@@ -384,12 +547,12 @@ final class Phone: ObservableObject {
         // no more than three at once, as the Mac's Start alongside refuses a fourth: said at once (18 Dec)
         let timing = (shown?.timer != nil ? 1 : 0) + (shown?.alongside?.count ?? 0)
         guard timing < 3 else {
-            said = Said(message: "3 things are being timed already; stop one first", ok: false, undo: nil)
+            say(Said(message: "3 things are being timed already; stop one first", ok: false, undo: nil))
             return
         }
         let at = Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now())
-        await send("start", ["id": itemId, "alongside": true, "at": tapped],
-                   shows: .startedAlongside(itemId: itemId, title: title, at: at))
+        await send("start", timed(["id": itemId, "alongside": true]),
+                   shows: .startedAlongside(itemId: itemId, title: title, at: at, began: Words.utcSeconds(Clock.now())))
     }
 
     /// A past block settled: you did it after all, or you didn't and Friday plans it again.
@@ -440,9 +603,10 @@ final class Phone: ObservableObject {
     /// A time from `start` to `end` in Friday's words ("6:15–9:15pm"), on the Mac's clock.
     private func spoken(_ start: String, _ end: String) -> String { (shown?.words ?? Words()).span(start, end) }
 
-    /// An event's details, as the Mac's event editor saves them: only what changed is sent.
+    /// An event's details, as the Mac's event editor saves them: only what changed is sent. `calendar`: the one it's moved
+    /// to with them, a target's id ("" only Friday); none, where it is.
     func editEvent(_ e: Snapshot.Event, title: String, start: String, end: String, location: String, notes: String,
-                   alert: Int? = nil) async {
+                   alert: Int? = nil, calendar: String? = nil) async {
         var input: [String: Any] = ["id": e.id]
         let alerted = snapshot?.alerts == true && alert != e.alertMin  // only when you changed it (a calendar's stays)
         if alerted { input["alert_min"] = alert ?? NSNull() }
@@ -450,12 +614,17 @@ final class Phone: ObservableObject {
         if start != e.start || end != e.end { input["start"] = start; input["end"] = end }
         if location != (e.location ?? "") { input["location"] = location }
         if notes != (e.notes ?? "") { input["notes"] = notes }
-        guard input.count > 1 else { return }
-        await send("edit", input, shows: .eventEdited(eventId: e.id, title: input["title"] as? String,
-                                                     start: input["start"] as? String, end: input["end"] as? String,
-                                                     location: input["location"] as? String, notes: input["notes"] as? String,
-                                                     alert: alerted ? .some(alert) : .none),
-                   says: "Saved")  // the Mac's event editor's
+        var all: [Making] = []
+        if input.count > 1 {
+            all.append(Making(name: "edit", input: input,
+                              shows: .eventEdited(eventId: e.id, title: input["title"] as? String,
+                                                  start: input["start"] as? String, end: input["end"] as? String,
+                                                  location: input["location"] as? String, notes: input["notes"] as? String,
+                                                  alert: alerted ? .some(alert) : .none),
+                              says: "Saved"))  // the Mac's event editor's
+        }
+        if let calendar { all.append(moving(e, to: calendar)) }
+        if !all.isEmpty { await send(all) }
     }
 
     /// Might not happen: planned loosely, Friday doesn't count on it; or it will.
@@ -500,17 +669,19 @@ final class Phone: ObservableObject {
 
     /// What you'll do in an event's time: go, work through it, or skip it; an optional one (gym) gone to is kept.
     func choose(_ event: Snapshot.Event, _ choice: String) async {
-        if event.optional == true, (choice == "going") != (event.going == true) {
-            await send("event_keep", ["id": event.id, "going": choice == "going"], shows: .undone)
-        }
-        await send("event_choice", ["id": event.id, "choice": choice], shows: .chose(eventId: event.id, choice: choice))
+        let chose = Making(name: "event_choice", input: ["id": event.id, "choice": choice],
+                           shows: .chose(eventId: event.id, choice: choice))
+        let kept = Making(name: "event_keep", input: ["id": event.id, "going": choice == "going"], shows: .undone)
+        await send(event.optional == true && (choice == "going") != (event.going == true) ? [kept, chose] : [chose])
     }
 
     /// An event to another calendar, as Calendar's Calendar row moves it (11 Dec): `to` a target's id, "" only Friday.
-    func moveCalendar(_ event: Snapshot.Event, to: String) async {
+    func moveCalendar(_ event: Snapshot.Event, to: String) async { await send([moving(event, to: to)]) }
+
+    private func moving(_ event: Snapshot.Event, to: String) -> Making {
         let target = snapshot?.calendarTargets?.first { $0.id == to }
-        await send("event_calendar", ["id": event.id, "calendar": to],
-                   shows: .recalendared(eventId: event.id, name: target?.name, color: target?.color))
+        return Making(name: "event_calendar", input: ["id": event.id, "calendar": to],
+                      shows: .recalendared(eventId: event.id, name: target?.name, color: target?.color))
     }
 
     func skip(_ block: Snapshot.Block) async {
@@ -547,7 +718,7 @@ final class Phone: ObservableObject {
     /// longer shown, when it's still the phone's to show.
     func undo(_ said: Said) async {
         guard let command = said.undo else { return }
-        sent.removeAll { $0.commandId == command }
+        sent.removeAll { $0.commandId == command && ours($0) }
         await send("undo", ["command_id": command], shows: .undone)
     }
 
@@ -557,16 +728,18 @@ final class Phone: ObservableObject {
         LinkRecord(type: "Command", name: "command/\(sent.id)", fields: ["name": sent.name, "input": sent.input])
     }
 
-    private func heard(_ result: LinkRecord) {
+    /// An answer, taken: whether it was this phone's (another's is left in the zone for it).
+    private func heard(_ result: LinkRecord) -> Bool {
         let id = LinkZone.id(of: result.name)
+        if givenUp.contains(id) { return true }  // its question given up: nobody's now
         if let waiting = asking.removeValue(forKey: id) {  // a question's answer: to whoever asked, nothing changed
             let ok = result.fields["ok"] == "true"
             // its answer packed in the message (PhoneLink.answer), else why not, in words
             waiting.resume(returning: ok ? result.fields["message"].flatMap(LinkZone.unpacked).map(Asked.answer) ?? .unanswered
                                          : .refused(result.fields["message"] ?? "Friday on your Mac couldn't answer"))
-            return
+            return true
         }
-        guard let index = sent.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = sent.firstIndex(where: { $0.id == id }) else { return false }
         let ok = result.fields["ok"] == "true"
         var message = result.fields["message"] ?? (ok ? "Done" : "Friday on your Mac couldn't do that")
         if ok, message == "Added", case .addedEvent(let title, _, _) = sent[index].change {
@@ -576,7 +749,7 @@ final class Phone: ObservableObject {
             message = says
         }
         let undoable = ok && sent[index].name != "undo"
-        said = Said(message: message, ok: ok, undo: undoable ? result.fields["command_id"].flatMap { Int($0) } : nil)
+        say(Said(message: message, ok: ok, undo: undoable ? result.fields["command_id"].flatMap { Int($0) } : nil))
         if ok {
             sent[index].answered = true
             sent[index].generation = result.fields["generation"].flatMap { Int($0) }
@@ -584,9 +757,25 @@ final class Phone: ObservableObject {
         } else {
             sent.remove(at: index)  // refused: as it was, and the Mac's words say why
         }
+        return true
     }
 
-    private func seen(_ record: LinkRecord) {
+    /// How long this phone's Mac has been quiet, seconds, before another Mac's plan is shown: longer than one that's on
+    /// ever is (it saves its own every 10 minutes at the least, PhoneLink.heartbeat).
+    static let quiet: TimeInterval = 15 * 60
+
+    /// The snapshots read: on a first look the newest; then this phone keeps to that Mac's, and shows another's once its
+    /// own has been quiet (23 Dec, the audit: with Friday on two Macs it went from one's plan to the other's and back).
+    private func take(_ records: [LinkRecord]) {
+        let own = mac
+        // its own first: another's is weighed against the last of them
+        for record in records.filter({ $0.fields["mac"] == own }) + records.filter({ $0.fields["mac"] != own }) {
+            seen(record, after: own == nil || record.fields["mac"] == nil || record.fields["mac"] == own ? 0 : Phone.quiet)
+        }
+    }
+
+    /// A snapshot, shown when it was made no earlier than `after` seconds past the one that shows.
+    private func seen(_ record: LinkRecord, after: TimeInterval = 0) {
         guard let body = record.fields["body"] else { return }
         if let version = record.fields["version"].flatMap({ Int($0) }), version > Snapshot.version {
             if !newerMac { newerMac = true }
@@ -599,12 +788,12 @@ final class Phone: ObservableObject {
         if unreadable { unreadable = false }
         // another Mac's older one, by the moment it was made (13 Dec, the review: compared as the Mac's local times,
         // a snapshot made after the Mac's clock went back (flying west, autumn's change) was taken for an older one)
-        if let current = snapshot, let then = Words.date(read.made, in: read.timezone),
-           let now = Words.date(current.made, in: current.timezone), then < now { return }
+        if let current = snapshot?.moment, let then = read.moment, then < current + after { return }
+        if let mac, mac != record.fields["mac"] { saying.removeAll { $0.undo != nil } }  // an Undo is that Mac's own number
         snapshot = read
         snapshotFields = record.fields
-        sent.removeAll { $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now
-        for index in sent.indices where sent[index].answered { sent[index].seen = true }  // its plan still to come
+        sent.removeAll { ours($0) && $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now
+        for index in sent.indices where sent[index].answered && ours(sent[index]) { sent[index].seen = true }  // its plan still to come
     }
 
     // MARK: - a change on top of a snapshot
@@ -616,7 +805,11 @@ final class Phone: ObservableObject {
         if s.timer != nil { s.alongside?.removeLast() }
     }
 
-    /// What a timer timed, until `until`, as a sitting on the calendar (as the Mac's sessions are drawn): shown until the
+    /// The Mac's shortest sitting (its Settings start at 5 minutes): under it, a sitting counts for nothing.
+    static let shortestSitting = 5
+
+    /// What a timer timed, until `until`, as a sitting on the calendar (as the Mac's sessions are drawn), and as time done
+    /// on its to-do (23 Dec, the audit: after Pause its card still said "Start", the whole length to do): shown until the
     /// Mac's own comes with its next snapshot.
     private static func sat(_ s: inout Snapshot, _ t: Snapshot.Timer, until: String) {
         guard let id = t.itemId, let start = t.started, until > start else { return }
@@ -624,6 +817,10 @@ final class Phone: ObservableObject {
         let sitting = Snapshot.Block(key: "S\(id)@\(start)", itemId: id, title: t.title ?? "", preset: preset, start: start,
                                      end: until, fixed: false, paint: nil)
         s.plan.sessions = (s.plan.sessions ?? []).filter { $0.key != sitting.key } + [sitting]
+        guard let ran = Words.minutes(from: start, to: until), ran >= shortestSitting,
+              let i = s.todos.firstIndex(where: { $0.id == id }) else { return }
+        s.todos[i].doneMin = (s.todos[i].doneMin ?? 0) + ran
+        s.todos[i].remainingMin = s.todos[i].remainingMin.map { max(0, $0 - ran) }
     }
 
     static func apply(_ change: Change, to snapshot: Snapshot, local: Int) -> Snapshot {
@@ -633,12 +830,12 @@ final class Phone: ObservableObject {
             s.todos.append(Snapshot.Todo(id: local, title: words))
         case .addedEvent(let title, let start, let end):
             s.plan.fixed.append(Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event"))
-        case .started(let itemId, let title, let at):
+        case .started(let itemId, let title, let at, let began):
             // as the Mac's Start: what was timed stops, the main timer and those alongside, each a sitting at once
             // (18 Dec: Switch left the others running until the Mac's answer)
             for t in [s.timer].compactMap({ $0 }) + (s.alongside ?? []) { sat(&s, t, until: at) }
             s.alongside = []
-            s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)
+            s.timer = Snapshot.Timer(itemId: itemId, title: title, started: at, began: began, minutes: 0)
         case .stopped(let itemId, let done, let at):
             let item = itemId ?? s.timer?.itemId
             let main = itemId == nil || s.timer?.itemId == itemId
@@ -646,16 +843,29 @@ final class Phone: ObservableObject {
             if let at, let t = main ? s.timer : s.alongside?.first(where: { $0.itemId == itemId }) {
                 sat(&s, t, until: at)
             }
-            if done, let item { s = apply(.done(itemId: item, at: at), to: s, local: local) }
-            if main { promote(&s) } else { s.alongside?.removeAll { $0.itemId == item } }
+            // done takes its timer with it (23 Dec, the audit: moved up here too, the one alongside went as well)
+            if done, let item {
+                s = apply(.done(itemId: item, at: at), to: s, local: local)
+            } else if main {
+                promote(&s)
+            } else {
+                s.alongside?.removeAll { $0.itemId == item }
+            }
         case .done(let itemId, let at):
             if var finished = s.todos.first(where: { $0.id == itemId }) {  // done today: shown so at once (Show done, its card)
                 finished.status = "done"
                 s.doneToday = [finished] + (s.doneToday ?? []).filter { $0.id != itemId }
             }
             s.todos.removeAll { $0.id == itemId }
-            // its blocks from then on go, as the Mac's next plan drops them; what was begun before stays (18 Dec)
+            s.dues?.removeAll { $0.itemId == itemId }  // no longer due (23 Dec, the audit: "3 due" still counted it)
+            // its blocks from then on go, as the Mac's next plan drops them; what was begun before stays (18 Dec), to the
+            // tap (23 Dec, the audit: whole, the Now bar went on with it: "Now, until 3pm", Start and Done again)
             s.plan.blocks.removeAll { b in b.itemId == itemId && (at.map { b.start >= $0 } ?? true) }
+            if let at {
+                for i in s.plan.blocks.indices where s.plan.blocks[i].itemId == itemId && s.plan.blocks[i].end > at {
+                    s.plan.blocks[i].end = at
+                }
+            }
             if s.timer?.itemId == itemId { promote(&s) }
             s.alongside?.removeAll { $0.itemId == itemId }
         case .skipped(let key, let itemId):
@@ -663,12 +873,13 @@ final class Phone: ObservableObject {
             if let itemId {  // that time's own item: an event's time, or a repeating to-do's, off at once (18 Dec)
                 s.plan.fixed.removeAll { $0.id == itemId }
                 s.todos.removeAll { $0.id == itemId }
+                s.dues?.removeAll { $0.itemId == itemId }
             }
         case .startedAt(let itemId, let at):  // the timer on it, the main one or one beside it, from then
-            if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.elapsedS = nil }
-            s.alongside = s.alongside?.map { t in var t = t; if t.itemId == itemId { t.started = at; t.elapsedS = nil }; return t }
-        case .startedAlongside(let itemId, let title, let at):
-            s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, minutes: 0)]
+            if s.timer?.itemId == itemId { s.timer?.started = at; s.timer?.began = nil; s.timer?.elapsedS = nil }
+            s.alongside = s.alongside?.map { t in var t = t; if t.itemId == itemId { t.started = at; t.began = nil; t.elapsedS = nil }; return t }
+        case .startedAlongside(let itemId, let title, let at, let began):
+            s.alongside = (s.alongside ?? []) + [Snapshot.Timer(itemId: itemId, title: title, started: at, began: began, minutes: 0)]
         case .settled(let key, let done):
             // done, or missed (planned again: where, the Mac says), as the Mac's plan draws it (18 Dec: it went)
             s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.key == key { b.state = done ? "done" : "missed" }; return b }
@@ -678,17 +889,19 @@ final class Phone: ObservableObject {
                 if b.itemId == itemId && (key == nil || b.key == key) { b.pinned = how }
                 return b
             }
-        case .moved(let key, _, let start, let end, let how):
-            s.plan.blocks = s.plan.blocks.map { b in
-                var b = b
-                if b.key == key {  // its key names its start: a new one where it was let go
-                    b.key = "\(key.split(separator: "@").first ?? "T")@\(start)"
-                    b.start = start
-                    b.end = end
-                    b.pinned = how
-                }
-                return b
-            }
+        case .moved(let key, let itemId, let start, let end, let how):
+            // the block held; when a new plan came while it was (23 Dec), the item's block that starts where it was let go
+            // (the Mac's pin, or the plan's own), else its nearest to where it was that isn't pinned, timed or done
+            let mine = s.plan.blocks.indices.filter { s.plan.blocks[$0].itemId == itemId && !s.plan.blocks[$0].isFixed }
+            let free = mine.filter { let b = s.plan.blocks[$0]; return b.pinned == nil && b.look == nil && b.state == nil }
+            let was = key.split(separator: "@").last.map(String.init) ?? start
+            let away = { (at: Int) in abs(Words.minutes(from: was, to: s.plan.blocks[at].start) ?? .max) }
+            guard let at = s.plan.blocks.firstIndex(where: { $0.key == key })
+                ?? mine.first(where: { s.plan.blocks[$0].start == start }) ?? free.min(by: { away($0) < away($1) }) else { break }
+            s.plan.blocks[at].key = "\(key.split(separator: "@").first ?? "T")@\(start)"  // it names its start
+            s.plan.blocks[at].start = start
+            s.plan.blocks[at].end = end
+            s.plan.blocks[at].pinned = how
         case .eventEdited(let id, let title, let start, let end, let location, let notes, let alert):
             s.plan.fixed = s.plan.fixed.map { e in
                 var e = e
@@ -706,10 +919,12 @@ final class Phone: ObservableObject {
             s.plan.blocks = s.plan.blocks.map { b in var b = b; if b.itemId == itemId { b.tentative = tentative }; return b }
             s.todos = s.todos.map { t in var t = t; if t.id == itemId { t.certainty = tentative ? "tentative" : "planned" }; return t }
         case .dropped(let itemId):
-            // what you time, deleted: its timer stops at once, as the Mac's delete stops it (18 Dec)
-            if s.timer?.itemId == itemId { s.timer = nil }
+            // what you time, deleted: its timer stops at once, as the Mac's delete stops it (18 Dec); one alongside goes on
+            // as the main one (23 Dec, the audit: the Now bar, which reads that one, said you were free)
+            if s.timer?.itemId == itemId { promote(&s) }
             s.alongside?.removeAll { $0.itemId == itemId }
             s.todos.removeAll { $0.id == itemId }
+            s.dues?.removeAll { $0.itemId == itemId }
             s.plan.blocks.removeAll { $0.itemId == itemId }
             s.plan.fixed.removeAll { $0.id == itemId }
         case .seriesFrom(let seriesId, let start, let ended):
@@ -718,6 +933,7 @@ final class Phone: ObservableObject {
                            + s.todos.filter { $0.seriesId == seriesId && goes($0.due ?? $0.release) }.map(\.id))
             s.plan.fixed.removeAll { gone.contains($0.id) }
             s.todos.removeAll { gone.contains($0.id) }
+            s.dues?.removeAll { gone.contains($0.itemId) }
             s.plan.blocks.removeAll { gone.contains($0.itemId) }
         case .recalendared(let eventId, let name, let color):
             s.plan.fixed = s.plan.fixed.map { e in
@@ -744,7 +960,8 @@ final class Phone: ObservableObject {
             break
         case .mealStarted(let kind, let at):
             // each its own id, never another's (13 Dec, the review: two at -1, and the second meal drew nothing)
-            s.meals?.eating = Snapshot.Meals.Meal(id: local, kind: kind, date: String(at.prefix(10)), start: at, end: nil)
+            let day = s.words.planningDay(at)  // as the Mac files it: a snack at 12:30am is still the day before's
+            s.meals?.eating = Snapshot.Meals.Meal(id: local, kind: kind, date: day, start: at, end: nil)
             s.meals?.next = nil
         case .mealEnded(let at):
             if var meal = s.meals?.eating {  // eaten: on today's list at once
@@ -760,6 +977,7 @@ final class Phone: ObservableObject {
             if kind == "up" { s.sleep?.up = at }
             if kind == "ready" { s.sleep?.ready = at }
             if kind == "done" { s.sleep?.done = at }
+            if kind == "bed" || kind == "up" { s.sleep?.tap(kind, at: at) }
             s.sleep?.next = Snapshot.Sleep.after[kind]
         case .napStarted(let at):
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)
@@ -781,6 +999,11 @@ final class Phone: ObservableObject {
                 open.status = "todo"
                 s.doneToday?.removeAll { $0.id == itemId }
                 if !s.todos.contains(where: { $0.id == itemId }) { s.todos.append(open) }
+                // due again, as the Mac marks one (commands/calendar.py dues: not where a soft repeat's window ends)
+                if let due = open.due, open.seriesId == nil || open.firmness == "hard",
+                   s.dues?.contains(where: { $0.itemId == itemId }) == false {
+                    s.dues?.append(Snapshot.Due(itemId: itemId, title: open.title, due: due))
+                }
             }
         }
         return s

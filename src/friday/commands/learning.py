@@ -169,11 +169,12 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
         "wall_decisions": EMPTY_PROFILE["walls"],
     }
     reset = {"weights", "state", "proposals", "durations", "energy"} if inp.module == "all" else {inp.module}
-    for module in reset & {"durations", "energy"}:
+    for module in reset & {"durations", "energy", "weights"}:
         found = one(ctx.conn, "SELECT 1 FROM kv WHERE user_id = ? AND key = ?", [ctx.user_id, f"learned_{module}"])
         if found:
             ctx.db.delete("kv", {"user_id": ctx.user_id, "key": f"learned_{module}"})
-        # learned again only from what you do from now on (30 Nov: the same finished things relearned it that night)
+        # learned again only from what you do from now on (30 Nov: the same finished things relearned it that night; 23
+        # Dec, the audit: the weights too, back from every old answer at the next one)
         since = {"user_id": ctx.user_id, "key": f"learned_{module}_since"}
         ctx.db.upsert("kv", since, {"value": json.dumps(ctx.now_text)})
     # The weights in use, not the newest profile's: that may be a suggestion still waiting for your yes, or one you
@@ -192,7 +193,7 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
             "state": None if "state" in reset else json.dumps(last["state"]),
             "proposals": json.dumps(EMPTY_PROFILE["proposals"] if "proposals" in reset else last["proposals"]),
             "wall_decisions": json.dumps(last["wall_decisions"]),
-            "evidence": json.dumps(last["evidence"]),
+            "evidence": json.dumps(None if "weights" in reset else last["evidence"]),  # none read yet
             "status": "active",
         },
     )

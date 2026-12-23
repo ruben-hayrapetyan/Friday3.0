@@ -10,6 +10,8 @@ One thing iCloud doesn't do, for the screen tests: `hold`. While on, the changes
 phone saved, so the Mac doesn't see it yet, and the token doesn't pass it, so nothing is lost: a screen test sees what
 the phone shows before the Mac answers (UI principles §2), however quick the Mac is, then lets go.
 
+And `heard`: how often the phone has read, so a screen test knows the app it opened is reading here.
+
     uv run python -m tests.phone.standin --port 8790     (for the simulator: http://127.0.0.1:8790)
 """
 
@@ -31,6 +33,7 @@ class Zone:
     records: dict[str, dict[str, Any]] = field(default_factory=dict)
     deleted: dict[str, int] = field(default_factory=dict)
     change: int = 0
+    heard: int = 0  # reads by the phone's app (not the Mac's link's): see the module's note
     held: bool = False  # commands kept back from the changes, for screen tests: see the module's note
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -75,7 +78,7 @@ class Zone:
 
 def app(zone: Zone | None = None) -> Starlette:
     """The zone over HTTP: POST /records {type, name, fields}, DELETE /records/{name}, GET /changes?since=N, and for
-    screen tests POST /hold {on}."""
+    screen tests POST /hold {on} and GET /heard."""
     kept = zone or Zone()
 
     async def save(request: Request) -> JSONResponse:
@@ -91,6 +94,8 @@ def app(zone: Zone | None = None) -> Starlette:
         return JSONResponse({"deleted": found}, status_code=200 if found else 404)
 
     async def changes(request: Request) -> JSONResponse:
+        if request.headers.get("user-agent", "").startswith("Friday/"):  # the app; the Mac's link is "phonelink"
+            kept.heard += 1
         try:
             since = int(request.query_params.get("since", "0"))
         except ValueError:
@@ -101,11 +106,15 @@ def app(zone: Zone | None = None) -> Starlette:
         kept.hold(bool((await request.json()).get("on")))
         return JSONResponse({"held": kept.held})
 
+    async def heard(_request: Request) -> JSONResponse:
+        return JSONResponse({"phone": kept.heard})
+
     return Starlette(routes=[
         Route("/records", save, methods=["POST"]),
         Route("/records/{name:path}", delete, methods=["DELETE"]),
         Route("/changes", changes, methods=["GET"]),
         Route("/hold", hold, methods=["POST"]),
+        Route("/heard", heard, methods=["GET"]),
     ])  # fmt: skip
 
 

@@ -18,25 +18,26 @@ struct MacGlanceEntry: TimelineEntry {
 }
 
 struct MacGlanceProvider: TimelineProvider {
+    /// Before Friday has left a plan: that, never the gallery's made-up one (23 Dec, the audit).
+    private var noPlan: MacGlanceEntry { MacGlanceEntry(date: Date(), glance: .noPlan, look: .standard) }
+
     func placeholder(in context: Context) -> MacGlanceEntry {
         MacGlanceEntry(date: Date(), glance: Glance(kind: .next, title: "Your next block", preset: "Task"), look: .standard)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (MacGlanceEntry) -> Void) {
-        completion(entries(from: Date()).first ?? placeholder(in: context))
+        completion(timeline(from: Date()).entries.first ?? (context.isPreview ? placeholder(in: context) : noPlan))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MacGlanceEntry>) -> Void) {
-        let now = Date()
-        let all = entries(from: now)
-        // asked again after its last moment, or in an hour (Friday reloads them as it changes)
-        completion(Timeline(entries: all.isEmpty ? [placeholder(in: context)] : all,
-                            policy: .after(all.last?.date ?? now.addingTimeInterval(3600))))
+        let (entries, again) = timeline(from: Date())
+        completion(Timeline(entries: entries.isEmpty ? [noPlan] : entries, policy: .after(again)))
     }
 
-    private func entries(from now: Date) -> [MacGlanceEntry] {
-        guard let s = MacGlanceFeed.snapshot(at: GlanceGroup.url()) else { return [] }
-        return MacGlanceFeed.entries(s, from: now).map { MacGlanceEntry(date: $0.date, glance: $0.glance, look: s.look ?? .standard) }
+    private func timeline(from now: Date) -> (entries: [MacGlanceEntry], again: Date) {
+        guard let s = MacGlanceFeed.snapshot(at: GlanceGroup.url()) else { return ([], now.addingTimeInterval(3600)) }
+        let (entries, again) = MacGlanceFeed.timeline(s, from: now)
+        return (entries.map { MacGlanceEntry(date: $0.date, glance: $0.glance, look: s.look ?? .standard) }, again)
     }
 }
 
@@ -57,7 +58,7 @@ struct MacNowWidgetView: View {
 
     var body: some View {
         Themed(look: entry.look) {
-            GlanceEntryView(glance: entry.glance, size: family == .systemMedium ? .medium : .small)
+            GlanceEntryView(glance: entry.glance, at: entry.date, size: family == .systemMedium ? .medium : .small)
                 .containerBackground(for: .widget) { GlanceTheme.leaf(entry.look) }
         }
         .widgetURL(URL(string: "\(scheme)://open?page=plan"))

@@ -1,8 +1,12 @@
 """Settings: one validated model per key, defaults, and TOML export and import (DESIGN §17)."""
 
+import copy
+import logging
 import re
 import tomllib
 from collections.abc import Mapping
+from contextlib import suppress
+from functools import cache
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -29,9 +33,10 @@ from friday.core.calendars import (
 from friday.core.integrations import INTEGRATION_DEFAULTS, INTEGRATION_TYPES
 from friday.core.pace import DEFAULT_PACES, Dials
 from friday.core.presets import DEFAULT_PRESETS, Preset
-from friday.core.textnorm import TextRules
+from friday.core.textnorm import TextRules, same_rules
 from friday.core.time import WEEKDAYS, Clock, GridSpec
 
+log = logging.getLogger("friday.settings")
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
@@ -504,7 +509,9 @@ class TextSettings(Model):
     stopwords: tuple[str, ...] = ("a", "an", "the", "of", "for", "on", "to")
 
     def rules(self) -> TextRules:
-        return TextRules(self.abbreviations, frozenset(self.numbered_words), frozenset(self.stopwords))
+        return same_rules(
+            TextRules(dict(self.abbreviations), frozenset(self.numbered_words), frozenset(self.stopwords))
+        )
 
 
 class EstimateSettings(Model):
@@ -665,8 +672,10 @@ class Look(Model):
     todo_rows: Literal["Compact", "Detailed"] = "Compact"
 
 
-# How things are shown, never what's planned: changing one doesn't replan.
-VIEW_ONLY = frozenset({"todo_view", "look", "shortcuts"})
+# How things are shown, or how mail is read: never what's planned, so changing one doesn't replan (23 Dec, the audit:
+# Outlook's sign-in switching mail on, or a local model finished downloading, left "Replanning" showing with nothing
+# to replan and nobody asked to).
+VIEW_ONLY = frozenset({"todo_view", "look", "shortcuts", "gmail", "llm"})
 
 SETTINGS_TYPES: dict[str, Any] = {
     "time": TimeSettings,
@@ -780,6 +789,45 @@ def validate_value(key: str, value: Any) -> Any:
         raise ValueError(f"{where}: {first['msg']}") from error
     check_whole_value(key, parsed)
     return parsed
+
+
+def known(key: str) -> bool:
+    """Whether a stored key is one this version has. One from another version is passed over and stays in the data
+    (23 Dec, the audit: back from a test version, Friday stopped while starting, every time, on a setting it didn't
+    know)."""
+    if key not in ADAPTERS:
+        passed_over(key)
+    return key in ADAPTERS
+
+
+def stored_value(key: str, value: Any) -> Any:
+    """A stored value, without the fields this version doesn't have (as `known`)."""
+    try:
+        return validate_value(key, value)
+    except ValueError as error:
+        found = error.__cause__.errors() if isinstance(error.__cause__, ValidationError) else []
+        odd = [e["loc"] for e in found if e["type"] == "extra_forbidden"]
+        if not odd:
+            raise
+        passed_over(f"{key}: {', '.join(str(where[-1]) for where in odd)}")
+        return validate_value(key, without(value, odd))
+
+
+@cache  # the settings are read with every request: said once
+def passed_over(what: str) -> None:
+    log.warning("a setting of another version is passed over: %s", what)
+
+
+def without(value: Any, places: list[tuple[int | str, ...]]) -> Any:
+    """The value without the fields at these places in it."""
+    value = copy.deepcopy(value)
+    for *way, last in places:
+        inner = value
+        with suppress(KeyError, IndexError, TypeError):  # a place named by a type's own label, not the value's
+            for step in way:
+                inner = inner[step]
+            del inner[last]
+    return value
 
 
 def check_whole_value(key: str, value: Any) -> None:

@@ -4,14 +4,17 @@ app with no secret (your answer, 11 Nov), its id kept out of the code (integrati
 for personal (Outlook.com, Hotmail) and school or work accounts alike.
 
 What comes in is the open tasks of every To Do list (GET me/todo/lists, then each list's tasks not completed; pages by
-@odata.nextLink). To Do's due date is a day. Done here completes the task (PATCH status), opened again makes it not
-started; completed or deleted in To Do is done here. A task is known as "<list id>/<task id>"."""
+@odata.nextLink). To Do's due date is a day (`day_of`). Done here completes the task (PATCH status), opened again makes
+it not started; completed or deleted in To Do is done here. A task is known as "<list id>/<task id>"."""
 
 import os
+from datetime import datetime, timedelta
 from typing import Any, ClassVar, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from friday.core.time import zone
 from friday.integrations import keys
-from friday.integrations.base import Caps, ConnectorError, Http, Remote, Transport
+from friday.integrations.base import Caps, ConnectorError, Here, Http, Remote, Transport
 from friday.integrations.oauth import Provider, Session
 
 API = "https://graph.microsoft.com/v1.0"
@@ -33,6 +36,7 @@ class MicrosoftTodo:
     name: ClassVar[str] = "Microsoft To Do"
     caps: ClassVar[Caps] = Caps(two_way=True, lengths=False)
     provider: ClassVar[Provider] = TODO
+    here: Here | None = None
 
     def __init__(self, token: str, config: dict[str, Any] | None = None, transport: Transport = None):
         config = config or {}
@@ -64,10 +68,11 @@ class MicrosoftTodo:
 
     def read(self) -> list[Remote]:
         out: list[Remote] = []
+        yours = self.here.timezone if self.here else None
         for todo_list in self.every("/me/todo/lists"):
             tasks = self.every(f"/me/todo/lists/{todo_list['id']}/tasks",
                                {"$filter": "status ne 'completed'", "$top": 100})  # fmt: skip
-            out += [remote(t, todo_list) for t in tasks if t.get("status") != "completed"]
+            out += [remote(t, todo_list, yours) for t in tasks if t.get("status") != "completed"]
         return out
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
@@ -76,15 +81,30 @@ class MicrosoftTodo:
         self.http.call("PATCH", f"/me/todo/lists/{list_id}/tasks/{task_id}", json={"status": status})
 
 
-def remote(task: dict[str, Any], todo_list: dict[str, Any]) -> Remote:
-    due = (task.get("dueDateTime") or {}).get("dateTime")
+def day_of(due: dict[str, Any] | None, yours: str | None) -> str | None:
+    """The day a task is due, from Graph's moment in a zone of its own ("dateTimeTimeZone"): midnight there is that
+    day; any other time is your midnight, told in another zone (UTC), so the day whose midnight it is on your clock
+    (23 Dec, the audit: only its date was read, a day early east of Greenwich). From Graph's reference: which of the
+    two it sends was never seen against the real service."""
+    when = str((due or {}).get("dateTime") or "")
+    if when[11:16] in ("", "00:00") or not yours:
+        return when[:10] or None
+    try:
+        there = ZoneInfo(str((due or {}).get("timeZone") or "UTC"))
+    except (ZoneInfoNotFoundError, ValueError):  # a Windows name ("W. Europe Standard Time")
+        return when[:10]
+    local = datetime.fromisoformat(when[:16]).replace(tzinfo=there).astimezone(zone(yours))
+    return (local.replace(tzinfo=None) + timedelta(hours=12)).date().isoformat()  # the nearest midnight
+
+
+def remote(task: dict[str, Any], todo_list: dict[str, Any], yours: str | None = None) -> Remote:
     body = task.get("body") or {}
     notes = str(body.get("content") or "").strip() if body.get("contentType", "text") == "text" else ""
     where = str(todo_list.get("displayName") or "")
     return Remote(
         external_id=f"{todo_list['id']}/{task['id']}",
         title=str(task.get("title") or "Untitled task").strip(),
-        due=str(due)[:10] if due else None,  # To Do keeps a day
+        due=day_of(task.get("dueDateTime"), yours),
         notes="\n\n".join(x for x in (notes, f"In To Do: {where}" if where else "") if x),
         url="https://to-do.office.com/tasks/",
         done=task.get("status") == "completed",

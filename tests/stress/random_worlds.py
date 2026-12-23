@@ -300,10 +300,12 @@ def checks(world: World, step: str, load: str = "usual") -> list[str]:
         except Exception as error:  # noqa: BLE001  (a crash is what this looks for)
             out.append(f"query {name} crashed: {type(error).__name__}: {error}")
     try:
-        late = {i["title"] for i in world.do("status")["late_items"]}
-        triage = set(world.do("triage")["late"])
-        if late != triage:
-            out.append(f"late lists disagree: Plan page {sorted(late)}, See options {sorted(triage)}")
+        status, triage = world.do("status"), world.do("triage")
+        # the work itself, not its name: two of one name are two (23 Dec, the audit); and both name it the same
+        named = lambda said: sorted((i["item_id"], i["title"]) for i in said["late_items"])  # noqa: E731
+        if named(status) != named(triage) or set(status["late"]) != set(triage["late"]):
+            out.append(f"late lists disagree: Plan page {named(status)} {sorted(status['late'])}, "
+                       f"See options {named(triage)} {sorted(triage['late'])}")  # fmt: skip
     except Exception as error:  # noqa: BLE001
         out.append(f"late lists couldn't be compared: {error}")
     out += sleep_kept(world)
@@ -396,8 +398,8 @@ def fingerprint(world: World) -> dict[str, Any]:
             "late": sorted(f"{i['title']}|{i['hours']}" for i in world.do("status")["late_items"])}  # fmt: skip
 
 
-def play(seed: int, changes: int = 30) -> Outcome:
-    """One world, start to end; nothing raised: what went wrong is in the outcome."""
+def play(seed: int, changes: int = 30, engine: dict[str, Any] | None = None) -> Outcome:
+    """One world, start to end; nothing raised: what went wrong is in the outcome. `engine`: how long it searches."""
     rng = random.Random(seed)
     out = Outcome(seed)
     with isolated() as folder:
@@ -409,6 +411,8 @@ def play(seed: int, changes: int = 30) -> Outcome:
             load, sleeper = pick(rng, LOAD_ODDS), pick(rng, SLEEPERS)
             out.world = {"zone": tz, "load": load, "sleep": sleeper}
             world.do("settings_set", key="sleep", value=settings_of(rng, sleeper))
+            if engine:
+                world.do("settings_set", key="engine", value=engine)
             build(world, rng, monday, load)
             step = "the starting week"
             for n in range(changes + 1):

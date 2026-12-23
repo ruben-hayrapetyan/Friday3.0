@@ -81,7 +81,7 @@ function Line({ found, pick, onChange }: { found: Found; pick: Pick; onChange: (
   const kinds = Object.keys(presets).filter((k) => (presets[k].when === "fixed") === fixed)
   return (
     <div className="fr-row" style={{ display: "grid", gridTemplateColumns: COLUMNS, gap: 12, alignItems: "center", padding: "8px 0", opacity: pick.on ? 1 : 0.55 }}>
-      <button className="fr-plain" onClick={() => onChange({ ...pick, on: !pick.on })} aria-label={`Include ${found.title}`}>
+      <button className="fr-plain" onClick={() => onChange({ ...pick, on: !pick.on })} aria-label={`Include ${found.title}`} aria-pressed={pick.on}>
         <Box on={pick.on} />
       </button>
       <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>

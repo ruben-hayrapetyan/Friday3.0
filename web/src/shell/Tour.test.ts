@@ -16,6 +16,14 @@ describe("the tour", () => {
     expect(said).toMatch(/no work after 10pm/)
   })
 
+  it("says what Friday does about notifications (23 Dec, the audit: \"Friday never sends notifications\", two days after they came back)", () => {
+    const inbox = STOPS.find((x) => x.id === "inbox")!
+    expect(STOPS.map((x) => `${x.body} ${x.tip ?? ""}`).join(" ")).not.toMatch(/never sends notifications/i)
+    expect(inbox.tip).toMatch(/waits here, with a count/)
+    expect(inbox.tip).toMatch(/Friday can also tell you/) // "can": in a browser on Linux nothing is sent
+    expect(inbox.tip).toMatch(/Settings → Inbox notifications/)
+  })
+
   it("points at things the help labels too", () => {
     for (const s of STOPS) expect(HELP[s.target] ?? s.target).toBeTruthy()
   })

@@ -78,7 +78,7 @@ class FakeMacReminders:
         return list(self.done_log)
 
 
-def _move(fake: FakeMacReminders, rid: str, due: str) -> None:
+def _move(fake: FakeMacReminders, rid: str, due: str | None) -> None:
     fake.reminders[rid]["due"] = due
 
 
@@ -90,6 +90,7 @@ HARNESS = Harness(
     move=_move,
     rename=lambda fake, rid, title: fake.reminders[rid].update(title=title),
     finish=lambda fake, rid: fake.reminders[rid].update(completed=True),
+    open_again=lambda fake, rid: fake.reminders[rid].update(completed=False),
     is_done=lambda fake, rid: fake.reminders[rid]["completed"],
     two_way=True,
     lengths=False,

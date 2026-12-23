@@ -15,39 +15,46 @@ rather than a vanished event and a new one."""
 
 import json
 import re
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Any
 
-from friday.api.commands import Changed, MacCalendar, MacEvent, MacSyncInput, MacWrittenInput
+from friday.api.commands import CalendarSetInput, Changed, MacCalendar, MacEvent, MacSyncInput, MacWrittenInput
 from friday.api.types import Empty
 from friday.api.views import GoogleCalendarOut, MacWriteOut
 from friday.commands.ahead import from_mac, keep, read_ahead, window_end
-from friday.commands.calendars import editable, natural, source_of
+from friday.commands.calendars import calendar_set, editable, natural, source_of
 from friday.commands.eventwrites import (
     MAX_TRIES,
     alarms,
+    changed_meanwhile,
     deleted_meanwhile,
     event_body,
-    event_digest,
+    keep_description,
     land,
     let_go,
     mac_calendar_ids,
+    own,
     realerted,
     relink,
     relocated,
     remember,
     renamed,
+    retimed,
+    saved,
 )
+from friday.commands.lastread import FIELDS, input_times, last_read
 from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import nearest_pigment
 from friday.core.db import one, rows
-from friday.core.items import FieldError
+from friday.core.items import FieldError, Item
 from friday.core.time import format_local, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.planner.store import event_links, kv_get, load_item
 from friday.sync import gcal
 
 OFF_TYPES = ("subscription", "birthday")
-OCCURRENCE = re.compile(r"^(.+)@(\d+)$")  # the Mac app's "<EventKit identifier>@<occurrence start, Unix seconds>"
+# the Mac app's "<EventKit identifier>@<occurrence start, Unix seconds>"; a whole day's start is its midnight in UTC
+OCCURRENCE = re.compile(r"^(.+)@(\d+)$")
 
 
 @command("mac_sync", logged=False)  # a reading of the Mac's calendars, like the sync job's of Google: nothing to undo
@@ -81,11 +88,13 @@ def mac_sync(ctx: Ctx, inp: MacSyncInput) -> Changed:
     listed = [c.model_dump() | {"source_name": named[c.id]} for c in inp.calendars]
     seed(ctx, inp.calendars, named)
     keep_one_offs(ctx, inp.events)
+    keep_whole_days(ctx, inp.events)
     put(ctx, "mac_calendars", listed)
+    stop_reading_the_plan(ctx, plans_copy(ctx, inp.calendars))
     put(ctx, "mac_events", events)
     put(ctx, "mac_window", window | {"until": min(window["until"], cut)})
     if window["until"] > cut:  # a Mac app that reads past Friday's weeks
-        keep_ahead(ctx, inp.calendars, named, events, later, ctx.local(format_utc(window["until"]))[:16])
+        keep_ahead(ctx, inp.calendars, events, later, ctx.local(format_utc(window["until"]))[:16])
     put(ctx, "mac_sync_now", ctx.now_text)
     n = len(inp.events)
     return Changed(message=f"Read {n} event{'' if n == 1 else 's'} on {len(inp.calendars)} Mac calendars")
@@ -122,16 +131,21 @@ def mac_calendars(ctx: Ctx, inp: Empty) -> list[GoogleCalendarOut]:
 
 @query("mac_writes")
 def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
-    """Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title
-    only if you renamed it here (never its notes, which Friday doesn't read from the Mac); or a delete."""
+    """Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,
+    title, place or alert (never its notes, which Friday doesn't read from the Mac); or a delete. What follows a move
+    waits for it: the Mac app looks for an event on the calendar a change names, and one already moved wasn't there, so
+    it was made again beside it (23 Dec, the audit)."""
     links = event_links(ctx.conn, ctx.user_id)
     mac = mac_calendar_ids(ctx.conn, ctx.user_id)
-    out = []
+    out: list[MacWriteOut] = []
+    moving: set[int] = set()
     for job in rows(
         ctx.conn,
         "SELECT * FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND tries < ? ORDER BY id",
         [ctx.user_id, MAX_TRIES],
     ):
+        if job["item_id"] in moving:
+            continue
         link = links.get(job["item_id"])
         item = load_item(ctx.conn, job["item_id"], ctx.user_id)
         if link is None and job["calendar_id"] in mac and job["op"] == "save":
@@ -147,7 +161,9 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
         }
         if job["op"] == "move":  # to another of the Mac's calendars; elsewhere: deleted here, made there (`moved`)
             to = job["calendar_id"] or ""
-            out.append(MacWriteOut(op="move", to=to, **where) if to in mac else MacWriteOut(op="delete", **where))
+            moving.add(job["item_id"])
+            out.append(MacWriteOut(op="move", to=to, **where) if to in mac
+                       else MacWriteOut(op="delete", moving=True, **where))  # fmt: skip
         elif job["op"] in ("delete", "delete_from"):
             out.append(MacWriteOut(op=job["op"], **where))
         elif job["op"] == "repeat":
@@ -161,7 +177,8 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
             title = item.title if renamed(ctx.conn, item) else None
             place = (item.location or "") if relocated(ctx.conn, item) else None
             alerts = alarms(item) if realerted(ctx.conn, item) else None
-            start, end = body["start"][when], body["end"][when]
+            moved = retimed(ctx.conn, item, ctx.tz)
+            start, end = (body[side][when] if moved else None for side in ("start", "end"))
             out.append(MacWriteOut(op="save", title=title, start=start, end=end, all_day=day, location=place,
                                    alerts=alerts, **where))  # fmt: skip
     return out
@@ -204,14 +221,15 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
     # what it made of it first, then done: a failure between leaves the change to be asked for again, not done with
     # the event's raw input still under its old id (which the next reading would take for gone)
     if job["op"] == "move":
-        moved(ctx, job, inp.event)
+        moved(ctx, job, inp.event, inp.notes)
     elif inp.event is not None and job["op"] in ("save", "repeat"):
         # repeating now, this time's id carries its start, as every occurrence's does: the raw input takes it
         if job["item_id"] in event_links(ctx.conn, ctx.user_id):
-            settle(ctx, job["item_id"], inp.event)
+            settle(ctx, job, inp.event)
         else:
-            adopt(ctx, job, inp.event)
-            deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc)  # deleted while the Mac made it
+            made = adopt(ctx, job, inp.event)
+            if not deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc) and made is not None:
+                changed_meanwhile(ctx.conn, made, ctx.tz, ctx.user_id, ctx.now_utc)  # while the Mac made it
     ctx.db.update("event_writes", {"id": inp.id}, {"done_utc": ctx.now_text, "error": None})
     said = {
         "save": "Saved to your calendar",
@@ -222,18 +240,27 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
     return Changed(message=said.get(job["op"], "Deleted from your calendar"))
 
 
-def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None) -> None:
+def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None, description: str | None = None) -> None:
     """A move the Mac app made (commands/moving.py): on another of the Mac's calendars, the event's record moves with
     it (its id there) and takes it as it now is; deleted from the Mac's to go to Google's or only Friday, it lands
-    there (`eventwrites.land`)."""
+    there (`eventwrites.land`) with its `description`, which Friday doesn't otherwise read from the Mac."""
     link = event_links(ctx.conn, ctx.user_id).get(job["item_id"])
     if link is None:
         return
     to = job["calendar_id"] or ""
     if to in mac_calendar_ids(ctx.conn, ctx.user_id) and event is not None:
-        relink(ctx.conn, link, to, "mac", google_shape(event)["id"], ctx.user_id)
-        settle(ctx, job["item_id"], event)
+        shaped = google_shape(event)
+        relink(ctx.conn, link, to, "mac", shaped["id"], ctx.user_id)
+        settle(ctx, job, event)
+        # and in the last reading the Mac posted, as for a new one (`adopt`): read before the next came, that one, from
+        # before the move, said it was gone from where it is now, and dropped it (23 Dec, the audit)
+        posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
+        if link.calendar_id in posted:
+            posted[link.calendar_id] = [e for e in posted[link.calendar_id] if e.get("id") != link.event_id]
+        put(ctx, "mac_events", with_event(posted, to, shaped))
     else:
+        if (item := load_item(ctx.conn, job["item_id"], ctx.user_id)) is not None:
+            keep_description(ctx.conn, item, {"description": description})
         land(ctx.conn, job["item_id"], link, to, ctx.now_utc, ctx.user_id)
 
 
@@ -252,52 +279,100 @@ def remake(ctx: Ctx, job: dict[str, Any]) -> bool:
     return True
 
 
-def adopt(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
+def adopt(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> Item | None:
     """A new event the Mac app made becomes one of its calendar's events here: a raw input as the next reading will
     make it, and the accepted suggestion that ties it to the event (`eventwrites.remember`), so that reading finds it
-    seen rather than new, and later changes here go back to it."""
+    seen rather than new, and later changes here go back to it. Gives the event as it was made."""
     item = load_item(ctx.conn, job["item_id"], ctx.user_id)
     source = source_of(ctx, job["calendar_id"], "mac")
     if item is None or source is None:
-        return
+        return None
     shaped = google_shape(event)
-    remember(ctx.conn, source["id"], shaped, ctx.tz, ctx.settings, ctx.now_utc, ctx.user_id, item)
+    # as it was made: you may have changed it here since the Mac app was handed it
+    start, end = (moment(at, ctx.tz) for at in (event.start, event.end))
+    made = replace(item, title=event.title.strip() or item.title, location=event.location.strip() or None,
+                   alert_min=event.alert_min if says_alert(event) else item.alert_min,
+                   start_utc=start, end_utc=end)  # fmt: skip
+    remember(ctx.conn, source["id"], shaped, ctx.now_utc, ctx.user_id, made)
     # and the last reading the Mac posted has it, as `settle` does for a changed one: read by the sync job before the
     # next reading came, that one (from before it was made) said it was gone, and dropped it (6 Dec, a birthday)
-    posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
-    mine = posted.get(job["calendar_id"])
+    put(ctx, "mac_events", with_event(kv_get(ctx.conn, "mac_events", {}, ctx.user_id), job["calendar_id"], shaped))
+    return made
+
+
+def with_event(posted: dict[str, list[dict[str, Any]]], calendar: str, shaped: dict[str, Any]) -> dict[str, Any]:
+    """The Mac's last reading with an event on `calendar` too, made or moved there since."""
+    mine = posted.get(calendar)
     if mine is not None and all(e.get("id") != shaped["id"] for e in mine):
         mine.append(shaped)
-        put(ctx, "mac_events", posted)
+    return posted
 
 
-def settle(ctx: Ctx, item_id: int, event: MacEvent) -> None:
-    """The event as the Mac app left it becomes what Friday last read of it: the raw input takes its (maybe new) id
-    and times, and so does the last reading the Mac posted, in case the sync job reads that before the next one."""
-    link = event_links(ctx.conn, ctx.user_id).get(item_id)
+def settle(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
+    """The event as the Mac app left it is what Friday last read of it (`eventwrites.saved`): the raw input takes its
+    (maybe new) id and what was saved, and the last reading the Mac posted takes the event, in case the sync job reads
+    that before the next one."""
+    link = event_links(ctx.conn, ctx.user_id).get(job["item_id"])
     if link is None or link.kind != "mac":
         return
     shaped = google_shape(event)
-    text, digest = event_digest(shaped)
-    raw = one(
-        ctx.conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [link.source_id, link.event_id]
-    )
     taken = one(
         ctx.conn,
         "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ? AND external_id != ?",
-        [link.source_id, event.id, link.event_id],
+        [link.source_id, shaped["id"], link.event_id],
     )
-    if raw is not None and taken is None:
-        title = (shaped.get("summary") or "").strip()
-        ctx.db.update(
-            "raw_inputs",
-            {"id": raw["id"]},
-            {"external_id": event.id, "content": text, "content_hash": digest, "title": title},
-        )
+    if taken is None:
+        saves = job["op"] == "save"
+        waits = one(ctx.conn, "SELECT id FROM event_writes WHERE item_id = ? AND id > ? AND op = 'save' "
+                    "AND done_utc IS NULL", [job["item_id"], job["id"]])  # fmt: skip
+        sent = made_there(ctx, job, event, link, waits is not None) if saves else {}
+        if saves and waits is None and says_alert(event):
+            # nothing more of yours to send: an alert the calendar didn't take isn't promised here
+            ctx.db.update("items", {"id": job["item_id"]}, {"alert_min": event.alert_min})
+            sent["alert_min"] = event.alert_min
+        times = saves and (waits is not None or as_here(ctx, job["item_id"], shaped))
+        saved(ctx.conn, link.source_id, link.event_id, shaped, ctx.now_utc, job["item_id"], sent, times)
     posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
     if link.calendar_id in posted:
         posted[link.calendar_id] = [shaped if e.get("id") == link.event_id else e for e in posted[link.calendar_id]]
         put(ctx, "mac_events", posted)
+
+
+def as_here(ctx: Ctx, item_id: int, shaped: dict[str, Any]) -> bool:
+    """Whether the event the Mac app saved has the times it has in Friday: sent, or the same. Others were changed on
+    the calendar by themselves, and are for the next reading to find."""
+    item = load_item(ctx.conn, item_id, ctx.user_id)
+    if item is None or not item.start_utc or not item.end_utc:
+        return True
+    return input_times(json.dumps(shaped), ctx.tz) == (parse_utc(item.start_utc), parse_utc(item.end_utc))
+
+
+def says_alert(event: MacEvent) -> bool:
+    """Whether the Mac app said the event's alert, none being one; a Mac app from before alerts didn't (21 Dec)."""
+    return "alert_min" in event.model_fields_set
+
+
+def made_there(ctx: Ctx, job: dict[str, Any], event: MacEvent, link: Any, waits: bool) -> dict[str, Any]:
+    """Which of an event's title, place and alert a save set: those that aren't as last read there, and are as Friday
+    has them now or may have been when the Mac app was handed the save (you've changed the event again since: that
+    waits behind this one). Any other was changed there by itself."""
+    item = load_item(ctx.conn, job["item_id"], ctx.user_id)
+    raw = one(ctx.conn, "SELECT content FROM raw_inputs WHERE source_id = ? AND external_id = ?",
+              [link.source_id, link.event_id])  # fmt: skip
+    if item is None or raw is None:
+        return {}
+    known = json.loads(raw["content"] or "{}")
+    before = {"title": known.get("summary"), "location": known.get("location"),
+              "alert_min": (last_read(ctx.conn, job["item_id"]) or {}).get("alert_min", "never read")}  # fmt: skip
+    has = {"title": event.title.strip(), "location": event.location.strip() or None,
+           "alert_min": event.alert_min if says_alert(event) else before["alert_min"]}  # fmt: skip
+    mine = own(item)
+    return {f: has[f] for f in FIELDS if has[f] != before[f] and (has[f] == mine[f] or waits)}
+
+
+def moment(at: str, tz: str) -> str:
+    """An event's start or end as Friday keeps it: a moment, or a whole day's midnight on your clock."""
+    return format_utc(parse_utc(at) if "T" in at else to_utc(local_midnight(date.fromisoformat(at)), tz))
 
 
 def event_id(e: MacEvent) -> str:
@@ -335,6 +410,44 @@ def keep_one_offs(ctx: Ctx, events: list[MacEvent]) -> None:
                 have.add(bare)
 
 
+def keep_whole_days(ctx: Ctx, events: list[MacEvent]) -> None:
+    """A repeat's whole-day time known under another id takes the one it comes with now, by its series and its date,
+    if it's the only one of that day (23 Dec, the audit: the Mac app named a whole day by the Mac's own midnight, so
+    on a trip every birthday came under a new id, and the ones here were dropped as gone). One time of a repeat made a
+    whole day, or timed again, is carried the same way: its id changes with that."""
+    by_calendar: dict[str, list[MacEvent]] = {}
+    for e in events:
+        if e.series and OCCURRENCE.match(e.id):
+            by_calendar.setdefault(e.calendar, []).append(e)
+    for calendar, found in by_calendar.items():
+        source = source_of(ctx, calendar, "mac")
+        if source is None:
+            continue
+        stored = rows(
+            ctx.conn, "SELECT id, external_id, status, content FROM raw_inputs WHERE source_id = ?", [source["id"]]
+        )
+        have = {r["external_id"]: r for r in stored}
+        here = {e.id for e in found}
+        old: dict[tuple[str, str], list[tuple[dict[str, Any], bool]]] = {}  # and whether it was a whole day
+        for r in stored:
+            m = OCCURRENCE.match(r["external_id"])
+            if m is None or r["external_id"] in here or r["status"] == "ignored":
+                continue
+            start = json.loads(r["content"] or "{}").get("start") or {}
+            day = start.get("date") or (start.get("dateTime") or "")[:10]
+            old.setdefault((m[1], day), []).append((r, "date" in start))
+        for e in found:
+            known = have.get(e.id)
+            if known is not None and known["status"] != "ignored":
+                continue
+            was = old.get((e.id.rpartition("@")[0], e.start[:10]), [])
+            if len(was) != 1 or not (e.all_day or was[0][1]):
+                continue  # a timed one's start is its id: another start is another time
+            if known is not None:  # one gone before, under this very id (London in winter, whose midnight is UTC's)
+                ctx.db.update("raw_inputs", {"id": known["id"]}, {"external_id": f"{e.id} before {known['id']}"})
+            ctx.db.update("raw_inputs", {"id": was[0][0]["id"]}, {"external_id": e.id})
+
+
 def occurrence_of(ctx: Ctx, source_id: int, external_id: str) -> str:
     """The id the Mac app finds an event by: a one-off's (`event_id`) with its start on the calendar put back."""
     if OCCURRENCE.match(external_id):
@@ -345,26 +458,30 @@ def occurrence_of(ctx: Ctx, source_id: int, external_id: str) -> str:
     start = (json.loads(raw["content"] or "{}").get("start") or {}) if raw else {}
     if "dateTime" in start:
         seconds = int(datetime.fromisoformat(start["dateTime"]).timestamp())
-    elif "date" in start:
-        seconds = to_utc(local_midnight(date.fromisoformat(start["date"])), ctx.tz) * 60
+    elif "date" in start:  # a whole day is named by its midnight in UTC, wherever the Mac is
+        seconds = to_utc(local_midnight(date.fromisoformat(start["date"])), "UTC") * 60
     else:
         return external_id
     return f"{external_id}@{seconds}"
 
 
-def keep_ahead(ctx: Ctx, calendars: list[Any], named: dict[str, str], posted: dict[str, list[dict[str, Any]]],
+def keep_ahead(ctx: Ctx, calendars: list[Any], posted: dict[str, list[dict[str, Any]]],
                later: dict[str, list[dict[str, Any]]], until: str) -> None:  # fmt: skip
     """Each Mac calendar's events past Friday's weeks, read as its kind reads (as `read_mac` reads it), kept ahead;
     its repeats past what the app posted (`until`, local), drawn on the phone from their rules."""
     from friday.commands.fetching import event_reading  # noqa: PLC0415 (the sync job imports this module's reader)
 
-    sources = rows(ctx.conn, "SELECT config FROM sources WHERE user_id = ? AND kind = 'mac'", [ctx.user_id])
-    kinds = {json.loads(r["config"]).get("calendar"): json.loads(r["config"]).get("kind") for r in sources}
+    found = rows(ctx.conn, "SELECT id, config FROM sources WHERE user_id = ? AND kind = 'mac'", [ctx.user_id])
+    configs = [(r["id"], json.loads(r["config"])) for r in found]
+    sources = {config.get("calendar"): (source_id, config.get("kind")) for source_id, config in configs}
     tz, all_day = ctx.settings["time"].timezone or "UTC", ctx.settings["gcal"].include_all_day
     for c in calendars:
-        way = event_reading(ctx.settings, kinds.get(c.id), all_day)
-        found = from_mac(posted[c.id] + later[c.id], tz, way, until)
-        keep(ctx.conn, ctx.user_id, named[c.id], read_ahead(later[c.id], tz, way), ctx.now_text, found, tz)
+        if c.id not in sources:
+            continue
+        source_id, kind = sources[c.id]
+        way = event_reading(ctx.settings, kind, all_day)
+        repeats = from_mac(posted[c.id] + later[c.id], tz, way, until)
+        keep(ctx.conn, ctx.user_id, source_id, read_ahead(later[c.id], tz, way), ctx.now_text, repeats, tz)
 
 
 def google_shape(e: MacEvent) -> dict[str, Any]:
@@ -377,13 +494,18 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["recurrence"] = e.rule  # kept with the event, read as Google's is (commands/fetching.py)
     if e.series and e.series_start:
         shaped["seriesStart"] = {when: e.series_start}  # where its rule counts from (commands/ahead.from_mac)
+    if e.series and e.zone:
+        shaped["start"]["timeZone"] = e.zone  # as Google names it: whose clock its rule is in
     if e.free:
         shaped["transparency"] = "transparent"
     if e.declined:
         shaped["attendees"] = [{"self": True, "responseStatus": "declined"}]
     if e.location.strip():
         shaped["location"] = e.location.strip()
-    shaped["reminders"] = gcal.reminders(e.alert_min)  # its alarm, as Google says its own reminder (none: none)
+    # its alarm, as Google says its own reminder (none: none); only a whole day's may come after its start, its
+    # midnight (23 Dec, the audit: "On day of event (9 AM)" read "On the day at 12am")
+    alert = e.alert_min if e.all_day or e.alert_min is None else max(0, e.alert_min)
+    shaped["reminders"] = gcal.reminders(alert)
     return shaped
 
 
@@ -405,10 +527,36 @@ def default_on(c: MacCalendar, google: set[str]) -> bool:
     return c.type not in OFF_TYPES and c.name not in google
 
 
+def plans_copy(ctx: Ctx, calendars: list[MacCalendar]) -> set[str]:
+    """This Mac's calendars that look like the plan Friday publishes to Google, there because the same account is on
+    the Mac: called "Friday", in an account that isn't iCloud. Google's own list leaves it out by its id; here there's
+    only the name, so one starts off, or stops once, and you can switch it on (23 Dec, the audit: read back as events,
+    the plan was planned round, published again, and read back again)."""
+    if not (kv_get(ctx.conn, "gcal_publish", {}, ctx.user_id) or {}).get("calendar"):
+        return set()
+    return {c.id for c in calendars
+            if c.name == "Friday" and c.type not in ("local", *OFF_TYPES) and c.account != "iCloud"}  # fmt: skip
+
+
+def stop_reading_the_plan(ctx: Ctx, copies_of_it: set[str]) -> None:
+    """One already read when publishing began stops, its events with it: once, so switched back on it stays on."""
+    for calendar in copies_of_it:
+        source = source_of(ctx, calendar, "mac")
+        config = json.loads(source["config"]) if source else {}
+        if source is None or config.get("plans_copy"):
+            continue
+        if source["enabled"]:
+            calendar_set(ctx, CalendarSetInput(id=calendar, on=False, mac=True))
+            source = source_of(ctx, calendar, "mac") or source
+        config = json.loads(source["config"]) | {"plans_copy": True}
+        ctx.db.update("sources", {"id": source["id"]}, {"config": json.dumps(config)})
+
+
 def seed(ctx: Ctx, calendars: list[MacCalendar], named: dict[str, str]) -> None:
     """A calendar seen for the first time becomes a source; after that Settings decides. A renamed one keeps its
     source and takes the new name."""
     google = {c["name"] for c in kv_get(ctx.conn, "google_calendars", [], ctx.user_id)}
+    the_plan = plans_copy(ctx, calendars)
     for c in calendars:
         source = source_of(ctx, c.id, "mac")
         listed = {x.id for x in calendars}
@@ -423,8 +571,8 @@ def seed(ctx: Ctx, calendars: list[MacCalendar], named: dict[str, str]) -> None:
                 config = json.loads(stale[0]["config"]) | {"calendar": c.id}
                 ctx.db.update("sources", {"id": stale[0]["id"]}, {"config": json.dumps(config)})
                 continue
-            config = json.dumps({"calendar": c.id})
-            on = default_on(c, google)
+            config = json.dumps({"calendar": c.id} | ({"plans_copy": True} if c.id in the_plan else {}))
+            on = default_on(c, google) and c.id not in the_plan
             name = free_name(ctx, named[c.id])  # a calendar renamed away may still hold it until it's seen below
             ctx.db.insert("sources", {"kind": "mac", "name": name, "config": config, "trusted": 1, "enabled": int(on)})
         elif source["name"] != named[c.id]:

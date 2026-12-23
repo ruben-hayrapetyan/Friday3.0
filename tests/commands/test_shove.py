@@ -2,10 +2,16 @@
 time and clears only the gaps around it, and unshove with nothing shoved says so."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from friday.api.commands import MustDo
+from friday.commands import shove as shoving
+from friday.commands.registry import run
+from friday.core.db import connect
 from friday.core.items import FieldError
+from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
 
 
@@ -50,3 +56,121 @@ def test_unshove_with_nothing_shoved_says_so(app: App) -> None:
     with pytest.raises(FieldError, match="no shove to remove") as refused:
         app.do("unshove")
     assert refused.value.field == "id"
+
+
+# 23 Dec, the audit: "Keep must-dos" did nothing you could see when the must-dos filled the time (an empty "Cleared ",
+# the same question again, a lock nobody asked about), and pressed again it cleared the time over them and made the
+# work late. And when what goes late isn't what sits in the range, it cleared the range all the same.
+FULL = "All of that time is must-dos, so nothing was cleared"
+
+
+def busy(app: App, *spans: tuple[str, str]) -> None:
+    for start, end in spans:
+        app.do("add", title="Class", when="fixed", start=f"2026-10-19T{start}", end=f"2026-10-19T{end}")
+
+
+def late(app: App) -> dict[str, float]:
+    replan(app.conn, app.now_utc)
+    return {x["title"]: x["hours"] for x in app.do("status")["late_items"]}
+
+
+def full_morning(app: App) -> int:
+    """A 3-hour essay due 12:30pm, planned from now to noon, and class for the rest of the day."""
+    busy(app, ("12:30", "23:30"))
+    essay = app.do("add", title="Essay", duration_min=180, due="2026-10-19T12:30")["item"]["id"]
+    assert late(app) == {}
+    return essay
+
+
+def test_must_dos_that_fill_the_range_are_kept_however_often_you_press_it(app: App) -> None:
+    full_morning(app)
+    assert [m["title"] for m in app.do("shove", range="1h")["must_do"]] == ["Essay"]
+    for _ in range(3):
+        out = app.do("shove", range="1h", decision="keep_must_dos")
+        assert (out["created"], out["must_do"], out["message"], out["day"]) == ([], [], FULL, None)
+        assert app.table("pins") == []  # nothing changed, so nothing is locked either
+    assert late(app) == {}
+
+
+def test_time_you_locked_yourself_is_asked_about_and_kept_as_any_other(app: App) -> None:
+    essay = full_morning(app)
+    app.do("pin", id=essay, start="2026-10-19T09:00", end="2026-10-19T12:00")
+    assert late(app) == {}
+    asked = app.do("shove", range="1h")
+    assert asked["created"] == [] and [m["title"] for m in asked["must_do"]] == ["Essay"]
+    out = app.do("shove", range="1h", decision="keep_must_dos")
+    assert out["created"] == [] and out["message"] == FULL and len(app.table("pins")) == 1
+    assert late(app) == {}
+
+
+def two_due_at_five(app: App) -> None:
+    """Free from 11:30am to 5pm: 5 h 30 min for 5 hours of work, all due at 5."""
+    busy(app, ("09:00", "11:30"), ("17:00", "23:30"))
+    for title in ("Problem set", "Essay"):
+        app.do("add", title=title, duration_min=150, due="2026-10-19T17:00")
+    assert late(app) == {}
+
+
+def test_keeping_the_must_dos_never_makes_one_late_though_it_has_no_time_in_the_range(app: App) -> None:
+    two_due_at_five(app)
+    first = min(app.do("plan")["blocks"], key=lambda b: b["start"])  # what sits in the range, not all of what's late
+    asked = app.do("shove", range="12:00-13:00")
+    assert asked["must_do"] and first["start"] < "2026-10-19T12:00"
+    out = app.do("shove", range="12:00-13:00", decision="keep_must_dos")
+    assert out["created"] == [] and out["message"] == FULL and app.table("pins") == []
+    assert late(app) == {}
+
+
+def test_the_gaps_between_all_the_due_work_are_what_it_clears(app: App) -> None:
+    two_due_at_five(app)
+    assert app.do("shove", range="11:30-17:00")["must_do"]
+    out = app.do("shove", range="11:30-17:00", decision="keep_must_dos")
+    assert out["created"] and out["message"].startswith("Cleared today ")
+    assert late(app) == {}
+    again = app.do("shove", range="11:30-17:00", decision="keep_must_dos")
+    assert late(app) == {}, again
+
+
+def test_when_keeping_all_of_it_still_isnt_enough_nothing_is_cleared_and_it_says_so(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app.do("add", title="Essay", duration_min=60, due="2026-10-19T20:00")
+    replan(app.conn, app.now_utc)
+    found = [MustDo(item_id=1, title="Essay", extra_late_hours=1.0, planned_hours_in_range=0.0)]
+    monkeypatch.setattr(shoving, "must_dos_if_any", lambda *_: found)
+    out = app.do("shove", range="20:00-21:00", decision="keep_must_dos")
+    assert (out["created"], out["must_do"]) == ([], []) and app.table("pins") == []
+    assert out["message"] == "Can't clear that without making Essay late"
+
+
+# 23 Dec, the audit: the must-dos were worked out (seconds of planning, up to ten on a full week) with the database
+# held, so a tick or a timer pressed meanwhile waited for it, and failed after five seconds.
+def test_the_must_dos_are_worked_out_with_the_database_free_for_other_clicks(
+    app: App, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    essay = full_morning(app)
+    laundry = app.do("add", title="Laundry", duration_min=30)["item"]["id"]
+    replan(app.conn, app.now_utc)
+    real, times = shoving.must_dos, []
+
+    def meanwhile(*args: Any) -> list[MustDo]:
+        assert not app.conn.in_transaction
+        if not times:  # another window ticks something off while Friday works it out
+            run(connect(tmp_path / "friday.db"), "done", {"id": laundry}, now_utc=app.now_utc, provisional=False)
+        times.append(1)
+        return real(*args)
+
+    monkeypatch.setattr(shoving, "must_dos", meanwhile)
+    asked = app.do("shove", range="1h")
+    assert [m["item_id"] for m in asked["must_do"]] == [essay]
+    assert len(times) == 2  # your plan changed meanwhile: worked out again for the plan you have now
+    assert app.do("item", id=laundry)["item"]["status"] == "done"
+    assert app.do("shove", range="1h", decision="keep_must_dos")["message"] == FULL
+
+
+def test_a_preview_of_a_shove_works_them_out_the_same_way_and_keeps_nothing(app: App) -> None:
+    essay = full_morning(app)
+    out = app.full("shove", payload={"range": "1h"}, preview=True)
+    assert out.preview and [m["item_id"] for m in out.result["must_do"]] == [essay]
+    cleared = app.full("shove", payload={"range": "19:00-20:00 tue"}, preview=True)
+    assert cleared.result["created"] and not [i for i in app.table("items") if i["title"] == "Shoved"]

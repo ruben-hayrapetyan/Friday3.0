@@ -8,6 +8,7 @@ struct Timed: Equatable {
     let itemId: Int
     let title: String
     let started: String  // local, as the Mac said
+    let since: Date?  // the same to the second: what its clock counts from
     let ranSeconds: Double  // this sitting so far
     let doneMin: Int  // all of it so far: what was done before, and this sitting's whole minutes
     let lengthMin: Int?  // nil: no length to fill (an ongoing one, or none yet)
@@ -42,13 +43,15 @@ extension Snapshot {
         let made = all.enumerated().compactMap { index, t -> (Timed, Int)? in
             guard let id = t.itemId, let started = t.started else { return nil }
             let todo = todos.first { $0.id == id }
-            let ran = Words.date(started, in: timezone).map { max(0, moment.timeIntervalSince($0)) } ?? Double(t.elapsedS ?? 0)
+            // from its second, as the Mac's: a timer just started read up to 59 seconds (23 Dec, the audit)
+            let since = t.began.flatMap(Words.instant) ?? Words.date(started, in: timezone)
+            let ran = since.map { max(0, moment.timeIntervalSince($0)) } ?? Double(t.elapsedS ?? 0)
             let total = todo.flatMap { todo -> Int? in
                 guard todo.amount != "open" else { return nil }
                 let length = (todo.doneMin ?? 0) + (todo.remainingMin ?? 0)
                 return length > 0 ? length : nil
             }
-            let timed = Timed(itemId: id, title: t.title ?? todo?.title ?? "", started: started, ranSeconds: ran,
+            let timed = Timed(itemId: id, title: t.title ?? todo?.title ?? "", started: started, since: since, ranSeconds: ran,
                               doneMin: (todo?.doneMin ?? 0) + Int(ran / 60), lengthMin: total, preset: todo?.preset,
                               area: todo?.area, due: todo?.due)
             return (timed, index)
@@ -58,10 +61,28 @@ extension Snapshot {
 
     /// What's next on the plan after `now`, other than what's being timed: "then Advising appointment 4:40pm", as the
     /// Mac's Now bar says it.
-    func nextAfter(_ now: String, besides timing: Set<Int>) -> Block? {
-        let events = plan.fixed.filter { !$0.isAllDay }.compactMap(Snapshot.block(of:))
-        return (plan.blocks + events).filter { $0.start > now && !timing.contains($0.itemId) && $0.look != "running" }
-            .min { $0.start < $1.start }
+    func nextAfter(_ now: String, besides timing: Set<Int>) -> Block? { ahead(of: now, besides: timing).first }
+
+    /// The plan's blocks and events that start after `now`, soonest first, without what's being timed, nor a break day's
+    /// work: it's a list, no times (23 Dec, the audit: the widget said "then Reading 2pm" on a day off).
+    func ahead(of now: String, besides timing: Set<Int>) -> [Block] {
+        let away = breakDates
+        return (plan.blocks.filter { !away.contains(Words.calendarDay($0.start)) } + eventsOn)
+            .filter { $0.start > now && !timing.contains($0.itemId) && $0.look != "running" }
+            .sorted { $0.start < $1.start }
+    }
+
+    /// The plan's timed events that are on: those the calendar draws (none your filter or a hidden calendar hides, one
+    /// on two calendars once) but not one you're not going to or a break pauses. What the Now bar, the widgets and the
+    /// live timer go by (23 Dec, the last audit: they said all of those as on now or next).
+    var eventsOn: [Block] {
+        let showing = Showing()
+        var seen = Set<String>()
+        return plan.fixed.compactMap { e in
+            guard !e.isAllDay, showing.shows(e), Day.held(e) != "off", let start = e.start, let end = e.end,
+                  seen.insert("\(e.title)\u{0}\(start)\u{0}\(end)").inserted else { return nil }
+            return Snapshot.block(of: e)
+        }
     }
 }
 

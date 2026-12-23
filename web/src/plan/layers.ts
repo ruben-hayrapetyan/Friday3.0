@@ -11,10 +11,13 @@ export type Layers<T> = {
   proposed: T[] // Friday's "Skip?" for work that needs the time: in view, at the side, yours to decide
 }
 
+/** Whether you said you're not going to an event, or a break pauses it (core/vacations.py): off, crossed out wherever
+ * it's drawn. Not one Friday would skip for work ("Skip?"), which is yours to decide. */
+export const isOff = (e: Event): boolean => !e.gives_way_to && (e.left_out === "skipped" || e.left_out === "paused")
+
 export function layers<T extends Event>(events: T[]): Layers<T> {
   const proposed = events.filter((e) => !!e.gives_way_to)
-  // one a break pauses sits behind too (core/vacations.py)
-  const notGoing = events.filter((e) => !e.gives_way_to && (e.left_out === "skipped" || e.left_out === "paused"))
+  const notGoing = events.filter(isOff)
   const going = events.filter((e) => !proposed.includes(e) && !notGoing.includes(e))
   return { notGoing, going, proposed }
 }

@@ -24,7 +24,7 @@ import { AiConnect, useAi } from "./AiConnect"
 import { SectionHead } from "./SettingsPage"
 import { CATALOG, type Entry, grouped, search } from "./gallery"
 import { freeName, LinkIntegration, useLinkSources, ViaMac } from "./LinkIntegration"
-import { MailIntegration, useMailAccounts } from "./MailIntegration"
+import { mailboxesSay, MailIntegration, useMailAccounts } from "./MailIntegration"
 import { OutlookMail, Spinner, TokenIntegration, useIntegrations } from "./TokenIntegration"
 import { HeldRange, useOnce } from "./Held"
 import { useDialogKeys } from "@/dialogs/Dialogs"
@@ -111,17 +111,11 @@ function useStatuses(): (e: Entry) => Status {
     if (e.id === "mac-calendars") return mac.some((c) => c.on) ? [`Reading ${mac.filter((c) => c.on).length}`, ok, true] : null
     if (e.id === "calendar-links") return of("ics", null)
     if (e.link) return of("ics", e.id)
-    if (e.mail) {
-      const mine = mailboxes.filter((a) => a.provider === e.mail!.provider)
-      return mine.length ? [mine.length > 1 ? `${mine.length} connected` : "Connected", ok, true] : null
-    }
+    if (e.mail) return mailboxesSay(mailboxes.filter((a) => a.provider === e.mail!.provider))
     if (e.id === "google") return of("gcal")
     if (e.id === "gmail") return of("gmail")
     if (e.id === "ai") return ai.ready ? ["Ready", ok, true] : ["Not set up", warn, false]
-    if (e.id === "outlook_mail") {
-      const mine = mailboxes.filter((a) => a.provider === "outlook")
-      return mine.length ? [mine.length > 1 ? `${mine.length} connected` : "Connected", ok, true] : null
-    }
+    if (e.id === "outlook_mail") return mailboxesSay(mailboxes.filter((a) => a.provider === "outlook"))
     if (e.token || e.onMac || e.signIn || e.script) return integrationStatus(integrations.filter((c) => c.kind === e.id))
     return null
   }
@@ -268,6 +262,10 @@ function MacPlan() {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const save = useCommand("settings_set", { label: () => "Saved" })
   const on = settings?.mac_plan === true
+  // Why there's no calendar, as the Mac app last said (23 Dec, the audit: with Calendars refused the switch said On,
+  // and nothing came). Asked again while the box is open: the Mac app looks at the plan each minute.
+  const plan = useQuery({ queryKey: ["mac_plan"], queryFn: () => query("mac_plan"), enabled: on, refetchInterval: 20_000 }).data
+  const problem = on ? plan?.problem : null
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -277,7 +275,7 @@ function MacPlan() {
       <span className="fr-kicker">
         Keeps a “Friday” calendar in iCloud matching your plan, so your iPhone shows it too. Switching this off removes that calendar.
       </span>
-      {!inMacApp() && <span style={{ fontSize: 13, color: "var(--fr-warn)" }}>This needs Friday's Mac app open, with Calendars on this Mac allowed.</span>}
+      {(problem || !inMacApp()) && <span style={{ fontSize: 13, color: "var(--fr-warn)" }}>{problem || "This needs Friday's Mac app open, with Calendars on this Mac allowed."}</span>}
     </div>
   )
 }
@@ -411,7 +409,7 @@ function AskClaude() {
   const on = !!claude?.events_without_asking
   const ai = useAi().name
   return (
-    <Card icon="chat-circle-text" title={`Ask ${ai}`} note={`Ask for changes in your own words (⌘J); ${spoken(ai)} suggests each one for you to keep or not.`}>
+    <Card icon="chat-circle-text" title={`Ask ${ai}`} note={`Ask for changes in your own words${inMacApp() ? " (⌘J)" : ""}; ${spoken(ai)} suggests each one for you to keep or not.`}>
       <label style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Switch on={on} onToggle={() => save({ key: "claude", value: { ...claude, events_without_asking: !on } })} label="Change calendar events without asking" />
         <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -540,14 +538,13 @@ function MailFilters() {
 function GmailApp() {
   const accounts = useQuery({ queryKey: ["gmail_app_accounts"], queryFn: () => query("gmail_app_accounts") })
   const ai = useAi()
-  const gmail = usePart<{ enabled: boolean }>("gmail")
   const sources = (useInbox().data?.sources ?? []).filter((s) => s.kind === "gmail")
   const connect = useCommand("gmail_app_set", { label: (o) => o.result.message ?? "Connected" })
   const list = accounts.data ?? []
   // its source is named with its address once there are several, else it's the one "Gmail"
   const errorOf = (a: string) => (sources.find((s) => s.name.includes(a)) ?? (sources.length === 1 ? sources[0] : undefined))?.last_error
   const trouble = list.some((a) => errorOf(a))
-  const state: [string, string] = !list.length ? ["Off", "var(--color-neutral-500)"] : !gmail?.enabled ? ["Paused", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : ["Reading", "var(--color-accent-300)"]
+  const state: [string, string] = !list.length ? ["Off", "var(--color-neutral-500)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : ["Reading", "var(--color-accent-300)"]
   return (
     <Card icon="envelope-simple" title="Gmail" status={state} note="Friday suggests assignments, due dates and events from new mail. It never sends, moves, deletes or marks anything read.">
       {list.map((a) => (
@@ -576,7 +573,7 @@ function GmailApp() {
           Friday reads mail with an AI, and none is set up yet: choose one in the AI card below. Until then, mail waits unread.
         </span>
       )}
-      {list.length > 0 && gmail?.enabled && <MailFilters />}
+      {list.length > 0 && <MailFilters />}
     </Card>
   )
 }
@@ -633,7 +630,7 @@ function Feeds() {
           </span>
           <span style={{ display: "flex", gap: 6 }}>
             {f.last_error && !offline(f.last_error) && (
-              <button className="btn btn-secondary" onClick={() => { const next = window.prompt("New calendar link"); if (next) edit({ id: f.id, url: next }) }} style={{ fontSize: 12 }}>
+              <button className="btn btn-secondary" onClick={() => { const next = window.prompt("New calendar link"); if (next) edit({ id: f.id, url: feedUrl(next) }) }} style={{ fontSize: 12 }}>
                 Paste new link
               </button>
             )}
@@ -714,7 +711,7 @@ export function Upload() {
  * (some may be what you have already, or what's waiting from a calendar: 29 Oct, a syllabus whose five assignments
  * were all on the Mac's calendar looked as if it had failed). */
 export function documentSays(d: Schemas["DocumentOut"]): string {
-  if (d.status === "reading") return "being read…"
+  if (d.status === "reading") return d.error ? `waits to be read. ${d.error}` : "being read…"
   if (d.status === "failed") return `couldn't be read: ${d.error ?? "unknown error"}`
   if (d.status === "skipped") return "skipped"
   if (!d.found) return "read; nothing to plan in it"
@@ -728,7 +725,7 @@ export function documentSays(d: Schemas["DocumentOut"]): string {
 export function Documents({ compact }: { compact?: boolean }) {
   const { today } = useShell()
   const navigate = useNavigate()
-  const docs = useQuery({ queryKey: ["documents"], queryFn: () => query("documents"), refetchInterval: (q) => (q.state.data?.some((d) => d.status === "reading") ? 5000 : false) }).data ?? []
+  const docs = useQuery({ queryKey: ["documents"], queryFn: () => query("documents"), refetchInterval: (q) => (q.state.data?.some((d) => d.status === "reading" && !d.error) ? 5000 : false) }).data ?? []
   const retry = useCommand("document_retry", { label: (o) => o.result.message ?? "Reading it again" })
   if (!docs.length) return null
   return (

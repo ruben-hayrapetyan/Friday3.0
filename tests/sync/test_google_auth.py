@@ -139,7 +139,7 @@ class TestSignIn:
 
     def test_cancel_reaches_only_a_sign_in_waiting_on_this_mac(self, monkeypatch: pytest.MonkeyPatch) -> None:
         asked: list[str] = []
-        monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout: asked.append(url))
+        monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda _opener, url, timeout: asked.append(url))
         google_auth.stop("https://accounts.google.com/o/oauth2/auth?redirect_uri=https%3A%2F%2Felsewhere.com%2F")
         google_auth.stop("https://accounts.google.com/o/oauth2/auth?state=abc")  # no address to answer at all
         assert asked == []
@@ -147,11 +147,11 @@ class TestSignIn:
     def test_cancel_after_the_sign_in_finished_is_fine(self, monkeypatch: pytest.MonkeyPatch) -> None:
         asked: list[str] = []
 
-        def gone(url: str, timeout: int) -> None:
+        def gone(_opener: object, url: str, timeout: int) -> None:
             asked.append(url)
             raise ConnectionRefusedError("nothing listens there any more")
 
-        monkeypatch.setattr("urllib.request.urlopen", gone)
+        monkeypatch.setattr("urllib.request.OpenerDirector.open", gone)
         google_auth.stop("https://accounts.google.com/o/oauth2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A5%2F&state=s")
         assert asked == ["http://127.0.0.1:5/?error=access_denied&state=s"]
 

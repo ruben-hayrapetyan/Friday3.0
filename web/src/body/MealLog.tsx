@@ -12,7 +12,7 @@ import { addDays, nearestAt } from "@/lib/time"
 import { lastWeeks } from "./period"
 import { Section } from "@/insights/Section"
 import { EditCard, minutesBetween, TimeField } from "./Times"
-import { MEAL_HOURS } from "@/lib/ampm"
+import { MEAL_HOURS, spanOn } from "@/lib/ampm"
 import { useShell } from "@/shell/ShellContext"
 import { addable, mealLabel } from "./mealNames"
 
@@ -218,9 +218,12 @@ function MealCard({ date, kind, nth = 1, meal, onClose }: { date: string; kind: 
   const [to, setTo] = useState(eaten?.end?.slice(11, 16) ?? USUAL[kind][1])
   const [busy, setBusy] = useState(false)
   const label = mealLabel(kind, nth)
-  const minutes = minutesBetween(from, to)
-  // A meal in the small hours (before your day starts) is the night of its day: the next date.
-  const at = (time: string) => `${time < dayStart ? addDays(date, 1) : date}T${time}`
+  // Still being eaten, it has no length yet (23 Dec, the audit: one begun after its usual end said 23h 40m, and
+  // couldn't be saved).
+  const minutes = eaten && !eaten.end ? null : minutesBetween(from, to)
+  // Its times on its day: one begun in the small hours (before your day starts) is the night of its day, the next
+  // date, and its end follows its start (23 Dec, the audit: 3:50 to 4:10am ended the day before it began).
+  const span = () => spanOn(from < dayStart ? addDays(date, 1) : date, from, to)
   const run = async (act: () => Promise<unknown>) => {
     setBusy(true)
     const ok = await act()
@@ -234,10 +237,11 @@ function MealCard({ date, kind, nth = 1, meal, onClose }: { date: string; kind: 
         const end = to !== eaten.end.slice(11, 16) ? nearestAt(eaten.end, to) : undefined
         return start || end ? edit({ id: eaten.id, start, end }) : true
       }
-      if (eaten) return edit({ id: eaten.id, start: nearestAt(eaten.start ?? at(from), from) })
-      // Eaten after all: the skip goes, the meal is logged.
-      if (meal?.skipped && !(await remove({ id: meal.id }))) return undefined
-      return log({ kind, start: at(from), end: at(to) })
+      if (eaten) return edit({ id: eaten.id, start: nearestAt(eaten.start ?? span().start, from) })
+      // Eaten after all: the meal is logged, then the skip goes (23 Dec, the audit: the other way round, a time
+      // refused left neither, and took the card with what you'd typed).
+      const logged = await log({ kind, ...span() })
+      return logged && meal ? remove({ id: meal.id }) : logged
     })
   const title = `${label} · ${dayLabel(date)}`
   return (

@@ -14,7 +14,7 @@ export function AskPane({ ask, onDone }: { ask: Ask; onDone: Done }) {
   return (
     <Pane icon={ask.icon} kicker={ask.kicker} title={ask.title}>
       <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>{ask.why}</span>
-      {ask.key === "compare" ? <Comparison bare onAnswer={(sent) => onDone(sent)} /> : ask.body}
+      {ask.key === "compare" ? <Comparison bare id={Number(ask.evidence)} onAnswer={(sent) => onDone(sent)} /> : ask.body}
       <Actions>
         {ask.yes && (
           <button className="btn btn-primary fr-press" onClick={() => onDone(ask.yes?.run())}>

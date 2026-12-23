@@ -7,8 +7,9 @@ import { useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { H } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
-import { dur, weekday } from "@/lib/format"
-import { aimFor, EARLY_DAYS, PACES, type Project } from "./model"
+import { dur } from "@/lib/format"
+import { useShell } from "@/shell/ShellContext"
+import { aimFor, dayOnWeeks, EARLY_DAYS, PACES, type Project } from "./model"
 import { Choices, Rows, SettingRow } from "./Rows"
 
 type Options = Schemas["ProjectOptionsOut"]
@@ -30,6 +31,7 @@ function changed(client: QueryClient, id: number, change: Partial<Options>): voi
 }
 
 export function ProjectOptions({ p }: { p: Project }) {
+  const { today } = useShell()
   const mine = (useProjectOptions().data ?? []).find((o) => o.id === p.item.id)
   const pacing = mine?.pacing ?? "kind"
   const early = mine?.early_days ?? 0
@@ -47,14 +49,14 @@ export function ProjectOptions({ p }: { p: Project }) {
     <section aria-label="Options" style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 760 }}>
       <H size={20}>Options</H>
       <Rows>
-        <SettingRow label="Finish early" value={aim ? `${early} ${early === 1 ? "day" : "days"} early, by ${weekday(aim.slice(0, 10))} ${Number(aim.slice(8, 10))}` : due ? "No: it can take until its due" : "It has no due date"} open={open === "early"} onToggle={() => setOpen(open === "early" ? null : "early")} note={aim ? "A rule you'll find in Rules" : undefined}>
+        <SettingRow label="Finish early" value={aim ? `${early} ${early === 1 ? "day" : "days"} early, by ${dayOnWeeks(aim, today)}` : due ? "No: it can take until its due" : "It has no due date"} open={open === "early"} onToggle={() => setOpen(open === "early" ? null : "early")} note={aim ? "A rule you'll find in Rules" : undefined}>
           <Choices
             label="Finish early"
             value={early}
             onPick={(d: number) => (d !== early && set({ id: p.item.id, early_days: d }), setOpen(null))}
             options={EARLY_DAYS.map((d) => {
               const by = due && d ? aimFor(due, d) : null
-              return { value: d, label: d ? `${d} ${d === 1 ? "day" : "days"} early` : "No", desc: d ? `Aim to be done by ${by ? `${weekday(by.slice(0, 10))} ${Number(by.slice(8, 10))}` : "then"}, leaving room before it's due` : "It can take until its due" }
+              return { value: d, label: d ? `${d} ${d === 1 ? "day" : "days"} early` : "No", desc: d ? `Aim to be done by ${by ? dayOnWeeks(by, today) : "then"}, leaving room before it's due` : "It can take until its due" }
             })}
           />
         </SettingRow>

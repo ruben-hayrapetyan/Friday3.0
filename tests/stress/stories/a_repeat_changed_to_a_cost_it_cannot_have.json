@@ -1,0 +1,29 @@
+{
+ "was": "CHECK constraint failed, 23 Dec",
+ "start": "2026-12-30T08:15",
+ "steps": [
+  {
+   "do": "series_add",
+   "input": {
+    "title": "Breakfast",
+    "every": "other week",
+    "duration_min": 15
+   }
+  },
+  {
+   "do": "series_edit",
+   "input": {
+    "min_chunk_min": 600,
+    "chunk_cost": 8,
+    "id": {
+     "made": [
+      0,
+      "series",
+      0
+     ]
+    },
+    "from_date": "2027-01-07"
+   }
+  }
+ ]
+}

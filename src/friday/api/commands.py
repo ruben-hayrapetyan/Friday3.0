@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Field
 
-from friday.api.types import BlockOut, Empty, ItemFields, ItemOut, Model
+from friday.api.types import BlockOut, Empty, ItemFields, ItemOut, LateItem, Model
 
 
 def real_day(text: str | None) -> str | None:
@@ -37,6 +37,9 @@ class OccurrenceChange(Model):
 
 class AddInput(ItemFields):
     text: str | None = None  # a quick-add line; fields given alongside it win
+    # when you typed it on the phone (local, to the second): "tomorrow" is the day after then, however long the Mac
+    # slept (23 Dec, the audit)
+    at: str | None = None
     after: list[int] = []
     before: list[int] = []
     every: str | None = None  # repeat shorthand (DESIGN §6.3) or `rrule:…`
@@ -54,7 +57,7 @@ class AddOutput(Model):
 
 class EditInput(ItemFields):
     id: int
-    from_date: str | None = None  # for a series occurrence: change the series from this date on
+    from_date: Day | None = None  # for a series occurrence: change the series from this date on
 
 
 class ItemRef(Model):
@@ -79,10 +82,17 @@ class EffectInput(Model):
 class DoneInput(Model):
     id: int
     actual_min: int | None = Field(None, ge=1)  # what it took (audit, 12 Nov: -30 was kept, and learned from)
+    at: str | None = None  # when you tapped Done on the phone (local, to the second): done then (23 Dec, the audit)
 
 
 class ItemResult(Model):
     item: ItemOut
+
+
+class ItemDone(ItemResult):
+    # the project this was the last step of: finished with it, and under Finished now (23 Dec, the audit: its popup went
+    # and the page said only that the step was done)
+    finished_project: str | None = None
 
 
 class DependInput(Model):
@@ -150,6 +160,7 @@ class ProgressInput(Model):
 class StartInput(Model):
     id: int
     alongside: bool = False  # keep what's being timed going too: two things at once (2 Nov)
+    replaces: int | None = None  # of several being timed, the one it's started instead of: only that one stops (23 Dec)
     # when you tapped Start (the phone's, local, to the second when said): a minute or more before the command came (a
     # Mac asleep, iCloud slow), it counts from then; else from now (18 Dec)
     at: str | None = None
@@ -206,6 +217,9 @@ class TimerOut(Model):
     item_id: int | None
     title: str | None = None
     started: str | None
+    # the start to the second, in UTC ("2026-10-19T13:08:47Z"): what a phone's clock counts from, the same however long
+    # it has run; none on one that isn't running
+    began: str | None = None
     minutes: int = 0
     elapsed_s: int = 0  # the running session so far; the bar ticks on from it
     message: str = ""
@@ -290,8 +304,9 @@ class FitInput(Model):
 
 
 WhatIfCommand = Literal[
-    "add", "edit", "series_add", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat"
-]
+    "add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override",
+    "skip", "drop", "repeat", "event_choice", "event_keep",
+]  # fmt: skip
 
 
 class WhatIfChange(Model):
@@ -313,6 +328,10 @@ class WhatIfInput(Model):
 
 class WhatIfKeepInput(Model):
     changes: list[WhatIfChange]  # kept together: one Undo takes them all back
+
+
+class WhatIfKept(Changed):
+    made: list[list[int]]  # the items each change made, in order: what one tried meanwhile names them by
 
 
 class MealStartInput(Model):
@@ -359,6 +378,7 @@ class MealPlanInput(Model):
 class SleepMarkInput(Model):
     kind: Literal["done", "bed", "up", "ready"]  # done with work, going to bed, up, ready to work
     at: str | None = None  # local time; now when left out
+    zone: str | None = None  # `at` is on this zone's clock: a time filled in for a night slept elsewhere
 
 
 class SleepMarkEditInput(Model):
@@ -406,7 +426,7 @@ class UnshoveInput(Model):
 
 class SeriesAddInput(ItemFields):
     every: str
-    start_date: str | None = None  # local date; today when left out
+    start_date: Day | None = None  # local date; today when left out
     per_window: int = 1
     release_offset_min: int | None = None
     due_offset_min: int | None = None
@@ -426,7 +446,7 @@ class SeriesOut(Model):
 
 class SeriesEditInput(ItemFields):
     id: int
-    from_date: str | None = None
+    from_date: Day | None = None
     every: str | None = None
     per_window: int | None = None
 
@@ -449,7 +469,7 @@ class SeriesEndInput(Model):
     (`times`, counted from its first), at one of its times (`last_id`: "Make this the last one"), or never (none)."""
 
     id: int
-    last: str | None = None
+    last: Day | None = None
     times: int | None = Field(None, ge=1, le=1000)
     last_id: int | None = None
 
@@ -557,17 +577,20 @@ class SetupInput(Model):
     """Your answers to the questions Friday asks when it first opens (Setup): each sets the settings and rules it's
     about, all in one change you can undo."""
 
+    # Every answer comes back with the one you changed, so each takes whatever Settings, a rule's pencil or friday.toml
+    # may have set, not only what Setup offers (23 Dec, the audit: with a rule set to 10 hours, or Monday off, no answer
+    # could be saved).
     wake: str = Field(pattern=r"^\d{2}:\d{2}$")
     bedtime: str = Field(pattern=r"^\d{2}:\d{2}$")
     weekend_wake: str = Field(pattern=r"^\d{2}:\d{2}$")  # Saturday and Sunday mornings
     weekend_bedtime: str = Field(pattern=r"^\d{2}:\d{2}$")  # Friday and Saturday nights
-    normal_hours: float = Field(ge=1, le=16)  # a normal day's work: the daily-load rule
-    most_hours: float = Field(ge=1, le=16)  # a heavy day's: the daily limit
-    focus_hours: float = Field(ge=0.5, le=8)  # the longest stretch of focused work
-    evening_free: float = Field(ge=0, le=6)  # hours kept free on weekday evenings; 0: the rule off
+    normal_hours: float = Field(ge=1, le=24)  # a normal day's work: the daily-load rule
+    most_hours: float = Field(ge=0, le=24)  # a heavy day's: the daily limit; 0: no work any day
+    focus_hours: float = Field(gt=0, le=24)  # the longest stretch of focused work
+    evening_free: float = Field(ge=0, le=24)  # hours kept free on weekday evenings; 0: the rule off
     evening_from: str = Field(pattern=r"^\d{2}:\d{2}$")
-    weekend_free: float = Field(ge=0, le=13)  # hours kept free each weekend day; 0: the rule off
-    finish_early_days: int = Field(ge=0, le=7)  # 0: the rule off
+    weekend_free: float = Field(ge=0, le=24)  # hours kept free each weekend day; 0: the rule off
+    finish_early_days: int = Field(ge=0, le=60)  # 0: the rule off
     brief: bool
     school: bool = True  # in school (C97): school kinds shown and guessed; off, Tasks and Work tasks instead
     calendars: list[SetupCalendar] = []
@@ -697,6 +720,10 @@ class StepAnyTimeInput(Model):
     any_time: bool  # True: it doesn't wait for the step above it; False: it does, as steps do
 
 
+class GoOnWithoutInput(Model):
+    id: int  # work with no room before its due: what waits for it goes on without it
+
+
 class StepWaitsInput(Model):
     id: int  # a project's step
     after: list[int]  # the steps above it in its project it waits for; none: it doesn't wait
@@ -784,6 +811,10 @@ class TriageOut(Model):
     late: dict[str, float]  # item title → late hours now
     options: list[TriageOption]
     late_ids: list[int] = []  # the late work, for "Leave it late" (late_accept)
+    late_items: list[LateItem] = []  # the same work, each with its id and due, as status has it
+    # Work the plan plans after its due or has no room for without calling it late (soft dues, and work steps wait
+    # behind): the Plan page and the Inbox send you here about it too, so it's named here, never "Everything fits".
+    slipping: list[LateItem] = []
     events: list[TriageEvent] = []  # events before its due that keep work off, soonest first
 
 
@@ -812,6 +843,7 @@ class LogListInput(Model):
 
 class FitsInput(Model):
     minutes: int | None = None  # the gap; until the next block when left out
+    start: str | None = None  # where the gap begins, a local time; now when left out
 
 
 class CalendarInput(Model):
@@ -949,6 +981,12 @@ class RepeatBatch(Model):
 class BatchInput(Model):
     batch: str
     edits: dict[str, Any] = {}  # applied to every suggestion in it: a repeating event's kind or tag, say
+
+
+class BatchOut(Changed):
+    """A batch accepted: which of it couldn't be, still in your Inbox (`message` says why)."""
+
+    waiting: list[int] = []
 
 
 class AskInput(Model):
@@ -1104,10 +1142,13 @@ class MacEvent(Model):
     series: str | None = None  # the repeating event it is an occurrence of
     rule: str | None = None  # its repeat, as an RRULE ("FREQ=YEARLY"): Calendar's own, as Google gives its with them
     series_start: str | None = None  # the repeat's first time, as start is written: where its rule counts from
+    zone: str | None = None  # whose clock the repeat keeps ("Asia/Tokyo"); none: the time wherever you are
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
     location: str = ""  # where it is, as Calendar has it
-    alert_min: int | None = Field(None, ge=0)  # its first alarm, minutes before it starts; none: no alarm (21 Dec)
+    # its first alarm, minutes before it starts; none: no alarm (21 Dec); a whole day's may be after its midnight
+    # (-540: 9am on the day)
+    alert_min: int | None = Field(None, gt=-24 * 60)
 
 
 class MacWrittenInput(Model):
@@ -1117,6 +1158,7 @@ class MacWrittenInput(Model):
     ok: bool
     error: str | None = None  # why not, when it couldn't
     gone: bool = False  # the event wasn't on its calendar any more
+    notes: str | None = None  # its description there, when it was deleted to be made elsewhere (`moving`)
     event: MacEvent | None = None  # the event as it is after the change (its id moves with a one-off event's start)
 
 
@@ -1193,6 +1235,14 @@ class MacPlanOut(Model):
     name: str = "Friday"
     plan: int | None = None
     blocks: list[MacPlanBlock] = []
+    problem: str | None = None  # why the calendar isn't there, as the Mac app last said (23 Dec); none: nothing wrong
+
+
+class MacPlanReport(Model):
+    """From Friday's Mac app: why it can't keep the "Friday" calendar (macOS said no, no account takes one), in words;
+    none once it can."""
+
+    problem: str | None = Field(None, max_length=300)
 
 
 class SignInInput(Model):
@@ -1274,6 +1324,8 @@ class MailAppAccount(Model):
     provider: str
     name: str  # "iCloud Mail"
     address: str
+    last_sync: str | None = None  # when Friday last read it, or tried to; local
+    last_error: str | None = None  # why it couldn't, in words
 
 
 # Apple Reminders, through the Mac app (C100; integrations/reminders.py)
@@ -1321,13 +1373,14 @@ class PhoneLinkReport(Model):
 
 class RemindersSyncInput(Model):
     """Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS
-    didn't let it read them, `missing` when the app isn't on this Mac."""
+    didn't let it read them, `missing` when the app isn't on this Mac, `failed` when it didn't answer."""
 
     kind: MacKind = "reminders"
     reminders: list[MacReminder] = []
     lists: list[MacList | str] = []  # Reminders' lists with their ids; Things' (and an older Mac app's) by title
     denied: bool = False
     missing: bool = False
+    failed: bool = False
 
 
 class MacAppInput(Model):

@@ -27,6 +27,7 @@ Python, headless, site and website tests on GitHub's Linux machines.
 | Web | What you see: a real Chrome, headless, drives Friday's pages and checks what they show | `web/e2e/<feature>.e2e.mjs`, `web/scripts/*-check.mjs` | `node web/e2e/run.mjs`, `node web/scripts/agreement-check.mjs`, `node web/scripts/overflow-check.mjs` |
 | Depth | The tests notice a wrong change: each line changed on purpose (a mutation) must fail a test | `scripts/mutation.sh` | `scripts/mutation.sh [module] [tests]` on debian |
 | Generated | Thousands of made-up weeks, settings and changes, every plan checked against what must always hold, and against the last release's plans | `tests/stress/` | `uv run python -m tests.stress.run --out DIR` |
+| Crowd | Simulated people living in Friday through every command, with its jobs and its races; each fault cut to its fewest steps and kept as a story | `tests/stress/crowd.py`, `tests/test_crowd.py` | `uv run python -m tests.stress.crowd --people 0-399 --out DIR` |
 
 `tests/features.toml` lists every feature with the commands and queries it runs and the pages it's on. Every command
 and query belongs to one feature; every one is named in a regular test and a headless test; every feature with a page
@@ -135,3 +136,27 @@ random changes (add, edit, finish, skip, pin, lock, wait for, undo). After each 
 must always hold (no overlaps, no work over events, sleep and meals kept, nothing past a hard due unless it's said
 late, waits in order, locks kept, the pages' words agreeing with the plan). The same worlds also run on the last
 release, and the plans are compared: a difference no change explains is flagged.
+
+### A crowd of simulated people
+
+`tests/stress/crowd.py` lives whole lives in Friday: each person has habits (some track sleep or meals, some never
+answer the Review, some go away for a week) and makes steps from every command Friday has, with time passing, its own
+nightly jobs run, and sometimes a change landing while it plans. After each step: nothing crashed, a refusal changed
+nothing, undo gives back exactly what was there, a plain to-do can still be added, a plan comes out and holds, every page
+answers, and nothing called another computer. The same number is the same person, living the same life each time.
+
+    PYTHONPATH=src:. uv run python -m tests.stress.crowd --people 0-399 --steps 80 --out DIR --jobs 6   # on debian
+    PYTHONPATH=src:. uv run python -m tests.stress.crowd --story tests/stress/stories/NAME.json
+
+A fault is cut down to the fewest steps that still cause it and written as a story. Once fixed, the story goes to
+`tests/stress/stories/` under a name that says what happened, and `tests/test_crowd.py` lives it (and a few people) in
+every check. Run a few hundred people before each release; a new command must be in some life (`tests/stress/steps.py`
+makes its input) or in `LEFT_OUT` there with the reason.
+
+### How long a plan may search in a test
+
+Tests of what must hold in any plan search briefly (`QUICK_ENGINE`, tests/commands/helpers.py), and every Python test
+stops an overloaded week's search after a set amount of work, not some seconds (`FRIDAY_FIXED_EFFORT`, tests/conftest.py),
+so a busy computer changes nothing. Before a release the same tests also run with `FRIDAY_FULL_PLANS=1`: people's weeks
+planned on the budget their own Friday has. A test never asserts that something took under so many seconds unless what
+it guards against takes many times longer; check the fact instead (what was cancelled, what the server's log says).

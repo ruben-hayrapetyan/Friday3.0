@@ -50,6 +50,14 @@ const lateNow = async (base) => {
     },
   }
 }
+// Nights kept (23 Dec, the audit): the sample never tracks sleep, so each night's four times, drawn over one another
+// at a phone's width, were never looked at.
+const nightsKept = async (base) => {
+  const [settings, sleep] = await Promise.all(["settings", "sleep"].map(async (name) => (await fetch(`${base}/api/q/${name}`)).json()))
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
+  const night = (n) => ({ date: day(n), done: `${day(n)}T21:15`, bed: `${day(n)}T22:45`, up: `${day(n - 1)}T07:30`, ready: `${day(n - 1)}T10:10`, done_timed: true, ready_timed: true, slept_min: 525, planned_min: 480, zone: n === 3 ? "America/Los_Angeles" : null })
+  return { settings: { ...settings, sleep_tracking: { ...settings.sleep_tracking, on: true } }, sleep: { ...sleep, on: true, nights: [1, 2, 3].map(night) } }
+}
 // Late work's window with every kind of row (30 Nov): one to tick, an event to work through, the event picker opened
 // and Leave it late, long names included.
 const lateOptions = async () => {
@@ -125,6 +133,7 @@ const STATES = [
   { name: "inbox messages", path: "/inbox", each: '[aria-label="Waiting for you"] [role="listitem"], [aria-label="Waiting for you"] > button', most: 12 },
   { name: "insights", path: "/insights" },
   { name: "insights sleep", path: "/insights?tab=sleep" }, // 30 Nov: the period's figures, beside the period picked
+  { name: "insights sleep, nights kept", path: "/insights?tab=sleep", answer: nightsKept },
   { name: "insights meals", path: "/insights?tab=meals" },
   { name: "insights this week", path: "/insights?tab=week" }, // 22 Nov: what the review is for, and its steps
   { name: "sleep & meals", path: "/body" },

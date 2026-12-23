@@ -1,8 +1,9 @@
 """A Start counted from when you tapped it, not from when it reached Friday (18 Dec, the audit for "every action
 instant": the phone never sent the time of a tap, so a Start made while the Mac slept, or iCloud was slow, was timed
 from when the Mac got it). `start` takes `at`, the tap's local time to the second; a minute or more before the command
-came, it counts from then; within the minute, from now, as before. Never later than now, nor more than a day back. A
-scratch Friday on Monday 19 October 2026, 9am."""
+came, it counts from then; within the minute, from now, as before. A time you chose, to the minute, is never later than
+now, nor more than a day back; a tap is taken however late it comes (23 Dec, test_late_taps.py). A scratch Friday on
+Monday 19 October 2026, 9am."""
 
 from pathlib import Path
 

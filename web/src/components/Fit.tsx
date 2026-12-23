@@ -2,10 +2,10 @@
 // itself a moment after the change stops changing (the deadlines alone, well under a second); "Check exactly" plans it
 // as a replan would, a few seconds. An event that makes work late offers other times, which `onTime` takes.
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { errorWords, queryBody, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
-import { when } from "@/lib/format"
+import { startWhen as when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 
 type Fit = Schemas["FitOut"]
@@ -22,7 +22,16 @@ export const LOOK: Record<Fit["verdict"], { icon: string; ink: string }> = {
 export function useFit(command: FitCommand, input: Record<string, unknown> | null) {
   const key = input ? JSON.stringify([command, input]) : null
   const [fit, setFit] = useState<{ for: string; out: Fit } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busyFor, setBusyFor] = useState<string | null>(null) // the change being planned exactly
+  // the change as it is now: an answer for what it was a moment ago is dropped (23 Dec, the audit: the exact one, half a
+  // minute later, took the new change's place, and its line said "Checking…" until you edited it again)
+  const now = useRef(key)
+  now.current = key
+  const answered = (k: string, out: Fit) => {
+    if (now.current !== k) return
+    setFit((was) => (was?.for === k && was.out.exact && !out.exact ? was : { for: k, out }))
+    cleared(k)
+  }
   // for the change it was about, as the fit is: a check of what the change was, failing late, doesn't stand under the
   // change as it is now (the audit, 12 Nov)
   const [error, setError] = useState<{ for: string; said: string } | null>(null)
@@ -30,23 +39,22 @@ export function useFit(command: FitCommand, input: Record<string, unknown> | nul
   useEffect(() => {
     if (!key || !input) return
     const timer = setTimeout(
-      () => queryBody("fit", { command, input, exact: false }).then((out) => (setFit({ for: key, out }), cleared(key)), (e) => setError({ for: key, said: errorWords(e) })),
+      () => queryBody("fit", { command, input, exact: false }).then((out) => answered(key, out), (e) => setError({ for: key, said: errorWords(e) })),
       400,
     )
     return () => clearTimeout(timer)
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   const exact = async () => {
     if (!key || !input) return
-    setBusy(true)
+    setBusyFor(key)
     try {
-      setFit({ for: key, out: await queryBody("fit", { command, input, exact: true }) })
-      cleared(key)
+      answered(key, await queryBody("fit", { command, input, exact: true }))
     } catch (e) {
       setError({ for: key, said: errorWords(e) })
     }
-    setBusy(false)
+    setBusyFor((k) => (k === key ? null : k))
   }
-  return { fit: fit && fit.for === key ? fit.out : null, exact, busy, error: error && error.for === key ? error.said : null }
+  return { fit: fit && fit.for === key ? fit.out : null, exact, busy: busyFor !== null && busyFor === key, error: error && error.for === key ? error.said : null }
 }
 
 /** One line under the change: whether you have time, and what would be late; for an event, other times. */

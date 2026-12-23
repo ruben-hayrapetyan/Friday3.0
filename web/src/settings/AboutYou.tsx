@@ -14,14 +14,15 @@ export const NOTE_EXAMPLES = [
 ]
 
 /** Your notes, and a way to add one from anywhere (the inbox's "why?"). */
-export function useNotes(): { notes: string[]; add: (note: string) => void; remove: (i: number) => void } {
+export function useNotes(): { notes: string[]; add: (note: string) => Promise<boolean>; remove: (i: number) => void } {
   const notes = ((useSettings().data as Record<string, unknown> | undefined)?.notes ?? []) as string[]
   const save = useCommand("settings_set", { label: () => "Friday will remember that" })
   return {
     notes,
-    add: (note) => {
+    // whether Friday has it: what says it's remembered waits for this
+    add: async (note) => {
       const text = note.trim()
-      if (text && !notes.includes(text)) save({ key: "notes", value: [...notes, text] })
+      return !text || notes.includes(text) || (await save({ key: "notes", value: [...notes, text] })) !== undefined
     },
     remove: (i) => save({ key: "notes", value: notes.filter((_, j) => j !== i) }),
   }

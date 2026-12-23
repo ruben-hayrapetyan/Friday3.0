@@ -12,6 +12,7 @@ import { useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import type { Item } from "@/api/client"
 import { Check, Icon } from "@/components/fr/controls"
+import { DayBox } from "@/components/fr/DayBox"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { useAreas, useHorizon, useSettings } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
@@ -171,7 +172,8 @@ export function ExamPanel({ exam, onDeleted }: { exam: Exam; onDeleted?: () => v
   )
 }
 
-/** When the exam is: its day, when it starts and how long it is, as New exam asks them; each change is saved at once. */
+/** When the exam is: its day, when it starts and how long it is, as New exam asks them; each is saved once it's finished
+ * (23 Dec, the audit: a day typed as 21 was the 2nd first, and its prep due after that was pulled there and stayed). */
 function ExamWhen({ start, end, today, onChange, onDone }: { start: string; end: string; today: string; onChange: (start: string, end: string) => void; onDone: () => void }) {
   const day = start.slice(0, 10)
   const time = start.slice(11, 16) || "09:00"
@@ -181,7 +183,7 @@ function ExamWhen({ start, end, today, onChange, onDone }: { start: string; end:
     <div className="fr-well" role="group" aria-label="When the exam is" style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start", padding: "12px 14px" }}>
       <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <span className="fr-kicker">Day</span>
-        <input className="input" type="date" value={day} min={today} aria-label="The exam's day" onChange={(ev) => ev.target.value && ev.target.value !== day && set(ev.target.value, time, length)} />
+        <DayBox className="input" value={day} min={today} label="The exam's day" onSave={(d) => set(d, time, length)} />
       </label>
       <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <span className="fr-kicker">Starts</span>

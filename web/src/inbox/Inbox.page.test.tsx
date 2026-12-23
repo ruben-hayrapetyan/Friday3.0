@@ -1,0 +1,351 @@
+// @vitest-environment happy-dom
+// The Inbox with its messages given to it (23 Dec, the audit): the message you're on stays open, one press answers one
+// message, what you edited is what's accepted and is kept through a refusal, and what it says of each is so.
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { useLayoutEffect } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { never, onePage, refused } from "@/test/onePage"
+import { forgetEdits, forgetTaken } from "./answers"
+import { InboxPage } from "./InboxPage"
+import { useDuplicates } from "./queries"
+
+const TODAY = "2026-11-12"
+type Given = Record<string, unknown>
+const suggestion = (id: number, title: string, more: Given = {}) => ({
+  id, source: "Gmail", source_kind: "gmail", origin: `Mail ${id}`, command: "add", quotes: {}, confidence: 1, duplicate_of: null, batch: null,
+  created: `${TODAY}T09:00`, source_text: null, repeat: null, guess_min: 60, input: { title, preset: "Assignment", due: `${TODAY}T23:59` }, ...more,
+})
+const late = (title: string, id = 90, more: Given = {}) => ({ kind: "late", key: `late:${id}`, title: `${title} will be late`, detail: "Friday can make room", items: [{ item_id: id, title, due: null, hours: 2, planned: true, waiting: [], ...more }], options: [] })
+const task = (id: number, title: string) => ({ id, title, preset: "Assignment", area: null, due: null, status: "todo", duration_min: 60, done_min: 0, remaining_min: 60 })
+const copies = (key: string, ...ids: number[]) => ({ key, keep: ids[0], items: ids.map((id) => task(id, key)) })
+const gap = (item_id: number, title: string) => ({ item_id, title, planned_min: 60, spans: [[`${TODAY}T08:00`, `${TODAY}T09:00`]], answer: null, finished: false, last: false, done_min: null })
+const saved = (command_id = 5, message = "Done") => ({ result: { message }, command_id, generation: 0 })
+
+const quiet = (): Given => ({
+  status: { decisions: [], timer: null, alongside: [] }, review: { date: TODAY, gaps: [], sleep: [] }, inbox: { suggestions: [], archived: [], set_aside: [] },
+  duplicates: { groups: [], sources: {} }, to_review: { items: [], sources: {} }, calendar_repeats: [], learning: null, questions: { comparisons: [] },
+  rules: [], rule_clashes: [], meals: null, sleep: null, asks_later: { later: {} }, areas: [], items: [], plan: { blocks: [], fixed: [] },
+  settings: { presets: { Assignment: {}, Errand: {} }, notes: [] },
+})
+/** The Inbox with these waiting, and Friday keeping what's answered: gone from its list until it's undone. Its commands
+ * are numbered from 5. */
+function inbox(suggestions: { id: number; batch?: string | null }[], more: Given = {}) {
+  let taken: { command: number; ids: number[] }[] = []
+  let n = 4
+  const left = () => suggestions.filter((s) => !taken.some((t) => t.ids.includes(s.id)))
+  const take = (ids: number[]) => (taken.push({ command: ++n, ids }), saved(n))
+  const one = ({ body }: { body: Given }) => take([body.id as number])
+  return {
+    inbox: () => ({ suggestions: left(), archived: [], set_aside: [], ...more }),
+    suggestion_accept: one,
+    suggestion_reject: one,
+    batch_accept: ({ body }: { body: Given }) => take(left().filter((s) => s.batch === body.batch).map((s) => s.id)),
+    undo: ({ body }: { body: Given }) => ((taken = taken.filter((t) => t.command !== body.command_id)), saved(++n)),
+  }
+}
+
+async function open(given: Given) {
+  const page = onePage(TODAY, <InboxPage />, { ...quiet(), ...given })
+  await waitFor(() => expect(page.client.isFetching()).toBe(0))
+  return { ...page, user: userEvent.setup() }
+}
+const rows = () => within(screen.getByRole("list", { name: "Waiting for you" })).queryAllByRole("listitem")
+const row = (title: string) => rows().find((r) => r.textContent?.includes(title)) as HTMLElement
+const current = () => rows().find((r) => r.getAttribute("aria-current") === "true")?.textContent ?? ""
+const accept = () => screen.getByRole("button", { name: /^Accept(?! all)/ }) // the open one's, not its whole source's
+/** Undo in the open message, not a toast's. */
+const undo = async () => within((await screen.findByText(/^Accepted\. /)).parentElement as HTMLElement).getByRole("button", { name: /^Undo/ })
+const sent = (page: { asked: { name: string; body: Given }[] }, name: string) => page.asked.filter((a) => a.name === name).map((a) => a.body)
+
+beforeEach(() => (localStorage.clear(), forgetTaken(new Set(), true), forgetEdits()))
+afterEach(() => (cleanup(), vi.restoreAllMocks()))
+
+describe("the message that's open", () => {
+  // it had opened by itself, so newer mail or a replan's "will be late" took its place, the edits with it
+  it.each(["Edit pressed", "E pressed", "a click in it"])("stays open when a more pressing one arrives, once touched: %s", async (how) => {
+    // one question still loading: what's touched holds without waiting for the whole Inbox
+    const page = onePage(TODAY, <InboxPage />, { ...quiet(), ...inbox([suggestion(1, "Lab report")]), learning: () => never() })
+    const user = userEvent.setup()
+    await screen.findByRole("button", { name: /^Accept/ })
+    if (how === "Edit pressed") await user.click(screen.getByRole("button", { name: /^Edit/ }))
+    else if (how === "E pressed") await user.keyboard("e")
+    else await user.click(screen.getByText(/^Found in/))
+    act(() => page.client.setQueryData(["status"], { decisions: [late("Essay")] }))
+    await waitFor(() => expect(row("Essay will be late")).toBeTruthy())
+    expect(current()).toContain("Lab report")
+    if (how !== "a click in it") expect(screen.getByRole("textbox", { name: "Title" })).toBeTruthy()
+  })
+
+  it("stays open once everything is in, though only read", async () => {
+    const page = await open(inbox([suggestion(1, "Lab report")]))
+    act(() => page.client.setQueryData(["status"], { decisions: [late("Essay")] }))
+    await waitFor(() => expect(row("Essay will be late")).toBeTruthy())
+    expect(current()).toContain("Lab report")
+  })
+
+  // the hold was set after the page had drawn, over a click made in between (found by the screen tests, 23 Dec)
+  it("is the one you click as the last of it loads", async () => {
+    let go: (copies: unknown) => void = () => {}
+    const ClickOnceIn = () => {
+      const inNow = !!useDuplicates().data
+      useLayoutEffect(() => void (inNow && row("Quiz 4").click()), [inNow])
+      return null
+    }
+    onePage(TODAY, <><InboxPage /><ClickOnceIn /></>, { ...quiet(), ...inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]), duplicates: () => new Promise((r) => (go = r)) })
+    await waitFor(() => expect(current()).toContain("Lab report"))
+    await act(async () => go({ groups: [copies("Copied", 8, 9)], sources: {} }))
+    await waitFor(() => expect(row("Copied")).toBeTruthy())
+    expect(current()).toContain("Quiz 4")
+  })
+
+  it("is the most pressing one while the Inbox still loads", async () => {
+    let answer!: (v: unknown) => void
+    onePage(TODAY, <InboxPage />, { ...quiet(), ...inbox([suggestion(1, "Lab report")]), status: () => new Promise((go) => (answer = go)) })
+    await waitFor(() => expect(current()).toContain("Lab report"))
+    await act(async () => answer({ decisions: [late("Essay")] }))
+    await waitFor(() => expect(current()).toContain("Essay will be late"))
+  })
+
+  it("is brought into view as the keys move down the list", async () => {
+    const page = await open(inbox([1, 2, 3].map((id) => suggestion(id, `Mail no. ${id}`))))
+    const seen: string[] = []
+    const real = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element, how?: unknown) {
+      if ((how as { block?: string })?.block === "nearest") seen.push(this.textContent ?? "")
+    }
+    try {
+      await page.user.keyboard("j")
+      await waitFor(() => expect(current()).toContain("Mail no. 2"))
+      expect(seen.at(-1)).toContain("Mail no. 2")
+    } finally {
+      Element.prototype.scrollIntoView = real
+    }
+  })
+})
+
+describe("one press, one answer", () => {
+  const hold = (key: string, times = 6) => {
+    for (let n = 0; n < times; n++) act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, repeat: n > 0, bubbles: true, cancelable: true })))
+  }
+  it.each([["a", "suggestion_accept"], ["r", "suggestion_reject"]])("%s held down answers the open message alone", async (key, command) => {
+    const page = await open(inbox([1, 2, 3, 4].map((id) => suggestion(id, `Mail no. ${id}`))))
+    hold(key)
+    await waitFor(() => expect(sent(page, command)).toHaveLength(1))
+    expect(sent(page, command)[0].id).toBe(1)
+    expect(current()).toContain("Mail no. 2")
+  })
+
+  it("e held down opens the edit and leaves it open", async () => {
+    await open(inbox([suggestion(1, "Lab report")]))
+    hold("e", 5)
+    expect(screen.getByRole("textbox", { name: "Title" })).toBeTruthy()
+    hold("e", 2)
+    expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull()
+  })
+
+  it("a number held down answers one of the day's gaps", async () => {
+    const day = { date: TODAY, gaps: [gap(1, "Essay"), gap(2, "Reading"), gap(3, "Lab")], sleep: [] }
+    const page = await open({ review: (asked: { params: URLSearchParams }) => (asked.params.get("date") === TODAY ? day : { date: "2026-11-11", gaps: [], sleep: [] }), review_task: () => saved() })
+    hold("1")
+    await waitFor(() => expect(sent(page, "review_task")).toHaveLength(1))
+    expect(current()).toContain("Reading")
+  })
+})
+
+describe("a suggestion you edited", () => {
+  const edit = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+    await user.click(screen.getByRole("button", { name: /^Edit/ }))
+    const box = screen.getByRole("textbox", { name: "Title" })
+    await user.clear(box)
+    await user.type(box, title)
+  }
+
+  it("keeps the edits when Friday refuses it, and when you look at another one", async () => {
+    const { user } = await open({ ...inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]), suggestion_accept: () => refused("The end comes after the start") })
+    await edit(user, "Lab report 2")
+    await user.click(row("Quiz 4"))
+    await user.click(row("Lab report"))
+    expect(screen.queryAllByText("Lab report 2")).not.toEqual([])
+    await user.click(accept())
+    await screen.findByText("The end comes after the start")
+    await user.click(row("Lab report"))
+    expect(accept()).toBeTruthy() // waiting again
+    expect(screen.queryAllByText("Lab report 2")).not.toEqual([])
+  })
+
+  it("reads as it was accepted, its row too", async () => {
+    const { user } = await open(inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]))
+    await edit(user, "Lab report 2")
+    await user.click(accept())
+    await waitFor(() => expect(row("Lab report 2")?.textContent).toContain("Accepted"))
+    await user.click(row("Lab report 2"))
+    expect(await screen.findByText("Accepted. It's in your plan.")).toBeTruthy()
+    expect(screen.queryByText("Lab report")).toBeNull() // not in the open one either
+    // undone: as it was read
+    await user.click(await undo())
+    await waitFor(() => expect(row("Lab report").textContent).not.toContain("Lab report 2"))
+  })
+
+  it("goes in with your changes by Accept all, first, and only once", async () => {
+    const page = await open(inbox([suggestion(1, "Lab report", { batch: "b" }), suggestion(2, "Quiz 4", { batch: "b" }), suggestion(3, "Reading")]))
+    await edit(page.user, "Lab report 2")
+    await page.user.click(screen.getByRole("button", { name: "Accept all 3" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(2))
+    expect(sent(page, "suggestion_accept")).toEqual([{ id: 1, edits: { title: "Lab report 2" } }, { id: 3, edits: {} }])
+    expect(sent(page, "batch_accept")).toEqual([{ batch: "b" }])
+    const names = page.asked.map((a) => a.name)
+    expect(names.indexOf("suggestion_accept")).toBeLessThan(names.indexOf("batch_accept"))
+  })
+
+  it("is all that's sent when nothing else of its document waits: an empty batch is refused", async () => {
+    const page = await open(inbox([suggestion(1, "Lab report", { batch: "b" }), suggestion(3, "Reading")]))
+    await edit(page.user, "Lab report 2")
+    await page.user.click(screen.getByRole("button", { name: "Accept all 2" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(2))
+    expect(sent(page, "batch_accept")).toEqual([])
+  })
+
+  it("refused in Accept all, nothing goes in as it was read behind it", async () => {
+    const page = await open({ ...inbox([suggestion(1, "Lab report", { batch: "b" }), suggestion(2, "Quiz 4", { batch: "b" })]), suggestion_accept: () => refused("The end comes after the start") })
+    await edit(page.user, "Lab report 2")
+    await page.user.click(screen.getByRole("button", { name: "Accept all 2" }))
+    await screen.findByText("The end comes after the start")
+    await waitFor(() => expect(rows().some((r) => r.textContent?.includes("Accepted"))).toBe(false))
+    expect(sent(page, "batch_accept")).toEqual([])
+  })
+})
+
+describe("Undo under an accepted one", () => {
+  it("says it takes back all of a document accepted in one go, and brings them all back", async () => {
+    const page = await open(inbox([1, 2, 3].map((id) => suggestion(id, `Week ${id}`, { batch: "b" }))))
+    await page.user.click(screen.getByRole("button", { name: "Accept all 3" }))
+    await waitFor(() => expect(row("Week 2").textContent).toContain("Accepted"))
+    await page.user.click(row("Week 2"))
+    expect((await undo()).textContent).toBe("Undo all 3")
+    await page.user.click(await undo())
+    await waitFor(() => expect(rows().some((r) => r.textContent?.includes("Accepted"))).toBe(false))
+    expect(sent(page, "undo")).toEqual([{ command_id: 5 }])
+  })
+
+  it("says Undo under one accepted alone", async () => {
+    const page = await open(inbox([suggestion(1, "Week 1"), suggestion(2, "Week 2")]))
+    await page.user.click(screen.getByRole("button", { name: "Accept all 2" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(2))
+    await page.user.click(row("Week 2"))
+    expect((await undo()).textContent).toBe("Undo")
+  })
+})
+
+describe("what the Inbox says", () => {
+  it("counts archived work waiting for your OK, as the sidebar's badge does", async () => {
+    await open(inbox([], { archived: [{ id: 4, title: "Practice prelim", why: "Its exam was at 9am" }] }))
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
+    expect(screen.queryByText("All clear")).toBeNull()
+    expect(screen.queryByText("Inbox is clear")).toBeNull()
+  })
+
+  it("is clear when nothing waits at all", async () => {
+    await open({})
+    expect(screen.getByText("All clear")).toBeTruthy()
+    expect(screen.getByText("Inbox is clear")).toBeTruthy()
+  })
+
+  it.each([
+    ["drop", { title: "Club" }, "Drop it", "Dropped", "Dropped. It's off your plan."],
+    ["edit", { title: "Club", start: `${TODAY}T10:00`, end: `${TODAY}T11:00` }, "Update it", "Updated", "Updated. The change is in your plan."],
+  ])("says what became of a %s once it's taken", async (command, input, button, word, line) => {
+    const { user } = await open({ ...inbox([suggestion(1, "Club", { command, input }), suggestion(2, "Quiz 4")]), suggestion_effect: { event: false } })
+    await user.click(screen.getByRole("button", { name: new RegExp(`^${button}`) }))
+    await waitFor(() => expect(row("Club").textContent).toContain(word))
+    expect(row("Club").textContent).not.toContain("Accepted")
+    await user.click(row("Club"))
+    expect(await screen.findByText(line)).toBeTruthy()
+  })
+
+  it("points to where what you wrote is kept, once Friday has it", async () => {
+    const { user } = await open({ ...inbox([suggestion(1, "Club"), suggestion(2, "Quiz 4")]), settings_set: () => saved() })
+    await user.keyboard("r")
+    await user.click(row("Club"))
+    await user.type(screen.getByRole("textbox"), "I left the club{Enter}")
+    const link = await screen.findByRole("link", { name: "the Rules page" })
+    expect(link.getAttribute("href")).toContain("/rules")
+    expect(link.parentElement?.textContent).toBe("Friday will remember that. Edit it on the Rules page.") // it said Settings
+  })
+
+  it("keeps what you wrote when it's refused, and doesn't say it's remembered", async () => {
+    const { user } = await open({ ...inbox([suggestion(1, "Club"), suggestion(2, "Quiz 4")]), settings_set: () => refused("Too long") })
+    await user.keyboard("r")
+    await user.click(row("Club"))
+    await user.type(screen.getByRole("textbox"), "I left the club{Enter}")
+    await screen.findByText("Too long")
+    expect(screen.queryByText(/Friday will remember that/)).toBeNull()
+    expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("I left the club")
+  })
+})
+
+describe("copies of several tasks", () => {
+  it("Keep one of each leaves out the ones just said to be different", async () => {
+    const page = await open({ duplicates: { groups: [copies("Essay", 1, 2), copies("Lab", 3, 4), copies("Quiz", 5, 6)], sources: {} }, not_duplicates: () => saved(), duplicates_merge: () => saved() })
+    await page.user.click(screen.getByRole("button", { name: "They’re different" }))
+    await page.user.click(await screen.findByRole("button", { name: "Keep one of each (2)" }))
+    await waitFor(() => expect(sent(page, "duplicates_merge")).toHaveLength(1))
+    expect((sent(page, "duplicates_merge")[0].groups as { keep: number }[]).map((g) => g.keep)).toEqual([3, 5])
+  })
+
+  it("Keep all leaves out the task just taken off your list", async () => {
+    const page = await open({ to_review: { items: [task(1, "Essay"), task(2, "Lab"), task(3, "Quiz")], sources: {} }, reviewed: () => saved() })
+    await page.user.click(screen.getByRole("button", { name: "Take it off my list" }))
+    await page.user.click(await screen.findByRole("button", { name: "Keep all 2" }))
+    await waitFor(() => expect(sent(page, "reviewed")).toHaveLength(2))
+    expect(sent(page, "reviewed")[1]).toEqual({ ids: [2, 3], keep: true })
+  })
+})
+
+describe("days to compare, three at once", () => {
+  const day = (id: number) => ({ id, day: `2026-11-1${id + 2}`, a: [{ item_id: 1, title: `Work ${id}`, start: `2026-11-1${id + 2}T09:00`, end: `2026-11-1${id + 2}T10:00` }], b: [], fixed: [] })
+  const three = { questions: { comparisons: [day(1), day(2), day(3)] } }
+  const TITLE = "Which version of the day looks better?"
+
+  it("the next comes up once one is answered", async () => {
+    const page = await open({ ...three, compare_answer: () => saved() })
+    expect(rows()).toHaveLength(1)
+    await page.user.click(screen.getByRole("button", { name: /Skip/ }))
+    await waitFor(() => expect(sent(page, "compare_answer")).toEqual([{ id: 1, answer: "skip" }]))
+    await waitFor(() => expect(row(TITLE)).toBeTruthy())
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
+    expect(screen.getAllByText(/Work 2/).length).toBeGreaterThan(0)
+  })
+
+  it("Not now on one brings the next up, and the one after answers for itself", async () => {
+    const page = await open({ ...three, asks_later: { later: { compare: "1" } }, compare_answer: () => saved() })
+    expect(row(TITLE)).toBeTruthy()
+    expect(screen.getAllByText(/Work 2/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Work 1/)).toBeNull()
+    await page.user.click(screen.getByRole("button", { name: /Skip/ }))
+    await waitFor(() => expect(sent(page, "compare_answer")).toEqual([{ id: 2, answer: "skip" }]))
+  })
+
+  it("all set aside, none is asked", async () => {
+    await open({ ...three, asks_later: { later: { compare: "3" } } })
+    expect(rows()).toHaveLength(0)
+  })
+})
+
+describe("what waits behind work with no room", () => {
+  const waiting = (...why: string[]) => late("Cram", 90, { planned: false, waiting: why.map((w, n) => ({ id: 40 + n, title: `Write ${"BCD"[n]}`, why: w })) })
+  it("all of it goes on at once, asked for by what it waited for", async () => {
+    const page = await open({ status: { decisions: [waiting("step", "yours")] }, go_on_without: () => never() })
+    await page.user.click(screen.getByRole("button", { name: "Let them go on without it" }))
+    await waitFor(() => expect(screen.queryByText(/^Write B and Write C wait for it/)).toBeNull())
+    expect(sent(page, "go_on_without")).toEqual([{ id: 90 }])
+    expect(sent(page, "step_any_time")).toEqual([])
+  })
+
+  it("says who waits, with no button for a wait that isn't yours to take off", async () => {
+    await open({ status: { decisions: [waiting("spacing")] } })
+    expect(screen.getByText(/^Write B waits for it/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /go on without it/ })).toBeNull()
+    expect(screen.getByRole("button", { name: "Drop Cram" })).toBeTruthy()
+  })
+})

@@ -14,7 +14,7 @@ final class FridayPhoneUITests: XCTestCase {
         app.launchEnvironment["FRIDAY_STANDIN"] = given["FRIDAY_STANDIN"] ?? "http://127.0.0.1:8790/"
         app.launchEnvironment["FRIDAY_SHIFT_MINUTES"] = given["FRIDAY_SHIFT_MINUTES"] ?? "0"
         app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = "1"  // never what the test before left
-        app.launch()
+        app.launchHeard()
     }
 
     /// The stand-in keeps the phone's commands back from the Mac while held (tests/phone/standin.py), so what the phone
@@ -319,8 +319,8 @@ final class FridayPhoneUITests: XCTestCase {
         day.tap()  // the chosen day again: its hours, as Calendar opens a day
         XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Apr 16", "its hours")
-        XCTAssert(app.buttons["Friday, Apr 16"].exists, "the strip shows its own week")
-        XCTAssert(block("Flight to Denver").exists, "on its hours")
+        XCTAssert(app.buttons["Friday, Apr 16"].waitForExistence(timeout: 5), "the strip shows its own week")
+        XCTAssert(block("Flight to Denver").waitForExistence(timeout: 5), "on its hours")
         app.buttons["View"].tap()
         app.buttons["Day"].tap()  // as the next test expects it
         app.buttons["Today"].tap()

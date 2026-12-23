@@ -120,3 +120,19 @@ def test_hold_over_http() -> None:
     assert client.get("/changes", params={"since": 0}).json()["records"] == []
     client.post("/hold", json={"on": False})
     assert [r["name"] for r in client.get("/changes", params={"since": 0}).json()["records"]] == ["command/a"]
+
+
+def test_it_says_how_often_the_phone_has_read_never_the_macs_link() -> None:
+    """So a screen test knows the app it opened is reading here (23 Dec: the first one after the simulator starts can
+    come up without the test's settings, looking in the real iCloud for its whole minute)."""
+    with TestClient(app()) as phone:
+        assert phone.get("/heard").json() == {"phone": 0}
+        phone.get("/changes?since=0", headers={"user-agent": "phonelink (unknown version) CFNetwork/3860 Darwin/25.6"})
+        phone.get("/changes?since=0", headers={"user-agent": "python-httpx/0.28"})
+        assert phone.get("/heard").json() == {"phone": 0}, "the Mac's link and the tests' own looks aren't the phone"
+        phone.get("/changes?since=0", headers={"user-agent": "Friday/9 CFNetwork/3860 Darwin/25.6"})
+        phone.get("/changes?since=4", headers={"user-agent": "Friday/9 CFNetwork/3860 Darwin/25.6"})
+        assert phone.get("/heard").json() == {"phone": 2}
+        phone.post("/hold", json={"on": True})
+        phone.get("/changes?since=4", headers={"user-agent": "Friday/9 CFNetwork/3860 Darwin/25.6"})
+        assert phone.get("/heard").json() == {"phone": 3}, "with the changes held, too"

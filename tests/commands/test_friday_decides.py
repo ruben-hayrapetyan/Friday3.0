@@ -148,6 +148,107 @@ def test_every_time_of_a_repeat_from_a_date(app: App) -> None:
     assert {r["duration_units"] for r in app.table("items") if r["status"] == "todo"} == {8}
 
 
+# ---- a repeating to-do's length (22 Dec, the review: one you typed was called Friday's guess, and one left to
+# Friday was its kind's usual length whatever you'd timed) ----
+
+
+def times(app: App, **having: Any) -> list[dict[str, Any]]:
+    """Each open time of the repeats, as its details say it."""
+    found = [r for r in app.table("items") if r["series_id"] and r["status"] == "todo"]
+    return [item(app, r["id"]) for r in found if all(r[k] == v for k, v in having.items())]
+
+
+def lengths(app: App) -> set[tuple[int, str]]:
+    return {(t["duration_min"], t["length_by"]) for t in times(app)}
+
+
+@pytest.mark.parametrize("how", ["add", "text", "series_add", "repeat"])
+def test_the_length_you_type_for_a_repeat_is_yours(app: App, how: str) -> None:
+    problem_sets(app)
+    if how == "add":
+        app.do("add", title="Chem problem set", preset="Assignment", every="week", duration_min=45)
+    elif how == "text":
+        app.do("add", text="chem problem set 45m every week /assignment")
+    elif how == "series_add":
+        app.do("series_add", title="Chem problem set", preset="Assignment", every="week", duration_min=45)
+    else:
+        made = app.do("add", title="Chem problem set", preset="Assignment", duration_min=45, due="2026-10-05T17:00")
+        app.do("repeat", id=made["item"]["id"], every="week")
+    assert len(times(app)) > 1 and lengths(app) == {(45, "you")}
+
+
+@pytest.mark.parametrize("how", ["add", "text", "series_add"])
+def test_a_repeat_left_to_friday_is_what_you_timed(app: App, how: str) -> None:
+    problem_sets(app)
+    if how == "text":
+        app.do("add", text="chem problem set every week /assignment")
+    else:
+        app.do(how, title="Chem problem set", preset="Assignment", every="week")
+    assert len(times(app)) > 1 and lengths(app) == {(210, "friday")}
+    assert times(app)[0]["estimate"]["like"] == 3, "and says what it's from"
+
+
+def test_its_later_times_follow_what_youve_timed_since(app: App) -> None:
+    made = app.do("add", title="Chem problem set", preset="Assignment", every="week")
+    assert lengths(app) == {(120, "friday")}
+    problem_sets(app)
+    before = {t["id"] for t in times(app)}
+    app.now_utc += 14 * 1440
+    app.do("materialize")
+    new = [t for t in times(app, series_id=made["series_id"]) if t["id"] not in before]
+    assert new and {(t["duration_min"], t["length_by"]) for t in new} == {(210, "friday")}
+
+
+def test_its_later_times_keep_a_length_of_yours(app: App) -> None:
+    app.do("add", title="Chem problem set", preset="Assignment", every="week", duration_min=45)
+    problem_sets(app)
+    app.now_utc += 14 * 1440
+    app.do("materialize")
+    assert lengths(app) == {(45, "you")}
+
+
+@pytest.mark.parametrize("how", ["edit", "series_edit"])
+def test_every_time_of_a_repeat_given_a_length_is_yours_and_given_back_is_fridays(app: App, how: str) -> None:
+    problem_sets(app)
+    series = app.do("add", title="Chem problem set", preset="Assignment", every="week")["series_id"]
+    first = times(app)[0]
+
+    def change(minutes: int | None) -> None:
+        nonlocal series
+        if how == "edit":
+            at = next(r for r in app.table("items") if r["id"] == first["id"])["occurrence_date"]
+            app.do("edit", id=first["id"], duration_min=minutes, from_date=at)
+        else:
+            series = app.do("series_edit", id=series, duration_min=minutes)["id"]
+
+    change(75)
+    assert lengths(app) == {(75, "you")}
+    change(None)
+    assert lengths(app) == {(210, "friday")}
+    app.now_utc += 14 * 1440
+    app.do("materialize")
+    assert lengths(app) == {(210, "friday")}, "and so are those made later"
+
+
+def test_a_repeat_from_before_says_whose_its_length_is(app: App) -> None:
+    """Made before 22 Dec, a repeat kept nothing of whose its length was: one that isn't its kind's was typed."""
+    app.do("add", title="Chem problem set", preset="Assignment", every="week", duration_min=45)
+    app.do("add", title="Reading for class", preset="Reading", every="week")
+    app.conn.execute(
+        "UPDATE items SET duration_source = NULL, your_estimate_units = NULL, friday_estimate_units = NULL"
+    )
+    app.conn.execute(
+        "UPDATE series SET template = json_remove(template, '$.duration_source', '$.your_estimate_units', "
+        "'$.friday_estimate_units', '$.estimate_detail')"
+    )
+    assert {(t["title"], t["length_by"]) for t in times(app)} == {
+        ("Chem problem set", "you"), ("Reading for class", "friday")}  # fmt: skip
+    problem_sets(app)
+    app.now_utc += 14 * 1440
+    app.do("materialize")
+    assert {t["duration_min"] for t in times(app) if t["title"] == "Chem problem set"} == {45}
+
+
 # ---- it stays Friday's to decide ----
 
 
@@ -164,7 +265,11 @@ def test_another_title_kind_or_tag_is_decided_again(app: App) -> None:
 def test_a_new_number_or_a_note_changes_nothing(app: App) -> None:
     problem_sets(app)
     made = app.do("add", title="Chem problem set 8", preset="Assignment")["item"]
-    finish(app, "Chem problem set 7", 900)  # it would say more now
+    for n in (5, 6, 7):
+        finish(app, f"Chem problem set {n}", 900)
+    assert (
+        app.do("add", title="Chem problem set 9", preset="Assignment")["item"]["duration_min"] > 210
+    )  # it says more now
     for change in ({"title": "chem Problem Set 11"}, {"notes": "ask in section"}, {"due": "2026-10-20T17:00"}):
         assert app.do("edit", id=made["id"], **change)["item"]["duration_min"] == made["duration_min"]
 

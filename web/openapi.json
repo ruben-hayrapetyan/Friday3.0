@@ -298,7 +298,7 @@
   },
   "/api/c/area_add": {
    "post": {
-    "summary": "Add an area.",
+    "summary": "Add an area; one you archived comes back, as it was.",
     "operationId": "area_add",
     "parameters": [
      {
@@ -1008,7 +1008,7 @@
   },
   "/api/c/close_day": {
    "post": {
-    "summary": "Write `assumed` progress for a past day's unreviewed blocks (\u00a78; the nightly job runs this for yesterday).",
+    "summary": "Write `assumed` progress for a past day's unreviewed blocks (\u00a78). The nightly job runs this with no day: every",
     "operationId": "close_day",
     "parameters": [
      {
@@ -1512,7 +1512,7 @@
   },
   "/api/c/done": {
    "post": {
-    "summary": "Complete an item, optionally with the time it really took.",
+    "summary": "Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone.",
     "operationId": "done",
     "parameters": [
      {
@@ -2423,6 +2423,77 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/GmailAppSetResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/c/go_on_without": {
+   "post": {
+    "summary": "Take work out of what each to-do waiting directly on it waits for: a project's steps, and waits you set.",
+    "operationId": "go_on_without",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GoOnWithoutInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GoOnWithoutResult"
         }
        }
       }
@@ -4169,6 +4240,84 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/LogResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/c/mac_plan_report": {
+   "post": {
+    "summary": "Why the Mac app can't keep the \"Friday\" calendar, or that it can: Settings \u2192 Integrations says it by the switch",
+    "operationId": "mac_plan_report",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/MacPlanReport"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Inp"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MacPlanReportResult"
         }
        }
       }
@@ -11712,7 +11861,7 @@
   },
   "/api/c/update_stop": {
    "post": {
-    "summary": "Stop a download that's going on; nothing is changed.",
+    "summary": "Stop a download that's going on, at once; nothing is changed: one being unpacked is thrown away after.",
     "operationId": "update_stop",
     "parameters": [
      {
@@ -11932,7 +12081,7 @@
   },
   "/api/c/update_test_leave": {
    "post": {
-    "summary": "Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered",
+    "summary": "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
     "operationId": "update_test_leave",
     "parameters": [
      {
@@ -13109,7 +13258,7 @@
   },
   "/api/q/fits": {
    "get": {
-    "summary": "Items that fit a gap (until the next block when no length is given), safe, best first.",
+    "summary": "What fits a gap, now or from `start` on (until the next block when no length is given): safe, best first.",
     "operationId": "fits",
     "parameters": [
      {
@@ -13126,6 +13275,22 @@
         }
        ],
        "title": "Minutes"
+      }
+     },
+     {
+      "name": "start",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
       }
      }
     ],
@@ -13740,7 +13905,7 @@
   },
   "/api/q/mac_writes": {
    "get": {
-    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title",
+    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
     "operationId": "mac_writes",
     "responses": {
      "200": {
@@ -13762,7 +13927,7 @@
   },
   "/api/q/mail_app_accounts": {
    "get": {
-    "summary": "The mailboxes read by app password, and Outlook's by Microsoft's sign-in; never their passwords or tokens.",
+    "summary": "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and",
     "operationId": "mail_app_accounts",
     "responses": {
      "200": {
@@ -15641,7 +15806,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -15773,6 +15938,17 @@
        }
       ],
       "title": "Text"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
      },
      "after": {
       "items": {
@@ -17002,7 +17178,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/BatchOut"
      },
      "provisional": {
       "anyOf": [
@@ -17077,6 +17253,29 @@
      "batch"
     ],
     "title": "BatchInput"
+   },
+   "BatchOut": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "waiting": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Waiting",
+      "default": []
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message"
+    ],
+    "title": "BatchOut",
+    "description": "A batch accepted: which of it couldn't be, still in your Inbox (`message` says why)."
    },
    "BeatFinish": {
     "properties": {
@@ -17983,6 +18182,14 @@
        }
       ],
       "title": "Late Hours Before"
+     },
+     "late": {
+      "items": {
+       "$ref": "#/components/schemas/LateChange"
+      },
+      "type": "array",
+      "title": "Late",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -19244,6 +19451,17 @@
        }
       ],
       "title": "Actual Min"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
      }
     },
     "additionalProperties": false,
@@ -19267,7 +19485,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/ItemResult"
+      "$ref": "#/components/schemas/ItemDone"
      },
      "provisional": {
       "anyOf": [
@@ -19882,7 +20100,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -21503,6 +21721,90 @@
     ],
     "title": "GmailAppSetResult"
    },
+   "GoOnWithoutInput": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "title": "GoOnWithoutInput"
+   },
+   "GoOnWithoutResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "GoOnWithoutResult"
+   },
    "GoogleAccountInput": {
     "properties": {
      "account": {
@@ -23031,6 +23333,30 @@
     ],
     "title": "ItemDetail"
    },
+   "ItemDone": {
+    "properties": {
+     "item": {
+      "$ref": "#/components/schemas/ItemOut"
+     },
+     "finished_project": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished Project"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "item"
+    ],
+    "title": "ItemDone"
+   },
    "ItemIds": {
     "properties": {
      "ids": {
@@ -23894,6 +24220,42 @@
      "result"
     ],
     "title": "LateAcceptResult"
+   },
+   "LateChange": {
+    "properties": {
+     "item_id": {
+      "type": "integer",
+      "title": "Item Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "hours": {
+      "type": "number",
+      "title": "Hours"
+     },
+     "before": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "item_id",
+     "title",
+     "hours"
+    ],
+    "title": "LateChange",
+    "description": "Hard work a plan finishes after its due; two can share a name, so each is told apart by its item (23 Dec)."
    },
    "LateItem": {
     "properties": {
@@ -25318,6 +25680,17 @@
       ],
       "title": "Series Start"
      },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
+     },
      "free": {
       "type": "boolean",
       "title": "Free",
@@ -25337,7 +25710,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -25445,6 +25818,17 @@
       "type": "array",
       "title": "Blocks",
       "default": []
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
      }
     },
     "additionalProperties": false,
@@ -25454,6 +25838,96 @@
     ],
     "title": "MacPlanOut",
     "description": "The plan for the Mac app's \"Friday\" calendar (C113): whether it's wanted, which plan, and its blocks."
+   },
+   "MacPlanReport": {
+    "properties": {
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 300
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "MacPlanReport",
+    "description": "From Friday's Mac app: why it can't keep the \"Friday\" calendar (macOS said no, no account takes one), in words;\nnone once it can."
+   },
+   "MacPlanReportResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "MacPlanReportResult"
    },
    "MacReminder": {
     "properties": {
@@ -25667,6 +26141,11 @@
       ],
       "title": "To"
      },
+     "moving": {
+      "type": "boolean",
+      "title": "Moving",
+      "default": false
+     },
      "event": {
       "type": "string",
       "title": "Event",
@@ -25794,6 +26273,17 @@
       "title": "Gone",
       "default": false
      },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
      "event": {
       "anyOf": [
        {
@@ -25897,6 +26387,28 @@
      "address": {
       "type": "string",
       "title": "Address"
+     },
+     "last_sync": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Sync"
+     },
+     "last_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Error"
      }
     },
     "additionalProperties": false,
@@ -30308,6 +30820,15 @@
       "type": "string",
       "title": "Made"
      },
+     "made_utc": {
+      "type": "string",
+      "title": "Made Utc"
+     },
+     "taps": {
+      "type": "boolean",
+      "title": "Taps",
+      "default": true
+     },
      "alerts": {
       "type": "boolean",
       "title": "Alerts",
@@ -30625,6 +31146,7 @@
     "required": [
      "version",
      "made",
+     "made_utc",
      "generation",
      "plan_id",
      "timezone",
@@ -31967,12 +32489,17 @@
       "type": "boolean",
       "title": "Missing",
       "default": false
+     },
+     "failed": {
+      "type": "boolean",
+      "title": "Failed",
+      "default": false
      }
     },
     "additionalProperties": false,
     "type": "object",
     "title": "RemindersSyncInput",
-    "description": "Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS\ndidn't let it read them, `missing` when the app isn't on this Mac."
+    "description": "Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS\ndidn't let it read them, `missing` when the app isn't on this Mac, `failed` when it didn't answer."
    },
    "RemindersSyncResult": {
     "properties": {
@@ -34979,7 +35506,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -35693,7 +36220,7 @@
       "anyOf": [
        {
         "type": "integer",
-        "minimum": 0.0
+        "exclusiveMinimum": -1440.0
        },
        {
         "type": "null"
@@ -36722,25 +37249,25 @@
      },
      "normal_hours": {
       "type": "number",
-      "maximum": 16.0,
+      "maximum": 24.0,
       "minimum": 1.0,
       "title": "Normal Hours"
      },
      "most_hours": {
       "type": "number",
-      "maximum": 16.0,
-      "minimum": 1.0,
+      "maximum": 24.0,
+      "minimum": 0.0,
       "title": "Most Hours"
      },
      "focus_hours": {
       "type": "number",
-      "maximum": 8.0,
-      "minimum": 0.5,
+      "maximum": 24.0,
+      "exclusiveMinimum": 0.0,
       "title": "Focus Hours"
      },
      "evening_free": {
       "type": "number",
-      "maximum": 6.0,
+      "maximum": 24.0,
       "minimum": 0.0,
       "title": "Evening Free"
      },
@@ -36751,13 +37278,13 @@
      },
      "weekend_free": {
       "type": "number",
-      "maximum": 13.0,
+      "maximum": 24.0,
       "minimum": 0.0,
       "title": "Weekend Free"
      },
      "finish_early_days": {
       "type": "integer",
-      "maximum": 7.0,
+      "maximum": 60.0,
       "minimum": 0.0,
       "title": "Finish Early Days"
      },
@@ -37622,6 +38149,17 @@
        }
       ],
       "title": "At"
+     },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
      }
     },
     "additionalProperties": false,
@@ -38658,6 +39196,17 @@
       "type": "boolean",
       "title": "Alongside",
       "default": false
+     },
+     "replaces": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Replaces"
      },
      "at": {
       "anyOf": [
@@ -40438,6 +40987,17 @@
       ],
       "title": "Started"
      },
+     "began": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Began"
+     },
      "minutes": {
       "type": "integer",
       "title": "Minutes",
@@ -41124,6 +41684,22 @@
       },
       "type": "array",
       "title": "Late Ids",
+      "default": []
+     },
+     "late_items": {
+      "items": {
+       "$ref": "#/components/schemas/LateItem"
+      },
+      "type": "array",
+      "title": "Late Items",
+      "default": []
+     },
+     "slipping": {
+      "items": {
+       "$ref": "#/components/schemas/LateItem"
+      },
+      "type": "array",
+      "title": "Slipping",
       "default": []
      },
      "events": {
@@ -43379,6 +43955,14 @@
       "type": "object",
       "title": "Note",
       "default": {}
+     },
+     "last_note": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Last Note",
+      "default": {}
      }
     },
     "additionalProperties": false,
@@ -43402,6 +43986,8 @@
        "add",
        "edit",
        "series_add",
+       "series_edit",
+       "series_delete",
        "shove",
        "rule_add",
        "pin",
@@ -43409,7 +43995,9 @@
        "day_override",
        "skip",
        "drop",
-       "repeat"
+       "repeat",
+       "event_choice",
+       "event_keep"
       ],
       "title": "Command"
      },
@@ -43563,6 +44151,31 @@
     ],
     "title": "WhatIfKeepInput"
    },
+   "WhatIfKept": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "made": {
+      "items": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "type": "array",
+      "title": "Made"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message",
+     "made"
+    ],
+    "title": "WhatIfKept"
+   },
    "WhatIfOut": {
     "properties": {
      "plan": {
@@ -43679,7 +44292,7 @@
       "title": "Command Id"
      },
      "result": {
-      "$ref": "#/components/schemas/Changed"
+      "$ref": "#/components/schemas/WhatIfKept"
      },
      "provisional": {
       "anyOf": [

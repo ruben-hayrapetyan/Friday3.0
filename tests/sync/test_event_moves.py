@@ -318,6 +318,48 @@ def test_off_the_macs_calendar_to_only_friday(app: App) -> None:
     assert app.do("item", id=it)["item"]["status"] == "todo" and app.do("item", id=it)["item"]["calendar"] is None
 
 
+LINKED = "Join: https://meet.example/abc\n\nBring the poster."
+
+
+def off_the_mac(app: App, to: str = "") -> tuple[int, dict]:
+    post(app, [WRITABLE, GMAIL], [mac_event("d1", "home", "Dentist", "2026-10-20T10:00", "2026-10-20T11:00")])
+    it = next(i for i in app.table("items") if i["title"] == "Dentist")["id"]
+    app.do("event_calendar", id=it, calendar=to)
+    (job,) = app.do("mac_writes")
+    return it, job
+
+
+def test_off_the_macs_calendar_its_description_comes_along(app: App) -> None:
+    """24 Dec: Friday doesn't read the Mac's descriptions, so an event moved off it lost its meeting's link with the
+    copy there. The Mac app sends it back with its answer, asked for only when the delete is a move."""
+    it, job = off_the_mac(app)
+    assert (job["op"], job["moving"]) == ("delete", True)
+    app.do("mac_written", id=job["id"], ok=True, notes=LINKED)
+    assert app.do("item", id=it)["item"]["notes"] == LINKED
+
+
+def test_notes_you_wrote_here_stay_yours(app: App) -> None:
+    it, job = off_the_mac(app)
+    app.do("edit", id=it, notes="Ask about the crown")
+    app.do("mac_written", id=job["id"], ok=True, notes=LINKED)
+    assert app.do("item", id=it)["item"]["notes"] == "Ask about the crown"
+
+
+def test_an_older_mac_app_that_sends_none_changes_nothing(app: App) -> None:
+    it, job = off_the_mac(app)
+    app.do("mac_written", id=job["id"], ok=True)
+    assert not app.do("item", id=it)["item"]["notes"]
+
+
+def test_the_description_is_asked_for_only_by_a_move_off_the_mac(app: App) -> None:
+    it, job = off_the_mac(app, "gmail-cal")  # between the Mac's own the event itself goes, with all it has
+    assert (job["op"], job["moving"]) == ("move", False)
+    written(app, job, eid="d9", cid="gmail-cal", title="Dentist", start="2026-10-20T10:00", end="2026-10-20T11:00")
+    app.do("drop", id=it)
+    (gone,) = app.do("mac_writes")
+    assert (gone["op"], gone["moving"]) == ("delete", False)
+
+
 def test_from_google_to_the_macs_calendar_deleted_there_and_made_here(app: App) -> None:
     google = calendars()
     read(app, google)
@@ -374,6 +416,26 @@ def test_the_calendars_an_event_can_be_on_as_the_macs_editor_lists_them() -> Non
                      "Home": ("MAC-HOME", "mac", "iCloud", "violet")}  # fmt: skip
 
 
+def test_two_calendars_with_one_name_are_both_listed() -> None:
+    """23 Dec, the audit: of "Calendar" in iCloud and "Calendar" in Exchange only the first was listed, so nothing could
+    be put on the other. The web's own cases (web/src/lib/calendars.test.ts)."""
+
+    def ids(google: list[tuple], mac: list[tuple]) -> list[str]:
+        def named(rows: list[tuple]) -> list[SimpleNamespace]:
+            return [SimpleNamespace(id=i, name=n, account=a, on=on, writable=True, color=None) for i, n, a, on in rows]
+
+        return [t.id for t in targets_of(named(google), named(mac))]
+
+    icloud, exchange = ("A", "Calendar (iCloud)", "iCloud", True), ("B", "Calendar (Exchange)", "Exchange", True)
+    assert ids([], [icloud, exchange]) == ["A", "B"]
+    assert ids([], [("A", "Work (iCloud)", "iCloud", True), ("B", "Work (iCloud) 2", "iCloud", True)]) == ["A", "B"]
+    for g, m in ((True, True), (True, False), (False, True), (False, False)):  # two calendars, whichever Friday reads
+        assert ids([("G", "Work", "you@gmail.com", g)], [("M", "Work", "iCloud", m)]) == ["G", "M"]
+    assert ids([("G", "Work", "you@gmail.com", False)], [("M", "Work", "You@gmail.com", True)]) == ["M"]  # one calendar
+    family = [("M1", "Family (Google)", "Google", True), ("M2", "Family (Google) 2", "Google", True)]
+    assert ids([("G", "Family", "you@gmail.com", True)], family) == ["G", "M2"]  # one stands for one, not for two
+
+
 def test_the_phone_is_sent_the_calendars_and_where_new_events_go(app: App) -> None:
     google = calendars()
     read(app, google, also=("Work",))
@@ -389,3 +451,50 @@ def test_the_phone_is_sent_the_calendars_and_where_new_events_go(app: App) -> No
     made = app.do("add", title="Chess club", when="fixed", start="2026-10-21T19:00", end="2026-10-21T21:00",
                   calendar=WORK)["item"]  # fmt: skip
     assert app.do("item", id=made["id"])["item"]["calendar_color"] == work["color"]
+
+
+# 23 Dec, the audit: a calendar changed before the event had been sent, then undone, left it on no calendar at all: the
+# write it was waiting on was taken out without Undo knowing. Undo puts back what was waiting
+# (and in test_undo_after_it_went.py).
+
+
+def waiting_writes(app: App) -> list[tuple[str, str]]:
+    return [(w["op"], w["calendar_id"]) for w in app.table("event_writes") if w["done_utc"] is None]
+
+
+def test_a_new_events_calendar_changed_sent_and_undone_it_is_only_where_it_was_added(app: App) -> None:
+    """The one still waiting when it was undone: test_undo_after_it_went.py."""
+    google = calendars()
+    read(app, google, also=("Work",))
+    app.do("add", title="Chess club", when="fixed", start="2026-10-22T19:00", end="2026-10-22T20:00", calendar=CLASSES)
+    chess = next(i["id"] for i in app.table("items") if i["title"] == "Chess club")
+    app.do("event_calendar", id=chess, calendar=WORK)
+    aimed = app.results[-1].command_id
+    write_events(app.conn, app.now_utc, google=google)
+    assert [e["summary"] for e in google.calendars_by_id[WORK]] == ["Chess club"]
+    app.do("undo", command_id=aimed)
+    write_events(app.conn, app.now_utc, google=google)
+    assert [e["summary"] for e in google.calendars_by_id[CLASSES]] == ["CS 1110 Lecture", "Chess club"]
+    assert google.calendars_by_id[WORK] == [] and waiting_writes(app) == []
+
+
+def test_and_the_add_itself_can_still_be_undone(app: App) -> None:
+    read(app, calendars(), also=("Work",))
+    app.do("add", title="Chess club", when="fixed", start="2026-10-22T19:00", end="2026-10-22T20:00", calendar=CLASSES)
+    added = app.results[-1].command_id
+    chess = next(i["id"] for i in app.table("items") if i["title"] == "Chess club")
+    app.do("event_calendar", id=chess, calendar=WORK)
+    app.do("undo", command_id=app.results[-1].command_id)
+    app.do("undo", command_id=added)
+    assert waiting_writes(app) == [] and all(i["id"] != chess for i in app.table("items"))
+
+
+def test_moved_twice_and_the_second_undone_it_goes_where_the_first_sent_it(app: App) -> None:
+    google = calendars()
+    read(app, google)
+    app.do("event_calendar", id=lecture(app)["id"], calendar=WORK)
+    app.do("event_calendar", id=lecture(app)["id"], calendar="")
+    app.do("undo", command_id=app.results[-1].command_id)
+    assert waiting_writes(app) == [("move", WORK)] and calendar(app) == "Work"
+    write_events(app.conn, app.now_utc, google=google)
+    assert ids(google, WORK) == ["a1"] and ids(google, CLASSES) == []

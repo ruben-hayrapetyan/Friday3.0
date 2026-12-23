@@ -40,6 +40,21 @@ struct Words {
         return "\(parts.filter { !$0.isEmpty }.joined(separator: " ")) before"
     }
 
+    /// When something starts, for a glance (23 Dec): "2pm" today, "Tue 2pm" within the week, "Nov 6, 2pm" further off.
+    /// Never "end of day", as `when` says a due at your day's start.
+    func at(_ local: String, today: String?) -> String {
+        guard let day = Words.otherDay(local, today: today) else { return clockTime(local) }
+        return "\(day)\(day.contains(" ") ? "," : "") \(clockTime(local))"
+    }
+
+    /// Its day, unless it's today's: "Tue", or "Nov 6" from a week off, when a weekday would read as a nearer one.
+    static func otherDay(_ local: String, today: String?) -> String? {
+        let date = calendarDay(local)
+        guard let today, date != today, let parts = ymd(date) else { return nil }
+        let off = days(from: today, to: date) ?? 7
+        return (1..<7).contains(off) ? weekday(date) : "\(months[parts.month - 1]) \(parts.day)"
+    }
+
     /// "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off (US order, the user's choice 13 Dec); a
     /// bare date has no time. A time at your day start is the end of the day before.
     func when(_ local: String, today: String) -> String {
@@ -59,6 +74,17 @@ struct Words {
         let a = clockTime(start), b = clockTime(end)
         if clock == "24h" { return "\(a)–\(b)" }
         return a.suffix(2) == b.suffix(2) ? "\(a.dropLast(2))–\(b)" : "\(a)–\(b)"
+    }
+
+    /// When a block is, in a list's time column.
+    func listTime(_ b: Snapshot.Block) -> String { b.isAllDay ? "all-day" : span(b.start, b.end) }
+
+    /// When a block is, on its card: "Monday, Oct 19 · 2–3pm"; an all-day event's days, to its last.
+    func cardTime(_ b: Snapshot.Block) -> String {
+        let first = Words.calendarDay(b.start), day = Words.longDay(first)
+        guard b.isAllDay else { return "\(day) · \(span(b.start, b.end))" }
+        let last = Words.adding(-1, to: Words.calendarDay(b.end)) ?? first
+        return "\(day)\(last == first ? "" : " to \(Words.longDay(last))") · all day"
     }
 
     /// "2h 30m", "45m".
@@ -135,6 +161,23 @@ struct Words {
         return Words.adding(-1, to: date) ?? date
     }
 
+    /// The time picked on a wheel of hours and minutes, as a moment gone by: today's, or yesterday's when that's still to
+    /// come today (Dock.tsx startedOn; 23 Dec, the audit: 11:30pm picked at 8am was tonight, and sprang back to now).
+    static func lately(_ picked: String, now: String) -> String {
+        let today = String(now.prefix(10)), time = picked.dropFirst(11).prefix(5)
+        return "\(time <= now.dropFirst(11).prefix(5) ? today : adding(-1, to: today) ?? today)T\(time)"
+    }
+
+    /// What a timer's time sheet says of the time picked (`lately`): its day when that's not today; or, for a stop, why it
+    /// can't be, as it's no later than the start.
+    func pickedWords(_ at: String, started: String, stopping: Bool, now: String) -> (words: String?, ok: Bool) {
+        let today = now.prefix(10)
+        if stopping, at <= started {
+            return ("You started at \(clockTime(started))\(started.hasPrefix(today) ? "" : " yesterday"). Pick a time after that.", false)
+        }
+        return (at.hasPrefix(today) ? nil : "Yesterday, \(clockTime(at))", true)
+    }
+
     /// Now, as a local time in the Mac's zone: "2026-10-19T14:30".
     static func localNow(_ timezone: String, at moment: Date = Date()) -> String {
         let format = DateFormatter()
@@ -172,6 +215,10 @@ struct Words {
         format.dateFormat = "yyyy-MM-dd'T'HH:mm"
         return format.date(from: String(local.prefix(16)))
     }
+
+    /// A moment to the second in UTC, "2026-10-19T13:08:47Z", and back (a timer's start).
+    static func instant(_ utc: String) -> Date? { ISO8601DateFormatter().date(from: utc) }
+    static func utcSeconds(_ moment: Date) -> String { ISO8601DateFormatter().string(from: moment) }
 
     static func minutes(from start: String, to end: String) -> Int? {
         guard let a = utcMinutes(start), let b = utcMinutes(end) else { return nil }

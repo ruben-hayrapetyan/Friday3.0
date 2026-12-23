@@ -137,6 +137,11 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(app.buttons["Forgot to stop?"].waitForExistence(timeout: 5))
         app.buttons["Forgot to stop?"].tap()
         XCTAssert(app.buttons["Stop then"].waitForExistence(timeout: 5) && app.buttons["Done then"].exists, "stopped or done, then")
+        // 23 Dec, the audit: a time later than now is yesterday's, before it started: said, and not to be saved
+        app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "11")
+        XCTAssert(app.staticTexts["fix.note"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["fix.note"].label, "You started at 1:30pm. Pick a time after that.")
+        XCTAssertFalse(app.buttons["Stop then"].isEnabled || app.buttons["Done then"].isEnabled, "not before it started")
         app.buttons["Cancel"].tap()
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
     }
@@ -246,6 +251,24 @@ final class FridayPhoneScreenTests: XCTestCase {
                   "before the days it has")
     }
 
+    func testAGlancesTapClosesWhatsOpenOverTheDay() {
+        // 23 Dec, the audit: with the Now sheet left open, a widget's next thing opened its day under it
+        app.staticTexts["now.title"].tap()
+        let sheet = app.staticTexts["now.sheet.title"]
+        XCTAssert(sheet.waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "friday://day/2026-11-13")!)
+        XCTAssert(sheet.waitForNonExistence(timeout: 10), "the Now sheet, closed")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13")
+        let gym = block("Gym")
+        XCUIDevice.shared.system.open(URL(string: "friday://today")!)
+        XCTAssert(gym.waitForExistence(timeout: 10))
+        gym.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
+        XCTAssert(app.buttons["Lock here"].waitForExistence(timeout: 5), "its card")
+        XCUIDevice.shared.system.open(URL(string: "friday://now")!)
+        XCTAssert(sheet.waitForExistence(timeout: 10), "the live timer's tap: the Now sheet, once the card has gone")
+        XCTAssertFalse(app.buttons["Lock here"].exists)
+    }
+
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
         // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
         let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")
@@ -300,8 +323,14 @@ final class FridayPhoneScreenTests: XCTestCase {
         let row = app.descendants(matching: .any)["due.row"]
         XCTAssert(row.waitForExistence(timeout: 30), "the due row")
         XCTAssertFalse(app.buttons["due.count"].exists, "not both")
-        XCTAssert(app.buttons["Mark Research paper done"].exists, "ticked off there")
+        let tick = app.buttons["Mark Research paper done"]
+        XCTAssert(tick.exists, "ticked off there")
         shot("due-row")
+        tick.tap()  // 23 Dec, the audit: after Undo it stayed crossed out, its circle dead
+        XCTAssert(tick.waitForNonExistence(timeout: 3), "ticked: gone at once")
+        XCTAssert(app.buttons["Undo"].waitForExistence(timeout: 5))
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssert(tick.waitForExistence(timeout: 5) && tick.isEnabled, "and back whole")
         app.buttons.matching(NSPredicate(format: "identifier == 'due.open' AND label BEGINSWITH %@", "Research paper")).firstMatch.tap()
         XCTAssert(title.waitForExistence(timeout: 5), "opened there")
     }
@@ -416,6 +445,97 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(pinned.waitForExistence(timeout: 5), "still on the day, pinned")
         XCTAssert(pinned.label.contains("–12am"), "to the day's end, no further: \(pinned.label)")
         shot("drag-day-end")
+    }
+
+    // 23 Dec: Friday stopped while a block was dragged. A new plan from the Mac had put another block in its place, so iOS
+    // took the hold back, and the block that was gone was asked where the finger was. While a finger holds a block the day
+    // stands still, as Calendar's does, and whatever takes the block away, Friday goes on.
+
+    /// The sample opened again, with `what` happening under the finger as its nth hold begins.
+    private func opened(whileHeld what: String) {
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_WHILE_HELD"] = what
+        addTeardownBlock { [app] in app.launchEnvironment["FRIDAY_SAMPLE_WHILE_HELD"] = nil }
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        sleep(1)
+    }
+
+    /// The day's blocks of `title`, as said ("8–9:15pm, Math homework 9").
+    private func said(_ title: String) -> [String] {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label ENDSWITH %@", ", \(title)"))
+            .allElementsBoundByIndex.map(\.label)
+    }
+
+    /// The sample's last work of the day: held here, with room above and below it.
+    private var math: XCUIElement {
+        let found = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "8", "Math homework 9")).firstMatch
+        XCTAssert(found.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !found.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        return found
+    }
+
+    private func running(_ when: String) {
+        XCTAssertEqual(app.state, .runningForeground, "Friday stopped: \(when)")
+    }
+
+    /// A swipe across still turns the day: no hold was left on.
+    private func turnsTheDay(from start: CGVector = CGVector(dx: 0.85, dy: 0.45)) {
+        let day = app.staticTexts["calendar.day"], before = day.label
+        let from = app.coordinate(withNormalizedOffset: start)
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -260, dy: 4)), withVelocity: 1500, thenHoldForDuration: 0.1)
+        let turned = NSPredicate { _, _ in day.label != before }
+        wait(for: [XCTNSPredicateExpectation(predicate: turned, object: nil)], timeout: 5)
+    }
+
+    func testAPlanThatComesWhileABlockIsHeldWaitsForTheFinger() {
+        opened(whileHeld: "plan 1")
+        let block = math, was = block.label
+        let from = block.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        from.press(forDuration: 3, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))
+        running("a new plan came while a block was held")
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned: 9", "Math homework 9")).firstMatch
+        XCTAssert(pinned.waitForExistence(timeout: 5), "an hour later, where it was let go: \(was), now \(said("Math homework 9"))")
+        XCTAssertEqual(said("Math homework 9").filter { $0.hasPrefix("Pinned") }.count, 1, "once: \(said("Math homework 9"))")
+        shot("held-plan")
+        turnsTheDay()
+    }
+
+    func testAPlanThatComesWhileAnEdgeIsHeldWaitsForTheFinger() {
+        opened(whileHeld: "plan 2")  // the first hold shows the edges; the second is the edge's
+        let block = math, was = block.label
+        block.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.8)
+        let top = app.descendants(matching: .any)["handle.top"]
+        XCTAssert(top.waitForExistence(timeout: 5))
+        let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 3, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 30)))
+        running("a new plan came while a block's edge was held")
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned: 8:30–9:30", "Math homework 9")).firstMatch
+        XCTAssert(pinned.waitForExistence(timeout: 5), "its start half an hour later: \(was), now \(said("Math homework 9"))")
+        turnsTheDay()
+    }
+
+    func testABlockTakenAwayWhileHeldLeavesFridayRunning() {
+        opened(whileHeld: "day 1")
+        let day = app.staticTexts["calendar.day"]
+        let from = math.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        from.press(forDuration: 3, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)))
+        running("the block held went away")
+        XCTAssertEqual(day.label, "Friday, Nov 13", "the other day, shown")
+        XCTAssert(!app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Pinned'")).firstMatch.exists, "nothing moved")
+        turnsTheDay()
+    }
+
+    func testAnEdgeTakenAwayWhileHeldLeavesNoHoldOn() {
+        opened(whileHeld: "day 2")
+        math.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.8)
+        let top = app.descendants(matching: .any)["handle.top"]
+        XCTAssert(top.waitForExistence(timeout: 5))
+        let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 3, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 30)))
+        running("the edge held went away")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13", "the other day, shown")
+        turnsTheDay()
     }
 
     func testPausingShowsWhatWasTimedAtOnce() {

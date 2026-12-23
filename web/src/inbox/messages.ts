@@ -48,7 +48,9 @@ export function messagesOf(src: Sources): Message[] {
   for (const day of src.days)
     for (const gap of day.gaps.filter(open)) out.push({ kind: "gap", key: `gap:${day.date}:${gap.item_id}`, date: day.date, gap })
   for (const day of src.days) for (const ask of day.sleep) out.push({ kind: "sleep", key: `sleep:${ask.date}:${ask.kind}`, ask })
-  for (const ask of src.asks ?? []) out.push({ kind: "ask", key: `ask:${ask.key}`, ask })
+  // with what it's based on: the next day to compare is another message, not the one just answered (23 Dec, the audit:
+  // they shared a key, so the next stayed hidden as dealt with until you left the Inbox)
+  for (const ask of src.asks ?? []) out.push({ kind: "ask", key: `ask:${ask.key}:${ask.evidence}`, ask })
   // answered here wins over the server's list, which has it until Friday has saved it (22 Nov: accepted quickly, they
   // looked unanswered meanwhile)
   const answered = new Set((src.answered ?? []).map((s) => s.id))
@@ -93,7 +95,7 @@ export function rowOf(m: Message, today: string): Row {
     case "decision": {
       const d = m.decision
       const items = d.items ?? []
-      const line = items.length ? items.map((i) => `${i.title} (${lateBy(i.hours)} late)`).join(", ") : d.detail
+      const line = items.length ? items.map((i) => `${i.title} (${i.planned === false ? "not planned" : `${lateBy(i.hours)} late`})`).join(", ") : d.detail
       return { icon: DECISION_ICONS[d.kind] ?? "hand-pointing", title: d.title, line, meta: "Decide", warn: true }
     }
     case "gap":
@@ -103,7 +105,8 @@ export function rowOf(m: Message, today: string): Row {
     case "suggestion": {
       const f = m.s.input as Record<string, unknown>
       const at = (f.due ?? f.start) as string | undefined
-      const change = m.s.command === "edit" ? "A change · " : m.s.command === "drop" ? "Gone · " : ""
+      if (m.s.command === "drop") return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line: "Gone from its calendar", meta: m.s.source }
+      const change = m.s.command === "edit" ? "A change · " : ""
       const line = `${change}${at ? `${f.due ? "due " : ""}${when(at, today)}` : ((f.preset as string) ?? "To add")}`
       return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line, meta: m.s.source }
     }
@@ -116,6 +119,14 @@ export function rowOf(m: Message, today: string): Row {
     case "ask":
       return { icon: m.ask.icon, title: m.ask.title, line: m.ask.why, meta: "Question" }
   }
+}
+
+/** What became of a suggestion you took, in a word for its row and in a line: dropped, updated or added (23 Dec, the
+ * audit: an event taken off the plan said "Accepted. It's in your plan."). */
+export function taken(s: Pick<Schemas["SuggestionOut"], "command" | "duplicate_of">): { word: string; line: string } {
+  if (s.command === "drop") return { word: "Dropped", line: "Dropped. It's off your plan." }
+  if (s.command === "edit" || s.duplicate_of != null) return { word: "Updated", line: "Updated. The change is in your plan." }
+  return { word: "Accepted", line: "Accepted. It's in your plan." }
 }
 
 /** The message after `key` once it's dealt with: the next still waiting, else the one before, else none. */
@@ -141,8 +152,15 @@ const FIELDS: [string, string][] = [
 
 /** A suggestion's fields as its message lists them, [key, label]: those it has; work's length always, so a 12-hour
  * assignment isn't accepted as Friday's 2-hour guess unnoticed; and while you edit, the kind, tag, due and length to
- * set, and any you've changed, emptied too (audit, 12 Nov: clearing Where to type another took its box away). */
+ * set, and any you've changed, emptied too (audit, 12 Nov: clearing Where to type another took its box away). A
+ * change that takes the due date away says so (23 Dec: a due removed in Todoist leaves it here too). */
 export function shownFields(fields: Record<string, unknown>, command: string, editing: boolean, edits: Record<string, unknown>): [string, string][] {
   const work = fields.start == null && command === "add"
-  return FIELDS.filter(([k]) => fields[k] != null || (k === "duration_min" && work) || (editing && (["preset", "area", "due", "duration_min"].includes(k) || k in edits)))
+  return FIELDS.filter(([k]) => fields[k] != null || (k === "duration_min" && work) || (k === "due" && command === "edit" && k in fields) || (editing && (["preset", "area", "due", "duration_min"].includes(k) || k in edits)))
+}
+
+/** Of a source's suggestions accepted in one go, those Friday couldn't add (its answer names them and says why): they
+ * still wait (23 Dec, the audit: one wrong refused them all). */
+export function leftWaiting<T extends { id: number }>(these: T[], answer: { message: string; waiting?: number[] }): T[] {
+  return these.filter((x) => answer.waiting?.includes(x.id))
 }

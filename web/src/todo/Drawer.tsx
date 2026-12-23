@@ -9,19 +9,23 @@ import type { Item } from "@/api/client"
 import { useDragging } from "@/components/calendar/useDrag"
 import { DueLabel } from "@/components/DueLabel"
 import { Check, Icon, Seg } from "@/components/fr/controls"
-import { readFields, useAdd, useParsed } from "@/components/todo/QuickAdd"
+import { Unread } from "@/components/fr/Unread"
+import { useToast } from "@/components/Toasts"
+import { before, notAdded, readFields, useAdd, useParsed } from "@/components/todo/QuickAdd"
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useItems, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
 import { type DueGroup, type Late, dueGroups, lateWarning, overdueBy } from "@/lib/dueSoon"
-import { dur, when } from "@/lib/format"
-import { nextBlocks, withoutStepProjects } from "@/lib/todo"
+import { dur, startWhen, when } from "@/lib/format"
+import { nextBlocks, nextOccurrences, withoutStepProjects } from "@/lib/todo"
 import { StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { Dropdown } from "@/components/fr/Dropdown"
 import { BulkBar, menuOpen, pickWith } from "./Bulk"
+import { ADD_BOX } from "./focusAdd"
 import { grouped, type SortBy } from "./groups"
+import { useNameClicks } from "./nameClicks"
 import { SortPicker } from "./SortPicker"
 import { ExpiresMark } from "./TodoPage"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
@@ -68,7 +72,8 @@ export function Drawer() {
   const [by, setByState] = useState<View>(() => (VIEWS as readonly string[]).includes(localStorage.getItem(VIEW_KEY) ?? "") ? (localStorage.getItem(VIEW_KEY) as View) : "Due")
   const setBy = (v: View) => (setByState(v), localStorage.setItem(VIEW_KEY, v))
   const [sort, setSort] = useState<SortBy>("Next up")
-  const items = withoutStepProjects(useItems().data ?? []) // a project made of steps isn't a to-do (proposal (h))
+  const read = useItems()
+  const items = withoutStepProjects(read.data ?? []) // a project made of steps isn't a to-do (proposal (h))
   const blocks = useHorizon().data?.blocks ?? []
   const status = useStatus().data
   const now = useClock()
@@ -99,7 +104,8 @@ export function Drawer() {
         <span className="fr-h" style={{ fontSize: 20, lineHeight: 1 }}>
           To-do
         </span>
-        <span className="tnum fr-kicker">{items.length}</span>
+        {/* a repeat once, as the To-do page counts it (23 Dec, the audit: every coming time of each, in the hundreds) */}
+        <span className="tnum fr-kicker">{read.data && nextOccurrences(items, new Map()).length}</span>
         <div style={{ flex: 1 }} />
         <button className="btn btn-icon btn-ghost" onClick={() => navigate("/todo")} aria-label="Open full to-do" title="Open full to-do" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
           <Icon name="arrows-out-simple" />
@@ -130,7 +136,8 @@ export function Drawer() {
       </div>
       {/* it scrolls rather than squeezing its rows (20 Nov: a long list's rows shrank; the layout check found it) */}
       <div className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, flex: 1, display: "flex", flexDirection: "column", gap: 14, paddingBottom: 24 }}>
-        {by === "Due" && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>Nothing due in the next week, and nothing overdue that still matters.</span>}
+        {!read.data && read.isError && <Unread of="your to-dos" error={read.error} />}
+        {by === "Due" && read.data && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>Nothing due in the next week, and nothing overdue that still matters.</span>}
         {groups.map((g) => (
           <div key={g.name} style={{ display: "flex", flexDirection: "column", ...(g.red ? { borderLeft: "2px solid var(--fr-now)", paddingLeft: 4 } : {}) }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 4px" }}>
@@ -158,10 +165,13 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
   const { today } = useShell()
   const [text, setText] = useState("")
   const parsed = readFields(useParsed(text)?.fields ?? {})
-  const add = useAdd()
+  const add = useAdd(() => ({ start: parsed.start }))
+  const toast = useToast()
+  const box = useRef<HTMLInputElement>(null)
   const chips = [
     ["Kind", parsed.preset],
     ["Tag", parsed.area],
+    ["On your calendar", parsed.start ? startWhen(parsed.start, today) : null], // no to-do of the list's (23 Dec, the audit)
     ["Due", parsed.due ? when(parsed.due, today) : null],
     ["Length", parsed.duration_min ? `~${dur(parsed.duration_min)}` : null],
     ["Repeats", parsed.every ? "yes" : null],
@@ -171,6 +181,8 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
       <div data-tour="drawer-add" style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px", height: 34, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
         <Icon name="plus" style={{ color: "var(--color-neutral-500)" }} />
         <input
+          ref={box}
+          {...{ [ADD_BOX]: "" }}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={async (e) => {
@@ -179,7 +191,10 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
               // was typed during the wait was wiped with the line when the answer came)
               const sent = text
               setText((now) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now))
-              if (!(await add({ text: sent }))) setText((now) => (now.trim() ? now : sent))
+              if (await add({ text: sent })) return
+              const back = () => (setText((now) => before(sent, now)), box.current?.focus())
+              if (box.current?.value.trim()) toast(notAdded(sent, back)) // another is being typed: this one a click away
+              else setText(sent)
             }
             if (e.key === "Escape") setText("")
           }}
@@ -203,9 +218,6 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
 }
 
 const lengthOf = (item: Item) => item.remaining_min ?? item.duration_min ?? 60
-// A click on the name waits this long for a second one (a double-click renames) before opening the task; the row
-// lights at once, so the click shows. A click anywhere else on the row opens it right away.
-export const RENAME_WAIT_MS = 250
 
 function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boolean; together: Item[] | null; onClick: (e: React.MouseEvent | React.KeyboardEvent) => void }) {
   const { item, late, overdueBy: overdueText, picked, together, onClick } = props
@@ -218,30 +230,13 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
   const edit = useCommand("edit", { label: () => "Renamed" })
   const [naming, setNaming] = useState(false)
   const [title, setTitle] = useState(item.title)
-  const [pressed, setPressed] = useState(false)
-  const waiting = useRef<number | null>(null)
-  useEffect(() => () => void (waiting.current !== null && window.clearTimeout(waiting.current)), [])
+  const { pressed, name } = useNameClicks(onClick, () => (setTitle(item.title), setNaming(true)))
   const rename = () => {
     const named = title.trim()
     if (named && named !== item.title) edit({ id: item.id, title: named })
     setNaming(false)
   }
-  // The name: one click opens it once a double-click can't be coming; a double-click renames it in place.
-  const clickName = (e: React.MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return // picking several: the row's own click
-    e.stopPropagation()
-    if (e.detail > 1 || waiting.current !== null) return
-    setPressed(true)
-    waiting.current = window.setTimeout(() => ((waiting.current = null), setPressed(false), onClick(e)), RENAME_WAIT_MS)
-  }
-  const startNaming = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (waiting.current !== null) window.clearTimeout(waiting.current)
-    waiting.current = null
-    setPressed(false)
-    setTitle(item.title)
-    setNaming(true)
-  }
+
   const next = nextBlocks(blocks, useItems().data).get(item.id) // a project's: its steps' soonest
   const plannedWhen = usePlannedWhen()
   const project = useProjectOf(item) // a step says whose (13 Nov)
@@ -266,7 +261,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
         padding: "6px 4px",
         borderRadius: "var(--radius-md)",
         cursor: "pointer",
-        touchAction: "none",
+        touchAction: "pan-y", // a swipe scrolls the list; held still, a finger picks the row up (useDrag)
         ...(picked || pressed ? { background: "color-mix(in srgb, var(--color-accent) 22%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent)" } : {}),
       }}
     >
@@ -290,7 +285,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
             style={{ minWidth: 0, font: "inherit", color: "var(--color-text)", background: "transparent", border: 0, outline: 0, boxShadow: "inset 0 -1.5px 0 var(--color-accent)", padding: 0 }}
           />
         ) : (
-          <span onClick={clickName} onDoubleClick={startNaming} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: item.long_term ? "var(--fr-aged)" : undefined, fontWeight: overdueText ? 600 : undefined }}>
+          <span {...name} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: item.long_term ? "var(--fr-aged)" : undefined, fontWeight: overdueText ? 600 : undefined }}>
             {item.pointless_late && <ExpiresMark />} {item.title}
           </span>
         )}

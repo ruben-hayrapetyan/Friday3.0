@@ -13,7 +13,7 @@ from friday.core.items import FieldError
 from friday.planner.store import load_settings
 from friday.server import jobs
 from friday.server.events import Hub
-from friday.sim.fakes import FakeGoogle
+from friday.sim.fakes import FakeGoogle, event
 from tests.commands.helpers import App, new_app
 
 SINCE, UNTIL = "2026-10-18T00:00:00-04:00", "2026-12-14T00:00:00-05:00"
@@ -96,3 +96,71 @@ def test_a_google_calendar_gone_from_its_account_too(tmp_path: Path) -> None:
     said = app.do("calendar_set", id="Classes@group", on=False)
     assert said["message"] == "Stopped reading Classes: it's no longer in your Google account"
     assert gone_calendars(app.conn, 1) == []
+
+
+# Back again (23 Dec, the audit: signed out of iCloud and in again, or missing from the Mac's list for one reading, a
+# calendar Friday had stopped by itself stayed off without a word, its events gone from your calendar)
+
+
+def job(app: App, tmp_path: Path) -> None:
+    jobs.sync_sources(app.conn, app.now_utc, load_settings(app.conn), Hub(), None, tmp_path / "backups", 1)
+
+
+def listed(app: App, calendars: list[dict], events: list[dict], tmp_path: Path) -> None:
+    app.do("mac_sync", calendars=calendars, events=events, since=SINCE, until=UNTIL)
+    job(app, tmp_path)
+
+
+def test_one_friday_stopped_by_itself_is_read_again_once_its_back(app: App, tmp_path: Path) -> None:
+    job(app, tmp_path)
+    assert source(app, "Gmail")["enabled"] == 0 and talk(app)["status"] == "dropped"
+    listed(app, [HOME, GMAIL], [TALK], tmp_path)
+    assert source(app, "Gmail")["enabled"] == 1 and talk(app)["status"] == "todo"
+    assert len([i for i in app.table("items") if i["title"] == "Career talk"]) == 1
+    said = [r for r in app.table("command_log") if r["command"] == "calendar_set" and r["actor"] == "job"][-1]
+    assert "Reading Gmail" in said["result"]
+    listed(app, [HOME], [], tmp_path)  # and gone again, and back again
+    assert source(app, "Gmail")["enabled"] == 0 and talk(app)["status"] == "dropped"
+    listed(app, [HOME, GMAIL], [TALK], tmp_path)
+    assert source(app, "Gmail")["enabled"] == 1 and talk(app)["status"] == "todo"
+
+
+def test_back_under_another_id_too(app: App, tmp_path: Path) -> None:
+    """A fresh sign-in may give the calendar, and its events, new ids."""
+    job(app, tmp_path)
+    listed(app, [HOME, GMAIL | {"id": "gmail-2"}], [TALK | {"id": "t9", "calendar": "gmail-2"}], tmp_path)
+    assert source(app, "Gmail")["enabled"] == 1
+    job(app, tmp_path)
+    assert [i["status"] for i in app.table("items") if i["title"] == "Career talk"] == ["todo"]
+
+
+def test_one_you_switched_off_stays_off_when_its_back(app: App, tmp_path: Path) -> None:
+    app.do("calendar_set", id="gmail", mac=True, on=False)
+    listed(app, [HOME, GMAIL], [TALK], tmp_path)
+    assert source(app, "Gmail")["enabled"] == 0 and talk(app)["status"] == "dropped"
+
+
+def test_one_you_switched_off_after_friday_had_stopped_it_stays_off(app: App, tmp_path: Path) -> None:
+    job(app, tmp_path)
+    app.do("calendar_set", id="gmail", mac=True, on=False)  # still in Settings' list from before: your answer counts
+    listed(app, [HOME, GMAIL], [TALK], tmp_path)
+    assert source(app, "Gmail")["enabled"] == 0
+
+
+def test_a_google_calendar_back_in_its_account_is_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = new_app(tmp_path)
+    talks = [event("t1", "Career talk", "2026-10-22T17:00", "2026-10-22T18:00")]
+
+    def google(calendars: dict[str, list[dict]]) -> None:
+        monkeypatch.setitem(jobs.SAMPLE_APIS, "google", FakeGoogle(calendars))
+        app.do("sync_now")
+        job(app, tmp_path)
+
+    google({"Classes@group": talks, "Other@group": []})
+    app.do("calendar_set", id="Classes@group", on=True, trusted=True)
+    google({"Classes@group": talks, "Other@group": []})
+    assert talk(app)["status"] == "todo"
+    google({"Other@group": []})
+    assert source(app, "Classes")["enabled"] == 0 and talk(app)["status"] == "dropped"
+    google({"Classes@group": talks, "Other@group": []})
+    assert source(app, "Classes")["enabled"] == 1 and talk(app)["status"] == "todo"

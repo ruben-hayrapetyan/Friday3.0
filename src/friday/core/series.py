@@ -31,8 +31,11 @@ def materialize(series: Series, today: date, days: int, tz: str, existing: set[t
     start = parse_local(series.dtstart_local)
     lo, hi = local_midnight(today), local_midnight(today + timedelta(days=days))
     # A repeat that begins beyond the window still has its first time (8 Nov: Mom's birthday next June, yearly, made
-    # nothing at all, and an event that far ahead made to repeat stayed apart from its repeat)
+    # nothing at all, and an event that far ahead made to repeat stayed apart from its repeat), and one with no time
+    # inside it its next (23 Dec, the audit: a birthday since 1999, read from a calendar link)
     hi = max(hi, local_midnight(start.date() + timedelta(days=1)))
+    if start < lo and (coming := next_occurrence(series.rrule, start, lo - timedelta(minutes=1))) is not None:
+        hi = max(hi, local_midnight(coming.date() + timedelta(days=1)))
     # A window that opened before today is still open until it closes: this week's problem set, started on Tuesday.
     since = lo if series.template.get("when") == "fixed" else max(start, lo - timedelta(days=366))
     today_opens = to_utc(lo + (start - local_midnight(start.date())), tz)  # today's occurrence time

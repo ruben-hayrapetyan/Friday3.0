@@ -68,12 +68,17 @@ class Clash:
 
 def clashes(ctx: Ctx) -> list[Clash]:
     """Every disagreement between what Friday learned and what you said, not yet answered as it stands."""
-    answered = kv_get(ctx.conn, ANSWERED, {}, ctx.user_id) or {}
     from friday.commands.beat_plan import offers  # noqa: PLC0415 (it builds on this module's Clash)
     from friday.commands.undated import offers as undated  # noqa: PLC0415 (the same)
 
     found = [*weights(ctx), *sleep_short(ctx), *wind_down(ctx), *meals(ctx), *offers(ctx), *undated(ctx)]
-    return one_each([c for c in found if answered.get(c.key) != c.about])
+    return one_each(unanswered(ctx, found))
+
+
+def unanswered(ctx: Ctx, found: list[Clash]) -> list[Clash]:
+    """Those you haven't answered as they stand; asked again once what they're about changes."""
+    answered = kv_get(ctx.conn, ANSWERED, {}, ctx.user_id) or {}
+    return [c for c in found if answered.get(c.key) != c.about]
 
 
 def one_each(found: list[Clash]) -> list[Clash]:
@@ -288,10 +293,13 @@ def answer_sleep(ctx: Ctx, option: str, days: list[str], bedtime: str, name: str
         return f"Bed at {clock_time(bedtime)} on {days_spoken(tuple(days))}"
     rules = [r.model_dump() for r in ctx.settings["rules"]]
     rule = next(r for r in rules if r["name"] == name)
-    rule["params"] = {**rule["params"], "hours": lower}
-    rule["reason"] = f"At least {lower:g} h of sleep a night"
+    from friday.commands.rules import remade  # noqa: PLC0415
+
+    if not remade(ctx, rule, amount=lower):  # built in: its hours and its words
+        rule["params"] = {**rule["params"], "hours": lower}
+        rule["reason"] = f"At least {lower:g} h of sleep a night"
     write_setting(ctx, "rules", rules)
-    return f"At least {lower:g} h of sleep a night"
+    return str(rule["reason"])  # with the nights it's for, as the Rules page says it
 
 
 # "Wind down before bed" against when you wind down.
@@ -325,7 +333,7 @@ def wind_down(ctx: Ctx) -> list[Clash]:
             about=f"{start}-{expected}",
             options=(
                 Option("rule", f"Start winding down at {clock_time(expected)}", "Late work costs from then on.", True),
-                Option("keep", f"Keep {clock_time(start)}", "Late work costs from the earlier time, as now."),
+                Option("keep", f"Keep {clock_time(start)}", f"Late work costs from {clock_time(start)}, as now."),
             ),
             apply=lambda ctx_, option, expected=expected: answer_wind(ctx_, option, expected),
         )
@@ -460,9 +468,12 @@ def answer_meal(ctx: Ctx, option: str, name: str, kind: str = "") -> str:
     spec = next(r for r in ctx.settings["rules"] if r.name == name)
     left, words = without(spec, kind)
     if option == "leave" and left:
-        names = [w for m in left for w in ALIASES[m]]
-        found["scope"] = {**(found.get("scope") or {}), "title_regex": [rf"(?i)\b({'|'.join(names)})s?\b"]}
-        found["reason"] = words
+        from friday.commands.rules import remade  # noqa: PLC0415
+
+        if not remade(ctx, found, events=left):
+            names = [w for m in left for w in ALIASES[m]]
+            found["scope"] = {**(found.get("scope") or {}), "title_regex": [rf"(?i)\b({'|'.join(names)})s?\b"]}
+            found["reason"] = words
         write_setting(ctx, "rules", rules)
         return f"Left {kind} out: {words}"
     found["enabled"] = False

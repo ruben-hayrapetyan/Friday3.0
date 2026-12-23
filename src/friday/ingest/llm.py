@@ -27,6 +27,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
@@ -36,6 +37,7 @@ from typing import Any
 import anthropic
 import httpx
 
+from friday.api.nearby import on_this_computer
 from friday.core.integrations import KNOWN_DEFAULTS, PROVIDERS
 from friday.core.paths import secrets_path
 from friday.ingest import local_models
@@ -44,6 +46,7 @@ from friday.ingest import local_models
 FOLDERS = (Path.home() / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
 CANDIDATES = tuple(folder / "claude" for folder in FOLDERS)
 TIMEOUT_S = 180
+TOLD = "The person has told Friday these things about how they work."  # begins your notes (ingest/extract.py told)
 OPENAI_URL = PROVIDERS["openai"].address
 # Each provider's section of secrets.toml and its variable (core/integrations.PROVIDERS).
 SECRETS = {p: (info.section, info.variable) for p, info in PROVIDERS.items()}
@@ -230,7 +233,8 @@ def models_of(settings: Any, transport: Any = None) -> list[str]:
     key = api_key(provider)
     headers = {"authorization": f"Bearer {key}"} if key else {}
     try:
-        answer = httpx.Client(timeout=20, transport=transport).get(address.rstrip("/") + "/models", headers=headers)
+        http = httpx.Client(timeout=20, transport=transport, trust_env=not on_this_computer(address))
+        answer = http.get(address.rstrip("/") + "/models", headers=headers)
     except httpx.HTTPError as error:
         raise APIConnectionError(f"Couldn't reach {address}: {error}") from error
     if answer.status_code >= 400:
@@ -242,7 +246,13 @@ def models_of(settings: Any, transport: Any = None) -> list[str]:
     return sorted({str(m.get("id", "")).removeprefix("models/") for m in found if isinstance(m, dict) and m.get("id")})
 
 
-class AIError(RuntimeError):
+class AISaid(RuntimeError):
+    """What a service or its command said when it couldn't answer, or why it can't be asked: words for you, said as they
+    are (core/plain.py). 23 Dec, the audit: "Claude usage limit reached. Your limit will reset at 3pm" was a bare
+    RuntimeError, and Ask Claude said only that something went wrong inside Friday."""
+
+
+class AIError(AISaid):
     """A service's refusal, with its HTTP status (a bad key is 401, a model it doesn't have 404, too many asks 429)."""
 
     def __init__(self, status_code: int, message: str):
@@ -250,7 +260,17 @@ class AIError(RuntimeError):
         self.status_code = status_code
 
 
-class APIConnectionError(RuntimeError):
+class CommandFailed(AISaid):
+    """A provider's command gave no answer: signed out, its limit reached, offline, too slow, or gone. Like a service
+    that's down, what waits to be read waits for it (commands/fetching.py provider_down)."""
+
+
+class CantBeHanded(AISaid):
+    """Something this AI can't be given (a scan, a photo, a PDF with nothing to read its text): that input's own
+    trouble, in words to act on."""
+
+
+class APIConnectionError(AISaid):
     """The service couldn't be reached (named as Anthropic's are, so an outage reads the same: `provider_down`)."""
 
 
@@ -268,7 +288,7 @@ class OpenAIClient:
                  timeout: float = TIMEOUT_S):  # fmt: skip
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.key, self.flavor = key, flavor
-        self.http = httpx.Client(timeout=timeout, transport=transport)
+        self.http = httpx.Client(timeout=timeout, transport=transport, trust_env=not on_this_computer(base_url))
         self.messages = self
 
     def create(self, *, model: str, system: str, messages: list[dict[str, Any]], output_config: dict | None = None,
@@ -313,7 +333,8 @@ class OpenAIClient:
             elif kind == "document":
                 text = pdf_text(base64.b64decode(source.get("data", "")))
                 if not text:
-                    raise RuntimeError("This AI service can't be handed a PDF, and this one has no text to read out")
+                    scan = "This AI service can't be handed a PDF, and this one has no text to read out"
+                    raise no_text("This AI service", scan)
                 out.append({"type": "text", "text": f"The attached PDF, as text:\n\n{text}"})
         if all(p["type"] == "text" for p in out):
             return "\n\n".join(p["text"] for p in out)
@@ -357,21 +378,23 @@ def reply_of(answer: dict[str, Any], wants_json: bool) -> Any:
     """The chat API's answer as Anthropic's: its text (the JSON alone, when JSON was asked for) and the tokens."""
     choices = answer.get("choices") or []
     if not choices:
-        raise RuntimeError(f"The AI service answered with nothing: {str(answer)[:200]}")
+        raise AISaid(f"The AI service answered with nothing: {str(answer)[:200]}")
     message = choices[0].get("message") or {}
     if message.get("refusal"):
-        raise RuntimeError(f"The AI declined: {message['refusal']}"[:300])
+        raise AISaid(f"The AI declined: {message['refusal']}"[:300])
     content = message.get("content")
     text = content if isinstance(content, str) else "".join(
         p.get("text", "") for p in content or [] if isinstance(p, dict)
     )  # fmt: skip
     if not text.strip() and choices[0].get("finish_reason") == "length":
-        raise RuntimeError("The AI ran out of room before answering (its token limit)")
-    if wants_json:
+        raise AISaid("The AI ran out of room before answering (its token limit)")
+    cut = choices[0].get("finish_reason") == "length"
+    if wants_json and not cut:  # a cut one is handed on as it is, said to be cut: there's no whole object in it
         text = json_in(text)
     usage = answer.get("usage") or {}
     return SimpleNamespace(
         content=[SimpleNamespace(type="text", text=text)],
+        stop_reason="max_tokens" if cut else "end_turn",  # as Anthropic's says
         usage=SimpleNamespace(
             input_tokens=int(usage.get("prompt_tokens", 0) or 0),
             output_tokens=int(usage.get("completion_tokens", 0) or 0),
@@ -394,7 +417,7 @@ def json_in(text: str) -> str:
             inner = stripped[start : end + 1]
             json.loads(inner)  # a ValueError here says the answer had no JSON in it
             return inner
-        raise ValueError(f"The AI's answer wasn't JSON: {text[:200]}") from None
+        raise json.JSONDecodeError(f"The AI's answer wasn't JSON: {text[:200]}", text, 0) from None
 
 
 class Routed:
@@ -417,6 +440,14 @@ class Routed:
 def has_files(messages: list[dict[str, Any]]) -> bool:
     return any(
         isinstance(block, dict) and block.get("type") in ("document", "image")
+        for m in messages
+        for block in (m.get("content") if isinstance(m.get("content"), list) else [])
+    )
+
+
+def has_pdf(messages: list[dict[str, Any]]) -> bool:
+    return any(
+        isinstance(block, dict) and block.get("type") == "document"
         for m in messages
         for block in (m.get("content") if isinstance(m.get("content"), list) else [])
     )
@@ -450,6 +481,24 @@ def as_files(messages: list[dict[str, Any]], folder: Path) -> tuple[list[dict[st
             blocks.append({"type": "text", "text": f"The attached {'image' if kind == 'image' else 'PDF'}: {path}"})
         out.append(m | {"content": blocks})
     return out, files
+
+
+def asked(run: Any, path: Path, args: list[str], **how: Any) -> Any:
+    """A provider's command run, `CommandFailed` when it doesn't end: too slow, or not there any more."""
+    try:
+        return run(args, capture_output=True, text=True, timeout=TIMEOUT_S, **how)
+    except subprocess.TimeoutExpired as error:
+        minutes = TIMEOUT_S // 60
+        raise CommandFailed(f"The {path.name} command didn't answer within {minutes} minutes") from error
+    except OSError as error:
+        raise CommandFailed(f"The {path.name} command couldn't be run ({error.strerror or error})") from error
+
+
+def with_notes(system: str) -> tuple[str, str]:
+    """The system prompt without what the person told Friday about themselves, and those words: a command's arguments
+    can be seen by every account on the computer (`ps`), so they go in on stdin with the text (23 Dec, the audit)."""
+    instructions, begins, notes = system.partition(TOLD)
+    return instructions, (begins + notes).strip()
 
 
 def usage_of(found: Any) -> SimpleNamespace:
@@ -493,7 +542,9 @@ class CliClient:
         messages = [pdfs_as_text(m) for m in messages]  # a PDF with text in it goes over as its text
         with tempfile.TemporaryDirectory(prefix="friday-claude-") as here:
             messages, files = as_files(messages, Path(here))
-            prompt = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
+            system, notes = with_notes(system)
+            said = [text_of(m.get("content")) for m in messages if m.get("role") == "user"]
+            prompt = "\n\n".join([*([notes] if notes else []), *said])
             if files:
                 prompt += "\n\nRead each attached file named above with the Read tool before answering."
             # The prompt goes in on stdin: as an argument, one starting with "-" (a list of event titles, "- Poker
@@ -504,16 +555,27 @@ class CliClient:
             schema = (output_config or {}).get("format", {}).get("schema")
             if schema is not None:
                 args += ["--json-schema", json.dumps(schema)]
-            out = self.run(args, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=here)
+            out = asked(self.run, self.path, args, input=prompt, cwd=here)
         if out.returncode != 0:
-            raise RuntimeError(f"claude exited {out.returncode}: {(out.stderr or out.stdout).strip()[:300]}")
+            raise CommandFailed(f"claude exited {out.returncode}: {reason_given(out.stdout, out.stderr)[:300]}")
         envelope = json.loads(out.stdout)
         if not isinstance(envelope, dict) or envelope.get("is_error"):  # ended well, but said it failed
             said = envelope.get("result") if isinstance(envelope, dict) else envelope
-            raise RuntimeError(f"claude didn't answer: {str(said).strip()[:300]}")
+            raise CommandFailed(f"claude didn't answer: {str(said).strip()[:300]}")
         structured = envelope.get("structured_output")
         text = json.dumps(structured) if structured is not None else str(envelope.get("result", ""))
         return answered(text, envelope.get("usage"))
+
+
+def reason_given(stdout: str, stderr: str) -> str:
+    """Why the command failed: the `result` of the JSON it prints whole, else what it wrote (23 Dec, the audit: the
+    JSON itself was shown, cut off before its reason: "Not logged in")."""
+    try:
+        envelope = json.loads(stdout)
+    except ValueError:
+        envelope = None
+    said = envelope.get("result") if isinstance(envelope, dict) else None
+    return str(said or stderr.strip() or stdout).strip()
 
 
 class CodexClient:
@@ -539,7 +601,8 @@ class CodexClient:
             folder = Path(here)
             messages, files = as_files(messages, folder)
             if any(f.suffix == ".pdf" for f in files):
-                raise RuntimeError("The codex command can't be handed a scanned PDF (no text in it): it needs a key")
+                scan = "The codex command can't be handed a scanned PDF (no text in it): it needs a key"
+                raise no_text("The codex command", scan)
             text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
             said = self.ask(folder, f"{system}\n\n{text}", explicit(model), schema, files)
             if said is None:  # the schema turned down: once more, the JSON asked for in words
@@ -558,12 +621,12 @@ class CodexClient:
             args += ["--output-schema", str(folder / "schema.json")]
         for image in images:
             args += ["--image", str(image)]
-        out = self.run([*args, "-"], input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=folder)
+        out = asked(self.run, self.path, [*args, "-"], input=prompt, cwd=folder)
         if out.returncode != 0:
             said = (out.stderr or out.stdout).strip()
             if schema is not None and "schema" in said.lower():
                 return None
-            raise RuntimeError(f"codex exited {out.returncode}: {said[-300:]}")
+            raise CommandFailed(f"codex exited {out.returncode}: {said[-300:]}")
         return last.read_text() if last.exists() else out.stdout
 
 
@@ -583,7 +646,9 @@ class GeminiCliClient:
                **_: Any) -> Any:  # fmt: skip
         messages = [pdfs_as_text(m) for m in messages]
         if has_files(messages):
-            raise RuntimeError(f"The {self.path.name} command can't be handed images or scanned PDFs: it needs a key")
+            who = f"The {self.path.name} command"
+            cant = f"{who} can't be handed images or scanned PDFs: it needs a key"
+            raise no_text(who, cant) if has_pdf(messages) else CantBeHanded(cant)
         schema = (output_config or {}).get("format", {}).get("schema")
         text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
         agy = self.path.name.startswith("agy")
@@ -598,20 +663,22 @@ class GeminiCliClient:
             stdin = None
         else:
             # The text goes in on stdin and the instruction after it (-p is appended to what comes in on stdin).
+            system, notes = with_notes(system)
             args += ["--approval-mode=plan", f"--prompt={asked_for_json(system, schema)}"]
-            stdin = text
+            stdin = f"{notes}\n\n{text}" if notes else text
         with tempfile.TemporaryDirectory(prefix="friday-gemini-") as here:
-            out = self.run(args, input=stdin, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=here)
+            out = asked(self.run, self.path, args, input=stdin, cwd=here)
         try:
             envelope = json.loads(out.stdout)
         except ValueError:
             envelope = None
         if not isinstance(envelope, dict):
-            raise RuntimeError(f"{self.path.name} exited {out.returncode}: {(out.stderr or out.stdout).strip()[-300:]}")
+            said = (out.stderr or out.stdout).strip()[-300:]
+            raise CommandFailed(f"{self.path.name} exited {out.returncode}: {said}")
         error = envelope.get("error")
         if out.returncode != 0 or error or envelope.get("status") not in (None, "SUCCESS"):
             said = error.get("message") if isinstance(error, dict) else error or out.stderr or envelope.get("status")
-            raise RuntimeError(f"{self.path.name} didn't answer: {str(said).strip()[:300]}")
+            raise CommandFailed(f"{self.path.name} didn't answer: {str(said).strip()[:300]}")
         structured = envelope.get("structured_output")
         found = json.dumps(structured) if structured is not None else str(envelope.get("response", ""))
         return answered(json_in(found) if schema is not None else found.strip(), envelope.get("usage"))
@@ -624,6 +691,17 @@ def pdftotext_path() -> Path | None:
     """Poppler's `pdftotext`, if it's installed (Homebrew puts it in one of these)."""
     found = shutil.which("pdftotext")
     return Path(found) if found else next((p for p in PDFTOTEXT if p.exists()), None)
+
+
+def no_text(who: str, scan: str) -> CantBeHanded:
+    """Why a PDF can't be read by an AI that takes only its text: `scan`'s words when there's none in it, or the
+    program that reads it is missing (23 Dec, the audit: an ordinary PDF was called a scan, and you were sent for a
+    key, when only `pdftotext` was missing, which no Mac comes with)."""
+    if pdftotext_path() is not None:
+        return CantBeHanded(scan)
+    how = "on a Mac, `brew install poppler`" if sys.platform == "darwin" else "install poppler-utils"
+    return CantBeHanded(f"{who} takes a PDF's text only, and the program that reads it, pdftotext (from poppler), "
+                        f"isn't on this computer: {how}, then read this again")  # fmt: skip
 
 
 def pdfs_as_text(message: dict[str, Any]) -> dict[str, Any]:

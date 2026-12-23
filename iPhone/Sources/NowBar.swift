@@ -142,10 +142,10 @@ struct NowBar: View {
     @ViewBuilder
     private func controls(_ state: Day.Now) -> some View {
         switch state {
-        case .timing:
-            Button { Task { await phone.stop(done: false) } } label: { Image(systemName: "pause.fill") }
+        case .timing(let itemId, _, _, _):  // the one shown, by its id (23 Dec, the audit: the Mac's may be another by now)
+            Button { Task { await phone.stop(itemId, done: false) } } label: { Image(systemName: "pause.fill") }
                 .accessibilityLabel("Pause the timer")
-            Button { Task { await phone.stop(done: true) } } label: { Image(systemName: "checkmark") }
+            Button { Task { await phone.stop(itemId, done: true) } } label: { Image(systemName: "checkmark") }
                 .accessibilityLabel("Stop the timer and mark it done")
         case .on(let block) where block.isWork:
             Button { Task { await phone.start(block.itemId, block.title) } } label: { Image(systemName: "play.fill") }
