@@ -22,8 +22,11 @@ export function WholeDays({ events, dates }: { events: Event[]; dates: string[] 
   const { shown, more } = open ? { shown: placed, more: [] as number[] } : folded(placed, dates.length)
   const folding = !open && more.some((n) => n > 0)
   const rows = placed.reduce((n, b) => Math.max(n, b.row + 1), 0)
-  return (
-    <div style={{ gridColumn: "2 / -1", display: "grid", gridTemplateColumns: `repeat(${dates.length}, minmax(0,1fr))`, gap: "3px 0", padding: "0 0 8px" }}>
+  // All of a pile scrolls in a part of the calendar, Show less under it (23 Dec, the audit: fourteen of them filled the
+  // page, in a header that stays put, so the hours and Show less were past its foot).
+  const piled = open && rows > MAX_ROWS
+  const grid = (
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${dates.length}, minmax(0,1fr))`, gap: "3px 0", padding: "0 0 8px" }}>
       {shown.map(({ event, from, to, row, clippedStart, clippedEnd }) => {
         const paint = eventPaint(event, light)
         const off = isOff(event) // not going: crossed out, as in the hours below (23 Dec, the audit: it looked as before)
@@ -61,8 +64,13 @@ export function WholeDays({ events, dates }: { events: Event[]; dates: string[] 
             </button>
           ) : null,
         )}
-      {open && rows > MAX_ROWS && (
-        <button className="fr-plain fr-whole-more" onClick={() => setOpen(false)} style={{ gridColumn: 1, gridRow: rows + 1 }}>
+    </div>
+  )
+  return (
+    <div style={{ gridColumn: "2 / -1", minWidth: 0 }}>
+      <div style={piled ? { maxHeight: "40vh", overflowY: "auto" } : undefined}>{grid}</div>
+      {piled && (
+        <button className="fr-plain fr-whole-more" onClick={() => setOpen(false)} style={{ marginBottom: 8 }}>
           Show less
         </button>
       )}
