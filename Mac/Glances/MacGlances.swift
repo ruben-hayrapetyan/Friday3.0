@@ -18,17 +18,20 @@ struct MacGlanceEntry: TimelineEntry {
 }
 
 struct MacGlanceProvider: TimelineProvider {
+    /// Before Friday has left a plan: that, never the gallery's made-up one (23 Dec, the audit).
+    private var noPlan: MacGlanceEntry { MacGlanceEntry(date: Date(), glance: .noPlan, look: .standard) }
+
     func placeholder(in context: Context) -> MacGlanceEntry {
         MacGlanceEntry(date: Date(), glance: Glance(kind: .next, title: "Your next block", preset: "Task"), look: .standard)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (MacGlanceEntry) -> Void) {
-        completion(timeline(from: Date()).entries.first ?? placeholder(in: context))
+        completion(timeline(from: Date()).entries.first ?? (context.isPreview ? placeholder(in: context) : noPlan))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MacGlanceEntry>) -> Void) {
         let (entries, again) = timeline(from: Date())
-        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: .after(again)))
+        completion(Timeline(entries: entries.isEmpty ? [noPlan] : entries, policy: .after(again)))
     }
 
     private func timeline(from now: Date) -> (entries: [MacGlanceEntry], again: Date) {
@@ -55,7 +58,7 @@ struct MacNowWidgetView: View {
 
     var body: some View {
         Themed(look: entry.look) {
-            GlanceEntryView(glance: entry.glance, size: family == .systemMedium ? .medium : .small)
+            GlanceEntryView(glance: entry.glance, at: entry.date, size: family == .systemMedium ? .medium : .small)
                 .containerBackground(for: .widget) { GlanceTheme.leaf(entry.look) }
         }
         .widgetURL(URL(string: "\(scheme)://open?page=plan"))

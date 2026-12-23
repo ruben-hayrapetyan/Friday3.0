@@ -19,6 +19,7 @@ import httpx
 from icalendar import Calendar
 
 from friday.core.guess import HANDED_IN
+from friday.core.recurrence import local_rule
 from friday.core.time import UNIT_MIN
 
 
@@ -158,7 +159,9 @@ def event(component: Any, tz: str, moved: Iterable[str] = ()) -> Event | None:
             end_dt = start_raw.dt + timedelta(days=1)
         return Event(summary, None, None, start_raw.dt.isoformat(), end_dt.isoformat(), location=where, alert_min=alert)
     rule = component.get("RRULE")
-    every = "rrule:" + rule.to_ical().decode() + skipped(component, tz, moved) if rule is not None else None
+    every = None
+    if rule is not None:
+        every = "rrule:" + local_rule(rule.to_ical().decode(), tz) + skipped(component, tz, moved)
     return Event(summary, start, local(end_dt, tz), None, None, every, location=where, alert_min=alert)
 
 

@@ -8,7 +8,6 @@ from typing import Any
 from friday.api.commands import (
     Changed,
     DateInput,
-    DoneInput,
     ItemResult,
     LogInput,
     MealStartInput,
@@ -26,16 +25,21 @@ from friday.api.commands import (
 )
 from friday.api.views import ReviewGap
 from friday.commands.fields import insert_item, item_out, new_item, require_item
-from friday.commands.items import done
+from friday.commands.items import finish
+from friday.commands.owners import shown
 from friday.commands.refit import refit
 from friday.commands.registry import Ctx, command
 from friday.commands.timer import (
     MAX_AT_ONCE,
     all_running,
+    begun_seconds,
+    done_said,
+    drop_assumed,
     running,
+    start_said,
     started_text,
+    stop_said,
     stop_timer,
-    tapped_minute,
     timer_out,
     write_progress,
 )
@@ -85,7 +89,9 @@ def progress(ctx: Ctx, inp: ProgressInput) -> ItemResult:
 def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     """Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2).
     What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full. Of
-    several being timed, started in place of one (`replaces`), only that one stops."""
+    several being timed, started in place of one (`replaces`), only that one stops. A tap that came late (`at`) ends
+    it at the tap too (23 Dec, the audit: switched on the phone while the Mac slept, the first task got every hour
+    until the Mac woke, on top of the second's); what was started after the tap goes on."""
     item = require_item(ctx, inp.id)
     if item.status != "todo" or item.when == "fixed":
         raise FieldError("id", f"T{inp.id} isn't something to work on now")
@@ -95,25 +101,31 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
         from friday.commands.eating import meal_start
 
         return TimerOut(item_id=None, started=None, message=meal_start(ctx, MealStartInput(kind=kind)).message)
+    begun = start_said(ctx, inp.at)
+
+    def after_the_tap(timer: dict[str, Any]) -> bool:
+        return begun is not None and begun_seconds(timer) > begun
+
     others = [t for t in all_running(ctx) if t["item_id"] != inp.id]
-    beside = others if inp.alongside else [t for t in others if inp.replaces not in (None, t["item_id"])]
+    beside = others
+    if not inp.alongside:
+        beside = [t for t in others if after_the_tap(t) or inp.replaces not in (None, t["item_id"])]
     if len(beside) >= MAX_AT_ONCE:
         raise FieldError("alongside", f"{MAX_AT_ONCE} things are being timed already; stop one first")
-    if running(ctx, inp.id) is not None:  # started again: its session so far is kept, and it's the timer now
-        stop_timer(ctx, item_id=inp.id)
+    mine = running(ctx, inp.id)
+    if mine is not None and after_the_tap(mine):  # one sitting, begun at the tap
+        ctx.db.delete("timer", {"user_id": ctx.user_id, "item_id": inp.id})
+    elif mine is not None:  # started again: its session so far is kept, and it's the timer now
+        stop_timer(ctx, begun, inp.id)
     for other in others:
         if other not in beside:
-            stop_timer(ctx, item_id=other["item_id"])
+            stop_timer(ctx, begun, other["item_id"])
     if item.certainty == "tentative":
         ctx.db.update("items", {"id": inp.id}, {"certainty": "planned", "updated_utc": ctx.now_text})
-    ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx, inp.at)})
+    ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx, begun)})
     if not inp.alongside:  # beside what you're on, it isn't a choice of one over another
         chose_over(ctx, item)
-    also = (
-        f", alongside {', '.join(require_item(ctx, o['item_id']).title for o in others)}"
-        if inp.alongside and others
-        else ""
-    )
+    also = f", alongside {', '.join(require_item(ctx, o['item_id']).title for o in beside)}" if beside else ""
     return timer_out(ctx, running(ctx, inp.id) or {}, f"Timing {item.title}{also}")
 
 
@@ -168,9 +180,18 @@ def stop(ctx: Ctx, inp: StopInput) -> TimerOut:
     """Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with
     `at`, as of when you really stopped."""
     timer = running(ctx, inp.id)
-    out = stop_timer(ctx, tapped_minute(ctx, inp.at), inp.id)  # a phone's tap, or a time you said (18 Dec)
+    if inp.done and inp.id is not None and timer is None:
+        # Done tapped on the phone once the timer had been stopped on the Mac: the id says what's done (23 Dec, the
+        # audit: it answered "isn't being timed", as if done, and the task was still open and planned again)
+        item = require_item(ctx, inp.id)
+        if item.status != "done":
+            finish(ctx, inp.id, when=done_said(ctx, inp.at))
+        said = f"Marked {shown(ctx, item)} done" if item.status != "done" else f"{shown(ctx, item)} is done already"
+        return TimerOut(item_id=inp.id, title=shown(ctx, item), started=None, message=said)
+    ended = stop_said(ctx, inp.at, timer)  # a phone's tap, or a time you said (18 Dec)
+    out = stop_timer(ctx, ended, inp.id)
     if inp.done and timer is not None:
-        done(ctx, DoneInput(id=timer["item_id"]))
+        finish(ctx, timer["item_id"], when=ended)  # when it stopped (23 Dec, the audit: when the Mac next opened)
         out.message += " and marked it done"
     return out
 
@@ -207,33 +228,62 @@ def started_at(ctx: Ctx, inp: StartedAtInput) -> TimerOut:
 
 def timed_in(ctx: Ctx, inp: SittingInput) -> list[dict[str, Any]]:
     """The timer's records of an item within a sitting the calendar shows (touching ones are shown as one)."""
-    start, end = ctx.utc(inp.start, "start"), ctx.utc(inp.end, "end")
-    found = rows(
-        ctx.conn,
-        "SELECT * FROM progress WHERE user_id = ? AND item_id = ? AND source = 'timer' AND start_utc IS NOT NULL "
-        "AND end_utc IS NOT NULL AND start_utc < ? AND end_utc > ? ORDER BY start_utc",
-        [ctx.user_id, inp.id, end, start],
-    )
+    found = timer_records(ctx, inp.id, parse_utc(ctx.utc(inp.start, "start")), parse_utc(ctx.utc(inp.end, "end")))
     if not found:
         raise FieldError("start", "no timed sitting of that there then")
     return found
+
+
+def timer_records(ctx: Ctx, item_id: int, start: int, end: int) -> list[dict[str, Any]]:
+    """The timer's records of an item with any time between two moments, in order."""
+    return rows(
+        ctx.conn,
+        "SELECT * FROM progress WHERE user_id = ? AND item_id = ? AND source = 'timer' AND start_utc IS NOT NULL "
+        "AND end_utc IS NOT NULL AND start_utc < ? AND end_utc > ? ORDER BY start_utc",
+        [ctx.user_id, item_id, format_utc(end), format_utc(start)],
+    )
 
 
 @command("sitting_edit", affects_plan=True)
 def sitting_edit(ctx: Ctx, inp: SittingEditInput) -> ItemResult:
     """Change when a timed sitting began and ended (28 Oct: "what if i forgot to turn the timer off"): the time
     counted as done, and what Friday learns of how long that takes, are the corrected time."""
-    found = timed_in(ctx, inp)
+    timed = timed_in(ctx, inp)
     start, end = ctx.span(inp.new_start, inp.new_end, "new_start", "new_end")
     if end <= start:
         raise FieldError("new_end", "must be after the start")
     if end > ctx.now_utc:
         raise FieldError("new_end", "must not be later than now")
-    for r in found:
-        ctx.db.delete("progress", {"id": r["id"]})
-    write_progress(ctx, inp.id, end - start, "timer", start, end)
+    # Drawn over another sitting of the same task ("I never really stopped"), the two are one: the time they share was
+    # counted twice (23 Dec, the audit).
+    over = [r for r in timer_records(ctx, inp.id, start, end) if r not in timed]
+    start = min([start, *(parse_utc(r["start_utc"]) for r in over)])
+    end = max([end, *(parse_utc(r["end_utc"]) for r in over)])
+    retime(ctx, inp.id, timed + over, start, end)
     item = require_item(ctx, inp.id)
     return ItemResult(item=item_out(ctx, item, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+
+
+def retime(ctx: Ctx, item_id: int, found: list[dict[str, Any]], start: int, end: int) -> None:
+    """One sitting's records made to run from `start` to `end`, changed where they stand rather than written anew: the
+    progress slider (and Start over) sets the total as of when you moved it, so what was recorded before it is in that
+    number, and a record written again now came on top of it (23 Dec, the audit: 60 minutes corrected to 45 turned "half
+    done", 120, into 165). With the slider moved between them, each side keeps its part of the time."""
+    last = one(ctx.conn, "SELECT max(created_utc || printf('/%012d', id)) AS moved FROM progress WHERE item_id = ? "
+                         "AND source = 'slider'", [item_id])  # fmt: skip
+    moved = (last or {}).get("moved") or ""
+    before = [r for r in found if f"{r['created_utc']}/{r['id']:012d}" < moved]
+    after = [r for r in found if r not in before]
+    cut = end if not after else start if not before else max(parse_utc(r["end_utc"]) for r in before)
+    for part, lo, hi in ((before, start, min(end, cut)), (after, max(start, cut), end)):
+        kept = part[0]["id"] if part and hi > lo else None
+        for r in part:
+            if r["id"] != kept:
+                ctx.db.delete("progress", {"id": r["id"]})
+        if kept is not None:
+            times = {"start_utc": format_utc(lo), "end_utc": format_utc(hi), "minutes": hi - lo}
+            ctx.db.update("progress", {"id": kept}, times)
+    drop_assumed(ctx, start, end)
 
 
 @command("sitting_delete", affects_plan=True)
@@ -322,13 +372,6 @@ def day_blocks(ctx: Ctx, day: date) -> list[dict[str, Any]]:
 def review_submit(ctx: Ctx, inp: ReviewSubmitInput) -> Changed:
     """Settle a day: each block done, partial or not done, plus anything that happened (§8 rule 4)."""
     day = date.fromisoformat(inp.date) if inp.date else ctx.today
-    lo, hi = day_bounds(ctx, day)
-    for row in rows(
-        ctx.conn,
-        "SELECT id FROM progress WHERE user_id = ? AND source = 'assumed' AND start_utc >= ? AND start_utc < ?",
-        [ctx.user_id, format_utc(lo), format_utc(hi)],
-    ):
-        ctx.db.delete("progress", {"id": row["id"]})
     settled = {(b["item_id"], b["start"]) for b in day_blocks(ctx, day) if reviewed_minutes(ctx, b) is not None}
     for entry in inp.entries:
         if entry.block_key is not None:
@@ -344,7 +387,9 @@ def review_submit(ctx: Ctx, inp: ReviewSubmitInput) -> Changed:
             if e > ctx.now_utc:
                 raise FieldError("end", "must not be later than now: log work once it's done")
             write_progress(ctx, entry.item_id, e - s, "review", s, e)
-    if ctx.settings["planner"].assume_unreviewed == "done":
+    assume = ctx.settings["planner"].assume_unreviewed == "done"
+    drop_assumed(ctx, *day_bounds(ctx, day), all_of_it=not assume)
+    if assume:
         sliders = slider_rows(ctx)
         for block in day_blocks(ctx, day):
             slid = slid_since(sliders.get(block["item_id"], ()), block["start"])
@@ -356,11 +401,16 @@ def review_submit(ctx: Ctx, inp: ReviewSubmitInput) -> Changed:
 
 
 def ended_blocks(ctx: Ctx, day: date, item_id: int | None = None) -> list[dict[str, Any]]:
-    """`day_blocks` that are over (one under way isn't asked about yet), of one item when given."""
+    """`day_blocks` that are over (one under way isn't asked about yet), of one item when given. Not one begun before
+    you moved the task's progress slider, unless answered: that number says it already (23 Dec, the audit: "a quarter
+    done" said in the evening, and "All of it" to the question after came on top of it)."""
+    sliders = slider_rows(ctx)
     return [
         b
         for b in day_blocks(ctx, day)
-        if parse_utc(b["end_utc"]) <= ctx.now_utc and (item_id is None or b["item_id"] == item_id)
+        if parse_utc(b["end_utc"]) <= ctx.now_utc
+        and (item_id is None or b["item_id"] == item_id)
+        and (not slid_since(sliders.get(b["item_id"], ()), b["start"]) or reviewed_minutes(ctx, b) is not None)
     ]
 
 
@@ -398,14 +448,13 @@ def day_gaps(ctx: Ctx, day: date) -> list[ReviewGap]:
         item = items.get(item_id)
         if item is None or item["preset"] == "Routine":
             continue
-        said = [reviewed_minutes(ctx, b) for b in blocks]
-        open_ = [b for b, m in zip(blocks, said, strict=True) if m is None]
+        shown, open_ = asked_about(ctx, blocks)
         if open_ and item["status"] != "todo":
             continue  # checked off: done is what happened
         if open_ and untimed_is_missed:
             continue  # no timer ran, so it wasn't done: planned again, nothing to ask ("i didnt do anything")
-        shown = open_ or blocks
         planned = sum(b["end"] - b["start"] for b in shown)
+        said = [reviewed_minutes(ctx, b) for b in shown]
         answer = None
         if not open_:
             told = sum(m or 0 for m in said)
@@ -427,6 +476,14 @@ def day_gaps(ctx: Ctx, day: date) -> list[ReviewGap]:
     return out
 
 
+def asked_about(ctx: Ctx, blocks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """The part of a task's time that day the Review asks about, and whether it's still open: what you haven't said
+    yet, else all of it (an answer can be changed). The answer is for these alone (23 Dec, the audit: "None" for the
+    afternoon hour took back the morning's you had confirmed on the calendar)."""
+    unanswered = [b for b in blocks if reviewed_minutes(ctx, b) is None]
+    return (unanswered, True) if unanswered else (blocks, False)
+
+
 def joined(blocks: list[dict[str, Any]]) -> list[tuple[int, int]]:
     """The blocks' times with touching ones as one: each replan cuts the block under way, so one sitting's worth of
     planned time was "9:30–9:45, 9:45–10pm"."""
@@ -443,7 +500,7 @@ def joined(blocks: list[dict[str, Any]]) -> list[tuple[int, int]]:
 def review_task(ctx: Ctx, inp: ReviewTaskInput) -> Changed:
     """Answer the Review for one task's time that day: all done, some (`minutes`), none, or the whole task finished."""
     day = date.fromisoformat(inp.date) if inp.date else ctx.today
-    blocks = ended_blocks(ctx, day, inp.item_id)
+    blocks, _ = asked_about(ctx, ended_blocks(ctx, day, inp.item_id))
     if not blocks:
         raise FieldError("item_id", f"T{inp.item_id} has no time on {day} to answer for")
     planned = sum(b["end"] - b["start"] for b in blocks)
@@ -456,7 +513,7 @@ def review_task(ctx: Ctx, inp: ReviewTaskInput) -> Changed:
         write_review(ctx, block, status, share)
     item = require_item(ctx, inp.item_id)
     if inp.status == "finished" and item.status != "done":
-        done(ctx, DoneInput(id=inp.item_id))
+        finish(ctx, inp.item_id)
     if all(g.answer is not None for g in day_gaps(ctx, day)):
         ctx.db.upsert("reviews", {"user_id": ctx.user_id, "date": day.isoformat()}, {"submitted_utc": ctx.now_text})
         refit(ctx)  # the review is where comparisons are answered (§21.2)
@@ -488,14 +545,25 @@ def reviewed_minutes(ctx: Ctx, block: dict[str, Any]) -> int | None:
 
 
 def write_review(ctx: Ctx, block: dict[str, Any], status: str, share: float) -> None:
-    """Settle one block: its share of the block's minutes, replacing what an earlier answer recorded for it."""
+    """Settle one block: its share of the block's minutes, in place of what an earlier answer recorded for it or the
+    night assumed (23 Dec: yesterday's hour, assumed done at night and answered "All of it" in the morning, counted
+    twice, and "None" left it done). Changed where it stands: a slider moved since still says the total (`retime`)."""
     if not 0 <= share <= 1:
         raise FieldError("share", "must be between 0 and 1")
     key = block_key(block["item_id"], block["start"])
-    for row in rows(ctx.conn, "SELECT id FROM progress WHERE source = 'review' AND block_key = ?", [key]):
-        ctx.db.delete("progress", {"id": row["id"]})
     minutes = round({"done": 1.0, "partial": share, "not_done": 0.0}[status] * (block["end"] - block["start"]))
-    write_progress(ctx, block["item_id"], minutes, "review", block["start"], block["end"], key)
+    earlier = rows(
+        ctx.conn,
+        "SELECT id FROM progress WHERE user_id = ? AND source IN ('review', 'assumed') AND block_key = ? ORDER BY id",
+        [ctx.user_id, key],
+    )
+    if not earlier:
+        write_progress(ctx, block["item_id"], minutes, "review", block["start"], block["end"], key)
+        return
+    said = {"start_utc": format_utc(block["start"]), "end_utc": format_utc(block["end"]), "minutes": minutes}
+    ctx.db.update("progress", {"id": earlier[0]["id"]}, said | {"source": "review"})
+    for row in earlier[1:]:
+        ctx.db.delete("progress", {"id": row["id"]})
 
 
 @command("settle", affects_plan=True)

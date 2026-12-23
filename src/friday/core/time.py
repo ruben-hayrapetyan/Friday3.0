@@ -54,9 +54,11 @@ def to_utc(local: datetime, tz: str) -> int:
 def span_to_utc(start: datetime, end: datetime, tz: str) -> tuple[int, int]:
     """A stretch of clock time as UTC minutes. One beginning in the hour the clocks skip moves past the gap whole,
     keeping its length (9 Nov: "2:30am for 1h" on a spring-forward night became 3:30 to 3:30 and was refused as
-    ending before it began; it is 3:30 to 4:30 now). One beginning before the gap keeps its clock times."""
+    ending before it began; it is 3:30 to 4:30 now). One beginning before the gap keeps its clock times, and so do
+    whole days (23 Dec, the audit: where the clocks skip midnight, that day's all-day event went on to 1am the next)."""
     start_utc, end_utc = to_utc(start, tz), to_utc(end, tz)
-    if to_local(start_utc, tz) != start and end > start:
+    whole_days = start == local_midnight(start.date()) and end == local_midnight(end.date())
+    if to_local(start_utc, tz) != start and end > start and not whole_days:
         end_utc = start_utc + (end - start) // timedelta(minutes=1)
     return start_utc, end_utc
 
@@ -186,10 +188,35 @@ def all_day_dates(start_utc: int, end_utc: int | None, tz: str) -> tuple[date, d
     27th, in Thursday's brief under "Fixed today")."""
     if end_utc is None:
         return None
-    start, end = to_local(start_utc, tz), to_local(end_utc, tz)
-    if start.hour or start.minute or end.hour or end.minute or end <= start:
+    start, end = begins_day(start_utc, tz), begins_day(end_utc, tz)
+    if start is None or end is None or end <= start:
         return None
-    return start.date(), end.date() - timedelta(days=1)
+    return start, end - timedelta(days=1)
+
+
+def begins_day(minutes: int, tz: str) -> date | None:
+    """The date a moment begins, if it does: midnight, or 1am the one day a year the clocks skip midnight (Santiago,
+    Cairo, Beirut; 23 Dec, the audit: that day's all-day events were timed ones from 1am)."""
+    local = to_local(minutes, tz)
+    if (local.hour or local.minute) and minutes != to_utc(local_midnight(local.date()), tz):
+        return None
+    return local.date()
+
+
+def event_local(start_utc: int, end_utc: int, tz: str) -> tuple[str, str]:
+    """An event's start and end on your clock as the pages and the phone read them: an all-day one from midnight to
+    midnight, whatever the clocks do that night."""
+    if (dates := all_day_dates(start_utc, end_utc, tz)) is not None:
+        return f"{dates[0]}T00:00", f"{dates[1] + timedelta(days=1)}T00:00"
+    return format_local(to_local(start_utc, tz)), format_local(to_local(end_utc, tz))
+
+
+def lasts(start_utc: int, end_utc: int, tz: str) -> int:
+    """An event's length in minutes for a repeat's other times: whole days are 24 hours each, whichever day the clocks
+    change (23 Dec: a whole-day repeat begun on 1 Nov lasted 25 hours every week)."""
+    if (dates := all_day_dates(start_utc, end_utc, tz)) is not None:
+        return ((dates[1] - dates[0]).days + 1) * 24 * 60
+    return end_utc - start_utc
 
 
 def event_on_day(start_utc: int, end_utc: int | None, day: date, tz: str, day_start: int) -> bool:

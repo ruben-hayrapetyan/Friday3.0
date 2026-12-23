@@ -31,6 +31,9 @@ export function splitCount(every: string): { base: string; count: number | null;
   }
 }
 
+/** "10 times", and "1 time" (23 Dec, the audit: "1 times"). */
+export const timesSaid = (n: number) => (n === 1 ? "1 time" : `${n} times`)
+
 /** The rule ending after `count` times, or on `until`'s day (its time that day kept), or never. */
 export function withCount(base: string, count: number | null, until: string | null = null): string {
   if (!base.startsWith("rrule:")) return base
@@ -66,7 +69,7 @@ export function repeatChoices(start: string): { value: string; label: string }[]
 export function sayRepeat(every: string | null, start: string): string {
   if (!every) return "Doesn't repeat"
   const { base, count, until } = splitCount(every)
-  const end = count ? `, ${count} times` : until ? `, until ${monthDay(until)}` : ""
+  const end = count ? `, ${timesSaid(count)}` : until ? `, until ${monthDay(until)}` : ""
   const known = repeatChoices(start).find((c) => c.value === base)
   if (known) return known.label + end
   const days = daysIn(base)

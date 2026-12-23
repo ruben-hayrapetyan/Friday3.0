@@ -1,0 +1,320 @@
+import AppKit
+import Foundation
+import ServiceManagement
+
+// The app around the page (23 Dec, the audit): which data it opens, its server started, stopped and moved, links that
+// add a to-do, the menu bar's timer, the menus, updates and downloads. Nothing here opens a window, asks macOS for
+// anything or reaches your Friday: the servers are made up here, on spare ports.
+
+/// A server of nobody's that answers every request with `status` and `body`, writing each request to `log`.
+func answering(_ port: Int, _ status: Int, _ body: String, log: URL) -> Process {
+    holding(port, as: "answers", script: """
+    #!/usr/bin/env python3
+    import sys
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class Answer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            said = self.rfile.read(int(self.headers["content-length"])).decode()
+            with open("\(log.path)", "a") as f:
+                f.write(self.path + " " + (self.headers["Idempotency-Key"] or "-") + " " + said + "\\n")
+            self.send_response(\(status))
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'\(body)')
+        def log_message(self, *a): pass
+    HTTPServer(("127.0.0.1", int(sys.argv[1])), Answer).serve_forever()
+    """)
+}
+
+func appTests() {
+    serverTests()
+    linkTests()
+    menuBarTests()
+    windowTests()
+    saveTests()
+}
+
+func serverTests() {
+    let home = URL(fileURLWithPath: "/Users/someone")
+    let old = "/Users/someone/.local/share/friday", support = "/Users/someone/Library/Application Support/Friday"
+    let both: (String) -> Bool = { [old + "/friday.db", support + "/friday.db"].contains($0) }
+    let place = { (last: String?, written: [String: Double], exists: @escaping (String) -> Bool) -> String in
+        let launcher = Server.Launcher(executable: home, settings: Server.dataPlace(
+            home: home, exists: exists, last: last, written: { written[$0].map { Date(timeIntervalSince1970: $0) } }))
+        return Server.dataFolder(launcher, home: home)
+    }
+
+    test("Friday opens the data it opened last, whatever else is made beside it (23 Dec)") {
+        // running `fridayd init` once, or choosing a fridayd, made a second, empty place, and it won from then on
+        check(place(support, [old: 200, support: 100], both) == support, "last used Application Support: still there")
+        check(place(old, [old: 100, support: 200], both) == old, "last used ~/.local/share: still there")
+        check(place(nil, [old: 100, support: 200], both) == support, "nothing remembered: the one written to last")
+        check(place(nil, [old: 200, support: 100], both) == old, "either way round")
+        check(place(nil, [:], both) == old, "neither says when: where it was before")
+        let onlyOld: (String) -> Bool = { $0 == old + "/friday.db" }
+        check(place(support, [:], onlyOld) == old, "the last one's gone and the other holds data: never opened empty")
+        check(place(support, [:], { _ in false }) == support, "none yet: Application Support")
+        check(place("/somewhere/else", [old: 100, support: 200], both) == support, "a folder that isn't one of the two: not taken")
+        check(Server.dataPlace(home: home, exists: both, last: support)["FRIDAY_CONFIG"] == support + "/friday.toml",
+              "its friday.toml beside it")
+    }
+
+    test("a fridayd of your own opens the same data as the app's (23 Dec)") {
+        let run = { (chosen: String?, bundled: URL?) in
+            Server.launcher(chosen: chosen, bundled: bundled, home: home, isExecutable: { _ in true }, exists: both, last: support)
+        }
+        let own = run(nil, URL(fileURLWithPath: "/app/python3.12")), chosen = run("/opt/fridayd", nil), found = run(nil, nil)
+        check(own?.settings["FRIDAY_DATA_DIR"] == support, "the app's own")
+        check(chosen?.executable.path == "/opt/fridayd" && chosen?.settings["FRIDAY_DATA_DIR"] == support
+              && chosen?.settings["FRIDAY_CONFIG"] == support + "/friday.toml", "the one you chose: \(String(describing: chosen))")
+        check(found?.settings["FRIDAY_DATA_DIR"] == support, "one in the usual places")
+        check(chosen?.bundled == false && chosen?.settings.count == 2, "and nothing else of the app's own Python")
+    }
+
+    test("a server left running after Friday was force quit is stopped too, this build's as another's (23 Dec)") {
+        // it was used, but not Friday's to stop on Quit or to start again when it stopped
+        let left: [String: Any] = ["server_build": "mine", "server_orphan": true, "server_pid": 4242]
+        check(Server.leftover(left, mine: "mine") == 4242, "stopped, and a fresh one started")
+        check(Server.leftover(left.merging(["server_orphan": false]) { $1 }, mine: "mine") == nil, "its app still open: used")
+        check(Server.leftover(["server_orphan": true, "server_pid": 4242], mine: "mine") == nil, "started by hand: used")
+    }
+
+    test("an app without its server says to reinstall it, and names no page that isn't there (23 Dec)") {
+        check(!Server.missing.contains("Mac app") && Server.missing.contains("Reinstall Friday from friday-scheduler.com"),
+              Server.missing)
+        check(Server.missing.contains("Settings…"), "and for your own server, the button below it")
+    }
+
+    test("a port held by something this Mac won't show is waited for, then left to it (23 Dec)") {
+        // a system service or another account's program: lsof lists none of it, so Friday tried the same port for ever
+        var asked = 0, paused = 0
+        let taken = waited {
+            await PortChoice.room(on: 8765, answers: { asked += 1; return false }, pause: { paused += 1 },
+                                  isFree: { _ in false }, holders: { _ in [] }, arguments: { _ in "" }, stop: { _, _ in })
+        }
+        check(taken == .taken(nil), "someone else's: \(taken)")
+        check(asked >= 3 && paused >= 3, "after a few seconds, in case it's a Friday just quit: \(asked) \(paused)")
+        var tries = 0
+        let quit = waited {
+            await PortChoice.room(on: 8765, answers: { false }, pause: { tries += 1 }, isFree: { _ in tries >= 2 },
+                                  holders: { _ in [] }, arguments: { _ in "" }, stop: { _, _ in })
+        }
+        check(quit == .free && tries == 2, "a Friday just quit lets go of it: \(quit) after \(tries)")
+    }
+
+    test("a taken port, otherwise as before: Friday's own answer, a stuck Friday stopped, another app left alone") {
+        let anki = PortChoice.Holder(pid: 7, command: "AnkiConnect"), stuck = PortChoice.Holder(pid: 9, command: "python3.12")
+        var stopped: [Int32] = []
+        let room = { (holders: [PortChoice.Holder], answers: Bool) in
+            waited {
+                await PortChoice.room(on: 8765, answers: { answers }, pause: {}, isFree: { _ in stopped == [9] },
+                                      holders: { _ in holders }, arguments: { $0 == 9 ? "python3.12 -m friday.server.main serve" : "anki" },
+                                      stop: { pid, _ in stopped.append(pid) })
+            }
+        }
+        check(room([anki], true) == .answers, "Friday after all")
+        check(room([anki], false) == .taken(anki) && stopped.isEmpty, "Anki's: named, never stopped")
+        check(room([stuck], false) == .free && stopped == [9], "a Friday that doesn't answer: stopped")
+        check(room([stuck], false) == .free && stopped == [9], "free: nothing to do")
+    }
+
+    test("Try again shows at once that it's trying, and asks the Mac about the port beside the window (23 Dec)") {
+        let source = (try? String(contentsOfFile: "Sources/Server.swift", encoding: .utf8)) ?? ""
+        let run = source.components(separatedBy: "func ensureRunning(").last ?? ""
+        let says = run.range(of: "state = .starting")?.lowerBound, asks = run.range(of: "await ")?.lowerBound
+        check(says != nil && asks != nil && says! < asks!, "before anything is waited for")
+        // a stuck server is stopped by PortChoice.room; one left over is made to stop, not only asked: one slow to go
+        // answered as it went, was used, and left Friday with no server of its own
+        let stops = source.components(separatedBy: "PortChoice.stop(")
+        check(stops.count == 2 && stops[0].hasSuffix("Task.detached { "), "waited for off the main thread")
+    }
+
+    test("a command counts as taken only when it's answered 200 (23 Dec)") {
+        for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
+            let port = sparePort(), log = scratch().appendingPathComponent("log")
+            let server = answering(port, status, body, log: log)
+            defer { server.terminate(); server.waitUntilExit() }
+            let base = URL(string: "http://127.0.0.1:\(port)/")!
+            check(waited { await Server.took("mac_sync", ["a": 1], base: base) } == taken, "\(status)")
+            let answer = waited { await Server.send("add", ["text": "x"], key: "once", base: base) }
+            check(answer?.status == status, "its status is told: \(String(describing: answer?.status))")
+            let said = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            check(said.contains("/api/c/mac_sync - ") && said.contains("/api/c/add once "), "the key goes with it: \(said)")
+        }
+        let nobody = URL(string: "http://127.0.0.1:\(sparePort())/")!
+        check(!waited { await Server.took("mac_sync", [:], base: nobody) }, "no answer")
+    }
+}
+
+func linkTests() {
+    /// A link's to-do sent to a server that answers so, one after another (the last again and again).
+    func add(_ states: [Server.State], _ answers: [(Int, [String: Any])?]) -> (why: String?, keys: [String], waited: Int) {
+        var states = states, answers = answers, keys: [String] = [], pauses = 0
+        let why = waited {
+            await AddLink.send("read ch. 4", state: { states.count > 1 ? states.removeFirst() : states[0] },
+                               pause: { pauses += 1 }) { key in
+                keys.append(key)
+                return (answers.count > 1 ? answers.removeFirst() : answers[0]).map { ($0.0, $0.1) }
+            }
+        }
+        return (why, keys, pauses)
+    }
+    let added: (Int, [String: Any]) = (200, ["result": ["id": 7]])
+
+    test("a link's to-do waits as long as Friday takes to start (23 Dec)") {
+        let slow = add(Array(repeating: .starting, count: 100) + [.ready], [added])
+        check(slow.why == nil && slow.keys.count == 1, "sent once it's ready, however long: \(slow.keys.count)")
+        let never = add([.starting, .starting, .failed("no")], [added])
+        check(never.keys.isEmpty && never.why?.contains("read ch. 4") == true, "never started: said, not dropped: \(never.why ?? "nil")")
+    }
+
+    test("a link's to-do Friday refuses is said, with the reason (23 Dec: it was lost without a word)") {
+        let refused = add([.ready], [(422, ["field": "after", "message": "after: no item called 'nothing'"])])
+        check(refused.why == "“read ch. 4” wasn't added. No item called 'nothing'", refused.why ?? "nothing said")
+        check(refused.keys.count == 1, "a refusal is an answer: not asked again")
+        let broken = add([.ready], [(500, ["message": "Something went wrong inside Friday"]), added])
+        check(broken.why == nil && broken.keys.count == 2, "a failure is tried again")
+        let gone = add([.ready], [nil])
+        check(gone.why?.contains("read ch. 4") == true && (2 ... 20).contains(gone.keys.count), "never answered: said, after a few tries")
+        check(add([.ready], [(200, [:]), added]).keys.count == 2, "an answer without a result isn't one")
+    }
+
+    test("a link's to-do is added once, however slow the answer (23 Dec: up to twenty copies)") {
+        let slow = add([.ready], [nil, nil, added])
+        check(slow.why == nil && slow.keys.count == 3 && Set(slow.keys).count == 1, "every try is the same one: \(slow.keys)")
+        check(add([.ready], [added]).keys != add([.ready], [added]).keys, "another link is another to-do")
+    }
+
+    test("the to-do that wasn't added goes back to the add box, with the reason (23 Dec)") {
+        check(detail(.notAdded("due fri", why: "“due fri” wasn't added. Give it a title"))
+              == ["action": "newTodo", "argument": "due fri", "why": "“due fri” wasn't added. Give it a title"],
+              String(describing: detail(.notAdded("due fri", why: "x"))))
+    }
+}
+
+func menuBarTests() {
+    let timer: [String: Any] = ["item_id": 7, "title": "Essay", "elapsed_s": 60]
+    let essay: [String: Any] = ["title": "Essay", "amount": "estimate", "done_min": 30, "remaining_min": 90]
+    let was = MenuBarTimer.Shown(id: 7, title: "Essay", elapsed: 55, before: 30, length: 120)
+    let look = { (status: [String: Any]?, item: [String: Any]?, was: MenuBarTimer.Shown?) in
+        MenuBarTimer.look(on: true, status: status, item: item, was: was)
+    }
+
+    test("the menu bar's timer stays while the server is slow to answer, and goes when nothing is timed (23 Dec)") {
+        check(look(nil, nil, was) == .keep, "no answer: as it is, its menu open or not")
+        check(look(["timer": NSNull()], nil, was) == .hide && look([:], nil, was) == .hide, "nothing timed")
+        check(MenuBarTimer.look(on: false, status: nil, item: nil, was: was) == .hide, "switched off in Settings, answer or none")
+        check(look(["timer": timer], essay, nil) == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120)), "shown")
+        check(look(["timer": timer], nil, was) == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120)),
+              "only its item slow: its title from the timer, its ring as it was")
+        check(look(["timer": timer.merging(["item_id": 8, "title": "Reading"]) { $1 }], nil, was)
+              == .show(.init(id: 8, title: "Reading", elapsed: 60)), "another item: not the last one's ring")
+    }
+
+    test("Pause and Done in the menu bar are for the timer it names (23 Dec)") {
+        // you switch to Reading on your phone; for five seconds the menu still says Essay, and Done marked Reading done
+        check(MenuBarTimer.stopping(was, done: true) as NSDictionary == ["id": 7, "done": true], "done")
+        check(MenuBarTimer.stopping(was, done: false) as NSDictionary == ["id": 7], "pause")
+        check(MenuBarTimer.stopping(nil, done: false).isEmpty, "none known: the last started, as before")
+    }
+
+    test("the menu bar says when more is timed beside it (23 Dec)") {
+        let two = look(["timer": timer, "alongside": [["item_id": 8], ["item_id": 9]]], essay, nil)
+        check(two == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120, more: 2)), "\(two)")
+        check(MenuBarTimer.label(title: "Essay", seconds: 62, more: 2) == "● Essay 1:02 +2", MenuBarTimer.label(title: "Essay", seconds: 62, more: 2))
+        check(MenuBarTimer.words(title: "Essay", seconds: 62, more: 1) == "Essay 1:02 +1", "beside the ring")
+        check(MenuBarTimer.label(title: "Essay", seconds: 62, more: 0) == "● Essay 1:02", "alone: as before")
+    }
+}
+
+func windowTests() {
+    test("the Mac's widgets are redrawn when what they show changes, not each minute of a timer (23 Dec)") {
+        let timer: [String: Any] = ["item_id": 7, "title": "Essay", "started": "2026-12-09T14:59", "minutes": 1, "elapsed_s": 60]
+        let snapshot: [String: Any] = ["made": "2026-12-09T15:00", "now": ["timer_minutes": 1, "gap_minutes": 30], "badge": 2,
+                                       "timer": timer, "alongside": [timer.merging(["item_id": 8]) { $1 }]]
+        let later = { (timer: [String: Any], change: [String: Any]) in
+            snapshot.merging(["made": "2026-12-09T15:01", "now": ["timer_minutes": 2, "gap_minutes": 29], "timer": timer,
+                              "alongside": [timer.merging(["item_id": 8]) { $1 }]]) { $1 }.merging(change) { $1 }
+        }
+        let ticked = timer.merging(["minutes": 2, "elapsed_s": 120]) { $1 }
+        guard let first = GlanceWriter.packed(snapshot, after: nil) else { return check(false, "the first: left") }
+        check(GlanceWriter.packed(later(ticked, [:]), after: first.steady) == nil, "a minute on, timing: nothing to redraw")
+        check(GlanceWriter.packed(later(ticked, ["timer": NSNull()]), after: first.steady) != nil, "stopped: redrawn")
+        check(GlanceWriter.packed(later(ticked.merging(["started": "2026-12-09T14:30"]) { $1 }, [:]), after: first.steady) != nil,
+              "started earlier, you said: redrawn")
+        check(GlanceWriter.packed(later(ticked, ["alongside": []]), after: first.steady) != nil, "one less beside it: redrawn")
+        check(GlanceWriter.packed(later(ticked, ["plan": ["blocks": [1]]]), after: first.steady) != nil, "a new plan: redrawn")
+        let unsaid: [String: Any] = ["timer": ["item_id": 7, "elapsed_s": 60]]
+        check(GlanceWriter.drawn(unsaid) != GlanceWriter.drawn(["timer": ["item_id": 7, "elapsed_s": 600]]),
+              "with no start said, its count is all there is to draw it from")
+    }
+
+    test("the window says Friday is starting whenever its server isn't there, not only the first time (23 Dec)") {
+        check(LaunchView.covers(opened: true, state: .starting) && LaunchView.covers(opened: true, state: .looking),
+              "the server stopped and is started again: said, not an empty window")
+        check(LaunchView.covers(opened: false, state: .ready), "ready, the page still drawing")
+        check(!LaunchView.covers(opened: true, state: .ready), "open: the page")
+        let source = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? ""
+        check(source.contains("LaunchView.covers(opened: opened") && source.contains("if now != .ready { opened = false }"),
+              "and it opens again as it did the first time")
+    }
+
+    test("the menus bring Friday's window back, and name no AI you may not have (23 Dec)") {
+        let source = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        let menus = source.components(separatedBy: "struct FridayMenus").last?.components(separatedBy: "struct MacSettings").first ?? ""
+        check(!menus.isEmpty && !menus.contains("Page.shared.send"), "every page action goes through the window being shown")
+        check(source.contains("FridayMenus { app.show(then: $0) }"), "by the app's own show")
+        check(menus.contains(#""Ask the AI…""#) && !menus.contains("Claude…"), "the AI you chose, whichever")
+    }
+
+    test("Open at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
+        let denied = NSError(domain: "SMAppServiceErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Operation not permitted"])
+        check(LoginItem.why(wanted: true, status: .enabled, error: nil) == nil, "on: nothing to say")
+        check(LoginItem.why(wanted: false, status: .notRegistered, error: nil) == nil, "off")
+        let off = LoginItem.why(wanted: true, status: .requiresApproval, error: denied) ?? ""
+        check(off.contains("System Settings → General → Login Items"), "switched off there: where: \(off)")
+        let refused = LoginItem.why(wanted: true, status: .notFound, error: denied) ?? ""
+        check(refused.contains("Operation not permitted"), "anything else, in macOS's words: \(refused)")
+        check(LoginItem.why(wanted: false, status: .enabled, error: denied)?.isEmpty == false, "and when it won't go off")
+    }
+}
+
+func saveTests() {
+    test("an update waiting for you to quit is dropped when the page says none is (23 Dec)") {
+        let cache = URL(fileURLWithPath: "/Users/someone/Library/Caches/Friday/updates")
+        let app = URL(fileURLWithPath: "/Users/someone/Library/Caches/Friday/updates/Friday.app")
+        check(Updater.asked(["update": "none"], cache: cache) == .drop, "no longer a test user: it doesn't go in")
+        check(Updater.asked(["update": "atQuit", "app": app.path], cache: cache) == .atQuit(app), "when you quit")
+        check(Updater.asked(["update": "install", "app": app.path], cache: cache) == .install(app), "now")
+        check(Updater.asked(["update": "install", "app": "/tmp/Friday.app"], cache: cache) == nil, "never another app")
+        check(Updater.asked(["update": "install"], cache: cache) == nil && Updater.asked([:], cache: cache) == nil, "nothing said")
+        let source = (try? String(contentsOfFile: "Sources/Updater.swift", encoding: .utf8)) ?? ""
+        check(source.contains("case .drop: atQuit = nil"), "and forgotten")
+    }
+
+    test("a backup that couldn't be made isn't saved as one, and yours stays (23 Dec)") {
+        let answered = { (status: Int) in
+            HTTPURLResponse(url: URL(string: "http://127.0.0.1:1/api/backup")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        }
+        check(Downloads.refused(answered(500)) && Downloads.refused(answered(422)), "the server's error is no backup")
+        check(!Downloads.refused(answered(200)), "a backup is")
+
+        let folder = scratch(), chosen = folder.appendingPathComponent("friday.db")
+        try? "yesterday's".write(to: chosen, atomically: true, encoding: .utf8)
+        guard let beside = Downloads.folder(for: chosen) else { return check(false, "somewhere to write it") }
+        check(beside.path != folder.path, "written apart from it while it comes: \(beside.path)")
+        try? Downloads.keep(beside.appendingPathComponent("never came"), at: chosen)
+        check((try? String(contentsOf: chosen, encoding: .utf8)) == "yesterday's", "broken off: yesterday's is still there")
+        let came = beside.appendingPathComponent("friday.db.part")
+        try? "today's".write(to: came, atomically: true, encoding: .utf8)
+        try? Downloads.keep(came, at: chosen)
+        check((try? String(contentsOf: chosen, encoding: .utf8)) == "today's", "whole: in its place")
+        check(!FileManager.default.fileExists(atPath: came.path), "and moved, not copied")
+        let fresh = folder.appendingPathComponent("new.db"), again = beside.appendingPathComponent("again")
+        try? "new".write(to: again, atomically: true, encoding: .utf8)
+        try? Downloads.keep(again, at: fresh)
+        check((try? String(contentsOf: fresh, encoding: .utf8)) == "new", "a name that wasn't there")
+        Downloads.clear(again)
+        check(!FileManager.default.fileExists(atPath: beside.path), "nothing left beside it")
+    }
+}

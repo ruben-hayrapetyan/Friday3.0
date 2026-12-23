@@ -32,8 +32,10 @@ def add(friday: Friday, title: str, **fields: Any) -> int:
     return friday.c("add", title=title, **fields)["item"]["id"]
 
 
-def groups(friday: Friday, key: str) -> list[dict]:
-    return [g for g in friday.q("duplicates")["groups"] if g["key"] == key]
+def groups(friday: Friday, words: str) -> list[dict]:
+    """The sets of copies of those words. A key is the words, and the set's first task too when other tasks have the
+    same words (23 Dec: two courses' "HW 5" had one key between them)."""
+    return [g for g in friday.q("duplicates")["groups"] if g["key"].split(":")[0] == words]
 
 
 def item(friday: Friday, item_id: int) -> dict:

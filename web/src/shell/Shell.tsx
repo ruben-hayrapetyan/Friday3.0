@@ -47,6 +47,7 @@ import { UpdateDialogs } from "@/updates/UpdateDialogs"
 import { Icon } from "@/components/fr/controls"
 import { nowMin } from "@/hooks/useClock"
 import { Sidebar } from "./Sidebar"
+import { SlidOut } from "./SlidOut"
 import { closes, type Opener, wasInFront } from "./toggles"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { BreakDialog } from "@/breaks/BreakDialog"
@@ -98,14 +99,9 @@ export function Shell() {
           </button>
         )}
         {narrow && navOpen && (
-          <>
-            <div onClick={() => setNavOpen(false)} style={{ position: "absolute", inset: 0, zIndex: 30, background: "color-mix(in srgb, #000 40%, transparent)" }} />
-            {/* picking anything in it is done with it, a page you're on or a day too (23 Dec, the audit: it closed only
-                when the page changed, and stayed over what you asked for) */}
-            <div className="fr-float" onClick={(e) => (e.target as HTMLElement).closest("a, [data-pick]") && setNavOpen(false)} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `min(${SIDEBAR + 32}px, 86vw)`, zIndex: 31, display: "flex", borderRadius: 0 }}>
-              <Sidebar onClose={() => setNavOpen(false)} />
-            </div>
-          </>
+          <SlidOut width={`min(${SIDEBAR + 32}px, 86vw)`} onClose={() => setNavOpen(false)}>
+            <Sidebar onClose={() => setNavOpen(false)} />
+          </SlidOut>
         )}
         <main style={{ display: "grid", gridTemplateRows: "minmax(60px, auto) minmax(0,1fr)", minHeight: 0, minWidth: 0 }}>
           <ErrorBoundary resetKey={location.pathname}>
@@ -232,7 +228,8 @@ function useHostActions() {
         toPlan()
         return setEvent(draftAt(nextHour(nowMin())))
       case "newTodo":
-        return location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd()
+        if (request.why) toast({ message: request.why, tone: "error" })
+        return location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd(request.argument)
       case "search":
         return setDialog(again("search") ? null : "search")
       case "ask":

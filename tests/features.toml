@@ -192,7 +192,7 @@ pages = []
 [[feature]]
 id = "mac_plan"
 name = "The plan for the Mac app"
-commands = ["mac_plan"]
+commands = ["mac_plan", "mac_plan_report"]
 pages = []
 
 [[feature]]

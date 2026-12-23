@@ -21,7 +21,7 @@ import { addDays, fromMin, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { allOf, changedOf, refreshedDraft, restaged, saidTimes, withAllDay, withEnd } from "./eventDraft"
 import { CUSTOM, dayOf, daysIn, LETTERS, movedRule, onDays, RRULE_DAYS, repeatChoices, sayRepeat, splitCount, withCount } from "./repeats"
-import { EndsChoice } from "./EndsChoice"
+import { EndsChoice, endOf } from "./EndsChoice"
 import { type EventDraft, useShell } from "./ShellContext"
 import { useSeriesRow } from "@/settings/Repeating"
 import { TimeInput } from "@/components/fr/TimeInput"
@@ -468,7 +468,7 @@ function SeriesEnds({ seriesId, calendar, saves }: { seriesId: number; calendar:
     <>
       <Row label="Ends">
         <EndsChoice
-          end={{ last: row.ends ?? null, times: row.external ? null : splitCount(`rrule:${row.rule}`).count }}
+          end={endOf(row)}
           left={row.left}
           today={today}
           next={row.next}

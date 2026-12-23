@@ -142,3 +142,41 @@ def test_the_same_name_for_two_courses_or_two_days_isnt_a_copy(app: App) -> None
     undated = task("Hw 12", area="CHEM 2090")
     groups = app.do("duplicates")["groups"]
     assert [[i["id"] for i in g["items"]] for g in groups] == [[chem, untagged, undated]]
+
+
+def test_steps_of_two_projects_arent_copies_nor_a_step_of_a_to_do(app: App) -> None:
+    """23 Dec, the audit: "Outline" and "Draft" in the History essay and in the Psych essay were offered as copies, and
+    "Keep one of each" took a step out of one of them."""
+    history, psych = add(app, "History essay"), add(app, "Psych essay")
+    steps = [add(app, title, parent_id=p) for p in (history, psych) for title in ("Outline", "Draft")]
+    add(app, "Outline")
+    assert app.do("duplicates")["groups"] == []
+    second = add(app, "outline")  # two loose ones are copies still, without the steps
+    [group] = app.do("duplicates")["groups"]
+    assert second in {i["id"] for i in group["items"]} and not {i["id"] for i in group["items"]} & set(steps)
+
+
+def two_courses(app: App) -> tuple[list[int], list[int]]:
+    """ "HW 5" twice for each of two courses: each deadline is on two calendars."""
+    chem, math = ([add(app, "HW 5", area=tag) for _ in range(2)] for tag in ("CHEM 2090", "MATH 1920"))
+    return chem, math
+
+
+def test_two_sets_of_copies_with_one_title_are_told_apart(app: App) -> None:
+    """23 Dec, the audit: both had the key "homework 5", so the Inbox opened the first for either, hid both once one was
+    answered, and "Keep one of each" sent both sets with the first's kept one: MATH's homework was gone."""
+    chem, math = two_courses(app)
+    groups = app.do("duplicates")["groups"]
+    assert [[i["id"] for i in g["items"]] for g in groups] == [chem, math]
+    keys = [g["key"] for g in groups]
+    assert len(set(keys)) == 2 and all(k.startswith("homework 5") for k in keys)
+    app.do("duplicates_merge", groups=[{"keep": chem[0], "drop": chem[1:]}])
+    assert [g["key"] for g in app.do("duplicates")["groups"]] == keys[1:]  # the other's stays its own once answered
+
+
+def test_what_isnt_a_copy_of_the_kept_one_is_never_taken_off(app: App) -> None:
+    """The same slip from a page open since before: refused whole, with nothing changed."""
+    chem, math = two_courses(app)
+    with pytest.raises(FieldError, match="isn't a copy of"):
+        app.do("duplicates_merge", groups=[{"keep": chem[0], "drop": chem[1:]}, {"keep": chem[0], "drop": math}])
+    assert {app.do("item", id=i)["item"]["status"] for i in (*chem, *math)} == {"todo"}

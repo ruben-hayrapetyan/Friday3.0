@@ -36,7 +36,7 @@ final class RemindersBridge {
         guard await allowed() else {
             // said on the box, again every ten minutes in case the box was cleared
             if lastDenied.map({ Date().timeIntervalSince($0) > 600 }) ?? true,
-               await Server.post("reminders_sync", ["denied": true]) != nil {
+               await Server.took("reminders_sync", ["denied": true]) {
                 lastDenied = Date()
             }
             return
@@ -84,25 +84,29 @@ final class RemindersBridge {
     private func send() async {
         let lists = store.calendars(for: .reminder)
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: lists)
-        let open: [[String: Any]] = await withCheckedContinuation { done in
-            store.fetchReminders(matching: predicate) { found in
-                done.resume(returning: (found ?? []).map(RemindersPayload.reminder))
-            }
+        let read: [String: Any]? = await withCheckedContinuation { done in
+            store.fetchReminders(matching: predicate) { done.resume(returning: RemindersPayload.body(found: $0, lists: lists)) }
         }
-        let body = RemindersPayload.body(reminders: open, lists: lists)
+        guard let body = read else { return }  // it couldn't be read now: at the next change, or in ten minutes
         let now = Date()
         // the same as last time, within the hour: nothing to say
         // The body itself, not its hashValue: Data's hash reads only its length and first 80 bytes, which are the
         // same header here, so an event moved an hour counted as nothing changed (audit, 12 Nov).
         let sent = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
         if let lastSent, MacPayload.unchanged(sent, since: lastSent, now: now) { return }
-        if await Server.post("reminders_sync", body) != nil { lastSent = (sent, now) }
+        if await Server.took("reminders_sync", body) { lastSent = (sent, now) }
     }
 }
 
 /// What `reminders_sync` takes for one reminder (api/commands.py MacReminder) and for your lists (MacList). A list is
 /// known by its calendarIdentifier, which stays when you rename it, so the switch you set for it in Settings stays too.
 enum RemindersPayload {
+    /// What EventKit found, to send; nil when it found nothing out (23 Dec, the audit: sent as no reminders at all, it
+    /// marked every one of them done in Friday).
+    static func body(found: [EKReminder]?, lists: [EKCalendar]) -> [String: Any]? {
+        found.map { body(reminders: $0.map(reminder), lists: lists) }
+    }
+
     static func body(reminders: [[String: Any]], lists: [EKCalendar]) -> [String: Any] {
         ["reminders": reminders, "lists": lists.map(list)]
     }

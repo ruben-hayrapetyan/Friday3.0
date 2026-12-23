@@ -9,7 +9,7 @@ import { useShell } from "@/shell/ShellContext"
 import { Seg } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings } from "@/hooks/queries"
-import { headline, lookedAgo, newest, pastedInvite, testCode, testUserLine, type UpdateStatus, useUpdateAct, useUpdates } from "@/updates/updates"
+import { dropSwap, headline, lookedAgo, macMessage, newest, pastedInvite, testCode, testUserLine, type UpdateStatus, useUpdateAct, useUpdates } from "@/updates/updates"
 import { Field, SectionHead } from "./SettingsPage"
 
 const RESTART = [
@@ -73,7 +73,9 @@ function TestUserField({ status }: { status: UpdateStatus }) {
   const leave = async () => {
     setAsking(false)
     const had = user?.device ? null : user?.code
-    if (!(await act("update_test_leave"))) return
+    const left = await act("update_test_leave")
+    if (!left) return
+    if (!macMessage(left)) dropSwap()
     // a code joins again; this Mac's own key doesn't (it takes a new invite), so leaving with one was asked first
     toast({ message: "You're no longer a test user. You keep the version you have.", action: had ? { label: "Undo", run: () => void act("update_test_join", { code: had }) } : undefined })
   }
