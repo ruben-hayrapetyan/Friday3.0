@@ -274,6 +274,13 @@ def test_an_account_removed_while_its_calendars_are_listed_stays_removed(
     assert {s["name"]: s["enabled"] for s in app.table("sources") if s["kind"] == "gcal"} == {"Classes": 1}
 
 
+def test_the_demos_stand_in_account_has_no_token_and_is_read_all_the_same(app: App, tmp_path: Path) -> None:
+    """Taken for removed, the demo's calendars all left the list (23 Dec, seen in the web's tests)."""
+    app.do("settings_set", key="gcal", value={"read": ["Classes"], "trusted": ["Classes"]})
+    read(app, {SCHOOL: school()}, folder=tmp_path)
+    assert fixed(app) == ["CS 1110 Lecture"]
+
+
 def test_mail_of_an_account_removed_while_mail_is_read_stays_off(
     app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

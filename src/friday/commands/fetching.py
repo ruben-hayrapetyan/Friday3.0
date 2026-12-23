@@ -193,10 +193,11 @@ def read_calendars(
     """The calendars you switched on (`gcal.read` only picks the first ones), each through its own account, from
     yesterday as far ahead as the allocator plans: a paper due in five weeks on Canvas is paced from now, not found
     two weeks before it's due."""
+    connected = google_auth.tokens(folder) if folder is not None else {}
     listed, services, broken = list_calendars(conn, apis, user_id, folder)
-    if folder is not None:  # an account removed while they were listed stays removed (23 Dec, the audit)
-        there = google_auth.tokens(folder)
-        listed = [c for c in listed if c.get("account", google_auth.LEGACY) in there]
+    if connected:  # an account removed while they were listed stays removed (23 Dec, the audit)
+        gone = connected.keys() - google_auth.tokens(folder).keys()
+        listed = [c for c in listed if c.get("account", google_auth.LEGACY) not in gone]
     kv_set(conn, "google_calendars", listed, user_id)
     seed_calendars(conn, settings["gcal"], listed, user_id, now_utc)
     owners = {c["id"]: c.get("account", google_auth.LEGACY) for c in listed}
