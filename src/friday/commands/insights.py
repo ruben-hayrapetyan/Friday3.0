@@ -47,7 +47,9 @@ def insights(ctx: Ctx, inp: InsightsInput) -> InsightsOut:
         weeks=inp.weeks,
         done=len(done),
         timed=len(timed),
-        hours=round(sum(r["actual_minutes"] for r in timed) / 60, 1),
+        # all you recorded, finished or not, as the map beside it shows (23 Dec, the audit: "0 h of work recorded" by a
+        # map of three hours on a thesis not finished yet)
+        hours=round(sum(minutes for _, _, _, minutes in recorded(ctx, since)) / 60, 1),
         estimate_ratio=round(statistics.median(all_ratios), 2) if all_ratios else None,
         by_kind=[accuracy(kind, xs) for kind, xs in sorted(ratios.items(), key=lambda kv: -len(kv[1]))],
         heat=heat,
@@ -68,6 +70,26 @@ def accuracy(kind: str, ratios: list[float]) -> KindAccuracy:
     )
 
 
+def recorded(ctx: Ctx, since: str) -> list[tuple[int, int, str, int]]:
+    """Every sitting of work recorded since: its start and end, the zone it was recorded in, and its minutes. Not meals
+    or habits, nor on a break. The hours said and the map drawn both read it."""
+    on_break = on_a_break(ctx.conn, ctx.user_id, ctx.settings)
+    out = []
+    for r in rows(
+        ctx.conn,
+        "SELECT p.start_utc, p.end_utc, p.minutes, p.created_utc FROM progress p JOIN items i ON i.id = p.item_id "
+        "WHERE p.user_id = ? "
+        f"AND p.start_utc >= ? AND p.end_utc IS NOT NULL AND coalesce(i.preset, '') NOT IN {NOT_WORK}",
+        [ctx.user_id, since],
+    ):
+        if on_break(r["start_utc"]):
+            continue
+        at, end = parse_utc(r["start_utc"]), parse_utc(r["end_utc"])
+        zone = ctx.zone_written(r)  # the clock it was recorded on, after a move too (19 Dec)
+        out.append((at, end, zone, r["minutes"] if r["minutes"] is not None else max(0, end - at)))
+    return out
+
+
 def heatmap(ctx: Ctx, since: str) -> tuple[list[list[int]], list[int]]:
     """Minutes of recorded work in each weekday's hours, in local time, added up over the weeks shown. Each real hour
     holds at most 60 (16 Nov: three timers running at once made one hour 3h, "Mon 11pm, 357 min"), and a session counts
@@ -79,22 +101,10 @@ def heatmap(ctx: Ctx, since: str) -> tuple[list[list[int]], list[int]]:
     day_start = minutes_of(ctx.settings["time"].day_start) // 60
     order = [(day_start + i) % 24 for i in range(24)]  # your day's hours, its start first
     hours: dict[tuple[int, int, int], float] = defaultdict(float)  # (local date ordinal, weekday, hour) -> minutes
-    on_break = on_a_break(ctx.conn, ctx.user_id, ctx.settings)
-    for r in rows(
-        ctx.conn,
-        "SELECT p.start_utc, p.end_utc, p.minutes, p.created_utc FROM progress p JOIN items i ON i.id = p.item_id "
-        "WHERE p.user_id = ? "
-        f"AND p.start_utc >= ? AND p.end_utc IS NOT NULL AND coalesce(i.preset, '') NOT IN {NOT_WORK}",
-        [ctx.user_id, since],
-    ):
-        if on_break(r["start_utc"]):
-            continue
-        at, end = parse_utc(r["start_utc"]), parse_utc(r["end_utc"])
-        share = min(1.0, r["minutes"] / (end - at)) if r["minutes"] is not None and end > at else 1.0
+    for at, end, zone, minutes in recorded(ctx, since):
+        share = min(1.0, minutes / (end - at)) if end > at else 1.0
         while at < end:
-            local = to_local(
-                at, ctx.zone_written(r)
-            )  # the hour on the clock it was recorded on, after a move too (19 Dec)
+            local = to_local(at, zone)
             step = min(end - at, 60 - local.minute)
             weekday = (local.weekday() - 1) % 7 if local.hour < day_start else local.weekday()  # the night before's
             hours[(local.toordinal(), weekday, local.hour)] += step * share
