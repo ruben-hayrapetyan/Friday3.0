@@ -1,11 +1,12 @@
 import { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
-import { GHOSTS, refresh, refreshFor, refreshMissed } from "./events"
+import { changeSent, GHOSTS, HOLD_MS, refresh, refreshFor, refreshMissed } from "./events"
 
 describe("server events", () => {
   it("refresh what each changes", () => {
     expect(refreshFor("items.changed")).toEqual(["*"])
     expect(refreshFor("plan.changed")).toEqual(expect.arrayContaining(["plan", "now", "items", "status"]))
+    expect(refreshFor("plan.changed")).toContain("changes") // 23 Dec, the audit: What changed, open while a plan landed, kept the one before
     expect(refreshFor("plan.provisional")).toEqual(["plan"])
     expect(refreshFor("updates.changed")).toEqual(["updates"])
   })
@@ -53,6 +54,40 @@ describe("server events", () => {
       expect(client.getQueryState(["inbox"])?.isInvalidated).toBe(true)
       expect(client.getQueryState(["plan"])?.isInvalidated).toBe(true)
       expect(client.getQueryState(["settings"])?.isInvalidated).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("waits for a change still on its way, whose list the page already shows (23 Dec, the audit)", async () => {
+    // Two to-dos ticked half a second apart: the first one's refresh read the list before the second was saved, and
+    // its tick flicked off and on again
+    vi.useFakeTimers()
+    try {
+      const client = new QueryClient()
+      client.setQueryData(["items"], [], { updatedAt: 1000 })
+      const stale = () => client.getQueryState(["items"])?.isInvalidated
+      const answered = changeSent(client)
+      refresh(client, "items.changed", "done")
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(stale()).toBe(false)
+      answered()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(stale()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("but not for ever, for a change that's never answered", async () => {
+    vi.useFakeTimers()
+    try {
+      const client = new QueryClient()
+      client.setQueryData(["items"], [], { updatedAt: 1000 })
+      changeSent(client)
+      refresh(client, "items.changed", "done")
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 500)
+      expect(client.getQueryState(["items"])?.isInvalidated).toBe(true)
     } finally {
       vi.useRealTimers()
     }
