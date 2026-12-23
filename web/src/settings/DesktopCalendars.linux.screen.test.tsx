@@ -78,7 +78,7 @@ describe("a desktop without calendars Friday can read", () => {
     stands("failed")
     undo.push(answer("google_connect_status", () => ({ json: PUBLIC })))
     await bringIn()
-    expect(screen.getByText(/Friday couldn't read this computer's own calendars\. It tries again every ten minutes/)).toBeTruthy()
+    expect(screen.getByText(/Friday couldn't read this computer's own calendars\. It tries again every minute/)).toBeTruthy()
     expect(screen.queryByText(/python3-gi/)).toBeNull()
   })
 
