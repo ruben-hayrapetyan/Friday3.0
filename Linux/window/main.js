@@ -14,7 +14,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
 import { KeyKeeper } from "./keys.js"
-import { hashOf, linkIn, linkOf, pageArg, pageOf } from "./link.js"
+import { hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
 import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
@@ -43,6 +43,7 @@ let drawn = false // the page has drawn itself: it hears what the menus ask
 let loads = 0 // how many times a page has begun to load
 let loading = 0 // how many load()s are bringing Friday's page
 let waiting = [] // what was asked before that
+let opened = null // what Friday was opened with, until its page has heard it
 let hash = "" // the page it's on, after the # in its address, or was on before one that says Friday is starting
 let starting = null
 
@@ -158,7 +159,7 @@ async function load() {
     if (!setUp(await server.get("status"))) await window?.loadFile(STARTING).catch(() => {})
     const why = await ensureServer()
     if (why) await window?.loadFile(STARTING, { query: { why } }).catch(() => {})
-    else await window?.loadURL(`${server.base}/${hash}`).catch(() => {}) // did-fail-load tries again
+    else if (!renewed(await server.get("status")) && !quitting) await window?.loadURL(`${server.base}/${hash}`).catch(() => {}) // did-fail-load tries again
   } finally {
     loading--
   }
@@ -180,6 +181,7 @@ async function whenDrawn() {
     if (load !== loads) return // another page has begun: this was the one before it
     if (there) {
       drawn = true
+      opened = null
       for (const asked of waiting.splice(0)) tellPage(asked)
       return
     }
@@ -240,9 +242,11 @@ async function follow(argv) {
   }
   if (link && !asked) return // one Friday doesn't know: nothing happens, as on the Mac
   const page = pageOf(argv.find((a) => a.startsWith("--page="))?.slice(7) ?? "")
+  if (!asked && !page && argv.includes("--hidden")) return
+  if (!drawn) opened = openedWith(argv)
   if (asked) show(asked.open)
   else if (page) show({ action: "go", argument: page })
-  else if (!argv.includes("--hidden")) show()
+  else show()
 }
 
 // ---- the top bar
@@ -255,6 +259,7 @@ const ink = () => (/GNOME|Unity/i.test(process.env.XDG_CURRENT_DESKTOP ?? "") ||
 
 async function look() {
   const status = await server.get("status")
+  if (renewed(status)) return // before its icon comes, or goes on telling: the new window does both
   const timer = status?.timer
   const item = timer?.item_id ? (await server.get(`item?id=${timer.item_id}`))?.item : null
   const now = status && !timer ? await server.get("now") : null
@@ -265,7 +270,6 @@ async function look() {
     next: now?.next ?? null,
     off: !status,
   })
-  if (status) renewed(status)
 }
 
 async function drawTray({ part, timing, now, next, off }) {
@@ -328,15 +332,30 @@ const trayHere = async () =>
 
 // ---- a new version
 
-let firstBuild
 const MINE = realpathSync(process.execPath) // found now: the version put back in place of this one drops its files
+// The build of the version this window came in (Linux/build.sh), else of the first Friday it hears. Not that one's by
+// itself (23 Dec, the audit): an update that waited goes in as this window starts Friday, so the first was the new one's
+let build = (() => {
+  try {
+    return /^FRIDAY_APP_BUILD=(.+)$/m.exec(readFileSync(join(dirname(MINE), "..", "app.env"), "utf8"))?.[1]
+  } catch {
+    return undefined
+  }
+})()
+
+/** Starts that once this window's program has ended. */
+function startAfterThis(program, args) {
+  // not app.relaunch: it starts through this window's own program, which may be gone. The shell reads until this ends
+  spawn("/bin/sh", ["-c", 'cat >/dev/null; exec "$@" </dev/null', "friday", program, ...args], { detached: true, stdio: ["pipe", "inherit", "inherit"] })
+}
 
 /** Friday updated itself (Linux/start.sh put the new version in), or put the one before this back (23 Dec, the audit: a
  * window that had waited for a version that didn't start stayed, with none of its files left to load, or to update
- * with): this window is another version's, so it starts again, on the page it was on or with `asked`. Whether it did. */
+ * with): this window is another version's, so it starts again, with `asked`, or what it was opened with and hasn't done
+ * yet, or on the page it was on. Whether it did. */
 function renewed(status, asked) {
-  firstBuild ??= status?.server_build
-  if (!status?.server_build || (status.server_build === firstBuild && existsSync(MINE)) || quitting) return false
+  build ??= status?.server_build
+  if (!status?.server_build || (status.server_build === build && existsSync(MINE)) || quitting) return false
   const program = join(ROOT, "current", "window", "friday-window")
   try {
     if (realpathSync(program) === MINE) return false
@@ -346,9 +365,9 @@ function renewed(status, asked) {
   quitting = true
   remember()
   app.releaseSingleInstanceLock()
-  const args = asked ?? (window?.isVisible() ? pageArg(window.webContents.getURL()) : ["--hidden"])
-  // not app.relaunch: it starts through this window's own program, which may be gone. The shell reads until this ends
-  spawn("/bin/sh", ["-c", 'cat >/dev/null; exec "$@" </dev/null', "friday", program, ...args], { detached: true, stdio: ["pipe", "inherit", "inherit"] })
+  hash = hashOf(window?.webContents.getURL() ?? "", hash)
+  const there = opened?.length ? opened : pageArg(`${server.base}/${hash}`)
+  startAfterThis(program, asked ?? (window?.isVisible() ? there : ["--hidden"]))
   app.exit(0)
   return true
 }

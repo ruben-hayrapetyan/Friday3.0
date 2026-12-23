@@ -558,6 +558,34 @@ await check("opening", "a Friday never set up is set up before its page shows", 
   opener("exit 0")
 })
 
+await check("opening", "an update that waited goes in as Friday starts: its own window shows, with what Friday was opened with", async () => {
+  // 23 Dec, the audit: set to go in when Friday next starts, the server and the page were the new version's, in the old
+  // one's window, until the next time
+  await quitIt()
+  for (const [version, build] of [["4", "four"], ["5", "five"]]) {
+    mkdirSync(path.join(ROOT, "versions", version))
+    await run("cp", "-al", WINDOW, path.join(ROOT, "versions", version, "window"))
+    writeFileSync(path.join(ROOT, "versions", version, "app.env"), `FRIDAY_APP_VERSION=${version}\nFRIDAY_APP_BUILD=${build}\n`)
+  }
+  await run("ln", "-sfn", "versions/4", path.join(ROOT, "current"))
+  friday.up = false
+  friday.answers.status = { ...friday.answers.status, server_build: "five" } // the only one it ever hears
+  const wentIn = path.join(WORK, "went-in")
+  opener(`ln -sfn versions/5 "${ROOT}/current"; touch "${wentIn}"; sleep 1`) // as start.sh does, before the server
+  const [loaded, heard] = [friday.pages.length, friday.heard.length]
+  app = start("friday://open?page=inbox")
+  await until("put in", () => existsSync(wentIn), 20_000)
+  friday.up = true
+  await until("the old version's window gone", () => app.exitCode !== null, 20_000)
+  await until("the new one's", async () => (await seen()).length === 1 && (await programs()).length === 1, 20_000)
+  assert.ok(readlinkSync(`/proc/${(await programs())[0].split(" ")[0]}/exe`).includes("/versions/5/"))
+  await until("on the Inbox", () => went("/inbox", heard), 20_000)
+  assert.equal(friday.pages.length, loaded + 1, "the old one never showed the new page")
+  await wait(6000)
+  assert.equal((await programs()).length, 1, "once")
+  assert.equal(friday.pages.length, loaded + 1)
+})
+
 if (failed) console.log(`== what the window said\n${output.split("\n").slice(-25).join("\n")}\n== what it ran\n${ran()}\n== the desktop\n${JSON.stringify(lines().slice(-6))}`)
 console.log(failed ? `${failed} failed` : "all passed")
 for (const child of [app, wm, desktop]) child?.kill("SIGKILL")

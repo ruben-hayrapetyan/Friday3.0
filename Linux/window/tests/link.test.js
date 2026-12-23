@@ -1,7 +1,7 @@
 // Friday's links on Linux: the same cases as the Mac's (Mac/Tests/main.swift, "Friday's links").
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { hashOf, linkIn, linkOf, pageArg } from "../link.js"
+import { hashOf, linkIn, linkOf, openedWith, pageArg } from "../link.js"
 
 const add = (text) => ({ add: text })
 const open = (action, argument) => ({ open: argument === undefined ? { action } : { action, argument } })
@@ -76,6 +76,14 @@ test("the page a window is on, for the one that starts in its place", () => {
   assert.deepEqual(pageArg("http://127.0.0.1:8765/#/passwords"), [])
   assert.deepEqual(pageArg("file:///home/ana/.local/share/friday-app/current/window/starting.html"), [])
   assert.deepEqual(pageArg(""), [])
+})
+
+test("what a window was opened with, for the one that starts in its place: Friday's own, not Chrome's flags", () => {
+  // 23 Dec, the audit: a request that came as Friday quit, or as an update went in, was lost with the window it reached
+  const all = ["/opt/friday-window", "--allow-file-access-from-files", "--page=inbox", "--hidden", "friday://add?text=C++ & 3h", "inbox"]
+  assert.deepEqual(openedWith(all), ["--page=inbox", "--hidden", "friday://add?text=C++ & 3h"])
+  assert.deepEqual(openedWith(["friday://new"]), [], "the program itself")
+  assert.deepEqual(openedWith(["/opt/friday-window"]), [])
 })
 
 test("the page a window was on, after the #, kept while it says Friday is starting", () => {
