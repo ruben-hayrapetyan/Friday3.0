@@ -2,6 +2,7 @@
 started with Friday for Linux once it answers, with the system's Python, its word on how the desktop stands kept for
 the status; started again if it ends; stopped with Friday. A stand-in plays the program."""
 
+import ast
 import contextlib
 import os
 import signal
@@ -153,6 +154,65 @@ def test_only_friday_for_linux_with_its_reader_has_one(root: Path, tmp_path: Pat
     monkeypatch.setattr(desktop_calendars, "PYTHON", sys.executable)
     monkeypatch.delenv("FRIDAY_APP_HOST")
     assert desktop_calendars.start(8765, tmp_path) is None  # the Mac app reads the Mac's
+
+
+def system_python(folder: Path, version: tuple[int, int], ran: Path) -> str:
+    """The system's Python, of that version: what it's asked, it answers as that one; what it runs is noted."""
+    script = folder / "python3"
+    script.write_text(f"""#!/bin/sh
+[ "$2" = -c ] && exec "{sys.executable}" -c 'import sys; sys.version_info = ({version[0]}, {version[1]}, 9, "final", 0)
+exec(sys.argv[1])' "$3"
+echo "$2" >> "{ran}"
+exec "{sys.executable}" "$@"
+""")
+    script.chmod(0o755)
+    return str(script)
+
+
+@pytest.mark.parametrize("version", [(3, 6), (3, 7)])
+def test_a_python_older_than_the_readers_is_a_desktop_without_calendars(
+    reader: Callable[[str], DesktopCalendars], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: tuple[int, int]
+) -> None:
+    """23 Dec, the audit: on Fedora 29, say, the reader can't even be read by the system's Python; it was
+    started every ten minutes for ever, and Settings said Friday was trying again every minute. "none" has the page
+    offer the calendar's private link instead."""
+    ran = tmp_path / "started"
+    monkeypatch.setattr(desktop_calendars, "PYTHON", system_python(tmp_path, version, ran))
+    monkeypatch.setattr(desktop_calendars, "AGAIN", 0.05)
+    reader("time.sleep(60)")
+    until(lambda: linux_app.desktop_calendars == "none")
+    time.sleep(0.5)
+    assert not ran.exists() and linux_app.desktop_calendars == "none"
+
+
+def test_the_readers_own_python_or_a_newer_one_runs_it(
+    reader: Callable[[str], DesktopCalendars], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for n, version in enumerate([(3, 8), (3, 14)]):
+        folder = tmp_path / str(n)
+        folder.mkdir()
+        monkeypatch.setattr(linux_app, "desktop_calendars", None)
+        monkeypatch.setattr(desktop_calendars, "PYTHON", system_python(folder, version, folder / "started"))
+        reader("time.sleep(60)")
+        until(lambda: linux_app.desktop_calendars == "reading")
+
+
+def test_a_python_that_doesnt_say_its_version_is_tried(
+    reader: Callable[[str], DesktopCalendars], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = tmp_path / "python3"
+    broken.write_text("#!/bin/sh\nexit 1\n")
+    broken.chmod(0o755)
+    monkeypatch.setattr(desktop_calendars, "PYTHON", str(broken))
+    reader("time.sleep(60)")
+    until(lambda: linux_app.desktop_calendars == "failed")
+
+
+def test_the_oldest_python_asked_for_is_the_one_the_reader_is_written_for() -> None:
+    source = (Path(__file__).resolve().parents[2] / "Linux" / "calendars.py").read_text()
+    ast.parse(source, feature_version=desktop_calendars.OLDEST)
+    with pytest.raises(SyntaxError):
+        ast.parse(source, feature_version=(3, desktop_calendars.OLDEST[1] - 1))
 
 
 def test_the_real_reader_ends_when_friday_is_killed(tmp_path: Path) -> None:

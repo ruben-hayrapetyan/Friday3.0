@@ -17,7 +17,7 @@ export const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?
 /** A Linux desktop that has calendars of its own and lacks what Friday reads them with: what to install. */
 export function LibraryNeeded({ className }: { className: string }) {
   const stands = useStatus().data?.desktop_calendars
-  if (stands === "failed") return <span className={className}>Friday couldn't read this computer's own calendars. It tries again every minute.</span>
+  if (stands === "failed") return <span className={className}>Friday couldn't read this computer's own calendars. It keeps trying.</span>
   if (stands !== "package") return null
   return (
     <span className={className} style={{ textWrap: "pretty" }}>

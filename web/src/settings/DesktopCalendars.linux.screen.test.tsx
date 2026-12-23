@@ -78,7 +78,8 @@ describe("a desktop without calendars Friday can read", () => {
     stands("failed")
     undo.push(answer("google_connect_status", () => ({ json: PUBLIC })))
     await bringIn()
-    expect(screen.getByText(/Friday couldn't read this computer's own calendars\. It tries again every minute/)).toBeTruthy()
+    // no time (23 Dec, the audit): it said every minute, and a reader that had ended is started again every ten
+    expect(screen.getByText("Friday couldn't read this computer's own calendars. It keeps trying.")).toBeTruthy()
     expect(screen.queryByText(/python3-gi/)).toBeNull()
   })
 
