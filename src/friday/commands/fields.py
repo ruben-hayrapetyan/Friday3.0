@@ -15,6 +15,7 @@ from friday.core.calendars import event_key, is_filtered, left_out, nearest_pigm
 from friday.core.db import one, rows
 from friday.core.guess import fallback_kind, kind_there
 from friday.core.items import FieldError, Item, apply_preset, validate, with_defaults
+from friday.core.paints import next_paint
 from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, format_utc, parse_utc
@@ -101,7 +102,13 @@ def area_id(ctx: Ctx, name: str) -> int:
     for found_id, found_name in area_names(ctx.conn, ctx.user_id).items():
         if "".join(plain_words(found_name)) == wanted:
             return found_id
-    return ctx.db.insert("areas", {"name": name})
+    return ctx.db.insert("areas", {"name": name, "color": paint_for_new(ctx)})
+
+
+def paint_for_new(ctx: Ctx) -> str:
+    """A new tag's color, dealt once and kept (core/paints.next_paint)."""
+    found = rows(ctx.conn, "SELECT name, color FROM areas WHERE user_id = ? ORDER BY name", [ctx.user_id])
+    return next_paint((r["name"], r["color"]) for r in found)
 
 
 def inferred_preset(values: dict[str, Any], presets: Container[str] = (), school: bool = True,

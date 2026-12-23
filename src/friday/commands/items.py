@@ -30,6 +30,7 @@ from friday.commands.fields import (
     insert_item,
     item_out,
     new_item,
+    paint_for_new,
     preset_name,
     require_item,
     to_item_values,
@@ -688,8 +689,9 @@ def area_add(ctx: Ctx, inp: AreaInput) -> AreaOut:
         raise FieldError("name", "give the tag a name")
     if any(name.lower() == inp.name.lower() for name in area_names(ctx.conn, ctx.user_id).values()):
         raise FieldError("name", f"an area called {inp.name} exists")
-    area_id = ctx.db.insert("areas", {"name": inp.name, "color": inp.color})
-    return AreaOut(id=area_id, name=inp.name, color=inp.color, archived=False)
+    color = inp.color or paint_for_new(ctx)
+    area_id = ctx.db.insert("areas", {"name": inp.name, "color": color})
+    return AreaOut(id=area_id, name=inp.name, color=color, archived=False)
 
 
 def follow_rename(ctx: Ctx, old: str, new: str) -> None:
