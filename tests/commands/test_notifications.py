@@ -69,6 +69,58 @@ def test_one_on_a_calendar_alerts_from_its_own_app_not_friday(app: App) -> None:
     assert "Dentist" not in alerts(app)
 
 
+def reading(app: App, alert: int | None, minutes: int = 0) -> None:
+    """The Mac's Work calendar, which takes no changes from Friday, read with its one event at this alert."""
+    from friday.commands.fetching import read_mac  # noqa: PLC0415
+    from friday.planner.store import load_settings  # noqa: PLC0415
+
+    work = HOME | {"id": "work", "name": "Work", "writable": False}
+    event = {"id": "STANDUP", "calendar": "work", "title": "Standup", "start": "2026-10-20T10:00:00-04:00",
+             "end": "2026-10-20T10:15:00-04:00", "alert_min": alert}  # fmt: skip
+    app.do("mac_sync", calendars=[work], events=[event], since="2026-10-18T00:00:00-04:00",
+           until="2026-12-01T00:00:00-05:00")  # fmt: skip
+    read_mac(app.conn, load_settings(app.conn, 1), app.now_utc + minutes, 1)
+
+
+@pytest.mark.parametrize("own", [15, None])
+def test_an_alert_set_here_on_a_calendar_friday_doesnt_save_to_is_fridays_to_ring(app: App, own: int | None) -> None:
+    """23 Dec, the last audit: the event's panel took the alert, its calendar never heard of it, and nothing rang."""
+    reading(app, own)
+    (standup,) = [i for i in app.table("items") if i["title"] == "Standup"]
+    assert "Standup" not in alerts(app)  # its own rings from its calendar's app
+    app.do("edit", id=standup["id"], alert_min=60)
+    said = alerts(app)["Standup"]
+    assert datetime.fromisoformat(said["at"]) == datetime.fromisoformat("2026-10-20T09:00:00-04:00")
+    reading(app, own, 1)  # read again: still yours
+    assert "Standup" in alerts(app)
+    app.do("edit", id=standup["id"], alert_min=own)  # back to its calendar's: that app's again, never twice
+    assert "Standup" not in alerts(app)
+    app.do("edit", id=standup["id"], alert_min=60)
+    reading(app, 30, 2)  # changed on its calendar since: followed, and rung there
+    assert "Standup" not in alerts(app)
+
+
+def test_one_youre_not_going_to_doesnt_alert(app: App) -> None:
+    """23 Dec, the last audit: an event you skipped still rang."""
+    made = app.do("add", title="Salsa", when="fixed", start="2026-10-20T15:00", end="2026-10-20T16:00")["item"]
+    app.do("event_choice", id=made["id"], choice="skip")
+    assert "Salsa" not in alerts(app)
+    app.do("event_choice", id=made["id"], choice="through")  # worked through, it's still on: it alerts
+    assert "Salsa" in alerts(app)
+    app.do("event_choice", id=made["id"], choice="going")
+    assert "Salsa" in alerts(app)
+
+
+def test_a_repeat_a_break_pauses_doesnt_alert_on_its_days(app: App) -> None:
+    app.do("add", title="Lecture", when="fixed", start="2026-10-20T14:00", end="2026-10-20T15:15", every="day",
+           alert_min=15)  # fmt: skip
+    made = app.do("vacation_add", name="Fall break", start="2026-10-21", end="2026-10-23")["vacation"]
+    days = [a["start"][:10] for a in told(app)["events"] if a["title"] == "Lecture"]
+    assert days[:2] == ["2026-10-20", "2026-10-24"]
+    app.do("vacation_delete", id=made["id"])
+    assert "2026-10-22" in [a["start"][:10] for a in told(app)["events"]]
+
+
 def test_every_time_of_a_repeat_within_the_next_two_weeks(app: App) -> None:
     app.do("add", title="Lecture", when="fixed", start="2026-10-20T14:00", end="2026-10-20T15:15", every="week",
            alert_min=15)  # fmt: skip
