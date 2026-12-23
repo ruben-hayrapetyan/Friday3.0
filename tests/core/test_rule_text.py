@@ -541,6 +541,10 @@ def test_light_work_is_work_marked_light(text: str) -> None:
         ("work only mon through thurs", "Work only on Mon, Tue, Wed, Thu"),
         ("no work on the weekend", "No work on weekends"),
         ("finish things 36 hours early", "Finish things 36 h before they're due"),
+        # 23 Dec, the audit: "1.008 h", as the amount is kept in days
+        ("finish things 1 hour early", "Finish things 1 h before they're due"),
+        ("finish things 1.5 hours early", "Finish things 1.5 h before they're due"),
+        ("finish things 7 hours early", "Finish things 7 h before they're due"),
         ("finish things 1 week early", "Finish things 7 days before they're due"),
         ("get essays done 3 days before they're due", "Finish essays 3 days before they're due"),
         ("saturday afternoons free", "Keep Sat 12pm–5pm free"),

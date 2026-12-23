@@ -2026,10 +2026,16 @@ def said(r: Reading) -> str:
     if r.kind == "early":
         what, days = "things" if r.subject == "work" else r.subject, r.amount or 1
         if days != int(days):  # `36 hours early`
-            return f"Finish {what} {days * 24:g} h before they're due"
+            return f"Finish {what} {early_hours(days):g} h before they're due"
         n = int(days)
         return f"Finish {what} {n} day{'s' if n > 1 else ''} before they're due"
     return f"{subject} right after {r.event}"
+
+
+def early_hours(days: float) -> float:
+    """A head start under a day, in hours, to five minutes: it's kept in thousandths of a day (23 Dec, the audit: an
+    hour read "1.008 h")."""
+    return round(5 * round(days * 288) / 60, 2)
 
 
 def buffer_said(minutes: int) -> str:
