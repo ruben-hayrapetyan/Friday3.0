@@ -107,3 +107,13 @@ def test_the_web_tests_give_each_worker_two_cores() -> None:
 def test_each_job_has_time_for_what_it_took_on_four_cores() -> None:
     """Measured on four of debian's cores (6 Dec): python 26 min, system 23 min, web 14 min; GitHub's are slower."""
     assert limits() == {"python": 45, "system": 45, "web": 40}
+
+
+def test_the_checks_run_on_what_is_pushed_to_main_too() -> None:
+    """23 Dec: they ran on pull requests only, and Friday's own changes are pushed to main, so nothing checked them on
+    GitHub. A later push doesn't stop the check of an earlier one there: each says whether that change was good."""
+    text = WORKFLOW.read_text()
+    begins = text[text.index("\non:") : text.index("\npermissions:")]
+    assert re.search(r"^  push:\n    branches: \[main\]$", begins, re.M), begins
+    assert re.search(r"^  pull_request:$", begins, re.M), begins
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in text
