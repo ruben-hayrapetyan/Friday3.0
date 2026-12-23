@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from friday.api.commands import Changed, UndoInput
+from friday.commands.calendars import read_as_undone
 from friday.commands.eventwrites import put_back
 from friday.commands.registry import Ctx, command
 from friday.commands.writer import LaterCommands, StaleUndo
@@ -34,6 +35,7 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
                and (c.get("after") or {}).get("status") == "dropped"}  # fmt: skip
     for item_id in sorted({c["after"]["item_id"] for c in sent} | (dropped if sent else set())):
         put_back(ctx, item_id)
+    read_as_undone(ctx, changes)
     # The log isn't undo data, so these two marks are kept by hand.
     ctx.conn.execute("UPDATE command_log SET undone_by = ? WHERE id = ?", [ctx.command_id, inp.command_id])
     if logged["command"] == "undo":
