@@ -86,6 +86,22 @@ describe("Tags/Kinds", () => {
     await waitFor(async () => expect(await colors()).toEqual(yours))
     for (const a of before) await friday.c("area_edit", { id: a.id, color: a.color ?? "n" })
   })
+
+  it("a new kind starts like one you have, out of school too", async () => {
+    // "works like Assignment", which its own list doesn't have then
+    await friday.c("settings_set", { key: "school", value: false })
+    undo.push(answer("kind_add", () => done({ message: "Added Shift" })))
+    try {
+      const { user } = await openFriday("/settings/tags")
+      const like = await screen.findByRole("button", { name: "Starts as a copy of" })
+      await waitFor(() => expect(like.textContent).toBe("Task"))
+      await user.type(screen.getByPlaceholderText("New kind, e.g. Lab report"), "Shift")
+      await user.click(screen.getByRole("button", { name: "Add kind" }))
+      expect((await waitForSent("kind_add")).body).toEqual({ name: "Shift", like: "Task" })
+    } finally {
+      await friday.c("settings_set", { key: "school", value: true })
+    }
+  })
 })
 
 describe("Schedule", () => {

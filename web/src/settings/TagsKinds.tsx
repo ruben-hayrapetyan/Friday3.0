@@ -182,12 +182,14 @@ function RemoveKind({ kind, others, onDone }: { kind: string; others: string[]; 
 function AddKind({ presets }: { presets: string[] }) {
   const add = useCommand("kind_add", { label: (o) => o.result.message ?? "Added" })
   const [name, setName] = useState("")
-  const [like, setLike] = useState("Assignment")
+  const [picked, setPicked] = useState<string | null>(null)
+  // of the kinds you have: out of school there are no assignments (23 Dec, the audit)
+  const like = picked ?? (presets.includes("Assignment") ? "Assignment" : presets.includes("Task") ? "Task" : (presets[0] ?? ""))
   return (
     <div className="fr-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 0", flexWrap: "wrap" }}>
       <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="New kind, e.g. Lab report" aria-label="New kind" ref={fitHint} style={{ width: 200, padding: "5px 8px", minHeight: 0 }} />
       <span className="fr-kicker">works like</span>
-      <Menu options={presets.map((p) => ({ value: p, label: p }))} value={like} onPick={setLike} label="Starts as a copy of" />
+      <Menu options={presets.map((p) => ({ value: p, label: p }))} value={like} onPick={setPicked} label="Starts as a copy of" />
       <button className="btn btn-secondary" disabled={!name.trim()} onClick={async () => (await add({ name: name.trim(), like })) && setName("")} style={{ fontSize: 12 }}>
         Add kind
       </button>
