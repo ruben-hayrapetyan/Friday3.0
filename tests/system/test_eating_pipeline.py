@@ -326,7 +326,9 @@ def test_14_plan_lunch_at_the_length_you_take(friday: Friday, learned: dict) -> 
 def test_15_plan_dinner_around_when_you_eat_it(friday: Friday, learned: dict) -> None:
     assert refused(friday, "meal_use_time", kind="snack") == "kind: Friday hasn't learned a different time for snack"
     out = friday.c("meal_use_time", kind="dinner")
-    assert out["message"] == "Dinner is planned 7:15pm to 9:15pm from today"
+    # today's was skipped above, so it isn't planned again today (23 Dec, the audit: "from today" made a second one)
+    assert out["message"] == "Dinner is planned 7:15pm to 9:15pm from tomorrow"
+    assert routine(friday, "Dinner", today())["status"] == "skipped"
     tomorrow = routine(friday, "Dinner", today() + timedelta(days=1))
     assert (tomorrow["release"][11:], tomorrow["due"][11:]) == ("19:15", "21:15")
     assert "dinner" not in {t["kind"] for t in friday.q("meals")["times"]}
@@ -338,7 +340,8 @@ def test_16_plan_breakfast_you_have_most_days_then_stop_planning_it(friday: Frid
     assert refused(friday, "meal_plan", kind="dinner", plan=True) == "plan: dinner is already planned"
     assert refused(friday, "meal_plan", kind="snack", plan=True).startswith("kind:")  # snacks aren't planned
     out = friday.c("meal_plan", kind="breakfast", plan=True)
-    assert out["message"] == "Breakfast is planned around 8am, 15 min, every day"
+    # skipped today, as Dinner was: from tomorrow
+    assert out["message"] == "Breakfast is planned around 8am, 15 min, every day from tomorrow"
     (series,) = [s for s in friday.q("series_list") if s["title"] == "Breakfast"]
     assert series["active"] and series["pattern"] == "Every day"
     # 45 minutes either side of 8am, for its quarter hour
