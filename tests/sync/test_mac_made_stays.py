@@ -77,3 +77,32 @@ def test_a_yearly_birthday_made_then_deleted_here_is_deleted_on_the_mac(app: App
     app.do("series_delete", id=made["series_id"])
     (gone,) = app.do("mac_writes")
     assert gone["op"] == "delete_from" and gone["calendar"] == "gmail-cal"
+
+
+def test_made_while_the_ai_sorts_the_reading_it_stays(app: App) -> None:
+    """23 Dec, the audit: new events take the AI seconds to sort; an event the Mac app finished making meanwhile
+    wasn't in the list read before, and was dropped as deleted. On the calendar being sorted, and on one read after
+    it in the same pass."""
+    from tests.ingest.fakes import FakeClient
+
+    work = GMAIL | {"id": "work-cal", "name": "Work"}
+    post(app, [GMAIL, work], [])
+
+    class Sorting(FakeClient):
+        def create(self, **request: object) -> object:
+            if not self.calls:
+                make_meeting(app)
+                app.do("settings_set", key="gcal", value={"new_events_to": "work-cal"})
+                app.do("add", title="Standup", when="fixed", start="2026-10-24T10:00", end="2026-10-24T10:15")
+                (job,) = app.do("mac_writes")
+                written(app, job, eid="new2", cid="work-cal", title="Standup", start="2026-10-24T10:00",
+                        end="2026-10-24T10:15")  # fmt: skip
+            return super().create(**request)
+
+    app.do("mac_sync", calendars=[GMAIL, work], since=SINCE, until=UNTIL, events=[
+        mac_event("e1", "gmail-cal", "Lecture", "2026-10-22T10:00", "2026-10-22T11:00")])  # fmt: skip
+    sync(app.conn, app.now_utc + 1, client=Sorting({"items": []}))
+    assert set(events(app)) == {"Lecture", "CUAI meeting", "Standup"}
+    post(app, [GMAIL, work], [mac_event("e1", "gmail-cal", "Lecture", "2026-10-22T10:00", "2026-10-22T11:00")],
+         minutes_later=5)  # fmt: skip
+    assert set(events(app)) == {"Lecture"}  # really gone from a later reading: dropped, as before

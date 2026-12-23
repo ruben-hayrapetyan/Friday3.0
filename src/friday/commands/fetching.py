@@ -211,6 +211,12 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
     window = kv_get(conn, "mac_window", None, user_id)
     if window is None:
         return 0
+    # What each calendar had here when this reading was loaded: only that can be gone from it. An event the Mac app
+    # makes while the AI sorts another calendar's isn't in it, and was dropped as deleted (23 Dec, the audit).
+    had: dict[int, set[int]] = {}
+    for r in rows(conn, "SELECT r.id, r.source_id FROM raw_inputs r JOIN sources s ON s.id = r.source_id "
+                  "WHERE s.user_id = ? AND s.kind = 'mac'", [user_id]):  # fmt: skip
+        had.setdefault(r["source_id"], set()).add(r["id"])
     tz, made = settings["time"].timezone, 0
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'mac' AND enabled = 1", [user_id]):
         config = json.loads(source["config"])
@@ -229,7 +235,8 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
             found = (ics.google_event(e, tz, way, e.get("recurrence")) for e in mine)
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"))
+        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"),
+                     had.get(source["id"], set()))  # fmt: skip
     return made
 
 

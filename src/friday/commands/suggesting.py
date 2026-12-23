@@ -32,9 +32,11 @@ def take(
     until: int | None,
     client: Any | None = None,
     since: int | None = None,
+    had: set[int] | None = None,
 ) -> int:
     """Read a source and suggest from what is new or changed (calendar events sorted by the small model when it
-    can), and from what is gone (§22.1). A calendar read in a window passes its `since` and `until`."""
+    can), and from what is gone (§22.1). A calendar read in a window passes its `since` and `until`; one read from what
+    was posted before, the inputs it `had` then."""
     try:
         found = read()
     except Exception as error:  # a bad feed mustn't stop the others; it shows in Settings and, repeated, a banner
@@ -63,7 +65,7 @@ def take(
         proposals = proposals + all_day_left_out(conn, raw_id, f, now_utc, until)
         made += suggest(conn, settings, now_utc, user_id, raw_id, proposals, bool(source["trusted"]), source["name"])
         conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [raw_id])
-    made += gone(conn, source, {f.external_id for f in found}, settings, now_utc, user_id, until, since)
+    made += gone(conn, source, {f.external_id for f in found}, settings, now_utc, user_id, until, since, had)
     duplicates.set_aside_waiting(conn, settings, user_id, now_utc, write_raw(conn))
     return made
 
@@ -142,12 +144,13 @@ def gone(
     user_id: int,
     until: int | None,
     since: int | None = None,
+    had: set[int] | None = None,
 ) -> int:
     """Inputs the source no longer has (cancelled, declined, deleted): their pending suggestions are withdrawn, and
     an item they made that is still ahead (before `until`, for a calendar read in a window) is suggested dropped.
     Gone means missing from what was read: an event that ended before the window's `since` was only left out by
     the window, and stays as it is (5 Dec: Thursday's "HW13 due", out of a window from Friday, dropped the to-do
-    the user had moved to Sunday)."""
+    the user had moved to Sunday). With `had`, only those inputs can be gone: another came after the reading."""
     made = 0
     tz = settings["time"].timezone
     for r in rows(
@@ -155,7 +158,7 @@ def gone(
         "SELECT id, external_id, content FROM raw_inputs WHERE source_id = ? AND status != 'ignored'",
         [source["id"]],
     ):
-        if r["external_id"] in seen:
+        if r["external_id"] in seen or (had is not None and r["id"] not in had):
             continue
         if since is not None and (ended := input_end(r["content"], tz)) is not None and ended <= since:
             continue
