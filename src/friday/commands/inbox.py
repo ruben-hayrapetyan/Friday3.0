@@ -595,6 +595,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             last_sync=ctx.local(r["last_sync_utc"]),
             last_error=r["last_error"],
             service=json.loads(r["config"] or "{}").get("service"),
+            account=json.loads(r["config"] or "{}").get("account"),
         )
         for r in rows(ctx.conn, "SELECT * FROM sources WHERE user_id = ? ORDER BY id", [ctx.user_id])
     ]
