@@ -23,7 +23,7 @@ const tokens = () => friday.q<Token[]>("tokens")
 describe("Tokens", () => {
   it("says none can get in yet, and makes a token shown once to copy", async () => {
     const { user } = await openFriday("/settings/tokens")
-    expect(await screen.findByText("No tokens. Nothing outside this app can get in.")).toBeTruthy()
+    expect(await screen.findByText("No tokens yet.")).toBeTruthy()
     const make = screen.getByRole("button", { name: "Make token" }) as HTMLButtonElement
     expect(make.disabled).toBe(true)
     await user.type(screen.getByRole("textbox", { name: "Token name" }), "claude")

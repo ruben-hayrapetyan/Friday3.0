@@ -245,6 +245,35 @@ describe("Diagnose", () => {
   })
 })
 
+describe("Phone and tokens", () => {
+  const phone = (id: number) => ({ id, name: `Phone ${id}`, paired: "2026-11-09T09:00", last_used: null })
+  const on = { on: true, address: "100.64.0.1", name: "mac.tail0000.ts.net", phones: [phone(1)] }
+  const code = (minutes: number) => done({ svg: "<svg></svg>", minutes, url: "https://mac.tail0000.ts.net/pair?c=1" })
+
+  it("no tokens is only that, and said once they've been asked for", async () => {
+    // "Nothing outside this app can get in", with a phone paired, and while the list loaded
+    let release!: () => void
+    const gate = new Promise<void>((go) => (release = go))
+    const inner = window.fetch
+    const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input instanceof Request ? input.url : input).includes("/api/q/tokens")) await gate
+      return inner(input, init)
+    }) as typeof fetch
+    window.fetch = slow
+    globalThis.fetch = slow
+    undo.push(() => {
+      window.fetch = inner
+      globalThis.fetch = inner
+    })
+    await openFriday("/settings/tokens")
+    await screen.findByText("Your tokens")
+    expect(screen.queryByText(/^No tokens/)).toBeNull()
+    release()
+    expect(await screen.findByText("No tokens yet.")).toBeTruthy()
+    expect(screen.queryByText(/Nothing outside this app/)).toBeNull()
+  })
+})
+
 describe("Shortcuts", () => {
   it("Friday's put back take an open question with them, whose words can be read", async () => {
     const { user } = await openFriday("/settings/shortcuts")
