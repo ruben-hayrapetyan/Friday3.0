@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import { command, errorWords, query, type Schemas } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
 import { useCommand } from "@/hooks/useCommand"
-import { when } from "@/lib/format"
+import { startWhen } from "@/lib/format"
 import { type AddHint, addedStandIn } from "@/now/instant"
 import { useShell } from "@/shell/ShellContext"
 
@@ -36,7 +36,7 @@ export function useAdd(hint: () => AddHint & { start?: string | null } = () => (
   return useCommand("add", {
     label: (out) => {
       const item = out.result.item
-      const at = item?.when === "fixed" && item.start ? ` to your calendar: ${when(item.start, today)}` : ""
+      const at = item?.when === "fixed" && item.start ? ` to your calendar: ${startWhen(item.start, today)}` : ""
       return `Added ${item?.title ?? ""}${out.result.occurrences ? ` (${out.result.occurrences})` : ""}${at}`
     },
     optimistic: (client, input) => {

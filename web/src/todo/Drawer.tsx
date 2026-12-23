@@ -16,7 +16,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useItems, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
 import { type DueGroup, type Late, dueGroups, lateWarning, overdueBy } from "@/lib/dueSoon"
-import { dur, when } from "@/lib/format"
+import { dur, startWhen, when } from "@/lib/format"
 import { nextBlocks, nextOccurrences, withoutStepProjects } from "@/lib/todo"
 import { StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { useLook } from "@/theme/LookProvider"
@@ -171,7 +171,7 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
   const chips = [
     ["Kind", parsed.preset],
     ["Tag", parsed.area],
-    ["On your calendar", parsed.start ? when(parsed.start, today) : null], // no to-do of the list's (23 Dec, the audit)
+    ["On your calendar", parsed.start ? startWhen(parsed.start, today) : null], // no to-do of the list's (23 Dec, the audit)
     ["Due", parsed.due ? when(parsed.due, today) : null],
     ["Length", parsed.duration_min ? `~${dur(parsed.duration_min)}` : null],
     ["Repeats", parsed.every ? "yes" : null],

@@ -15,7 +15,7 @@ import { FitLine } from "@/components/Fit"
 import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { before, notAdded, type Read, readFields, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
-import { dur, when } from "@/lib/format"
+import { dur, startWhen, when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { ADD_BOX } from "./focusAdd"
@@ -169,7 +169,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   const chips: { field: Field; icon?: string; swatch?: string; text: string; tip: string; manual: boolean }[] = [
     { field: "preset", icon: "shapes", text: preset ?? "Kind", tip: "What sort of work", manual: "preset" in manual },
     { field: "area", swatch: area ? color(area) : undefined, icon: area ? undefined : "tag", text: area ?? "No tag", tip: "What it belongs to", manual: "area" in manual },
-    { field: "due", icon: !due && parsed.start ? "calendar-blank" : "flag", text: due ? `Due ${when(due, today)}` : parsed.start ? `${when(parsed.start, today)}, on your calendar` : "No due date", tip: "When it's due", manual: "due" in manual },
+    { field: "due", icon: !due && parsed.start ? "calendar-blank" : "flag", text: due ? `Due ${when(due, today)}` : parsed.start ? `${startWhen(parsed.start, today)}, on your calendar` : "No due date", tip: "When it's due", manual: "due" in manual },
     { field: "length", icon: "clock", text: length ? dur(length) : "Length: Friday guesses", tip: "How long it takes", manual: "duration_min" in manual },
     { field: "repeat", icon: "repeat", text: repeatLabel(repeat), tip: "How often it comes back", manual: !!manual.repeat },
   ]

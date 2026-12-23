@@ -62,6 +62,10 @@ describe("a line with a time of its own", () => {
     const { user, line } = await drawer()
     await user.type(line, "call mom sat 3pm")
     expect((await screen.findByText("On your calendar")).parentElement?.textContent).toBe("On your calendarSat 3pm")
+    // at your day start it's still that day, not the end of the one before
+    await user.clear(line)
+    await user.type(line, "flight sat 4am")
+    await waitFor(() => expect(screen.getByText("On your calendar").parentElement?.textContent).toBe("On your calendarSat 4am"))
   })
 })
 
