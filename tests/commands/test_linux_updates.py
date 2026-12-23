@@ -3,6 +3,7 @@ box through its commands, with a stand-in site serving a real .tar.gz of a stand
 is held unchanged here too: what's offered, what's downloaded and how it names itself, without FRIDAY_APP_HOST.
 Linux/start.sh's half (putting a waiting version in, putting the one before back) is tests/test_linux_start.py's."""
 
+import errno
 import hashlib
 import io
 import json
@@ -276,6 +277,22 @@ def test_nothing_in_a_download_lands_outside_its_folder_or_passes_for_friday(tmp
         net.unpack_linux(archive, archive.parent, "0.7.9")
     assert not (tmp_path / "escaped").exists() and not Path("/tmp/absolute").exists()
     assert not (archive.parent / "friday-0.7.9").exists()
+
+
+def test_a_disk_that_fills_as_its_unpacked_is_said_as_one(app: App, site: Site, root: Path,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """23 Dec, the second audit: a gigabyte once unpacked, so that's when it fills, and "press Update to try again" can
+    only fill it again. Nothing of it stays."""
+
+    def no_room(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(tarfile.TarFile, "makefile", no_room)
+    launch(app)
+    shown = downloaded(app)
+    assert shown["state"] == "failed"
+    assert shown["message"] == "This computer's disk is full; free some space and press Update again."
+    assert [p for p in (root / "updates").rglob("*") if p.is_file()] == []
 
 
 def test_a_mac_download_is_still_a_disk_image_by_its_own_name(tmp_path: Path) -> None:

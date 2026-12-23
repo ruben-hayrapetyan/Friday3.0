@@ -291,6 +291,8 @@ def unpack_linux(archive: Path, folder: Path, version: str) -> Path:
     except (tarfile.TarError, OSError, EOFError) as wrong:
         shutil.rmtree(staged, ignore_errors=True)
         log.info("update archive %s: %s", archive, wrong)
+        if full(wrong):
+            raise UpdateError(FULL) from wrong
         raise UpdateError("couldn't unpack the new version; press Update to try again") from wrong
     found = (staged / "VERSION").read_text().strip() if (staged / "VERSION").is_file() else ""
     whole = (staged / "run.sh").is_file() and (staged / "friday" / "python" / "bin" / "python3.12").is_file()
