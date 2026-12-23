@@ -26,7 +26,7 @@ describe("the morning brief", () => {
     expect(await screen.findByText("Good morning")).toBeTruthy()
     const brief = await friday.q<{ summary: string; rocks: { title: string }[]; fixed: unknown[]; alerts: unknown[] }>("brief")
     const dialog = screen.getByRole("dialog")
-    expect(within(dialog).getByText("What matters today")).toBeTruthy()
+    expect(await within(dialog).findByText("What matters today")).toBeTruthy() // with the brief, not before it (23 Dec)
     expect(within(dialog).getByText("Fixed today")).toBeTruthy()
     expect(within(dialog).getByText("Heads up")).toBeTruthy()
     if (brief.summary) await within(dialog).findByText(brief.summary)

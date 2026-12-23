@@ -236,24 +236,22 @@ describe("the week it shows at the end", () => {
   it("keeps the Up and Bed times inside the day bars at a 6am wake and a 2am bed", async () => {
     const { user } = await openFriday("/")
     await openSetup(user)
-    const headings = () => screen.getAllByRole("heading").map((h) => h.textContent ?? "")
-    for (let step = 0; step < 30; step++) {
-      await screen.findAllByRole("heading")
-      const shown = headings().join()
-      const heading = headings().find((t) => /\?|week/.test(t)) ?? ""
-      if (heading.startsWith("Here's your week.")) break
-      if (heading.startsWith("When do you usually get up?")) {
+    // Which question is up, from Setup itself: its heading is typed letter by letter, so on a busy computer it read
+    // "WhWhen do you usually get up?" and the question was passed by, or answered twice (23 Dec)
+    const question = () => document.querySelector<HTMLElement>(".wk-stage")?.dataset.screen
+    for (let step = 0; step < 30 && question() !== "reveal"; step++) {
+      const shown = question()
+      if (shown === "wake") {
         await user.click(radio("Up at: the usual times", "6:30am"))
         await user.click(screen.getByRole("button", { name: "Up at, a quarter hour earlier" }))
         await user.click(screen.getByRole("button", { name: "Up at, a quarter hour earlier" }))
       }
-      if (heading.startsWith("When do you go to bed?")) {
+      if (shown === "bed") {
         await user.click(radio("Bed at: the usual times", "1am"))
         for (let k = 0; k < 4; k++) await user.click(screen.getByRole("button", { name: "Bed at, a quarter hour later" }))
       }
       await next(user)
-      // the next question's up (23 Dec: it never waited, so on a busy computer one was answered twice: up at 5:30am)
-      await waitFor(() => expect(headings().join()).not.toBe(shown))
+      await waitFor(() => expect(question()).not.toBe(shown))
     }
     expect(await title("Here's your week.")).toBeTruthy()
     const ups = screen.getAllByText("Up 6am")
