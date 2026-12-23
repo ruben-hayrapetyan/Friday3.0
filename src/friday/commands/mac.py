@@ -462,7 +462,10 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["attendees"] = [{"self": True, "responseStatus": "declined"}]
     if e.location.strip():
         shaped["location"] = e.location.strip()
-    shaped["reminders"] = gcal.reminders(e.alert_min)  # its alarm, as Google says its own reminder (none: none)
+    # its alarm, as Google says its own reminder (none: none); only a whole day's may come after its start, its
+    # midnight (23 Dec, the audit: "On day of event (9 AM)" read "On the day at 12am")
+    alert = e.alert_min if e.all_day or e.alert_min is None else max(0, e.alert_min)
+    shaped["reminders"] = gcal.reminders(alert)
     return shaped
 
 

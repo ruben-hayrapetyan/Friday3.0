@@ -178,7 +178,8 @@ def event_body(item: Item, tz: str) -> dict[str, Any]:
     assert item.start_utc and item.end_utc
     start, end = parse_utc(item.start_utc), parse_utc(item.end_utc)
     body: dict[str, Any] = {"summary": item.title, "description": item.notes}
-    body["reminders"] = gcal.reminders(item.alert_min)  # its alert (21 Dec)
+    # its alert (21 Dec); Google takes none after the start (a whole day's at 9am on the day, from the Mac's calendars)
+    body["reminders"] = gcal.reminders(None if item.alert_min is None else max(0, item.alert_min))
     if item.location:
         body["location"] = item.location
     local_start, local_end = to_local(start, tz), to_local(end, tz)

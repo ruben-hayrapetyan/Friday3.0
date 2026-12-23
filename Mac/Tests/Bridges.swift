@@ -76,6 +76,24 @@ func calendarTests() {
         check(lines.dropFirst() == ["2026-10-23", "2026-10-24", "1792728000", "2026-10-23"], "\(lines)")
     }
 
+    test("a whole day's alert on the day itself keeps its time (23 Dec)") {
+        let day = newYork.date(from: DateComponents(year: 2026, month: 10, day: 23))!
+        let fair = madeUp(store, "Career fair", day, day, allDay: true)
+        fair.alarms = [EKAlarm(relativeOffset: 9 * 3600)]
+        check(MacPayload.alertMinutes(fair) == -540, "9am on the day: \(String(describing: MacPayload.alertMinutes(fair)))")
+        check(MacPayload.event(fair)?["alert_min"] as? Int == -540, "as it's sent")
+        fair.alarms = [EKAlarm(absoluteDate: day.addingTimeInterval(8 * 3600))]
+        check(MacPayload.alertMinutes(fair) == -480, "one at a moment: from its midnight")
+        fair.alarms = [EKAlarm(relativeOffset: -15 * 3600)]
+        check(MacPayload.alertMinutes(fair) == 900, "the day before at 9am")
+        fair.alarms = [EKAlarm(relativeOffset: 9 * 3600), EKAlarm(relativeOffset: -15 * 3600)]
+        check(MacWriter.change(fair, to: ["alerts": [900]]) && fair.alarms?.count == 1, "the nearer goes for the one you set")
+        let start = Date(timeIntervalSince1970: 1_792_764_000)
+        let timed = madeUp(store, "Lab", start, start.addingTimeInterval(3600))
+        timed.alarms = [EKAlarm(relativeOffset: 300)]
+        check(MacPayload.alertMinutes(timed) == 0, "a timed event's is never after its start")
+    }
+
     test("what Friday had made is remembered only until Friday knows (23 Dec)") {
         let name = "friday-tests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

@@ -436,8 +436,9 @@ enum MacWriter {
         // the nearest; [] none at all
         if let alerts = job["alerts"] as? [Int], MacPayload.alertMinutes(e) != alerts.first {
             e.alarms = alerts.first.map { alert in
-                let farther = (e.alarms ?? []).filter { (MacPayload.minutes($0, before: e.startDate) ?? 0) > alert }
-                let nearest = (e.alarms ?? []).filter { MacPayload.minutes($0, before: e.startDate) == MacPayload.alertMinutes(e) }
+                let minutes = { (a: EKAlarm) in MacPayload.minutes(a, before: e.startDate, allDay: e.isAllDay) }
+                let farther = (e.alarms ?? []).filter { (minutes($0) ?? 0) > alert }
+                let nearest = (e.alarms ?? []).filter { minutes($0) == MacPayload.alertMinutes(e) }
                 return [EKAlarm(relativeOffset: TimeInterval(-alert * 60))] + farther.filter { !nearest.contains($0) }
             }
             changed = true
@@ -531,17 +532,19 @@ enum MacPayload {
     /// Its alert (21 Dec): its alarm nearest it, minutes before it starts (EventKit keeps no order of them); nil for
     /// none.
     static func alertMinutes(_ e: EKEvent) -> Int? {
-        (e.alarms ?? []).compactMap { minutes($0, before: e.startDate) }.min()
+        (e.alarms ?? []).compactMap { minutes($0, before: e.startDate, allDay: e.isAllDay) }.min()
     }
 
     /// An alarm's minutes before the start: one at a moment counts from it; an all-day event's from its midnight, as
-    /// Calendar sets them.
-    static func minutes(_ alarm: EKAlarm, before start: Date?) -> Int? {
+    /// Calendar sets them, below 0 on the day itself (-540: 9am; 23 Dec, the audit: it read "On the day at 12am").
+    static func minutes(_ alarm: EKAlarm, before start: Date?, allDay: Bool) -> Int? {
+        var before = -alarm.relativeOffset
         if let at = alarm.absoluteDate {
             guard let start else { return nil }
-            return max(0, Int((start.timeIntervalSince(at) / 60).rounded()))
+            before = start.timeIntervalSince(at)
         }
-        return max(0, Int((-alarm.relativeOffset / 60).rounded()))
+        let minutes = Int((before / 60).rounded())
+        return allDay ? max(1 - 24 * 60, minutes) : max(0, minutes)
     }
 
     static func event(_ e: EKEvent, seriesStart: Date? = nil) -> [String: Any]? {
