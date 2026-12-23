@@ -29,8 +29,8 @@ import { GapPane, SleepPane } from "./DayPanes"
 import { DecisionPane } from "./Decisions"
 import { type Message, nextAfter, rowOf, shownFields, waitingCount } from "./messages"
 import { Actions, After, Pane } from "./Pane"
-import { type Answer, answer, forgetTaken, unanswer } from "./answers"
-import { useDuplicates, useInbox, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
+import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer } from "./answers"
+import { useDuplicates, useInbox, useInboxLoaded, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
 import { SourceText } from "./SourceText"
 import { AgainPane, CopiesPane } from "./TaskPanes"
 import { updateSays } from "./updateSays"
@@ -68,6 +68,12 @@ export function InboxPage() {
   const list = messages.filter((m) => !gone.includes(m.key))
   const live = (m: Message) => !(m.kind === "suggestion" && m.answered)
   const current = list.find((m) => m.key === selected) ?? list.find(live) ?? null
+  // The one that opened by itself holds from when it's touched, or once the Inbox has loaded (23 Dec, the audit: newer
+  // mail or a "will be late" took its place while it was edited, the edits went, and the next letters typed answered
+  // the new one). Set as it's drawn, not after: a click made in between was lost to it.
+  const hold = () => current && setSelected(current.key)
+  const loaded = useInboxLoaded()
+  if (loaded && current && current.key !== selected) setSelected(current.key)
   const count = waitingCount(list)
   const tight = useShell().layout.tight // a narrow window: the list, then one message with a way back
   const [reading, setReading] = useState(false)
@@ -121,6 +127,7 @@ export function InboxPage() {
       case "sleep":
         return <SleepPane key={m.key} ask={m.ask} onDone={deal(m.key)} />
       case "suggestion": {
+        const mine = resolved.find((r) => r.s.id === m.s.id)
         const waiting = list.filter((x): x is Extract<Message, { kind: "suggestion" }> => x.kind === "suggestion" && !x.answered && x.s.source === m.s.source).map((x) => x.s)
         return (
           <Detail
@@ -128,7 +135,9 @@ export function InboxPage() {
             s={m.s}
             all={list.flatMap((x) => (x.kind === "suggestion" ? [x.s] : []))}
             waiting={waiting}
-            resolved={resolved.find((r) => r.s.id === m.s.id) ?? null}
+            resolved={mine ?? null}
+            together={mine && mine.commandId !== null ? resolved.filter((r) => r.commandId === mine.commandId).length : 1}
+            onTouch={hold}
             onResolved={resolve}
             onReopen={() => unanswer(m.s.id)}
           />
@@ -174,7 +183,7 @@ export function InboxPage() {
           </div>
         )}
         {showPane && (
-          <div style={{ display: "grid", gridTemplateRows: tight ? "auto minmax(0,1fr)" : "minmax(0,1fr)", minHeight: 0, minWidth: 0 }}>
+          <div onPointerDownCapture={hold} onFocusCapture={hold} onKeyDownCapture={hold} style={{ display: "grid", gridTemplateRows: tight ? "auto minmax(0,1fr)" : "minmax(0,1fr)", minHeight: 0, minWidth: 0 }}>
             {tight && (
               <button className="fr-plain fr-link" onClick={() => setReading(false)} style={{ justifySelf: "start", padding: "12px 16px 0", fontSize: 13 }}>
                 ← All {count}
@@ -200,8 +209,14 @@ export function InboxPage() {
 function Row({ m, on, answered, onClick }: { m: Message; on: boolean; answered?: Resolved; onClick: () => void }) {
   const { today } = useShell()
   const r = rowOf(m, today)
+  const box = useRef<HTMLButtonElement>(null)
+  // in view as the keys or an answer move down the list (23 Dec, the audit: it went on below the edge, unseen)
+  useEffect(() => {
+    if (on) box.current?.scrollIntoView({ block: "nearest" })
+  }, [on])
   return (
     <button
+      ref={box}
       role="listitem"
       aria-current={on || undefined}
       className="fr-plain fr-hover"
@@ -358,11 +373,13 @@ interface DetailProps {
   all: Suggestion[]
   waiting: Suggestion[] // still to answer from the same source, this one too
   resolved: Resolved | null
+  together: number // how many were answered in the same go, its Undo takes back all of
+  onTouch: () => void // Edit pressed: it stays open
   onResolved: (r: Resolved[], advance?: boolean) => void
   onReopen: () => void
 }
 
-function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps) {
+function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onReopen }: DetailProps) {
   const { today } = useShell()
   const { color } = useLook()
   const client = useQueryClient()
@@ -371,7 +388,9 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
   const areas = (useAreas().data ?? []).map((a) => a.name)
   const items = useAllItems(true).data ?? []
   const [editing, setEditing] = useState(false)
-  const [edits, setEdits] = useState<Record<string, unknown>>({})
+  const [edits, setEdited] = useState(() => editsOf(s.id))
+  const setEdits = (x: Record<string, unknown>) => (keepEdits(s.id, x), setEdited(x))
+  const edit = () => (onTouch(), setEditing((x) => !x))
   const accept = useCommand("suggestion_accept", { label: () => "Accepted" })
   const reject = useCommand("suggestion_reject", { label: () => "Rejected" })
   const batch = useCommand("batch_accept", { label: (o) => o.result.message ?? "Accepted" })
@@ -380,26 +399,39 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
   // Answered at once, the next one open, while Friday saves it (12 Nov: "the acceptances and rejections for the
   // inbox are very very slow"); back as it was if Friday refuses (its toast says why).
   const answer = async (accepted: boolean, send: () => Promise<{ command_id: number | null } | undefined>) => {
-    onResolved([{ s, accepted, commandId: null }])
+    const mine = accepted ? asEdited(s) : s
+    onResolved([{ s: mine, accepted, commandId: null }])
     const out = await send()
-    if (out) onResolved([{ s, accepted, commandId: out.command_id }], false)
-    else onReopen()
+    if (!out) return onReopen()
+    forgetEdits(s.id)
+    onResolved([{ s: mine, accepted, commandId: out.command_id }], false)
   }
   const doAccept = () => answer(true, () => accept({ id: s.id, edits: edits as Record<string, never> }))
   const doReject = () => answer(false, () => reject({ id: s.id }))
-  /** Everything still waiting from this source, accepted as it is: a document's in one go, the rest one by one. Each is
-   * answered at once, as one Accept is, and back if Friday refuses it (20 Dec, goal 3: each was shown answered only as
-   * Friday answered it, one after another). */
+  /** Everything still waiting from this source: those you've changed first, with your changes, the rest as they are, a
+   * document's in one go and the others one by one. Each is answered at once, as one Accept is, and back if Friday
+   * refuses it (20 Dec, goal 3: each was shown answered only as Friday answered it, one after another). A changed one
+   * refused, those after it wait too: its document would go in with it as it was read (23 Dec, the audit: your changes
+   * to the open one were left out, with no word). */
   const acceptAll = async () => {
-    onResolved(waiting.map((x) => ({ s: x, accepted: true, commandId: null })))
-    const batches = [...new Set(waiting.map((x) => x.batch).filter((b): b is string => !!b))]
+    onResolved(waiting.map((x) => ({ s: asEdited(x), accepted: true, commandId: null })))
+    const changed = waiting.filter((x) => Object.keys(editsOf(x.id)).length)
+    for (const [n, x] of changed.entries()) {
+      const mine = asEdited(x)
+      const out = await accept({ id: x.id, edits: editsOf(x.id) as Record<string, never> })
+      if (!out) return waiting.filter((w) => !changed.slice(0, n).includes(w)).forEach((w) => unanswer(w.id))
+      forgetEdits(x.id)
+      onResolved([{ s: mine, accepted: true, commandId: out.command_id }], false)
+    }
+    const rest = waiting.filter((x) => !changed.includes(x))
+    const batches = [...new Set(rest.map((x) => x.batch).filter((b): b is string => !!b))]
     for (const b of batches) {
-      const these = waiting.filter((x) => x.batch === b)
+      const these = rest.filter((x) => x.batch === b)
       const out = await batch({ batch: b })
       if (out) onResolved(these.map((x) => ({ s: x, accepted: true, commandId: out.command_id })), false)
       else these.forEach((x) => unanswer(x.id))
     }
-    for (const x of waiting.filter((x) => !x.batch)) {
+    for (const x of rest.filter((x) => !x.batch)) {
       const out = await accept({ id: x.id, edits: {} })
       if (out) onResolved([{ s: x, accepted: true, commandId: out.command_id }], false)
       else unanswer(x.id)
@@ -410,11 +442,11 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
   useEffect(() => {
     if (resolved) return
     const press = (e: KeyboardEvent) => {
-      if (typing(e)) return
+      if (typing(e) || e.repeat) return // held down, one press: the next one is open by then, unread
       const key = pressed(e)
       if (key === keys.inboxAccept) doAccept()
       if (key === keys.inboxReject) doReject()
-      if (key === keys.inboxEdit) setEditing((x) => !x)
+      if (key === keys.inboxEdit) edit()
     }
     window.addEventListener("keydown", press)
     return () => window.removeEventListener("keydown", press)
@@ -484,8 +516,9 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
             <Icon name={resolved.accepted ? "check-circle" : "x-circle"} size={18} style={{ color: resolved.accepted ? "var(--color-accent-300)" : "var(--color-neutral-500)" }} />
             <span style={{ flex: 1 }}>{resolved.accepted ? "Accepted. It's in your plan." : "Rejected. It won't come back unless the source changes."}</span>
             {resolved.commandId !== null && (
-              <button className="btn btn-ghost" onClick={async () => (await undoAll(client, toast, [resolved.commandId as number]), onReopen())}>
-                Undo
+              // it waits again once Friday's list has it (answers.ts `settled`), and those answered with it
+              <button className="btn btn-ghost" onClick={() => void undoAll(client, toast, [resolved.commandId as number])}>
+                {together > 1 ? `Undo all ${together}` : "Undo"}
               </button>
             )}
           </div>
@@ -502,7 +535,7 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
                 {actionLabel}
                 <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.7 }}>{said(keys.inboxAccept)}</kbd>
               </button>
-              <button className="btn btn-secondary" onClick={() => setEditing(!editing)}>
+              <button className="btn btn-secondary" onClick={edit}>
                 <Icon name="pencil-simple" />
                 {editing ? "Done editing" : "Edit"}
                 <kbd style={{ marginLeft: 4, font: "inherit", fontSize: 11, opacity: 0.6 }}>{said(keys.inboxEdit)}</kbd>
@@ -528,6 +561,11 @@ function Detail({ s, all, waiting, resolved, onResolved, onReopen }: DetailProps
       <SourceText s={s} all={all} />
     </div>
   )
+}
+
+/** A suggestion as you've changed it: what's accepted, and what its row then says. */
+function asEdited(s: Suggestion): Suggestion {
+  return { ...s, input: { ...s.input, ...editsOf(s.id) } }
 }
 
 /** What answering a suggested event would do (29 Oct: "when i am looking at whether to accept or decline events, can

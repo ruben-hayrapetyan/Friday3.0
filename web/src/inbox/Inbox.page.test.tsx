@@ -61,6 +61,182 @@ const sent = (page: { asked: { name: string; body: Given }[] }, name: string) =>
 beforeEach(() => (localStorage.clear(), forgetTaken(new Set(), true), forgetEdits()))
 afterEach(() => (cleanup(), vi.restoreAllMocks()))
 
+describe("the message that's open", () => {
+  // it had opened by itself, so newer mail or a replan's "will be late" took its place, the edits with it
+  it.each(["Edit pressed", "E pressed", "a click in it"])("stays open when a more pressing one arrives, once touched: %s", async (how) => {
+    // one question still loading: what's touched holds without waiting for the whole Inbox
+    const page = onePage(TODAY, <InboxPage />, { ...quiet(), ...inbox([suggestion(1, "Lab report")]), learning: () => never() })
+    const user = userEvent.setup()
+    await screen.findByRole("button", { name: /^Accept/ })
+    if (how === "Edit pressed") await user.click(screen.getByRole("button", { name: /^Edit/ }))
+    else if (how === "E pressed") await user.keyboard("e")
+    else await user.click(screen.getByText(/^Found in/))
+    act(() => page.client.setQueryData(["status"], { decisions: [late("Essay")] }))
+    await waitFor(() => expect(row("Essay will be late")).toBeTruthy())
+    expect(current()).toContain("Lab report")
+    if (how !== "a click in it") expect(screen.getByRole("textbox", { name: "Title" })).toBeTruthy()
+  })
+
+  it("stays open once everything is in, though only read", async () => {
+    const page = await open(inbox([suggestion(1, "Lab report")]))
+    act(() => page.client.setQueryData(["status"], { decisions: [late("Essay")] }))
+    await waitFor(() => expect(row("Essay will be late")).toBeTruthy())
+    expect(current()).toContain("Lab report")
+  })
+
+  // the hold was set after the page had drawn, over a click made in between (found by the screen tests, 23 Dec)
+  it("is the one you click as the last of it loads", async () => {
+    let go: (copies: unknown) => void = () => {}
+    const ClickOnceIn = () => {
+      const inNow = !!useDuplicates().data
+      useLayoutEffect(() => void (inNow && row("Quiz 4").click()), [inNow])
+      return null
+    }
+    onePage(TODAY, <><InboxPage /><ClickOnceIn /></>, { ...quiet(), ...inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]), duplicates: () => new Promise((r) => (go = r)) })
+    await waitFor(() => expect(current()).toContain("Lab report"))
+    await act(async () => go({ groups: [copies("Copied", 8, 9)], sources: {} }))
+    await waitFor(() => expect(row("Copied")).toBeTruthy())
+    expect(current()).toContain("Quiz 4")
+  })
+
+  it("is the most pressing one while the Inbox still loads", async () => {
+    let answer!: (v: unknown) => void
+    onePage(TODAY, <InboxPage />, { ...quiet(), ...inbox([suggestion(1, "Lab report")]), status: () => new Promise((go) => (answer = go)) })
+    await waitFor(() => expect(current()).toContain("Lab report"))
+    await act(async () => answer({ decisions: [late("Essay")] }))
+    await waitFor(() => expect(current()).toContain("Essay will be late"))
+  })
+
+  it("is brought into view as the keys move down the list", async () => {
+    const page = await open(inbox([1, 2, 3].map((id) => suggestion(id, `Mail no. ${id}`))))
+    const seen: string[] = []
+    const real = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element, how?: unknown) {
+      if ((how as { block?: string })?.block === "nearest") seen.push(this.textContent ?? "")
+    }
+    try {
+      await page.user.keyboard("j")
+      await waitFor(() => expect(current()).toContain("Mail no. 2"))
+      expect(seen.at(-1)).toContain("Mail no. 2")
+    } finally {
+      Element.prototype.scrollIntoView = real
+    }
+  })
+})
+
+describe("one press, one answer", () => {
+  const hold = (key: string, times = 6) => {
+    for (let n = 0; n < times; n++) act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, repeat: n > 0, bubbles: true, cancelable: true })))
+  }
+  it.each([["a", "suggestion_accept"], ["r", "suggestion_reject"]])("%s held down answers the open message alone", async (key, command) => {
+    const page = await open(inbox([1, 2, 3, 4].map((id) => suggestion(id, `Mail no. ${id}`))))
+    hold(key)
+    await waitFor(() => expect(sent(page, command)).toHaveLength(1))
+    expect(sent(page, command)[0].id).toBe(1)
+    expect(current()).toContain("Mail no. 2")
+  })
+
+  it("e held down opens the edit and leaves it open", async () => {
+    await open(inbox([suggestion(1, "Lab report")]))
+    hold("e", 5)
+    expect(screen.getByRole("textbox", { name: "Title" })).toBeTruthy()
+    hold("e", 2)
+    expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull()
+  })
+
+  it("a number held down answers one of the day's gaps", async () => {
+    const day = { date: TODAY, gaps: [gap(1, "Essay"), gap(2, "Reading"), gap(3, "Lab")], sleep: [] }
+    const page = await open({ review: (asked: { params: URLSearchParams }) => (asked.params.get("date") === TODAY ? day : { date: "2026-11-11", gaps: [], sleep: [] }), review_task: () => saved() })
+    hold("1")
+    await waitFor(() => expect(sent(page, "review_task")).toHaveLength(1))
+    expect(current()).toContain("Reading")
+  })
+})
+
+describe("a suggestion you edited", () => {
+  const edit = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+    await user.click(screen.getByRole("button", { name: /^Edit/ }))
+    const box = screen.getByRole("textbox", { name: "Title" })
+    await user.clear(box)
+    await user.type(box, title)
+  }
+
+  it("keeps the edits when Friday refuses it, and when you look at another one", async () => {
+    const { user } = await open({ ...inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]), suggestion_accept: () => refused("The end comes after the start") })
+    await edit(user, "Lab report 2")
+    await user.click(row("Quiz 4"))
+    await user.click(row("Lab report"))
+    expect(screen.queryAllByText("Lab report 2")).not.toEqual([])
+    await user.click(accept())
+    await screen.findByText("The end comes after the start")
+    await user.click(row("Lab report"))
+    expect(accept()).toBeTruthy() // waiting again
+    expect(screen.queryAllByText("Lab report 2")).not.toEqual([])
+  })
+
+  it("reads as it was accepted, its row too", async () => {
+    const { user } = await open(inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]))
+    await edit(user, "Lab report 2")
+    await user.click(accept())
+    await waitFor(() => expect(row("Lab report 2")?.textContent).toContain("Accepted"))
+    await user.click(row("Lab report 2"))
+    expect(await screen.findByText("Accepted. It's in your plan.")).toBeTruthy()
+    expect(screen.queryByText("Lab report")).toBeNull() // not in the open one either
+    // undone: as it was read
+    await user.click(await undo())
+    await waitFor(() => expect(row("Lab report").textContent).not.toContain("Lab report 2"))
+  })
+
+  it("goes in with your changes by Accept all, first, and only once", async () => {
+    const page = await open(inbox([suggestion(1, "Lab report", { batch: "b" }), suggestion(2, "Quiz 4", { batch: "b" }), suggestion(3, "Reading")]))
+    await edit(page.user, "Lab report 2")
+    await page.user.click(screen.getByRole("button", { name: "Accept all 3" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(2))
+    expect(sent(page, "suggestion_accept")).toEqual([{ id: 1, edits: { title: "Lab report 2" } }, { id: 3, edits: {} }])
+    expect(sent(page, "batch_accept")).toEqual([{ batch: "b" }])
+    const names = page.asked.map((a) => a.name)
+    expect(names.indexOf("suggestion_accept")).toBeLessThan(names.indexOf("batch_accept"))
+  })
+
+  it("is all that's sent when nothing else of its document waits: an empty batch is refused", async () => {
+    const page = await open(inbox([suggestion(1, "Lab report", { batch: "b" }), suggestion(3, "Reading")]))
+    await edit(page.user, "Lab report 2")
+    await page.user.click(screen.getByRole("button", { name: "Accept all 2" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(2))
+    expect(sent(page, "batch_accept")).toEqual([])
+  })
+
+  it("refused in Accept all, nothing goes in as it was read behind it", async () => {
+    const page = await open({ ...inbox([suggestion(1, "Lab report", { batch: "b" }), suggestion(2, "Quiz 4", { batch: "b" })]), suggestion_accept: () => refused("The end comes after the start") })
+    await edit(page.user, "Lab report 2")
+    await page.user.click(screen.getByRole("button", { name: "Accept all 2" }))
+    await screen.findByText("The end comes after the start")
+    await waitFor(() => expect(rows().some((r) => r.textContent?.includes("Accepted"))).toBe(false))
+    expect(sent(page, "batch_accept")).toEqual([])
+  })
+})
+
+describe("Undo under an accepted one", () => {
+  it("says it takes back all of a document accepted in one go, and brings them all back", async () => {
+    const page = await open(inbox([1, 2, 3].map((id) => suggestion(id, `Week ${id}`, { batch: "b" }))))
+    await page.user.click(screen.getByRole("button", { name: "Accept all 3" }))
+    await waitFor(() => expect(row("Week 2").textContent).toContain("Accepted"))
+    await page.user.click(row("Week 2"))
+    expect((await undo()).textContent).toBe("Undo all 3")
+    await page.user.click(await undo())
+    await waitFor(() => expect(rows().some((r) => r.textContent?.includes("Accepted"))).toBe(false))
+    expect(sent(page, "undo")).toEqual([{ command_id: 5 }])
+  })
+
+  it("says Undo under one accepted alone", async () => {
+    const page = await open(inbox([suggestion(1, "Week 1"), suggestion(2, "Week 2")]))
+    await page.user.click(screen.getByRole("button", { name: "Accept all 2" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(2))
+    await page.user.click(row("Week 2"))
+    expect((await undo()).textContent).toBe("Undo")
+  })
+})
+
 describe("copies of several tasks", () => {
   it("Keep one of each leaves out the ones just said to be different", async () => {
     const page = await open({ duplicates: { groups: [copies("Essay", 1, 2), copies("Lab", 3, 4), copies("Quiz", 5, 6)], sources: {} }, not_duplicates: () => saved(), duplicates_merge: () => saved() })
