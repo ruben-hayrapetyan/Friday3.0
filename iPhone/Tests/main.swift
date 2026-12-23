@@ -3477,5 +3477,26 @@ await test("month: an all-day event counts among a day's things, one you're not 
     check(mark.things == 2, "the birthday and lunch, not the gym you skip: \(mark)")
 }
 
+await test("a break day's work is never named with a time as next (23 Dec, the audit)") {
+    // a Light break: the widget, the live timer and the Now sheet said "then Reading 2pm", while its day is a list
+    let away: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "light", "day_n": 1, "days": 3, "work_min": 120,
+                               "keep_sleep": false, "things": 1, "ticked": 0]
+    let day: [String: Any] = ["date": "2026-10-19", "cap_hours": 10.0, "bedtime": "2026-10-19T22:00",
+                              "core": "2026-10-19T23:00", "wake": "2026-10-20T07:30", "vacation": away]
+    let list: [String: Any] = ["date": "2026-10-19", "vacation": away, "items": [["item_id": 5, "title": "Call the bank", "area": NSNull(),
+        "preset": "Errand", "ticked": false, "done": false, "timed_min": 0]] as [[String: Any]]]
+    let on = { (timed: Bool) in snapshotOf(changed { json in
+        json["days"] = [day]; json["break_days"] = [list]
+        if !timed { json["timer"] = NSNull() }
+    }) }
+    let g = Glance.of(on(false), at: at93947)
+    check(g.kind == .breakDay && g.then.map(\.title) == ["Chem lab", "Late show"], "its events alone: \(g.then.map(\.title))")
+    check(TimerState.of(on(true), at: at93947)?.nextTitle == "Chem lab", "the live timer: \(TimerState.of(on(true), at: at93947)?.nextTitle ?? "-")")
+    check(on(true).nextAfter("2026-10-19T09:39", besides: [1])?.title == "Chem lab", "the Now sheet")
+    let eve = Glance.of(on(false), at: Words.date("2026-10-18T22:00", in: ny)!)
+    check(eve.kind == .next && eve.title == "Chem lab", "the evening before, its first event: \(eve.title)")
+    check(snapshotOf(fixture).nextAfter("2026-10-19T09:39", besides: [1])?.title == "Call the bank", "no break: its work, as before")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

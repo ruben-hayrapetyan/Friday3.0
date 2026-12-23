@@ -495,8 +495,7 @@ struct Snapshot: Decodable, Equatable {
         let todays = blocks.indices.filter { covers(blocks[$0].start, blocks[$0].end) }.map { blocks[$0] }
         let dated = fixed.indices.filter { covers(fixed[$0].start ?? "", fixed[$0].end ?? "") }.map { fixed[$0] }
         let on = { (b: Block) in covers(b.start, b.end) }
-        // a break day has a list, not times (17 Dec, as the Mac's Grid.tsx): its planned blocks aren't drawn
-        let away = Set((days ?? []).filter { $0.vacation != nil }.map(\.date))
+        let away = breakDates
         let work = showing.plan
             ? todays.filter { (pastPlan || $0.state == nil) && !away.contains(Words.calendarDay($0.start))
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
