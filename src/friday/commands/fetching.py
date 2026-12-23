@@ -21,12 +21,12 @@ from friday.commands.suggesting import suggest, take, write_raw
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
 from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, status_of
-from friday.core.settings import minutes_of
+from friday.core.settings import minutes_of, to_json
 from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.ingest import extract, ics, llm
 from friday.ingest.ics import Found
 from friday.integrations import canvas, outlook
-from friday.planner.store import area_names, kv_get, kv_set, load_settings
+from friday.planner.store import area_names, kv_get, kv_set, load_settings, settings_version
 from friday.sync import gcal, google_auth, imap_any, imap_mail
 
 Fetch = Callable[[str], str]
@@ -150,7 +150,7 @@ def read_calendars(
     two weeks before it's due."""
     listed, services, broken = list_calendars(conn, apis, user_id, folder)
     kv_set(conn, "google_calendars", listed, user_id)
-    seed_calendars(conn, settings["gcal"], listed, user_id)
+    seed_calendars(conn, settings["gcal"], listed, user_id, now_utc)
     owners = {c["id"]: c.get("account", google_auth.LEGACY) for c in listed}
     alerts = {c["id"]: c.get("alert") for c in listed}  # each calendar's default alert, for events that don't say
     tz, since = settings["time"].timezone, now_utc - 24 * 60
@@ -295,7 +295,9 @@ def named(listed: list[dict]) -> list[dict]:
     return out
 
 
-def seed_calendars(conn: sqlite3.Connection, wanted: GcalSettings, listed: list[dict], user_id: int) -> None:
+def seed_calendars(
+    conn: sqlite3.Connection, wanted: GcalSettings, listed: list[dict], user_id: int, now_utc: int
+) -> None:
     """A calendar `gcal.read` names becomes a source the first time it is seen; after that, Settings decides. One
     that was read until its account was removed is read again once the account is back."""
     found = rows(conn, "SELECT config FROM sources WHERE user_id = ? AND kind = 'gcal'", [user_id])
@@ -307,18 +309,41 @@ def seed_calendars(conn: sqlite3.Connection, wanted: GcalSettings, listed: list[
             "AND json_extract(config, '$.calendar') = ?",
             [name, user_id, c["id"]],
         )
-        conn.execute(
-            "UPDATE sources SET enabled = 1, config = json_remove(config, '$.account_removed') "
-            "WHERE user_id = ? AND kind = 'gcal' AND json_extract(config, '$.calendar') = ? "
-            "AND json_extract(config, '$.account_removed')",
+        back = one(
+            conn,
+            "SELECT id, name, config FROM sources WHERE user_id = ? AND kind = 'gcal' "
+            "AND json_extract(config, '$.calendar') = ? AND json_extract(config, '$.account_removed')",
             [user_id, c["id"]],
         )
+        if back is not None:
+            if json.loads(back["config"]).get("hidden"):
+                hide_again(conn, back["name"], user_id, now_utc)
+            conn.execute(
+                "UPDATE sources SET enabled = 1, config = json_remove(config, '$.account_removed', '$.hidden') "
+                "WHERE id = ?",
+                [back["id"]],
+            )
         named = [n for n in wanted.read if n in (c["id"], c["name"]) or (n == "primary" and c["primary"])]
         if named and c["id"] not in have:
             conn.execute(
                 "INSERT OR IGNORE INTO sources (user_id, kind, name, config, trusted) VALUES (?, 'gcal', ?, ?, ?)",
                 [user_id, name, json.dumps({"calendar": c["id"]}), int(bool(set(named) & set(wanted.trusted)))],
             )
+
+
+def hide_again(conn: sqlite3.Connection, name: str, user_id: int, now_utc: int) -> None:
+    """A calendar kept as hidden while it was off, its Show button back as Friday reads it again: what switching it on
+    does (commands/calendars.py back_on_show)."""
+    look = load_settings(conn, user_id)["calendar_look"]
+    if name in look.toolbar:
+        return
+    value = json.dumps(to_json("calendar_look", look) | {"toolbar": [*look.toolbar, name]})
+    conn.execute(
+        "INSERT INTO settings (user_id, key, value, version, updated_utc) VALUES (?, 'calendar_look', ?, ?, ?) "
+        "ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, version = excluded.version, "
+        "updated_utc = excluded.updated_utc",
+        [user_id, value, settings_version(conn, user_id) + 1, format_utc(now_utc)],
+    )
 
 
 def event_reading(
