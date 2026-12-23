@@ -55,10 +55,14 @@ def at_utc(ctx: Ctx, local: str | None) -> int:
 def sleep_mark(ctx: Ctx, inp: SleepMarkInput) -> Changed:
     """Done with work, going to bed, up, or ready to work: now, or at the time you give."""
     tracking(ctx)
-    moment = at_utc(ctx, inp.at)
+    there = inp.zone if inp.at else None
+    moment = moment_in(ctx, inp.at, there) if inp.at and there else at_utc(ctx, inp.at)
     wake(ctx, moment)  # a nap left running ends
-    ctx.db.insert("sleep_marks", {"kind": inp.kind, "at_utc": format_utc(moment), "created_utc": ctx.now_text})
-    return Changed(message=f"{SAID[inp.kind]}: {clock_time(to_local(moment, ctx.tz))}")
+    # one filled in for a night elsewhere is written as of then, so it's read on that night's clock (`zone_written`; 24
+    # Dec, the audit: the 8am you got up at in New York, filled in from Los Angeles, was 11am there)
+    written = format_utc(moment) if there else ctx.now_text
+    ctx.db.insert("sleep_marks", {"kind": inp.kind, "at_utc": format_utc(moment), "created_utc": written})
+    return Changed(message=f"{SAID[inp.kind]}: {clock_time(to_local(moment, there or ctx.tz))}")
 
 
 @command("sleep_mark_edit", affects_plan=True)

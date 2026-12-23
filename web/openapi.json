@@ -38149,6 +38149,17 @@
        }
       ],
       "title": "At"
+     },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zone"
      }
     },
     "additionalProperties": false,

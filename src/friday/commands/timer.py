@@ -8,7 +8,7 @@ Now bar shows first; the others run alongside it, and each gets the whole time i
 import time
 from datetime import UTC, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from friday.api.commands import TimerOut
 from friday.commands.fields import require_item
@@ -169,6 +169,10 @@ def moment_in(ctx: Ctx, local: str, zone: str, field: str = "at") -> int:
     """A time you chose for a record kept on another zone's clock, as UTC minutes: read on that clock, as its popup
     shows it (19 Dec: a New York lunch edited from Los Angeles was read on Los Angeles' clock, three hours off); never
     later than now."""
+    try:
+        ZoneInfo(zone)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise FieldError("zone", f"{zone!r} isn't a time zone like America/New_York") from error
     try:
         moment = to_utc(parse_local(local), zone)
     except ValueError as error:

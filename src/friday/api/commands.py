@@ -378,6 +378,7 @@ class MealPlanInput(Model):
 class SleepMarkInput(Model):
     kind: Literal["done", "bed", "up", "ready"]  # done with work, going to bed, up, ready to work
     at: str | None = None  # local time; now when left out
+    zone: str | None = None  # `at` is on this zone's clock: a time filled in for a night slept elsewhere
 
 
 class SleepMarkEditInput(Model):

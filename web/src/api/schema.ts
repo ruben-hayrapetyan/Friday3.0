@@ -12132,6 +12132,8 @@ export interface components {
             kind: "done" | "bed" | "up" | "ready";
             /** At */
             at?: string | null;
+            /** Zone */
+            zone?: string | null;
         };
         /** SleepMarkRef */
         SleepMarkRef: {

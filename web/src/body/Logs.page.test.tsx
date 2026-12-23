@@ -88,6 +88,18 @@ describe("sleep in Insights", () => {
     await waitFor(() => expect(asked.filter((a) => a.name === "nap_log").map((a) => a.body)).toEqual([{ start: "2026-11-13T03:45", end: "2026-11-13T04:15" }]))
   })
 
+  it("a time missing from a night slept elsewhere is sent with that night's clock (24 Dec, the audit); one slept here isn't", async () => {
+    for (const zone of ["America/New_York", null]) {
+      const there = { ...night, up: null, up_id: null, ready: null, ready_id: null, ready_timed: false, zone }
+      const { user, asked } = await sleep({ sleep_mark: saved, sleep: { on: true, weeks: 2, next: null, napping: null, naps: [], usual_nap_min: null, usual_night_min: null, nights: [there] } })
+      await user.click(screen.getByRole("button", { name: /^Last night/ }))
+      await retime(user, "Got up", "8am")
+      await user.click(screen.getByRole("button", { name: "Save changes" }))
+      await waitFor(() => expect(asked.filter((a) => a.name === "sleep_mark").map((a) => a.body)).toEqual([{ kind: "up", at: "2026-11-12T08:00", ...(zone ? { zone } : {}) }]))
+      cleanup()
+    }
+  })
+
   it("a night's four times are in two rows of two where there's no width for four (they were drawn over one another)", async () => {
     await sleep()
     const row = () => screen.getByRole("button", { name: /^Last night/ })

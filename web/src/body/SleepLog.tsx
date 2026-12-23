@@ -325,7 +325,7 @@ function NightCard({ evening, night, onClose }: { evening: string; night?: Schem
       const id = ids[kind]
       if (time === recorded[kind]) continue
       // A time from a timer (the first you started, the last you stopped) isn't a tap: a new one is.
-      const out = !time ? (id ? await remove({ id }) : true) : id ? await edit({ id, at: at(kind, time) }) : await add({ kind, at: at(kind, time) })
+      const out = !time ? (id ? await remove({ id }) : true) : id ? await edit({ id, at: at(kind, time) }) : await add({ kind, at: at(kind, time), ...(night?.zone ? { zone: night.zone } : {}) }) // on the clock the card shows
       ok = ok && out !== undefined
     }
     setBusy(false)
