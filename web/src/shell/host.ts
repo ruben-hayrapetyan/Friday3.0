@@ -103,7 +103,7 @@ export function nextHour(nowMinutes: number): string {
 // while its first answers, or your OK to the terms, are still to come (23 Dec: it opened the Plan, not its page).
 const early: HostRequest[] = []
 let listening = 0
-window.addEventListener("friday:host", (e) => {
+globalThis.window?.addEventListener("friday:host", (e) => { // (none in a test without a page)
   const request = listening ? null : readHost((e as CustomEvent).detail)
   if (request) early.push(request)
 })
