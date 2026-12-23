@@ -167,3 +167,16 @@ describe("red words on a red wash, on a card (a day's deadlines, a due or late t
     expect(late).not.toContain("--fr-now")
   })
 })
+
+describe("before the page is drawn", () => {
+  // 23 Dec, the audit: on paper the page opened dark blue for a moment
+  it("the look is put on first, then the page", () => {
+    const main = sources["../main.tsx"]
+    expect(main).toContain("applyLook(loadLook())")
+    expect(main.indexOf("applyLook(loadLook())")).toBeLessThan(main.indexOf("createRoot(document"))
+  })
+  it("the stylesheet's own page is paper on a light system, in the look's colors", () => {
+    const light = /@media \(prefers-color-scheme: light\) \{\s*:root \{([^}]*)\}/.exec(sources["../theme/nocturne.css"])?.[1] ?? ""
+    for (const [name, value] of [["bg", PAPER.light[0]], ["surface", PAPER.light[1]], ["text", PAPER.light[2]]]) expect(light).toContain(`--color-${name}: ${value};`)
+  })
+})
