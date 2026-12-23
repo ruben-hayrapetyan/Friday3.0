@@ -92,7 +92,7 @@ warm() {
   local port pid
   port="$("$PY" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
   # shellcheck disable=SC2086  # the week's name and its flag
-  NUMBA_CPU_NAME=generic FRIDAY_CONFIG="$WORK/friday.toml" "$PY" -m friday.server.main --data-dir "$WORK/demo-$port" \
+  NUMBA_CPU_NAME=generic FRIDAY_CONFIG="$WORK/friday.toml" "$PY" -P -m friday.server.main --data-dir "$WORK/demo-$port" \
     demo --port "$port" --case $1 >"$WORK/warm.txt" 2>&1 &
   pid=$!
   for _ in $(seq 1 480); do

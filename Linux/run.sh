@@ -15,4 +15,5 @@ export NUMBA_CPU_NAME=generic PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 export NUMBA_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/friday/planner"
 # yours, wherever it is: 8765, or the port it moved to beside another person's Friday or another program (ask.py)
 PORT="${FRIDAY_PORT:-$("$HERE/friday/python/bin/python3.12" "$HERE/ask.py" port "$ROOT")}"
-exec "$HERE/friday/python/bin/python3.12" -m friday.server.main serve ${PORT:+--port "$PORT"}
+# -P: systemd starts this in your home folder, whose random.py or calendar.py would be taken for Python's (23 Dec)
+exec "$HERE/friday/python/bin/python3.12" -P -m friday.server.main serve ${PORT:+--port "$PORT"}

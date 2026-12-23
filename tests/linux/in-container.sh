@@ -24,8 +24,10 @@ ok "every library found, at the C library this system has"
 ok "Friday's packages load"
 
 ask() { "$PY" "$ROOT/current/ask.py" "$@"; }
+# files of a person's own named like Python's, where systemd starts Friday (23 Dec, the audit: they were run instead)
+for name in random calendar; do echo 'raise SystemExit("a file of yours was run in place of Python'"'"'s")' > "$HOME/$name.py"; done
 first() {  # starts Friday as systemd would; prints the seconds until it answers
-  "$ROOT/start.sh" >>"$HOME/server.log" 2>&1 &
+  (cd "$HOME" && exec "$ROOT/start.sh") >>"$HOME/server.log" 2>&1 &
   echo $! > "$HOME/server.pid"
   local start=$SECONDS
   for _ in $(seq 1 480); do [ -n "$(ask status 8765)" ] && { echo $((SECONDS - start)); return 0; }; sleep 0.5; done

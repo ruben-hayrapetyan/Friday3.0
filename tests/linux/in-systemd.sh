@@ -3,6 +3,8 @@
 # then updated, put back and taken off. Says OK or FAIL for each step.
 set -uo pipefail
 cd "$HOME" || exit 1
+# files of a person's own named like Python's, where systemd starts Friday (23 Dec, the audit: they were run instead)
+for name in random calendar; do echo 'raise SystemExit("a file of yours was run in place of Python'"'"'s")' > "$HOME/$name.py"; done
 fail() {  # with what Settings → Updates says then: a look that never ended said nothing here (22 Dec)
   echo "FAIL $*"
   [ -d "$ROOT/current" ] && echo "     update_status: $(ask GET /api/q/update_status | cut -c1-600)"
@@ -25,7 +27,7 @@ make_version() {  # NUMBER [broken]
   if [ "${2:-}" = broken ]; then printf '#!/bin/sh\necho "this version cannot start" >&2\nexit 3\n' > "work/friday-$1/run.sh"; fi
   tar -I 'gzip -1' -cf "$FEED/test/Friday-$1-linux-x86_64.tar.gz" -C work "friday-$1" && rm -rf work
 }
-PY() { "$ROOT/current/friday/python/bin/python3.12" "$@"; }
+PY() { "$ROOT/current/friday/python/bin/python3.12" -P "$@"; }
 offer() {  # the feed offers these versions (newest first), each with its Linux download
   PY - "$FEED" "$@" <<'EOF'
 import hashlib, json, sys

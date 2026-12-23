@@ -113,8 +113,8 @@ PORT="$(port)"
 # from 11:30pm to 7:30am, which Setup then asks about; only while Friday isn't set up, never over what you chose.
 set_up() {
   if ! "$PY" "$1/current/ask.py" ready "$PORT"; then
-    "$PY" -m friday.server.main init --bedtime 23:30 --wake 07:30 >/dev/null 2>&1 \
-      || "$PY" -m friday.server.main init --timezone "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" \
+    "$PY" -P -m friday.server.main init --bedtime 23:30 --wake 07:30 >/dev/null 2>&1 \
+      || "$PY" -P -m friday.server.main init --timezone "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" \
         --bedtime 23:30 --wake 07:30 >/dev/null 2>&1
   fi
 }

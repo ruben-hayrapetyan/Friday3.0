@@ -321,12 +321,22 @@ def test_the_service_starts_friday_on_the_port_thats_its(tmp_path: Path) -> None
     python.chmod(0o755)
     env = {k: v for k, v in os.environ.items() if k != "FRIDAY_PORT"}
     ran = subprocess.run([version / "run.sh"], env=env, capture_output=True, text=True, timeout=20)
-    assert ran.stdout.strip() == "-m friday.server.main serve --port 8767", ran.stderr
+    assert ran.stdout.strip() == "-P -m friday.server.main serve --port 8767", ran.stderr
     ran = subprocess.run([version / "run.sh"], env={**env, "FRIDAY_PORT": "9100"}, capture_output=True, text=True)
-    assert ran.stdout.strip() == "-m friday.server.main serve --port 9100"
+    assert ran.stdout.strip() == "-P -m friday.server.main serve --port 9100"
     python.write_text('#!/bin/sh\n[ "$2" = port ] && exit 1\necho "$*"\n')  # what picks it fails: as it was before
     ran = subprocess.run([version / "run.sh"], env=env, capture_output=True, text=True, timeout=20)
-    assert ran.stdout.strip() == "-m friday.server.main serve"
+    assert ran.stdout.strip() == "-P -m friday.server.main serve"
+
+
+def test_every_script_starts_fridays_python_away_from_your_own_files() -> None:
+    """23 Dec, the audit: systemd starts Friday in your home folder, and `python -m` looks there first: a random.py or
+    calendar.py of yours was run in place of Python's, and Friday never started."""
+    scripts = [p for p in [*LINUX.glob("*.sh"), LINUX / "friday-open", *LINUX.glob("package/*")] if p.is_file()]
+    found = [(p.name, line.strip()) for p in scripts for line in p.read_text().splitlines()
+             if "-m friday." in line and not line.lstrip().startswith("#")]  # fmt: skip
+    assert {name for name, _ in found} >= {"run.sh", "setup.sh", "friday-open"}
+    assert [f for f in found if "-P -m friday." not in f[1]] == []
 
 
 def test_setup_clears_what_an_earlier_friday_left_waiting(tmp_path: Path) -> None:
@@ -544,5 +554,5 @@ def test_run_sh_brings_it_up_to_date_then_starts_the_server(root: Path, systemd:
     (here / "app.env").write_text("FRIDAY_APP_VERSION=0.7.7\n")
     (here / "friday" / "python" / "bin" / "python3.12").write_text('#!/bin/sh\necho "$@" > "$FRIDAY_APP_PATH/served"\n')
     subprocess.run([root / "start.sh"], env=env, check=True, timeout=30)
-    assert (root / "served").read_text().split() == ["-m", "friday.server.main", "serve"]
+    assert (root / "served").read_text().split() == ["-P", "-m", "friday.server.main", "serve"]
     assert service.read_text() == unit(root) and asked.read_text().splitlines() == ["--user daemon-reload"]
