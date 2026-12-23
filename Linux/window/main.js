@@ -14,7 +14,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
 import { KeyKeeper } from "./keys.js"
-import { linkIn, linkOf, pageArg, pageOf } from "./link.js"
+import { hashOf, linkIn, linkOf, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
 import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
@@ -43,6 +43,7 @@ let drawn = false // the page has drawn itself: it hears what the menus ask
 let loads = 0 // how many times a page has begun to load
 let loading = 0 // how many load()s are bringing Friday's page
 let waiting = [] // what was asked before that
+let hash = "" // the page it's on, after the # in its address, or was on before one that says Friday is starting
 let starting = null
 
 // ---- small things kept between starts: where the window was, what the Inbox had
@@ -148,18 +149,25 @@ function outside(event, url) {
   if (opensOutside(url)) shell.openExternal(url)
 }
 
-/** The starting page, then Friday's, or why it didn't start with a Try again. */
+/** The starting page, then Friday's, the one it was on, or why it didn't start with a Try again. */
 async function load() {
   if (!window) return
   loading++
+  hash = hashOf(window.webContents.getURL(), hash)
   try {
     if (!setUp(await server.get("status"))) await window?.loadFile(STARTING).catch(() => {})
     const why = await ensureServer()
     if (why) await window?.loadFile(STARTING, { query: { why } }).catch(() => {})
-    else await window?.loadURL(server.base).catch(() => {}) // did-fail-load tries again
+    else await window?.loadURL(`${server.base}/${hash}`).catch(() => {}) // did-fail-load tries again
   } finally {
     loading--
   }
+}
+
+/** Reload in the View menu: the page it's on, as the Mac app's (23 Dec, the audit: it went to the Plan). */
+async function reload() {
+  if (onFriday() && setUp(await server.get("status"))) window?.webContents.reload()
+  else await load()
 }
 
 /** Loaded, then drawn: the page's script fills `#root` a moment after the load; then it hears what was asked. */
@@ -447,7 +455,7 @@ function menus() {
       { role: "editMenu" },
       { label: "View", submenu: [
         go("Plan", "/"), go("To-do", "/todo"), go("Projects & Exams", "/projects"), go("Inbox", "/inbox"), go("Insights", "/insights"), go("Rules", "/rules"),
-        { type: "separator" }, { label: "Reload", accelerator: "Ctrl+R", click: () => void load() },
+        { type: "separator" }, { label: "Reload", accelerator: "Ctrl+R", click: () => void reload() },
         { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
       ].map((i) => (i.label === "Projects & Exams" ? { ...i, label: plain(i.label) } : i)) },
       { label: "Help", submenu: [

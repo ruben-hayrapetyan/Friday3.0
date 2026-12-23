@@ -64,5 +64,8 @@ export function linkOf(link) {
   }
 }
 
+/** What's after the # in its page's address: which page it is; `before` where the window shows none of Friday's. */
+export const hashOf = (url, before = "") => (url.startsWith("http:") && URL.canParse(url) ? new URL(url).hash : before)
+
 /** The link among what the desktop started Friday with, if any. */
 export const linkIn = (argv) => argv.slice(1).find((a) => /^friday:\/\//i.test(a)) ?? null

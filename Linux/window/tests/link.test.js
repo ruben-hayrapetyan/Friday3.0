@@ -1,7 +1,7 @@
 // Friday's links on Linux: the same cases as the Mac's (Mac/Tests/main.swift, "Friday's links").
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { linkIn, linkOf, pageArg } from "../link.js"
+import { hashOf, linkIn, linkOf, pageArg } from "../link.js"
 
 const add = (text) => ({ add: text })
 const open = (action, argument) => ({ open: argument === undefined ? { action } : { action, argument } })
@@ -76,4 +76,11 @@ test("the page a window is on, for the one that starts in its place", () => {
   assert.deepEqual(pageArg("http://127.0.0.1:8765/#/passwords"), [])
   assert.deepEqual(pageArg("file:///home/ana/.local/share/friday-app/current/window/starting.html"), [])
   assert.deepEqual(pageArg(""), [])
+})
+
+test("the page a window was on, after the #, kept while it says Friday is starting", () => {
+  assert.equal(hashOf("http://127.0.0.1:8765/#/settings/updates", "#/todo"), "#/settings/updates")
+  assert.equal(hashOf("http://127.0.0.1:8765/", "#/todo"), "")
+  for (const none of ["file:///home/ana/starting.html?why=x", "", "about:blank"]) assert.equal(hashOf(none, "#/todo"), "#/todo", none)
+  assert.equal(hashOf("", undefined), "")
 })

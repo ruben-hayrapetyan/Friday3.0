@@ -510,6 +510,29 @@ async function quitIt() {
 const cameBack = async () => (await ask("away"), await until("another app in use", async () => !(await focused())), await ask(`dock ${(await seen())[0].id}`))
 const showsFriday = async () => (await inPage("document.querySelector('h1')?.textContent")) === "Friday"
 
+await check("opening", "Reload, a page that crashed and Friday stopped meanwhile: back to the page you were on, not the Plan", async () => {
+  const hash = () => inPage("location.hash")
+  await inPage("location.hash = '#/settings/updates'")
+  await until("the window in front", async () => focused())
+  let loaded = friday.pages.length
+  await ask("keys Control_L r")
+  await until("loaded again by Reload", () => friday.pages.length > loaded)
+  await until("on the same page", async () => (await showsFriday()) && (await hash()) === "#/settings/updates")
+  loaded = friday.pages.length
+  void inPage("", "Page.crash", {}).catch(() => {}) // it never answers
+  await until("loaded again after the crash", () => friday.pages.length > loaded)
+  await until("on the same page", async () => (await showsFriday()) && (await hash()) === "#/settings/updates")
+  friday.up = false
+  web.closeAllConnections()
+  opener('echo "The disk is full." >&2; exit 1')
+  await ask("keys Control_L r")
+  await until("why", async () => (await inPage("document.getElementById('why')?.textContent"))?.includes("The disk is full"))
+  friday.up = true
+  opener("exit 0")
+  await inPage("document.getElementById('again').click()")
+  await until("on the same page", async () => (await showsFriday()) && (await hash()) === "#/settings/updates")
+})
+
 await check("opening", "a Friday never set up is set up before its page shows", async () => {
   // 23 Dec, the audit: with the installer cut off before its last step, the window showed only "run `fridayd init`",
   // a command Linux hasn't got, however often it was opened
