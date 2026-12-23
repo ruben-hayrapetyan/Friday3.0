@@ -196,6 +196,27 @@ func menuBarTests() {
 }
 
 func windowTests() {
+    test("the Mac's widgets are redrawn when what they show changes, not each minute of a timer (23 Dec)") {
+        let timer: [String: Any] = ["item_id": 7, "title": "Essay", "started": "2026-12-09T14:59", "minutes": 1, "elapsed_s": 60]
+        let snapshot: [String: Any] = ["made": "2026-12-09T15:00", "now": ["timer_minutes": 1, "gap_minutes": 30], "badge": 2,
+                                       "timer": timer, "alongside": [timer.merging(["item_id": 8]) { $1 }]]
+        let later = { (timer: [String: Any], change: [String: Any]) in
+            snapshot.merging(["made": "2026-12-09T15:01", "now": ["timer_minutes": 2, "gap_minutes": 29], "timer": timer,
+                              "alongside": [timer.merging(["item_id": 8]) { $1 }]]) { $1 }.merging(change) { $1 }
+        }
+        let ticked = timer.merging(["minutes": 2, "elapsed_s": 120]) { $1 }
+        guard let first = GlanceWriter.packed(snapshot, after: nil) else { return check(false, "the first: left") }
+        check(GlanceWriter.packed(later(ticked, [:]), after: first.steady) == nil, "a minute on, timing: nothing to redraw")
+        check(GlanceWriter.packed(later(ticked, ["timer": NSNull()]), after: first.steady) != nil, "stopped: redrawn")
+        check(GlanceWriter.packed(later(ticked.merging(["started": "2026-12-09T14:30"]) { $1 }, [:]), after: first.steady) != nil,
+              "started earlier, you said: redrawn")
+        check(GlanceWriter.packed(later(ticked, ["alongside": []]), after: first.steady) != nil, "one less beside it: redrawn")
+        check(GlanceWriter.packed(later(ticked, ["plan": ["blocks": [1]]]), after: first.steady) != nil, "a new plan: redrawn")
+        let unsaid: [String: Any] = ["timer": ["item_id": 7, "elapsed_s": 60]]
+        check(GlanceWriter.drawn(unsaid) != GlanceWriter.drawn(["timer": ["item_id": 7, "elapsed_s": 600]]),
+              "with no start said, its count is all there is to draw it from")
+    }
+
     test("the window says Friday is starting whenever its server isn't there, not only the first time (23 Dec)") {
         check(LaunchView.covers(opened: true, state: .starting) && LaunchView.covers(opened: true, state: .looking),
               "the server stopped and is started again: said, not an empty window")
