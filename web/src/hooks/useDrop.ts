@@ -42,7 +42,7 @@ export function moveBlock(_client: QueryClient, key: string, start: string, end:
 export function placeEvent(_client: QueryClient, given: object | null, paint: Paint = {}): void {
   const input = (given ?? {}) as Record<string, unknown>
   const { id, start, end } = input
-  if (typeof start !== "string" || typeof end !== "string" || (id === undefined && input.when !== "fixed")) return
+  if (id === undefined && (typeof start !== "string" || typeof end !== "string" || input.when !== "fixed")) return
   const fields = Object.fromEntries(["title", "start", "end", "color", "notes", "location", "blocks_time"].filter((k) => input[k] !== undefined).map((k) => [k, input[k]]))
   // A new event wears its category's paint or its calendar's from the moment it's made, not gray until the plan has
   // it (28 Oct: "it added in as gray").

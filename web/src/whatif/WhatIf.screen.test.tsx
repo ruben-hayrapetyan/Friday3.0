@@ -1,6 +1,6 @@
 // What if over Alex's sample: started from the Plan menu, it's a mode the header says you're in; what you try is kept
 // beside the week rather than sent, planned with your week to say how it lands, and made real only on Keep.
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { friday, openFriday, sent, waitForSent } from "@/test/friday"
 import { whatIf } from "./store"
@@ -89,6 +89,17 @@ describe("What if", () => {
     await user.click(within(bar()).getByRole("button", { name: "Discard" }))
     await waitFor(() => expect(screen.queryByRole("group", { name: "What if" })).toBeNull())
     expect(sent.some((s) => s.name === "whatif_keep" || s.name === "rule_add")).toBe(false)
+  })
+
+  it("a tried weekly event, changed in the drawer, still repeats (23 Dec, the audit)", async () => {
+    const { user } = await startWhatIf()
+    act(() => whatIf.stage("add", { title: "Yoga", when: "fixed", start: "2027-01-06T10:00", end: "2027-01-06T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" }))
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+    const title = (await screen.findByRole("textbox", { name: "Title" })) as HTMLInputElement
+    await user.clear(title)
+    await user.type(title, "Hot yoga")
+    await user.click(screen.getByRole("button", { name: "Update" }))
+    expect(whatIf.get().changes.map((c) => c.input)).toEqual([expect.objectContaining({ title: "Hot yoga", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })])
   })
 
   it("hides the changes and shows them again from the header", async () => {

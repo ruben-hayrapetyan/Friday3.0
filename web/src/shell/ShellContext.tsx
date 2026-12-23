@@ -1,7 +1,7 @@
 // What the shell's overlays share: the open pop-up, the selected block, the to-do drawer and the dialogs. Pages
 // open them; the shell draws them.
 
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react"
+import { createContext, type Dispatch, type ReactNode, type SetStateAction, useCallback, useContext, useMemo, useState } from "react"
 import type { Block, Schemas } from "@/api/client"
 import { drawerOver, type Layout, layoutFor, useWindowWidth } from "./layout"
 
@@ -11,6 +11,7 @@ export type View = 1 | 3 | 7 | "month"
 
 /** An event open in the drawer: a new one being drafted (no id) or one being edited. */
 export interface EventDraft {
+  opened: number // which opening this is (eventDraft.ts): what comes back late is for the one it was asked from
   id: number | null
   title: string
   start: string // local "YYYY-MM-DDTHH:MM"; an all-day event runs from midnight to midnight
@@ -26,7 +27,8 @@ export interface EventDraft {
   savesToCalendar: boolean // changes here are saved back to it
   calendarRepeat?: boolean // one of a calendar's own repeats: Delete asks whether it goes there too
   auto?: { color: string | null; from: string } // the color it wears with no pigment of its own, and why
-  was?: { start: string; allDay: boolean; title: string; alert?: number | null } // a saved event as opened: its day ("this and later"), all day, title, alert
+  was?: Pick<EventDraft, "title" | "start" | "end" | "allDay" | "alert" | "color" | "notes" | "location"> // a saved event as it's saved: what differs is what you changed
+  timed?: { start: string; end: string } // the times it had before All day was switched on, for when it's switched off
   alert?: number | null // minutes before it starts, null for none; a new one's unset is Friday's own (10, or the day before at 9am)
 }
 
@@ -54,7 +56,7 @@ interface Shell {
   agendaDay: string | null // the day the sidebar's agenda shows; null is today
   setAgendaDay: (date: string | null) => void
   event: EventDraft | null
-  setEvent: (event: EventDraft | null) => void
+  setEvent: Dispatch<SetStateAction<EventDraft | null>>
   drawerWidth: number
   setDrawerWidth: (width: number) => void
   way: Schemas["OtherWay"] | null // another way being previewed on the calendar

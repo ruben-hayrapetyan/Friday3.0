@@ -132,7 +132,7 @@ export function Shell() {
         </main>
         {event && location.pathname === "/" ? (
           <DrawerFrame>
-            <EventPane draft={event} />
+            <EventPane key={event.opened} draft={event} />
           </DrawerFrame>
         ) : drawer && location.pathname === "/" ? (
           <Drawer />
