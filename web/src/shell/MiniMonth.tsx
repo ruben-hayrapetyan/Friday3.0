@@ -98,6 +98,7 @@ export function MiniMonth() {
             <button
               key={date}
               data-drop-day={date}
+              data-pick
               {...spanDay(date)}
               data-spanned={inSpan(span, date) ? "" : undefined}
               onClick={() => open(date)}

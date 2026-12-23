@@ -100,7 +100,9 @@ export function Shell() {
         {narrow && navOpen && (
           <>
             <div onClick={() => setNavOpen(false)} style={{ position: "absolute", inset: 0, zIndex: 30, background: "color-mix(in srgb, #000 40%, transparent)" }} />
-            <div className="fr-float" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `min(${SIDEBAR + 32}px, 86vw)`, zIndex: 31, display: "flex", borderRadius: 0 }}>
+            {/* picking anything in it is done with it, a page you're on or a day too (23 Dec, the audit: it closed only
+                when the page changed, and stayed over what you asked for) */}
+            <div className="fr-float" onClick={(e) => (e.target as HTMLElement).closest("a, [data-pick]") && setNavOpen(false)} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `min(${SIDEBAR + 32}px, 86vw)`, zIndex: 31, display: "flex", borderRadius: 0 }}>
               <Sidebar onClose={() => setNavOpen(false)} />
             </div>
           </>

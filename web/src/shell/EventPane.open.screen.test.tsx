@@ -151,3 +151,27 @@ describe("an event in the sidebar's list", () => {
     await waitFor(() => expect(field("Title").value).toBe("Opened from To-do"))
   })
 })
+
+describe("the slid-out sidebar, in a narrow window", () => {
+  const page = () => (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM
+  const resize = (width: number) => act(() => (page().setViewport({ width, height: 900 }), void window.dispatchEvent(new Event("resize"))))
+  it("closes on anything picked from it, on the page you're already on too", async () => {
+    try {
+      const { user } = await openFriday("/")
+      await resize(700)
+      await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull())
+      const slid = async () => (await user.click(screen.getByRole("button", { name: "Menu" })), within(await screen.findByRole("complementary")))
+      const gone = () => waitFor(() => expect(screen.queryByRole("complementary")).toBeNull())
+      await user.click((await slid()).getByRole("link", { name: /^Plan/ }))
+      await gone()
+      await user.click((await slid()).getByRole("button", { name: dayOn(1) }))
+      await gone()
+      await user.click((await slid()).getByRole("button", { name: "Next month" })) // only looking around: it stays
+      expect(screen.queryByRole("complementary")).toBeTruthy()
+      await user.click(within(screen.getByRole("complementary")).getByRole("button", { name: "What's on this page" }))
+      await gone()
+    } finally {
+      await resize(1440)
+    }
+  })
+})

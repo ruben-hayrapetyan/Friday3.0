@@ -50,10 +50,10 @@ export function Sidebar({ rail = false, onClose }: { rail?: boolean; onClose?: (
       <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "0 6px" }}>
         <Mark />
         <span style={{ flex: 1 }} />
-        <button className="btn btn-icon btn-ghost" data-tour="help" onClick={() => setHelp(true)} aria-label="What's on this page" title="What's on this page" style={{ width: 28, height: 28 }}>
+        <button className="btn btn-icon btn-ghost" data-tour="help" data-pick onClick={() => setHelp(true)} aria-label="What's on this page" title="What's on this page" style={{ width: 28, height: 28 }}>
           <Icon name="question" size={16} />
         </button>
-        <button className="btn btn-icon btn-ghost" data-tour="settings" onClick={() => navigate("/settings")} aria-label="Settings" title="Settings" style={{ width: 28, height: 28 }}>
+        <button className="btn btn-icon btn-ghost" data-tour="settings" data-pick onClick={() => navigate("/settings")} aria-label="Settings" title="Settings" style={{ width: 28, height: 28 }}>
           <Icon name="gear-six" size={16} />
         </button>
         {onClose && (
