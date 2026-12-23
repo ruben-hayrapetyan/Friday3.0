@@ -33,6 +33,25 @@ describe("Friday, opened", () => {
     for (const page of ["Plan", "To-do", "Inbox", "Insights", "Rules"]) expect(screen.getAllByText(page).length).toBeGreaterThan(0)
   })
 
+  it("goes where it was asked to before it could listen, once (23 Dec)", async () => {
+    // a friday:// link that starts Friday is told to the page while its first answers are still to come
+    host("go", "/todo")
+    host("go", "https://example.com") // one Friday doesn't know is forgotten, as ever
+    const { user } = await openFriday("/")
+    await waitFor(() => expect(route()).toBe("/todo"))
+    await user.click(sidebar().getByRole("link", { name: /^Rules/ }))
+    await waitFor(() => expect(route()).toBe("/rules"))
+    cleanup()
+    await openFriday("/")
+    await waitFor(() => expect(marked()).toBeTruthy())
+    expect(route()).toBe("/") // done the first time: not again
+    host("go", "/rules")
+    await waitFor(() => expect(route()).toBe("/rules"))
+    await reopen("/")
+    await waitFor(() => expect(marked()).toBeTruthy())
+    expect(route()).toBe("/") // heard as it was asked: not kept as well
+  })
+
   it("says it's the demo, with made-up data", async () => {
     await openFriday("/")
     expect(await sidebar().findByText("Demo", {}, { timeout: 10_000 })).toBeTruthy()

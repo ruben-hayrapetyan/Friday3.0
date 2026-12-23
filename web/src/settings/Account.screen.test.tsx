@@ -432,6 +432,18 @@ describe("Friday's terms, before anything else", () => {
     expect(await screen.findByRole("button", { name: "Settings" }, { timeout: 20_000 })).toBeTruthy()
   })
 
+  it("keeps what was asked while you read them, and does it once you're in (23 Dec)", async () => {
+    const real = await friday.q<Terms>("terms")
+    let terms: Terms = { ...real, accepted: null, needed: true }
+    undo.push(answer("terms", () => ({ json: terms })))
+    const { user, main } = await openAtTerms()
+    window.dispatchEvent(new CustomEvent("friday:host", { detail: { action: "go", argument: "/todo" } })) // a friday:// link
+    terms = { ...real, needed: false }
+    await user.click(within(main).getByRole("button", { name: "Accept" }))
+    await screen.findByRole("button", { name: "Settings" }, { timeout: 20_000 })
+    await waitFor(() => expect(window.location.hash).toBe("#/todo"))
+  })
+
   it("reads them again when they changed while you read", async () => {
     const real = await friday.q<Terms>("terms")
     const old = { ...real, version: "2026-01-01", accepted: null, needed: true }

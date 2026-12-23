@@ -99,6 +99,15 @@ export function nextHour(nowMinutes: number): string {
   return fromMin(Math.floor(nowMinutes / 60) * 60 + 60)
 }
 
+// What was asked before anything here could do it, in order: a friday:// link that starts Friday is told to the page
+// while its first answers, or your OK to the terms, are still to come (23 Dec: it opened the Plan, not its page).
+const early: HostRequest[] = []
+let listening = 0
+window.addEventListener("friday:host", (e) => {
+  const request = listening ? null : readHost((e as CustomEvent).detail)
+  if (request) early.push(request)
+})
+
 export function useHost(handle: (request: HostRequest) => void): void {
   const current = useRef(handle)
   current.current = handle
@@ -108,6 +117,11 @@ export function useHost(handle: (request: HostRequest) => void): void {
       if (request) current.current(request)
     }
     window.addEventListener("friday:host", listen)
-    return () => window.removeEventListener("friday:host", listen)
+    listening++
+    for (const request of early.splice(0)) current.current(request)
+    return () => {
+      listening--
+      window.removeEventListener("friday:host", listen)
+    }
   }, [])
 }
