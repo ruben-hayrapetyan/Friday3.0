@@ -20,6 +20,7 @@ from friday.commands.fetching import sync
 from friday.commands.rating import rate_upcoming
 from friday.core.items import FieldError
 from friday.ingest import llm
+from friday.planner.store import load_settings
 from tests.commands.helpers import App, new_app
 from tests.commands.test_inbox import syllabus_answer
 
@@ -397,6 +398,35 @@ def test_switching_brings_each_providers_own_models(app: App) -> None:
     assert app.do("settings")["llm"]["model"] == "gpt-5"
     app.do("settings_set", key="llm", value={"provider": "openai", "model": "gpt-4.1"})
     assert app.do("settings")["llm"]["model"] == "gpt-4.1"  # named: kept
+
+
+def test_another_provider_is_asked_at_its_own_address_not_the_last_ones(app: App) -> None:
+    """23 Dec, the audit: from OpenRouter to OpenAI, Friday went on asking OpenRouter, with OpenAI's key, and the page
+    shows an address for Muse and Another service alone, so nothing there said why."""
+    openrouter = {"provider": "compatible", "base_url": "https://openrouter.ai/api/v1", "model": "llama3.1"}
+    app.do("settings_set", key="llm", value=openrouter)
+    app.do("ai_key_set", provider="openai", key="sk-openai")
+    app.do("settings_set", key="llm", value={"provider": "openai"})
+    now = load_settings(app.conn)["llm"]
+    assert now.base_url is None and llm.address_of(now) == "https://api.openai.com/v1"
+    app.do("settings_set", key="llm", value={"daily_calls": 30})  # a change within one provider keeps its address
+    app.do("settings_set", key="llm", value=openrouter)
+    app.do("settings_set", key="llm", value={"model": "mistral"})
+    assert load_settings(app.conn)["llm"].base_url == "https://openrouter.ai/api/v1"
+    app.do("settings_set", key="llm", value={"provider": "muse", "base_url": "https://muse.example/v1"})
+    assert load_settings(app.conn)["llm"].base_url == "https://muse.example/v1"  # named with the change: kept
+
+
+@pytest.mark.parametrize("provider", ["openai", "gemini", "grok"])
+def test_an_address_left_over_from_before_is_passed_over(app: App, provider: str) -> None:
+    """Saved before the fix: a provider whose address the page never shows is asked at its own."""
+    app.conn.execute("DELETE FROM settings WHERE key = 'llm'")
+    app.conn.execute(
+        "INSERT INTO settings (user_id, key, value, version, updated_utc) VALUES (1, 'llm', ?, 9, '2026-10-19T13:00Z')",
+        [json.dumps({"provider": provider, "base_url": "https://openrouter.ai/api/v1", "model": "m"})],
+    )
+    now = load_settings(app.conn)["llm"]
+    assert llm.address_of(now) == llm.PROVIDERS[provider].address and "openrouter" not in str(llm.describe(now))
 
 
 def test_a_bad_address_is_refused_and_changes_nothing(app: App) -> None:
