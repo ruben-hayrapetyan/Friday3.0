@@ -7,8 +7,8 @@
 //
 // FRIDAY_APP_ROOT, FRIDAY_UNIT and FRIDAY_PORT say which Friday, for the tests' second one beside the first.
 
-import { execFile } from "node:child_process"
-import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { execFile, spawn } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -313,22 +313,26 @@ const trayHere = async () =>
 // ---- a new version
 
 let firstBuild
+const MINE = realpathSync(process.execPath) // found now: the version put back in place of this one drops its files
 
-/** Friday updated itself (Linux/start.sh put the new version in): this window is the old one's, so it starts again, on the
- * page it was on or with `asked`. Whether it did. */
+/** Friday updated itself (Linux/start.sh put the new version in), or put the one before this back (23 Dec, the audit: a
+ * window that had waited for a version that didn't start stayed, with none of its files left to load, or to update
+ * with): this window is another version's, so it starts again, on the page it was on or with `asked`. Whether it did. */
 function renewed(status, asked) {
   firstBuild ??= status?.server_build
-  if (!status?.server_build || status.server_build === firstBuild || quitting) return false
+  if (!status?.server_build || (status.server_build === firstBuild && existsSync(MINE)) || quitting) return false
   const program = join(ROOT, "current", "window", "friday-window")
   try {
-    if (realpathSync(program) === realpathSync(process.execPath)) return false
+    if (realpathSync(program) === MINE) return false
   } catch {
     return false // no window in that version: this one stays
   }
   quitting = true
   remember()
   app.releaseSingleInstanceLock()
-  app.relaunch({ execPath: program, args: asked ?? (window?.isVisible() ? pageArg(window.webContents.getURL()) : ["--hidden"]) })
+  const args = asked ?? (window?.isVisible() ? pageArg(window.webContents.getURL()) : ["--hidden"])
+  // not app.relaunch: it starts through this window's own program, which may be gone. The shell reads until this ends
+  spawn("/bin/sh", ["-c", 'cat >/dev/null; exec "$@" </dev/null', "friday", program, ...args], { detached: true, stdio: ["pipe", "inherit", "inherit"] })
   app.exit(0)
   return true
 }

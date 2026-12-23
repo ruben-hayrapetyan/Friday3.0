@@ -1,7 +1,7 @@
 // What tests/linux/window.sh runs: the real friday-window beside a Friday that answers what each check says.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -460,6 +460,31 @@ await check("staying", "opened at login it has no window, until it's asked for; 
   await until("its window", async () => (await seen()).length === 1)
   await ask("press Quit Friday")
   await app.ended
+})
+
+await check("staying", "a new version that doesn't start is put back: its window goes with it, for the one before's", async () => {
+  // its files are dropped as the one before comes up: a window left on them had nothing to load, or to update with
+  if (app.exitCode === null) await ask("press Quit Friday").catch(() => {})
+  await app.ended
+  const now = `versions/${readlinkSync(path.join(ROOT, "current")).split("/").pop()}`
+  mkdirSync(path.join(ROOT, "versions/9"))
+  await new Promise((r) => spawn("cp", ["-al", path.join(ROOT, now, "window"), path.join(ROOT, "versions/9/window")]).once("exit", r))
+  await new Promise((r) => spawn("ln", ["-sfn", "versions/9", path.join(ROOT, "current")]).once("exit", r))
+  friday.up = false
+  opener(`ln -sfn ${now} "${ROOT}/current"; rm -r "${ROOT}/versions/9"; touch "${WORK}/back"`) // as start.sh and the server do
+  const loaded = friday.pages.length
+  let icons = lines().filter((l) => l.icon).length
+  app = start()
+  await until("put back", () => existsSync(path.join(WORK, "back")), 20_000)
+  await until("the icon of the one put back", () => lines().filter((l) => l.icon).length > icons, 20_000)
+  icons = lines().filter((l) => l.icon).length
+  friday.up = true
+  await until("the window of the one put back gone", () => app.exitCode !== null, 20_000)
+  await until("the one before's window", async () => (await seen()).length === 1, 20_000)
+  await until("its page", () => friday.pages.length > loaded, 20_000)
+  await until("its icon", () => lines().filter((l) => l.icon).length > icons, 20_000)
+  await ask("press Quit Friday")
+  await until("gone", async () => (await seen()).length === 0)
 })
 
 if (failed) console.log(`== what the window said\n${output.split("\n").slice(-25).join("\n")}\n== what it ran\n${ran()}\n== the desktop\n${JSON.stringify(lines().slice(-6))}`)
