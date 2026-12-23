@@ -132,6 +132,19 @@ def test_your_own_friday_slow_to_answer_isnt_another_program(ask, computer: Comp
         Friday.slow = 0
 
 
+def test_friday_is_never_asked_through_a_proxy(ask, friday, capsys, monkeypatch) -> None:
+    """A school's or an office's proxy, set in the terminal the install line runs in, was asked for this computer's own
+    Friday (23 Dec): the installer said it never answered."""
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")  # nobody there
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("urllib.request._opener", None)  # each of the scripts' questions is a Python of its own
+    port = str(friday[0])
+    assert said(ask, capsys, "status", port)[1] != ""
+    assert ask.main("ready", port) == 0 and ask.main("taken", port) == 1
+
+
 def test_only_your_own_friday_is_yours(ask, computer: Computer, friday, capsys) -> None:
     port, sent = friday
     computer.listens(port, OTHER)

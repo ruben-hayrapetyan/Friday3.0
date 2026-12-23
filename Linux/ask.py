@@ -26,6 +26,7 @@ from urllib.parse import unquote
 FIRST = 8765
 WAITS = 3.0  # seconds for a Friday just stopped to let go of its port
 PAGES = {"plan": "/", **{p: f"/{p}" for p in ("todo", "projects", "inbox", "insights", "rules", "settings")}}
+OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # this computer's: never through a proxy
 INVITE = re.compile(r"[A-Za-z0-9_-]{16,}")
 
 
@@ -123,7 +124,7 @@ def ask(port: str, path: str, body: dict | None = None, timeout: float = 2) -> d
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data,
                                      headers={"Content-Type": "application/json"} if data else {})  # fmt: skip
-    with urllib.request.urlopen(request, timeout=timeout) as answer:
+    with OPEN(request, timeout=timeout) as answer:
         return json.loads(answer.read())
 
 
@@ -145,7 +146,7 @@ def main(what: str, *rest: str) -> int:
         if not mine(int(port)):
             return 0
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as page:
+            with OPEN(f"http://127.0.0.1:{port}/", timeout=2) as page:
                 if b"<title>Friday</title>" in page.read(4096):
                     return 1  # your own, slow to say more
         except urllib.error.HTTPError:
