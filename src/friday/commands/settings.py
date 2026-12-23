@@ -15,6 +15,7 @@ from friday.api.commands import (
 )
 from friday.commands.calendars import reread_calendars
 from friday.commands.registry import Ctx, command
+from friday.core.calendars import CategorySettings, compiled
 from friday.core.dates import day_words, read_date
 from friday.core.db import rows
 from friday.core.items import FieldError
@@ -81,6 +82,8 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
         if odd is not None:
             raise FieldError("value", f'{odd}: give its times, like {{"bedtime": "23:30", "wake": "07:30"}}')
         value = {day: {**now.get(day, {}), **(value.get(day) or {})} for day in now}
+    if inp.key == "categories":
+        check_patterns(value)
     before = ctx.settings["llm"]  # saving refreshes ctx.settings: the AI as it was, kept first
     old_zone, old_day_start = ctx.settings["time"].timezone, ctx.settings["time"].day_start
     write_setting(ctx, inp.key, value)
@@ -121,6 +124,20 @@ def keep_whole_days(ctx: Ctx, old_zone: str, new_zone: str) -> None:
                 {"id": item["id"]},
                 {"start_utc": format_utc(to_utc(start, new_zone)), "end_utc": format_utc(to_utc(end, new_zone))},
             )
+
+
+def check_patterns(value: Any) -> None:
+    """A category or a filter whose pattern can't be read is refused, by name (23 Dec, the audit: the page judged them
+    by its own browser's reading). Only as it's saved: one kept from before finds nothing (core/calendars.py)."""
+    try:
+        said: CategorySettings = validate_value("categories", value)
+    except ValueError as error:
+        raise FieldError("value", str(error)) from error
+    patterns = [(c.name, c.pattern) for c in said.categories]
+    patterns += [("the filter", said.filter.pattern)] if said.filter else []
+    for name, pattern in patterns:
+        if compiled(pattern) is None:
+            raise FieldError("value", f"categories: the pattern of {name} can't be read")
 
 
 # Keys that change what a good plan is: the next replan follows them instead of holding the old plan.
