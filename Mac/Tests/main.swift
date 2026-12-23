@@ -16,6 +16,11 @@ if CommandLine.arguments.contains("--hold-a-key") {  // run by a test below as a
     exit(0)
 }
 
+if CommandLine.arguments.contains("--on-another-calendar") {  // run by a test in Bridges.swift, as on another Mac
+    onAnotherCalendar()
+    exit(0)
+}
+
 var failures = 0
 
 func check(_ condition: @autoclosure () -> Bool, _ message: String, line: UInt = #line) {
@@ -1784,6 +1789,11 @@ test("what's asked before the page has loaded waits for it, in order, once (23 D
     check(asked.loaded().isEmpty, "not again when the page is loaded again")
     check(asked.now(.today) == [.today], "from then on, at once")
 }
+
+calendarTests()
+planCalendarTests()
+reminderAndThingsTests()
+tellingTests()
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

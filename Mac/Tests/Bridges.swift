@@ -1,0 +1,113 @@
+import EventKit
+import Foundation
+import OSAKit
+import UserNotifications
+
+// What the Mac app takes from Calendar, Reminders and Things and gives back, and what a device tells you (23 Dec, the
+// audit): the decisions, apart from macOS. Nothing here asks macOS for your calendars, reminders or another app; an
+// EKEvent made here is on no calendar of yours.
+
+let newYork = gregorian("America/New_York")
+
+func gregorian(_ zone: String) -> Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: zone)!
+    return calendar
+}
+
+/// An event as EventKit gives one, on a calendar of nobody's.
+func madeUp(_ store: EKEventStore, _ title: String, _ start: Date, _ end: Date, allDay: Bool = false) -> EKEvent {
+    let event = EKEvent(eventStore: store)
+    event.calendar = EKCalendar(for: .event, eventStore: store)
+    event.title = title
+    event.isAllDay = allDay
+    event.startDate = start
+    event.endDate = end
+    return event
+}
+
+/// One the organiser called off: EventKit alone sets that.
+final class CalledOff: EKEvent {
+    override var status: EKEventStatus { .canceled }
+}
+
+/// Run by a test below as this program on a Mac whose Language & Region has another calendar.
+func onAnotherCalendar() {
+    let noon = Date(timeIntervalSince1970: 1_792_771_200)  // 23 Oct 2026, noon in New York
+    print("this Mac's: \(Calendar.current.identifier)")
+    print(MacPayload.day(noon))
+    print(MacPayload.day(MacPayload.allDayEnd(start: noon, end: noon)))
+    print(MacWriter.moment("2026-10-23", allDay: true).map { "\(Int($0.timeIntervalSince1970))" } ?? "none")
+    print(ThingsScript.day(NSAppleEventDescriptor(date: noon)) ?? "none")
+}
+
+func calendarTests() {
+    let store = EKEventStore()
+
+    test("what Friday had made is remembered only until Friday knows (23 Dec)") {
+        let name = "friday-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(["1": ["OLD@1761000000", "home"]], forKey: "fridayMadeEvents")
+        let made = Made(defaults: defaults)
+        check(made.event(for: 1) == nil, "kept from before, when nothing was forgotten: a new Friday's change 1 is new")
+        check(defaults.object(forKey: "fridayMadeEvents") == nil, "and cleared")
+        made.keep(1, occurrence: "ABC@1792764000", calendar: "home")
+        made.keep(2, occurrence: "DEF@1792764000", calendar: "home")
+        check(Made(defaults: defaults).event(for: 1)?.occurrence == "ABC@1792764000", "its answer lost: still known at the next look")
+        made.forget(1)
+        check(made.event(for: 1) == nil && Made(defaults: defaults).event(for: 1) == nil, "Friday has it: forgotten")
+        check(made.event(for: 2) != nil, "only that one")
+        made.forget(7)
+    }
+
+    test("a change asked for again answers with what was made of it, a move too (23 Dec)") {
+        let name = "friday-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let made = Made(defaults: defaults), start = Date(timeIntervalSince1970: 1_792_764_000)
+        let there = madeUp(store, "Dentist", start, start.addingTimeInterval(3600))
+        var looked: [String] = []
+        let find = { (occurrence: String, calendar: String) -> EKEvent? in
+            looked.append("\(occurrence) on \(calendar)")
+            return there
+        }
+        check(MacWriter.again(5, made: made, find: find) == nil && looked.isEmpty, "never made: nothing to answer with")
+        made.keep(5, occurrence: "ABC@1792764000", calendar: "work")
+        let answer = MacWriter.again(5, made: made, find: find)
+        check(answer?["ok"] as? Bool == true && (answer?["event"] as? [String: Any])?["title"] as? String == "Dentist",
+              "the event it made or moved: \(String(describing: answer))")
+        check(looked == ["ABC@1792764000 on work"], "looked for where it put it: \(looked)")
+        check(MacWriter.again(5, made: made, find: { _, _ in nil }) == nil, "gone since: made afresh")
+    }
+
+}
+
+func planCalendarTests() {
+    typealias Place = PlanCalendar.Place
+    let icloud = Place(id: "i", title: "iCloud", kind: .calDAV, isDefault: false)
+    let google = Place(id: "g", title: "you@example.com", kind: .calDAV, isDefault: true)
+    let exchange = Place(id: "e", title: "University", kind: .exchange, isDefault: false)
+    let local = Place(id: "l", title: "On My Mac", kind: .local, isDefault: false)
+
+}
+
+func reminderAndThingsTests() {
+    let store = EKEventStore()
+
+
+    let list = { (items: [NSAppleEventDescriptor]) -> NSAppleEventDescriptor in
+        let out = NSAppleEventDescriptor.list()
+        for (n, item) in items.enumerated() { out.insert(item, at: n + 1) }
+        return out
+    }
+
+}
+
+func tellingTests() {
+    let dentist = { (at: String, allDay: Bool) in
+        Telling.Event(id: 7, title: "Dentist", start: allDay ? "2026-10-23T00:00" : "2026-10-23T13:00", at: at,
+                      allDay: allDay, location: "Baker 200")
+    }
+
+}

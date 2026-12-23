@@ -135,7 +135,8 @@ enum MacWriter {
     static func apply(_ job: [String: Any], in store: EKEventStore, made: Made = .shared) -> [String: Any] {
         guard let id = job["id"] as? Int else { return [:] }
         if job["op"] as? String == "create", let calendar = job["calendar"] as? String {
-            return create(job, id: id, calendar: calendar, in: store, made: made)
+            return again(id, made: made) { find($0, calendar: $1, in: store) }
+                ?? create(job, id: id, calendar: calendar, in: store, made: made)
         }
         guard let op = job["op"] as? String, let calendar = job["calendar"] as? String,
               let occurrence = job["event"] as? String else {
@@ -184,7 +185,10 @@ enum MacWriter {
                 event.recurrenceRules = [rule]
                 try store.save(event, span: .futureEvents, commit: true)
                 var answer: [String: Any] = ["id": id, "ok": true]
-                if let now = MacPayload.event(event) { answer["event"] = now }
+                if let now = MacPayload.event(event) {
+                    answer["event"] = now
+                    made.keep(id, occurrence: now["id"] as? String ?? "", calendar: to)
+                }
                 return answer
             }
             if change(event, to: job) { try store.save(event, span: .thisEvent, commit: true) }
@@ -197,13 +201,16 @@ enum MacWriter {
         }
     }
 
-    /// A new event on the calendar, as Friday has it. Made once: the job's id and the event are kept until Friday has
-    /// the answer, so a job asked for again (the answer lost on its way) answers with the event made the first time.
+    /// A job made once, asked for again (its answer lost on its way): answered with the event it made or moved, while
+    /// that's still where it was put.
+    static func again(_ id: Int, made: Made, find: (String, String) -> EKEvent?) -> [String: Any]? {
+        guard let before = made.event(for: id), let found = find(before.occurrence, before.calendar),
+              let now = MacPayload.event(found) else { return nil }
+        return ["id": id, "ok": true, "event": now]
+    }
+
+    /// A new event on the calendar, as Friday has it, kept (`Made`) until Friday has the answer.
     static func create(_ job: [String: Any], id: Int, calendar: String, in store: EKEventStore, made: Made) -> [String: Any] {
-        if let before = made.event(for: id), let found = find(before.occurrence, calendar: before.calendar, in: store),
-           let now = MacPayload.event(found) {
-            return ["id": id, "ok": true, "event": now]
-        }
         guard let place = store.calendar(withIdentifier: calendar) else {
             return ["id": id, "ok": false, "error": "That calendar isn't on this Mac any more"]
         }
@@ -244,6 +251,8 @@ enum MacWriter {
         // a one-off moved in Calendar since Friday read it is the same event at its new time, not gone (which Friday
         // would make again)
         guard let one = store.event(withIdentifier: identifier), !one.hasRecurrenceRules,
+        // a move already made, its answer lost: gone from where it was, it isn't to be made a second time
+        if op == "move", let answer = again(id, made: made, find: { find($0, calendar: $1, in: store) }) { return answer }
               one.calendar?.calendarIdentifier == calendar else { return nil }
         return one
     }
@@ -359,25 +368,30 @@ enum MacWriter {
     }
 }
 
-/// The new events made for Friday, by the job that asked for each, until Friday has the answer: the Mac app asks for
-/// waiting changes every twenty seconds, and one asked for again mustn't make its event twice.
+/// The events made or moved for Friday, by the job that asked for each, until Friday has the answer: the Mac app asks
+/// for waiting changes every twenty seconds, and one asked for again mustn't make its event twice. Forgotten then: a new
+/// Friday counts its jobs from 1 again, and its first new event was taken for one made long ago (23 Dec, the audit).
 final class Made: @unchecked Sendable {
     static let shared = Made(defaults: .standard)
     private let defaults: UserDefaults
-    private let key = "fridayMadeEvents"
+    private let key = "fridayMadeUnanswered"
 
-    init(defaults: UserDefaults) { self.defaults = defaults }
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        defaults.removeObject(forKey: "fridayMadeEvents")  // where they were kept for good
+    }
 
     func keep(_ job: Int, occurrence: String, calendar: String) {
-        var kept = defaults.dictionary(forKey: key) as? [String: [String]] ?? [:]
-        kept[String(job)] = [occurrence, calendar]
-        defaults.set(kept, forKey: key)
+        defaults.set(kept.merging([String(job): [occurrence, calendar]]) { $1 }, forKey: key)
+    }
+
+    func forget(_ job: Int) {
+        guard kept[String(job)] != nil else { return }
+        defaults.set(kept.filter { $0.key != String(job) }, forKey: key)
     }
 
     func event(for job: Int) -> (occurrence: String, calendar: String)? {
-        guard let pair = (defaults.dictionary(forKey: key) as? [String: [String]])?[String(job)], pair.count == 2 else {
-            return nil
-        }
+        guard let pair = kept[String(job)], pair.count == 2 else { return nil }
         return (pair[0], pair[1])
     }
 }
@@ -496,6 +510,8 @@ enum MacPayload {
         if rule.frequency == .weekly, rule.interval > 1, (1...7).contains(rule.firstDayOfTheWeek) {
             out += ";WKST=" + names[rule.firstDayOfTheWeek - 1]
         }
+
+    private var kept: [String: [String]] { defaults.dictionary(forKey: key) as? [String: [String]] ?? [:] }
         return out
     }
 
