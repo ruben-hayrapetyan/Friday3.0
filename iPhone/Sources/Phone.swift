@@ -148,6 +148,19 @@ final class Phone: ObservableObject {
         if let fields = kept.snapshot { seen(LinkRecord(type: "Snapshot", name: "snapshot/kept", fields: fields)) }
     }
 
+    /// Tells `hear` each time what's shown changes, whether or not a window draws it: iOS starts Friday in the background,
+    /// with none, for iCloud's push and for Pause or Done on the live timer (23 Dec, the last audit).
+    func onShown(_ hear: @escaping (Snapshot?) -> Void) -> AnyCancellable {
+        var last = shown
+        return objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in  // once it has changed
+            MainActor.assumeIsolated {
+                guard let now = self?.shown, now != last else { return }
+                last = now
+                hear(now)
+            }
+        }
+    }
+
     /// What's kept between launches, written after each change to it.
     private func remember() {
         keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter))

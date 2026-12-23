@@ -2621,6 +2621,29 @@ await test("glances say times by your Clock setting (23 Dec, the last audit: alw
     check((try? JSONDecoder().decode(Glance.self, from: kept))?.words.clockTime("2026-10-19T13:00") == "1pm", "one left before this: read, as before")
 }
 
+await test("with no window drawn, what's shown is still heard as it changes (23 Dec, the last audit)") {
+    // iOS starts Friday in the background, with no window, for Pause or Done on the live timer and for iCloud's push
+    let zone = MemoryZone()
+    let phone = Phone(store: SlowZone(zone))
+    var heard: [Snapshot?] = []
+    let hearing = phone.onShown { heard.append($0) }
+    zone.macSaves(fixture)
+    await phone.refresh()
+    await Task.yield()
+    try await Task.sleep(nanoseconds: 5_000_000)
+    check(heard.last??.timer?.itemId == 1, "the push's snapshot: the essay timed")
+    let before = heard.count
+    let pausing = Task { await phone.stop(1, done: false) }
+    try await Task.sleep(nanoseconds: 8_000_000)  // iCloud takes 20 ms to save it
+    check(heard.count > before && heard.last??.timer == nil, "Pause: heard at once, before iCloud has it")
+    await pausing.value
+    let after = heard.count
+    await phone.refresh()
+    try await Task.sleep(nanoseconds: 5_000_000)
+    check(heard.count == after, "nothing new: nothing said again (\(heard.count - after))")
+    hearing.cancel()
+}
+
 await test("the Mac's widgets (21 Dec): the iPhone's timeline, from the snapshot Friday on the Mac leaves") {
     let s = snapshotOf(changed { $0["timer"] = NSNull() })
     let later = at93947.addingTimeInterval(20 * 60)  // 9:20, past the feed's first moment
