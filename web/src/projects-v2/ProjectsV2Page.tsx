@@ -84,7 +84,7 @@ export function ProjectsV2Page() {
             {!readOngoing.data && readOngoing.isError && <Unread of="your ongoing projects" error={readOngoing.error} />}
             <Deadlines rows={rows} ready={ready} today={today} opened={project ? { kind: "project", id: project.item.id } : exam ? { kind: "exam", id: exam.item.id } : null} early={early} onOpen={open} />
             <OngoingShelf ongoing={ongoing} ready={!!readOngoing.data} today={today} opened={steady?.id ?? null} onOpen={(id) => setParams({ ongoing: String(id) })} />
-            <Finished today={today} />
+            <Finished today={today} asked={!project && params.get("id") ? Number(params.get("id")) : null} />
           </div>
         </div>
       </div>

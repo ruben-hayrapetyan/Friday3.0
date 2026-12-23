@@ -2,7 +2,7 @@
 // lengths; each opens again, or is deleted (Undo, in its toast, brings it back).
 
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { query } from "@/api/client"
 import { H, Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
@@ -15,7 +15,9 @@ export const useFinished = () => useQuery({ queryKey: FINISHED_KEY, queryFn: () 
 
 const TONE = { warn: "var(--fr-warn)", good: "var(--color-accent-300)", quiet: "var(--color-neutral-400)" }
 
-export function Finished({ today }: { today: string }) {
+/** `asked`: a finished project a link asks for ("Step of Kiln" on a past block): the shelf unfolds at its row, lit (23
+ * Dec, the audit: the link led to the page with nothing opened, the project in the folded shelf at its foot). */
+export function Finished({ today, asked = null }: { today: string; asked?: number | null }) {
   const { color } = useLook()
   const found = useFinished().data ?? []
   const [open, setOpen] = useState(false)
@@ -23,6 +25,14 @@ export function Finished({ today }: { today: string }) {
   const gone = (id: number) => ({ optimistic: (client: import("@tanstack/react-query").QueryClient) => client.setQueryData<FinishedProject[]>(FINISHED_KEY, (list) => list?.filter((f) => f.id !== id)) })
   const unarchive = useCommand("project_unarchive", { label: (o) => o.result.message, optimistic: (client, input) => gone(input.id).optimistic(client) })
   const remove = useCommand("project_delete", { label: (o) => o.result.message, optimistic: (client, input) => gone(input.id).optimistic(client) })
+  const there = asked !== null && found.some((f) => f.id === asked)
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (there) setOpen(true)
+  }, [there, asked])
+  useEffect(() => {
+    if (there && open) row.current?.scrollIntoView?.({ block: "center" })
+  }, [there, asked, open])
   if (!found.length) return null
   return (
     <section aria-label="Finished" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -37,7 +47,7 @@ export function Finished({ today }: { today: string }) {
         found.map((f) => {
           const plan = againstPlan(f)
           return (
-            <div key={f.id} style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", alignItems: "center", padding: "10px 6px", boxShadow: "inset 0 -1px 0 color-mix(in srgb, var(--color-text) 7%, transparent)" }}>
+            <div key={f.id} ref={f.id === asked ? row : undefined} aria-current={f.id === asked || undefined} style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", alignItems: "center", padding: "10px 6px", background: f.id === asked ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined, boxShadow: "inset 0 -1px 0 color-mix(in srgb, var(--color-text) 7%, transparent)" }}>
               <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: color(f.area, "Project") }} />
               <span style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 200px", minWidth: 0 }}>
                 <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{f.title}</span>
