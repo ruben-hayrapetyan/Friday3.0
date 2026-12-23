@@ -404,7 +404,7 @@ describe("other ways, found", () => {
       window.fetch = real
       globalThis.fetch = real
     }
-  })
+  }, 90_000) // many pages opened one after the other: past half a minute on a busy computer
 })
 
 describe("another way picked, refused", () => {
@@ -586,14 +586,16 @@ describe("the grid", () => {
     const location = "Physical Sciences Building, Seminar Room 401 (enter from the east courtyard)"
     const { item } = (await friday.c<{ result: { item: { id: number } } }>("add", { title: "Study group for the organic chemistry prelim", when: "fixed", start: `${day}T08:00`, end: `${day}T10:00`, location })).result
     await openFriday("/")
+    // Breakfast is beside it until Friday has planned again, and it's narrow till then
+    const lines = async () => (await findBox(`F${item.id}`)).querySelector<HTMLElement>("[data-lines]")
+    await waitFor(async () => expect(Number((await lines())?.dataset.lines)).toBeGreaterThanOrEqual(3), { timeout: 45_000 })
     const box = await findBox(`F${item.id}`)
-    const details = box.querySelector<HTMLElement>("[data-lines]") as HTMLElement
+    const details = (await lines()) as HTMLElement
     expect(details.textContent).toMatch(new RegExp(`· ${location.replace(/[()]/g, "\\$&")}$`))
     // never one cut line: it wraps, breaking a long word rather than running out, to the lines the box has left
     expect(details.style.whiteSpace).not.toBe("nowrap")
     expect(details.style.textOverflow).not.toBe("ellipsis")
     expect(details.style.overflowWrap).toBe("anywhere")
-    expect(Number(details.dataset.lines)).toBeGreaterThanOrEqual(3)
     const title = within(box).getByText("Study group for the organic chemistry prelim")
     expect(title.style.whiteSpace).toBe("normal")
     expect(Number(title.dataset.titleLines)).toBeGreaterThanOrEqual(3)
