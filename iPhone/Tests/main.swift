@@ -3598,6 +3598,67 @@ await test("a running timer's card offers no Pin, Lock or Might not happen (23 D
 
 // MARK: - the audit of 23 Dec: the phone's other screens
 
+await test("the sleep tap goes by the phone's clock once the Mac sleeps (23 Dec, the audit)") {
+    // the Mac closed at 4pm, or just after you went to bed: it had offered nothing yet, so the phone never could
+    typealias Sleep = Snapshot.Sleep
+    let at4 = { (sleep: Sleep, made: String) -> Snapshot in
+        var s = snapshotOf(changed { $0["made"] = made; $0["timer"] = NSNull() })
+        s.sleep = sleep
+        return s
+    }
+    let last = Sleep.Night(date: "2026-10-18", bed: "2026-10-18T23:20", up: "2026-10-19T07:30")
+    let day = at4(Sleep(on: true, up: "2026-10-19T07:30", ready: "2026-10-19T08:30", nights: [last]), "2026-10-19T16:00")
+    check(day.sleepTap(at: "2026-10-19T16:05") == nil, "4pm: nothing yet")
+    check(day.sleepQuiet(at: "2026-10-19T16:05").hasSuffix("Friday asks again this evening."), "this evening's still to come")
+    check(day.sleepTap(at: "2026-10-19T18:30") == "done", "the evening: done with work (from 6pm)")
+    check(day.sleepTap(at: "2026-10-19T23:00") == "done" && day.sleepTap(at: "2026-10-20T00:30") == "done", "that night too")
+    check(day.sleepTap(at: "2026-10-20T04:10") == nil || day.sleepTap(at: "2026-10-20T04:10") == "up", "the day turned")
+    check(day.sleepTap(at: "2026-10-20T08:00") == "up", "nothing tapped that night: up, in the morning")
+    check(day.sleepTap(at: "2026-10-20T16:00") == nil, "not in the afternoon")
+    // timing work: not "done with work" yet
+    var working = day
+    working.timer = snapshotOf(fixture).timer
+    check(working.sleepTap(at: "2026-10-19T20:00") == nil, "still working")
+    // to bed at 11:30pm, the Mac asleep within the hour: its last plan asks nothing
+    let tonight = Sleep.Night(date: "2026-10-19", bed: "2026-10-19T23:30")
+    let bed = at4(Sleep(on: true, up: "2026-10-19T07:30", ready: "2026-10-19T08:30", nights: [tonight, last]), "2026-10-19T23:31")
+    check(bed.sleepTap(at: "2026-10-19T23:35") == nil && bed.sleepTap(at: "2026-10-20T00:20") == nil, "just gone to bed")
+    check(bed.sleepQuiet(at: "2026-10-19T23:35") == "Nothing to mark now. Friday asks in the morning.", bed.sleepQuiet(at: "2026-10-19T23:35"))
+    check(bed.sleepTap(at: "2026-10-20T07:30") == "up", "up in the morning")
+    check(bed.sleepTap(at: "2026-10-20T20:00") != "up", "not into the next evening")
+    // each tap here goes on to the next, the Mac still asleep
+    let up = Phone.apply(.sleepMarked(kind: "up", at: "2026-10-20T07:30"), to: bed, local: -1)
+    check(up.sleepTap(at: "2026-10-20T07:40") == "ready", "up: then ready to work")
+    check(up.sleepTap(at: "2026-10-20T13:00") == nil, "hours later: not any more")
+    check(up.sleep?.nights?.first?.up == "2026-10-20T07:30" && up.sleep?.nights?.count == 2, "in that night's row")
+    let ready = Phone.apply(.sleepMarked(kind: "ready", at: "2026-10-20T08:20"), to: up, local: -2)
+    check(ready.sleepTap(at: "2026-10-20T09:00") == nil, "ready: nothing till the evening")
+    let done = Phone.apply(.sleepMarked(kind: "done", at: "2026-10-19T21:00"), to: day, local: -1)
+    check(done.sleepTap(at: "2026-10-19T21:05") == "bed", "done with work: to bed next")
+    let gone = Phone.apply(.sleepMarked(kind: "bed", at: "2026-10-19T23:10"), to: done, local: -2)
+    check(gone.sleepTap(at: "2026-10-19T23:15") == nil, "in bed: asked in the morning")
+    check(gone.sleepQuiet(at: "2026-10-19T23:15").hasSuffix("Friday asks in the morning."), gone.sleepQuiet(at: "2026-10-19T23:15"))
+    check(gone.sleepTap(at: "2026-10-20T06:00") == "up", "and it is")
+    check(gone.sleep?.nights?.first == Sleep.Night(date: "2026-10-19", bed: "2026-10-19T23:10"), "in Recent nights at once")
+    // the Mac heard just now: what it says, its learned hours in it
+    var fresh = at4(Sleep(on: true, next: "ready", up: "2026-10-19T07:30", nights: [last]), "2026-10-19T13:00")
+    check(fresh.sleepTap(at: "2026-10-19T13:05") == "ready", "its word, while its plan is new")
+    fresh.sleep?.next = nil
+    check(fresh.sleepTap(at: "2026-10-19T13:05") == nil, "its nothing too")
+    var away = day  // a break that doesn't keep your sleep: no tap asked for, as the Mac's
+    away.days = day.days?.map { d in
+        var d = d
+        if d.date == "2026-10-19" { d.vacation = .init(id: 1, name: "Trip", mode: "off", dayN: 1, days: 1, workMin: 0, keepSleep: false) }
+        return d
+    }
+    check(away.sleepTap(at: "2026-10-19T19:00") == nil && away.sleepTap(at: "2026-10-20T08:00") == "up", "on a break")
+    var none = day
+    none.days = nil
+    check(none.sleepTap(at: "2026-10-19T19:00") == "done" && none.sleepTap(at: "2026-10-20T08:00") == "up", "a Mac that sends no bedtimes")
+    none.sleep = nil
+    check(none.sleepTap(at: "2026-10-19T19:00") == nil, "not tracked")
+}
+
 await test("a time picked for a timer is the last such time gone by, over midnight too (23 Dec, the audit)") {
     // a wheel of hours and minutes kept today: 11:30pm picked at 8am was tonight, and sprang back to now
     check(Words.lately("2026-10-20T23:30", now: "2026-10-20T08:00") == "2026-10-19T23:30", "last night's")

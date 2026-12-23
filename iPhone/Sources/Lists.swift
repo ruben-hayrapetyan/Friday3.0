@@ -144,6 +144,48 @@ extension Snapshot {
         }
     }
 
+    /// Whether the plan is from a while ago, as the banner says it: the Mac sends one every ten minutes while it's awake.
+    func isOld(at now: String) -> Bool { Words.minutes(from: made, to: now).map { $0 >= 15 } ?? false }
+
+    /// The sleep tap that fits `now`: the Mac's own while its plan is new. Once that's old (the Mac sleeps soon after you
+    /// do) it's worked out here, by the Mac's rules (src/friday/commands/sleeping.py offer), from the last nights it sent
+    /// and the taps since (23 Dec, the audit: closed at 4pm, the phone offered nothing that evening nor the next morning).
+    func sleepTap(at now: String) -> String? {
+        guard let sleep, sleep.on else { return nil }
+        guard isOld(at: now) else { return sleep.next }
+        let today = String(now.prefix(10)), evening = words.planningDay(now)
+        if breakOn(evening)?.keepSleep == false { return nil }  // a break that doesn't keep your sleep
+        let nights = sleep.nights ?? []
+        let beds = nights.compactMap(\.bed).filter { $0 <= now }
+        let ups = nights.compactMap(\.up) + [sleep.up].compactMap { $0 }
+        let since = { (time: String) in Words.minutes(from: time, to: now) ?? 0 }
+        let bedtime = { (date: String?) in days?.first { $0.date == date }?.bedtime }
+        // in bed, and not up since: asked from an hour after, for 20 hours (a tap forgotten isn't asked for ever)
+        let inBed = beds.max().flatMap { bed in ups.contains { $0 > bed } ? nil : bed }
+        if let inBed, since(inBed) < 60 { return nil }
+        if let inBed, since(inBed) < 20 * 60 { return "up" }
+        if let done = sleep.done, since(done) < 8 * 60, !beds.contains(where: { $0 >= done }) { return "bed" }
+        let up = ups.filter { $0.hasPrefix(today) }.max()
+        if up == nil, inBed == nil, now < "\(today)T15:00" {  // no bed tapped: an hour past your bedtime, or as the day starts
+            let late = bedtime(Words.adding(-1, to: today)).map { Words.shifted($0, by: 60) } ?? ""
+            if now >= max("\(today)T\(dayStart)", late) { return "up" }
+        }
+        if let up, sleep.ready?.hasPrefix(today) != true, since(up) < 4 * 60 { return "ready" }
+        if inBedTonight(evening) || timer != nil { return nil }  // timing something: not done with work yet
+        // done with work: from four hours before your bedtime, or 6pm if that's first
+        let from = min("\(evening)T18:00", bedtime(evening).map { Words.shifted($0, by: -4 * 60) } ?? "~")
+        return now >= from ? "done" : nil
+    }
+
+    private func inBedTonight(_ evening: String) -> Bool {
+        sleep?.nights?.contains { $0.date == evening && $0.bed != nil } ?? false
+    }
+
+    /// What the card says with no tap to offer: when Friday asks next.
+    func sleepQuiet(at now: String) -> String {
+        "Nothing to mark now. Friday asks \(inBedTonight(words.planningDay(now)) ? "in the morning" : "again this evening")."
+    }
+
     var mealsSleepIcon: String { sleep?.on == true ? (meals?.on == true ? "sun.horizon" : "bed.double") : "fork.knife" }
 
     /// Each to-do's next planned start: the Mac's, past the week too (a project's from its steps'); else the week's.

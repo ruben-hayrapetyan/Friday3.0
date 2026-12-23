@@ -944,6 +944,7 @@ final class Phone: ObservableObject {
             if kind == "up" { s.sleep?.up = at }
             if kind == "ready" { s.sleep?.ready = at }
             if kind == "done" { s.sleep?.done = at }
+            if kind == "bed" || kind == "up" { s.sleep?.tap(kind, at: at) }
             s.sleep?.next = Snapshot.Sleep.after[kind]
         case .napStarted(let at):
             s.sleep?.napping = Snapshot.Sleep.Nap(start: at)

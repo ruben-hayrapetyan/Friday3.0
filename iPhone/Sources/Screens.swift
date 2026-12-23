@@ -356,7 +356,7 @@ struct Banners: View {
     @EnvironmentObject var samples: SampleSwitch
 
     var body: some View {
-        let old = Words.minutes(from: s.made, to: now).map { $0 >= 15 } ?? false
+        let old = s.isOld(at: now)
         if phone.sample {  // said plainly, with the way back (the rest is about a Mac: none here)
             if !samples.quiet {
                 HStack(spacing: 10) {

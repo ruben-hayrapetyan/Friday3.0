@@ -37,7 +37,7 @@ struct MealsSleepView: View {
                 Status(words: "Napping since \(s.words.clockTime(nap.start))", since: nap.start, now: now)
                 Primary(label: "I'm up", icon: "sun.max") { Task { await phone.napEnd() } }
             } else {
-                if let next = sleep.next, let tap = Snapshot.Sleep.taps[next] {
+                if let next = s.sleepTap(at: now), let tap = Snapshot.Sleep.taps[next] {
                     Text(tap.ask).font(.body).foregroundStyle(Look.ink)
                     Primary(label: tap.button, icon: next == "bed" ? "moon" : next == "done" ? "laptopcomputer" : "sun.max") {
                         Task { await phone.sleepMark(next) }
@@ -46,7 +46,7 @@ struct MealsSleepView: View {
                         Secondary(label: "Going to bed") { Task { await phone.sleepMark("bed") } }
                     }
                 } else {
-                    Text("Nothing to mark now. Friday asks again this evening.").font(.subheadline).foregroundStyle(.secondary)
+                    Text(s.sleepQuiet(at: now)).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Secondary(label: "Take a nap", icon: "bed.double") { Task { await phone.napStart() } }
             }

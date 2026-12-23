@@ -180,6 +180,17 @@ struct Snapshot: Decodable, Equatable {
             "up": ("Just up?", "I'm up"), "ready": ("Morning routine done?", "Ready to work"),
             "done": ("Done with work for the night?", "Done with work"), "bed": ("Heading to sleep?", "Going to bed"),
         ]
+        /// To bed or up, in the nights at once, by the evening's date as the Mac files them: up, the night before's; to bed
+        /// before noon, still the night before's.
+        mutating func tap(_ kind: String, at: String) {
+            let day = String(at.prefix(10)), before = kind == "up" || at < "\(day)T12:00"
+            let date = before ? Words.adding(-1, to: day) ?? day : day
+            var all = nights ?? []
+            let i = all.firstIndex { $0.date == date } ?? { all.insert(Night(date: date), at: 0); return 0 }()
+            if kind == "up" { all[i].up = at } else { all[i].bed = at }
+            nights = all
+        }
+
         /// The tap after one, as a night goes: done with work, to bed, up, ready to work.
         static let after = ["done": "bed", "bed": "up", "up": "ready"]
     }
