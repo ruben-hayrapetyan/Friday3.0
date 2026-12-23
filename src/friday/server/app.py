@@ -46,6 +46,7 @@ from friday.commands.all import REGISTRY
 from friday.commands.integrations import signed_in
 from friday.commands.registry import Spec, run
 from friday.commands.tokens import agent
+from friday.commands.updates import run_for
 from friday.core import problems
 from friday.core.db import connect
 from friday.core.items import FieldError
@@ -89,6 +90,8 @@ class Services:
         with self.connection() as conn:
             errors = load_plugins(self.plugin_dir) if load_settings(conn)["server"].allow_plugins else []
             set_problem(conn, 1, "plugins", "; ".join(f"plugin skipped: {e}" for e in errors) or None)
+            # with a version waiting to go in, the page isn't asking each second how a look goes (23 Dec, the audit)
+            run_for(conn).tell = lambda: self.hub.publish("updates.changed")
         if background:
             self.placer.start()
             self.placing = True
