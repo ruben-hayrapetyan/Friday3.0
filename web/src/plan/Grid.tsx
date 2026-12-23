@@ -10,8 +10,7 @@ import type { Block, Item, Schemas } from "@/api/client"
 import { type Drag, justDragged, minuteAt, selectionFrom, useDragging } from "@/components/calendar/useDrag"
 import { useToast } from "@/components/Toasts"
 import { sittingOf, useClock, useElapsed } from "@/hooks/useClock"
-import { runCommand } from "@/hooks/useCommand"
-import { moveBlock, retimeEvent } from "@/hooks/useDrop"
+import { retimeBlock, retimeEvent } from "@/hooks/useDrop"
 import { useGhosts, useItems, useMeals, useNow, useStatus } from "@/hooks/queries"
 import { movedSince } from "@/lib/drag"
 import { clock, hms, weekday, when } from "@/lib/format"
@@ -448,16 +447,7 @@ function useRetime() {
   const toast = useToast()
   return {
     event: (item: Item, span: Span) => retimeEvent(client, toast, item.id, item.title, span),
-    block: async (block: Block, span: Span) => {
-      const { start, end } = span
-      const kind = block.pinned === "locked" ? "locked" : "preferred"
-      const by = toMin(end) - toMin(start) - (toMin(block.end) - toMin(block.start))
-      const item = client.getQueryData<Item[]>(["items"])?.find((i) => i.id === block.item_id)
-      if (by && item?.amount === "fixed" && item.duration_min != null) {
-        await runCommand(client, toast, "edit", { id: block.item_id, duration_min: Math.max(15, item.duration_min + by) })
-      }
-      runCommand(client, toast, "pin", { id: block.item_id, start, end, kind, from_start: block.start, from_end: block.end }, { optimistic: (c) => moveBlock(c, block.key, start, end, kind) })
-    },
+    block: (block: Block, span: Span) => void retimeBlock(client, toast, { key: block.key, itemId: block.item_id, start: block.start, end: block.end }, span, block.pinned === "locked" ? "locked" : "preferred"),
   }
 }
 

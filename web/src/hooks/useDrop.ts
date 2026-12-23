@@ -16,7 +16,7 @@ import { fromMin, toMin } from "@/lib/time"
 import { placedByHand } from "@/plan/glide"
 import { pending } from "@/plan/pending"
 import { inARow, itemsOf, type Pick, picks, shifted } from "@/plan/picks"
-import { rememberTogether, runCommand, undoAll } from "./useCommand"
+import { asOne, runCommand, takeBack, undoAll } from "./useCommand"
 import { undoes } from "./useKeys"
 
 export interface Selection {
@@ -99,12 +99,36 @@ function knownDue(client: QueryClient, id: number): string | null | undefined {
   return undefined
 }
 
-/** A resized block of a fixed-length item changes the item's length too, by as much as the block grew. */
-async function lengthen(client: QueryClient, toast: (t: Toast) => void, id: number, by: number): Promise<void> {
+type Placed = { key: string; itemId: number; start: string; end: string }
+
+/** A block given another time: dragged, stretched by an edge, or its time typed over (plan/Grid.tsx). It's pinned
+ * there, and a new length changes a fixed-length item's length by as much. Drawn at once and one change, with one Undo
+ * (23 Dec, the audit: the length was saved first, as a change of its own, so the block fell back until Friday had
+ * answered and ⌘Z took back only the pin). Whether it went through. */
+export async function retimeBlock(client: QueryClient, toast: (t: Toast) => void, block: Placed, span: { start: string; end: string }, kind: "preferred" | "locked"): Promise<boolean> {
+  const { key, itemId: id } = block
+  const { start, end } = span
+  const by = toMin(end) - toMin(start) - (toMin(block.end) - toMin(block.start))
   const item = client.getQueryData<Item[]>(["items"])?.find((i) => i.id === id)
-  if (!by || item?.amount !== "fixed" || item.duration_min == null) return
-  await runCommand(client, toast, "edit", { id, duration_min: Math.max(15, item.duration_min + by) })
+  const length = by && item?.amount === "fixed" && item.duration_min != null ? Math.max(15, item.duration_min + by) : null
+  const pin = { id, start, end, kind, from_start: block.start, from_end: block.end }
+  if (length === null) return !!(await runCommand(client, toast, "pin", pin, { optimistic: (c) => moveBlock(c, key, start, end, kind) }))
+  const drawn = pending.collect(() => moveBlock(client, key, start, end, kind))
+  const ids = await asOne(async () => {
+    const longer = await runCommand(client, toast, "edit", { id, duration_min: length }, { part: true })
+    const pinned = longer && (await runCommand(client, toast, "pin", pin, { part: true }))
+    const sent = [longer, pinned].flatMap((out) => out?.command_id ?? [])
+    if (pinned) return pending.settle(drawn, (pinned as { generation?: number | null }).generation ?? 0), sent
+    pending.drop(drawn) // refused, and it said why: back where it was, at its old length
+    if (sent.length) await takeBack(client, sent)
+    return []
+  })
+  if (ids.length) toast({ message: "Pinned", action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+  return ids.length > 0
 }
+
+/** "3", or "2 of 3" when only some went through (23 Dec, the audit: "Moved 3 later" beside the one refused). */
+const counted = (n: number, of: number) => (n === of ? `${n}` : `${n} of ${of}`)
 
 // Moves are sent one after another, in the order they were made (27 Oct: two quick presses of ↓ sent their pins at
 // once; the second, answered first, was then replaced by the first's, and the block stayed a quarter hour short).
@@ -128,24 +152,26 @@ export async function moveGroup(client: QueryClient, toast: (t: Toast) => void, 
   const drawn = moved.map((p) =>
     pending.collect(() => (p.event ? placeEvent(client, { id: p.itemId, start: p.start, end: p.end }) : moveBlock(client, p.from.key, p.start, p.end, p.pinned ?? "preferred"))),
   )
-  return inOrder(() => sendMoves(client, toast, moved, drawn, list.length, by))
+  const ids = await asOne(() => inOrder(() => sendMoves(client, toast, moved, drawn)))
+  if (ids.length) toast({ message: `Moved ${counted(ids.length, list.length)} ${by < 0 ? "earlier" : "later"}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
 }
 
-async function sendMoves(client: QueryClient, toast: (t: Toast) => void, moved: (Pick & { from: Pick })[], drawn: number[][], count: number, by: number): Promise<void> {
+async function sendMoves(client: QueryClient, toast: (t: Toast) => void, moved: (Pick & { from: Pick })[], drawn: number[][]): Promise<number[]> {
   const ids: number[] = []
   for (const [n, p] of moved.entries()) {
     const out = p.event
-      ? await runCommand(client, toast, "edit", { id: p.itemId, start: p.start, end: p.end }, { quiet: true })
-      : await runCommand(client, toast, "pin", { id: p.itemId, start: p.start, end: p.end, kind: p.pinned ?? "preferred", from_start: p.from.start, from_end: p.from.end }, { quiet: true })
+      ? await runCommand(client, toast, "edit", { id: p.itemId, start: p.start, end: p.end }, { part: true })
+      : await runCommand(client, toast, "pin", { id: p.itemId, start: p.start, end: p.end, kind: p.pinned ?? "preferred", from_start: p.from.start, from_end: p.from.end }, { part: true })
     if (!out) {
       drawn.slice(n).forEach((d) => pending.drop(d)) // that one failed and said why: the rest stay where they are
+      const stayed = new Map(moved.slice(n).map((m) => [m.key, m.from]))
+      picks.set(picks.get().map((q) => stayed.get(q.key) ?? q)) // and their picks with them
       break
     }
     pending.settle(drawn[n], (out as { generation?: number | null }).generation ?? 0)
     if (out.command_id != null) ids.push(out.command_id)
   }
-  rememberTogether(ids)
-  if (ids.length) toast({ message: `Moved ${count} ${by < 0 ? "earlier" : "later"}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
+  return ids
 }
 
 /** The event a task was just pinned over, if one keeps work off that time and isn't already for a task: the time the
@@ -171,18 +197,28 @@ function askHolds(client: QueryClient, toast: (t: Toast) => void, itemId: number
 
 /** The picked blocks' tasks each due on `day`, or each left to Friday again (their pins taken off). */
 async function groupTo(client: QueryClient, toast: (t: Toast) => void, list: Pick[], day: string | null): Promise<void> {
-  const ids: number[] = []
   const tasks = itemsOf(day ? list : list.filter((p) => p.pinned), true)
-  for (const id of tasks) {
-    const out = day
-      ? await runCommand(client, toast, "edit", { id, due: dueOn(day, knownDue(client, id)) }, { quiet: true })
-      : await runCommand(client, toast, "unpin", { id }, { quiet: true })
-    if (out?.command_id != null) ids.push(out.command_id)
-  }
-  rememberTogether(ids)
-  const said = day ? `${tasks.length} due ${weekday(day)} ${Number(day.slice(8, 10))}` : `Friday decides ${tasks.length} again`
+  const ids = await eachOf(tasks, (id) =>
+    day
+      ? runCommand(client, toast, "edit", { id, due: dueOn(day, knownDue(client, id)) }, { part: true })
+      : runCommand(client, toast, "unpin", { id }, { part: true }),
+  )
+  const n = counted(ids.length, tasks.length)
+  const said = day ? `${n} due ${weekday(day)} ${Number(day.slice(8, 10))}` : `Friday decides ${n} again`
   if (ids.length) toast({ message: `${said}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
   if (!day) picks.clear()
+}
+
+/** One command for each, one after another, as one change; the ids of those that went through. */
+function eachOf<T>(list: T[], send: (it: T, n: number) => Promise<{ command_id: number | null } | undefined>): Promise<number[]> {
+  return asOne(async () => {
+    const ids: number[] = []
+    for (const [n, it] of list.entries()) {
+      const out = await send(it, n)
+      if (out?.command_id != null) ids.push(out.command_id)
+    }
+    return ids
+  })
 }
 
 /** To-do rows picked together in the drawer and dropped: on a day, all due that day; on the calendar, pinned one
@@ -193,15 +229,13 @@ async function dropRows(client: QueryClient, toast: (t: Toast) => void, drag: Dr
   if (!day && !(drag.over === "calendar" && drag.at)) return
   const kind = drag.locked ? "locked" : "preferred"
   const placed = drag.at ? inARow(rows, drag.at.start) : []
-  const ids: number[] = []
-  for (const [n, r] of rows.entries()) {
-    const out = day
-      ? await runCommand(client, toast, "edit", { id: r.id, due: dueOn(day, knownDue(client, r.id)) }, { quiet: true })
-      : await runCommand(client, toast, "pin", { id: r.id, start: placed[n].start, end: placed[n].end, kind }, { quiet: true })
-    if (out?.command_id != null) ids.push(out.command_id)
-  }
-  rememberTogether(ids)
-  const said = day ? `${rows.length} due ${weekday(day)} ${Number(day.slice(8, 10))}` : `Planned ${rows.length} one after another`
+  const ids = await eachOf(rows, (r, n) =>
+    day
+      ? runCommand(client, toast, "edit", { id: r.id, due: dueOn(day, knownDue(client, r.id)) }, { part: true })
+      : runCommand(client, toast, "pin", { id: r.id, start: placed[n].start, end: placed[n].end, kind }, { part: true }),
+  )
+  const went = counted(ids.length, rows.length)
+  const said = day ? `${went} due ${weekday(day)} ${Number(day.slice(8, 10))}` : `Planned ${went} one after another`
   if (ids.length) toast({ message: `${said}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
 }
 
@@ -243,19 +277,12 @@ export function useDrop(onSelection: (selection: Selection) => void): (drag: Dra
       const start = fromMin(drag.at.start)
       const end = fromMin(drag.at.end)
       const kind = drag.locked ? "locked" : "preferred"
-      const key = drag.blockKey
-      if (drag.kind === "resize" || drag.kind === "resize-top") await lengthen(client, toast, drag.itemId, drag.at.end - drag.at.start - (drag.end - drag.start))
-      runCommand(
-        client,
-        toast,
-        "pin",
-        // A row keeps the server's length (what's left of the item); a block keeps what was dragged, and its pin
-        // replaces the one where it was.
-        drag.kind === "row"
-          ? { id: drag.itemId, start, kind }
-          : { id: drag.itemId, start, end, kind, from_start: fromMin(drag.start), from_end: fromMin(drag.end) },
-        { optimistic: key ? (c) => moveBlock(c, key, start, end, kind) : undefined },
-      ).then((out) => out && askHolds(client, toast, drag.itemId as number, drag.title, start, end))
+      // A row keeps the server's length (what's left of the item); a block keeps what was dragged, and its pin replaces
+      // the one where it was.
+      const went = drag.kind === "row"
+        ? !!(await runCommand(client, toast, "pin", { id: drag.itemId, start, kind }))
+        : await retimeBlock(client, toast, { key: drag.blockKey ?? "", itemId: drag.itemId, start: fromMin(drag.start), end: fromMin(drag.end) }, { start, end }, kind)
+      if (went) askHolds(client, toast, drag.itemId, drag.title, start, end)
     },
     [client, toast, onSelection],
   )
