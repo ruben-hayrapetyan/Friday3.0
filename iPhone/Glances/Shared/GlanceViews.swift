@@ -34,22 +34,19 @@ struct LiveRing: View {
     let color: Color
     var width: CGFloat = 4
     var past = false
+    var at: Date? = nil  // the moment it's drawn for, a widget's entry; else now
     /// Drawn in the app (its preview of the glances): the system's advancing ring is a spinner there, so ours, as of now.
     @Environment(\.glanceInApp) private var inApp
 
     var body: some View {
-        if let from, let to, to > from, !past, !inApp, Date() < to {
+        let moment = at ?? Date()
+        if !inApp, let from, let to, Glance.ring(from: from, to: to, at: moment, past: past) == .running {
             ProgressView(timerInterval: from...to, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                 .progressViewStyle(.circular)
                 .tint(color)
         } else {
-            GlanceRing(fraction: fraction, color: color, width: width)
+            GlanceRing(fraction: Glance.share(from: from, to: to, at: moment), color: color, width: width)
         }
-    }
-
-    private var fraction: Double? {
-        guard let from, let to, to > from else { return nil }
-        return Date().timeIntervalSince(from) / to.timeIntervalSince(from)
     }
 }
 
@@ -129,6 +126,7 @@ struct TimerMore: View {
     let state: TimerState
 
     var body: some View {
+        let _ = Look.wear(state.look)  // worked out after the island, in Friday's Appearance all the same
         VStack(alignment: .leading, spacing: 12) {
             Text(words).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             HStack(spacing: 8) {
@@ -155,6 +153,7 @@ struct TimerMore: View {
 struct GlanceEntryView: View {
     enum Size { case small, medium, round, line }
     let glance: Glance
+    let at: Date  // the moment it's drawn for: iOS draws a widget's ahead of time
     let size: Size
 
     var body: some View {
@@ -173,7 +172,7 @@ struct GlanceEntryView: View {
             Text(kicker).foregroundStyle(glance.kind == .timing || glance.kind == .on ? Look.now : .secondary)
             Spacer()
             if glance.kind == .timing {
-                LiveRing(from: glance.ringFrom, to: glance.ringTo, color: color, width: 3).frame(width: 20, height: 20)
+                LiveRing(from: glance.ringFrom, to: glance.ringTo, color: color, width: 3, at: at).frame(width: 20, height: 20)
             } else if let at = glance.at {
                 Text(glance.kind == .on ? "until \(glance.words.clockTime(at))" : glance.when(at))
                     .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
@@ -193,7 +192,7 @@ struct GlanceEntryView: View {
 
     private var what: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(glance.kind == .nothing ? "Nothing planned" : glance.title).font(Look.head(.headline)).lineLimit(2)
+            Text(glance.kind == .nothing ? glance.nothingWords : glance.title).font(Look.head(.headline)).lineLimit(2)
                 .foregroundStyle(glance.kind == .nothing ? .secondary : .primary)
             if let tag = tag {
                 HStack(spacing: 5) {
@@ -245,22 +244,26 @@ struct GlanceEntryView: View {
     private var medium: some View {
         HStack(alignment: .top, spacing: 16) {
             small
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Then").font(.system(size: 10.5, weight: .semibold, design: .monospaced)).textCase(.uppercase)
-                    .foregroundStyle(.secondary)
-                ForEach(glance.then, id: \.self) { later in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        RoundedRectangle(cornerRadius: 2).fill(Paint.color(later.shade)).frame(width: 3, height: 14)
-                        Text(glance.when(later.at)).font(.system(size: 11.5, design: .monospaced))
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                            .foregroundStyle(.secondary).frame(width: thenWidth, alignment: .leading)
-                        Text(later.title).font(.footnote).lineLimit(1)
-                    }
-                }
-                if glance.then.isEmpty { Text("Nothing after").font(.footnote).foregroundStyle(.secondary) }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            if glance != .noPlan { then }
         }
+    }
+
+    private var then: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Then").font(.system(size: 10.5, weight: .semibold, design: .monospaced)).textCase(.uppercase)
+                .foregroundStyle(.secondary)
+            ForEach(glance.then, id: \.self) { later in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    RoundedRectangle(cornerRadius: 2).fill(Paint.color(later.shade)).frame(width: 3, height: 14)
+                    Text(glance.when(later.at)).font(.system(size: 11.5, design: .monospaced))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .foregroundStyle(.secondary).frame(width: thenWidth, alignment: .leading)
+                    Text(later.title).font(.footnote).lineLimit(1)
+                }
+            }
+            if glance.then.isEmpty { Text("Nothing after").font(.footnote).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     /// Wider when one of them is on another day ("Mon 9:30am"), so the titles still line up.
@@ -268,7 +271,7 @@ struct GlanceEntryView: View {
 
     @ViewBuilder private var round: some View {
         if glance.kind == .timing {
-            LiveRing(from: glance.ringFrom, to: glance.ringTo, color: .primary, width: 4).padding(4)
+            LiveRing(from: glance.ringFrom, to: glance.ringTo, color: .primary, width: 4, at: at).padding(4)
         } else if let at = glance.at, glance.kind == .next {
             VStack(spacing: 0) {
                 if let day = glance.day(at) { Text(day).font(.system(size: 10, weight: .medium, design: .monospaced)) }
@@ -282,7 +285,7 @@ struct GlanceEntryView: View {
 
     @ViewBuilder private var line: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(glance.kind == .nothing ? "Nothing planned" : glance.title).font(.headline).lineLimit(1)
+            Text(glance.kind == .nothing ? glance.nothingWords : glance.title).font(.headline).lineLimit(glance == .noPlan ? 2 : 1)
             HStack(spacing: 4) {
                 if glance.kind == .timing, let from = glance.sittingFrom {
                     Text(from, style: .timer).monospacedDigit()

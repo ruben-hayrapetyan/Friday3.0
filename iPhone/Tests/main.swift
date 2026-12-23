@@ -3596,5 +3596,25 @@ await test("a running timer's card offers no Pin, Lock or Might not happen (23 D
     }
 }
 
+// MARK: - the audit of 23 Dec: the phone's other screens
+
+await test("a widget with no plan yet says to open Friday, never a made-up next thing (23 Dec, the audit)") {
+    let none = Glance.noPlan
+    check(none.kind == .nothing && none.nothingWords == "Open Friday to see your day", "\(none.kind) \(none.title)")
+    check(Glance().nothingWords == "Nothing planned", "a plan with nothing on it")
+}
+
+await test("a widget's ring is drawn as of its own moment, red past the estimate (23 Dec, the audit)") {
+    // iOS draws a widget's moments ahead: those made for past the estimate were drawn before it, as a full ring
+    let from = Date().addingTimeInterval(-1800), to = from.addingTimeInterval(3600)  // half way through, now
+    check(Glance.ring(from: from, to: to, at: Date()) == .running, "now: it runs by itself")
+    check(Glance.ring(from: from, to: to, at: to) == .still(1), "the moment it runs out: \(Glance.ring(from: from, to: to, at: to))")
+    check(Glance.ring(from: from, to: to, at: to.addingTimeInterval(900)) == .still(1.25), "15 minutes over: the extra")
+    let gone = Date().addingTimeInterval(-7200)  // an estimate already over, an entry from before it
+    check(Glance.ring(from: gone, to: gone.addingTimeInterval(3600), at: gone.addingTimeInterval(1800)) == .running, "not by the clock it's drawn at")
+    check(Glance.ring(from: from, to: to, at: Date(), past: true) != .running, "the live timer, stale")
+    check(Glance.ring(from: from, to: nil, at: Date()) == .still(nil) && Glance.ring(from: nil, to: nil, at: Date()) == .still(nil), "no estimate")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

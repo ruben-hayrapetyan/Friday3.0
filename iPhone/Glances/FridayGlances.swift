@@ -24,17 +24,20 @@ struct GlanceEntry: TimelineEntry {
 }
 
 struct GlanceProvider: TimelineProvider {
+    /// Before Friday has left a plan: that, never the gallery's made-up one (23 Dec, the audit).
+    private var noPlan: GlanceEntry { GlanceEntry(date: Date(), glance: .noPlan, look: .standard) }
+
     func placeholder(in context: Context) -> GlanceEntry {
         GlanceEntry(date: Date(), glance: Glance(kind: .next, title: "Your next block", preset: "Task"), look: .standard)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (GlanceEntry) -> Void) {
-        completion(timeline(from: Date()).entries.first ?? placeholder(in: context))
+        completion(timeline(from: Date()).entries.first ?? (context.isPreview ? placeholder(in: context) : noPlan))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GlanceEntry>) -> Void) {
         let (entries, again) = timeline(from: Date())
-        completion(Timeline(entries: entries.isEmpty ? [placeholder(in: context)] : entries, policy: .after(again)))
+        completion(Timeline(entries: entries.isEmpty ? [noPlan] : entries, policy: .after(again)))
     }
 
     /// The app's timeline from `now`, and when to ask again (GlanceFeed.timeline; the app reloads them as it changes).
@@ -62,7 +65,7 @@ struct NowWidgetView: View {
 
     var body: some View {
         Themed(look: entry.look) {
-            GlanceEntryView(glance: entry.glance, size: size)
+            GlanceEntryView(glance: entry.glance, at: entry.date, size: size)
                 .containerBackground(for: .widget) { GlanceTheme.leaf(entry.look) }
         }
         .widgetURL(url)
@@ -100,6 +103,7 @@ struct LiveTimerWidget: Widget {
             .widgetURL(URL(string: "friday://now"))
         } dynamicIsland: { context in
             let state = context.state
+            let _ = Look.wear(state.look)  // as the Lock Screen's (Themed): whichever iOS draws first (23 Dec, the audit)
             let color = Paint.color(state.shade)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {

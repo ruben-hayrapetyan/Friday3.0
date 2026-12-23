@@ -84,19 +84,19 @@ struct GlancePreview: View {
                 caption("Home Screen")
                 Themed(look: look) {
                     HStack(spacing: 16) {
-                        GlanceEntryView(glance: glance, size: .small).padding(15).frame(width: 170, height: 170)
+                        GlanceEntryView(glance: glance, at: Date(), size: .small).padding(15).frame(width: 170, height: 170)
                             .background(GlanceTheme.leaf(look), in: RoundedRectangle(cornerRadius: 24))
                         Spacer(minLength: 0)
                     }
-                    GlanceEntryView(glance: glance, size: .medium).padding(15).frame(height: 170)
+                    GlanceEntryView(glance: glance, at: Date(), size: .medium).padding(15).frame(height: 170)
                         .background(GlanceTheme.leaf(look), in: RoundedRectangle(cornerRadius: 24))
                 }
                 .accessibilityIdentifier("glance.home")
                 caption("Lock Screen widgets")
                 HStack(spacing: 12) {
-                    GlanceEntryView(glance: glance, size: .round).frame(width: 56, height: 56)
+                    GlanceEntryView(glance: glance, at: Date(), size: .round).frame(width: 56, height: 56)
                         .background(.white.opacity(0.14), in: Circle())
-                    GlanceEntryView(glance: glance, size: .line).padding(10)
+                    GlanceEntryView(glance: glance, at: Date(), size: .line).padding(10)
                         .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
                 }
                 .foregroundStyle(.white).padding(14)

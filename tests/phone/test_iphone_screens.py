@@ -107,3 +107,19 @@ def test_a_filled_buttons_words_are_readable_in_the_dark() -> None:
         assert all("buttonStyle(.borderedProminent).foregroundStyle(Look.onAccent)" in line for line in filled) and (
             not filled or file.name == "Look.swift"
         ), f"{file.name}: {filled}; use .prominent()"
+
+
+def test_a_widget_draws_its_own_moment_and_no_made_up_plan() -> None:
+    mac = (IPHONE.parent / "Mac" / "Glances" / "MacGlances.swift").read_text()
+    for text in (source("Glances/FridayGlances.swift"), mac):
+        assert "at: entry.date" in text, "its ring as of the entry, not as of when iOS draws it"
+        assert "entries.isEmpty ? [noPlan] : entries" in text
+        assert "context.isPreview ? placeholder(in: context) : noPlan" in text, "the made-up one in the gallery alone"
+    views = source("Glances/Shared/GlanceViews.swift")
+    assert views.count("at: at)") == 2 and "Date() < to" not in views
+
+
+def test_the_island_wears_fridays_appearance_whichever_is_drawn_first() -> None:
+    island = source("Glances/FridayGlances.swift").split("dynamicIsland: { context in")[1]
+    assert "Look.wear(state.look)" in island.split("return DynamicIsland")[0]
+    assert "Look.wear(state.look)" in piece("Glances/Shared/GlanceViews.swift", "struct TimerMore: View")
