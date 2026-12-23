@@ -27,6 +27,7 @@ from googleapiclient.errors import HttpError
 from friday.api.commands import Changed
 from friday.api.types import Empty
 from friday.commands.calendars import editable
+from friday.commands.lastread import last_read, now_has
 from friday.commands.registry import Ctx, command
 from friday.core.db import one, rows
 from friday.core.items import Item
@@ -200,44 +201,22 @@ def change_body(conn: sqlite3.Connection, item: Item, tz: str) -> dict[str, Any]
 
 
 def renamed(conn: sqlite3.Connection, item: Item) -> bool:
-    """Whether the title isn't the one Friday made of the calendar's: the latest it accepted from the calendar."""
-    for r in rows(
-        conn,
-        "SELECT input FROM suggestions WHERE item_id = ? AND status = 'accepted' ORDER BY id DESC",
-        [item.id],
-    ):
-        title = json.loads(r["input"] or "{}").get("title")
-        if title:
-            return title != item.title
-    return False
+    """Whether the title isn't the one Friday made of the calendar's (lastread)."""
+    read = last_read(conn, item.id or 0) or {}
+    return "title" in read and read["title"] != item.title
 
 
 def relocated(conn: sqlite3.Connection, item: Item) -> bool:
-    """Whether its place isn't the calendar's: the latest Friday accepted from the calendar (none, before places were
-    read, is no place)."""
-    for r in rows(
-        conn,
-        "SELECT input FROM suggestions WHERE item_id = ? AND status = 'accepted' ORDER BY id DESC",
-        [item.id],
-    ):
-        read = json.loads(r["input"] or "{}")
-        if "title" in read or "location" in read:
-            return (read.get("location") or None) != (item.location or None)
-    return False
+    """Whether its place isn't the calendar's."""
+    read = last_read(conn, item.id or 0) or {}
+    return "location" in read and read["location"] != (item.location or None)
 
 
 def realerted(conn: sqlite3.Connection, item: Item) -> bool:
-    """Whether you changed its alert here (21 Dec): it isn't the one its calendar had when Friday last read it (kept on
-    the latest it accepted from the calendar, by suggesting.keep_alerts). One Friday made has its own; one read before
-    alerts were kept keeps the calendar's until it's read again."""
-    for r in rows(
-        conn,
-        "SELECT input FROM suggestions WHERE item_id = ? AND status = 'accepted' ORDER BY id DESC",
-        [item.id],
-    ):
-        read = json.loads(r["input"] or "{}")
-        return "alert_min" in read and read["alert_min"] != item.alert_min
-    return True
+    """Whether its alert isn't the calendar's (21 Dec). One Friday made has its own; one read before alerts were kept
+    keeps the calendar's until it's read again."""
+    read = last_read(conn, item.id or 0)
+    return read is None or ("alert_min" in read and read["alert_min"] != item.alert_min)
 
 
 def alarms(item: Item) -> list[int]:
@@ -405,7 +384,8 @@ def send(
             conn.execute("UPDATE event_writes SET calendar_id = ? WHERE id = ?", [link.calendar_id, job["id"]])
             job = job | {"calendar_id": link.calendar_id}
         else:
-            remember(conn, link.source_id, made, tz, settings, now_utc, user_id, None)
+            sent = {f: value for f, value in own(item).items() if IN_GOOGLE[f] in body}
+            saved(conn, link.source_id, link.event_id, made, now_utc, item.id or 0, sent)
             return
     calendar = job["calendar_id"]
     source = one(
@@ -417,7 +397,7 @@ def send(
     # Tied to the event either way: a calendar Friday doesn't read gets a source of its own, switched off, so the
     # next change patches this event (instead of making another) and a delete finds it.
     source_id = source["id"] if source is not None else quiet_source(conn, calendar, user_id)
-    remember(conn, source_id, made, tz, settings, now_utc, user_id, item)
+    remember(conn, source_id, made, now_utc, user_id, item)
     deleted_meanwhile(conn, item.id or 0, user_id, now_utc)  # deleted here while Google made it: gone there too
 
 
@@ -438,9 +418,7 @@ def move_there(
     google = {c["id"] for c in kv_get(conn, "google_calendars", [], user_id)}
     if to in google:
         moved = gcal.move_event(google_for(link.calendar_id), link.calendar_id, link.event_id, to)
-        relink(conn, link, to, "gcal", moved["id"], user_id)
-        remember(conn, link_source(conn, to, "gcal", user_id), moved, settings["time"].timezone, settings, now_utc,
-                 user_id, None)  # fmt: skip
+        relink(conn, link, to, "gcal", moved["id"], user_id)  # the same event: nothing of it was sent
         return
     gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
     land(conn, item.id or 0, link, to, now_utc, user_id)
@@ -560,39 +538,73 @@ def quiet_source(conn: sqlite3.Connection, calendar: str, user_id: int) -> int:
 
 
 def remember(
-    conn: sqlite3.Connection,
-    source_id: int,
-    event: dict[str, Any],
-    tz: str,
-    settings: dict,
-    now_utc: int,
-    user_id: int,
-    new_item: Item | None,
+    conn: sqlite3.Connection, source_id: int, event: dict[str, Any], now_utc: int, user_id: int, item: Item
 ) -> None:
-    """Keep what Google gave back as the event's raw input, as the sync would have read it; a new event also gets
-    the accepted suggestion that ties it to the item, the way a calendar's events are tied to theirs."""
-    text, digest = event_digest(event)
-    title = (event.get("summary") or "").strip()
-    seen = one(conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, event["id"]])
-    if seen is not None:
-        conn.execute(
-            "UPDATE raw_inputs SET content = ?, content_hash = ?, title = ?, received_utc = ?, status = 'extracted' "
-            "WHERE id = ?",
-            [text, digest, title, format_utc(now_utc), seen["id"]],
-        )
+    """A new event just made on its calendar becomes one of that calendar's: a raw input as the sync would have read
+    it, and the accepted suggestion that ties it to the item, the way a calendar's events are tied to theirs."""
+    if one(conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, event["id"]]):
+        saved(conn, source_id, event["id"], event, now_utc, item.id or 0, own(item))  # made before, tried again
         return
+    text, digest = event_digest(event)
     raw = conn.execute(
         "INSERT INTO raw_inputs (user_id, source_id, external_id, received_utc, content_hash, title, content, status) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, 'extracted')",
-        [user_id, source_id, event["id"], format_utc(now_utc), digest, title, text],
+        [user_id, source_id, event["id"], format_utc(now_utc), digest, (event.get("summary") or "").strip(), text],
     ).lastrowid
-    if new_item is not None:
-        fields = {"title": new_item.title, "when": "fixed", "location": new_item.location or None}
-        conn.execute(
-            "INSERT INTO suggestions (user_id, raw_input_id, command, input, status, created_utc, decided_utc, "
-            "item_id) VALUES (?, ?, 'add', ?, 'accepted', ?, ?, ?)",
-            [user_id, raw, json.dumps(fields), format_utc(now_utc), format_utc(now_utc), new_item.id],
-        )
+    fields = own(item) | {"when": "fixed"}
+    conn.execute(
+        "INSERT INTO suggestions (user_id, raw_input_id, command, input, status, created_utc, decided_utc, "
+        "item_id) VALUES (?, ?, 'add', ?, 'accepted', ?, ?, ?)",
+        [user_id, raw, json.dumps(fields), format_utc(now_utc), format_utc(now_utc), item.id],
+    )
+
+
+IN_GOOGLE = {"title": "summary", "location": "location", "alert_min": "reminders"}
+
+
+def own(item: Item) -> dict[str, Any]:
+    """What an event has, besides its times, that its calendar keeps too (lastread.FIELDS)."""
+    return {"title": item.title, "location": item.location or None, "alert_min": item.alert_min}
+
+
+def saved(
+    conn: sqlite3.Connection,
+    source_id: int,
+    event_id: str,
+    event: dict[str, Any],
+    now_utc: int,
+    item_id: int,
+    sent: dict[str, Any],
+    times: bool = True,
+) -> None:
+    """A save reached the calendar, which has the event as `event` now: what the save sent (its times, and these of
+    its title, place and alert) is what Friday last read of it, so the next reading finds nothing new in that. Anything
+    else that changed there meanwhile isn't kept as read, so the next reading finds it (23 Dec, the last audit's: a
+    place changed there just before you moved the event here was never seen)."""
+    raw = one(conn, "SELECT id, content FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, event_id])
+    if raw is None:
+        return
+    known = as_known(raw["content"], event, sent, times)
+    text, digest = event_digest(known)
+    if known.get("recurrence"):  # kept with it, not compared (ics.google_event)
+        text = json.dumps(json.loads(text) | {"recurrence": known["recurrence"]}, sort_keys=True)
+    conn.execute(
+        "UPDATE raw_inputs SET external_id = ?, content = ?, content_hash = ?, title = ?, received_utc = ?, "
+        "status = 'extracted' WHERE id = ?",
+        [event["id"], text, digest, (known.get("summary") or "").strip(), format_utc(now_utc), raw["id"]],
+    )
+    now_has(conn, item_id, sent)
+
+
+def as_known(content: str | None, event: dict[str, Any], sent: dict[str, Any], times: bool) -> dict[str, Any]:
+    """The event as Friday last read it, with what a save sent as the calendar has it now."""
+    try:
+        known = dict(json.loads(content or ""))
+        known["start"], known["summary"]  # an event's, not an older kind of record
+    except (KeyError, TypeError, ValueError):
+        return event
+    parts = [*(("start", "end") if times else ()), *(IN_GOOGLE[f] for f in sent if f != "alert_min")]
+    return known | {part: event.get(part) or known[part] if part != "location" else event.get(part) for part in parts}
 
 
 def event_digest(event: dict[str, Any]) -> tuple[str, str]:
@@ -601,7 +613,8 @@ def event_digest(event: dict[str, Any]) -> tuple[str, str]:
     location = (event.get("location") or "").strip()
     text = json.dumps(
         {"summary": summary, "start": event.get("start", {}), "end": event.get("end", {})}
-        | ({"location": location} if location else {}),
+        | ({"location": location} if location else {})
+        | ({"free": True} if event.get("free") or event.get("transparency") == "transparent" else {}),
         sort_keys=True,
     )
     return text, hashlib.sha256(text.encode()).hexdigest()
