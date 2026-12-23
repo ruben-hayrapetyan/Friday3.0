@@ -463,7 +463,8 @@ await check("staying", "Friday not running: opening it starts the service; one t
   app = start()
   await until("why", async () => (await inPage("document.getElementById('why')?.textContent"))?.includes("Another program is using"), 20_000)
   assert.match(ran(), /friday-open --serve/)
-  const shot = await inPage("", "Page.captureScreenshot", { format: "png" })
+  // coming to the front the window tries again, and says why again: a picture asked for as it does is never answered
+  const shot = await until("its picture", () => inPage("", "Page.captureScreenshot", { format: "png" }), 30_000)
   writeFileSync(path.join(RESULTS, "window-not-started.png"), Buffer.from(shot.data, "base64"))
   friday.up = true
   opener("exit 0")
