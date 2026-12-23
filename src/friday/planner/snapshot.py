@@ -172,8 +172,6 @@ def take_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> S
 
 
 def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snapshot:
-    from friday.planner.holds import held  # it builds PinRows, defined here
-
     settings = with_learned_energy(conn, load_settings(conn, user_id), user_id)
     settings = with_rule_wins(conn, with_picked_way(conn, now_utc, settings, user_id), user_id)
     plan = current_plan(conn, user_id)
@@ -186,23 +184,9 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         else ()
     )
     progress = progress_rows(conn, user_id)
-    # An event that holds a task's time gives it to the task (planner/holds.py).
-    items, pins = held(
-        snapshot_items(conn, now_utc, settings, user_id),
-        tuple(
-            PinRow(r["id"], r["item_id"], parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["kind"])
-            for r in rows(conn, "SELECT * FROM pins WHERE user_id = ? ORDER BY id", [user_id])
-        ),
-        event_holds(conn, user_id),
-        {k: recorded_minutes(v) for k, v in progress.items()},
-        now_utc,
-        frozenset(kv_get(conn, "event_holds_loose", [], user_id) or []),
-        room=room_by_task(settings["rules"], area_names(conn, user_id)),
-    )
-    vacations = breaks.load(conn, user_id, settings["breaks"])
-    items, paused = breaks.on_break(items, vacations, settings, break_calendars(conn, user_id) if vacations else {})
+    items = snapshot_items(conn, now_utc, settings, user_id)
     timed = timers(conn, user_id)
-    return Snapshot(
+    read = Snapshot(
         user_id=user_id,
         now_utc=now_utc,
         generation=generation(conn, user_id),
@@ -213,7 +197,10 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
             (r["item_id"], r["depends_on_id"], r["fraction"], r["lag_min"])
             for r in rows(conn, "SELECT * FROM dependencies WHERE user_id = ?", [user_id])
         ),
-        pins=pins,
+        pins=tuple(
+            PinRow(r["id"], r["item_id"], parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["kind"])
+            for r in rows(conn, "SELECT * FROM pins WHERE user_id = ? ORDER BY id", [user_id])
+        ),
         progress={k: tuple(v) for k, v in progress.items()},
         timer=timed[-1] if timed else None,
         alongside=tuple(timed[:-1]),
@@ -240,7 +227,6 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         going=frozenset(kv_get(conn, "events_kept", [], user_id)),
         hidden=frozenset(hidden_of(conn, settings, user_id).events),
         **series_spacing(conn, user_id),
-        carried=carried_minutes(conn, now_utc, user_id),
         priorities=priorities(conn, user_id),
         project_pacing=project_pacing(conn, user_id),
         project_order={int(k): list(v) for k, v in (kv_get(conn, "project_order", {}, user_id) or {}).items()},
@@ -248,14 +234,41 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         | frozenset(v for v in (kv_get(conn, "project_rest", {}, user_id) or {}).values() if v),
         step_waits=steps.read(kv_get(conn, steps.KEY, {}, user_id)),
         **learned(conn, now_utc, settings, user_id),
-        vacations=vacations,
-        paused=paused,
+        vacations=breaks.load(conn, user_id, settings["breaks"]),
         finished=finished_today(conn, now_utc, settings, items, progress, plan_blocks),
         log_since_plan=log_since(conn, json.loads(plan["report"]).get("last_command_id", 0) if plan else 0, user_id),
         last_command_id=int(
             conn.execute("SELECT coalesce(max(id), 0) FROM command_log WHERE user_id = ?", [user_id]).fetchone()[0]
         ),
     )
+    return with_what_is_done(conn, read)
+
+
+def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
+    """The snapshot with each held event given to its task for as long as the task has left, the events a break pauses,
+    and what last week fell short by. What's done is counted from the snapshot, as the planner counts it: the blocks not
+    reviewed yet and the running timer too (23 Dec, the audit: read from the recorded rows alone, a 2-hour to-do held
+    in a longer event was given its whole length again every quarter hour, up to the event's end; and on Mondays an
+    ongoing project asked for Sunday's hour a second time)."""
+    from friday.planner.holds import held  # both build on what's defined here
+    from friday.planner.prepare import progress_minutes
+
+    settings, user_id = read.settings, read.user_id
+    set_up = settings["time"].timezone is not None  # nothing is planned, nor taken as done, before Friday is set up
+    done = progress_minutes(read)[0] if set_up else {k: recorded_minutes(list(v)) for k, v in read.progress.items()}
+    items, pins = held(
+        read.items,
+        read.pins,
+        event_holds(conn, user_id),
+        done,
+        read.now_utc,
+        frozenset(kv_get(conn, "event_holds_loose", [], user_id) or []),
+        room=room_by_task(settings["rules"], read.areas),
+    )
+    calendars = break_calendars(conn, user_id) if read.vacations else {}
+    items, paused = breaks.on_break(items, read.vacations, settings, calendars)
+    carried = carried_minutes(conn, read.now_utc, user_id, done)
+    return replace(read, items=items, pins=pins, paused=paused, carried=carried)
 
 
 LEARN_DAYS = 56
@@ -352,6 +365,8 @@ def finished_today(
 ) -> tuple[Item, ...]:
     """What you've worked on today that isn't among the items to plan: done since, or put off."""
     time = settings["time"]
+    if time.timezone is None:  # Friday isn't set up yet: there's no today
+        return ()
     start = minutes_of(time.day_start)
     since = planning_day_start_utc(planning_date(now_utc, time.timezone, start), time.timezone, start)
     worked = {k for k, found in progress.items() if any(r["start_utc"] and parse_utc(r["start_utc"]) >= since
