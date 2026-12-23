@@ -17,6 +17,7 @@ from friday.api.commands import (
     DocumentInput,
     EditInput,
     ItemRef,
+    RepeatInput,
     SeriesRef,
     SourceEditInput,
     SourceInput,
@@ -27,15 +28,16 @@ from friday.api.types import Empty
 from friday.api.views import DocumentOut, InboxOut, SetAsideOut, SourceOut, SuggestionOut
 from friday.commands import copies
 from friday.commands.duplicates import RESTORED, returning, set_aside_waiting
+from friday.commands.feeds import as_it_began, coming, follow
 from friday.commands.fields import require_item
 from friday.commands.items import add, drop, edit, find_item, guessed_minutes
 from friday.commands.lastread import last_read
 from friday.commands.registry import Ctx, command, query
-from friday.commands.series import attach_to_series, imported_fields, load_series, series_stop
+from friday.commands.series import attach_to_series, imported_fields, load_series, repeat, series_stop
 from friday.core.dates import day_words, moment_words
 from friday.core.db import one, rows
 from friday.core.html_text import html_text, looks_like_html
-from friday.core.items import FieldError
+from friday.core.items import FieldError, Item
 from friday.core.recurrence import describe
 from friday.core.textnorm import course_tag
 from friday.core.time import clock_time, format_utc
@@ -310,6 +312,7 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
     back = came_back(ctx, suggestion, fields) if calendar in CALENDARS and suggestion["command"] == "add" else None
     if back is not None:  # on a calendar again: the same event, as that calendar has it now
         suggestion, fields = suggestion | {"command": "edit"}, fields | {"id": back}
+    began = as_it_began(fields, json.loads(suggestion["input"]))  # a repeat's times, from its first (commands/feeds.py)
     if suggestion["command"] == "edit" or suggestion["duplicate_of"]:
         target = fields.pop("id", None) or suggestion["duplicate_of"]
         # What a reading says again; an event's place too (27 Oct), when it's an event that changed.
@@ -326,6 +329,8 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
         typed = keep.get("title") != json.loads(suggestion["input"]).get("title")  # a name you typed is yours
         if "title" in keep and not typed and not source_named_it(ctx, suggestion, item.title, target):
             del keep["title"]  # your name for it stays (9 Nov: "Chem 2090 Problem Set 11" became the mail's "PS11")
+        if whole and suggestion["command"] == "edit" and began.get("every"):  # when it repeats has changed
+            return repeat_as_said(ctx, item, keep, began)
         if whole and item.series_id is not None and item.occurrence_date and suggestion["command"] == "edit":
             keep["from_date"] = item.occurrence_date
         changed = edit(ctx, EditInput(id=target, **keep)).item.id
@@ -345,7 +350,9 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
     fields = with_end(fields, ctx.settings["presets"])  # one suggested before events read without an end got one
     if calendar in CALENDARS:  # a feed's or a calendar's own: it stays theirs, never copied to another
         fields["calendar"] = ""  # (audit, 8 Nov: a Canvas repeat's times were copied into Google every night)
-    made = add(ctx, AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields}))
+    fields |= {k: began[k] for k in ("start", "end", "due") if "first" in fields and began.get(k)}
+    given = AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields})
+    made = add(ctx, given, zone=fields.get("zone"))
     if made.item and repeating:
         attach_to_series(ctx, made.item.id, suggestion["batch"])
     if made.item is None and made.series_id is not None:  # a repeat: tied to its first time, so a later reading finds
@@ -354,6 +361,18 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
         )
         return first["id"] if first else None
     return made.item.id if made.item else None
+
+
+def repeat_as_said(ctx: Ctx, item: Item, keep: dict[str, Any], began: dict[str, Any]) -> int | None:
+    """A calendar link's repeat changed there: in Friday too, whole, its new name and place on every time to come. An
+    event it now repeats becomes a repeat."""
+    rest = {k: v for k, v in keep.items() if k not in ("start", "end", "due", "release")}
+    if rest and item.series_id is not None and item.occurrence_date:
+        rest["from_date"] = item.occurrence_date
+    if rest:
+        edit(ctx, EditInput(id=item.id or 0, **rest))
+    series_id = item.series_id or repeat(ctx, RepeatInput(id=item.id or 0, every=began["every"])).id
+    return follow(ctx, series_id, began) or item.id
 
 
 def came_back(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int | None:
@@ -598,7 +617,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             source=s["source"] or "",
             origin=s["origin"] or "",
             command=s["command"],
-            input=json.loads(s["input"]),
+            input=coming(json.loads(s["input"]), ctx.tz, ctx.now_utc) or json.loads(s["input"]),
             quotes=json.loads(s["quotes"]),
             confidence=s["confidence"],
             duplicate_of=s["duplicate_of"],

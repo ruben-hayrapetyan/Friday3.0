@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from friday.commands.fetching import sync
-from friday.commands.suggesting import gone, input_end
+from friday.commands.lastread import input_moment
+from friday.commands.suggesting import gone
 from friday.core.time import parse_local, to_utc
 from friday.planner.store import load_settings
 from friday.sim.fakes import FakeGoogle, event
@@ -183,11 +184,13 @@ class TestGoneItself:
 class TestInputEnd:
     def test_a_timed_event_ends_at_its_end_in_utc(self) -> None:
         end = {"end": {"dateTime": "2026-10-22T23:59:00-04:00"}}
-        assert input_end(json.dumps(end), TZ) == to_utc(parse_local("2026-10-22T23:59"), TZ)
+        assert input_moment(json.dumps(end), "end", TZ) == to_utc(parse_local("2026-10-22T23:59"), TZ)
 
     def test_an_all_day_one_ends_at_midnight_where_you_are(self) -> None:
-        assert input_end(json.dumps({"end": {"date": "2026-10-21"}}), TZ) == to_utc(parse_local("2026-10-21T00:00"), TZ)
+        assert input_moment(json.dumps({"end": {"date": "2026-10-21"}}), "end", TZ) == to_utc(
+            parse_local("2026-10-21T00:00"), TZ
+        )
 
     @pytest.mark.parametrize("content", ["not json", "{}", "[]", '{"end": "soon"}', '{"end": {"dateTime": "x"}}'])
     def test_otherwise_none(self, content: str) -> None:
-        assert input_end(content, TZ) is None
+        assert input_moment(content, "end", TZ) is None

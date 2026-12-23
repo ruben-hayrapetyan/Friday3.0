@@ -2,7 +2,7 @@
 
 import calendar
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from dateutil.rrule import rrulestr
 
@@ -98,6 +98,14 @@ def rule_and_skips(rule: str) -> tuple[str, set[datetime]]:
     }
     kept = [local_until(p) for p in parts if not p.upper().startswith("EXDATE=")]
     return ";".join(kept), skips
+
+
+def skips_at(rule: str, clock: time) -> str:
+    """The rule with the times it skips at `clock` on their days: a repeat's due at 5pm is made at its day's start."""
+    return ";".join(
+        re.sub(r"T\d{6}", f"T{clock:%H%M%S}", part) if part.upper().startswith("EXDATE=") else part
+        for part in rule.split(";")
+    )
 
 
 def local_until(part: str) -> str:
