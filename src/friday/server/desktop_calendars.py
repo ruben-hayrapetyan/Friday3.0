@@ -44,7 +44,7 @@ class DesktopCalendars:
         assert self.child.stdout is not None
         for line in self.child.stdout:
             match line.strip():
-                case "reading" | "none" | "package" as stands:
+                case "reading" | "none" | "package" | "failed" as stands:
                     linux_app.desktop_calendars = stands
                     log.info("the desktop's calendars: %s", stands)
         if self.child.wait() and not self.over.is_set():  # it broke, whatever it had said

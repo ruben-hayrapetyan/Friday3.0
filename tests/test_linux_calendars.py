@@ -443,7 +443,8 @@ def test_late_at_two_logins_its_never_been_gone(world: World) -> None:
 
 def test_an_older_linuxs_python_can_run_it(calendars: ModuleType) -> None:
     """Ubuntu 20.04 has Python 3.8, Debian 11 and AlmaLinux 9 have 3.9 (22 Dec, the review: it ended there at its first
-    line of types, and nothing said so). Run on a real 3.8 by tests/linux/calendars.sh."""
+    line of types, and nothing said so). Nor what those lack as it runs (23 Dec, the audit: two dicts joined with |
+    ended every reading there)."""
     source = SCRIPT.read_text()
     tree = ast.parse(source, feature_version=(3, 8))
     assert any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and n.names[0].name == "annotations"
@@ -451,6 +452,54 @@ def test_an_older_linuxs_python_can_run_it(calendars: ModuleType) -> None:
     for alias in (n for n in tree.body if isinstance(n, ast.Assign)):
         for part in ast.walk(alias.value):
             assert not (isinstance(part, ast.Subscript) and getattr(part.value, "id", "") in ("tuple", "list", "dict"))
+    types = {id(part) for node in ast.walk(tree) for name in ("annotation", "returns")
+             if isinstance(kind := getattr(node, name, None), ast.expr) for part in ast.walk(kind)}  # fmt: skip
+    ran = [n for n in ast.walk(tree) if id(n) not in types]
+    joined = [n for n in ran if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr)]
+    assert [ast.unparse(n) for n in joined if not all(part.strip().startswith("os.O_") for part in
+            ast.unparse(n).split("|"))] == []  # fmt: skip
+    assert not any(isinstance(n, ast.AugAssign) and isinstance(n.op, ast.BitOr) for n in ran)
+    later = {"removeprefix", "removesuffix", "is_relative_to", "pairwise", "batched", "to_thread", "randbytes", "UTC"}
+    assert [n.attr for n in ran if isinstance(n, ast.Attribute) and n.attr in later] == []
+    brought = {a.name for n in ran if isinstance(n, ast.Import) for a in n.names} | {
+        n.module for n in ran if isinstance(n, ast.ImportFrom)
+    }
+    assert not brought & {"zoneinfo", "graphlib", "tomllib"}
+
+
+def test_a_reading_that_breaks_is_said_and_tried_again(world: World, calendars: ModuleType) -> None:
+    """23 Dec, the audit: only the program ending was said. One that broke at every reading (as on Ubuntu 20.04) left
+    Settings saying nothing, its calendars never there."""
+    works = world.desktop.read
+    world.desktop.read = lambda *_: {}["nothing"]  # type: ignore[method-assign, assignment]
+    assert world.bridge.look() == calendars.BROKE, "again in a while, not only at the next change"
+    assert world.said == ["failed"] and world.friday.syncs == []
+    world.bridge.look()
+    assert world.said == ["failed"], "said once"
+    world.desktop.read = works  # type: ignore[method-assign]
+    assert world.bridge.look() == 0
+    assert world.said == ["failed", "reading"] and len(world.friday.syncs) == 1
+    world.friday.down = True
+    world.now += 2 * HOUR
+    assert world.bridge.look() == calendars.AGAIN and world.said[-1] == "reading", "it's Friday that is away"
+
+
+def test_the_next_changes_are_made_whatever_broke_before(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """23 Dec, the audit: a full disk, or an answer cut short, ended the timer that makes Friday's changes, for good."""
+
+    def full(_: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(world.bridge.memory, "answered", full)
+        world.friday.jobs = [job(1)]
+        world.bridge.write()  # nothing raised: the timer goes on
+    with monkeypatch.context() as patch:
+        patch.setattr(world.friday, "ask", lambda _: {}["cut short"])
+        world.bridge.write()
+    world.friday.jobs = [job(2)]
+    world.bridge.write()
+    assert [n for n, _ in world.desktop.applied] == [1, 2] and world.friday.jobs == []
 
 
 def test_the_same_calendars_on_a_desktop_with_accounts_are_sent(world: World) -> None:

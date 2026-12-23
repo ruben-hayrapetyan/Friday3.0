@@ -114,6 +114,13 @@ def test_one_that_broke_says_so(reader: Callable[[str], DesktopCalendars], then:
     until(lambda: linux_app.desktop_calendars == "failed")
 
 
+def test_one_that_says_it_cant_read_them_says_so_and_goes_on(reader: Callable[[str], DesktopCalendars]) -> None:
+    """23 Dec, the audit: said by the reader itself, which stays to try again (Linux/calendars.py `look`)."""
+    one = reader("print('failed', flush=True)\ntime.sleep(60)")
+    until(lambda: linux_app.desktop_calendars == "failed")
+    assert one.child is not None and one.child.poll() is None
+
+
 def test_one_that_ended_by_itself_stands_as_it_last_said(reader: Callable[[str], DesktopCalendars]) -> None:
     one = reader("print('package', flush=True); sys.exit(0)")
     until(lambda: one.child is not None and one.child.poll() is not None)

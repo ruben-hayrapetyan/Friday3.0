@@ -41,6 +41,7 @@ SEND_EVERY = 600  # seconds, as the Mac app's
 SETTLE = 2
 WRITE_EVERY = 20
 AGAIN = 5  # Friday didn't answer
+BROKE = 60  # the calendars couldn't be read
 HOUR = 3600
 UTC = timezone.utc  # noqa: UP017 (the system's Python: 3.8 and newer)
 
@@ -296,11 +297,27 @@ class Bridge:
         self.desktop, self.friday, self.memory, self.clock, self.accounts = desktop, friday, memory, clock, accounts
         self._say, self.stands = say, ""
         self.sent: tuple[str, float] = ("", 0)
+        self.broke = ""
 
     def say(self, stands: str) -> None:
         if stands != self.stands:
             self.stands = stands
             self._say(stands)
+
+    def look(self) -> int:
+        """`send`, whatever breaks: said, for Settings (23 Dec, the audit: only logged, so on a Linux where every
+        reading broke there were no calendars, and no word why). The seconds until it's to be tried again, 0 for when
+        something changes."""
+        try:
+            sent = self.send()
+        except Exception as error:
+            if repr(error) != self.broke:
+                self.broke = repr(error)
+                log(f"the calendars couldn't be read: {self.broke}")
+            self.say("failed")
+            return BROKE
+        self.broke = ""
+        return 0 if sent else AGAIN
 
     def send(self) -> bool:
         """The calendars as they are now, if they changed or it's been an hour; False when Friday didn't answer."""
@@ -329,7 +346,14 @@ class Bridge:
         return True
 
     def write(self) -> None:
-        """Friday's waiting changes, one at a time, each answered before the next."""
+        """Friday's waiting changes made, whatever breaks: what's left is asked for again in twenty seconds."""
+        try:
+            self.make_changes()
+        except Exception as error:  # a full disk, an answer cut short: raised, it ended the timer that calls this
+            log(f"Friday's changes couldn't be made now: {error!r}")
+
+    def make_changes(self) -> None:
+        """One at a time, each answered before the next."""
         try:
             jobs = self.friday.ask("mac_writes")
         except (OSError, ValueError):
@@ -442,7 +466,7 @@ class Desktop:
             "writable": client is not None and not client.is_readonly(),
         }
         color = hex_color(looks.get_color())
-        return out | ({"color": color} if color else {})
+        return {**out, "color": color} if color else out  # no dict | dict: Ubuntu 20.04's Python is 3.8
 
     def client(self, source: Any) -> Any:
         """The calendar, opened once and kept so: the desktop fetches an online one's changes while it's open."""
@@ -674,7 +698,7 @@ class Desktop:
                 if job["op"] in ("delete", "delete_from"):
                     return {"id": job["id"], "ok": True}  # gone already
                 # Friday makes it again, for a change (commands/mac.remake)
-                return no(job, "The event isn't on that calendar any more") | {"gone": True}
+                return {**no(job, "The event isn't on that calendar any more"), "gone": True}
             return getattr(self, "do_" + job["op"])(job, source, client, found)
         except self.GLib.Error as error:
             if client is None or self.offline(source, client):
@@ -971,13 +995,9 @@ def main() -> int:
 
     def read() -> bool:
         due.clear()
-        try:
-            again = not bridge.send()
-        except Exception as error:
-            log(f"the calendars couldn't be read: {error!r}")
-            again = False
+        again = bridge.look()
         if again and not due:
-            due.append(glib.timeout_add_seconds(AGAIN, read))
+            due.append(glib.timeout_add_seconds(again, read))
         return False
 
     def changed() -> None:
