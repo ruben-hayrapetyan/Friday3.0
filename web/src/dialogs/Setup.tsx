@@ -447,7 +447,8 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   useEffect(() => {
     const download = local?.download
     const progress = ai.provider === "local" && download && download.status === "downloading" ? (download.total ? download.completed / download.total : 0) : null
-    world?.setExtra({ ai: llmKnown ? { provider: ai.provider, name: ai.name, ready: ai.ready, model: ai.model, progress } : null, reading, brought })
+    // while one downloads, the picture names that one, not the model Friday reads with until it's here
+    world?.setExtra({ ai: llmKnown ? { provider: ai.provider, name: ai.name, ready: ai.ready, model: progress !== null && download ? download.name : ai.model, progress } : null, reading, brought })
   }, [world, llmKnown, ai.provider, ai.name, ai.ready, ai.model, local, reading, brought])
   const client = useQueryClient()
   const finish = async (answers: Answers) => {
