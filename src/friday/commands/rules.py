@@ -4,7 +4,8 @@ logged and undoable; your sentence and reading are kept in kv `rule_readings` to
 
 import json
 import re
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
 from datetime import date, timedelta
 from typing import Any
@@ -28,15 +29,20 @@ from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.quickadd import MEAL
 from friday.core.rule_text import (
+    DAYS,
     Reading,
+    after_what,
     days_spoken,
+    hours_kept_out,
     read,
     read_all,
     sentence,
+    singular,
     span_said,
     spec,
     with_overrides,
     with_singulars,
+    wrong_with,
 )
 from friday.core.settings import EXAM_FOCUS_NAME, REFERENCE_RULES, minutes_of
 from friday.core.textnorm import identity_text, norm
@@ -139,6 +145,26 @@ def described(ctx: Ctx, text: str, overrides: dict[str, Any]) -> tuple[Reading |
     return (with_overrides(found, overrides) if found else None), strength
 
 
+def usual_night(settings: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The bedtime and wake time most of your nights have, or None before you've said any."""
+    nights = Counter((d.bedtime, d.wake) for d in (settings["sleep"] or {}).values())
+    return nights.most_common(1)[0][0] if nights else None
+
+
+def made(ctx: Ctx, reading: Reading, strength: str, name: str) -> dict[str, Any]:
+    """The planner rule a reading makes: with your tags and kinds, your day's start and your nights."""
+    areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
+    day_start, night = ctx.settings["time"].day_start, usual_night(ctx.settings)
+    return spec(reading, strength, name, areas, presets, day_start, night)  # type: ignore[arg-type]
+
+
+def checked(reading: Reading) -> Reading:
+    """The reading, or what it still lacks said (a days rule with no days, a time that is none)."""
+    if wrong := wrong_with(reading):
+        raise FieldError(*wrong)
+    return reading
+
+
 @query("rule_read")
 def rule_read(ctx: Ctx, inp: RuleTextInput) -> RuleReadOut:
     """How a sentence reads as a rule, with any fields you set yourself; nothing is saved."""
@@ -158,8 +184,10 @@ def rule_read(ctx: Ctx, inp: RuleTextInput) -> RuleReadOut:
 
 def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> RuleReadOut:
     """What one rule would be and do, and the rules it would contradict."""
-    areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
-    new = spec(reading, strength, "preview", areas, presets, ctx.settings["time"].day_start)
+    if wrong := wrong_with(reading):  # shown as it stands, still there to correct
+        lacks = wrong[1][:1].upper() + wrong[1][1:]
+        return RuleReadOut(reading=reading.to_dict(), strength=strength, sentence="", effect=lacks)
+    new = made(ctx, reading, strength, "preview")
     effect = EFFECT.get(reading.kind if reading.kind in ("ahead", "meals_kept") else new["type"], "")
     if reading.kind == "runs_while_working" and "meals" in (reading.events or ()):  # 23 Nov
         planned = "your events, your meals as they're planned and your sleep"
@@ -167,8 +195,10 @@ def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> Ru
     if reading.kind == "meals_learned" and not ctx.settings["meal_tracking"].on:
         effect += ". Meal tracking is off: turn it on in Insights → Meals so Friday has something to learn from"
     if reading.events and reading.kind != "runs_while_working":  # there it says meals, not an event's name
-        found = events_named(ctx, reading.events)
-        effect += f". Matches {', '.join(found)}" if found else ". No event has those words in its title yet"
+        effect += events_said(events_named(ctx, reading.events))
+    if reading.kind == "after":  # 23 Dec, the audit: "right after soccer" matched nothing, and nothing said so
+        by_kind = after_what(reading.event or "").get("event_kind")
+        effect += events_said(classes_named(ctx) if by_kind else events_named(ctx, (reading.event or "",)))
     if reading.kind == "pace":
         effect += replaced_paces(ctx, dict(reading.paces or ()))
     if reading.kind == "spacing":
@@ -182,19 +212,16 @@ def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> Ru
     rules = [r.model_dump() for r in ctx.settings["rules"] if r.name != editing]  # an edit isn't at odds with itself
     conflicts = [conflict_out(c, said) for c in against(new, rules)] if reading.kind not in NOT_COMPARED else []
     old = next((r for r in ctx.settings["rules"] if r.name == editing), None)
+    # there's one exam focus: a new one says which it takes the place of (19 Nov: it replaced one unsaid)
+    focus = [r for r in ctx.settings["rules"] if reading.kind == "exam_focus" and r.type == "exam_focus"]
     return RuleReadOut(
         reading=reading.to_dict(),
         strength=strength,
-        sentence=clock_times(sentence(reading)),
+        sentence=clock_times(new["reason"]),
         effect=effect,
         conflicts=conflicts,
         starts_over=old is not None and not same_kind(old.model_dump(), mine.get(old.name), new, reading),
-        # there's one exam focus: a new one says which it takes the place of (19 Nov: it replaced one unsaid)
-        replaces=said[old.name]
-        if old is not None
-        else next(
-            (said[r.name] for r in ctx.settings["rules"] if reading.kind == "exam_focus" and r.type == "exam_focus"), ""
-        ),
+        replaces="” and “".join(dict.fromkeys(said[r.name] for r in ([old] if old is not None else []) + focus)),
     )
 
 
@@ -210,13 +237,16 @@ NOT_COMPARED = {
 def replaced_paces(ctx: Ctx, days: dict[str, str]) -> str:
     """ ". Replaces Push on Saturdays": a weekday's pace is one setting, so a new one takes the old one's place."""
     weekly = ctx.settings["pace"].weekly
-    gone: dict[str, list[str]] = {}
-    for day, pace in days.items():
-        if weekly.get(day) not in (None, pace):
-            gone.setdefault(weekly[day], []).append(day)
-    if not gone:
-        return ""
-    return ". Replaces " + " and ".join(f"{pace} on {days_spoken(tuple(d))}" for pace, d in gone.items())
+    gone = {day: weekly[day] for day, pace in days.items() if weekly.get(day) not in (None, pace)}
+    return f". Replaces {paces_said(gone)}" if gone else ""
+
+
+def paces_said(weekly: Mapping[str, str]) -> str:
+    """ "Easy on Wednesdays and Saturdays and Push on Sundays": each pace with its weekdays, in the week's order."""
+    by_pace: dict[str, list[str]] = {}
+    for day in sorted(weekly, key=DAYS.index):
+        by_pace.setdefault(weekly[day], []).append(day)
+    return " and ".join(f"{pace} on {days_spoken(tuple(d))}" for pace, d in by_pace.items())
 
 
 def conflict_out(c: Conflict, said: dict[str, str]) -> RuleConflict:
@@ -225,21 +255,32 @@ def conflict_out(c: Conflict, said: dict[str, str]) -> RuleConflict:
     )
 
 
+def events_said(found: list[str]) -> str:
+    return f". Matches {', '.join(found)}" if found else ". No event has those words in its title yet"
+
+
 def events_named(ctx: Ctx, words: tuple[str, ...]) -> list[str]:
     """The upcoming events a rule's words find, as the planner matches them: by the words in their titles."""
     rules = ctx.settings["text"].rules()
     wanted = [identity_text(norm(w, rules)) for w in with_singulars(words)]  # "exams" finds "Biology Exam"
-    titles = dict.fromkeys(  # not a hidden calendar's (planner/hidden.py)
-        r["title"]
-        for r in rows(
-            ctx.conn,
-            "SELECT id, title FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
-            "AND start_utc >= ? ORDER BY title",
-            [ctx.user_id, ctx.now_text],
-        )
-        if not ctx.hidden.calendar(r["id"])
-    )
+    titles = dict.fromkeys(title for title, _ in events_ahead(ctx))
     return [t for t in titles if any(has_words(identity_text(norm(t, rules)), w) for w in wanted)][:6]
+
+
+def classes_named(ctx: Ctx) -> list[str]:
+    """Your classes to come, which "right after class" follows."""
+    return list(dict.fromkeys(title for title, kind in events_ahead(ctx) if kind == "class"))[:6]
+
+
+def events_ahead(ctx: Ctx) -> list[tuple[str, str | None]]:
+    """The title and kind of each event to come, by title; not a hidden calendar's (planner/hidden.py)."""
+    found = rows(
+        ctx.conn,
+        "SELECT id, title, event_kind FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
+        "AND start_utc >= ? ORDER BY title",
+        [ctx.user_id, ctx.now_text],
+    )
+    return [(r["title"], r["event_kind"]) for r in found if not ctx.hidden.calendar(r["id"])]
 
 
 @command("rule_add", affects_plan=True)
@@ -251,7 +292,8 @@ def rule_add(ctx: Ctx, inp: RuleAddInput) -> Changed:
         owned_by_file(ctx)
         for reading in chain:
             add_reading(ctx, reading, inp.text, inp.strength)
-        return Changed(message=f"Added {len(chain)} rules: " + "; ".join(sentence(r) for r in chain))
+        said = [made(ctx, r, inp.strength, "")["reason"] for r in chain]
+        return Changed(message=f"Added {len(chain)} rules: " + "; ".join(said))
     return added(ctx, inp.text, inp.strength, inp.overrides)
 
 
@@ -270,6 +312,7 @@ def added(ctx: Ctx, text: str, strength: str, overrides: dict[str, Any] | None =
 
 
 def add_reading(ctx: Ctx, reading: Reading, text: str, strength: str) -> Changed:
+    checked(reading)
     if reading.kind == "pace":
         return weekly_pace(ctx, dict(reading.paces or ()), sentence(reading))
     if reading.kind == "deadlines":
@@ -280,21 +323,25 @@ def add_reading(ctx: Ctx, reading: Reading, text: str, strength: str) -> Changed
     if reading.kind == "exam_focus":  # one exam focus: a new one takes the old one's place
         return exam_focus_added(ctx, rules, reading, text)
     name = unique(f"you:{slug(sentence(reading))}", {r["name"] for r in rules})
-    areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
-    new = spec(reading, strength, name, areas, presets, ctx.settings["time"].day_start)  # type: ignore[arg-type]
-    if twin := next((r for r in ctx.settings["rules"] if twins(r, new)), None):  # 30 Nov: "two of the same rule"
-        off = "" if twin.enabled else ", switched off: switch it on in your rules"
-        raise FieldError("text", f"Friday already has this rule: “{words(twin, readings(ctx), ctx)}”{off}")
+    new = made(ctx, reading, strength, name)
+    not_a_twin(ctx, new)
     mine = readings(ctx)
     rules, moved = taken_from(rules, new, mine) if new["type"] == "skippable" else (rules, [])
     write_setting(ctx, "rules", [*rules, new])
     keep(ctx, {**mine, name: {"reading": reading.to_dict(), "strength": strength, "text": text}})
-    return Changed(message=f"Added: {sentence(reading)}" + "".join(f". Taken out of “{m}”" for m in moved))
+    return Changed(message=f"Added: {new['reason']}" + "".join(f". Taken out of “{m}”" for m in moved))
+
+
+def not_a_twin(ctx: Ctx, new: dict[str, Any]) -> None:
+    """Refuses a rule you already have (30 Nov: "two of the same rule"), added or made of another by an edit (23 Dec,
+    the audit: "No work after 11pm" reworded to 10pm left two of that)."""
+    if twin := next((r for r in ctx.settings["rules"] if r.name != new["name"] and twins(r, new)), None):
+        off = "" if twin.enabled else ", switched off: switch it on in your rules"
+        raise FieldError("text", f"Friday already has this rule: “{words(twin, readings(ctx), ctx)}”{off}")
 
 
 def exam_focus_added(ctx: Ctx, rules: list[dict[str, Any]], reading: Reading, text: str) -> Changed:
-    areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
-    new = spec(reading, "Always", EXAM_FOCUS_NAME, areas, presets, ctx.settings["time"].day_start)
+    new = made(ctx, reading, "Always", EXAM_FOCUS_NAME)
     at = next((n for n, r in enumerate(rules) if r["type"] == "exam_focus"), len(rules))
     mine = {k: v for k, v in readings(ctx).items() if k not in {r["name"] for r in rules if r["type"] == "exam_focus"}}
     kept = [r for r in rules if r["type"] != "exam_focus"]
@@ -353,15 +400,20 @@ def deadlines_first(ctx: Ctx) -> Changed:
 
 
 def repeats_named(ctx: Ctx, words: str) -> list[tuple[int, str]]:
-    """Your active repeating tasks whose title has these words in it, as (id, title)."""
-    wanted = identity_text(norm(words, ctx.settings["text"].rules())).rstrip("s")
+    """Your active repeating tasks whose title has these words in it, one or many, as (id, title): "dish" and "dishes"
+    both find "Do the dishes" (23 Dec, the audit: "dishes" was cut to "dishe" and found nothing)."""
+    text = ctx.settings["text"].rules()
+    wanted = [identity_text(norm(w, text)) for w in with_singulars([words])]
+
+    def named(title: str) -> bool:
+        said = identity_text(norm(title, text))
+        return any(has_words(t, w) for t in (said, " ".join(map(singular, said.split()))) for w in wanted)
+
     found = []
     for r in rows(ctx.conn, "SELECT id, template FROM series WHERE user_id = ? AND active = 1", [ctx.user_id]):
         template = json.loads(r["template"])
         title = template.get("title", "")
-        if template.get("when_kind", template.get("when")) != "fixed" and has_words(
-            identity_text(norm(title, ctx.settings["text"].rules())), wanted
-        ):
+        if template.get("when_kind", template.get("when")) != "fixed" and named(title):
             found.append((r["id"], title))
     return found
 
@@ -443,19 +495,23 @@ def reworded(ctx: Ctx, rules: list[dict[str, Any]], at: int, inp: RuleEditInput,
         reading, _ = described(ctx, text, inp.overrides)
     if reading is None:
         raise FieldError("text", "Friday can’t read that as a rule; say it another way")
+    checked(reading)
     if reading.kind in ("pace", "deadlines", "spacing"):
         raise FieldError("text", "that's said elsewhere (your week, a repeat, or built in): add it as a new rule")
     strength = inp.strength or stored["strength"]
-    areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
-    day_start = ctx.settings["time"].day_start
-    trial = spec(reading, strength, old["name"], areas, presets, day_start)  # type: ignore[arg-type]
-    same = same_kind(old, stored, trial, reading)
+    same = same_kind(old, stored, made(ctx, reading, strength, old["name"]), reading)
     taken = {r["name"] for r in rules} - {old["name"]}
     name = old["name"] if same else unique(f"you:{slug(sentence(reading))}", taken)
-    new = spec(reading, strength, name, areas, presets, day_start)  # type: ignore[arg-type]
+    gone = {old["name"]}
+    if reading.kind == "exam_focus":  # one exam focus: this one takes the place of the one you had too
+        name = EXAM_FOCUS_NAME
+        gone |= {r["name"] for r in rules if r["type"] == "exam_focus"}
+    new = made(ctx, reading, strength, name)
+    not_a_twin(ctx, new | {"name": old["name"]})
     new["enabled"] = old.get("enabled", True)
-    mine = {k: v for k, v in mine.items() if k != old["name"]}
-    others = rules[:at] + rules[at + 1 :]
+    mine = {k: v for k, v in mine.items() if k not in gone}
+    at -= sum(1 for r in rules[:at] if r["name"] in gone)
+    others = [r for r in rules if r["name"] not in gone]
     others, moved = taken_from(others, new, mine) if new["type"] == "skippable" else (others, [])
     left = others[:at] + [new] + others[at:]
     write_setting(ctx, "rules", left)
@@ -465,9 +521,9 @@ def reworded(ctx: Ctx, rules: list[dict[str, Any]], at: int, inp: RuleEditInput,
         kept = [w for w in wins if old["name"] not in (w["winner"], w["loser"])]
         if kept != wins:
             ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "rule_wins"}, {"value": json.dumps(kept)})
-        said = f"Replaced with a new rule: {sentence(reading)}. How often it's kept starts over"
+        said = f"Replaced with a new rule: {new['reason']}. How often it's kept starts over"
     else:
-        said = f"Saved: {sentence(reading)}"
+        said = f"Saved: {new['reason']}"
     return Changed(message=clock_times(said) + "".join(f". Taken out of “{m}”" for m in moved))
 
 
@@ -554,17 +610,7 @@ def renumber(rule: dict[str, Any], value: float) -> None:
 def restrength(ctx: Ctx, rule: dict[str, Any], strength: str) -> None:
     mine = readings(ctx).get(rule["name"])
     if mine:
-        areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
-        rule.update(
-            spec(
-                Reading(**{**mine["reading"], "days": tuple(mine["reading"]["days"] or ()) or None}),
-                strength,
-                rule["name"],
-                areas,
-                presets,
-                ctx.settings["time"].day_start,
-            )
-        )  # type: ignore[arg-type]
+        rule.update(made(ctx, stored_reading(mine), strength, rule["name"]))
         keep(ctx, {**readings(ctx), rule["name"]: {**mine, "strength": strength}})
         return
     if rule["name"] in ALWAYS or strength == "Always":
@@ -954,23 +1000,24 @@ def keep(ctx: Ctx, value: dict[str, Any]) -> None:
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "rule_readings"}, {"value": json.dumps(value)})
 
 
-# Which end of a rule's hours is your day's start: "no work after 10pm" runs from 10pm to it, "before 9am" from it.
-DAY_START_END = {"before": "end", "after": "start"}
-
-
-def follow_day_start(ctx: Ctx, old: str, new: str) -> None:
-    """A new day start moves the rules whose hours ran to the old one (audit, 12 Nov: they kept 4am whatever your day
-    start): your "before" and "after" rules, read from your words; an end you set to another time yourself stays,
-    and so do rules friday.toml sets."""
-    if old == new or "rules" in (kv_get(ctx.conn, "config_keys", [], ctx.user_id) or []):
+def follow_your_day(ctx: Ctx, day_start: str, night: tuple[str, str] | None) -> None:
+    """A new day start, or new nights, move the rules whose hours ran to the old ones (audit, 12 Nov: they kept 4am
+    whatever your day start): your "before" and "after" rules, read from your words. Hours you set yourself in another
+    way stay, and so do rules friday.toml sets."""
+    now = (ctx.settings["time"].day_start, usual_night(ctx.settings))
+    if now == (day_start, night) or "rules" in (kv_get(ctx.conn, "config_keys", [], ctx.user_id) or []):
         return
     mine, moved = readings(ctx), False
     rules = [r.model_dump() for r in ctx.settings["rules"]]
     for rule in rules:
-        reading = mine.get(rule["name"], {}).get("reading") or {}
-        end = DAY_START_END.get(reading.get("rel")) if reading.get("kind") == "window" else None
-        if end and rule["type"] == "time_preference" and rule["params"].get(end) == old:
-            rule["params"][end], moved = new, True
+        reading = stored_reading(mine[rule["name"]]) if rule["name"] in mine else None
+        if reading is None or reading.kind != "window" or rule["type"] != "time_preference":
+            continue
+        hours_now, kept = hours_kept_out(reading, *now), (rule["params"].get("start"), rule["params"].get("end"))
+        # a rule made before 23 Dec knew no nights
+        if kept != hours_now and kept in (hours_kept_out(reading, day_start, n) for n in (night, None)):
+            rule["params"] |= {"start": hours_now[0], "end": hours_now[1]}
+            moved = True
     if moved:
         write_setting(ctx, "rules", rules)
 

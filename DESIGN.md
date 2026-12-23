@@ -915,7 +915,7 @@ class Rule:
 - Parameters are validated by pydantic when the rule is built from settings.
 - Weights and slopes must be ≥ 0.
 
-**Scope** has these fields: `area`, `tags` (any of), `preset`, `energy`, `firmness`, `amount`, `title` (compared after normalization, 6.6) and `title_regex`. Each is a value or a list, and they combine with AND. **EventScope** has `event_kind`, `title` and `tags`.
+**Scope** has these fields: `area`, `tags` (any of), `preset`, `energy`, `firmness`, `amount`, `title` (words found in the title, compared after normalization, 6.6), `subject` (a tag's name or words in the title, either), `except_preset`, `dated`, `project` and `title_regex`. Each is a value or a list, and they combine with AND. `any_of` is a list of scopes, either of which will do ("no homework or math after 9pm": a kind or a tag). A rule about "work" is everything but Routine: meals aren't work. **EventScope** has `event_kind`, `title` (words, as above) and `tags`.
 
 **Building blocks (`engine/pwl.py`).**
 
@@ -946,7 +946,7 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `reserve` | wellbeing | measure | all | Per matching day: units busy inside the window, above (free units in the window − `free`); slope 1/h |
 | `daily_load` | wellbeing | measure | scope | Per day: in-scope units, above `threshold`; slope 1/h (a soft cap below the hard cap) |
 | `even_load` | wellbeing (the reference rule sets preferences, M15) | measure | scope (default firmness hard) | Per day: in-scope units, above E = max(⌈H / n⌉, `floor`), where H is the remaining in-scope work due inside the horizon, n the days before its latest due that have free time, and `floor` (3 h, one long sitting) keeps a light day from being evened out into scraps; slope 1/h. Its weight comes from the spread dial |
-| `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
+| `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. With `other_days`, every slot of the other weekdays matches too ("groceries on sunday afternoons": then, not on Monday). A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
 | `energy` | preferences | price | scope (default energy deep) | `energy_map[weekday][local time bucket]` (points/h; from settings or the learned profile) |
 | `soft_late` | preferences | price | soft, fixed amount | As `late_work`, for soft deadlines |
 | `finish_early` | preferences | price | scope (`except_preset` leaves kinds out) | Finish L = `days` before due: `min(L, max(0, days(end(s) − (due − L))))`. The overflow slot uses the same formula at the horizon end. On by default (a day, exam prep excepted, M15): with nothing else to choose between free hours, homework landed on its due evening |

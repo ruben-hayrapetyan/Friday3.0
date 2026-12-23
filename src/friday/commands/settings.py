@@ -82,7 +82,10 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
             raise FieldError("value", f'{odd}: give its times, like {{"bedtime": "23:30", "wake": "07:30"}}')
         value = {day: {**now.get(day, {}), **(value.get(day) or {})} for day in now}
     before = ctx.settings["llm"]  # saving refreshes ctx.settings: the AI as it was, kept first
+    from friday.commands.rules import follow_your_day, usual_night  # noqa: PLC0415 (rules saves through this module)
+
     old_zone, old_day_start = ctx.settings["time"].timezone, ctx.settings["time"].day_start
+    old_night = usual_night(ctx.settings)
     write_setting(ctx, inp.key, value)
     ctx.plan_unchanged = inp.key in VIEW_ONLY  # how a list is shown: nothing planned moves
     if inp.key == "time" and old_zone and ctx.settings["time"].timezone not in (None, old_zone):
@@ -91,11 +94,11 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
         keep_whole_days(ctx, old_zone, ctx.settings["time"].timezone)
         meals_follow_you(ctx, old_zone, ctx.settings["time"].timezone)
     if inp.key == "time":
-        from friday.commands.rules import follow_day_start  # noqa: PLC0415 (rules saves through this module)
         from friday.commands.series import follow_day_start_repeats  # noqa: PLC0415 (as rules)
 
-        follow_day_start(ctx, old_day_start, ctx.settings["time"].day_start)
         follow_day_start_repeats(ctx, old_day_start, ctx.settings["time"].day_start)
+    if inp.key in ("time", "sleep"):
+        follow_your_day(ctx, old_day_start, old_night)
     if inp.key == "llm":
         # A local model no longer read with goes, if Friday downloaded it (ingest/local_models.py).
         local_models.forget(ctx.conn, ctx.user_id, before, validate_value("llm", value))

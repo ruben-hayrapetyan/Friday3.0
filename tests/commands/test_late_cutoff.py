@@ -34,7 +34,7 @@ class TestReading:
             (
                 "When chem problem sets get overdue they need to be submitted no later than thursday",
                 "chem problem sets",
-                "before",
+                "on",  # by the end of Thursday (23 Dec, the audit: "no later than" was read as before it)
                 "thu",
             ),  # fmt: skip
             ("late math hw: done before next monday", "math hw", "before", "mon"),

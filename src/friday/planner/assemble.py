@@ -1,7 +1,7 @@
 """A solved plan → blocks, costs, the change list and the report (DESIGN §15.3 step 3). Pure data out, so the
 worker can hand it back across processes and the API process only has to save it."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -137,7 +137,10 @@ def covers_nothing(problem: Problem) -> list[str]:
     return [
         r.name
         for r in problem.rules
-        if r.scope is not None and r.scope != Scope() and on_work(r) and not r.scoped_items()
+        if r.scope is not None
+        and replace(r.scope, except_preset=None) != Scope()
+        and on_work(r)
+        and not r.scoped_items()  # a scope that only leaves kinds out is work in general: it names none
     ]
 
 
