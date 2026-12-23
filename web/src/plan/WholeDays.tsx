@@ -6,7 +6,8 @@ import type { Item } from "@/api/client"
 import { eventPaint, wash } from "@/lib/pigments"
 import { useShell } from "@/shell/ShellContext"
 import { useLook } from "@/theme/LookProvider"
-import { asBlock } from "./Pieces"
+import { isOff } from "./layers"
+import { asBlock, OFF } from "./Pieces"
 import { bars, folded, MAX_ROWS } from "./wholeDay"
 
 type Event = Item & { start: string; end: string }
@@ -25,6 +26,7 @@ export function WholeDays({ events, dates }: { events: Event[]; dates: string[] 
     <div style={{ gridColumn: "2 / -1", display: "grid", gridTemplateColumns: `repeat(${dates.length}, minmax(0,1fr))`, gap: "3px 0", padding: "0 0 8px" }}>
       {shown.map(({ event, from, to, row, clippedStart, clippedEnd }) => {
         const paint = eventPaint(event, light)
+        const off = isOff(event) // not going: crossed out, as in the hours below (23 Dec, the audit: it looked as before)
         return (
           <button
             key={event.id}
@@ -35,8 +37,13 @@ export function WholeDays({ events, dates }: { events: Event[]; dates: string[] 
               gridColumn: `${from + 1} / ${to + 2}`,
               gridRow: row + 1,
               margin: `0 ${clippedEnd ? 0 : 6}px 0 ${clippedStart ? 0 : 6}px`,
-              background: wash(paint, light),
-              borderLeft: clippedStart ? "none" : `3px solid ${paint}`,
+              background: off ? OFF.bg : wash(paint, light),
+              borderTop: off ? OFF.bd : "none",
+              borderRight: off ? OFF.bd : "none",
+              borderBottom: off ? OFF.bd : "none",
+              borderLeft: off ? OFF.bd : clippedStart ? "none" : `3px solid ${paint}`,
+              color: off ? OFF.fg : undefined,
+              textDecoration: off ? "line-through" : undefined,
               borderRadius: `${clippedStart ? 0 : 4}px ${clippedEnd ? 0 : 4}px ${clippedEnd ? 0 : 4}px ${clippedStart ? 0 : 4}px`,
             }}
           >
