@@ -1735,7 +1735,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Stop a download that's going on; nothing is changed.",
+        "Stop a download that's going on, at once; nothing is changed: one being unpacked is thrown away after.",
     ),
     "update_test_invite": Verb(
         "POST",

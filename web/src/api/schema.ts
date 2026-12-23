@@ -2767,7 +2767,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop a download that's going on; nothing is changed. */
+        /** Stop a download that's going on, at once; nothing is changed: one being unpacked is thrown away after. */
         post: operations["update_stop"];
         delete?: never;
         options?: never;
