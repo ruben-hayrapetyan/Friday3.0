@@ -24,8 +24,8 @@ interface Thing extends Piece {
 }
 
 /** The question, in Insights or (`bare`, without its section) as an Inbox message, which `onAnswer` tells when it's
- * answered (C75). */
-export function Comparison({ bare = false, onAnswer }: { bare?: boolean; onAnswer?: (sent: Promise<unknown>) => void } = {}) {
+ * answered (C75). `id`: which of the days asked about; else the first. */
+export function Comparison({ bare = false, id, onAnswer }: { bare?: boolean; id?: number; onAnswer?: (sent: Promise<unknown>) => void } = {}) {
   const questions = useQuery({ queryKey: ["questions"], queryFn: () => query("questions") }).data
   const send = useCommand("compare_answer", { label: (o) => o.result.message ?? "Thanks" })
   const answer = (input: { id: number; answer: "a" | "b" | "skip" }) => {
@@ -33,7 +33,7 @@ export function Comparison({ bare = false, onAnswer }: { bare?: boolean; onAnswe
     onAnswer?.(sent)
     return sent
   }
-  const q = questions?.comparisons[0]
+  const q = id === undefined ? questions?.comparisons[0] : questions?.comparisons.find((c) => c.id === id)
   const day = q ? String(q.day) : ""
   // The question carries titles and times only: areas come from the items, an event's paint from the day's plan.
   const items = useItems().data

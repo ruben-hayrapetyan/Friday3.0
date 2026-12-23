@@ -79,6 +79,36 @@ describe("copies of several tasks", () => {
   })
 })
 
+describe("days to compare, three at once", () => {
+  const day = (id: number) => ({ id, day: `2026-11-1${id + 2}`, a: [{ item_id: 1, title: `Work ${id}`, start: `2026-11-1${id + 2}T09:00`, end: `2026-11-1${id + 2}T10:00` }], b: [], fixed: [] })
+  const three = { questions: { comparisons: [day(1), day(2), day(3)] } }
+  const TITLE = "Which version of the day looks better?"
+
+  it("the next comes up once one is answered", async () => {
+    const page = await open({ ...three, compare_answer: () => saved() })
+    expect(rows()).toHaveLength(1)
+    await page.user.click(screen.getByRole("button", { name: /Skip/ }))
+    await waitFor(() => expect(sent(page, "compare_answer")).toEqual([{ id: 1, answer: "skip" }]))
+    await waitFor(() => expect(row(TITLE)).toBeTruthy())
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
+    expect(screen.getAllByText(/Work 2/).length).toBeGreaterThan(0)
+  })
+
+  it("Not now on one brings the next up, and the one after answers for itself", async () => {
+    const page = await open({ ...three, asks_later: { later: { compare: "1" } }, compare_answer: () => saved() })
+    expect(row(TITLE)).toBeTruthy()
+    expect(screen.getAllByText(/Work 2/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Work 1/)).toBeNull()
+    await page.user.click(screen.getByRole("button", { name: /Skip/ }))
+    await waitFor(() => expect(sent(page, "compare_answer")).toEqual([{ id: 2, answer: "skip" }]))
+  })
+
+  it("all set aside, none is asked", async () => {
+    await open({ ...three, asks_later: { later: { compare: "3" } } })
+    expect(rows()).toHaveLength(0)
+  })
+})
+
 describe("what waits behind work with no room", () => {
   const waiting = (...why: string[]) => late("Cram", 90, { planned: false, waiting: why.map((w, n) => ({ id: 40 + n, title: `Write ${"BCD"[n]}`, why: w })) })
   it("all of it goes on at once, asked for by what it waited for", async () => {

@@ -48,7 +48,9 @@ export function messagesOf(src: Sources): Message[] {
   for (const day of src.days)
     for (const gap of day.gaps.filter(open)) out.push({ kind: "gap", key: `gap:${day.date}:${gap.item_id}`, date: day.date, gap })
   for (const day of src.days) for (const ask of day.sleep) out.push({ kind: "sleep", key: `sleep:${ask.date}:${ask.kind}`, ask })
-  for (const ask of src.asks ?? []) out.push({ kind: "ask", key: `ask:${ask.key}`, ask })
+  // with what it's based on: the next day to compare is another message, not the one just answered (23 Dec, the audit:
+  // they shared a key, so the next stayed hidden as dealt with until you left the Inbox)
+  for (const ask of src.asks ?? []) out.push({ kind: "ask", key: `ask:${ask.key}:${ask.evidence}`, ask })
   // answered here wins over the server's list, which has it until Friday has saved it (22 Nov: accepted quickly, they
   // looked unanswered meanwhile)
   const answered = new Set((src.answered ?? []).map((s) => s.id))

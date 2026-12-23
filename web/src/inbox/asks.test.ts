@@ -10,7 +10,7 @@ const EMPTY = { decisions: [], days: [], suggestions: [], copies: [], again: [],
 describe("Friday's questions as Inbox messages (black box)", () => {
   it("each is a message, counted with the rest", () => {
     const list = messagesOf({ ...EMPTY, asks: [ask("durations", "8"), ask("sleep-times", "x")] })
-    expect(list.map((m) => m.key)).toEqual(["ask:durations", "ask:sleep-times"])
+    expect(list.map((m) => m.key)).toEqual(["ask:durations:8", "ask:sleep-times:x"])
     expect(waitingCount(list)).toBe(2)
   })
 
@@ -34,6 +34,22 @@ describe("Not now (glass box: waiting)", () => {
   })
   it("asks again once Friday has more to go on", () => {
     expect(waiting([ask("durations", "11"), asks[1]], { durations: "8" }).map((a) => a.key)).toEqual(["durations", "energy"])
+  })
+})
+
+// 23 Dec, the audit: up to three days to compare come at once, all under one key, and Not now on the first hid them all
+describe("several days to compare", () => {
+  const days = [ask("compare", "4"), ask("compare", "6"), ask("compare", "9")]
+  const up = (later: Record<string, string>) => waiting(days, later).map((a) => a.evidence)
+  it("are asked one at a time, each its own message", () => {
+    expect(up({})).toEqual(["4"])
+    expect(messagesOf({ ...EMPTY, asks: days }).map((m) => m.key)).toEqual(["ask:compare:4", "ask:compare:6", "ask:compare:9"])
+  })
+  it("set aside, the next is asked, and none already set aside comes back", () => {
+    expect(up({ compare: "4" })).toEqual(["6"])
+    expect(up({ compare: "6" })).toEqual(["9"])
+    expect(up({ compare: "9" })).toEqual([])
+    expect(up({ compare: "2" })).toEqual(["4"]) // one from an earlier day
   })
 })
 
