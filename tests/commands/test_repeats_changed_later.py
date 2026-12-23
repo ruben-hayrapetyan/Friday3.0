@@ -11,7 +11,7 @@ import pytest
 from friday.commands.fetching import sync
 from friday.core.items import FieldError
 from friday.core.time import parse_utc, to_local
-from friday.sim.fakes import FakeGoogle
+from friday.sim.fakes import FakeGoogle, event
 from tests.commands.helpers import App, new_app
 
 VIENNA = "Europe/Vienna"
@@ -302,6 +302,39 @@ def test_a_later_start_keeps_the_due_of_those_to_come(app: App, every: str) -> N
     made = [i for i in rows(app, "Vacuum") if i["occurrence_date"] > "2027-01-01"]
     assert made and all(i["due_utc"] and i["due_utc"] > i["release_utc"] for i in made)
     assert next(i["due_utc"] for i in app.table("items") if i["id"] == item) == due
+
+
+# A calendar's own repeat, which ends there or here.
+
+
+def class_that_ends(app: App, rule: str) -> tuple[FakeGoogle, int]:
+    days = ["2026-10-22", "2026-10-29", "2026-11-05", "2026-11-12"]
+    held = [event(f"c1_{n}", "Class", f"{d}T19:30", f"{d}T20:45", recurringEventId="c1") for n, d in enumerate(days)]
+    google = FakeGoogle({"Work@group": held}, rules={"c1": rule})
+    read(app, google)
+    return google, app.table("series")[0]["id"]
+
+
+def test_the_end_a_calendar_gives_its_repeat_is_its_end(app: App) -> None:
+    class_that_ends(app, "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261113T004500Z")  # 12 Nov, 7:45pm in New York
+    (row,) = app.do("series_list")
+    assert (row["ends"], row["left"]) == ("2026-11-12", 4) and row["pattern"].startswith("Every Thursday until Nov 12")
+    app.at("2026-11-14T09:00")
+    assert app.do("series_list") == []  # over: it leaves the list, as Friday's own does (4 Dec)
+
+
+def test_a_calendars_count_is_said_and_never_taken_for_an_end(app: App) -> None:
+    class_that_ends(app, "FREQ=WEEKLY;BYDAY=TH;COUNT=10")  # it may have begun before Friday first read it
+    (row,) = app.do("series_list")
+    assert row["ends"] is None and ", 10 times" in row["pattern"]
+
+
+@pytest.mark.parametrize(("last", "ends"), [("2026-11-05", "Nov 5"), ("2026-12-24", "Nov 12")])
+def test_an_end_you_set_is_the_one_said_the_earlier_of_the_two(app: App, last: str, ends: str) -> None:
+    _, series = class_that_ends(app, "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261113T004500Z")
+    said = app.do("series_end", id=series, last=last)["description"]
+    assert said == f"Every Thursday until {ends}"
+    assert app.do("series_list")[0]["pattern"].startswith(said)
 
 
 # A deleted repeat's calendar isn't the next one's.

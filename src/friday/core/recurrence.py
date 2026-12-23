@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from dateutil.rrule import rrulestr
 
 from friday.core.dates import WEEKDAY_NAMES, month_day, read_date
+from friday.core.repeats import until_local
 
 RRULE_DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 WEEKDAYS_SET = {"MO", "TU", "WE", "TH", "FR"}
@@ -107,6 +108,17 @@ def local_until(part: str) -> str:
     if part.upper().startswith("UNTIL=") and part.upper().endswith("Z"):
         return f"UNTIL={part.split('=', 1)[1][:8]}T235959"
     return part
+
+
+def local_rule(rule: str, tz: str) -> str:
+    """A calendar's rule with its end on `tz`'s clock: Google, the Mac and a feed write it in UTC, and the end of
+    10 Dec in New York is 11 Dec there (23 Dec, the audit: "until Dec 11", and a class on a day it has none)."""
+    parts = rule.split(";")
+    for i, part in enumerate(parts):
+        if part.upper().startswith("UNTIL=") and part.upper().endswith("Z"):
+            at = datetime.fromisoformat(until_local(part[6:].upper(), tz))
+            parts[i] = f"UNTIL={at:%Y%m%dT%H%M%S}"
+    return ";".join(parts)
 
 
 def rule_parts(rule: str) -> dict[str, str]:

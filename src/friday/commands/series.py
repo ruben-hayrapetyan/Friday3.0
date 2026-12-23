@@ -48,8 +48,10 @@ from friday.core.recurrence import (
     describe,
     ending_before,
     last_day,
+    local_rule,
     next_occurrence,
     read_repeat,
+    rule_parts,
     with_end,
 )
 from friday.core.rows import item_to_row
@@ -605,8 +607,20 @@ def series_out(ctx: Ctx, series_id: int) -> SeriesOut:
     row = load_series(ctx, series_id)
     count = one(ctx.conn, "SELECT count(*) AS n FROM items WHERE series_id = ? AND status = 'todo'", [series_id])
     return SeriesOut(
-        id=series_id, rule=row["rrule"], description=describe(row["rrule"]), occurrences=int(count["n"]) if count else 0
+        id=series_id, rule=row["rrule"], description=pattern(ctx, row), occurrences=int(count["n"]) if count else 0
     )
+
+
+def pattern(ctx: Ctx, row: dict[str, Any]) -> str:
+    """How a repeat goes in words, to the end it has: a calendar's own, to the end you gave it here when that's
+    earlier (23 Dec, the audit: ended on 5 Nov, it was said to go on until December)."""
+    last = ends_of(ctx, row) if row["external_id"] else None
+    return describe(with_end(row["rrule"], last) if last else row["rrule"])
+
+
+def its_rule(ctx: Ctx, row: dict[str, Any]) -> str:
+    """A repeat's rule on its own clock; a calendar's is kept as the calendar writes it, its end in UTC."""
+    return local_rule(row["rrule"], row["zone"] or ctx.tz)
 
 
 @command("series_add", affects_plan=True)
@@ -770,10 +784,15 @@ def template_title(row: dict[str, Any]) -> str:
     return json.loads(row["template"]).get("title", "It")
 
 
-def ends_of(row: dict[str, Any]) -> date | None:
-    """The day a repeat's last time is on: Friday's stop date for a calendar's repeat, else its rule's end."""
+def ends_of(ctx: Ctx, row: dict[str, Any]) -> date | None:
+    """The day a repeat's last time is on: its rule's end; for a calendar's own, the earlier of the day its calendar
+    ends it and the one you gave it here (23 Dec, the audit: one its calendar ended said Never, and stayed in the list
+    for good). A calendar's count isn't one: its repeat may have begun before Friday first saw it."""
     if row["external_id"]:
-        return date.fromisoformat(row["ends_on"]) if row["ends_on"] else None
+        known = [date.fromisoformat(row["ends_on"])] if row["ends_on"] else []
+        if "UNTIL" in rule_parts(row["rrule"]):
+            known.append(last_day(its_rule(ctx, row), parse_local(row["dtstart_local"])) or date.max)
+        return min(known, default=None)
     return last_day(row["rrule"], parse_local(row["dtstart_local"]))
 
 
@@ -995,7 +1014,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
         if row["id"] in unnamed:
             continue
         template = json.loads(row["template"])
-        ends = ends_of(row)
+        ends = ends_of(ctx, row)
         nxt = one(
             ctx.conn,
             "SELECT id, COALESCE(start_utc, due_utc, release_utc) AS at FROM items WHERE series_id = ? "
@@ -1017,12 +1036,12 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 title=template.get("title", ""),
                 area=areas.get(template.get("area_id")),
                 fixed=template.get("when_kind", template.get("when")) == "fixed",  # `add` keeps it as "when"
-                pattern=describe(row["rrule"])
+                pattern=pattern(ctx, row)
                 + (f", {row['per_window']} times" if row["per_window"] > 1 else "")
                 + (imported_times(row) if row["external_id"] else ""),
                 next=ctx.local(nxt["at"]) if nxt and nxt["at"] else None,
                 next_id=nxt["id"] if nxt else None,
-                rule=row["rrule"],
+                rule=its_rule(ctx, row),
                 source=source["name"] if source else "you",
                 active=bool(row["active"]),
                 external=bool(row["external_id"]),
