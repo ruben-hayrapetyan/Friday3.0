@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from friday.core.rule_text import DAYS, days_spoken, hours_in
+from friday.core.rule_text import DAYS, days_spoken, hours_in, singular
 from friday.core.time import MINUTES_PER_DAY, UNIT_MIN
 from friday.engine.rules import as_list, in_hour_window, matching_weekdays, parse_clock, parse_units
 
@@ -226,7 +226,9 @@ def words(scope: dict[str, Any]) -> str:
     for key in ("title", "subject", "area", "preset", "tags", "energy"):
         found = as_list(scope.get(key))
         if found:
-            return " or ".join(str(v).lower() for v in found)
+            forms = [str(v).lower() for v in found]
+            also = {singular(w) for w in forms if singular(w) != w}  # kept beside its plural only to be found by it
+            return " or ".join(w for w in forms if w not in also)
     return "that work"
 
 
