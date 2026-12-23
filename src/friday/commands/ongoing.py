@@ -117,7 +117,9 @@ def ongoing_set(ctx: Ctx, inp: OngoingSetInput) -> SeriesOut:
         mine["rhythm_days"] = inp.rhythm_days or None
     if inp.priority is not None:
         mine["priority"] = inp.priority
-    change |= sittings(template | change, mine.get("rhythm_days"))
+    kind = ctx.settings["presets"].get(template.get("preset") or "")
+    least = (kind.min_chunk_units if kind else None) or HALF_AN_HOUR
+    change |= sittings(template | change, mine.get("rhythm_days"), least)
     if inp.paused_until is not None:
         pause(ctx, inp.id, inp.paused_until, mine)
     options[str(inp.id)] = mine
@@ -128,11 +130,15 @@ def ongoing_set(ctx: Ctx, inp: OngoingSetInput) -> SeriesOut:
     return series_out(ctx, inp.id)
 
 
-def sittings(template: dict, days: int | None) -> dict:
+HALF_AN_HOUR = 2  # units
+
+
+def sittings(template: dict, days: int | None, least: int = HALF_AN_HOUR) -> dict:
     """A rhythm as pieces: N days a week is the week in N pieces, at most one piece's worth a day, each at least half a
-    piece (and 30 minutes); no rhythm leaves its pieces to the kind (a Goal's at least 30 minutes, no most a day)."""
-    if not days:
-        return {"daily_ceiling_units": None, "max_chunk_units": None}
+    piece (and 30 minutes); no rhythm leaves its pieces to the kind (a Goal's at least 30 minutes, `least`; no most a
+    day)."""
+    if not days:  # 23 Dec, the audit: the rhythm's own shortest sitting, five hours of ten a week on one day, stayed
+        return {"daily_ceiling_units": None, "max_chunk_units": None, "min_chunk_units": least}
     target = template.get("target_units") or 1
     most = max(1, math.ceil(target / days))
     return {"daily_ceiling_units": most, "max_chunk_units": most, "min_chunk_units": min(most, max(2, most // 2))}
