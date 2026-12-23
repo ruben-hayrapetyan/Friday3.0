@@ -688,7 +688,7 @@ struct BlockTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         // all of it answers a tap or a hold: an unfilled one (not going, could fit here) is otherwise only its words
         .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .opacity(past ? 0.55 : block.itemId < 0 && block.look == nil ? 0.7 : 1)
+        .opacity(past ? 0.55 : block.isSending ? 0.7 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(said)
         .accessibilityIdentifier(block.look.map { "block.\($0)" } ?? "block")
@@ -708,7 +708,7 @@ struct BlockTile: View {
                 fitted(["\(s.words.span(block.start, block.end)) · \(length)", length])
             } else if block.look == "eating" {
                 fitted(["Eating since \(s.words.clockTime(block.start))", "since \(s.words.clockTime(block.start))"])
-            } else if block.itemId < 0 {
+            } else if block.isSending {
                 fitted([phone.sendingWords.long, phone.sendingWords.short])
             } else {
                 fitted([s.words.span(block.start, block.end), s.words.clockTime(block.start)])
@@ -799,7 +799,7 @@ struct BlockDetail: View {
                     Text("Hold it on the calendar to move it, or to change its length.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if block.itemId < 0 {
+                if block.isSending {
                     Text(phone.sendingWords.long).font(.subheadline).foregroundStyle(.secondary)
                 } else if let event, event.ahead == true {  // on your calendar, past Friday's weeks: as it is
                     aheadFacts(event)

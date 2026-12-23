@@ -3397,5 +3397,18 @@ await test("a swipe from a day past the phone's reach goes to the day beside it,
     }
 }
 
+await test("a snack or a second lunch is eaten, never \"Sending to your Mac\" (23 Dec, the audit)") {
+    // a meal of no routine has a negative id, as what's added here has: its tile and its card said it was being sent, for good
+    var s = snapshotOf(fixture)
+    s.meals = Snapshot.Meals(on: true, eating: .init(id: 9, kind: "snack", date: "2026-10-19", start: "2026-10-19T09:20"),
+                             days: [.init(date: "2026-10-19", meals: [.init(id: 8, kind: "lunch", date: "2026-10-19", start: "2026-10-19T08:00", end: "2026-10-19T08:50")])])
+    let meals = s.day("2026-10-19", showing: Showing(), now: "2026-10-19T09:30").filter { $0.look == "meal" || $0.look == "eating" }
+    check(meals.count == 2 && meals.allSatisfy { $0.itemId < 0 }, "both, of no routine: \(meals)")
+    check(meals.allSatisfy { !$0.isSending }, "the Mac has them")
+    s = Phone.apply(.addedEvent(title: "Tea", start: "2026-10-19T17:00", end: "2026-10-19T18:00"), to: s, local: -1)
+    check(s.day("2026-10-19").first { $0.title == "Tea" }?.isSending == true, "an event just added here: sending")
+    check(s.plan.blocks.allSatisfy { !$0.isSending }, "the plan's own: not")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -229,6 +229,11 @@ struct Snapshot: Decodable, Equatable {
         var held: String? = nil
         var id: String { key }
         var isFixed: Bool { fixed ?? false }
+        /// Added here and still on its way to the Mac: not a meal of no routine, whose id is negative too (23 Dec, the
+        /// audit: a snack said "Sending to your Mac" for good).
+        var isSending: Bool { look == nil && itemId < 0 }
+        /// An all-day event's, from one midnight to a later one.
+        var isAllDay: Bool { isFixed && start.hasSuffix("T00:00") && end.hasSuffix("T00:00") && end > start }
         /// Work you time and tick done here: not an event, and not a meal (eaten on the Mac's Now bar).
         var isWork: Bool { !isFixed && preset != "Routine" }
     }
