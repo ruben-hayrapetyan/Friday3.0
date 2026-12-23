@@ -756,7 +756,7 @@ A plan is **valid** when it breaks none of these. The checker (`engine/checker.p
 | W2 | Allowed slots | i only in `allowed(i)` (11.2) |
 | W3 | Locks | Every locked slot of i is owned by i |
 | W4 | Amounts | Fixed: `placed ≤ need + 1` (the extra unit lets a 30-minute slot hold a 15-minute remainder). Elastic: `placed ≤ max`. Target: `placed ≤ cap`. Open: per day, `placed ≤ daily_ceiling` |
-| W5 | Daily cap | Per planning day, total units of flexible work ≤ the day's cap |
+| W5 | Daily cap | Per planning day, total units of flexible work ≤ the day's cap (today's less what's done today). Meals, and repeats a break with no work still plans, aren't counted (`capped`) |
 | W6 | One sitting | At most one chunk, and either the whole remaining amount or nothing |
 | W7 | Chunk length | Every chunk of a split item is between `min_chunk` and `max_chunk` units (a chunk shorter than the minimum is allowed only when it is the item's whole remaining amount) |
 | W8 | Dependencies | B may own a slot starting at t only if, by t − lag, A's placed units plus progress reach ⌈fraction × total_A⌉ |
@@ -942,7 +942,7 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `late_night` | wellbeing | price | all | `a × max(0, min(τ, B) − G) + b × m × max(0, τ − B)`: τ = slot end in local hours, G = `gradient_start`, B = that night's bedtime, m = the night's sleep-debt multiplier (12.3). Gentle before bedtime, steep in the margin. Plus `morning` (2) points per hour in the first `morning_min` (60) after waking |
 | `deep_run` | wellbeing | measure | scope (default energy deep; the reference rule adds light, so a reading doesn't run five hours either) | For every window of K+1 consecutive units with enough allowed in-scope slots: in-scope units placed, above K; slope 1/h |
 | `reserve` | wellbeing | measure | all | Per matching day: units busy inside the window, above (free units in the window − `free`); slope 1/h |
-| `daily_load` | wellbeing | measure | scope | Per day: in-scope units, above `threshold`; slope 1/h (a soft cap below the hard cap) |
+| `daily_load` | wellbeing | measure | scope | Per day: in-scope units, above `threshold`, today's with what's done today; slope 1/h (a soft cap below the hard cap) |
 | `even_load` | wellbeing (the reference rule sets preferences, M15) | measure | scope (default firmness hard) | Per day: in-scope units, above E = max(⌈H / n⌉, `floor`), where H is the remaining in-scope work due inside the horizon, n the days before its latest due that have free time, and `floor` (3 h, one long sitting) keeps a light day from being evened out into scraps; slope 1/h. Its weight comes from the spread dial |
 | `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
 | `energy` | preferences | price | scope (default energy deep) | `energy_map[weekday][local time bucket]` (points/h; from settings or the learned profile) |

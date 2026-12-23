@@ -59,9 +59,9 @@ class Allocation:
     over: dict[str, float]
     capacity: list[int]  # what fixed work may fill each day: the room less what elastic and target items claim
     quotas: dict[str, dict[int, int]]  # item key → week → units
-    # The room before those claims (the smaller of the daily cap and utilization × free time): the load ahead weighs
-    # every block against it, meals and goals too (15 Nov: a client's week read 1 h over with nothing late, their meals'
-    # and goals' blocks counted in its hours and taken off its room as well).
+    # The room before those claims (DayRoom.all): the load ahead weighs every block against it, meals and goals too (15
+    # Nov: a client's week read 1 h over with nothing late, their meals' and goals' blocks counted in its hours and
+    # taken off its room as well).
     room: list[int]
     # Work that stops at a wall inside these days (wall_of: its due, when never planned after it) and has no room for
     # all of it before: the units that don't fit, by item key. Past the scheduler's days this is the plan's say on it.
@@ -76,18 +76,49 @@ class Allocation:
         return [sum(units[d] for units in self.units.values()) for d in range(len(self.capacity))]
 
 
-def day_capacities(inp: AllocatorInput) -> list[int]:
-    """Units the allocator may fill each day: utilization × free time, less what reserves keep free."""
+def usable_units(inp: AllocatorInput) -> list[int]:
+    """The time that may be planned each day: utilization × free time, less what reserves keep free."""
     reserves = [r for r in inp.rules if isinstance(r, Reserve)]
-    caps = []
+    out = []
     for day in inp.days:
         free = day.free_units
         for rule in reserves:
             if day.date.weekday() in matching_weekdays(rule.p.days, rule.p.days_except):
                 free -= min(round(rule.p.free * day.scales.reserve_free), free)
         utilization = min(0.95, inp.utilization * day.scales.utilization)
-        caps.append(min(day.cap_units, math.floor(utilization * free)))
-    return caps
+        out.append(math.floor(utilization * free))
+    return out
+
+
+def day_capacities(inp: AllocatorInput) -> list[int]:
+    """The work that may be planned each day: the usable time, up to the day's most."""
+    return [min(day.cap_units, usable) for day, usable in zip(inp.days, usable_units(inp), strict=True)]
+
+
+@dataclass(frozen=True)
+class DayRoom:
+    """One day's units, as `allocate` shares them out: what's claimed before fixed work is placed, and what's left."""
+
+    beside: int  # claimed by what doesn't count toward the day's most: meals
+    counted: int  # claimed by what does: weekly goals, other routines
+    fixed: int  # what fixed work may fill, up to the day's most
+    time: int  # the time left whatever the day's most: for fixed work that doesn't count toward it
+
+    @property
+    def all(self) -> int:
+        """The room before those claims: what the load ahead weighs every block against, meals and goals too."""
+        return self.beside + self.counted + self.fixed
+
+
+def day_rooms(inp: AllocatorInput) -> list[DayRoom]:
+    beside, counted = claims(inp)
+    out = []
+    for d, usable in enumerate(usable_units(inp)):
+        meals = min(beside[d], usable)
+        work = min(inp.days[d].cap_units, usable - meals)
+        mine = min(counted[d], work)
+        out.append(DayRoom(meals, mine, work - mine, usable - meals - mine))
+    return out
 
 
 class DayIndex:
@@ -124,26 +155,30 @@ def part_before(day: AllocDay, wall: int) -> float:
     return (wall - day.start_utc) / max(1, day.end_utc - day.start_utc)
 
 
-def claim_reserved_time(inp: AllocatorInput, caps: list[int], day_of: DayIndex) -> None:
-    """Elastic items take their ideal amount, and target items what's left of their target, before fixed work is
-    placed. What the goals ask for on a day is added up before it's rounded, and the running total is what's rounded, so
-    a week sets aside its hours to the quarter hour (23 Dec, the audit: a goal already met still took its whole week
-    from the days left, and an exam's prep was cut to 11 hours of 30 with 10 more free; five goals of an hour a week
-    each, rounded on their own to nothing a day, took nothing)."""
-    asked = [0.0] * len(caps)
+def claims(inp: AllocatorInput) -> tuple[list[int], list[int]]:
+    """Units claimed each day before fixed work is placed: by what doesn't count toward the day's most, and by what
+    does. Elastic items take their ideal amount; target items what's left of their target. What the goals ask for on a
+    day is added up before it's rounded, and the running total is what's rounded, so a week sets aside its hours to the
+    quarter hour (23 Dec, the audit: a goal already met still took its whole week from the days left, and an exam's prep
+    was cut to 11 hours of 30 with 10 more free; five goals of an hour a week each, rounded on their own to nothing a
+    day, took nothing)."""
+    day_of = DayIndex(inp.days)
+    n = len(inp.days)
+    beside, counted, asked = [0] * n, [0] * n, [0.0] * n
     for item in inp.items:
-        first = max(0, day_of(item.release_utc if item.release_utc is not None else inp.now_utc))
-        if item.amount == "elastic" and first < len(caps):
-            caps[first] = max(0, caps[first] - item.ideal)
+        first = max(0, day_of(item.starts_utc if item.starts_utc is not None else inp.now_utc))
+        if item.amount == "elastic" and first < n:
+            (counted if item.capped else beside)[first] += item.ideal
         elif item.amount == "target" and item.due_utc is not None:
-            for d, units in goal_by_day(inp, item, first, min(len(caps), day_of(item.due_utc - 1) + 1)).items():
+            for d, units in goal_by_day(inp, item, first, min(n, day_of(item.due_utc - 1) + 1)).items():
                 asked[d] += units
     total = taken = 0.0
     for d, units in enumerate(asked):
         total += units
         mine = math.floor(total - taken + 0.5)
-        caps[d] = max(0, caps[d] - mine)
+        counted[d] += mine
         taken += mine
+    return beside, counted
 
 
 def goal_by_day(inp: AllocatorInput, item: EngineItem, first: int, last: int) -> dict[int, float]:
@@ -162,16 +197,14 @@ def goal_by_day(inp: AllocatorInput, item: EngineItem, first: int, last: int) ->
 def room_for_fixed(inp: AllocatorInput) -> list[int]:
     """What fixed work may fill each day: the room less what elastic and target items (meals, weekly goals) claim
     first, as `allocate` places it. Whatever asks how much fixed work fits counts this, so it fits where it's put."""
-    caps = day_capacities(inp)
-    claim_reserved_time(inp, caps, DayIndex(inp.days))
-    return caps
+    return [room.fixed for room in day_rooms(inp)]
 
 
 def allocate(inp: AllocatorInput, cancel: np.ndarray | None = None) -> Allocation:
     """Each item's units a day. Spaced waits settle their ready days over rounds; a raised `cancel` stops after the
     round it's in (a replaced plan's had run every round, minutes on a user's week, 20 Nov): its plan isn't kept."""
-    room = day_capacities(inp)
-    caps = room_for_fixed(inp)
+    rooms = day_rooms(inp)
+    caps = [room.fixed for room in rooms]
     day_of = DayIndex(inp.days)
     todo = [it for it in inp.items if it.amount == "fixed" and it.need > 0]
     ready: dict[str, int] = {}
@@ -184,7 +217,7 @@ def allocate(inp: AllocatorInput, cancel: np.ndarray | None = None) -> Allocatio
         if later == ready or (cancel is not None and cancel[0]):
             break
         ready = later
-    return Allocation(units, over, caps, quotas(inp, todo, units), room, no_room(inp, todo, over))
+    return Allocation(units, over, caps, quotas(inp, todo, units), [r.all for r in rooms], no_room(inp, todo, over))
 
 
 def no_room(inp: AllocatorInput, todo: list[EngineItem], over: dict[str, float]) -> dict[str, int]:
@@ -365,6 +398,8 @@ class AllocatorLP:
                  ready: dict[str, int]):  # fmt: skip
         self.inp, self.caps, self.day_of, self.todo = inp, caps, day_of, todo
         self.A = len(caps)
+        self.time = [room.time for room in day_rooms(inp)]
+        self.capped = {item.key: item.capped for item in todo}
         self.lp = lp_solver()
         self.effective_due = self.aimed_for(effective_due_days(todo, day_of, caps))
         self.day_prices = self.whole_day_prices()
@@ -373,11 +408,13 @@ class AllocatorLP:
         for item in todo:
             self.add_item(item, ready.get(item.key, 0))
         self.keep_behind_sources()
-        by_day: dict[int, list[pywraplp.Variable]] = {}
-        for (_, d), v in self.y.items():  # once, not the whole table again for each day
-            by_day.setdefault(d, []).append(v)
-        for d, today in sorted(by_day.items()):
-            self.lp.Add(self.lp.Sum(today) <= caps[d])
+        by_day: dict[int, tuple[list[pywraplp.Variable], list[pywraplp.Variable]]] = {}
+        for (key, d), v in self.y.items():  # once, not the whole table again for each day
+            by_day.setdefault(d, ([], []))[0 if self.capped[key] else 1].append(v)
+        for d, (counted, beside) in sorted(by_day.items()):
+            self.lp.Add(self.lp.Sum(counted) <= caps[d])
+            if beside:  # what doesn't count toward the day's most still takes its time
+                self.lp.Add(self.lp.Sum(counted + beside) <= self.time[d])
 
     def aimed_for(self, due: dict[str, int | None]) -> dict[str, int | None]:
         """Work you aim to finish some days early (a project's Finish early) aims for that day here, so the days are
@@ -462,11 +499,12 @@ class AllocatorLP:
         exam held its prep's overflow, so its finish read days after the exam ("Prep runs past the exam") and the weeks
         after counted hours that would never be worked (8 Dec, the user: "do the cutoff"). What doesn't fit before the
         wall is overflow: no room."""
-        released = max(0, self.day_of(item.release_utc)) if item.release_utc is not None else 0
+        released = max(0, self.day_of(item.starts_utc)) if item.starts_utc is not None else 0
         wall = wall_of(item)
         last = self.A if wall is None else min(self.A, self.day_of(wall - 1) + 1)
         for d in range(max(released, ready_day), last):
-            room = self.caps[d] * (1.0 if wall is None else part_before(self.inp.days[d], wall))
+            most = self.caps[d] if item.capped else self.time[d]
+            room = most * (1.0 if wall is None else part_before(self.inp.days[d], wall))
             if room > 0 and self.day_prices[item.key][d] != math.inf:
                 self.y[item.key, d] = self.lp.NumVar(0, min(room, item.need), "")
         self.over[item.key] = self.lp.NumVar(0, item.need, "")

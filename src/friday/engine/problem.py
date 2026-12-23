@@ -82,6 +82,10 @@ class EngineItem:
     current: frozenset[int] = frozenset()
     held: frozenset[int] = frozenset()  # the timer's hold: kept like a preferred pin, without being one
     pin_edges: frozenset[int] = frozenset()  # where each of its pins begins, and the slot after each ends
+    # It counts toward the day's most work. Not a meal ("the most focused work Friday will plan in a day": counted,
+    # dinner left the plan once you'd worked your limit; 23 Dec, the audit), nor a repeat an Off break still plans.
+    capped: bool = True
+    focus_utc: int | None = None  # exam focus: Friday places none of it before this; what you place yourself may be
     kept_clear: frozenset[int] = frozenset()  # its breathing room beside its pinned pieces: never its own work
     depends_on: tuple[DepSpec, ...] = ()
     quotas: dict[int, int] = field(default_factory=dict)  # week → units, from the allocator
@@ -101,6 +105,15 @@ class EngineItem:
     def set_allowed(self, allowed: list[int]) -> None:
         self.allowed = tuple(sorted(set(allowed) | set(self.locked)))
         self.allowed_set = frozenset(self.allowed)
+
+    @property
+    def starts_utc(self) -> int | None:
+        """When Friday may start placing it: its release, or the end of the exam it waits behind. None = now."""
+        return max((t for t in (self.release_utc, self.focus_utc) if t is not None), default=None)
+
+    def yours(self, s: int) -> bool:
+        """A slot you gave it yourself: dragged there, or its timer running."""
+        return s in self.preferred or s in self.held
 
     def room_on(self, most: int, day: int) -> int:
         """Units it may still get on `day` (0 is today) at `most` a day: today, less what's done today; never below
@@ -191,6 +204,9 @@ class Problem:
     lock_owner: dict[int, str] = field(default_factory=dict)
     price_cache: dict[tuple[str, str], np.ndarray] = field(default_factory=dict, repr=False)
     title_cache: dict[tuple[str, ...], set[str]] = field(default_factory=dict, repr=False)  # rules' titles, normalized
+    # What you've done today, by item, units: those still here, and those finished today (their kind, area and title,
+    # for a rule's scope). Today's limits are for the whole day (23 Dec, the audit).
+    done_today: list[tuple[EngineItem, int]] = field(default_factory=list)
     even_cut: Any = None  # what your "cut exam prep evenly" rule did (planner/even_cut.Cut), for the plan's report
 
     def __post_init__(self) -> None:

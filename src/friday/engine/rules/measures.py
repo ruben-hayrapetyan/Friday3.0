@@ -131,6 +131,8 @@ class DailyLoad(Rule):
             if not self.on(d):
                 continue
             theta = round(self.p.threshold * problem.scales[d].daily_load_threshold)
+            if d == 0:  # today's hours already worked are of the same day (23 Dec, the audit: 3 more after 4 of 4)
+                theta = max(0, theta - sum(units for item, units in problem.done_today if self.applies(item)))
             expr = lin_sum(ctx.placed_in(item.key, grid.day_slots[d]) for item in items)
             if not expr.is_const() and sum(expr.terms.values()) > theta:
                 yield Measure(f"{self.name}@d{d}", expr, "units", (Hinge("above", theta, 1.0),))

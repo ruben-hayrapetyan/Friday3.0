@@ -21,7 +21,15 @@ from friday.core.items import Item
 from friday.core.pace import Dials, PacePeriod
 from friday.core.rows import item_from_row
 from friday.core.settings import breathing_room, minutes_of
-from friday.core.time import format_utc, parse_utc, planning_date, to_local, to_zoned, utc_minutes
+from friday.core.time import (
+    format_utc,
+    parse_utc,
+    planning_date,
+    planning_day_start_utc,
+    to_local,
+    to_zoned,
+    utc_minutes,
+)
 from friday.learn import guard
 from friday.learn.sleep import NAP_USUAL_MIN, Mark, evening_of, learn, nights_from, usual_nap
 from friday.learn.state import loadings
@@ -123,6 +131,7 @@ class Snapshot:
     )  # steps waiting for the ones you picked (`step_waits`)
     vacations: tuple[breaks.Vacation, ...] = ()  # your breaks (core/vacations.py)
     paused: frozenset[int] = frozenset()  # events a break pauses: kept, blocking no time, drawn paused
+    finished: tuple[Item, ...] = ()  # worked on today and no longer to do: today's limits still count that time
 
 
 def series_spacing(conn: sqlite3.Connection, user_id: int) -> dict[str, Any]:
@@ -241,6 +250,7 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         **learned(conn, now_utc, settings, user_id),
         vacations=vacations,
         paused=paused,
+        finished=finished_today(conn, now_utc, settings, items, progress, plan_blocks),
         log_since_plan=log_since(conn, json.loads(plan["report"]).get("last_command_id", 0) if plan else 0, user_id),
         last_command_id=int(
             conn.execute("SELECT coalesce(max(id), 0) FROM command_log WHERE user_id = ?", [user_id]).fetchone()[0]
@@ -330,6 +340,28 @@ def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, A
         items |= {r["id"]: item_from_row(r) for r in parents}
         missing = {i.parent_id for i in items.values() if i.parent_id is not None} - set(items)
     return tuple(items[k] for k in sorted(without_finished_projects(items, with_steps(conn, user_id))))
+
+
+def finished_today(
+    conn: sqlite3.Connection,
+    now_utc: int,
+    settings: dict[str, Any],
+    items: tuple[Item, ...],
+    progress: dict[int, list[dict[str, Any]]],
+    blocks: tuple[BlockRow, ...],
+) -> tuple[Item, ...]:
+    """What you've worked on today that isn't among the items to plan: done since, or put off."""
+    time = settings["time"]
+    start = minutes_of(time.day_start)
+    since = planning_day_start_utc(planning_date(now_utc, time.timezone, start), time.timezone, start)
+    worked = {k for k, found in progress.items() if any(r["start_utc"] and parse_utc(r["start_utc"]) >= since
+                                                        for r in found)}  # fmt: skip
+    worked |= {b.item_id for b in blocks if since <= b.start_utc < now_utc}  # a block taken as done counts too
+    gone = sorted(worked - {i.id for i in items})
+    if not gone:
+        return ()
+    found = rows(conn, f"SELECT * FROM items WHERE id IN ({', '.join('?' * len(gone))}) ORDER BY id", gone)
+    return tuple(item_from_row(r) for r in found)
 
 
 def without_finished_projects(items: dict[int, Item], projects: set[int]) -> dict[int, Item]:

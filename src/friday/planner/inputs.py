@@ -13,7 +13,7 @@ from friday.core.time import UNIT_MIN, planning_day_start_utc, week_of
 from friday.engine.allocator import AllocatorInput, AllocDay
 from friday.engine.executor import ExecutorInput, Interval, Job, NowSettings, merge, subtract
 from friday.engine.problem import Problem
-from friday.planner.build import BuildInput, cap_hours_on, fixed_occurrences, nights
+from friday.planner.build import BuildInput, caps_on, fixed_occurrences, nights
 
 
 def busy_until(inp: BuildInput, problem: Problem, end: int) -> list[Interval]:
@@ -38,6 +38,7 @@ def allocator_input(inp: BuildInput, problem: Problem) -> AllocatorInput:
     ]
     free = subtract([(grid.now, bounds[-1])], busy_until(inp, problem, bounds[-1]))
     scales = list(inp.day_scales or [])
+    caps = caps_on(inp, [first + timedelta(days=d) for d in range(n_days)])
     days = []
     for d in range(n_days):
         day = first + timedelta(days=d)
@@ -48,7 +49,7 @@ def allocator_input(inp: BuildInput, problem: Problem) -> AllocatorInput:
                 start_utc=lo,
                 end_utc=hi,
                 free_units=overlap(free, lo, hi) // UNIT_MIN,
-                cap_units=round(cap_hours_on(inp.settings, inp.day_overrides, day) * 60 / UNIT_MIN),
+                cap_units=caps[d],
                 week=week_of(day, spec.week_start),
                 scales=scales[d] if d < len(scales) else DayScales(),
             )

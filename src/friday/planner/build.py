@@ -13,7 +13,6 @@ from typing import Any, Literal
 from friday.core.guess import EXAM, same_course, subject_of, subjects
 from friday.core.items import Firmness, Item
 from friday.core.pace import DayScales, budget_factor
-from friday.core.quickadd import MEAL
 from friday.core.settings import (
     SleepDay,
     bedtime_minutes,
@@ -36,6 +35,7 @@ from friday.core.time import (
     planning_day_start_utc,
     wake_utc,
 )
+from friday.core.vacations import is_meal
 from friday.engine.problem import DepSpec, EngineItem, FixedOcc, Night, Problem
 from friday.engine.prune import demote_unusable_locks, prune
 from friday.engine.rules import RULE_TYPES, build_rules
@@ -161,6 +161,8 @@ class BuildInput:
     hidden: frozenset[int] = frozenset()  # events of calendars you hid (planner/hidden.py): not named in the notes
     away: tuple[str, int, int] | None = None  # a nap or a snack now: no work from start to end (`prepare.away_hold`)
     paused_tags: Mapping[tuple[str, ...], Sequence[str]] = field(default_factory=dict)  # a break's tags: their days
+    off_repeats: frozenset[int] = frozenset()  # times of repeating tasks an Off break plans all the same
+    finished: Sequence[Item] = ()  # worked on today and no longer to do: today's limits still count that time
     last_quotas: Mapping[int, Mapping[int, int]] = field(default_factory=dict)  # the current plan's weekly shares
     spacing: Spacing | None = None  # how spaced times were brought closer; None: no repeat is spaced
 
@@ -197,6 +199,7 @@ def build_problem(inp: BuildInput) -> Problem:
         minimize_changes_scale=inp.minimize_changes_scale,
         text=settings["text"].rules(),
     )
+    problem.done_today = done_today(inp, grid, items, fixed_items)
     problem.day_caps = repair_locks(problem, pins, inp)
     room_of = breathing_room(settings["rules"])
     for key, item in items.items():
@@ -590,6 +593,12 @@ def top_project(item: Item, by_id: Mapping[int, Item]) -> int | None:
 
 def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item],
                    fixed: Mapping[int, Item], exams: list[tuple[int, int, str]]) -> EngineItem | None:  # fmt: skip
+    return with_amount(described(item, inp, grid, by_id, fixed, exams), item, inp)
+
+
+def described(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item],
+              fixed: Mapping[int, Item], exams: list[tuple[int, int, str]]) -> EngineItem:  # fmt: skip
+    """An item as the engine and its rules see it, but for how much of it there is to plan (`with_amount`)."""
     release, due = window(item, inp, by_id, fixed, grid.now, exams)
     progress = inp.progress_units.get(item.id, 0)
     preset = inp.settings["presets"].get(item.preset) if item.preset else None
@@ -613,12 +622,13 @@ def to_engine_item(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, 
         window_is_hard=tentative or item.amount in ("elastic", "target") or expires(item, inp.settings),
         pacing=pacing_of(item, top, inp, by_id, preset),
         pacing_start_utc=release if release is not None else created, project=top,
+        capped=counts_toward_most(item, inp),
         travel_before=math.ceil((item.buffer_before_min or 0) / UNIT_MIN),
         travel_after=math.ceil((item.buffer_after_min or 0) / UNIT_MIN),
     )  # fmt: skip
-    if item.preset == "Routine" and item.amount == "elastic" and MEAL.search(item.title) and release and due:
+    if is_meal(item) and release and due:
         engine_item.meal_window = (release, due)  # how far it may reach is settled once events are known: meal_room
-    return with_amount(engine_item, item, inp)
+    return engine_item
 
 
 def day_began(t: int | None, inp: BuildInput) -> int | None:
@@ -817,9 +827,8 @@ def with_amount(engine_item: EngineItem, item: Item, inp: BuildInput) -> EngineI
         engine_item.cap = (item.cap_units or math.ceil(1.5 * (item.target_units or 0))) + carried
         if item.series_id is not None:
             engine_item.priority = inp.priorities.get(item.series_id, 1.0)
-        if engine_item.priority > 1:  # room for a high priority's share of the biggest push (growth 3)
-            pushed = math.ceil(engine_item.target * budget_factor(3.0, engine_item.priority))
-            engine_item.cap = max(engine_item.cap, pushed)
+        if item.cap_units in (None, math.ceil(1.5 * (item.target_units or 0))):  # no most of your own
+            engine_item.cap = max(engine_item.cap, math.ceil(engine_item.target * most_asked(engine_item, inp)))
         if item.daily_ceiling_units:  # an ongoing project's rhythm: at most so much a day
             engine_item.day_most = item.daily_ceiling_units
             engine_item.progress_today = inp.progress_today_units.get(item.id, 0)
@@ -830,6 +839,16 @@ def with_amount(engine_item: EngineItem, item: Item, inp: BuildInput) -> EngineI
         engine_item.daily_ceiling = item.daily_ceiling_units or 12
         engine_item.progress_today = inp.progress_today_units.get(item.id, 0)
     return engine_item
+
+
+def most_asked(goal: EngineItem, inp: BuildInput) -> float:
+    """The most a day's pace asks of a goal, times its target, over the days of its week: its room is at least that (23
+    Dec, the audit: on a Push the card said 8 hours of a 4-hour goal, and its room stayed at 6)."""
+    today = day_began(inp.now_utc, inp) or inp.now_utc
+    scales = list(inp.day_scales or [])
+    first = max(0, ((goal.release_utc or today) - today) // 1440)
+    last = len(scales) if goal.due_utc is None else max(first + 1, math.ceil((goal.due_utc - today) / 1440))
+    return max((budget_factor(day.target_amount, goal.priority) for day in scales[first:last]), default=1.0)
 
 
 def dependency_specs(
@@ -921,12 +940,38 @@ def cap_hours_on(settings: Mapping[str, Any], overrides: Mapping[date, Mapping[s
 
 
 def day_caps(inp: BuildInput, grid: Grid) -> list[int]:
-    """Each day's most work; today's less what you've already done today (audit, 8 Nov: 3 h timed on a 3 h day and
-    another 3 h planned after)."""
-    caps = [round(cap_hours_on(inp.settings, inp.day_overrides, d) * 60 / UNIT_MIN) for d in grid.day_date]
+    return caps_on(inp, grid.day_date)
+
+
+def caps_on(inp: BuildInput, days: Sequence[date]) -> list[int]:
+    """Each day's most work, from today; today's less what you've already done today (audit, 8 Nov: 3 h timed on a 3 h
+    day and another 3 h planned after). One count for the plan and the forecast (23 Dec, the audit: the allocator had
+    today's whole limit, and gave long work a share of hours already worked)."""
+    caps = [round(cap_hours_on(inp.settings, inp.day_overrides, d) * 60 / UNIT_MIN) for d in days]
     if caps:
-        caps[0] = max(0, caps[0] - sum(inp.progress_today_units.values()))
+        beside = {i.id for i in (*inp.items, *inp.finished) if not counts_toward_most(i, inp)}
+        done = sum(units for item_id, units in inp.progress_today_units.items() if item_id not in beside)
+        caps[0] = max(0, caps[0] - done)
     return caps
+
+
+def counts_toward_most(item: Item, inp: BuildInput) -> bool:
+    """Whether an item's time counts toward a day's most work ("the most focused work Friday will plan in a day"). A
+    meal's doesn't, nor a repeating task's that a break with no work still plans: 0 hours of work, and those."""
+    return not (is_meal(item) or item.id in inp.off_repeats)
+
+
+def done_today(inp: BuildInput, grid: Grid, items: Mapping[str, EngineItem],
+               fixed: Mapping[int, Item]) -> list[tuple[EngineItem, int]]:  # fmt: skip
+    """What you've done today, by item: those in the plan, and those finished since (`Problem.done_today`)."""
+    known = {item.id: item for item in (*inp.finished, *inp.items) if item.when != "fixed"}
+    by_id = {item.id: item for item in (*inp.finished, *inp.items)}
+    out = []
+    for item_id, units in inp.progress_today_units.items():
+        if units > 0 and item_id in known:
+            in_plan = items.get(key_of(item_id))
+            out.append((in_plan or described(known[item_id], inp, grid, by_id, fixed, []), units))  # type: ignore[arg-type]
+    return out
 
 
 def pin_slots(inp: BuildInput, grid: Grid, items: Mapping[str, EngineItem]) -> dict[str, dict[str, set[int]]]:
@@ -1016,7 +1061,8 @@ def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: Bu
             item.need = locked_units
     caps = list(problem.day_caps)
     for d in range(grid.n_days):
-        locked_today = sum(int(grid.units[s]) for p in pins.values() for s in p["locked"] if grid.slots[s].day == d)
+        locked_today = sum(int(grid.units[s]) for key, p in pins.items() if problem.items[key].capped
+                           for s in p["locked"] if grid.slots[s].day == d)  # fmt: skip
         caps[d] = max(caps[d], locked_today)
     return caps
 

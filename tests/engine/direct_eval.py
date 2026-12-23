@@ -179,6 +179,8 @@ def measure_rule_cost(p: Problem, rule: Rule, items: list[EngineItem], X: dict[s
             ):
                 continue
             theta = round(rule.p.threshold * p.scales[d].daily_load_threshold)
+            if d == 0:
+                theta = max(0, theta - sum(units for it, units in p.done_today if rule.applies(it)))
             if reach(grid.day_slots[d], items) > theta:
                 hinges.append(("above", theta, 1.0, "units", 1.0,
                                sum(units_in(U, X, it, grid.day_slots[d]) for it in items)))  # fmt: skip

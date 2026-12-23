@@ -263,6 +263,19 @@ def break_tags(snapshot: Snapshot) -> dict[tuple[str, ...], list[str]]:
     return breaks.paused_tags(snapshot.vacations, *break_days(snapshot)) if snapshot.vacations else {}
 
 
+def off_repeats(snapshot: Snapshot) -> frozenset[int]:
+    """Times of repeating tasks that an Off break plans as usual, on its days with no hours for work."""
+    if not snapshot.vacations:
+        return frozenset()
+    time = snapshot.settings["time"]
+    start = minutes_of(time.day_start)
+    return frozenset(
+        i.id
+        for i in snapshot.items
+        if i.id is not None and breaks.on_an_off_day(i, snapshot.vacations, time.timezone, start)
+    )
+
+
 def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing: bool = False) -> BuildInput:
     """What the planner plans from. Spaced repeats are kept apart as the current plan kept them (`Snapshot.spacing`):
     a replan works that out afresh (`work_out_spacing`), as does anything when the plan didn't save it."""
@@ -301,6 +314,8 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         away=away_hold(snapshot),
         day_overrides=break_caps(snapshot),
         paused_tags=break_tags(snapshot),
+        off_repeats=off_repeats(snapshot),
+        finished=snapshot.finished,
         last_quotas=snapshot.last_quotas,
         end_utc=end_utc,
         multipliers=snapshot.multipliers,
