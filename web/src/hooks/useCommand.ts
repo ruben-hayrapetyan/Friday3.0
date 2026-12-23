@@ -7,7 +7,7 @@ import { useCallback } from "react"
 import { ApiError, command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
 import { changeSent, refreshFor, staleSoon, streamLive } from "@/api/events"
 import { type Toast, useToast } from "@/components/Toasts"
-import { comparisonAnswered, learnAnswered, learnModuleSet, ruleWon, stepAnyTime } from "@/now/instant"
+import { comparisonAnswered, goesOnWithout, learnAnswered, learnModuleSet, ruleWon } from "@/now/instant"
 import { areaAdded, areaEdited, calendarSet, categoryMerged, deleted, eventCategorized, eventChosen, eventOptional, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, paceSet, pinned, progressSet, ruleSet, seriesDeleted, seriesEdited, seriesEnded, seriesResumed, seriesSpaced, seriesStopped, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted, workLogged } from "@/now/instant"
 import { pending } from "@/plan/pending"
 import { whatIf } from "@/whatif/store"
@@ -25,7 +25,7 @@ const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
   learn_module: learnModuleSet,
   compare_answer: comparisonAnswered,
   rule_win: ruleWon,
-  step_any_time: stepAnyTime,
+  go_on_without: goesOnWithout,
   start: timerStarted,
   stop: timerStopped,
   done: markedDone,

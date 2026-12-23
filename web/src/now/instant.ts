@@ -720,13 +720,10 @@ export function ruleWon(client: QueryClient, input: { winner?: string; loser?: s
   client.setQueryData<Clash[]>(["rule_clashes"], (all) => all?.filter((c) => !pair(c)))
 }
 
-/** A step let go on without the late one it waited for: off the late card's waiting list at once. Made to wait again,
- * Friday says where it goes. */
-export function stepAnyTime(client: QueryClient, input: { id?: number; any_time?: boolean } | null): void {
-  const id = input?.id
-  if (!input?.any_time || typeof id !== "number") return
-  type Late = { waiting?: { id: number }[] }
-  client.setQueryData<Status>(["status"], (s) =>
-    s && { ...s, decisions: s.decisions?.map((d) => ({ ...d, items: d.items?.map((i) => ({ ...i, waiting: ((i as Late).waiting ?? []).filter((w) => w.id !== id) }) as typeof i) })) },
-  )
+/** What waited for work with no room goes on without it: off its card in the Inbox at once, but for long-term work,
+ * which your setting holds back. */
+export function goesOnWithout(client: QueryClient, input: { id?: number } | null): void {
+  type Late = Schemas["LateItem"]
+  const on = (i: Late): Late => (i.item_id === input?.id ? { ...i, waiting: (i.waiting ?? []).filter((w) => w.why === "short_term") } : i)
+  client.setQueryData<Status>(["status"], (s) => s && { ...s, decisions: s.decisions?.map((d) => ({ ...d, items: d.items?.map(on) })) })
 }

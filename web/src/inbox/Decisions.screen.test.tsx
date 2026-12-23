@@ -148,7 +148,7 @@ describe("steps waiting for one that has no room", () => {
     expect(await screen.findByText("Write it up waits for it: it has no room before its due, so it isn't planned.")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Drop Cram the whole thing" })).toBeTruthy()
     // at once, before Friday answers (20 Dec, goal 3: "every action shows at once")
-    const held = holdCommand("step_any_time")
+    const held = holdCommand("go_on_without")
     try {
       await user.click(screen.getByRole("button", { name: "Let it go on without it" }))
       await waitFor(() => expect(screen.queryByText(/^Write it up waits for it/)).toBeNull(), { timeout: 1500 })
@@ -156,7 +156,12 @@ describe("steps waiting for one that has no room", () => {
       held.release()
       held.restore()
     }
-    expect((await waitForSent("step_any_time")).body).toEqual({ id: write, any_time: true })
+    // said of the one they wait for, so each of several goes (23 Dec, the audit: only the first did)
+    expect((await waitForSent("go_on_without")).body).toEqual({ id: cram })
+    await waitFor(async () => {
+      const [project] = (await friday.q<{ item: { id: number }; waits: Record<string, number[]> }[]>("projects")).filter((p) => p.item.id === made.item.id)
+      expect(project.waits[write]).toEqual([])
+    })
     await friday.c("drop", { id: made.item.id })
   })
 

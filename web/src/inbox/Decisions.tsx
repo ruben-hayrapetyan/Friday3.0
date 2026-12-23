@@ -95,6 +95,10 @@ type Waiting = NonNullable<Schemas["LateItem"]["waiting"]>[number]
 const steps = (i: { waiting?: Waiting[] }) => (i.waiting ?? []).filter((w) => w.why !== "short_term")
 const longTerm = (i: { waiting?: Waiting[] }) => (i.waiting ?? []).filter((w) => w.why === "short_term")
 
+// The waits it can take off: a project's order and those you set. Not the parts of a set or a repeat's times kept apart,
+// whose order isn't yours to change here (23 Dec, the audit: the button only gave an error).
+const YOURS = new Set<string | undefined>(["step", "yours", undefined])
+
 /** "Step 3", "Step 3 and Step 4", "Step 3, Step 4 and 2 more". */
 const listed = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names[0]}, ${names[1]} and ${names.length - 2} more`)
 
@@ -102,7 +106,7 @@ function Late({ decision, onDone }: { decision: Decision; onDone: Done }) {
   const { today, setDialog } = useShell()
   const navigate = useNavigate()
   const leave = useCommand("late_accept", { label: (o) => o.result.message ?? "Left late" })
-  const goOn = useCommand("step_any_time", { label: () => "They go on without it" })
+  const goOn = useCommand("go_on_without", { label: (o) => o.result.message ?? "They go on without it" })
   const drop = useCommand("drop", { label: () => "Dropped" })
   const items = decision.items ?? []
   return (
@@ -118,17 +122,17 @@ function Late({ decision, onDone }: { decision: Decision; onDone: Done }) {
             </button>
             {/* steps waiting for it while it has no room (19 Nov: "keep them waiting, both ask in inbox and also say
                 why"): named, with letting them go on without it, or dropping it */}
-            {/* steps waiting for it while it has no room (19 Nov: "keep them waiting, both ask in inbox and also say
-                why"): named, with letting them go on without it, or dropping it */}
             {steps(i).length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 2px 8px" }}>
                 <span style={{ fontSize: 13, color: "var(--color-neutral-300)", textWrap: "pretty" }}>
                   {listed(steps(i).map((w) => w.title))} {steps(i).length === 1 ? "waits" : "wait"} for it: it has no room before its due, so {steps(i).length === 1 ? "it isn't" : "they aren't"} planned.
                 </span>
                 <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn btn-secondary" onClick={() => goOn({ id: steps(i)[0].id, any_time: true })} style={{ fontSize: 12 }}>
-                    Let {steps(i).length === 1 ? "it" : "them"} go on without it
-                  </button>
+                  {steps(i).some((w) => YOURS.has(w.why)) && (
+                    <button className="btn btn-secondary" onClick={() => goOn({ id: i.item_id })} style={{ fontSize: 12 }}>
+                      Let {steps(i).length === 1 ? "it" : "them"} go on without it
+                    </button>
+                  )}
                   <button className="btn btn-ghost" onClick={() => drop({ id: i.item_id })} style={{ fontSize: 12 }}>
                     Drop {i.title}
                   </button>

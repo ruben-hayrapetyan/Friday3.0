@@ -698,6 +698,10 @@ class StepAnyTimeInput(Model):
     any_time: bool  # True: it doesn't wait for the step above it; False: it does, as steps do
 
 
+class GoOnWithoutInput(Model):
+    id: int  # work with no room before its due: what waits for it goes on without it
+
+
 class StepWaitsInput(Model):
     id: int  # a project's step
     after: list[int]  # the steps above it in its project it waits for; none: it doesn't wait
