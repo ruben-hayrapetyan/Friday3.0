@@ -118,6 +118,19 @@ def test_every_picture_says_what_it_shows_or_is_marked_decoration(site: str, pag
         assert alt == "" or len(alt) > 20, image
 
 
+PICTURE = {"src", "srcset", "sizes", "alt", "width", "height", "loading", "decoding", "class", "id", "hidden", "style"}
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_pictures_words_arent_cut_off_by_the_quotes_in_them(site: str, page: str) -> None:
+    """23 Dec, the audit: alt="Friday's Ask Claude box with "move my readings..." typed in" ended at the second quote,
+    and the rest became attributes of their own (move, my, readings)."""
+    for image in parsed(site, page).images:
+        stray = {name for name in image if name not in PICTURE and not name.startswith(("data-", "aria-"))}
+        assert not stray, image
+        assert not re.search(r"\b(with|a|an|the|and|of)\s*$", image.get("alt") or ""), image  # nor ends midway
+
+
 def test_the_plan_recording_is_described_by_the_days_it_shows() -> None:
     """23 Dec, the audit: the recording shows the essay in two parts, Wednesday 8:30pm-10pm and Thursday 8:30am-9:45am;
     its caption and its label named only Wednesday."""
