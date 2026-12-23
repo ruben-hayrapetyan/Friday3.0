@@ -4,7 +4,8 @@ fresh Ubuntu has no curl. Only ever your own Friday: another person's on this co
     ask.py port ROOT          prints the port your Friday has, and keeps it in ROOT/port: 8765, or the next free one
                               where another person's Friday or another program has that; once moved, it stays
     ask.py status PORT        prints the server's pid when your Friday answers on PORT; nothing otherwise
-    ask.py ready PORT         exits 0 when Friday is set up (a time zone and sleep: its first start's init done)
+    ask.py ready PORT         exits 0 when Friday is set up (a time zone and sleep: its first start's init done), 4 when
+                              it says it isn't; with anything else (1), it didn't say, and nothing is to be set up
     ask.py taken PORT         exits 0 when something that isn't your Friday answers on PORT
     ask.py join PORT PASS     joins as a test user with a pass from their page; prints "joined" or what was said
     ask.py link PORT LINK     does what a friday:// link asks (Linux/window/link.js), for a Linux that can't show the
@@ -25,6 +26,7 @@ from urllib.parse import unquote
 
 FIRST = 8765
 WAITS = 3.0  # seconds for a Friday just stopped to let go of its port
+PATIENT = 10.0  # seconds for one that has just started, and is planning, to say whether it's set up
 PAGES = {"plan": "/", **{p: f"/{p}" for p in ("todo", "projects", "inbox", "insights", "rules", "settings")}}
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # this computer's: never through a proxy
 INVITE = re.compile(r"[A-Za-z0-9_-]{16,}")
@@ -138,10 +140,13 @@ def main(what: str, *rest: str) -> int:
             print(pid)
         return 0
     if what == "ready":
+        # only its own no is a no (23 Dec, the audit: no answer in two seconds was one too, and what you had chosen was
+        # set up afresh); 4, since a Python that falls over ends with 1
         try:
-            return 0 if mine(int(port)) and ask(port, "/api/q/status").get("ready") else 1
+            said = ask(port, "/api/q/status", timeout=PATIENT).get("ready") if mine(int(port)) else None
         except (OSError, ValueError):
-            return 1
+            said = None
+        return 0 if said is True else 4 if said is False else 1
     if what == "taken":
         if not mine(int(port)):
             return 0

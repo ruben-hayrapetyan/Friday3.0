@@ -21,6 +21,22 @@ def test_init_without_a_timezone_says_how_to_give_one(tmp_path: Path) -> None:
     assert not (tmp_path / "friday.db").exists()
 
 
+def test_init_if_new_never_writes_over_what_you_chose(tmp_path: Path) -> None:
+    """23 Dec, the audit: Friday for Linux's scripts make the first start themselves, and a Friday too busy to say it
+    was set up got the first start's sleep and time zone over its person's (Linux/friday-open, setup.sh)."""
+
+    def init(*how: str) -> tuple[str | None, set[tuple[str, str]]]:
+        fridayd.main(["--data-dir", str(tmp_path), "init", *how])
+        kept = load_settings(connect(tmp_path / "friday.db"))
+        return kept["time"].timezone, {(day.bedtime, day.wake) for day in kept["sleep"].values()}
+
+    first = ("--if-new", "--timezone", "America/New_York", "--bedtime", "23:30", "--wake", "07:30")
+    assert init(*first) == ("America/New_York", {("23:30", "07:30")}), "a first start is made"
+    yours = ("Europe/Paris", {("01:30", "09:30")})
+    assert init("--timezone", "Europe/Paris", "--bedtime", "01:30", "--wake", "09:30") == yours, "your own init is done"
+    assert init(*first) == yours
+
+
 def test_the_timezone_is_taken_from_tz_when_set(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TZ", "Europe/Paris")
     assert fridayd.local_timezone() == "Europe/Paris"

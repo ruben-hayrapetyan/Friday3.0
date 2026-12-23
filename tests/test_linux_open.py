@@ -2,13 +2,21 @@
 systemd and the browser: Linux/friday-open picks its own window or the browser, Linux/allow-window.sh gets the window
 its sandbox, Linux/service.sh keeps the app menu's entry."""
 
+import contextlib
+import http.server
+import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
+
+from friday.core.db import connect
+from friday.planner.store import load_settings
+from friday.server.main import initialize
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Friday for Linux's scripts run on Linux")
 LINUX = Path(__file__).resolve().parents[1] / "Linux"
@@ -166,10 +174,72 @@ def test_your_own_python_settings_never_reach_fridays(computer: Computer) -> Non
     seen = computer.root / "seen"
     python = computer.root / "versions/9/friday/python/bin/python3.12"
     computer.script(python, f'env | grep "^PYTHON" | sort | tr "\\n" " " >> "{seen}"; echo >> "{seen}"; '
-                    'case "$2" in status) echo 7 ;; ready) false ;; esac')  # fmt: skip
+                    'case "$2" in status) echo 7 ;; ready) exit 4 ;; esac')  # fmt: skip
     computer.open("--serve", PYTHONPATH="/home/ana/code", PYTHONHOME="/home/ana/python")
     assert "python3.12 -P -m friday.server.main init" in computer.said.read_text()
     assert {line.strip() for line in seen.read_text().splitlines()} == {"PYTHONNOUSERSITE=1"}
+
+
+INIT = "python3.12 -P -m friday.server.main init --if-new --bedtime 23:30 --wake 07:30"
+
+
+@pytest.mark.parametrize(("ended", "sets_up"), [(0, False), (4, True), (1, False), (2, False), (124, False)])
+def test_friday_is_set_up_only_once_it_says_it_isnt(computer: Computer, ended: int, sets_up: bool) -> None:
+    """23 Dec, the audit: opened on a busy computer, a Friday that didn't answer in two seconds was taken for one never
+    set up: its person's sleep became 11:30pm to 7:30am and their time zone the computer's (Linux/ask.py `ready`)."""
+    python = computer.root / "versions/9/friday/python/bin/python3.12"
+    computer.script(python, f'case "$2" in status) echo 7 ;; ready) exit {ended} ;; esac')
+    computer.open("--serve")
+    assert computer.last.returncode == 0
+    assert [ran for ran in computer.said.read_text().splitlines() if " init " in ran] == ([INIT] if sets_up else [])
+
+
+class Busy(http.server.BaseHTTPRequestHandler):
+    """A Friday that answers its first question at once and the next in 2.5 s, as one that has just started planning."""
+
+    ready = True
+    asked: list[str]
+
+    def do_GET(self) -> None:
+        self.asked.append(self.path)
+        time.sleep(2.5 if len(self.asked) > 1 else 0)
+        self.send_response(200)
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            self.wfile.write(json.dumps({"server_pid": 7, "ready": self.ready}).encode())
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
+@pytest.mark.parametrize("says", [True, False])
+@pytest.mark.parametrize("yours", [True, False])
+def test_what_you_chose_outlives_a_busy_start(computer: Computer, tmp_path: Path, yours: bool, says: bool) -> None:
+    """The same, with the real ask.py, `init` and database: the audit's own steps. Even a Friday that says it isn't set
+    up, of a database that is, changes nothing you chose; one with nothing yet gets the first start's."""
+    python = computer.root / "versions/9/friday/python/bin/python3.12"
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    (computer.root / "versions/9/ask.py").write_bytes((LINUX / "ask.py").read_bytes())
+    data = tmp_path / "data"
+    data.mkdir()
+    if yours:
+        initialize(data / "friday.db", "Europe/Paris", "01:30", "09:30", 60)
+    kind = type("Its", (Busy,), {"asked": [], "ready": says})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), kind)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = str(server.server_address[1])
+        computer.open("--serve", FRIDAY_PORT=port, FRIDAY_DATA_DIR=str(data), TZ="America/New_York")
+    finally:
+        server.shutdown()
+    assert computer.last.returncode == 0 and len(kind.asked) == 2, computer.last.stderr
+    if not yours and says:
+        assert not (data / "friday.db").exists()
+        return
+    kept = load_settings(connect(data / "friday.db"))
+    assert kept["time"].timezone == ("Europe/Paris" if yours else "America/New_York")
+    nights = {(day.bedtime, day.wake) for day in kept["sleep"].values()}
+    assert nights == {("01:30", "09:30") if yours else ("23:30", "07:30")}
 
 
 def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:

@@ -8,6 +8,8 @@ import importlib.util
 import json
 import os
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -15,15 +17,17 @@ from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location("friday_ask", Path(__file__).resolve().parents[1] / "Linux" / "ask.py")
+ASK = Path(__file__).resolve().parents[1] / "Linux" / "ask.py"
+spec = importlib.util.spec_from_file_location("friday_ask", ASK)
 assert spec and spec.loader
 
 
 class Friday(http.server.BaseHTTPRequestHandler):
     sent: list[tuple[str, dict]]
     slow = 0.0  # seconds before it answers a question; its page comes at once
+    status: object = {"server_pid": 7, "ready": True}  # what it says of itself; None: only that something broke
 
-    def answer(self, what: dict) -> None:
+    def answer(self, what: object) -> None:
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(what).encode())
@@ -35,7 +39,10 @@ class Friday(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"<!doctype html><html><head><title>Friday</title></head></html>")
             return
         time.sleep(self.slow)
-        self.answer({"server_pid": 7, "ready": True})
+        if self.status is None:
+            self.send_error(500)
+            return
+        self.answer(self.status)
 
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -130,6 +137,55 @@ def test_your_own_friday_slow_to_answer_isnt_another_program(ask, computer: Comp
         assert said(ask, capsys, "taken", str(port))[0] == 1
     finally:
         Friday.slow = 0
+
+
+# what `ready` ends with, for the scripts that make Friday's first start (friday-open, setup.sh)
+SET_UP, NOT_SET_UP = 0, 4
+
+
+def ready(port: int) -> int:
+    """How the real program ends, as the scripts run it: a Python that falls over ends with 1 by itself."""
+    return subprocess.run([sys.executable, ASK, "ready", str(port)], capture_output=True, timeout=30).returncode
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        ({"server_pid": 7, "ready": True}, SET_UP),
+        ({"server_pid": 7, "ready": False}, NOT_SET_UP),
+        (None, 1),  # it answers with an error
+        ({"server_pid": 7}, 1),  # it doesn't say
+        (["another program of yours"], 1),
+        ("?", 1),
+    ],
+)
+def test_only_fridays_own_no_says_it_isnt_set_up(friday, computer: Computer, monkeypatch, status, code) -> None:
+    """23 Dec, the audit: no answer, or an error, ended as "not set up" did, and the scripts then wrote the first
+    start's sleep times and this computer's time zone over the person's own."""
+    monkeypatch.setattr(Friday, "status", status)
+    assert ready(friday[0]) == code
+
+
+def test_no_answer_at_all_isnt_a_no(ask, friday, computer: Computer, monkeypatch) -> None:
+    port, _ = friday
+    monkeypatch.setattr(Friday, "status", {"server_pid": 7, "ready": False})
+    monkeypatch.setattr(ask, "PATIENT", 0.3)
+    monkeypatch.setattr(Friday, "slow", 1.0)
+    assert ask.main("ready", str(port)) not in (SET_UP, NOT_SET_UP), "still planning"
+    monkeypatch.setattr(Friday, "slow", 0.0)
+    computer.listens(port, OTHER)
+    assert ask.main("ready", str(port)) not in (SET_UP, NOT_SET_UP), "another person's Friday"
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        assert ask.main("ready", str(free.getsockname()[1])) not in (SET_UP, NOT_SET_UP), "nobody there"
+
+
+def test_a_friday_busy_planning_is_waited_for(ask, friday, computer: Computer, monkeypatch) -> None:
+    """It has just answered `status`: a real first start gets its sleep times though the next answer takes a while."""
+    monkeypatch.setattr(Friday, "slow", 2.5)
+    for said, code in ((True, SET_UP), (False, NOT_SET_UP)):
+        monkeypatch.setattr(Friday, "status", {"server_pid": 7, "ready": said})
+        assert ask.main("ready", str(friday[0])) == code
 
 
 def test_friday_is_never_asked_through_a_proxy(ask, friday, capsys, monkeypatch) -> None:

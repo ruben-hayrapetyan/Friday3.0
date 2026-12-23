@@ -415,6 +415,30 @@ def test_the_same_version_installed_again_has_nothing_to_go_back_to(tmp_path: Pa
     assert not (root / "trying").exists()
 
 
+@pytest.mark.parametrize(("ended", "sets_up"), [(0, False), (4, True), (1, False), (124, False)])
+def test_installing_again_sets_friday_up_only_where_it_says_it_isnt(
+    tmp_path: Path, systemd: tuple, ended: int, sets_up: bool
+) -> None:
+    """23 Dec, the audit: setup.sh's half of tests/test_linux_open.py's: installed again on a busy computer, Friday's
+    sleep times and time zone were the first start's again."""
+    env, _, asked = systemd
+    folder, root = stand_in(tmp_path / "u" / "friday-0.7.7", "0.7.7"), tmp_path / "app" / "friday-app"
+    ran = tmp_path / "python-ran"
+    python = folder / "friday" / "python" / "bin" / "python3.12"
+    python.write_text(f'#!/bin/sh\necho "$*" >> "{ran}"\ncase "$2" in status) echo 7 ;; ready) exit {ended} ;; esac\n')
+    home = tmp_path / "home"
+    home.mkdir()
+    ours = {"HOME": str(home), "FRIDAY_APP_ROOT": str(root), "FRIDAY_UNIT": UNIT, "FRIDAY_PROC": str(home / "no-proc"),
+            "XDG_DATA_HOME": str(home / ".local" / "share")}  # fmt: skip
+    env.pop("FRIDAY_NO_SYSTEMD", None)
+    said = subprocess.run(
+        [folder / "setup.sh", "--no-open"], env={**env, **ours}, capture_output=True, text=True, timeout=60
+    )
+    assert said.returncode == 0 and f"--user restart {UNIT}.service" in asked.read_text(), said.stderr
+    init = "-P -m friday.server.main init --if-new --bedtime 23:30 --wake 07:30"
+    assert [line for line in ran.read_text().splitlines() if " init " in line] == ([init] if sets_up else [])
+
+
 def removed(tmp_path: Path, *people: tuple[str, int]) -> list[str]:
     """The package taken off, as root does it, with these people on the computer: whose Friday went."""
     tools = tmp_path / "tools"

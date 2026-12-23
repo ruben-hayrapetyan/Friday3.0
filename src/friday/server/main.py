@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> None:
     init.add_argument("--bedtime", default="23:30")
     init.add_argument("--wake", default="07:30")
     init.add_argument("--margin-min", type=int, default=60, help="time past bedtime used only when a deadline needs it")
+    init.add_argument("--if-new", action="store_true", help="only a first start: does nothing once both are set")
     commands.add_parser("mcp", help="an MCP server on stdio for a local assistant (FRIDAY_TOKEN; daemon running)")
     login = commands.add_parser(
         "google-login",
@@ -98,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
     args.data_dir.mkdir(parents=True, exist_ok=True)
     db_path = args.data_dir / "friday.db"
     if args.command == "init":
-        initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min)
+        initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min, args.if_new)
     elif args.command == "mcp":
         conn = connect(db_path)
         port = linux_app.port_beside() or load_settings(conn)["server"].port
@@ -197,7 +198,11 @@ class Quick(uvicorn.Server):
             self.reader = self.beside()  # Friday for Linux's reader of the desktop's calendars
 
 
-def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int) -> None:
+def initialize(
+    db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int, if_new: bool = False
+) -> None:
+    """`if_new`: Friday for Linux's own first start (Linux/friday-open, setup.sh), never over what you chose (23 Dec,
+    the audit: a Friday too busy to answer them was given the first start's sleep and time zone again)."""
     if timezone is None:
         raise SystemExit("couldn't detect your timezone; pass --timezone, e.g. America/New_York")
     conn = connect(db_path)
@@ -207,6 +212,9 @@ def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, mar
         run(conn, "settings_set", {"key": key, "value": value}, now_utc=now, actor="cli", provisional=False)
 
     settings = load_settings(conn)
+    if if_new and settings["time"].timezone is not None and settings["sleep"] is not None:
+        conn.close()
+        return
     setting("time", settings["time"].model_dump() | {"timezone": timezone})
     setting("sleep", dict.fromkeys(WEEKDAYS, {"bedtime": bedtime, "wake": wake, "margin_min": margin_min}))
     # Plans depend on the chain count, so it is written down rather than detected at every start.

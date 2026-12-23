@@ -112,12 +112,15 @@ if [ "$(cat "$ROOT/failed" 2>/dev/null)" = "$VERSION" ]; then
 fi
 PORT="$(port)"
 # Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep
-# from 11:30pm to 7:30am, which Setup then asks about; only while Friday isn't set up, never over what you chose.
+# from 11:30pm to 7:30am, which Setup then asks about; only once Friday says it isn't set up (ask.py's 4), never over
+# what you chose (--if-new). Cut off before this, opening Friday does the same (friday-open).
 set_up() {
-  if ! "$PY" "$1/current/ask.py" ready "$PORT"; then
-    "$PY" -P -m friday.server.main init --bedtime 23:30 --wake 07:30 >/dev/null 2>&1 \
-      || "$PY" -P -m friday.server.main init --timezone "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" \
-        --bedtime 23:30 --wake 07:30 >/dev/null 2>&1
+  local said=0
+  "$PY" "$1/current/ask.py" ready "$PORT" || said=$?
+  if [ $said -eq 4 ]; then
+    "$PY" -P -m friday.server.main init --if-new --bedtime 23:30 --wake 07:30 >/dev/null 2>&1 \
+      || "$PY" -P -m friday.server.main init --if-new --bedtime 23:30 --wake 07:30 \
+        --timezone "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" >/dev/null 2>&1
   fi
 }
 set_up "$ROOT" || true
