@@ -44,6 +44,25 @@ func onAnotherCalendar() {
 func calendarTests() {
     let store = EKEventStore()
 
+    test("a whole day of a repeat is the same event in every time zone (23 Dec)") {
+        let midnight = { (zone: String) in gregorian(zone).date(from: DateComponents(year: 2026, month: 10, day: 23))! }
+        let ids = ["America/New_York", "America/Chicago", "Europe/Vienna", "Asia/Tokyo", "UTC"].map {
+            MacPayload.occurrenceID("mom", at: midnight($0), allDay: true, calendar: gregorian($0))
+        }
+        check(Set(ids) == ["mom@1792713600"], "its date's midnight in UTC, wherever the Mac is: \(ids)")
+        let ten = Date(timeIntervalSince1970: 1_792_764_000)
+        check(MacPayload.occurrenceID("lab", at: ten, allDay: false, calendar: gregorian("Asia/Tokyo")) == "lab@1792764000",
+              "a timed one is its moment")
+        let birthday = madeUp(store, "Mom's birthday", midnight("America/New_York"), midnight("America/New_York"), allDay: true)
+        let sent = MacPayload.event(birthday)?["id"] as? String ?? ""
+        check(sent.hasSuffix("@1792713600"), "as it's sent: \(sent)")
+        guard let (identifier, at) = MacWriter.parts(sent) else { return check(false, "its parts") }
+        check(MacWriter.names(birthday, identifier, at: at), "and found by that")
+        check(MacWriter.names(birthday, identifier, at: midnight("America/New_York")), "or by the id it had before")
+        check(!MacWriter.names(birthday, identifier, at: at.addingTimeInterval(86400)), "not the next day's")
+        check(!MacWriter.names(birthday, "dad", at: at), "nor another event's")
+    }
+
     test("what Friday had made is remembered only until Friday knows (23 Dec)") {
         let name = "friday-tests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

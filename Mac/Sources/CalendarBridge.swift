@@ -346,11 +346,7 @@ enum MacWriter {
         guard let (identifier, at) = parts(occurrence), let place = store.calendar(withIdentifier: calendar) else { return nil }
         let fortnight: TimeInterval = 14 * 86400  // a repeat's occurrence moved away from its day is still found
         let near = store.predicateForEvents(withStart: at - fortnight, end: at + fortnight, calendars: [place])
-        let found = store.events(matching: near).first { e in
-            (e.eventIdentifier ?? e.calendarItemIdentifier) == identifier
-                && Int((e.occurrenceDate ?? e.startDate).timeIntervalSince1970) == Int(at.timeIntervalSince1970)
-        }
-        if let found { return found }
+        if let found = store.events(matching: near).first(where: { names($0, identifier, at: at) }) { return found }
         // a one-off moved in Calendar since Friday read it is the same event at its new time, not gone (which Friday
         // would make again)
         guard let one = store.event(withIdentifier: identifier), !one.hasRecurrenceRules,
@@ -358,6 +354,14 @@ enum MacWriter {
         if op == "move", let answer = again(id, made: made, find: { find($0, calendar: $1, in: store) }) { return answer }
               one.calendar?.calendarIdentifier == calendar else { return nil }
         return one
+    }
+
+    /// Whether an id's parts name this occurrence: as `MacPayload.occurrence` writes it, or, for a whole day, by the
+    /// Mac's own midnight, as it did until 23 Dec (a change asked for before Friday has read the new ids).
+    static func names(_ e: EKEvent, _ identifier: String, at: Date) -> Bool {
+        guard (e.eventIdentifier ?? e.calendarItemIdentifier) == identifier else { return false }
+        return MacPayload.occurrence(e) == MacPayload.occurrenceID(identifier, at: at)
+            || Int((e.occurrenceDate ?? e.startDate).timeIntervalSince1970) == Int(at.timeIntervalSince1970)
     }
 
     /// An RRULE as Friday writes them ("FREQ=WEEKLY;BYDAY=FR", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TH",
@@ -544,7 +548,7 @@ enum MacPayload {
         guard let calendar = e.calendar, let start = e.startDate, let end = e.endDate else { return nil }
         let identifier = e.eventIdentifier ?? e.calendarItemIdentifier
         var out: [String: Any] = [
-            "id": occurrenceID(identifier, at: e.occurrenceDate ?? start),
+            "id": occurrence(e),
             "calendar": calendar.calendarIdentifier,
             "title": e.title ?? "",
             "all_day": e.isAllDay,
@@ -618,9 +622,21 @@ enum MacPayload {
         return out
     }
 
-    /// Every occurrence of a repeating event shares EventKit's identifier; Friday needs one per occurrence.
-    static func occurrenceID(_ identifier: String, at start: Date) -> String {
-        "\(identifier)@\(Int(start.timeIntervalSince1970))"
+    /// Every occurrence of a repeating event shares EventKit's identifier; Friday needs one per occurrence: its start,
+    /// or a whole day's date (its midnight in UTC), the same wherever the Mac goes. Its own midnight, which EventKit
+    /// gives, changes with the time zone, and every birthday was lost on a trip (23 Dec, the audit).
+    static func occurrence(_ e: EKEvent) -> String {
+        occurrenceID(e.eventIdentifier ?? e.calendarItemIdentifier, at: e.occurrenceDate ?? e.startDate, allDay: e.isAllDay)
+    }
+
+    static func occurrenceID(_ identifier: String, at start: Date, allDay: Bool = false, calendar: Calendar = .gregorian) -> String {
+        var at = start
+        if allDay {
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(identifier: "UTC")!
+            at = utc.date(from: calendar.dateComponents([.year, .month, .day], from: start)) ?? start
+        }
+        return "\(identifier)@\(Int(at.timeIntervalSince1970))"
     }
 
     /// EventKit ends an all-day event at the end of its last day; Google (and Friday) at the start of the next.
