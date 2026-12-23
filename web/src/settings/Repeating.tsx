@@ -92,6 +92,7 @@ function SeriesLine({ row }: { row: Row }) {
                 end={{ last: row.ends ?? null, times: row.external ? null : splitCount(`rrule:${row.rule}`).count }}
                 left={row.left}
                 today={today}
+                next={row.next}
                 onPick={(e) => end({ id: row.id, last: e.last, times: e.times })}
               />
             </>
