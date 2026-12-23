@@ -8,7 +8,7 @@ import { command, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useSettings } from "@/hooks/queries"
 import { useGmailAppAccounts } from "./GmailAppForm"
-import { accountName, ConnectGoogle, type GoogleAccount, KEY, refreshAfterGoogle, said, wantsSignIn } from "./GoogleConnect"
+import { accountName, ConnectGoogle, type GoogleAccount, KEY, refreshAfterGoogle, said, useMailAsked, wantsSignIn } from "./GoogleConnect"
 
 type GoogleCalendar = Schemas["GoogleCalendarOut"]
 
@@ -26,16 +26,17 @@ export function signInAgain(account: GoogleAccount, calendars: GoogleCalendar[])
 /** The accounts; the demo's stand-in Google can't be removed or signed in again. `justNow`: a sign-in here has just
  * finished, so what Google said before it isn't asked again until the next reading (23 Dec, the audit). */
 export function AccountList({ accounts, calendars, demo = false, justNow = false }: { accounts: GoogleAccount[]; calendars: GoogleCalendar[]; demo?: boolean; justNow?: boolean }) {
+  const asked = useMailAsked(accounts)
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       {accounts.map((a) => (
-        <Account key={a.email} account={a} calendars={calendars.filter((c) => inAccount(c, a.email))} why={demo || justNow ? null : signInAgain(a, calendars)} removable={!demo} />
+        <Account key={a.email} account={a} calendars={calendars.filter((c) => inAccount(c, a.email))} why={demo || justNow ? null : signInAgain(a, calendars)} removable={!demo} asked={asked} />
       ))}
     </div>
   )
 }
 
-function Account({ account, calendars, why, removable }: { account: GoogleAccount; calendars: GoogleCalendar[]; why: string | null; removable: boolean }) {
+function Account({ account, calendars, why, removable, asked }: { account: GoogleAccount; calendars: GoogleCalendar[]; why: string | null; removable: boolean; asked?: boolean }) {
   const mail = ((useSettings().data as Record<string, unknown> | undefined)?.gmail as { enabled: boolean } | undefined)?.enabled
   // an address read by app password needs nothing from Google (23 Dec, the audit: "Its mail isn't allowed yet")
   const byPassword = (useGmailAppAccounts().data ?? []).includes((account.email ?? "").toLowerCase())
@@ -50,7 +51,7 @@ function Account({ account, calendars, why, removable }: { account: GoogleAccoun
         <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{accountName(account.email)}</span>
         <span className="fr-kicker" style={{ textWrap: "pretty" }}>
           {what}
-          {mail && (account.gmail ? " Its mail is read." : byPassword ? " Its mail is read with an app password." : " Its mail isn't allowed yet (Allow Gmail, under Gmail).")}
+          {mail && (account.gmail ? " Its mail is read." : byPassword ? " Its mail is read with an app password." : asked ? " Its mail isn't allowed yet (Allow Gmail, under Gmail)." : " Its mail isn't read.")}
         </span>
         {why && (
           <span style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 4 }}>

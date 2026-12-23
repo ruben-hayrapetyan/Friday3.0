@@ -309,7 +309,7 @@ describe("a Gmail's row", () => {
     expect((await row("joann@gmail.com")).textContent).toBe(`joann@gmail.com${OFFLINE_SAID}`)
     expect(within(await row("joann@gmail.com")).getByText(OFFLINE_SAID).style.color).toBe("var(--fr-warn)")
     expect((await row("ann@gmail.com")).textContent).toBe("ann@gmail.com")
-    expect(within(dialog).getByText("Trouble reading")).toBeTruthy()
+    expect(await within(dialog).findByText("Trouble reading")).toBeTruthy()
   })
 
   it("only one mailbox left: an older source without its account still says its trouble", async () => {
@@ -339,6 +339,42 @@ describe("a Gmail's row", () => {
     // only the other one's waits, in its row and under Gmail
     expect(within(dialog).getAllByText(/Its mail isn't allowed yet/)).toHaveLength(2)
     expect(within(dialog).getAllByRole("button", { name: "Allow Gmail" })).toHaveLength(1)
+  })
+})
+
+describe("mail read without Google's sign-in", () => {
+  // 23 Dec, the audit: the mail setting is every mailbox's, so with only an app password's Gmail, iCloud or Outlook read,
+  // a Google account connected for its calendars was said to need Google's OK for mail nobody asked of it
+  const withMailboxes = async (gmail: string[], others: Record<string, string>[], allowed = false) => {
+    const access = await friday.q<{ accounts: Record<string, unknown>[] }>("google_connect_status")
+    const accounts = [{ ...access.accounts[0], gmail: false }, ...(allowed ? [{ ...access.accounts[0], email: "sam@school.edu", gmail: true }] : [])]
+    undo.push(answer("google_connect_status", () => ({ json: { ...access, client_file: true, gmail: allowed, accounts } })))
+    undo.push(answer("gmail_app_accounts", () => ({ json: gmail })))
+    undo.push(answer("mail_app_accounts", () => ({ json: others })))
+    const { dialog } = await openBox("Google Calendar, 7 connected")
+    return { dialog, card: (await within(dialog).findByText("Gmail through Google's connection")).parentElement as HTMLElement }
+  }
+
+  it.each([
+    ["another Gmail, by app password", ["alex@gmail.com"], []],
+    ["iCloud Mail", [], [{ provider: "icloud", name: "iCloud Mail", address: "alex@icloud.com" }]],
+    ["Outlook", [], [{ provider: "outlook", name: "Outlook", address: "alex@outlook.com" }]],
+  ])("%s read: a Google account isn't waiting for Google's OK, and can still be allowed", async (_, gmail, others) => {
+    const { dialog, card } = await withMailboxes(gmail, others as Record<string, string>[])
+    expect(await within(card).findByText("Not used")).toBeTruthy()
+    expect(within(dialog).getByText("Its mail isn't read")).toBeTruthy()
+    expect(within(dialog).queryByText(/isn't allowed yet|Needs Google's OK/)).toBeNull()
+    expect(within(dialog).getByRole("button", { name: "Allow Gmail" })).toBeTruthy()
+  })
+
+  it("with no other mailbox, or another Google account's mail read, its OK is still what's missing", async () => {
+    const none = await withMailboxes([], [])
+    expect(await within(none.card).findByText("Needs Google's OK")).toBeTruthy()
+    expect(within(none.dialog).getAllByText(/Its mail isn't allowed yet/)).toHaveLength(2) // in its row and under Gmail
+    cleanup()
+    const { dialog, card } = await withMailboxes(["alex@gmail.com"], [], true)
+    expect(await within(card).findByText("Reading")).toBeTruthy()
+    expect(within(dialog).getAllByText(/Its mail isn't allowed yet/)).toHaveLength(2)
   })
 })
 

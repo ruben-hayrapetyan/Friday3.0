@@ -19,7 +19,7 @@ import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
 import { AccountList, signInAgain } from "./GoogleAccounts"
 import { AskRemove } from "./AskRemove"
 import { APP_PASSWORDS, GmailAppForm, useGmailAppAccounts } from "./GmailAppForm"
-import { accountName, ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offline, readable, useGoogleAccess, wantsSignIn } from "./GoogleConnect"
+import { accountName, ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offline, readable, useGoogleAccess, useMailAsked, wantsSignIn } from "./GoogleConnect"
 import { MailLog } from "./MailLog"
 import { AiConnect, useAi } from "./AiConnect"
 import { SectionHead } from "./SettingsPage"
@@ -512,7 +512,9 @@ function Gmail() {
   const expired = !access?.justNow && allowed.some((a) => wantsSignIn(a.mail_error))
   const trouble = allowed.some((a) => a.mail_error && !offline(a.mail_error))
   const away = allowed.some((a) => offline(a.mail_error))
-  const state: [string, string] = !gmail?.enabled ? ["Off", "var(--color-neutral-500)"] : !granted ? ["Needs Google's OK", "var(--fr-warn)"] : expired ? ["Connect again", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : away ? ["Offline", "var(--fr-warn)"] : ["Reading", "var(--color-accent-300)"]
+  const asked = useMailAsked(access?.accounts ?? [])
+  const notAllowed: [string, string] | undefined = asked === undefined ? undefined : asked ? ["Needs Google's OK", "var(--fr-warn)"] : ["Not used", "var(--color-neutral-500)"]
+  const state: [string, string] | undefined = !gmail?.enabled ? ["Off", "var(--color-neutral-500)"] : !granted ? notAllowed : expired ? ["Connect again", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : away ? ["Offline", "var(--fr-warn)"] : ["Reading", "var(--color-accent-300)"]
   return (
     <Card icon="envelope-simple" title="Gmail through Google's connection" status={state} note="Friday suggests due dates and events from new mail; it never sends or deletes. Works only for accounts Google allows; an app password works for any Gmail.">
       <GmailSwitch />

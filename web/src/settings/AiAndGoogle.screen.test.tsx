@@ -351,7 +351,7 @@ describe("Google's own connection", () => {
     undo.push(answer("google_connect_status", () => ({ json: { ...connectedAccess, gmail: false } })))
     const again = await openBox("Google Calendar, 7 connected")
     const card = (await within(again.dialog).findByText("Gmail through Google's connection")).parentElement as HTMLElement
-    expect(within(card).getByText("Needs Google's OK")).toBeTruthy()
+    expect(await within(card).findByText("Needs Google's OK")).toBeTruthy()
   })
 })
 
