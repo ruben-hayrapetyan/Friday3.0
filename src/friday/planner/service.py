@@ -23,7 +23,7 @@ from friday.planner.build import BuildInput, build_problem, key_of, scheduler_co
 from friday.planner.learning import learnable
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
-from friday.planner.snapshot import Snapshot, read_snapshot, take_snapshot
+from friday.planner.snapshot import PinRow, Snapshot, read_snapshot, take_snapshot
 from friday.planner.solve import solve
 from friday.planner.store import current_plan, generation, kv_get, kv_set
 
@@ -293,7 +293,7 @@ def lock_conflicts(snapshot: Snapshot, plan: AssembledPlan) -> list[dict]:
         return []
     titles = {i.id: i.title for i in snapshot.items}
     out = []
-    for pin in locked[:MAX_PIN_CHECKS]:
+    for pin in likeliest(locked, snapshot, late):
         _, freed = quick_late(with_pins_preferred({pin.id})(inp), with_fallback=False)
         sooner = {k: v - freed.get(k, 0.0) for k, v in late.items() if k != pin.item_id}
         later = sum(v - late.get(k, 0.0) for k, v in freed.items() if k != pin.item_id and v > late.get(k, 0.0))
@@ -313,6 +313,19 @@ def lock_conflicts(snapshot: Snapshot, plan: AssembledPlan) -> list[dict]:
                 }
             )
     return out
+
+
+def likeliest(locked: list[PinRow], snapshot: Snapshot, late: dict[int, float]) -> list[PinRow]:
+    """The locks worth trying, MAX_PIN_CHECKS at most: of more, the longest of those before the late work is done, in
+    the order they were made (23 Dec, the audit: only the ten oldest were tried, so with more than that ahead, the one
+    you'd just made was never asked about, and one on another day was)."""
+    if len(locked) <= MAX_PIN_CHECKS:
+        return locked
+    dues = {i.id: parse_utc(i.due_utc) for i in snapshot.items if i.due_utc}
+    done_by = max((dues[k] + round(h * 60) for k, h in late.items() if k in dues), default=None)
+    near = [p for p in locked if done_by is None or p.start_utc < done_by]
+    tried = {p.id for p in sorted(near, key=lambda p: p.start_utc - p.end_utc)[:MAX_PIN_CHECKS]}
+    return [p for p in locked if p.id in tried]
 
 
 def provisional(
