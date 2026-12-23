@@ -12,7 +12,7 @@ import numpy as np
 from friday.engine.checker import Violation, check
 from friday.engine.compile import Compiled
 from friday.engine.kernel import init_state, new_state, protected_items, rule_totals
-from friday.engine.moves import add_dependents, chunk_around, relocate
+from friday.engine.moves import add_dependents, chunk_around, relocate, touched_items
 from friday.engine.problem import EngineItem, FixedOcc, Plan, Problem, Solution
 from friday.engine.pwl import Measure, measure_cost
 from friday.engine.rules import BuildContext, price_row
@@ -182,7 +182,7 @@ def relocation(c: Compiled, owner: np.ndarray, slot: int, new_start: int, alread
     i = int(owner[slot])
     a, b = chunk_around(M, st, slot)
     protected = protected_items(M, owner)
-    touched = np.zeros(64, dtype=np.int64)
+    touched = touched_items(M)
     st.counters[0] = 0
     if new_start == a:
         return WhyNot(True, [], {}, new_start)
