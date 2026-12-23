@@ -3,6 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { type Block, query } from "@/api/client"
 import { GHOSTS } from "@/api/events"
+import { followServer } from "@/hooks/useClock"
 import { usePending } from "@/plan/pending"
 
 export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => query("status") })
@@ -25,8 +26,17 @@ export const planWithHidden = (start: string, end: string) => query("plan", { st
 export const usePlan = (start: string, end: string) =>
   usePending(useQuery({ queryKey: ["plan", start, end], queryFn: () => planWithHidden(start, end) }))
 
+/** These days. The page's clock follows Friday's from each answer, whatever page is open (24 Dec: only the Plan page
+ * set it), never from one remembered or kept from before, whose `now` is when it was read (23 Dec, the audit). */
 export const useCalendar = (start: string, days: number) =>
-  useQuery({ queryKey: ["calendar", start, days], queryFn: () => query("calendar", { start, days }) })
+  useQuery({
+    queryKey: ["calendar", start, days],
+    queryFn: async () => {
+      const out = await query("calendar", { start, days })
+      followServer(out.now)
+      return out
+    },
+  })
 
 export const useAreas = () => useQuery({ queryKey: ["areas"], queryFn: () => query("areas") })
 
