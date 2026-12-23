@@ -87,4 +87,19 @@ describe("sleep in Insights", () => {
     await user.click(screen.getByRole("button", { name: "Log it" }))
     await waitFor(() => expect(asked.filter((a) => a.name === "nap_log").map((a) => a.body)).toEqual([{ start: "2026-11-13T03:45", end: "2026-11-13T04:15" }]))
   })
+
+  it("a night's four times are in two rows of two where there's no width for four (they were drawn over one another)", async () => {
+    await sleep()
+    const row = () => screen.getByRole("button", { name: /^Last night/ })
+    const place = (said: RegExp) => within(row()).getByText(said).style
+    expect(row().style.gridTemplateColumns).toContain("repeat(4")
+    expect(place(/^Bed/).gridRow).toBe("")
+    await act(() => width(390))
+    await waitFor(() => expect(row().style.gridTemplateColumns).not.toContain("repeat(4"))
+    const cells = [/^Done/, /^Bed/, /^Up/, /^Ready/].map((said) => [place(said).gridRow, place(said).gridColumn])
+    expect(new Set(cells.map(String)).size).toBe(4) // each its own place
+    expect(new Set(cells.map(([line]) => line)).size).toBe(2)
+    expect(place(/^8h 45m$/).gridRow).toBe("1") // how long, beside the night's name
+    expect(within(row()).getByText("(timer)")).toBeTruthy()
+  })
 })

@@ -226,13 +226,23 @@ const KINDS: { kind: Kind; label: string; short: string }[] = [
   { kind: "ready", label: "Ready to work", short: "Ready" },
 ]
 
+// Where there's no width for the four in a line, they're two by two under the night's name, the length slept beside it
+// (23 Dec, the audit: at a phone's width they were drawn over one another).
+const TWO_BY_TWO: Record<Kind, { gridRow: string; gridColumn: string }> = {
+  done: { gridRow: "2", gridColumn: "1" },
+  bed: { gridRow: "2", gridColumn: "2 / -1" },
+  up: { gridRow: "3", gridColumn: "1" },
+  ready: { gridRow: "3", gridColumn: "2 / -1" },
+}
+
 const dow = (d: string) => ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(`${d}T12:00:00Z`).getUTCDay()]
 
 /** The period's nights, one a row: its four times and how long you slept; a night not recorded too. A row
  * clicked opens its card under it (`NightCard`). */
 function NightRows({ nights, weeks }: { nights: Schemas["SleepNightOut"][]; weeks: number }) {
   const usual = useSleep().data?.usual_night_min ?? null // one number for every night (shortNight)
-  const { today } = useShell()
+  const { today, layout } = useShell()
+  const { tight } = layout
   const [open, setOpen] = useState<string | null>(null)
   const byDate = new Map(nights.map((n) => [n.date, n]))
   const evenings = Array.from({ length: weeks * 7 }, (_, n) => addDays(today, -1 - n))
@@ -248,9 +258,9 @@ function NightRows({ nights, weeks }: { nights: Schemas["SleepNightOut"][]; week
               onClick={() => setOpen(on ? null : date)}
               aria-expanded={on}
               title="Change this night"
-              style={{ display: "grid", gridTemplateColumns: "110px repeat(4, minmax(0,1fr)) 64px 16px", gap: 8, alignItems: "center", width: "100%", textAlign: "left", padding: "4px 6px", borderRadius: 6, background: on ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : undefined }}
+              style={{ display: "grid", gridTemplateColumns: tight ? "repeat(2, minmax(0,1fr)) 64px 16px" : "110px repeat(4, minmax(0,1fr)) 64px 16px", gap: tight ? "4px 8px" : 8, alignItems: "center", width: "100%", textAlign: "left", padding: "4px 6px", borderRadius: 6, background: on ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : undefined }}
             >
-              <span style={{ color: "var(--color-neutral-400)" }}>
+              <span style={{ color: "var(--color-neutral-400)", gridColumn: tight ? "1 / span 2" : undefined }}>
                 {n === 0 ? `Last night (${weekday(date)})` : `${dayLabel(date)} night`}
                 {night?.zone && <span style={{ display: "block", fontSize: 11, color: "var(--color-neutral-500)" }}>{`${placeOf(night.zone)} time`}</span>}
               </span>
@@ -260,20 +270,20 @@ function NightRows({ nights, weeks }: { nights: Schemas["SleepNightOut"][]; week
                     const at = night[kind]
                     const timed = (kind === "done" && night.done_timed) || (kind === "ready" && night.ready_timed)
                     return (
-                      <span key={kind} className="tnum" style={{ color: at ? "var(--color-neutral-200)" : "var(--color-neutral-500)" }}>
+                      <span key={kind} className="tnum" style={{ color: at ? "var(--color-neutral-200)" : "var(--color-neutral-500)", ...(tight ? TWO_BY_TWO[kind] : {}) }}>
                         {short} {at ? clock(at) : "—"}
                         {timed && <span style={{ color: "var(--color-neutral-500)" }}> (timer)</span>}
                       </span>
                     )
                   })}
-                  <span className="tnum" title={shortNight(night.slept_min, usual) && usual !== null ? `An hour or more under your usual ${dur(usual)}` : `You plan for ${dur(night.planned_min)}`} style={{ textAlign: "right", color: shortNight(night.slept_min, usual) ? "var(--fr-warn)" : "var(--color-neutral-300)" }}>
+                  <span className="tnum" title={shortNight(night.slept_min, usual) && usual !== null ? `An hour or more under your usual ${dur(usual)}` : `You plan for ${dur(night.planned_min)}`} style={{ gridRow: tight ? "1" : undefined, gridColumn: tight ? "3" : undefined, textAlign: "right", color: shortNight(night.slept_min, usual) ? "var(--fr-warn)" : "var(--color-neutral-300)" }}>
                     {night.slept_min ? dur(night.slept_min) : "—"}
                   </span>
                 </>
               ) : (
-                <span style={{ gridColumn: "2 / span 5", color: "var(--color-neutral-500)" }}>Not recorded: click to log it</span>
+                <span style={{ gridRow: tight ? "2" : undefined, gridColumn: tight ? "1 / -1" : "2 / span 5", color: "var(--color-neutral-500)" }}>Not recorded: click to log it</span>
               )}
-              <Icon name={on ? "caret-up" : "pencil-simple"} size={11} style={{ color: "var(--color-neutral-600)" }} />
+              <Icon name={on ? "caret-up" : "pencil-simple"} size={11} style={{ color: "var(--color-neutral-600)", ...(tight ? { gridRow: "1", gridColumn: "4" } : {}) }} />
             </button>
             {on && <NightCard key={date} evening={date} night={night} onClose={() => setOpen(null)} />}
           </div>
