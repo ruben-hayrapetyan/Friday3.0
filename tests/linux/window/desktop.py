@@ -155,7 +155,7 @@ def ask_manager(number, what, *data):
     root = ctypes.c_ulong(x11.XDefaultRootWindow(display))
     asks = ClientMessage(type=33, send_event=1, window=number, format=32)
     asks.message = x11.XInternAtom(display, what, 0)
-    asks.data[:len(data)] = data
+    asks.data[: len(data)] = data
     x11.XSendEvent(display, root, 0, ctypes.c_long((1 << 20) | (1 << 19)), ctypes.byref(asks))
     x11.XSync(display, 0)
     x11.XCloseDisplay(display)
