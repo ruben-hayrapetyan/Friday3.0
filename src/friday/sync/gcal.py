@@ -49,6 +49,23 @@ def reminders(alert_min: int | None) -> dict[str, Any]:
     return {"useDefault": False, "overrides": [] if alert_min is None else [{"method": "popup", "minutes": alert_min}]}
 
 
+MOST_REMINDERS = 5  # an event's own in Google
+
+
+def beside_the_rest(service: Any, calendar_id: str, event_id: str, alert: dict[str, Any]) -> dict[str, Any]:
+    """The alert Friday sends (`reminders`) with the event's other reminders, which a patch would take off: its email
+    ones, and pop-ups further out than the alert, so it stays the nearest, as the Mac app keeps a Mac event's alarms
+    (23 Dec, the last audit). One on its calendar's defaults has those."""
+    had = service.events().get(calendarId=calendar_id, eventId=event_id).execute().get("reminders") or {}
+    if had.get("useDefault", "overrides" not in had):
+        found = service.calendarList().get(calendarId=calendar_id).execute().get("defaultReminders") or []
+    else:
+        found = had.get("overrides") or []
+    set_to = [r["minutes"] for r in alert["overrides"]]
+    rest = [r for r in found if r.get("method", "popup") != "popup" or (set_to and r.get("minutes", 0) > set_to[0])]
+    return {"useDefault": False, "overrides": (alert["overrides"] + rest)[:MOST_REMINDERS]}
+
+
 def default_alert(calendar: dict[str, Any]) -> int | None:
     """A calendar's default pop-up reminder, minutes before its events: the one nearest them; None for none."""
     popups = [r["minutes"] for r in calendar.get("defaultReminders") or []
@@ -59,6 +76,8 @@ def default_alert(calendar: dict[str, Any]) -> int | None:
 def save_event(service: Any, calendar_id: str, event_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """Change the fields in `body` of an event (a patch: its guests, place and the rest stay); new ones are made by
     `insert_once`."""
+    if "reminders" in body:
+        body = body | {"reminders": beside_the_rest(service, calendar_id, event_id, body["reminders"])}
     return dict(service.events().patch(calendarId=calendar_id, eventId=event_id, body=body).execute())
 
 
