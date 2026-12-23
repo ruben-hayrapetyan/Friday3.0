@@ -250,6 +250,31 @@ describe("Phone and tokens", () => {
   const on = { on: true, address: "100.64.0.1", name: "mac.tail0000.ts.net", phones: [phone(1)] }
   const code = (minutes: number) => done({ svg: "<svg></svg>", minutes, url: "https://mac.tail0000.ts.net/pair?c=1" })
 
+  it("a pairing code goes once a phone used it, or its minutes are over, and says which", async () => {
+    let state: Settings = on
+    let minutes = 10
+    undo.push(answer("phone_status", () => ({ json: state })))
+    undo.push(answer("phone_pair", () => code(minutes)))
+    const { user, client } = await openFriday("/settings/phone")
+    await user.click(await screen.findByRole("button", { name: "Pair a phone" }))
+    await screen.findByRole("img", { name: "Pairing code to scan" })
+    state = { ...on, phones: [] } // one removed isn't one paired
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    await screen.findByText("No phone yet.")
+    expect(screen.getByRole("img", { name: "Pairing code to scan" })).toBeTruthy()
+    state = { ...on, phones: [phone(2)] }
+    await client.invalidateQueries({ queryKey: ["phone_status"] })
+    expect(await screen.findByText("That code paired Phone 2. Each code works once.")).toBeTruthy()
+    expect(screen.queryByRole("img", { name: "Pairing code to scan" })).toBeNull()
+    minutes = 0.02 // a second or so
+    await user.click(screen.getByRole("button", { name: "Pair a phone" }))
+    await screen.findByRole("img", { name: "Pairing code to scan" })
+    expect(screen.queryByText(/That code/)).toBeNull()
+    expect(await screen.findByText("That code has expired.")).toBeTruthy()
+    expect(screen.queryByRole("img", { name: "Pairing code to scan" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Pair a phone" })).toBeTruthy()
+  })
+
   it("no tokens is only that, and said once they've been asked for", async () => {
     // "Nothing outside this app can get in", with a phone paired, and while the list loaded
     let release!: () => void
