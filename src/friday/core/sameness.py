@@ -23,6 +23,17 @@ from friday.core.textnorm import TextRules, expand_abbreviations, normalize_numb
 FILLER = frozenset("a an the of for on to and in at with my your by due".split())
 COURSE_SUBJECT = re.compile(r"^[a-z]{2,6}$")
 COURSE_NUMBER = re.compile(r"^\d{4}$")
+# Many schools number courses with three digits, as rooms are ("Olin 245"): a course when the word before is a subject,
+# or when it's a code in brackets, all capitals ("[ZOOL 205]"), as a school's site writes it (23 Dec, the audit: "101"
+# was read as a room two courses' "Weekly Discussion Post 3" shared, and the second was set aside unasked).
+SHORT_NUMBER = re.compile(r"^\d{3}$")
+SUBJECTS = frozenset(
+    "acct anth arab arth asl astr bio biol biology chem chemistry chin cis coms comm cs csci econ economics educ engl "
+    "engr eng english fren french geog geol germ gov govt hist history hlth honr ital japn jour kin latn ling math "
+    "mech mgmt mktg mus musi nurs nutr phil philosophy phys physics pols poli posc psci psy psyc psych psychology "
+    "relg reli russ soc soci sociol sociology span spanish sped stat stats statistics thea univ wgs wgst writ".split()
+)
+CODE_IN_BRACKETS = re.compile(r"[\[(]\s*([A-Z]{2,6})[\s-]?(\d{3})\s*[\])]")
 WHERE_WORDS = frozenset({"room", "rm", "hall", "building", "floor", "fl", "flr", "level"})
 ORDINAL = frozenset({"st", "nd", "rd", "th"})  # "3rd", split by plain_words into "3" and "rd"
 # Words that say which course or what to do, not which thing: two readings for CS ("CS read Sorting", "CS read
@@ -51,6 +62,7 @@ def read_title(title: str, rules: TextRules) -> Reading:
     took 25 s to bring in, nearly all of it reading the same titles again)."""
     raw = normalize_numbers(expand_abbreviations(plain_words(title), rules.abbreviations), rules.numbered_words)
     quoted = {m.lower() for m in QUOTED_LETTER.findall(title)}
+    codes = {(m[1].lower(), m[2]) for m in CODE_IN_BRACKETS.finditer(title)}
     stop = FILLER | rules.stopwords
     courses: set[str] = set()
     numbers: set[str] = set()
@@ -61,7 +73,9 @@ def read_title(title: str, rules: TextRules) -> Reading:
     while i < len(raw):
         w, nxt = raw[i], raw[i + 1] if i + 1 < len(raw) else None
         prev = raw[i - 1] if i else None
-        if nxt is not None and COURSE_SUBJECT.match(w) and COURSE_NUMBER.match(nxt) and w not in rules.numbered_words:
+        coded = nxt is not None and (COURSE_NUMBER.match(nxt) or (SHORT_NUMBER.match(nxt)
+                                     and (w in SUBJECTS or (w, nxt) in codes)))  # fmt: skip
+        if coded and COURSE_SUBJECT.match(w) and w not in rules.numbered_words:
             courses.add(f"{w} {nxt}")
             i += 2
             continue
