@@ -711,3 +711,15 @@ def placed(app: App, title: str = "Call", minutes: int = 60) -> int:
     return made
 
 
+def test_the_phone_changes_an_events_alert(app: App) -> None:
+    """Its event card has had an Alert row since 21 Dec, for a Mac whose snapshot says it keeps alerts; saved, the Mac
+    refused it, and with it the title and times changed beside it."""
+    as_phone(app)
+    dentist = app.do("add", title="Dentist", start="2026-10-21T10:00", end="2026-10-21T11:00")["item"]["id"]
+    changed = app.do("edit", id=dentist, alert_min=30, title="Dentist, Dr. Lee")["item"]
+    assert (changed["alert_min"], changed["title"]) == (30, "Dentist, Dr. Lee")
+    assert app.do("edit", id=dentist, alert_min=None)["item"]["alert_min"] is None
+    with pytest.raises(FieldError, match="not on your phone"):  # a to-do has none
+        app.do("edit", id=item_id(app, "Essay"), alert_min=30)
+
+

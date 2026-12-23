@@ -267,7 +267,8 @@ PHONE_COMMANDS = frozenset({
 # the Mac); of an event, also what the Mac's event editor changes: its title, time, place and notes (12 Dec: "you
 # should be able to do the same kinds of event manipulations as mac").
 PHONE_EDITS = frozenset({"id", "certainty"})
-PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes"}
+# and its alert (23 Dec: its card's Alert row was refused, with everything else changed beside it)
+PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes", "alert_min"}
 
 
 def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, user_id: int) -> None:
