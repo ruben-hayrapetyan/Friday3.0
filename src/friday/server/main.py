@@ -3,9 +3,11 @@
 `google-calendars` lists every account's calendars for `gcal.read`; `demo` serves a sample term to try Friday on."""
 
 import argparse
+import http.client
 import logging
 import os
 import sys
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -156,6 +158,16 @@ def phone_on(db_path: Path) -> bool:
         conn.close()
 
 
+def answers(port: int) -> bool:
+    """Whether the server on this computer's `port` has its status to give: what the scripts and the page ask first."""
+    ask = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # never through a proxy
+    try:
+        with ask(f"http://127.0.0.1:{port}/api/q/status", timeout=30) as said:
+            return said.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 class Quick(uvicorn.Server):
     """Ends the live-update streams the moment shutdown starts. They never end on their own, so shutdown waited out
     its whole grace period for them, and quitting the Mac app took three seconds (28 Oct: "quitting the app takes a
@@ -178,9 +190,10 @@ class Quick(uvicorn.Server):
 
     async def startup(self, sockets: Any = None) -> None:
         await super().startup(sockets=sockets)
-        if self.started:  # answering: Friday for Linux's new version came up (Linux/start.sh puts nothing back)
+        if self.started:
             linux_app.serving(self.stop)
-            linux_app.started()
+            # once it answers, Friday for Linux's new version came up (Linux/start.sh puts nothing back)
+            linux_app.came_up(lambda: answers(self.config.port), lambda: self.should_exit)
             self.reader = self.beside()  # Friday for Linux's reader of the desktop's calendars
 
 

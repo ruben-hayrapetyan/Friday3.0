@@ -73,6 +73,7 @@ kill "$(cat "$HOME/server.pid")" 2>/dev/null
 for _ in $(seq 1 60); do [ -z "$(ask status 8765)" ] && break; sleep 0.5; done
 again="$(first)" || fail "Friday didn't answer when started again"
 ok "started again in ${again}s"
+for _ in $(seq 1 20); do [ -e "$ROOT/trying" ] || break; sleep 0.5; done  # it hears itself answer, a moment after we do
 [ ! -e "$ROOT/trying" ] || fail "start.sh's trying mark is still there after Friday answered"
 compiled="$(find "$HOME/.cache/friday/planner" -name '*.nbi' 2>/dev/null | wc -l)"
 [ "$compiled" -gt 0 ] || fail "the planner compiled in the build wasn't used (nothing in ~/.cache/friday/planner)"

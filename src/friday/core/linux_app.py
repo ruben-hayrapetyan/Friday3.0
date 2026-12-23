@@ -8,7 +8,7 @@ the server with RESTART, which asks systemd to start it again (Linux/service.sh)
 on the way. Stopped any other way, Friday stays stopped (7 Dec, the user: "every time a user tries to kill the process
 it regenerates ... it should be able to be killed and started"). A new version that doesn't come
 up in two starts is put back by start.sh, which says so in `failed`; `started` clears `trying` once this server
-answers, and keeps only the current and previous versions."""
+has answered (`came_up`), and keeps only the current and previous versions."""
 
 import contextlib
 import logging
@@ -17,6 +17,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -62,8 +63,23 @@ def port_beside() -> int | None:
     return None
 
 
+def came_up(answers: Callable[[], bool], over: Callable[[], bool], every: float = 0.5) -> None:
+    """`started`, once `answers` says this server does: asked beside it, until it does or is `over`. Its port being open
+    isn't enough (23 Dec, the audit): one whose every answer failed counted as up, and was never put back."""
+
+    def ask() -> None:
+        while not over():
+            if answers():
+                started()
+                return
+            time.sleep(every)
+
+    if root() is not None:
+        threading.Thread(target=ask, name="linux-came-up", daemon=True).start()
+
+
 def started() -> None:
-    """This server answers: the version it is came up, so start.sh has nothing to put back; versions older than the
+    """This server has answered: the version it is came up, so start.sh has nothing to put back; versions older than the
     one before are dropped, as are updates unpacked and then not used."""
     folder = root()
     if folder is None:
