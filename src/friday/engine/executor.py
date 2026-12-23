@@ -315,7 +315,10 @@ def step_aside(c: Compiled, owner: np.ndarray, i: int, near: list[int]) -> None:
     the nearest free stretch that holds it all, and of a longer one the part nearest; pieces only when none does. A
     quick placement: chunk sizes and day limits are the solve's."""
     M, grid = c.m, c.problem.grid
-    missing = int(M.need[i]) - int(M.units[: M.S][owner[: M.S] == i].sum())
+    # Never more than it lost: a goal's or a meal's `need` is the most it may have, not what was planned (23 Dec, the
+    # audit: a half-hour dentist over Monday's Guitar painted Guitar four hours that day).
+    lost = sum(int(M.units[s]) for s in near)
+    missing = min(lost, int(M.need[i]) - int(M.units[: M.S][owner[: M.S] == i].sum()))
     if missing <= 0:
         return
     center = float(np.mean(grid.start[near]))
