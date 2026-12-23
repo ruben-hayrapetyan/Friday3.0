@@ -216,7 +216,8 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
   const fresh = useJustShoved(it.id) && it.event_kind === "shove"
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (fresh) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" })
+    // to the middle: at the nearest edge it was under the day names, which stay on top (23 Dec, the audit)
+    if (fresh) ref.current?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" })
   }, [fresh])
   return (
     <div

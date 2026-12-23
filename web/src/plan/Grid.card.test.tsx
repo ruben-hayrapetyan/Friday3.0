@@ -75,3 +75,13 @@ describe("the open card, its block moved by a replan", () => {
     expect(shell().selected).toMatchObject({ key: `T5@${DAY}T14:00`, pinned: "preferred" })
   })
 })
+
+describe("time you just shoved", () => {
+  it("scrolls to the middle, not to the top edge, which is under the day names", () => {
+    const scrolled = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrolled
+    open([], { fixed: [{ id: 30, title: "Your time", start: `${DAY}T07:00`, end: `${DAY}T08:00`, event_kind: "shove", status: "todo", tags: [] } as unknown as Item] })
+    act(() => markShoved([30]))
+    expect(scrolled.mock.calls.map(([to]) => to.block)).toEqual(["center"])
+  })
+})
