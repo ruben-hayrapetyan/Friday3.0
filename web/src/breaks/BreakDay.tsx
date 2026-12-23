@@ -6,7 +6,7 @@ import { type QueryClient, useQuery } from "@tanstack/react-query"
 import { errorWords, query, type Schemas } from "@/api/client"
 import { Check, H, Icon } from "@/components/fr/controls"
 import { useStatus } from "@/hooks/queries"
-import { useElapsed } from "@/hooks/useClock"
+import { sittingOf, useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import { dur, hms } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
@@ -108,7 +108,7 @@ function Row({ date, thing }: { date: string; thing: Thing }) {
   const tick = useCommand("vacation_tick", { optimistic: tickedNow, label: (o) => o.result.message })
   const status = useStatus().data
   const running = [status?.timer, ...(status?.alongside ?? [])].find((t) => t?.item_id === thing.item_id)
-  const elapsed = useElapsed(running?.elapsed_s)
+  const elapsed = useElapsed(running?.elapsed_s, sittingOf(running))
   const start = useCommand("start", { label: () => `Timing ${thing.title}` })
   const stop = useCommand("stop", { label: () => `${thing.title}: timer stopped` })
   const worked = thing.timed_min + (running ? Math.floor(elapsed / 60) : 0)

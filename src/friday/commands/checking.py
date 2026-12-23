@@ -33,9 +33,7 @@ SAME_DUE_MIN = 24 * 60  # copies of one task are due within a day of each other 
 def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
     """Open tasks that look like copies of each other, with the one Friday would keep."""
     rules = ctx.settings["text"].rules()
-    # Pairs kept apart. The key once held suggestions asked about anyway too, single ids, which aren't pairs.
-    found_apart = kv_get(ctx.conn, "not_duplicates", [], ctx.user_id) or []
-    apart = {tuple(sorted(ids)) for ids in found_apart if isinstance(ids, list)}
+    apart = kept_apart(ctx)
     found = rows(
         ctx.conn,
         # not a project's steps: "Outline" and "Draft" are in every essay (23 Dec, the audit: offered as copies, one
@@ -69,6 +67,13 @@ def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
     return DuplicatesOut(groups=groups, sources={i.id: sources.get(i.id, "you") for g in groups for i in g.items})
 
 
+def kept_apart(ctx: Ctx) -> set[tuple[int, ...]]:
+    """The sets you said aren't the same. The key once held suggestions asked about anyway too, single ids, which
+    aren't sets."""
+    found = kv_get(ctx.conn, "not_duplicates", [], ctx.user_id) or []
+    return {tuple(sorted(ids)) for ids in found if isinstance(ids, list)}
+
+
 def same_one(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """Whether two tasks of the same words can be one task: their tags don't differ (one without a tag can be either:
     a calendar's copy often has none) and they're due within a day of each other, or one has no due. "HW 12" for
@@ -95,11 +100,15 @@ def alike(named: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
 @command("duplicates_merge", affects_plan=True)
 def duplicates_merge(ctx: Ctx, inp: MergeInput) -> Changed:
-    """Keep one copy of each, with the time logged on the others moved onto it; the others leave your list."""
+    """Keep one copy of each, with the time logged on the others moved onto it; the others leave your list.
+    A set you said aren't the same is left as it is."""
     gone = 0
+    apart = kept_apart(ctx)
     for group in inp.groups:
         if group.keep in group.drop:
             raise FieldError("keep", f"T{group.keep} can't be both kept and removed")
+        if tuple(sorted([group.keep, *group.drop])) in apart:
+            continue
         for item_id in group.drop:
             copies = rows(ctx.conn, "SELECT * FROM items WHERE id IN (?, ?)", [group.keep, item_id])
             if not all(same_one(copies[0], r) for r in copies):

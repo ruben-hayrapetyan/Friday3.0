@@ -13,7 +13,12 @@ const SAVE_AFTER_MS = 700
 
 const said = (by: number) => (by < 0 ? `−${-by}m` : by % 60 ? `+${by}m` : `+${by / 60}h`)
 
-export function EstimateNudge({ itemId, runningMin = 0 }: { itemId: number; runningMin?: number }) {
+/** One task's: another's is another box, so taps not saved yet stay the first one's (23 Dec, the audit). */
+export function EstimateNudge(props: { itemId: number; runningMin?: number }) {
+  return <Nudge key={props.itemId} {...props} />
+}
+
+function Nudge({ itemId, runningMin = 0 }: { itemId: number; runningMin?: number }) {
   const item = useItem(itemId).data?.item
   const edit = useCommand("edit", { label: (o) => `${o.result.item.title}: ${dur(o.result.item.duration_min ?? 0)} expected` })
   const { shown, set, changing } = useSteps(item?.duration_min ?? null, (to) => edit({ id: itemId, duration_min: to }), SAVE_AFTER_MS)

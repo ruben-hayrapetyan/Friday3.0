@@ -4,14 +4,14 @@
 import { QueryClient } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { Friday } from "@/App"
+import { Friday, READS } from "@/App"
 
 export { friday, sent } from "./setup"
 
 /** Friday at `route` ("/", "/todo", "/inbox", "/settings/integrations"…), once its shell shows. */
 export async function openFriday(route = "/") {
   window.location.hash = `#${route}`
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+  const client = new QueryClient({ defaultOptions: { queries: { ...READS, retry: false } } }) // reads as the app does
   const user = userEvent.setup()
   const view = render(<Friday client={client} />)
   await screen.findByRole("button", { name: "Settings" }, { timeout: 20_000 })

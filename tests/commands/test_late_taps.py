@@ -58,6 +58,16 @@ def test_several_at_once_all_end_at_the_tap(app: App) -> None:
     assert list(running(app)) == [reading]
 
 
+def test_in_place_of_one_only_that_one_ends_and_at_the_tap(app: App) -> None:
+    # 23 Dec, two of the audit's fixes put together: which one stops, and when
+    laundry, essay, reading = task(app, "laundry"), task(app, "essay"), task(app, "reading")
+    app.do("start", id=laundry)
+    app.at("2026-10-19T09:30").do("start", id=essay, alongside=True)
+    app.at("2026-10-19T12:00").do("start", id=reading, replaces=essay, at="2026-10-19T10:00:00")
+    assert timed(app, essay) == [("13:30", "14:00", 30)] and timed(app, laundry) == []
+    assert running(app).keys() == {laundry, reading}
+
+
 def test_the_same_task_started_again_late_counts_each_minute_once(app: App) -> None:
     essay = task(app, "essay")
     app.do("start", id=essay)

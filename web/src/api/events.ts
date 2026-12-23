@@ -13,7 +13,7 @@ const REFRESH: Record<string, string[]> = {
   // Every command sends it, and any query may read what a command changed (rules, tokens, calendars, mail…), so a
   // list kept by hand here went stale whenever a page was added.
   "items.changed": [EVERYTHING],
-  "plan.changed": ["plan", "lighten", "now", "items", "item", "calendar", "vacation_day", "status", "why", "review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "load", "triage", "brief", "week", "rule_clashes", "whatif"], // a try too: something done while trying (23 Dec, the audit: it stayed drawn, unfinished)
+  "plan.changed": ["plan", "lighten", "now", "items", "item", "calendar", "vacation_day", "status", "why", "review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "load", "triage", "brief", "week", "rule_clashes", "changes", "whatif"], // a try too: something done while trying (23 Dec, the audit: it stayed drawn, unfinished)
   // the night's questions: comparisons, and which of two clashing rules should win (server/jobs.py)
   "status.changed": ["status", "questions", "rule_clashes"],
   // A change's quick placement, made after it answered (server/placer.py): the calendar draws it.
@@ -50,7 +50,20 @@ export let streamLive = false
 // Events close together refresh once (12 Nov: a command's items.changed, then plan.changed, then its own refresh, each
 // read the page's queries again): what they make stale is gathered for a moment, then read once.
 const GATHER_MS = 120
-const gathered = new Map<QueryClient, { keys: Set<string>; timer: ReturnType<typeof setTimeout> }>()
+const gathered = new Map<QueryClient, { keys: Set<string>; since: number }>()
+
+// While a change you made is on its way the page already shows it, so nothing is read again until Friday has it: a
+// read in between answers from before it (23 Dec, the audit: two to-dos ticked quickly, the second's tick flicked off
+// and on again when the first one's refresh came). Never for longer than HOLD_MS.
+export const HOLD_MS = 3000
+const onTheirWay = new WeakMap<QueryClient, number>()
+
+/** A change shown before Friday has it; what this returns is called once Friday has answered. */
+export function changeSent(client: QueryClient): () => void {
+  const count = (by: number) => onTheirWay.set(client, (onTheirWay.get(client) ?? 0) + by)
+  count(1)
+  return () => void count(-1)
+}
 
 export function refresh(client: QueryClient, event: string, command?: string): void {
   staleSoon(client, refreshFor(event, command))
@@ -63,14 +76,15 @@ export function staleSoon(client: QueryClient, keys: string[]): void {
     for (const k of keys) now.keys.add(k)
     return
   }
-  const pending = { keys: new Set(keys), timer: setTimeout(() => flush(client), GATHER_MS) }
-  gathered.set(client, pending)
+  gathered.set(client, { keys: new Set(keys), since: Date.now() })
+  setTimeout(() => flush(client), GATHER_MS)
 }
 
 function flush(client: QueryClient): void {
   const pending = gathered.get(client)
-  gathered.delete(client)
   if (!pending) return
+  if (onTheirWay.get(client) && Date.now() - pending.since < HOLD_MS) return void setTimeout(() => flush(client), GATHER_MS)
+  gathered.delete(client)
   const all = pending.keys.has(EVERYTHING)
   // Ghosts are put there by hand (Other ways' preview): refetching them would only empty them.
   void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== GHOSTS[0] && (all || pending.keys.has(String(q.queryKey[0]))) })

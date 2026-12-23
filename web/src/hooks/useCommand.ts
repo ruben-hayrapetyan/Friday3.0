@@ -4,10 +4,10 @@
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useCallback } from "react"
-import { command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
-import { refreshFor, staleSoon, streamLive } from "@/api/events"
+import { ApiError, command, type CommandInput, type CommandName, errorWords, type Output } from "@/api/client"
+import { changeSent, refreshFor, staleSoon, streamLive } from "@/api/events"
 import { type Toast, useToast } from "@/components/Toasts"
-import { comparisonAnswered, learnAnswered, learnModuleSet, ruleWon, stepAnyTime } from "@/now/instant"
+import { comparisonAnswered, goesOnWithout, learnAnswered, learnModuleSet, ruleWon } from "@/now/instant"
 import { areaAdded, areaEdited, calendarSet, categoryMerged, deleted, eventCategorized, eventChosen, eventOptional, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, paceSet, pinned, progressSet, ruleSet, seriesDeleted, seriesEdited, seriesEnded, seriesResumed, seriesSpaced, seriesStopped, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted, workLogged } from "@/now/instant"
 import { pending } from "@/plan/pending"
 import { whatIf } from "@/whatif/store"
@@ -25,7 +25,7 @@ const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
   learn_module: learnModuleSet,
   compare_answer: comparisonAnswered,
   rule_win: ruleWon,
-  step_any_time: stepAnyTime,
+  go_on_without: goesOnWithout,
   start: timerStarted,
   stop: timerStopped,
   done: markedDone,
@@ -118,32 +118,98 @@ export function laneOf(input: unknown): string | null {
   return null
 }
 
+// What these change goes by another name than an id (23 Dec, the audit: two quick changes to one rule, one tick or one
+// event were sent at once, and the first to finish last won, as with the hours on 16 Nov). The timer is one thing:
+// Start, then Space, would otherwise find nothing to stop.
+const NAMED: Record<string, (input: Record<string, unknown>) => string> = {
+  start: () => "timer",
+  stop: () => "timer",
+  started_at: () => "timer",
+  rule_set: (i) => `rule ${i.name}`,
+  rule_edit: (i) => `rule ${i.name}`,
+  rule_remove: (i) => `rule ${i.name}`,
+  vacation_tick: (i) => `tick ${i.date} ${i.item_id}`,
+  pace: () => "pace",
+  event_optional: (i) => `event ${i.title}`,
+  learn_module: (i) => `module ${i.module}`,
+}
+
+/** Every lane a change waits in. */
+export function lanesOf(name: string, input: unknown): string[] {
+  const own = laneOf(input)
+  const named = NAMED[name]?.(isObject(input) ? input : {})
+  return [own, named].filter((lane) => lane != null)
+}
+
 // A change answered by nothing (a server that stopped answering) holds the next only this long, not for ever.
 const WAIT_MS = 10_000
 
-/** `send`, once every earlier change in its lane has been answered (or refused), or after WAIT_MS. */
-export function inTurn<T>(lane: string | null, send: () => Promise<T>): Promise<T> {
-  if (lane === null) return send()
-  const before = lanes.get(lane)
-  const mine = before ? Promise.race([before, new Promise((wait) => setTimeout(wait, WAIT_MS))]).then(send) : send() // nothing ahead: sent now
-  const settled = mine.catch(() => undefined)
-  lanes.set(lane, settled)
-  void settled.then(() => lanes.get(lane) === settled && lanes.delete(lane))
+const giveUp = (ms: number) => new Promise<"late">((wait) => setTimeout(() => wait("late"), ms))
+
+/** `send`, once every earlier change in its lanes has been answered (or refused), or after WAIT_MS. */
+export function inTurn<T>(lane: string | string[] | null, send: () => Promise<T>): Promise<T> {
+  const mine = [lane ?? []].flat()
+  const before = mine.flatMap((l) => lanes.get(l) ?? [])
+  const sent = before.length ? Promise.race([Promise.all(before), giveUp(WAIT_MS)]).then(send) : send() // nothing ahead: sent now
+  const settled = sent.catch(() => undefined)
+  for (const l of mine) lanes.set(l, settled)
+  void settled.then(() => mine.forEach((l) => lanes.get(l) === settled && lanes.delete(l)))
+  return sent
+}
+
+// The newest change this page made, for ⌘Z: one command, or several made as one (a change to many to-dos); and those
+// on screen that Friday hasn't answered yet, oldest first. `order` counts the changes as they were made: what's newest
+// is what you did last, not what was answered last (23 Dec, the audit: ⌘Z right after a tick undid the change before).
+type Change = { order: number; ids: Promise<number[] | null>; answered: (ids: number[] | null) => void; undone?: boolean }
+let lastCommands: number[] = []
+let lastOrder = 0
+let made = 0
+let onTheirWay: Change[] = []
+
+/** A change as it's made; `answered` with the commands that undo it, or null when Friday refused it. `shows`: it's on
+ * screen from now, so ⌘Z means it from now. */
+function change(shows: boolean): Change {
+  let say!: (ids: number[] | null) => void
+  const ids = new Promise<number[] | null>((done) => (say = done))
+  const mine: Change = {
+    order: ++made,
+    ids,
+    answered(ids) {
+      onTheirWay = onTheirWay.filter((c) => c !== mine)
+      if (ids?.length && !mine.undone && (mine.order > lastOrder || !lastCommands.length)) {
+        lastCommands = ids
+        lastOrder = mine.order
+      }
+      say(ids)
+    },
+  }
+  if (shows) onTheirWay.push(mine)
   return mine
 }
 
-// The newest change this page made, for ⌘Z: one command, or several made as one (a change to many to-dos).
-let lastCommands: number[] = []
-
 /** ⌘Z undoes these together, as the toast's Undo does. */
 export function rememberTogether(ids: number[]): void {
-  if (ids.length) lastCommands = ids
+  if (ids.length) change(false).answered(ids)
+}
+
+/** Several commands made as one change, each sent with `part`: ⌘Z takes back all of them, also while some are still on
+ * their way. `run` gives the ids of those that went through. */
+export async function asOne(run: () => Promise<number[]>): Promise<number[]> {
+  const mine = change(true)
+  let ids: number[] | null = null
+  try {
+    ids = await run()
+    return ids
+  } finally {
+    mine.answered(ids?.length ? ids : null)
+  }
 }
 
 export interface Options<N extends CommandName> {
   optimistic?: (client: QueryClient, input: CommandInput<N>) => void
   label?: (out: Output<N>) => string
   quiet?: boolean // the caller says it worked itself (Shove's check), so no toast; ⌘Z still undoes it
+  part?: boolean // one of several made as one (asOne), which says it worked and is what ⌘Z undoes
 }
 
 export async function runCommand<N extends CommandName>(
@@ -151,7 +217,7 @@ export async function runCommand<N extends CommandName>(
   toast: (toast: Toast) => void,
   name: N,
   input: CommandInput<N>,
-  { optimistic, label, quiet }: Options<N> = {},
+  { optimistic, label, quiet, part }: Options<N> = {},
 ): Promise<Output<N> | undefined> {
   if (whatIf.stages(name)) {
     whatIf.stage(name, input as Record<string, unknown>) // the header and the changes say so: no toast for each
@@ -167,6 +233,8 @@ export async function runCommand<N extends CommandName>(
   // reads under way of what it may change are stopped (one finishing after the change was drawn would bring back the
   // list from before it), and made again once Friday has answered (18 Dec: with the live stream on, a stopped read was
   // never made again, so a page whose first read it was stayed empty)
+  const mine = part ? null : change(shows)
+  const answered = shows ? changeSent(client) : () => {}
   const stopped = shows ? client.getQueryCache().findAll(matches).filter((q) => q.state.fetchStatus === "fetching").map((q) => q.queryKey) : []
   if (shows) {
     await client.cancelQueries(matches)
@@ -178,24 +246,25 @@ export async function runCommand<N extends CommandName>(
   }
   let unannounced = false
   try {
-    const out = await inTurn(laneOf(input), () => command(name, input))
+    const out = await inTurn(lanesOf(name, input), () => command(name, input))
     // The quick placement made after a change is the plan the calendar reads until the replan lands (the plan query
     // serves it), so it isn't drawn again as ghosts.
     const { command_id: id, generation } = out as { command_id: number | null; generation?: number | null }
     pending.settle(drawn, generation ?? 0)
     expectPlan(generation) // "Replanning…" until a plan has it (shell/ReplanStatus)
     const message = label ? label(out) : sentence(name)
+    mine?.answered(id === null ? [] : [id])
     if (id !== null) {
-      lastCommands = [id]
-      if (!quiet) toast({ message, action: { label: "Undo", run: () => undo(client, toast, id) } })
+      if (!quiet && !part) toast({ message, action: { label: "Undo", run: () => undo(client, toast, id) } })
     } else {
       // kept out of the undo log (a token, a secret, the updater): the server doesn't announce it, so the page reads
       // what it touches itself, and its words show, with nothing to undo (24 Nov: Make token showed no new token)
       unannounced = true
-      if (!quiet && label) toast({ message })
+      if (!quiet && !part && label) toast({ message })
     }
     return out
   } catch (error) {
+    mine?.answered(null)
     pending.drop(drawn)
     // What it showed at once goes back as it was when it was sent, and is read again in case anything came meanwhile;
     // one that showed nothing puts nothing back (the audit, 12 Nov: a failed pin put back the to-dos from before it,
@@ -208,6 +277,7 @@ export async function runCommand<N extends CommandName>(
     toast({ message: errorWords(error), tone: "error" })
     return undefined
   } finally {
+    answered()
     for (const key of stopped) void client.invalidateQueries({ queryKey: key, exact: true })
     // A dropped stream's stand-in: while it's live its events refresh what changed (projects and exams too, 12 Nov: a
     // new project or prep didn't show without the stream), and this would only read it all a second time. Without it,
@@ -271,26 +341,67 @@ function sentence(name: string): string {
   return SAID[name] ?? `${words[0].toUpperCase()}${words.slice(1)}`
 }
 
+// ⌘Z waiting for the change on screen to be answered; a second press waits its turn behind it, to be sent after it.
+let undoing: Promise<void> | null = null
+
 export function undoLast(client: QueryClient, toast: (toast: Toast) => void): void {
+  const newest = [...onTheirWay].reverse().find((c) => !c.undone)
+  if (newest) newest.undone = true
+  if (!newest && !undoing) return undoKnown(client, toast)
+  const mine = (undoing ?? Promise.resolve()).then(() => (newest ? undoOnceAnswered(client, toast, newest) : undoKnown(client, toast)))
+  undoing = mine
+  void mine.finally(() => undoing === mine && (undoing = null))
+}
+
+function undoKnown(client: QueryClient, toast: (toast: Toast) => void): void {
   if (!lastCommands.length) return toast({ message: "Nothing to undo" })
-  undoAll(client, toast, lastCommands)
-  lastCommands = []
+  void undoAll(client, toast, lastCommands)
+}
+
+async function undoOnceAnswered(client: QueryClient, toast: (toast: Toast) => void, newest: Change): Promise<void> {
+  const ids = await Promise.race([newest.ids, giveUp(WAIT_MS)])
+  if (ids === "late") {
+    newest.undone = false
+    return toast({ message: "Friday hasn't saved that change yet. Undo it again in a moment.", tone: "error" })
+  }
+  if (ids === null) return // refused: off the screen again, and it said why
+  if (ids.length) void undoAll(client, toast, ids)
+  else undoKnown(client, toast) // nothing to undo in it (a token made): the change before it
+}
+
+/** Commands taken back because what they were part of didn't go through, which has said so itself. */
+export async function takeBack(client: QueryClient, ids: number[]): Promise<void> {
+  for (const id of [...ids].reverse()) await command("undo", { command_id: id }).catch(() => undefined)
+  void client.invalidateQueries()
 }
 
 async function undo(client: QueryClient, toast: (toast: Toast) => void, id: number): Promise<void> {
   await undoAll(client, toast, [id])
 }
 
-/** Undo several commands, newest first, as one action. */
+/** Undo several commands, newest first, as one action. One refused is said, and the rest still go; once the server
+ * doesn't answer, those left are kept for Try again and ⌘Z (23 Dec, the audit: both were forgotten, and an undo that
+ * never reached Friday couldn't be made again). */
 export async function undoAll(client: QueryClient, toast: (toast: Toast) => void, ids: number[]): Promise<void> {
   lastCommands = lastCommands.filter((id) => !ids.includes(id)) // undone from a toast: ⌘Z doesn't try it again
-  try {
-    for (const id of [...ids].reverse()) {
-      await command("undo", { command_id: id })
+  const before = made
+  let left = [...ids]
+  let undone = 0
+  let why: string | null = null
+  while (left.length) {
+    try {
+      await command("undo", { command_id: left[left.length - 1] })
+      undone++
+    } catch (error) {
+      why = errorWords(error)
+      if (!(error instanceof ApiError && error.status < 500)) break // it never got there, or broke on the way
     }
-    toast({ message: "Undone" })
-  } catch (error) {
-    toast({ message: errorWords(error), tone: "error" })
+    left = left.slice(0, -1)
   }
   client.invalidateQueries()
+  if (why === null) return toast({ message: "Undone" })
+  const message = undone ? `Undid ${undone} of ${ids.length}. ${why}` : why
+  if (!left.length) return toast({ message, tone: "error" })
+  if (made === before) lastCommands = left // unless you've changed something since: that comes first
+  toast({ message, tone: "error", action: { label: "Try again", run: () => void undoAll(client, toast, left) } })
 }

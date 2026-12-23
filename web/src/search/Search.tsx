@@ -152,7 +152,7 @@ export function Search() {
       <div onClick={close} style={{ position: "absolute", inset: 0 }} />
       {/* a click on a heading or the foot leaves the keys with the box (23 Dec, the audit: Escape, the arrows and Enter
           were dead after one) */}
-      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Search" className="fr-float" onMouseDown={(e) => !(e.target as Element).closest("input, button") && e.preventDefault()} style={{ position: "relative", outline: "none", width: "min(620px, 100%)", maxHeight: "calc(100% - 40px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" data-search aria-label="Search" className="fr-float" onMouseDown={(e) => !(e.target as Element).closest("input, button") && e.preventDefault()} style={{ position: "relative", outline: "none", width: "min(620px, 100%)", maxHeight: "calc(100% - 40px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", boxShadow: "inset 0 -1px 0 color-mix(in srgb, var(--color-text) 7%, transparent)" }}>
           <Icon name="magnifying-glass" size={18} style={{ color: "var(--color-neutral-400)" }} />
           <input

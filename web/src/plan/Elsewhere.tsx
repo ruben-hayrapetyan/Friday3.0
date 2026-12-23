@@ -17,7 +17,7 @@ const SAID: Record<string, string> = {
   unpin: "Unpinned", start: "Started the timer", started_at: "Changed when the timer started", stop: "Stopped the timer",
   progress: "Progress", log: "Added time worked", skip: "Skipped", stuck: "Stuck", settle: "Said whether it was done",
   sitting_edit: "Changed when you worked", sitting_delete: "Removed a sitting", depend: "Tied to another to-do", undepend: "Untied",
-  step_waits: "Changed what it waits for", step_any_time: "Changed what it waits for", review_task: "Answered the Review",
+  step_waits: "Changed what it waits for", step_any_time: "Changed what it waits for", go_on_without: "Let what waited go on without it", review_task: "Answered the Review",
   repeat: "Made it repeat", event_choice: "Chose what you’ll do in its time", event_keep: "Said whether you’re going",
   event_hold: "Changed what its time is for", event_category: "Changed its category", event_calendar: "Moved to another calendar",
   unshove: "Gave the time back", archived_ok: "Left archived", archived_restore: "Brought back from the archive", suggestion_accept: "Accepted from the Inbox",

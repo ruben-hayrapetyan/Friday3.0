@@ -130,7 +130,7 @@ export function Shell() {
         </main>
         {event && location.pathname === "/" ? (
           <DrawerFrame>
-            <EventPane draft={event} />
+            <EventPane key={event.opened} draft={event} />
           </DrawerFrame>
         ) : drawer && location.pathname === "/" ? (
           <Drawer />
@@ -192,7 +192,7 @@ function useShellKeys() {
     drawer: () => setDrawer(!drawer),
     quickAdd: () => (location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd()),
     timer: () => {
-      if (running) runCommand(client, toast, "stop", {})
+      if (running) runCommand(client, toast, "stop", { id: running.item_id }) // the one the bar shows, not the newest (23 Dec, the audit)
       else if (now?.current && !now.current.fixed) runCommand(client, toast, "start", { id: now.current.item_id })
     },
   })

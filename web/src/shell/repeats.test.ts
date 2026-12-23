@@ -50,6 +50,18 @@ describe("how an event repeats", () => {
     expect(movedRule("rrule:FREQ=WEEKLY;BYDAY=TU,TH", FRIDAY, "2026-10-31T18:15")).toBe("rrule:FREQ=WEEKLY;BYDAY=TU,TH")
     expect(movedRule(null, FRIDAY, "2026-10-31T18:15")).toBeNull()
   })
+
+  it("moves a monthly rule on the event's own date with it, and says any other's day (23 Dec, the audit)", () => {
+    // on the 20th, "Every month on the 20th", moved to the 21st: the first was on the 21st and all the others on the
+    // 20th, and the pane said only "Repeats"
+    const monthly = "rrule:FREQ=MONTHLY;BYMONTHDAY=20"
+    expect(movedRule(monthly, "2026-10-20T10:00", "2026-10-21T10:00")).toBe("rrule:FREQ=MONTHLY;BYMONTHDAY=21")
+    expect(movedRule(`${monthly};COUNT=6`, "2026-10-20T10:00", "2026-11-03T10:00")).toBe("rrule:FREQ=MONTHLY;BYMONTHDAY=3;COUNT=6")
+    expect(movedRule(monthly, "2026-10-05T10:00", "2026-10-21T10:00")).toBe(monthly) // not its own date: as it was
+    expect(movedRule("rrule:FREQ=MONTHLY;BYMONTHDAY=1,15", "2026-10-15T10:00", "2026-10-21T10:00")).toBe("rrule:FREQ=MONTHLY;BYMONTHDAY=1,15")
+    expect(sayRepeat(monthly, "2026-10-05T10:00")).toBe("Every month on the 20th")
+    expect(sayRepeat(`${monthly};COUNT=6`, "2026-10-05T10:00")).toBe("Every month on the 20th, 6 times")
+  })
 })
 
 describe("a repeat from before the choices said its day", () => {

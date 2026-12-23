@@ -1,8 +1,9 @@
 // What the shell's overlays share: the open pop-up, the selected block, the to-do drawer and the dialogs. Pages
 // open them; the shell draws them.
 
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react"
+import { createContext, type Dispatch, type ReactNode, type SetStateAction, useCallback, useContext, useMemo, useState } from "react"
 import type { Block, Schemas } from "@/api/client"
+import { unsaved } from "./eventDraft"
 import { drawerOver, type Layout, layoutFor, useWindowWidth } from "./layout"
 
 export type Pop = "shove" | "pace" | null
@@ -11,6 +12,7 @@ export type View = 1 | 3 | 7 | "month"
 
 /** An event open in the drawer: a new one being drafted (no id) or one being edited. */
 export interface EventDraft {
+  opened: number // which opening this is (eventDraft.ts): what comes back late is for the one it was asked from
   id: number | null
   title: string
   start: string // local "YYYY-MM-DDTHH:MM"; an all-day event runs from midnight to midnight
@@ -26,7 +28,8 @@ export interface EventDraft {
   savesToCalendar: boolean // changes here are saved back to it
   calendarRepeat?: boolean // one of a calendar's own repeats: Delete asks whether it goes there too
   auto?: { color: string | null; from: string } // the color it wears with no pigment of its own, and why
-  was?: { start: string; allDay: boolean; title: string; alert?: number | null } // a saved event as opened: its day ("this and later"), all day, title, alert
+  was?: Pick<EventDraft, "title" | "start" | "end" | "allDay" | "alert" | "color" | "notes" | "location"> // a saved event as it's saved: what differs is what you changed
+  timed?: { start: string; end: string } // the times it had before All day was switched on, for when it's switched off
   alert?: number | null // minutes before it starts, null for none; a new one's unset is Friday's own (10, or the day before at 9am)
 }
 
@@ -39,13 +42,18 @@ export interface CalendarPlace {
   first: string | null
 }
 
+/** What Shove asks before it clears a time that holds work: which time, and what would be late. */
+export type ShoveAsk = { range: string; list: Schemas["MustDo"][] }
+
 interface Shell {
   today: string
   pop: Pop
   setPop: (pop: Pop) => void
+  shoveAsk: ShoveAsk | null // the question Shove opens on, when it was closed before Friday asked it
+  setShoveAsk: (ask: ShoveAsk | null) => void
   selected: Block | null
   select: (block: Block | null) => void
-  drawer: boolean
+  drawer: boolean // the to-do list is showing: an event open takes its place
   setDrawer: (open: boolean) => void
   dialog: Dialog
   setDialog: (dialog: Dialog) => void
@@ -54,7 +62,7 @@ interface Shell {
   agendaDay: string | null // the day the sidebar's agenda shows; null is today
   setAgendaDay: (date: string | null) => void
   event: EventDraft | null
-  setEvent: (event: EventDraft | null) => void
+  setEvent: Dispatch<SetStateAction<EventDraft | null>>
   drawerWidth: number
   setDrawerWidth: (width: number) => void
   way: Schemas["OtherWay"] | null // another way being previewed on the calendar
@@ -93,12 +101,30 @@ function loadWidth(): number {
 
 export function ShellProvider({ today, children }: { today: string; children: ReactNode }) {
   const [pop, setPop] = useState<Pop>(null)
+  const [shoveAsk, setShoveAsk] = useState<ShoveAsk | null>(null)
   const [selected, select] = useState<Block | null>(null)
-  const [drawer, setDrawer] = useState(false)
+  const [list, setList] = useState(false)
   const [dialog, showDialog] = useState<Dialog>(null)
-  const [place, setPlace] = useState<CalendarPlace>({ view: 7, first: null })
+  const [place, showPlace] = useState<CalendarPlace>({ view: 7, first: null })
   const [agendaDay, setAgendaDay] = useState<string | null>(null)
+  // Back to today is the sidebar's list too (23 Dec, the audit: it stayed on the day picked before)
+  const setPlace = useCallback((next: CalendarPlace) => {
+    if (next.first === null) setAgendaDay(null)
+    showPlace(next)
+  }, [])
   const [event, setEvent] = useState<EventDraft | null>(null)
+  const [aside, setAside] = useState<EventDraft | null>(null) // one you were writing when you asked for the list
+  // The drawer holds one thing: an event opened covers the list, and the list asked for takes the event's place (23
+  // Dec, the audit: N, T and the button did nothing you could see). What you were writing is back when it closes.
+  const drawer = list && !event
+  const setDrawer = useCallback(
+    (open: boolean) => {
+      setList(open)
+      if (open && event) (setAside(unsaved(event) ? event : null), setEvent(null))
+      if (!open && aside) (setEvent(aside), setAside(null))
+    },
+    [event, aside],
+  )
   const [way, setWay] = useState<Schemas["OtherWay"] | null>(null)
   const [ask, setAsk] = useState<{ text: string; purpose: "anything" | "rule"; now?: boolean } | null>(null)
   const askClaude = useCallback((text = "", purpose: "anything" | "rule" = "anything", now = false) => {
@@ -133,8 +159,8 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   }, [])
   const over = drawerOver(layout, drawerWidth)
   const value = useMemo(
-    () => ({ today, pop, setPop, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
-    [today, pop, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit],
+    () => ({ today, pop, setPop, shoveAsk, setShoveAsk, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
+    [today, pop, shoveAsk, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setDrawer, setPlace],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

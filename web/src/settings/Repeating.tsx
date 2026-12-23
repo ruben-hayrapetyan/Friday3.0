@@ -91,6 +91,7 @@ function SeriesLine({ row }: { row: Row }) {
                 end={endOf(row)}
                 left={row.left}
                 today={today}
+                next={row.next}
                 onPick={(e) => end({ id: row.id, last: e.last, times: e.times })}
               />
             </>

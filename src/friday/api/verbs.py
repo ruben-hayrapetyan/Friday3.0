@@ -405,6 +405,14 @@ VERBS = {
         "The addresses read with an app password; never their passwords.",
     ),
     "gmail_app_set": Verb("POST", "/api/c/gmail_app_set", commands.GmailAppInput, True, False, "gmail_app_set"),
+    "go_on_without": Verb(
+        "POST",
+        "/api/c/go_on_without",
+        commands.GoOnWithoutInput,
+        True,
+        True,
+        "Take work out of what each to-do waiting directly on it waits for: a project's steps, and waits you set.",
+    ),
     "google_calendars": Verb(
         "GET",
         "/api/q/google_calendars",

@@ -817,8 +817,8 @@ def settings(ctx: Ctx, inp: Empty) -> dict[str, Any]:
 # be the same number (tests/commands/test_item_history.py: a new command with an `id` is said to be one or the other).
 NAMES_AN_ITEM = frozenset({
     "archived_ok", "archived_restore", "done", "drop", "edit", "event_calendar", "event_category", "event_choice",
-    "event_hold", "event_keep", "log", "pin", "progress", "reopen", "repeat", "sitting_delete", "sitting_edit", "skip",
-    "start", "started_at", "step_any_time", "step_waits", "stop", "stuck", "unpin", "unshove",
+    "event_hold", "event_keep", "go_on_without", "log", "pin", "progress", "reopen", "repeat", "sitting_delete",
+    "sitting_edit", "skip", "start", "started_at", "step_any_time", "step_waits", "stop", "stuck", "unpin", "unshove",
 })  # fmt: skip
 
 

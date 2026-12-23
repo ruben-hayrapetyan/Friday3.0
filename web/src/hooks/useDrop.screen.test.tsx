@@ -5,15 +5,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import { describe, expect, it } from "vitest"
 import type { Drag } from "@/components/calendar/useDrag"
 import { SelectionMenu } from "@/components/calendar/SelectionMenu"
-import { Toasts } from "@/components/Toasts"
+import { type Toast, Toasts } from "@/components/Toasts"
 import { ShellProvider, useShell } from "@/shell/ShellContext"
-import { friday, waitForSent } from "@/test/friday"
+import { friday, holdCommand, waitForSent } from "@/test/friday"
 import { toMin } from "@/lib/time"
-import { type Selection, useDrop } from "./useDrop"
+import { pending } from "@/plan/pending"
+import { picks } from "@/plan/picks"
+import { undoLast } from "./useCommand"
+import { moveGroup, type Selection, useDrop } from "./useDrop"
 
 function dayOn(days: number): string {
   const d = new Date()
@@ -21,15 +24,19 @@ function dayOn(days: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
+const over = (client: QueryClient) =>
+  function Page({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={client}>
+        <Toasts>
+          <ShellProvider today={dayOn(0)}>{children}</ShellProvider>
+        </Toasts>
+      </QueryClientProvider>
+    )
+  }
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return (
-    <QueryClientProvider client={client}>
-      <Toasts>
-        <ShellProvider today={dayOn(0)}>{children}</ShellProvider>
-      </Toasts>
-    </QueryClientProvider>
-  )
+  const [Page] = useState(() => over(new QueryClient({ defaultOptions: { queries: { retry: false } } })))
+  return <Page>{children}</Page>
 }
 
 const drag = (more: Partial<Drag>): Drag => ({ kind: "move", start: 0, end: 60, grab: 0, itemId: null, blockKey: null, title: "", locked: false, at: null, over: null, day: null, moved: true, x: 10, y: 20, ...more })
@@ -77,6 +84,60 @@ describe("a drop", () => {
     const day = dayOn(2)
     await act(() => result.current(drag({ kind: "resize", itemId: id, title: "Drop practice: stretch", start: toMin(`${day}T08:00`), end: toMin(`${day}T09:00`), over: "calendar", at: { start: toMin(`${day}T08:00`), end: toMin(`${day}T09:30`) } })))
     expect((await waitForSent("pin")).body).toMatchObject({ id, start: `${day}T08:00`, end: `${day}T09:30` })
+  })
+
+  it("of a block's edge is one change with one Undo (23 Dec, the audit), drawn before Friday answers", async () => {
+    // the task's new length and the pin were two changes: two toasts, and ⌘Z took back only the pin; and the block fell
+    // back to its old size until the first was answered
+    const id = await task("Drop practice: one undo", 60)
+    const day = dayOn(2)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["items"], await friday.q("items"))
+    const { result } = renderHook(() => ({ drop: useDrop(() => {}), undo: () => undoLast(client, toasts) }), { wrapper: over(client) })
+    const toasts = (t: Toast) => void said.push(t.message)
+    const said: string[] = []
+    const held = holdCommand("edit")
+    const key = `T${id}@${day}T08:00`
+    try {
+      await act(async () => void result.current.drop(drag({ kind: "resize", itemId: id, title: "Drop practice: one undo", blockKey: key, start: toMin(`${day}T08:00`), end: toMin(`${day}T09:00`), over: "calendar", at: { start: toMin(`${day}T08:00`), end: toMin(`${day}T10:00`) } })))
+      const drawn = () => pending.apply({ generation: 0, blocks: [{ key, item_id: id, start: `${day}T08:00`, end: `${day}T09:00` }], fixed: [] } as never)
+      await waitFor(() => expect(drawn().blocks[0].end).toBe(`${day}T10:00`), { timeout: 2000 })
+    } finally {
+      held.release()
+      held.restore()
+    }
+    expect((await waitForSent("pin")).body).toMatchObject({ id, end: `${day}T10:00` })
+    await waitFor(async () => expect((await friday.q<{ id: number; duration_min: number }[]>("items")).find((i) => i.id === id)?.duration_min).toBe(120))
+    expect(await screen.findAllByRole("button", { name: "Undo" })).toHaveLength(1)
+    await act(async () => result.current.undo())
+    await waitFor(() => expect(said).toEqual(["Undone"]))
+    const after = await friday.q<{ item: { duration_min: number } }>("item", { id: String(id) })
+    expect(after.item.duration_min).toBe(60)
+  })
+
+  it("of several, one of them refused, says how many went (23 Dec, the audit)", async () => {
+    // "2 due Fri" beside the error for one of them
+    const a = await task("Drop practice: kept", 30)
+    const rows = [{ id: a, title: "Drop practice: kept", length: 30 }, { id: 999_999, title: "Gone", length: 30 }]
+    const { result } = renderHook(() => useDrop(() => {}), { wrapper })
+    const due = dayOn(5)
+    await act(() => result.current(drag({ kind: "row", itemId: a, rows, over: "day", day: due })))
+    expect(await screen.findByText(/^1 of 2 due /)).toBeTruthy()
+    await act(() => result.current(drag({ kind: "row", itemId: a, rows, over: "calendar", at: { start: toMin(`${dayOn(3)}T13:00`), end: toMin(`${dayOn(3)}T13:30`) } })))
+    expect(await screen.findByText(/^Planned 1 of 2 one after another/)).toBeTruthy()
+  })
+
+  it("of a group moved, one of them refused, says how many moved and puts the others' picks back (23 Dec, the audit)", async () => {
+    const day = dayOn(4)
+    const a = await task("Drop practice: moved", 30)
+    const pick = (id: number, at: string, to: string) => ({ key: `T${id}@${day}T${at}`, itemId: id, title: "x", start: `${day}T${at}`, end: `${day}T${to}`, event: false })
+    const list = [pick(a, "15:00", "15:30"), pick(999_999, "11:00", "11:30"), pick(999_998, "10:00", "10:30")]
+    picks.set(list)
+    const said: string[] = []
+    await act(() => moveGroup(new QueryClient(), (t) => void said.push(t.message), list, 60))
+    expect(said.filter((m) => m.startsWith("Moved"))).toEqual([expect.stringMatching(/^Moved 1 of 3 later\./)])
+    expect(picks.get().map((p) => p.start).sort()).toEqual([`${day}T10:00`, `${day}T11:00`, `${day}T16:00`])
+    picks.clear()
   })
 
   it("on a whole day makes it due that day, at the end of it", async () => {

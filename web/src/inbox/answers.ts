@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react"
 import type { Schemas } from "@/api/client"
 
 export interface Answer {
-  s: Schemas["SuggestionOut"]
+  s: Schemas["SuggestionOut"] // as you answered it, your changes in; as it was read, it's in the server's list
   accepted: boolean
   commandId: number | null // null while Friday saves it
   savedAt?: number // when Friday said it had it (ms)
@@ -44,6 +44,22 @@ export function unanswer(id: number): void {
 export function forgetTaken(waiting: Set<number>, all = false): void {
   const kept = all ? [] : answers.filter((r) => r.commandId === null || waiting.has(r.s.id))
   if (kept.length !== answers.length) changed(kept)
+}
+
+// What you've changed in a suggestion's fields and not sent yet, by the suggestion (23 Dec, the audit: kept in its open
+// pane, they went when Friday refused them, with the next one open, or when you looked at another).
+const edits = new Map<number, Record<string, unknown>>()
+
+export const editsOf = (id: number): Record<string, unknown> => edits.get(id) ?? {}
+
+export function keepEdits(id: number, of: Record<string, unknown>): void {
+  edits.set(id, of)
+}
+
+/** Friday has the answer (`id`), or (tests) every one goes. */
+export function forgetEdits(id?: number): void {
+  if (id === undefined) edits.clear()
+  else edits.delete(id)
 }
 
 const subscribe = (tell: () => void) => (listeners.add(tell), () => void listeners.delete(tell))

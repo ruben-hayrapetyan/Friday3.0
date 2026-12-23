@@ -53,4 +53,14 @@ describe("shortcuts", () => {
     expect(press("k", { meta: true, modal: true })).toBeNull()
     expect(press("z", { meta: true, modal: true })).toBeNull()
   })
+
+  it("let Search's own key through when Search is what's open, to close it (23 Dec, the audit)", () => {
+    // Search is a dialog like any other, so its key waited under it: ⌘K again never closed it, as asked on 27 Oct
+    const search = { meta: true, busy: true, modal: true, searching: true } as never
+    expect(press("k", search)).toBe("palette")
+    expect(press("f", search)).toBe("palette")
+    expect(press("z", search)).toBeNull() // every other key waits, as under any dialog
+    expect(press(" ", { modal: true, searching: true } as never)).toBeNull()
+    expect(press("k", { meta: true, busy: true, modal: true, searching: false } as never)).toBeNull()
+  })
 })

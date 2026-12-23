@@ -4,7 +4,7 @@
 import { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
-import { comparisonAnswered, learnAnswered, learnModuleSet, ruleWon, stepAnyTime } from "./instant"
+import { comparisonAnswered, goesOnWithout, learnAnswered, learnModuleSet, ruleWon } from "./instant"
 
 type Learning = Schemas["LearningOut"]
 type Rule = Schemas["RuleOut"]
@@ -79,18 +79,13 @@ describe("a rule let win over another", () => {
   })
 })
 
-describe("a step let go on without the late one", () => {
-  it("leaves the late card's waiting list at once", () => {
-    const status = { decisions: [{ key: "late", kind: "late", title: "", detail: "", items: [{ item_id: 1, title: "Essay", waiting: [{ id: 5, title: "Step 2", why: "after" }, { id: 6, title: "Step 3", why: "after" }] }] }] } as unknown as Status
-    const c = client([[["status"], status]])
-    stepAnyTime(c, { id: 5, any_time: true })
-    const waiting = (c.getQueryData<Status>(["status"])?.decisions?.[0].items?.[0] as unknown as { waiting: { id: number }[] }).waiting
-    expect(waiting.map((w) => w.id)).toEqual([6])
-  })
-  it("back to waiting for it (any_time false) changes nothing until Friday says", () => {
-    const status = { decisions: [{ key: "late", kind: "late", title: "", detail: "", items: [{ item_id: 1, title: "Essay", waiting: [{ id: 5, title: "Step 2", why: "after" }] }] }] } as unknown as Status
-    const c = client([[["status"], status]])
-    stepAnyTime(c, { id: 5, any_time: false })
-    expect(c.getQueryData(["status"])).toEqual(status)
+// 23 Dec, the audit: only the first of them left the list, and only that one went on
+describe("what waits for late work let go on without it", () => {
+  it("leaves its card's waiting list at once, all of it; another's, and what your setting holds back, stay", () => {
+    const wait = (id: number, why: string) => ({ id, title: `Step ${id}`, why })
+    const items = [{ item_id: 1, title: "Essay", waiting: [wait(5, "step"), wait(6, "yours"), wait(7, "short_term")] }, { item_id: 2, title: "Lab", waiting: [wait(8, "step")] }]
+    const c = client([[["status"], { decisions: [{ key: "late", kind: "late", title: "", detail: "", items }] } as unknown as Status]])
+    goesOnWithout(c, { id: 1 })
+    expect(c.getQueryData<Status>(["status"])?.decisions?.[0].items?.map((i) => i.waiting?.map((w) => w.id))).toEqual([[7], [8]])
   })
 })

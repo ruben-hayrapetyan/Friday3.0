@@ -13,12 +13,15 @@ export function noteResponse(response: Response): void {
   for (const listener of listeners) listener()
 }
 
+/** Whether what's shown was kept from before, not just answered. */
+export const isOffline = () => offline
+
 export function useOffline(): boolean {
   return useSyncExternalStore(
     (changed) => {
       listeners.add(changed)
       return () => listeners.delete(changed)
     },
-    () => offline,
+    isOffline,
   )
 }

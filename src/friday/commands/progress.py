@@ -88,9 +88,10 @@ def progress(ctx: Ctx, inp: ProgressInput) -> ItemResult:
 @command("start")  # no replan: the timer is an overlay on the plan, and a replan on every Start split it into pieces
 def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     """Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2).
-    What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full. A tap
-    that came late (`at`) ends it at the tap too (23 Dec, the audit: switched on the phone while the Mac slept, the
-    first task got every hour until the Mac woke, on top of the second's); what was started after the tap goes on."""
+    What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full. Of
+    several being timed, started in place of one (`replaces`), only that one stops. A tap that came late (`at`) ends
+    it at the tap too (23 Dec, the audit: switched on the phone while the Mac slept, the first task got every hour
+    until the Mac woke, on top of the second's); what was started after the tap goes on."""
     item = require_item(ctx, inp.id)
     if item.status != "todo" or item.when == "fixed":
         raise FieldError("id", f"T{inp.id} isn't something to work on now")
@@ -106,7 +107,9 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
         return begun is not None and begun_seconds(timer) > begun
 
     others = [t for t in all_running(ctx) if t["item_id"] != inp.id]
-    beside = others if inp.alongside else [t for t in others if after_the_tap(t)]
+    beside = others
+    if not inp.alongside:
+        beside = [t for t in others if after_the_tap(t) or inp.replaces not in (None, t["item_id"])]
     if len(beside) >= MAX_AT_ONCE:
         raise FieldError("alongside", f"{MAX_AT_ONCE} things are being timed already; stop one first")
     mine = running(ctx, inp.id)

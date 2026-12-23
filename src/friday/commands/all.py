@@ -19,6 +19,7 @@ from friday.commands import (  # noqa: F401
     explain,
     fitting,
     gmail_app,
+    go_on,
     horizon,
     importing,
     inbox,

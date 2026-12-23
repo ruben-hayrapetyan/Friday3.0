@@ -160,6 +160,7 @@ class ProgressInput(Model):
 class StartInput(Model):
     id: int
     alongside: bool = False  # keep what's being timed going too: two things at once (2 Nov)
+    replaces: int | None = None  # of several being timed, the one it's started instead of: only that one stops (23 Dec)
     # when you tapped Start (the phone's, local, to the second when said): a minute or more before the command came (a
     # Mac asleep, iCloud slow), it counts from then; else from now (18 Dec)
     at: str | None = None
@@ -713,6 +714,10 @@ class ReorderInput(Model):
 class StepAnyTimeInput(Model):
     id: int  # a project's step
     any_time: bool  # True: it doesn't wait for the step above it; False: it does, as steps do
+
+
+class GoOnWithoutInput(Model):
+    id: int  # work with no room before its due: what waits for it goes on without it
 
 
 class StepWaitsInput(Model):

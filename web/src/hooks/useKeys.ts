@@ -34,14 +34,15 @@ export interface KeyPress {
   alt: boolean
   busy: boolean // focus is in a text field, a dialog or a control that uses the key itself
   modal?: boolean // something is open over the page (setup, a dialog): even ⌘K waits
+  searching?: boolean // and it's Search alone: its own key closes it (the user, 27 Oct)
   keys?: Partial<Record<string, string>> // the in-app keys you changed (settings.shortcuts.keys)
 }
 
-export function keyAction({ key, keyCode, meta, alt, busy, modal, keys }: KeyPress): KeyAction | null {
-  if (modal) return null // the audit (31 Oct): under setup, Space ran the timer and ⌘K swapped setup for search
+export function keyAction({ key, keyCode, meta, alt, busy, modal, searching, keys }: KeyPress): KeyAction | null {
+  if (modal && !searching) return null // the audit (31 Oct): under setup, Space ran the timer and ⌘K swapped setup for search
   const action = actionOf(keymap(keys), pressed({ key, keyCode, metaKey: meta, altKey: alt }))
   if (action === "palette" || (meta && !alt && key.toLowerCase() === "f")) return "palette" // one search, ⌘F as on a Mac
-  if (busy) return null
+  if (busy || modal) return null
   if (!meta && !alt && FIXED[key]) return FIXED[key]
   return action && !action.startsWith("inbox") ? (action as KeyAction) : null // the Inbox's are its own (InboxPage)
 }
@@ -54,10 +55,14 @@ function busy(target: EventTarget | null, key: string): boolean {
   return (key === " " || key === "Enter") && (target instanceof HTMLButtonElement || target.closest("[role=button]") !== null)
 }
 
-/** Whether something is open over the page that takes the keys: setup, a dialog. */
-function modal(): boolean {
-  return typeof document !== "undefined" && document.querySelector("[aria-modal=true]") !== null
+/** Whether something is open over the page that takes the keys (setup, a dialog), and whether that's Search alone. */
+function over(): { modal: boolean; searching: boolean } {
+  const open = typeof document === "undefined" ? [] : [...document.querySelectorAll("[aria-modal=true]")]
+  return { modal: open.length > 0, searching: open.length === 1 && open[0].hasAttribute("data-search") }
 }
+
+// Held down, only what steps goes on (23 Dec, the audit: holding Space started and stopped the timer over and over).
+const STEPS = new Set<KeyAction>(["earlier", "later", "previous", "next"])
 
 type Kept = { shortcuts?: { keys?: Record<string, string> } } | undefined
 
@@ -78,10 +83,11 @@ export function useKeys(handlers: Partial<Record<KeyAction, () => void>>): void 
   keys.current = useKeymap()
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      const action = keyAction({ key: e.key, keyCode: e.keyCode, meta: e.metaKey || e.ctrlKey, alt: e.altKey, busy: busy(e.target, e.key), modal: modal(), keys: keys.current })
+      const action = keyAction({ key: e.key, keyCode: e.keyCode, meta: e.metaKey || e.ctrlKey, alt: e.altKey, busy: busy(e.target, e.key), ...over(), keys: keys.current })
       const handler = action && current.current[action]
       if (!handler) return
       e.preventDefault()
+      if (e.repeat && !STEPS.has(action)) return
       handler()
     }
     window.addEventListener("keydown", press)
