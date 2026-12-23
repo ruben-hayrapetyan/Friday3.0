@@ -182,10 +182,8 @@ final class Server: ObservableObject {
                 await setUp()
                 return
             }
-            kill(stale, SIGTERM)
-            for _ in 0 ..< 30 where await Self.status() != nil {  // until the port is free, three seconds at most
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+            let port = Self.port  // until it's free, a few seconds at most
+            await Task.detached { PortChoice.stop(stale) { TestUser.isFree(port) } }.value
         }
         guard let launcher else {
             state = .failed(Self.missing)

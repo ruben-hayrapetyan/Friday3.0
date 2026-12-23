@@ -123,7 +123,10 @@ func serverTests() {
         let run = source.components(separatedBy: "func ensureRunning(").last ?? ""
         let says = run.range(of: "state = .starting")?.lowerBound, asks = run.range(of: "await ")?.lowerBound
         check(says != nil && asks != nil && says! < asks!, "before anything is waited for")
-        check(!source.contains("PortChoice.stop("), "a stuck server is stopped off the main thread (PortChoice.room)")
+        // a stuck server is stopped by PortChoice.room; one left over is made to stop, not only asked: one slow to go
+        // answered as it went, was used, and left Friday with no server of its own
+        let stops = source.components(separatedBy: "PortChoice.stop(")
+        check(stops.count == 2 && stops[0].hasSuffix("Task.detached { "), "waited for off the main thread")
     }
 
     test("a command counts as taken only when it's answered 200 (23 Dec)") {
