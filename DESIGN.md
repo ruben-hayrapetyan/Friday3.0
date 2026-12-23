@@ -1298,7 +1298,7 @@ The result is a ranked list of (action, late hours saved, side effects), shown a
 | `rules` | list of {type, name, weight, stage?, scope?, reason?, params} |
 | `templates` | name → ordered steps {title, share, preset?} for projects (Essay: Outline 0.15, Draft 0.5, Revise 0.35; Presentation: Research 0.4, Slides 0.4, Rehearse 0.2). `template_apply` makes a project with one child per step, each after the one before, and every step but the last aims (a soft due, end of day) to be done when its share of the time to the project's due has passed, so an essay is outlined this week rather than in its last three days (M15); `template_save` saves a project's children as one |
 | `paces` | name → dials (Normal, Easy, Push; section 17.6) |
-| `pace` | default "Normal", weekly {} (weekday → pace, every week), switch_stability 0.2 |
+| `pace` | default "Normal", weekly {} (weekday → pace, every week; a pace picked for some dates, the default too, comes before it), switch_stability 0.2 |
 | `energy_map` | 7 × 48 half-hour cells, points per hour (default all 0) |
 | `learn` | weights "suggest" (off / suggest / auto), durations "suggest", energy "suggest" (21.7), drag_weight 3, prior_sd 1, theta_min 0.02, answer_scale 0.05, state_inference "off", state_gate_nats 2, proposals "ask" (off / ask), proposal_from_week 6, proposal_every_weeks 2, proposal_min_gain 0.114, proposal_min_comparisons 40, questions_per_day 3, questions_per_week 15, query_stop_disagreement 0.2 (section 21) |
 | `text` | abbreviations, numbered words, stopwords (section 6.6) |

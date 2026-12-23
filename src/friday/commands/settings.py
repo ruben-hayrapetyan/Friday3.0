@@ -1,6 +1,7 @@
 """Settings and paces (DESIGN §17): settings_set, pace, pace_save, pace_delete, day_override."""
 
 import json
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -18,7 +19,7 @@ from friday.commands.registry import Ctx, command
 from friday.core.dates import day_words, read_date
 from friday.core.db import rows
 from friday.core.items import FieldError
-from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace
+from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace, week_differs
 from friday.core.settings import VIEW_ONLY, SleepDay, check_hhmm, to_json, validate_value
 from friday.core.time import format_utc, parse_utc, to_local, to_utc
 from friday.ingest import local_models
@@ -178,8 +179,10 @@ def pace(ctx: Ctx, inp: PaceInput) -> PaceOut:
     label = pace_label(dials, paces)
     start = start_date(ctx, inp)
     until = end_date(ctx, inp, start)
-    default = ctx.settings["pace"].default
-    after = switch_pace(periods, start, dials, None if label == "Custom" else label, until, default)
+    default, weekly = ctx.settings["pace"].default, ctx.settings["pace"].weekly
+    # the weekly review sends your usual pace for next week as it is: your week's own paces are part of that
+    own_week = weekly if inp.start is None else {}
+    after = switch_pace(periods, start, dials, None if label == "Custom" else label, until, default, own_week)
     write_periods(ctx, after)
     loosen_next_replan(ctx, ctx.settings["pace"].switch_stability)
     return PaceOut(
@@ -187,8 +190,23 @@ def pace(ctx: Ctx, inp: PaceInput) -> PaceOut:
         dials=dials.model_dump(),
         start_date=start.isoformat(),
         end_date=until.isoformat() if until else None,
-        message=pace_message(label, until, default, None if start == ctx.today else start),
+        message=pace_message(label, until, default, None if start == ctx.today else start)
+        if label != default or inp.start is not None
+        else default_message(label, ctx.today, until, default, weekly),
     )
+
+
+def default_message(label: str, today: date, until: date | None, default: str, weekly: Mapping[str, str]) -> str:
+    """Your usual pace picked, with what your week's own paces do: they give way on dates you named, and hold else."""
+    from friday.commands.rules import paces_said  # noqa: PLC0415 (rules saves through this module)
+
+    if week_differs(today, until, weekly, default):
+        span = "today only" if until == today else f"today through {day_words(until or today)}"
+        return f"{label} pace, {span}. Then your week's own paces again."
+    own = {d: p for d, p in weekly.items() if p != default}
+    if until is None and own:
+        return f"{label} pace from today. Your week's own paces still hold: {paces_said(own)}."
+    return pace_message(label, until, default)
 
 
 def start_date(ctx: Ctx, inp: PaceInput) -> date:
