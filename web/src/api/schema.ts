@@ -81,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add an area. */
+        /** Add an area; one you archived comes back, as it was. */
         post: operations["area_add"];
         delete?: never;
         options?: never;
@@ -13318,6 +13318,16 @@ export interface components {
              * @default []
              */
             late_ids?: number[];
+            /**
+             * Late Items
+             * @default []
+             */
+            late_items?: components["schemas"]["LateItem"][];
+            /**
+             * Slipping
+             * @default []
+             */
+            slipping?: components["schemas"]["LateItem"][];
             /**
              * Events
              * @default []
