@@ -61,8 +61,8 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const lookOf = (id: number): TriedLook | undefined =>
     !tried ? undefined : tried.gone.has(id) ? "gone" : tried.made.has(id) ? "made" : tried.changed.has(id) ? "changed" : undefined
   const bringBack = (id: number) => {
-    const at = whatIf.get().changes.findIndex((c) => (c.command === "drop" || c.command === "skip") && (c.input as { id?: number }).id === id)
-    if (at >= 0) whatIf.remove(at)
+    const at = tried?.goneBy.get(id)
+    if (at !== undefined) whatIf.remove(at)
   }
   const retime = useRetime()
   // The block whose card is open, as the plan has it now: what you do in the card leaves it open, showing what changed
