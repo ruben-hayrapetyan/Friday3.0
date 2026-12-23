@@ -20,6 +20,39 @@ afterEach(() => {
   while (undo.length) undo.pop()!()
 })
 
+describe("Tags/Kinds", () => {
+  const names = () => (screen.queryAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).map((t) => t.value)
+  const tagRow = (name: string) => (screen.getAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).find((t) => t.value === name)!.closest(".fr-row") as HTMLElement
+
+  it("deals the tags their paints as one change: one toast, one Undo, and the ones already right left alone", async () => {
+    // a toast for each of them, each undoing one, and only the last three stayed
+    const before = await areas()
+    const tags = before.filter((a) => !a.archived)
+    await friday.c("area_edit", { id: tags[0].id, color: "blue" }) // the first paint dealt
+    for (const t of tags.slice(1)) await friday.c("area_edit", { id: t.id, color: "pink" })
+    const colors = async () => (await areas()).filter((a) => !a.archived).map((a) => a.color)
+    const yours = await colors()
+    const { user, client } = await openFriday("/settings/tags")
+    await waitFor(() => expect(names()).toHaveLength(tags.length))
+    sent.length = 0
+    await user.click(screen.getByRole("button", { name: "Auto-assign colors" }))
+    const toast = await screen.findByText("Colors assigned")
+    expect(screen.queryByText("Saved")).toBeNull()
+    expect(sentAs("area_edit").map((b) => (b as { id: number }).id)).not.toContain(tags[0].id)
+    await waitFor(async () => expect(await colors()).toEqual(["blue", "orange", "green", "violet", "yellow"].slice(0, tags.length)))
+    await user.click(within(toast.parentElement as HTMLElement).getByRole("button", { name: "Undo" }))
+    await waitFor(async () => expect(await colors()).toEqual(yours))
+    // ⌘Z takes all of them back too
+    await answered(client)
+    await user.click(screen.getByRole("button", { name: "Auto-assign colors" }))
+    await waitFor(async () => expect((await colors())[1]).toBe("orange"))
+    await screen.findAllByText("Colors assigned")
+    await user.keyboard("{Meta>}z{/Meta}")
+    await waitFor(async () => expect(await colors()).toEqual(yours))
+    for (const a of before) await friday.c("area_edit", { id: a.id, color: a.color ?? "n" })
+  })
+})
+
 describe("Schedule", () => {
   it("the daily limit's number follows its slider, and a pace's its dial", async () => {
     const { unmount } = await openFriday("/settings/schedule")
@@ -32,4 +65,51 @@ describe("Schedule", () => {
     fireEvent.change(dial, { target: { value: "0.7" } })
     expect(dial.closest("label")!.textContent).toBe("capacity 0.7")
   })
+})
+
+describe("Calendars", () => {
+  const group = (name: string) => screen.findByRole("group", { name: `${name} on your calendar` })
+
+  it("Hide is one change, with one Undo", async () => {
+    // two saves, two toasts: Undo left it hidden and still kept clear, which nobody chose
+    const before = await settings()
+    const { user, client } = await openFriday("/settings/calendars")
+    sent.length = 0
+    await user.click(within(await group("Clubs")).getByRole("button", { name: "Hide" }))
+    expect(await screen.findByText("Hidden until you switch it on under Show")).toBeTruthy()
+    const toast = await screen.findByText("Clubs hidden")
+    expect(screen.queryByText("Saved")).toBeNull()
+    await waitFor(async () => expect((await settings()).busy.calendars.Clubs).toBe(false))
+    await user.click(within(toast.parentElement as HTMLElement).getByRole("button", { name: "Undo" }))
+    await waitFor(async () => {
+      const now = await settings()
+      expect([now.busy, now.calendar_look]).toEqual([before.busy, before.calendar_look])
+    })
+    await answered(client)
+    // ⌘Z the same
+    await user.click(within(await group("Clubs")).getByRole("button", { name: "Hide" }))
+    await waitFor(async () => expect((await settings()).busy.calendars.Clubs).toBe(false))
+    await screen.findAllByText("Clubs hidden")
+    await user.keyboard("{Meta>}z{/Meta}")
+    await waitFor(async () => {
+      const now = await settings()
+      expect([now.busy, now.calendar_look]).toEqual([before.busy, before.calendar_look])
+    })
+  })
+
+  const RealRegExp = globalThis.RegExp
+  /** A browser that can't read (?-i:…) (macOS 14's and 15's WebKit), as ours can. */
+  function olderBrowser() {
+    class Older extends RealRegExp {
+      constructor(pattern: string | RegExp, flags?: string) {
+        if (typeof pattern === "string" && pattern.includes("(?-i:")) throw new SyntaxError("Invalid regular expression: unrecognized character after (?")
+        super(pattern, flags)
+      }
+      static [Symbol.hasInstance](x: unknown) {
+        return x instanceof RealRegExp // a pattern written between slashes is one too
+      }
+    }
+    globalThis.RegExp = Older as unknown as RegExpConstructor
+    undo.push(() => (globalThis.RegExp = RealRegExp))
+  }
 })

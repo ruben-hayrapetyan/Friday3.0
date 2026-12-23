@@ -7,6 +7,7 @@ import { Fragment, useEffect, useRef, useState } from "react"
 import { CalendarName } from "@/components/fr/CalendarName"
 import { Chip, Icon, Menu, MenuChoice, Switch, useMenuClose } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
+import { useTogether } from "./together"
 import { useSettings } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
 import { mergeTargets } from "@/lib/categories"
@@ -95,6 +96,8 @@ export function CalendarsSection() {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const { light } = useLook()
   const save = useCommand("settings_set", { label: () => "Saved" })
+  const quietly = useCommand("settings_set", { quiet: true })
+  const together = useTogether()
   const toCalendar = useCommand("events_to_calendar", { label: (o) => o.result.message ?? "Done" })
   // Every calendar a new event can go to: Google's and the Mac's, each once, the way Friday reads it (lib/calendars.ts).
   const targets = newEventTargets(useCalendars().data ?? [], useMacCalendars().data ?? [])
@@ -136,8 +139,16 @@ export function CalendarsSection() {
                 const shown = !look.toolbar.includes(c.name)
                 const busyNow = counts(c.name, busy)
                 const pick = (to: { shown: boolean; busy: boolean }) => {
-                  if (to.shown !== shown) setLook({ toolbar: to.shown ? look.toolbar.filter((n) => n !== c.name) : [...look.toolbar, c.name] })
-                  if (to.busy !== busyNow) setBusy({ calendars: { ...busy.calendars, [c.name]: to.busy } })
+                  const toolbar = to.shown ? look.toolbar.filter((n) => n !== c.name) : [...look.toolbar, c.name]
+                  const calendars = { ...busy.calendars, [c.name]: to.busy }
+                  if (to.shown === shown || to.busy === busyNow) {
+                    if (to.shown !== shown) setLook({ toolbar })
+                    if (to.busy !== busyNow) setBusy({ calendars })
+                    return
+                  }
+                  // hidden and kept clear are two settings: one choice changing both is one change to undo
+                  const both = [quietly({ key: "calendar_look", value: { ...look, toolbar } }), quietly({ key: "busy", value: { ...busy, calendars } })]
+                  void together(both, to.shown ? `${c.name} shown` : `${c.name} hidden`)
                 }
                 return (
                   <div key={c.id} className="fr-row" style={{ display: "flex", flexWrap: "wrap", gap: "8px 14px", alignItems: "center", padding: "8px 0" }}>

@@ -13,6 +13,7 @@ import { AUTO_PAINTS, hueOf, paintOf, useLook } from "@/theme/LookProvider"
 import { BUFFER_OPTIONS, bufferLabel, useBuffers } from "./buffers"
 import { SectionHead } from "./SettingsPage"
 import { fitHint } from "@/lib/fitHint"
+import { useTogether } from "./together"
 
 // Chroma's paints, and the neutral gray.
 const SWATCHES: { id: string; name: string }[] = [...PIGMENTS.map((p) => ({ id: p.id, name: p.name })), { id: "n", name: "Gray" }]
@@ -24,6 +25,11 @@ export function TagsKinds() {
   const { buffers, set } = useBuffers()
   const add = useCommand("area_add", { label: () => "Tag added" })
   const edit = useCommand("area_edit", { label: () => "Saved" })
+  const paint = useCommand("area_edit", { quiet: true })
+  const together = useTogether()
+  const dealt = (i: number) => AUTO_PAINTS[i % AUTO_PAINTS.length]
+  // one change to undo, and the ones already in their paint left alone
+  const deal = () => together(areas.flatMap((a, i) => (a.color === dealt(i) ? [] : [paint({ id: a.id, color: dealt(i) })])), "Colors assigned")
   const week = useQuery({ queryKey: ["week_review", "settings"], queryFn: () => query("week_review", {}) }).data
   const hours = new Map((week?.areas ?? []).map((a) => [a.area, a.actual_h]))
   return (
@@ -73,7 +79,7 @@ export function TagsKinds() {
           <Icon name="plus" size={15} />
           Add tag
         </button>
-        <button className="btn btn-ghost" onClick={() => areas.forEach((a, i) => edit({ id: a.id, color: AUTO_PAINTS[i % AUTO_PAINTS.length] }))}>
+        <button className="btn btn-ghost" onClick={deal}>
           <Icon name="arrow-counter-clockwise" size={15} />
           Auto-assign colors
         </button>

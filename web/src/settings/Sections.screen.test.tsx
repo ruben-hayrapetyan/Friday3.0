@@ -249,8 +249,11 @@ describe("Tags/Kinds", () => {
     expect((await waitForSent("area_add")).body).toEqual({ name: `Tag ${count + 1}`, color: ["blue", "orange", "green", "violet", "yellow", "pink", "sapgreen", "purple", "graphite"][count % 9] })
     sent.length = 0
     await user.click(screen.getByRole("button", { name: "Auto-assign colors" }))
-    await waitFor(() => expect(sent.filter((s) => s.name === "area_edit").length).toBeGreaterThanOrEqual(count))
+    // one change since 23 Dec, only to the tags not in their paint already: the one just added is (SectionsAudit)
+    await screen.findByText("Colors assigned")
     expect(sent.find((s) => s.name === "area_edit")!.body).toEqual({ id: 2, color: "blue" })
+    const colors = async () => (await friday.q<{ color: string; archived: boolean }[]>("areas")).filter((a) => !a.archived).map((a) => a.color)
+    await waitFor(async () => expect(await colors()).toEqual(["blue", "orange", "green", "violet", "yellow", "pink"].slice(0, count + 1)))
   })
 
   it("puts kinds in priority order and gives a kind a buffer", async () => {
