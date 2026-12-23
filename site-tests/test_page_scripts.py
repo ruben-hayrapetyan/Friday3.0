@@ -167,3 +167,45 @@ def test_copied_is_said_for_a_moment(tmp_path: Path, button: str, words: str) ->
              {"see": "seen.copied.length"}]  # fmt: skip
     passes = [{"body": {"pass": "first-pass"}}]
     assert invite(tmp_path, steps, {"/test/invite": [YOURS], "/test/pass": passes}) == ["Copied", words, 2]
+
+
+# The contact form
+
+
+WRITTEN = {"email": "ana@example.com", "name": "Ana", "message": "A long message.\nWith two lines."}
+
+
+def write(kind: str = "idea") -> list[dict]:
+    typed = [{"type": f'[name="{k}"]', "value": v} for k, v in WRITTEN.items()]
+    return [*typed, {"see": f"($('form.contact').elements.kind.value = '{kind}', null)"}]
+
+
+@pytest.mark.parametrize("clock", [0, 1_000, 1_766_000_000_000, 9_999_999_999_999])
+def test_the_form_sends_how_long_the_page_was_open(tmp_path: Path, clock: int) -> None:
+    """It sent when the page opened by the visitor's clock; the site took that from its own, and a clock ahead of it
+    made the message a bot's: dropped, with "Thanks, it's sent"."""
+    steps = [{"wait": 45_000}, {"submit": "form.contact"}, {"see": "$('[name=\"spent\"]').value"}]
+    spent = run(tmp_path, "contact.html", ["site.js"], steps, clock=clock)[0]
+    assert spent.isdigit() and 45_000 <= int(spent) < 45_100
+    page = (SITE / "contact.html").read_text()
+    assert '<input type="hidden" name="spent" data-spent>' in page and "started" not in page
+
+
+def test_a_message_that_wasnt_sent_yet_is_in_the_form_again(tmp_path: Path) -> None:
+    """ "Not sent yet" leads back to the form, which was empty."""
+    left = run(tmp_path, "contact.html", ["site.js"], [*write(), {"submit": "form.contact"}, {"see": "stored"}])[-1]
+    form = "['email', 'name', 'kind', 'message', 'website'].map((k) => $('form.contact').elements[k].value)"
+    back = run(tmp_path, "contact.html", ["site.js"], [{"see": form}], stored=left)[0]
+    assert back == [WRITTEN["email"], WRITTEN["name"], "idea", WRITTEN["message"], ""]
+    # sent: nothing is kept, so the next message starts empty
+    assert run(tmp_path, "contact-sent.html", ["site.js"], [{"see": "stored"}], stored=left)[0] == {}
+    assert run(tmp_path, "contact-wait.html", ["site.js"], [{"see": "stored"}], stored=left)[0] == left
+    assert run(tmp_path, "contact.html", ["site.js"], [{"see": form}])[0] == ["", "", "problem", "", ""]
+
+
+def test_a_browser_that_keeps_nothing_still_sends(tmp_path: Path) -> None:
+    """Private windows and strict settings refuse the storage: the form works as without it."""
+    for page in ("contact.html", "contact-sent.html", "index.html"):
+        run(tmp_path, page, ["site.js"], [{"see": "1"}], stored=None)
+    steps = [*write(), {"wait": 5000}, {"submit": "form.contact"}, {"see": "$('[name=\"spent\"]').value > 4999"}]
+    assert run(tmp_path, "contact.html", ["site.js"], steps, stored=None)[-1] is True
