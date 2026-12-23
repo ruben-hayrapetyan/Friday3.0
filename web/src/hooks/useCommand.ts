@@ -10,7 +10,7 @@ import { type Toast, useToast } from "@/components/Toasts"
 import { comparisonAnswered, goesOnWithout, learnAnswered, learnModuleSet, ruleWon } from "@/now/instant"
 import { areaAdded, areaEdited, calendarSet, categoryMerged, deleted, eventCategorized, eventChosen, eventOptional, itemEdited, kindAdded, kindRemoved, markedDone, markedOpen, mealEdited, mealEnded, mealLogged, mealRemoved, mealSkipped, mealStarted, napEdited, napEnded, napLogged, napRemoved, napStarted, paceDeleted, paceSaved, paceSet, pinned, progressSet, ruleSet, seriesDeleted, seriesEdited, seriesEnded, seriesResumed, seriesSpaced, seriesStopped, settled, sittingEdited, sittingRemoved, skippedOne, sleepMarked, sleepTapMoved, sleepTapRemoved, timerStarted, timerStopped, unpinned, unshoved, vacationAdded, vacationDeleted, workLogged } from "@/now/instant"
 import { pending } from "@/plan/pending"
-import { type Change, whatIf } from "@/whatif/store"
+import { type Change as Tried, whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
 
 // settings too: a look flipped on the calendar goes back when the server refuses it (audit, 8 Nov); projects and
@@ -292,7 +292,7 @@ export async function runCommand<N extends CommandName>(
 /** What several commands run together did: the ids of what they made, and what What if tried instead. */
 export interface Together {
   ids: number[]
-  staged: Change[]
+  staged: Tried[]
 }
 
 /** Several commands as one change (Claude's proposals, a triage option's steps), in order: in What if, those it
@@ -300,12 +300,11 @@ export interface Together {
  * did, or null when one failed. */
 export async function runTogether(client: QueryClient, toast: (toast: Toast) => void, steps: { command: string; input: unknown }[]): Promise<Together | null> {
   const ids: number[] = []
-  const staged: Change[] = []
+  const staged: Tried[] = []
   try {
     for (const step of steps) {
       if (whatIf.stages(step.command)) {
-        whatIf.stage(step.command, step.input as Record<string, unknown>)
-        staged.push(...whatIf.get().changes.slice(-1))
+        staged.push(whatIf.stage(step.command, step.input as Record<string, unknown>))
         continue
       }
       const held = whatIf.holdsBack(step.command)

@@ -12,19 +12,37 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { query, queryBody, type Schemas } from "@/api/client"
 import { addDays } from "@/lib/time"
+import { asChosen, asKept, type Choice } from "@/plan/choice"
 
 export type Change = Schemas["WhatIfChange"]
 type Plan = Schemas["PlanOut"]
 type Fixed = Plan["fixed"][number]
 type Block = Plan["blocks"][number]
 
-const STAGED = new Set<string>(["add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat"])
+const STAGED = new Set<string>(["add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat", "event_choice", "event_keep"])
+// What you'll do in one event's time: one answer each, so a new one takes the last one's place.
+const CHOICES = new Set(["event_choice", "event_keep"])
 const ID_KEYS = new Set(["id", "item_id", "depends_on_id", "ids"])
 // A whole repeat's `id` is the repeat's own number, never an item's.
 const OF_A_REPEAT = new Set(["series_edit", "series_delete"])
 // What can't be tried is held back while trying, never saved under "Nothing is saved" (23 Dec, the audit). What
-// happened (done, a timer, a meal) isn't a try, and is saved.
-const HELD_BACK = new Set(["vacation_add", "vacation_edit", "vacation_delete"])
+// happened (done, a timer, a meal) isn't a try, and is saved. Each: what it is, and what to do after.
+const A_BREAK = ["a break", "change your breaks"]
+const HELD_BACK: Record<string, string[]> = {
+  vacation_add: A_BREAK,
+  vacation_edit: A_BREAK,
+  vacation_delete: A_BREAK,
+  event_optional: ["making an event optional", "choose whether work may take its time"],
+  event_hold: ["giving an event’s time to a to-do", "pick the to-do"],
+  event_category: ["another category", "change it"],
+  event_calendar: ["moving an event to another calendar", "move it"],
+  series_end: ["another end for a repeat", "change when it ends"],
+  unshove: ["giving kept time back to work", "give it back"],
+  pace: ["another pace", "change your pace"],
+  late_accept: ["leaving work late", "leave it late"],
+  other_way_pick: ["another way to plan the week", "pick it"],
+}
+const REPLACED = /a newer try replaced this one/i // commands/whatif.py REPLACED: stopped by another window's try
 const PLACE = 1000
 export const SPAN_DAYS = 21 // the trial is planned from yesterday this many days on, so moving around the weeks needs no new try
 const SETTLE_MS = 350 // changes made within this of each other are planned once
@@ -83,6 +101,12 @@ function names(c: Change, gone: Set<number>): boolean {
   return found
 }
 
+/** The place of the last choice tried for an event's time; -1, none. */
+function choiceAt(id: number): number {
+  const its = (asStaged("event_choice", { id }).input as { id?: number }).id // one a tried change made, by its placeholder
+  return state.changes.map((c) => CHOICES.has(c.command) && (c.input as { id?: number }).id === its).lastIndexOf(true)
+}
+
 export const whatIf = {
   get: () => state,
   subscribe(listener: () => void) {
@@ -101,10 +125,31 @@ export const whatIf = {
   /** Whether this command is staged rather than sent. */
   stages: (name: string) => state.on && state.here && STAGED.has(name),
   /** Why this command isn't sent while trying, when it can't be tried; null, send it. */
-  holdsBack: (name: string): string | null =>
-    state.on && state.here && HELD_BACK.has(name) ? "What if can’t try a break. Keep or discard what you’re trying, then change your breaks." : null,
-  stage(command: string, input: Record<string, unknown>) {
-    set({ changes: [...state.changes, asStaged(command, input)] })
+  holdsBack: (name: string): string | null => {
+    const held = state.on && state.here ? HELD_BACK[name] : undefined
+    return held ? `What if can’t try ${held[0]}. Keep or discard what you’re trying, then ${held[1]}.` : null
+  },
+  /** Try a change; the change as it's kept here. */
+  stage(command: string, input: Record<string, unknown>): Change {
+    const change = asStaged(command, input)
+    const at = CHOICES.has(command) ? choiceAt(input.id as number) : -1
+    set({ changes: at >= state.keeping && at >= 0 ? state.changes.map((c, i) => (i === at ? change : c)) : [...state.changes, change] })
+    return change
+  },
+  /** What's tried for an event's time: a choice, null for left to Friday, undefined for nothing tried. */
+  triedChoice(id: number): Choice | null | undefined {
+    const c = state.changes[choiceAt(id)]
+    if (!c) return undefined
+    const input = c.input as { choice?: Choice; going?: boolean }
+    return c.command === "event_choice" ? input.choice : input.going === false ? null : "going"
+  },
+  /** An event's choice put back to what it really is: nothing left to try of it. Whether that could be done: not once
+   * it's on its way to being kept. */
+  untryChoice(id: number): boolean {
+    const at = choiceAt(id)
+    if (at < 0 || at < state.keeping) return false
+    whatIf.remove(at)
+    return true
   },
   /** A change put another way: a tried event's drawer saved again, which stays the one change it was. */
   replace(at: number, input: Record<string, unknown>) {
@@ -207,11 +252,15 @@ export function useTrial(today: string) {
   const end = `${addDays(today, SPAN_DAYS)}T00:00`
   const q = useQuery({
     queryKey: ["whatif", changes, start, end],
-    queryFn: () => queryBody("whatif", { changes, start, end, with_hidden: true }), // drawn as the calendar draws (plan/shown.ts)
+    // drawn as the calendar draws (plan/shown.ts); let go once the changes are others, so going back to these asks again
+    // (23 Dec, the audit: taking back a change just tried left "a newer try replaced this one" and nothing on its way)
+    queryFn: ({ signal }) => queryBody("whatif", { changes, start, end, with_hidden: true }, signal),
     enabled: w.on && changes.length > 0,
     placeholderData: keepPreviousData,
     staleTime: Infinity,
-    retry: false,
+    // stopped by another window's try: asked again by itself, each time a while later so one of the two gets done
+    retry: (failed, error) => failed < 4 && REPLACED.test(error.message),
+    retryDelay: (failed) => 2000 * 2 ** failed,
   })
   useEffect(() => {
     if (q.data && !q.isPlaceholderData) whatIf.learned(changes, q.data)
@@ -299,6 +348,11 @@ export function trialView(real: Plan, answer: Schemas["WhatIfOut"] | undefined, 
     const input = c.input as Record<string, unknown>
     const id = typeof input.id === "number" ? (OF_A_REPEAT.has(c.command) ? input.id : shownAs(input.id)) : null
     if ((c.command === "drop" || c.command === "skip") && id !== null) leave(id, i)
+    if (CHOICES.has(c.command) && id !== null) {
+      changed.add(id)
+      const chosen = (f: Fixed) => (c.command === "event_choice" ? asChosen(f, input.choice) : asKept(f, input.going !== false))
+      if (i >= answered) fixed = fixed.map((f) => (f.id === id ? chosen(f) : f))
+    }
     if (c.command === "series_delete") {
       const from = typeof input.from_id === "number" ? (known(input.from_id)?.start ?? "9999") : null // from that time on, or every one still to do
       for (const f of [...real.fixed, ...(was?.fixed ?? [])]) if (f.series_id === id && (from === null ? f.status === "todo" : !!f.start && f.start >= from)) leave(f.id, i)

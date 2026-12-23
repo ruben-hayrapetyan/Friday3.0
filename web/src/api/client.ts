@@ -150,8 +150,8 @@ export async function command<N extends CommandName>(
   return out
 }
 
-export async function queryBody<N extends BodyQueryName>(name: N, body: Json<Body<N>>): Promise<Output<N>> {
-  return inTurn(laneOf(name, body), async () => read(await fetch(`/api/q/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })))
+export async function queryBody<N extends BodyQueryName>(name: N, body: Json<Body<N>>, signal?: AbortSignal): Promise<Output<N>> {
+  return inTurn(laneOf(name, body), async () => read(await fetch(`/api/q/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal })))
 }
 
 export async function query<N extends QueryName>(name: N, params?: QueryParams<N>, signal?: AbortSignal): Promise<Output<N>> {

@@ -28,6 +28,8 @@ import { draftOf, useSeriesPattern } from "@/shell/EventPane"
 import { repeatChoices } from "@/shell/repeats"
 import { useShell } from "@/shell/ShellContext"
 import { StepOf, useProjectOf } from "@/projects/StepOf"
+import { useWhatIf, whatIf } from "@/whatif/store"
+import { CHOOSABLE, type Choice } from "./choice"
 import { Elsewhere } from "./Elsewhere"
 import { kindOf } from "./Pieces"
 import { useSaid } from "./said"
@@ -692,10 +694,6 @@ function CategoryRow({ event }: { event: Item }) {
 type Plan = Schemas["PlanOut"]
 type Flags = Pick<Item, "optional" | "going" | "gives_way_to">
 
-// The events whose card offers the three choices: those that take your time, those you skipped or work through, and
-// those marked free in their calendar (16 Nov, a client's note: free events had none, only "Use this time for a task").
-const CHOOSABLE = new Set(["skipped", "through", "free"])
-
 /** What the plan says of an optional event (gym, climbing club), and when it was read: the newest plan the page has with
  * it, read again as that is (23 Dec, the audit: the first one kept, an older week's, said what was so before). */
 function useOptional(id: number): { flags: Flags; read: number } | null {
@@ -729,22 +727,29 @@ function EventChoice({ event, read }: { event: Item; read: number }) {
   const flags = plan?.flags
   const choose = useCommand("event_choice", { label: (o) => o.result.message })
   const keep = useCommand("event_keep", { label: (o) => o.result.message })
-  type Choice = "going" | "through" | "skip"
   // what you just chose, until the event and the plan's word on it are read again: undone, they say so (23 Dec, the
   // audit: after ⌘Z the card kept the choice you undid, and pressing it again did nothing)
   const chosen = useSaid<Choice | null>(plan ? Math.min(read, plan.read) : read)
-  const said = chosen.shown
+  // while trying What if, what's tried for it: taken out there, the card is as it really is (24 Dec)
+  useWhatIf()
+  const trying = whatIf.stages("event_choice")
+  const tried = trying ? whatIf.triedChoice(event.id) : undefined
+  const said = tried !== undefined ? tried : chosen.shown
   const optional = !!flags?.optional
   const going = optional ? !!flags?.going : true
   const proposed = !going ? (flags?.gives_way_to ?? event.gives_way_to ?? null) : null
   // marked free in its calendar: worked through until you choose
   const was: Choice | null = event.left_out === "skipped" ? "skip" : event.left_out === "through" || event.left_out === "free" || event.holds ? "through" : optional && !going ? null : "going"
+  const really = chosen.shown !== undefined ? chosen.shown : was
   const now = said !== undefined ? said : was
-  const pick = (choice: Choice) => {
+  const pick = (choice: Choice | null) => {
     if (choice === now) return
+    if (trying && choice === really && whatIf.untryChoice(event.id)) return // back to what it is: nothing to try
+    const save = () => (choice === null ? keep({ id: event.id, going: false }) : choose({ id: event.id, choice }))
+    if (trying) return void save()
     // The card stays open on its new choice (12 Nov); refused, it goes back to what it was (the audit, 12 Nov). An
     // optional event (gym) is kept, or Friday's to give again, by the same change, so one undo takes it all back.
-    chosen.say(choice, choose({ id: event.id, choice }))
+    chosen.say(choice, save())
   }
   const line = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: "var(--color-neutral-300)" } as const
   return (
@@ -761,11 +766,11 @@ function EventChoice({ event, read }: { event: Item; read: number }) {
           <span style={{ flex: 1 }}>{proposed ? `Friday would skip it: ${proposed} needs the time.` : "Optional: Friday uses its time only if work needs it."}</span>
         </div>
       )}
-      {now === "going" && optional && !said && (
+      {now === "going" && optional && (!said || tried === "going") && (
         <div style={line}>
           <Icon name="check-circle" size={13} />
           <span style={{ flex: 1 }}>You're going: work keeps off it.</span>
-          <button className="btn btn-ghost" onClick={() => chosen.say(null, keep({ id: event.id, going: false }))} style={{ fontSize: 12 }}>
+          <button className="btn btn-ghost" onClick={() => pick(null)} style={{ fontSize: 12 }}>
             Let Friday decide
           </button>
         </div>

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from friday.commands import whatif
+from friday.commands.whatif import REPLACED
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
 from tests.commands.test_whatif import busy, tried
@@ -82,3 +83,9 @@ def test_an_event_you_tried_adding_can_be_worked_through(app: App) -> None:
     out = tried(app, talk, through)
     assert [c["said"] for c in out["changes"]] == ["Add Talk, Mon 2pm", "Work through Talk, Mon 2pm"]
     assert in_its_time(out, essay)
+
+
+def test_the_page_knows_a_try_another_window_stopped() -> None:
+    """It asks again by itself on those words (web/src/whatif/store.ts), so they can't change here alone."""
+    page = Path(__file__).parents[2] / "web" / "src" / "whatif" / "store.ts"
+    assert f"/{REPLACED}/i" in page.read_text()

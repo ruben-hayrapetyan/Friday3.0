@@ -73,6 +73,7 @@ SAVED_FRESH_MIN = 30  # your saved plan stands for the plan without the changes 
 
 
 # What you'll do about an event: its choice, or whether you go to an optional one
+REPLACED = "a newer try replaced this one"  # the page asks again by itself on these words (whatif/store.ts)
 ANSWERS = {
     "going": "Go to", "through": "Work through", "skip": "Skip", True: "Go to", False: "Let Friday decide on",
 }  # fmt: skip
@@ -123,7 +124,7 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
         stop = np.zeros(1, dtype=np.int64)
         with COUNTING:
             if LATEST.get(who) != mine:
-                raise FieldError("changes", "a newer try replaced this one")
+                raise FieldError("changes", REPLACED)
             STOPS[who] = stop
         try:
             was = without(ctx, before, stop)
@@ -133,7 +134,7 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
                 if STOPS.get(who) is stop:
                     del STOPS[who]
         if stop[0]:
-            raise FieldError("changes", "a newer try replaced this one")
+            raise FieldError("changes", REPLACED)
     shown, again = trial_plan(ctx, changes, after, plan, inp)
     if [t.created for t in again] != [t.created for t in done]:  # something was added meanwhile: ids moved on
         raise FieldError("changes", "your plan changed while Friday tried this; try again")

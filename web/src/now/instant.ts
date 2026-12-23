@@ -7,6 +7,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { nowMin } from "@/hooks/useClock"
 import { fromMin, toMin } from "@/lib/time"
+import { asChosen } from "@/plan/choice"
 import { pending } from "@/plan/pending"
 
 type Plan = Schemas["PlanOut"]
@@ -277,13 +278,7 @@ export function settled(_client: QueryClient, input: { block_key?: string; statu
 export function eventChosen(_client: QueryClient, input: { id?: number; choice?: string } | null): void {
   const id = input?.id
   if (typeof id !== "number") return
-  const said = input?.choice === "skip" ? "skipped" : input?.choice === "through" ? "through" : null
-  const choosable = new Set(["skipped", "through", "free"])
-  pending.add((plan) => ({
-    ...plan,
-    // an optional event (gym) is kept or let go by the same choice, and no longer asks "Skip?" (23 Dec, the audit)
-    fixed: plan.fixed.map((f) => (f.id === id && (said || !f.left_out || choosable.has(f.left_out)) ? { ...f, left_out: said, ...(f.optional ? { going: !said, gives_way_to: null } : {}) } : f)),
-  }))
+  pending.add((plan) => ({ ...plan, fixed: plan.fixed.map((f) => (f.id === id ? asChosen(f, input?.choice) : f)) }))
 }
 
 // Meals & sleep put right after the fact (18 Dec, the audit for "every action instant": each waited for Friday to

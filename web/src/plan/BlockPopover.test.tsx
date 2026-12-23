@@ -8,6 +8,7 @@ import { setDayStart } from "@/lib/dayStart"
 import { never, onePage, refused } from "@/test/onePage"
 import { BlockPopover, sittingSpan } from "./BlockPopover"
 import { useShownPlan } from "./shown"
+import { whatIf } from "@/whatif/store"
 
 const DAY = "2026-12-22"
 const [FROM, TO] = [`${DAY}T00:00`, "2026-12-23T00:00"]
@@ -20,6 +21,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  whatIf.stop()
+  whatIf.here(false)
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -271,5 +274,64 @@ describe("a title with no spaces, a long address", () => {
     await openCard({}, title)
     const card = document.querySelector(".fr-block-card") as HTMLElement
     expect(within(card).getByText(title).style.overflowWrap).toBe("anywhere")
+  })
+})
+
+describe("an event's choice while trying What if", () => {
+  const GYM = { ...EVENT, id: 21, title: "Gym", optional: true, going: true, gives_way_to: null } as unknown as Item
+  const trying = async (event: Item = EVENT) => {
+    const page = await openEvent(event, { whatif_ready: {} })
+    act(() => (whatIf.start(), whatIf.here(true)))
+    return { ...page, tried: () => whatIf.get().changes.map((c) => [c.command, c.input]) }
+  }
+  const press = async (what: HTMLElement) => {
+    fireEvent.click(what)
+    await settle()
+  }
+  it("is tried, not saved, and the card shows it", async () => {
+    const { sent, tried } = await trying()
+    expect(chosen()).toEqual(["I'm going"])
+    await press(choice(/^Skip it/))
+    expect(chosen()).toEqual(["Skip it"])
+    await press(choice(/^Work through it/))
+    expect(chosen()).toEqual(["Work through it"])
+    expect(tried()).toEqual([["event_choice", { id: 20, choice: "through" }]])
+    expect(sent("event_choice")).toEqual([])
+  })
+  it("back to what it really is, there's nothing left to try", async () => {
+    const { sent, tried } = await trying()
+    await press(choice(/^Skip it/))
+    await press(choice(/^I'm going/))
+    expect([chosen(), tried(), sent("event_choice")]).toEqual([["I'm going"], [], []])
+  })
+  it("taken out in the panel or by ⌘Z, the card says what's so", async () => {
+    await trying()
+    await press(choice(/^Skip it/))
+    act(() => whatIf.remove(0))
+    expect(chosen()).toEqual(["I'm going"])
+    await press(choice(/^Work through it/))
+    act(() => void whatIf.undoLast())
+    expect(chosen()).toEqual(["I'm going"])
+  })
+  it("Let Friday decide on an optional event is tried the same way, and yours again when pressed back", async () => {
+    const { sent, tried } = await trying(GYM)
+    await press(screen.getByRole("button", { name: "Let Friday decide" }))
+    expect([chosen(), tried()]).toEqual([[], [["event_keep", { id: 21, going: false }]]])
+    await press(choice(/^I'm going/))
+    expect([chosen(), tried(), sent("event_keep")]).toEqual([["I'm going"], [], []])
+  })
+  it("one Friday decides on, tried as going, can be left to Friday again from the card", async () => {
+    const { tried } = await trying({ ...GYM, going: false, gives_way_to: "Essay" } as unknown as Item)
+    expect(chosen()).toEqual([])
+    await press(choice(/^I'm going/))
+    expect([chosen(), tried()]).toEqual([["I'm going"], [["event_choice", { id: 21, choice: "going" }]]])
+    await press(screen.getByRole("button", { name: "Let Friday decide" }))
+    expect([chosen(), tried()]).toEqual([[], []])
+  })
+  it("What if left, the card is the real event's again", async () => {
+    await trying()
+    await press(choice(/^Skip it/))
+    act(() => whatIf.stop())
+    expect(chosen()).toEqual(["I'm going"])
   })
 })
