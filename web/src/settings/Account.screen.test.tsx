@@ -356,6 +356,42 @@ describe("Updates", () => {
     expect(await screen.findByText("Friday is restarting into it…")).toBeTruthy()
   })
 
+  // 23 Dec, the audit: the test version went in on quitting, after "You keep the version you have"
+  it("tells the Mac app to drop a test version waiting for you to quit, once you stop being a test user", async () => {
+    const post = vi.fn()
+    Object.assign(window, { webkit: { messageHandlers: { friday: { postMessage: post } } } })
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
+    undo.push(() => delete (window as { webkit?: unknown }).webkit)
+    const app = "/Users/alex/Library/Caches/Friday/Friday.app"
+    const waiting: Status = { ...idle(), state: "ready", staged: app, restart: "quit", versions: [version("0.4.0")], test_user: { code: "K7QF-29XM", name: "Ana", known: true } }
+    let status = waiting
+    undo.push(answer("update_status", () => ({ json: status })))
+    undo.push(answer("update_test_leave", () => ((status = idle()), { json: { command_id: null, result: status } })))
+    undo.push(answer("update_test_join", () => ((status = waiting), { json: { command_id: null, result: status } })))
+    const { user } = await openFriday("/settings/updates")
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "atQuit", app }))
+    await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith({ update: "none" }))
+    await user.click(await screen.findByRole("button", { name: "Undo" })) // back: the same version waits again
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith({ update: "atQuit", app }))
+  })
+
+  it("leaves everyone's version waiting when you stop being a test user", async () => {
+    const post = vi.fn()
+    Object.assign(window, { webkit: { messageHandlers: { friday: { postMessage: post } } } })
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 FridayMac/1.0")
+    undo.push(() => delete (window as { webkit?: unknown }).webkit)
+    const app = "/Users/alex/Library/Caches/Friday/Friday.app"
+    let status: Status = { ...idle(), state: "ready", staged: app, restart: "quit", versions: [version("0.4.0")], test_user: { code: "K7QF-29XM", name: "Ana", known: true } }
+    undo.push(answer("update_status", () => ({ json: status })))
+    undo.push(answer("update_test_leave", () => ((status = { ...status, test_user: null }), { json: { command_id: null, result: status } })))
+    const { user } = await openFriday("/settings/updates")
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ update: "atQuit", app }))
+    await user.click(await screen.findByRole("button", { name: "Stop being a test user" }))
+    expect(await screen.findByText("You're no longer a test user. You keep the version you have.")).toBeTruthy()
+    expect(post).not.toHaveBeenCalledWith({ update: "none" })
+  })
+
   // 16 Dec, the owner: everyone's versions end in .0 and test users' in .1, and nobody sees that last number
   it("shows everyone's versions without their last number", async () => {
     const mine = { ...idle(), have: "0.8.0.0", have_shown: "0.8.0", versions: [version("0.8.2.0", {}, "0.8.2"), version("0.8.1.0", {}, "0.8.1")] }

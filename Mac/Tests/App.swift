@@ -251,6 +251,18 @@ func windowTests() {
 }
 
 func saveTests() {
+    test("an update waiting for you to quit is dropped when the page says none is (23 Dec)") {
+        let cache = URL(fileURLWithPath: "/Users/someone/Library/Caches/Friday/updates")
+        let app = URL(fileURLWithPath: "/Users/someone/Library/Caches/Friday/updates/Friday.app")
+        check(Updater.asked(["update": "none"], cache: cache) == .drop, "no longer a test user: it doesn't go in")
+        check(Updater.asked(["update": "atQuit", "app": app.path], cache: cache) == .atQuit(app), "when you quit")
+        check(Updater.asked(["update": "install", "app": app.path], cache: cache) == .install(app), "now")
+        check(Updater.asked(["update": "install", "app": "/tmp/Friday.app"], cache: cache) == nil, "never another app")
+        check(Updater.asked(["update": "install"], cache: cache) == nil && Updater.asked([:], cache: cache) == nil, "nothing said")
+        let source = (try? String(contentsOfFile: "Sources/Updater.swift", encoding: .utf8)) ?? ""
+        check(source.contains("case .drop: atQuit = nil"), "and forgotten")
+    }
+
     test("a backup that couldn't be made isn't saved as one, and yours stays (23 Dec)") {
         let answered = { (status: Int) in
             HTTPURLResponse(url: URL(string: "http://127.0.0.1:1/api/backup")!, statusCode: status, httpVersion: nil, headerFields: nil)!
