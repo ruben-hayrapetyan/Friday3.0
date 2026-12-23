@@ -19,15 +19,16 @@ missing="$(find "$ROOT/current/friday" -name '*.so*' -type f | while read -r f; 
 done)"
 [ -z "$missing" ] || fail "libraries missing: $missing"
 ok "every library found, at the C library this system has"
-"$PY" -c "import numpy, scipy, numba, llvmlite, ortools.linear_solver.pywraplp, cryptography.hazmat.bindings._rust, pydantic_core, rapidfuzz" \
+"$PY" -P -c "import numpy, scipy, numba, llvmlite, ortools.linear_solver.pywraplp, cryptography.hazmat.bindings._rust, pydantic_core, rapidfuzz" \
   || fail "a package Friday needs didn't load"
 ok "Friday's packages load"
 
 ask() { "$PY" "$ROOT/current/ask.py" "$@"; }
-# files of a person's own named like Python's, where systemd starts Friday (23 Dec, the audit: they were run instead)
+# files of a person's own named like Python's, where systemd starts Friday (23 Dec, the audit: they were run instead);
+# and their own Python settings, which a login hands to every service of theirs (the second audit)
 for name in random calendar; do echo 'raise SystemExit("a file of yours was run in place of Python'"'"'s")' > "$HOME/$name.py"; done
 first() {  # starts Friday as systemd would; prints the seconds until it answers
-  (cd "$HOME" && exec "$ROOT/start.sh") >>"$HOME/server.log" 2>&1 &
+  (cd "$HOME" && PYTHONPATH="$HOME" PYTHONHOME=/nowhere exec "$ROOT/start.sh") >>"$HOME/server.log" 2>&1 &
   echo $! > "$HOME/server.pid"
   local start=$SECONDS
   for _ in $(seq 1 480); do [ -n "$(ask status 8765)" ] && { echo $((SECONDS - start)); return 0; }; sleep 0.5; done
@@ -36,7 +37,7 @@ first() {  # starts Friday as systemd would; prints the seconds until it answers
 took="$(first)" || { tail -30 "$HOME/server.log"; fail "Friday didn't answer in 4 minutes"; }
 ok "answered in ${took}s"
 
-"$PY" - <<'PY' || fail "what a person asks"
+"$PY" -P - <<'PY' || fail "what a person asks"
 import json, time, urllib.request
 base = "http://127.0.0.1:8765"
 def q(path, body=None):

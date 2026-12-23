@@ -339,6 +339,33 @@ def test_every_script_starts_fridays_python_away_from_your_own_files() -> None:
     assert [f for f in found if "-P -m friday." not in f[1]] == []
 
 
+OWN = {"PYTHONPATH": "/home/ana/code", "PYTHONHOME": "/home/ana/python"}
+
+
+def test_your_own_python_settings_never_reach_fridays(root: Path, systemd: tuple) -> None:
+    """23 Dec, the second audit: a PYTHONPATH in ~/.profile reaches the service, and a calendar.py on it was run in
+    place of Python's; a PYTHONHOME stops it starting at all. The Mac app leaves both out (Mac/Sources/Server.swift)."""
+    env, *_ = systemd
+    here = root / "versions" / "0.7.7"
+    (here / "run.sh").write_bytes((LINUX / "run.sh").read_bytes())
+    (here / "app.env").write_text("FRIDAY_APP_VERSION=0.7.7\n")
+    says = '#!/bin/sh\nenv | grep "^PYTHON" | sort >> "$FRIDAY_APP_PATH/python-$(basename -- "$1")"\n'
+    (here / "friday" / "python" / "bin" / "python3.12").write_text(says)
+    subprocess.run([root / "start.sh"], env={**env, **OWN}, check=True, timeout=30)
+    for ran in (root / "python-ask.py", root / "python--P"):  # finding its port, and the server
+        assert ran.read_text().split() == ["PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1"], ran.name
+
+
+@pytest.mark.parametrize("script", ["run.sh", "setup.sh", "friday-open"])
+def test_every_script_leaves_them_out_before_it_runs_python(script: str) -> None:
+    """Packages of your own (~/.local/lib/python3.12, what Ubuntu 24.04's pip fills) came before Friday's in its first
+    setup, which only run.sh kept out: an old one there and Friday was never set up."""
+    lines = [line for line in (LINUX / script).read_text().splitlines() if not line.lstrip().startswith("#")]
+    first = next(n for n, line in enumerate(lines) if "ask.py" in line or "-m friday." in line)
+    before = "\n".join(lines[:first])
+    assert "unset PYTHONPATH PYTHONHOME" in before and "PYTHONNOUSERSITE=1" in before
+
+
 def test_setup_clears_what_an_earlier_friday_left_waiting(tmp_path: Path) -> None:
     home, root = tmp_path / "home", tmp_path / "app" / "friday-app"
     root.mkdir(parents=True)

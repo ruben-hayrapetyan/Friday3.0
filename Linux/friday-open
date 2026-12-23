@@ -8,6 +8,8 @@
 #   friday-open --serve                          only starts Friday and waits until it answers; says why if it doesn't
 ROOT="$(cd "$(dirname "$0")" && pwd -P)"
 UNIT="${FRIDAY_UNIT:-friday}"
+unset PYTHONPATH PYTHONHOME  # yours, not Friday's Python's (as run.sh)
+export PYTHONNOUSERSITE=1
 PY="$ROOT/current/friday/python/bin/python3.12"
 WINDOW="$ROOT/current/window/friday-window"
 

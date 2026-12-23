@@ -11,6 +11,8 @@ set -a
 . "$HERE/app.env"
 set +a
 export FRIDAY_APP_HOST=linux FRIDAY_APP_PATH="$ROOT" FRIDAY_UPDATE_DIR="$ROOT/updates"
+# your own Python settings and packages aren't Friday's: a PYTHONPATH in ~/.profile reaches the service too (23 Dec)
+unset PYTHONPATH PYTHONHOME
 export NUMBA_CPU_NAME=generic PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 export NUMBA_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/friday/planner"
 # yours, wherever it is: 8765, or the port it moved to beside another person's Friday or another program (ask.py)

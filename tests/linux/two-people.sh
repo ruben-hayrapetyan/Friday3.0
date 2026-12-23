@@ -14,7 +14,7 @@ as() {  # PERSON COMMAND...: as them, in their own session
 app() { echo "/home/$1/.local/share/friday-app"; }
 port() { cat "$(app "$1")/port"; }
 titles() {  # PERSON: the to-dos in their Friday
-  as "$1" "$(app "$1")/current/friday/python/bin/python3.12" -c 'import json, sys, urllib.request
+  as "$1" "$(app "$1")/current/friday/python/bin/python3.12" -P -c 'import json, sys, urllib.request
 items = json.load(urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/q/items", timeout=30))
 print([i["title"] for i in items])' "$(port "$1")"
 }
@@ -38,7 +38,7 @@ theirs tester "Essay draft" "Lab report" || fail "the first person's to-dos: $(t
 theirs other "Lab report" "Essay draft" || fail "the second person's to-dos: $(titles other)"
 ok "what each adds is in their own"
 
-as other "$(app other)/current/friday/python/bin/python3.12" -c 'from friday.core.linux_app import port_beside
+as other "$(app other)/current/friday/python/bin/python3.12" -P -c 'from friday.core.linux_app import port_beside
 assert port_beside() == 8766, port_beside()' || fail "an assistant of the second person's asks another port"
 ok "an assistant each connects reaches their own"
 

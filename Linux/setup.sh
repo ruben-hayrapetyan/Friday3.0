@@ -95,6 +95,8 @@ systemctl --user daemon-reload
 systemctl --user enable "$UNIT.service" >/dev/null 2>&1
 systemctl --user restart "$UNIT.service"
 
+unset PYTHONPATH PYTHONHOME  # yours, not Friday's Python's (as run.sh)
+export PYTHONNOUSERSITE=1
 PY="$ROOT/current/friday/python/bin/python3.12"
 port() {  # yours: run.sh picks it as Friday starts (ask.py port)
   local kept="${FRIDAY_PORT:-$(cat "$ROOT/port" 2>/dev/null)}"

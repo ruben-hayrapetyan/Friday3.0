@@ -160,6 +160,18 @@ def test_friday_is_waited_for_by_the_clock(computer: Computer) -> None:
     assert 4 <= time.monotonic() - began < 9.5  # asked first (2 s), then 4 s and the try under way
 
 
+def test_your_own_python_settings_never_reach_fridays(computer: Computer) -> None:
+    """23 Dec, the second audit: with PYTHONHOME set, opening Friday never heard it answer; with pip packages of your
+    own its first setup took those."""
+    seen = computer.root / "seen"
+    python = computer.root / "versions/9/friday/python/bin/python3.12"
+    computer.script(python, f'env | grep "^PYTHON" | sort | tr "\\n" " " >> "{seen}"; echo >> "{seen}"; '
+                    'case "$2" in status) echo 7 ;; ready) false ;; esac')  # fmt: skip
+    computer.open("--serve", PYTHONPATH="/home/ana/code", PYTHONHOME="/home/ana/python")
+    assert "python3.12 -P -m friday.server.main init" in computer.said.read_text()
+    assert {line.strip() for line in seen.read_text().splitlines()} == {"PYTHONNOUSERSITE=1"}
+
+
 def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:
     """Moved from 8765 when it started: another person's Friday or another program had it (22 Dec, the review)."""
     computer.script(computer.bin / "systemctl", f'touch "{computer.up}"; echo 8767 > "{computer.root}/port"')
