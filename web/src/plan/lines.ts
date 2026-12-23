@@ -9,6 +9,12 @@ export const PAD = 8 // a tall box's padding, top and bottom (Pieces.tsx box)
 export const TITLE_LINE = 12 * 1.3 // px: the title's size and line height
 export const DETAIL_LINE = 11 * 1.3 // px: the time and location line's
 
+/** The one line of a box `px` tall with no room for more: its letters no taller than the box (24 Dec: a quarter hour,
+ * 10 px, had them at 11.5 px, cut off at the top and the bottom). */
+export function oneLine(px: number): { fontSize: number; lineHeight: string } {
+  return { fontSize: Math.min(11.5, px - 1), lineHeight: `${px < 13 ? px : px - 2}px` }
+}
+
 /** The most lines the title may take in a box `px` tall with `rows` other one-line rows under it (moved from, in an
  * event): what leaves a line for its time. At least one. */
 export function titleLines(px: number, rows = 0): number {

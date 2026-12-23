@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from friday.commands.insights import best_hours
 from tests.commands.helpers import App, new_app
 
 
@@ -148,3 +149,22 @@ def test_two_things_timed_at_once_count_each_as_this_week_does(app: App) -> None
         item = assignment(app, title)
         app.at("2026-10-19T12:00").do("log", id=item, start="2026-10-19T09:00", end="2026-10-19T10:00")
     assert app.do("insights", weeks=4)["hours"] == 2.0
+
+
+def test_the_most_done_is_at_the_darkest_two_hours_of_the_map() -> None:
+    """24 Dec, seen in a browser: "You get the most done on Saturdays, 9am to 11am" under a map darkest on Tuesday from
+    3pm: Saturday held more in all, spread over the day, and its best two hours were named."""
+    hours = list(range(8, 24))
+    grid = [[0] * 16 for _ in range(7)]
+    grid[1][7:9] = [100, 110]  # Tuesday, 3pm to 5pm
+    grid[5] = [60] * 16  # Saturday, some of it in every hour
+    assert best_hours(grid, hours) == "You get the most done on Tuesdays, 3pm to 5pm."
+    grid[5][1:3] = [150, 90]
+    assert best_hours(grid, hours) == "You get the most done on Saturdays, 9am to 11am."
+
+
+def test_an_hour_past_midnight_counts_as_the_evening_before() -> None:
+    hours = [*range(8, 24), 0, 1]
+    grid = [[0] * 18 for _ in range(7)]
+    grid[4][15:17] = [120, 120]  # Friday, 11pm and midnight
+    assert best_hours(grid, hours) == "You get the most done on Fridays, 11pm to 1am."

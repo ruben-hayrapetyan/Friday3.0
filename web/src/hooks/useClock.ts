@@ -6,6 +6,7 @@ import { isOffline } from "@/api/offline"
 import { fromMin, toMin } from "@/lib/time"
 
 let offsetMin = 0
+const ticks = new Set<() => void>() // the clocks on the page
 
 function browserMin(): number {
   const d = new Date()
@@ -15,7 +16,10 @@ function browserMin(): number {
 export function followServer(serverNow: string): void {
   // an answer kept from before says when it was kept (23 Dec, the audit: the now line went back two hours)
   if (isOffline()) return
-  offsetMin = toMin(serverNow) - browserMin()
+  const offset = toMin(serverNow) - browserMin()
+  if (offset === offsetMin) return
+  offsetMin = offset
+  for (const tick of ticks) tick() // at once (24 Dec: another zone's day stayed up to 15 seconds)
 }
 
 export function nowMin(): number {
@@ -25,8 +29,10 @@ export function nowMin(): number {
 export function useClock(): number {
   const [now, setNow] = useState(nowMin)
   useEffect(() => {
-    const timer = setInterval(() => setNow(nowMin()), 15_000)
-    return () => clearInterval(timer)
+    const tick = () => setNow(nowMin())
+    ticks.add(tick)
+    const timer = setInterval(tick, 15_000)
+    return () => (ticks.delete(tick), clearInterval(timer))
   }, [])
   return now
 }
