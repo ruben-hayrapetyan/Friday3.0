@@ -36,6 +36,7 @@ from friday.server.plugins import load_plugins
 
 log = logging.getLogger("friday.worker")
 POLL_S = 0.05
+RETRY_S = 30  # how long after the database couldn't be read or written the plan being made is asked for again
 
 
 def child(pipe: Connection, cancel_buffer: object, plugin_dir: Path) -> None:
@@ -79,6 +80,7 @@ class Supervisor:
         self.due: float | None = None  # when (monotonic) the next solve should start
         self.warm = True
         self.reason = "replan"
+        self.taken = (True, "replan")  # the last request begun, warm and why: asked for again if it's lost
         self.waiters: list[Waiter] = []
         self.job: Job | None = None
         self.stopping = threading.Event()
@@ -125,12 +127,30 @@ class Supervisor:
         while not self.stopping.is_set():
             try:
                 self.step(conn)
-            except Exception:  # the supervisor must outlive any one bad snapshot
+            except Exception as error:  # the supervisor must outlive any one bad snapshot
                 log.exception("worker supervisor")
-                self.job = None
-                self.release(None, sys.maxsize)
-                self.problem(conn, "the planner failed; see the server log")
+                self.recover(conn, error)
         conn.close()
+
+    def recover(self, conn: sqlite3.Connection, error: Exception) -> None:
+        """After a step that failed. Saying so on the page needs the database too: held or full, it failed the same way
+        and ended this thread, and nothing was planned again until Friday restarted (23 Dec, the audit). What was
+        being planned is asked for again a little later when it was the database, which passes; a bad snapshot
+        isn't, until your next change."""
+        self.job = None
+        try:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            self.problem(conn, "the planner failed; see the server log")
+        except Exception:
+            log.exception("the planner's banner")
+        if isinstance(error, sqlite3.OperationalError):
+            warm, reason = self.taken
+            with self.lock:
+                self.warm = self.warm and warm
+                if self.due is None:  # else a newer change asks already, no later than it would have
+                    self.due, self.reason = time.monotonic() + RETRY_S, reason
+        self.release(None, sys.maxsize)
 
     def step(self, conn: sqlite3.Connection) -> None:
         try:
@@ -151,8 +171,11 @@ class Supervisor:
                 if not self.job.cancelled:  # chains stop within 50k steps; the newer snapshot goes next
                     self.job.cancelled = True
                     self.cancel[0] = 1
+                    # one from scratch (the night's) is made from scratch still (23 Dec, the audit: a change meanwhile
+                    # had only a warm one take its place)
+                    self.warm = self.warm and self.job.warm
                 return
-            warm, reason = self.warm, self.reason
+            warm, reason = self.taken = self.warm, self.reason
             self.due, self.warm = None, True
         snapshot = take_snapshot(conn, self.clock(), self.user_id)
         if snapshot.settings["time"].timezone is None or snapshot.settings["sleep"] is None:
