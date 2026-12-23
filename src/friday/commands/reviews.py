@@ -100,11 +100,20 @@ def brief(ctx: Ctx, inp: Empty) -> BriefOut:
     vacation = breaks.on(ctx.today, all_of(ctx))
     if vacation is not None:
         return break_brief(ctx, vacation, fixed)
+    # what's done, or dropped, is neither what matters today nor work still planned (23 Dec, the audit: opened at 11:30,
+    # the brief listed the essay finished at 10)
+    still = rows(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND status = 'todo'", [ctx.user_id])
+    todo = {r["id"] for r in still}
     planned: dict[int, int] = defaultdict(int)
-    for b in today.blocks:  # a task that runs by itself asks only its first quarter hour of you
-        planned[b.item_id] += (
-            UNIT_MIN if b.background else int(parse_utc_local(ctx, b.end) - parse_utc_local(ctx, b.start))
-        )
+    left: dict[int, int] = defaultdict(int)  # of it, from now on
+    for b in today.blocks:
+        if b.item_id not in todo:
+            continue
+        start, end = parse_utc_local(ctx, b.start), parse_utc_local(ctx, b.end)
+        if b.background:  # a task that runs by itself asks only its first quarter hour of you
+            end = start + UNIT_MIN
+        planned[b.item_id] += end - start
+        left[b.item_id] += max(0, end - max(start, ctx.now_utc))
     saved = current_plan(ctx.conn, ctx.user_id)
     slack = json.loads(saved["report"]).get("slack_minutes", {}) if saved else {}
     soon = format_utc(ctx.now_utc + 48 * 60)
@@ -131,8 +140,10 @@ def brief(ctx: Ctx, inp: Empty) -> BriefOut:
             -r.planned_min,
         ),
     )[:5]
-    work = sum(m for i, m in planned.items() if i not in routines)  # lunch isn't work planned either (30 Nov)
-    return told(ctx, rocks, fixed, f"{round(work / 60, 1):g} h of work planned", pace_line(ctx), short_night(ctx))
+    # lunch isn't work planned either (30 Nov)
+    work, ahead = (sum(m for i, m in found.items() if i not in routines) for found in (planned, left))
+    head = f"{round(ahead / 60, 1):g} h of work {'planned' if ahead == work else 'left today'}"
+    return told(ctx, rocks, fixed, head, pace_line(ctx), short_night(ctx))
 
 
 def things_to_do(n: int) -> str:
