@@ -56,7 +56,7 @@ from friday.server import mcp
 from friday.server.auth import actor_of, bearer, user_of, zone_of
 from friday.server.events import Hub
 from friday.server.jobs import JobLoop, backup
-from friday.server.phone import PAIR_PAGE, Tailnet, refusal
+from friday.server.phone import PAIR_PAGE, Tailnet, another_accounts, refusal
 from friday.server.placer import Placer
 from friday.server.plugins import PLUGIN_DIR, load_plugins
 from friday.server.worker import Supervisor, set_problem
@@ -169,6 +169,7 @@ def create_app(
     async def own_address_and_paired(request: Request, call_next: Any) -> Any:
         """Only Friday's own addresses, and from another device only a paired phone (server/phone.py)."""
         client = request.client.host if request.client else None
+        ends = request.client, request.scope.get("server")
 
         def paired() -> bool:
             session, token = request.cookies.get(phones.COOKIE), bearer(request)
@@ -178,7 +179,14 @@ def create_app(
                 return bool(token and agent(conn, 1, token, services.clock()))
 
         refused = await anyio.to_thread.run_sync(
-            lambda: refusal(request.url.path, request.headers.get("host"), client, tailnet.names(), paired)
+            lambda: refusal(
+                request.url.path,
+                request.headers.get("host"),
+                client,
+                tailnet.names(),
+                paired,
+                lambda: another_accounts(*ends),
+            )  # fmt: skip
         )
         if refused is None:
             return await call_next(request)
