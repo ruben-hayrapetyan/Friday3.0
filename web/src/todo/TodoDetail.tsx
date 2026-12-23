@@ -5,10 +5,11 @@ import { useCallback, useState } from "react"
 import { useNavigate } from "react-router"
 import type { Block } from "@/api/client"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
+import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import { useAreas, useItem, useNow, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { clock, dur, weekday, when } from "@/lib/format"
-import { toMin } from "@/lib/time"
+import { fromMin, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { StepOf, useProjectOf } from "@/projects/StepOf"
@@ -64,8 +65,6 @@ function BigTitle({ title, onRename }: { title: string; onRename: (title: string
   )
 }
 
-/** This Mac's clock, "HH:MM". */
-const clockNow = () => new Date().toTimeString().slice(0, 5)
 
 export function TodoDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const { today, select, place, setPlace } = useShell()
@@ -74,6 +73,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const seeOnPlan = (b: Block) => (setPlace({ view: place.view === "month" ? 1 : place.view, first: b.start.slice(0, 10) }), navigate("/"), select(b))
   const { color } = useLook()
   const detail = useItem(id).data
+  const minute = useClock()
   const now = useNow().data
   const status = useStatus().data
   const other = otherTimed(status, id)
@@ -183,7 +183,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             <div style={{ height: "100%", width: `${p.pct}%`, background: color(item.area, item.preset) }} />
           </div>
         </div>
-        {logging && <LogWork itemId={item.id} title={item.title} today={today} now={clockNow()} onDone={() => setLogging(false)} />}
+        {logging && <LogWork itemId={item.id} title={item.title} today={today} now={fromMin(minute)} onDone={() => setLogging(false)} />}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "96px minmax(0,1fr)", gap: "12px 14px", alignItems: "center" }}>
         <span className="fr-kicker">Tag</span>
