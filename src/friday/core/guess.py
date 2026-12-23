@@ -69,6 +69,14 @@ def guess_preset(title: str, presets: Container[str]) -> str | None:
     return found if found is not None and found in presets else None
 
 
+def kind_there(kind: str, presets: Container[str]) -> str:
+    """A kind Friday means to give, or the nearest you have once you've deleted it (the audit, 23 Dec: with Errand
+    deleted no undated to-do could be added). Assignment can't be deleted: calendars and mail are read into it."""
+    # an open-ended one is done over many sittings, so not a Task, which is one
+    near = ("Goal", "Project") if kind == "Side project" else ("Task", "Errand", "Chore")
+    return next((k for k in (kind, *near, "Assignment") if k in presets), kind)
+
+
 def fallback_kind(title: str, dated: bool, presets: Container[str], school: bool = True) -> str:
     """A to-do's kind when its title names none Friday knows (C97): schoolwork only when it says so (a course code,
     for a student), else a plain Task when it's dated, an Errand when not. Kinds you deleted fall back as before."""
@@ -76,7 +84,7 @@ def fallback_kind(title: str, dated: bool, presets: Container[str], school: bool
         return "Assignment"
     if dated and "Task" in presets:
         return "Task"
-    return "Assignment" if dated and "Assignment" in presets else "Errand"
+    return "Assignment" if dated and "Assignment" in presets else kind_there("Errand", presets)
 
 
 def course_of(title: str) -> str | None:

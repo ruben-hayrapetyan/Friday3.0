@@ -51,7 +51,7 @@ from friday.commands.series_days import move_from, moves_day
 from friday.commands.settings import write_setting
 from friday.commands.timer import stop_timer
 from friday.core.db import one, rows
-from friday.core.guess import course_of, fallback_kind, guess_preset
+from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
 from friday.core.items import FieldError, Item, amount_units, apply_preset, validate, with_defaults, would_create_cycle
 from friday.core.presets import in_use
 from friday.core.quickadd import parse
@@ -85,7 +85,8 @@ def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     if given.get("parent_id") is not None and inp.preset is None and (kind := step_kind(ctx, int(given["parent_id"]))):
         # an Errand is what a loose to-do with no due falls back to; a dated one is a Task, as before (C97)
         undated = not given.get("due") and not given.get("start")
-        fallback = given.get("preset") == "Errand" or (given.get("preset") is None and undated)
+        loose = (None, kind_there("Errand", ctx.settings["presets"]))
+        fallback = given.get("preset") == "Errand" or (given.get("preset") in loose and undated)
         if fallback and not named_kind(ctx, str(given.get("title"))):
             given["preset"] = kind
     given = exact_length(ctx, with_guesses(ctx, given))
@@ -156,11 +157,6 @@ def with_guesses(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
         guessed = guess_preset(title, in_use(ctx.settings["presets"], ctx.settings["school"]))
         if guessed:
             out["preset"] = guessed
-    # "PS 3" with no due date yet is still a problem set, just not a deadline: guessed, or the kind of the section it
-    # was added in (28 Oct: an assignment added with no due date was refused, "a hard deadline needs a due time").
-    kind = ctx.settings["presets"].get(out.get("preset") or "")
-    if kind is not None and kind.firmness == "hard" and not out.get("due") and not out.get("firmness"):
-        out["firmness"] = "none"
     if not out.get("area"):
         course = course_of(title)
         if course:

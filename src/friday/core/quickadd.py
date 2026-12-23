@@ -21,7 +21,7 @@ from friday.core.dates import (
     read_moment,
     time_start,
 )
-from friday.core.guess import fallback_kind, guess_preset
+from friday.core.guess import fallback_kind, guess_preset, kind_there
 from friday.core.recurrence import RRULE_DAYS, read_repeat
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, clock_time, format_local, local_midnight
@@ -505,9 +505,8 @@ class Parser:
         sized = "length_min" in self.fields or "elastic_min" in self.fields
         windowed = sized and self.range_as_window()
         if "preset" not in self.fields:
-            self.fields["preset"] = (
-                "Errand" if windowed and not MEAL.search(self.fields["title"]) else self.inferred_preset()
-            )
+            guessed = "Errand" if windowed and not MEAL.search(self.fields["title"]) else self.inferred_preset()
+            self.fields["preset"] = kind_there(guessed, self.presets) if self.presets else guessed
         if self.fields["preset"] in FLEXIBLE_KINDS:
             self.range_as_window()
         if self.fields["preset"] == "Routine" and "rrule" in self.fields and "due_local" not in self.fields:

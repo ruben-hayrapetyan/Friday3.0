@@ -13,7 +13,7 @@ from friday.commands.registry import Ctx
 from friday.core import steps
 from friday.core.calendars import event_key, is_filtered, left_out, nearest_pigment
 from friday.core.db import one, rows
-from friday.core.guess import fallback_kind
+from friday.core.guess import fallback_kind, kind_there
 from friday.core.items import FieldError, Item, apply_preset, validate, with_defaults
 from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
@@ -108,9 +108,9 @@ def inferred_preset(values: dict[str, Any], presets: Container[str] = (), school
     if values.get("start_utc"):
         return "Event"
     if values.get("certainty") == "tentative":
-        return "Maybe"
+        return kind_there("Maybe", presets)
     if values.get("amount") == "open":
-        return "Side project"
+        return kind_there("Side project", presets)
     return fallback_kind(str(values.get("title") or ""), bool(values.get("due_utc")), presets, school)
 
 
@@ -118,6 +118,10 @@ def new_item(ctx: Ctx, values: dict[str, Any]) -> Item:
     """An item from given values over its preset's defaults, validated."""
     preset = values.get("preset") or inferred_preset(values, ctx.settings["presets"], ctx.settings["school"])
     defaults = ctx.settings["presets"][preset].model_dump(exclude_none=True)
+    # "PS 3" with no due date yet is still a problem set, just not a deadline: guessed, or the kind of the section it
+    # was added in (28 Oct: an assignment added with no due date was refused, "a hard deadline needs a due time").
+    if not values.get("due_utc") and defaults.get("firmness") == "hard":
+        defaults["firmness"] = "none"
     item = with_defaults(Item(**apply_preset(values | {"preset": preset}, defaults)))
     if item.when == "fixed" and item.event_kind is None:
         item.event_kind = "other"
