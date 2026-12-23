@@ -1,5 +1,6 @@
-// The Google card atop Repeating (v22): repeating events found in your calendars, each to come in as one repeat
-// with a tag and a kind you pick. "Not now" hides the card on this device until another repeating event turns up.
+// The card atop Repeating (v22): repeating events found in your calendars (Google's, the Mac's, a link's), each to come
+// in as one repeat with a tag and a kind you pick. "Not now" hides the card on this device until another repeating
+// event turns up.
 
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
@@ -7,6 +8,7 @@ import { query, type Schemas } from "@/api/client"
 import { Box, Icon, Menu } from "@/components/fr/controls"
 import { useAreas, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { useOnce } from "./Held"
 
 type Found = Schemas["RepeatFound"]
 interface Pick {
@@ -33,6 +35,7 @@ export function RepeatImport() {
   const [picks, setPicks] = useState<Record<string, Pick>>({})
   const [hidden, setHidden] = useState(hiddenSet)
   const run = useCommand("repeats_import", { label: (o) => o.result.message ?? "Imported" })
+  const [busy, once] = useOnce() // pressed twice, the second found nothing waiting and said so (23 Dec, the audit)
   const key = found.map((f) => f.batch).join(",")
   if (!found.length || hidden === key) return null
   const pickOf = (f: Found): Pick => picks[f.batch] ?? { on: true, area: f.tag ?? "", kind: f.kind }
@@ -45,15 +48,16 @@ export function RepeatImport() {
     }
     setHidden(key)
   }
+  // the tag shown is the one it gets; "" is No tag, picked over one, which null let Friday tag again (23 Dec, the audit)
   const importChosen = () =>
-    run({ repeats: chosen.map((f) => ({ batch: f.batch, area: pickOf(f).area || null, kind: pickOf(f).kind === f.kind ? null : pickOf(f).kind })) })
+    once(() => run({ repeats: chosen.map((f) => ({ batch: f.batch, area: pickOf(f).area || (f.tag ? "" : null), kind: pickOf(f).kind === f.kind ? null : pickOf(f).kind })) }))
   return (
     <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 4, padding: "16px 18px", marginBottom: 24, borderRadius: "var(--radius-lg)" }}>
       <div style={{ display: "flex", gap: 12, alignItems: "center", paddingBottom: 8 }}>
-        <Icon name="google-logo" size={20} />
+        <Icon name="calendar-dots" size={20} />
         <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
           <span style={{ fontWeight: 500 }}>
-            {found.length} repeating {found.length === 1 ? "event" : "events"} in your Google calendars
+            {found.length} repeating {found.length === 1 ? "event" : "events"} in your calendars
           </span>
           <span style={{ fontSize: 12, color: "var(--color-neutral-500)" }}>Each series comes in as one repeat. Pick its tag and kind.</span>
         </span>
@@ -65,8 +69,8 @@ export function RepeatImport() {
         <button className="btn btn-ghost" onClick={notNow}>
           Not now
         </button>
-        <button className="btn btn-primary" onClick={importChosen} disabled={!chosen.length}>
-          Import {chosen.length === found.length ? (found.length === 1 ? "it" : `all ${found.length}`) : chosen.length}
+        <button className="btn btn-primary" onClick={importChosen} disabled={!chosen.length || busy}>
+          {busy ? "Importing…" : `Import ${chosen.length === found.length ? (found.length === 1 ? "it" : `all ${found.length}`) : chosen.length}`}
         </button>
       </div>
     </div>

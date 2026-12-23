@@ -327,7 +327,7 @@ def apply(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int |
     if before:
         exam = find_item(ctx, before)
         fields["before"] = [exam] if exam else []
-    if not fields.get("area"):  # "CS 2110 A5" goes under the CS 2110 tag, once there is one
+    if fields.get("area") is None:  # "CS 2110 A5" goes under the CS 2110 tag, once there is one; "" is No tag, picked
         tags = list(area_names(ctx.conn, ctx.user_id).values())
         found = course_tag(str(fields.get("title", "")), tags)
         fields["area"] = found if found in tags else None

@@ -222,6 +222,48 @@ describe("Repeating", () => {
     { batch: "b2", title: "Run club", pattern: "Every Saturday, 9am", calendar: "Clubs", count: 5, kind: "Event", tag: null },
   ]
 
+  it("offers what your calendars repeat, whichever they're from, and brings it in once", async () => {
+    // "in your Google calendars", with its logo, for a Mac's; and Import pressed twice ended in an error
+    undo.push(answer("calendar_repeats", () => ({ json: found })))
+    undo.push(answer("repeats_import", () => done({ message: "Imported 2 repeats" })))
+    const held = holdCommand("repeats_import")
+    undo.push(held.restore)
+    const { user } = await openFriday("/settings/repeating")
+    const card = (await screen.findByText("2 repeating events in your calendars")).closest(".fr-well") as HTMLElement
+    expect(card.innerHTML).not.toMatch(/google/i)
+    sent.length = 0
+    await user.click(screen.getByRole("button", { name: "Import all 2" }))
+    const busy = (await screen.findByRole("button", { name: "Importing…" })) as HTMLButtonElement
+    expect(busy.disabled).toBe(true)
+    await user.click(busy)
+    held.release()
+    await screen.findByRole("button", { name: "Import all 2" })
+    expect(sentAs("repeats_import")).toHaveLength(1)
+    // a tag left as it's shown is sent all the same: a course's may not be there yet, and is made by being named
+    expect(sentAs("repeats_import")[0]).toEqual({ repeats: [{ batch: "b1", area: "BIO 1010", kind: null }, { batch: "b2", area: null, kind: null }] })
+  })
+
+  it("No tag picked is said; one that had none leaves it to Friday", async () => {
+    undo.push(answer("calendar_repeats", () => ({ json: found })))
+    undo.push(answer("repeats_import", () => done({ message: "Imported 2 repeats" })))
+    const { user } = await openFriday("/settings/repeating")
+    await user.click(await screen.findByRole("button", { name: "Tag for Bio study group" }))
+    await user.click(screen.getByRole("option", { name: "No tag" }))
+    await user.click(screen.getByRole("button", { name: "Import all 2" }))
+    expect((await waitForSent("repeats_import")).body).toEqual({ repeats: [{ batch: "b1", area: "", kind: null }, { batch: "b2", area: null, kind: null }] })
+  })
+
+  it("No tag picked in the Inbox is said too", async () => {
+    undo.push(answer("calendar_repeats", () => ({ json: found })))
+    undo.push(answer("repeats_import", () => done({ message: "Imported 1 repeat" })))
+    const { user } = await openFriday("/inbox")
+    await user.click((await screen.findAllByText("Bio study group"))[0])
+    await user.click(await screen.findByRole("button", { name: "Tag for Bio study group" }))
+    await user.click(screen.getByRole("option", { name: "No tag" }))
+    await user.click(screen.getByRole("button", { name: "I go: plan around it" }))
+    expect((await waitForSent("repeats_import")).body).toEqual({ repeats: [{ batch: "b1", area: "", kind: null }] })
+  })
+
   it("Never picked for one that has no end sends nothing", async () => {
     // it was sent, and on a calendar Friday writes to it took off the end the calendar had
     const { user } = await openFriday("/settings/repeating")
