@@ -50,7 +50,6 @@ from friday.core import problems
 from friday.core.db import connect
 from friday.core.items import FieldError
 from friday.integrations import sync as integrations
-from friday.notify import webhooks
 from friday.planner.store import generation, load_settings
 from friday.server import mcp
 from friday.server.auth import actor_of, bearer, user_of, zone_of
@@ -398,8 +397,6 @@ def execute(
                     logging.getLogger("friday.server").exception("quick placement after %s", spec.name)
     if not out.preview and not out.repeated and spec.logged:
         announce(services, spec, out, settings["planner"].debounce_s)
-        if spec.name == "done":
-            webhooks.fire(settings["webhooks"], "item.done", out.result)
     return out
 
 

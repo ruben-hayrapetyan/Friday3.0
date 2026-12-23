@@ -392,6 +392,13 @@ def run_in_transaction(
     out = CommandResult(command_id=command_id, result=result, provisional=ghosts, generation=made)
     out._placing = placing
     return out
+    if spec.name != "undo":  # what's done again by taking back a change was told when it was first done
+        from friday.commands.telling import tell_done  # noqa: PLC0415 (it reads items by this module)
+
+        try:
+            tell_done(ctx)
+        except Exception:  # the change is saved: said as done, not as failed
+            log.exception("telling what %s finished", spec.name)
 
 
 def tried[T](
