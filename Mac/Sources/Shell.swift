@@ -102,22 +102,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// "Open at Login", via the system's login item service: on once for the copy in Applications.
-enum LoginItem {
-    static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
-
-    static func set(_ enabled: Bool) {
-        try? enabled ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-    }
-
-    static func enableOnFirstLaunch() {
-        let key = "loginItemConfigured"
-        guard !UserDefaults.standard.bool(forKey: key), Bundle.main.bundleURL.path.hasPrefix("/Applications/") else { return }
-        UserDefaults.standard.set(true, forKey: key)
-        if !isEnabled { try? SMAppService.mainApp.register() }
-    }
-}
-
 @main
 struct FridayShell: App {
     static let windowID = "friday"
@@ -202,6 +186,7 @@ struct MacSettings: View {
         Form {
             if TestUser.isTest {
                 Text("Friday Test leaves the shortcuts from any app and opening at login to your Friday, and never changes a "
+    @State private var whyNot: String?  // what kept Open at login as it was
                      + "real calendar: this Mac's and Google's are only read. It doesn't read this Mac's calendars "
                      + "unless you switch them on below.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -215,7 +200,8 @@ struct MacSettings: View {
             Text("Choose which ones Friday reads in Settings → Calendars. Takes effect the next time Friday opens.")
                 .font(.caption).foregroundStyle(.secondary)
             if !TestUser.isTest {
-                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { LoginItem.set($0); opensAtLogin = LoginItem.isEnabled }))
+                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { whyNot = LoginItem.set($0); opensAtLogin = LoginItem.isEnabled }))
+                if let whyNot { Text(whyNot).font(.caption).foregroundStyle(.secondary) }
             }
             HStack {
                 TextField("fridayd", text: $fridaydPath, prompt: Text(Server.shared.executable?.path ?? "~/.local/bin/fridayd"))

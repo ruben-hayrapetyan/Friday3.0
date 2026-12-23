@@ -1794,6 +1794,7 @@ calendarTests()
 planCalendarTests()
 reminderAndThingsTests()
 tellingTests()
+appTests()
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

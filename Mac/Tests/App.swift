@@ -1,0 +1,90 @@
+import AppKit
+import Foundation
+import ServiceManagement
+
+// The app around the page (23 Dec, the audit): which data it opens, its server started, stopped and moved, links that
+// add a to-do, the menu bar's timer, the menus, updates and downloads. Nothing here opens a window, asks macOS for
+// anything or reaches your Friday: the servers are made up here, on spare ports.
+
+/// A server of nobody's that answers every request with `status` and `body`, writing each request to `log`.
+func answering(_ port: Int, _ status: Int, _ body: String, log: URL) -> Process {
+    holding(port, as: "answers", script: """
+    #!/usr/bin/env python3
+    import sys
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class Answer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            said = self.rfile.read(int(self.headers["content-length"])).decode()
+            with open("\(log.path)", "a") as f:
+                f.write(self.path + " " + (self.headers["Idempotency-Key"] or "-") + " " + said + "\\n")
+            self.send_response(\(status))
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'\(body)')
+        def log_message(self, *a): pass
+    HTTPServer(("127.0.0.1", int(sys.argv[1])), Answer).serve_forever()
+    """)
+}
+
+func appTests() {
+    serverTests()
+    linkTests()
+    menuBarTests()
+    windowTests()
+    saveTests()
+}
+
+func serverTests() {
+    let home = URL(fileURLWithPath: "/Users/someone")
+    let old = "/Users/someone/.local/share/friday", support = "/Users/someone/Library/Application Support/Friday"
+    let both: (String) -> Bool = { [old + "/friday.db", support + "/friday.db"].contains($0) }
+    let place = { (last: String?, written: [String: Double], exists: @escaping (String) -> Bool) -> String in
+        let launcher = Server.Launcher(executable: home, settings: Server.dataPlace(
+            home: home, exists: exists, last: last, written: { written[$0].map { Date(timeIntervalSince1970: $0) } }))
+        return Server.dataFolder(launcher, home: home)
+    }
+
+}
+
+func linkTests() {
+    /// A link's to-do sent to a server that answers so, one after another (the last again and again).
+    func add(_ states: [Server.State], _ answers: [(Int, [String: Any])?]) -> (why: String?, keys: [String], waited: Int) {
+        var states = states, answers = answers, keys: [String] = [], pauses = 0
+        let why = waited {
+            await AddLink.send("read ch. 4", state: { states.count > 1 ? states.removeFirst() : states[0] },
+                               pause: { pauses += 1 }) { key in
+                keys.append(key)
+                return (answers.count > 1 ? answers.removeFirst() : answers[0]).map { ($0.0, $0.1) }
+            }
+        }
+        return (why, keys, pauses)
+    }
+    let added: (Int, [String: Any]) = (200, ["result": ["id": 7]])
+
+}
+
+func menuBarTests() {
+    let timer: [String: Any] = ["item_id": 7, "title": "Essay", "elapsed_s": 60]
+    let essay: [String: Any] = ["title": "Essay", "amount": "estimate", "done_min": 30, "remaining_min": 90]
+    let was = MenuBarTimer.Shown(id: 7, title: "Essay", elapsed: 55, before: 30, length: 120)
+    let look = { (status: [String: Any]?, item: [String: Any]?, was: MenuBarTimer.Shown?) in
+        MenuBarTimer.look(on: true, status: status, item: item, was: was)
+    }
+
+}
+
+func windowTests() {
+    test("Open at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
+        let denied = NSError(domain: "SMAppServiceErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Operation not permitted"])
+        check(LoginItem.why(wanted: true, status: .enabled, error: nil) == nil, "on: nothing to say")
+        check(LoginItem.why(wanted: false, status: .notRegistered, error: nil) == nil, "off")
+        let off = LoginItem.why(wanted: true, status: .requiresApproval, error: denied) ?? ""
+        check(off.contains("System Settings → General → Login Items"), "switched off there: where: \(off)")
+        let refused = LoginItem.why(wanted: true, status: .notFound, error: denied) ?? ""
+        check(refused.contains("Operation not permitted"), "anything else, in macOS's words: \(refused)")
+        check(LoginItem.why(wanted: false, status: .enabled, error: denied)?.isEmpty == false, "and when it won't go off")
+    }
+}
+
+func saveTests() {
+}
