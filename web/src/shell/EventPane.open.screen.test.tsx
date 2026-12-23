@@ -123,3 +123,20 @@ describe("an event on a calendar", () => {
     expect(await screen.findByText("Notes stay in Friday.")).toBeTruthy()
   })
 })
+
+describe("a new to-do asked for with an event open", () => {
+  it("opens the list ready to type, and what was being written comes back after it", async () => {
+    await event("Under the list")
+    const { user } = await openFriday("/")
+    await openEvent(user, "Under the list")
+    await user.type(field("Notes"), "half a note")
+    ;(document.activeElement as HTMLElement).blur()
+    await user.keyboard("n")
+    await waitFor(() => expect(listed()).toBe(true))
+    await waitFor(() => expect((document.activeElement as HTMLInputElement).placeholder).toBe("Add a to-do"))
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    expect(field("Notes").value).toBe("half a note")
+    await user.click(screen.getByRole("button", { name: "To-do list" }))
+    await waitFor(() => expect(listed()).toBe(true))
+  })
+})

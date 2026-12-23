@@ -3,6 +3,7 @@
 
 import { createContext, type Dispatch, type ReactNode, type SetStateAction, useCallback, useContext, useMemo, useState } from "react"
 import type { Block, Schemas } from "@/api/client"
+import { unsaved } from "./eventDraft"
 import { drawerOver, type Layout, layoutFor, useWindowWidth } from "./layout"
 
 export type Pop = "shove" | "pace" | null
@@ -47,7 +48,7 @@ interface Shell {
   setPop: (pop: Pop) => void
   selected: Block | null
   select: (block: Block | null) => void
-  drawer: boolean
+  drawer: boolean // the to-do list is showing: an event open takes its place
   setDrawer: (open: boolean) => void
   dialog: Dialog
   setDialog: (dialog: Dialog) => void
@@ -96,11 +97,23 @@ function loadWidth(): number {
 export function ShellProvider({ today, children }: { today: string; children: ReactNode }) {
   const [pop, setPop] = useState<Pop>(null)
   const [selected, select] = useState<Block | null>(null)
-  const [drawer, setDrawer] = useState(false)
+  const [list, setList] = useState(false)
   const [dialog, showDialog] = useState<Dialog>(null)
   const [place, setPlace] = useState<CalendarPlace>({ view: 7, first: null })
   const [agendaDay, setAgendaDay] = useState<string | null>(null)
   const [event, setEvent] = useState<EventDraft | null>(null)
+  const [aside, setAside] = useState<EventDraft | null>(null) // one you were writing when you asked for the list
+  // The drawer holds one thing: an event opened covers the list, and the list asked for takes the event's place (23
+  // Dec, the audit: N, T and the button did nothing you could see). What you were writing is back when it closes.
+  const drawer = list && !event
+  const setDrawer = useCallback(
+    (open: boolean) => {
+      setList(open)
+      if (open && event) (setAside(unsaved(event) ? event : null), setEvent(null))
+      if (!open && aside) (setEvent(aside), setAside(null))
+    },
+    [event, aside],
+  )
   const [way, setWay] = useState<Schemas["OtherWay"] | null>(null)
   const [ask, setAsk] = useState<{ text: string; purpose: "anything" | "rule"; now?: boolean } | null>(null)
   const askClaude = useCallback((text = "", purpose: "anything" | "rule" = "anything", now = false) => {
@@ -136,7 +149,7 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   const over = drawerOver(layout, drawerWidth)
   const value = useMemo(
     () => ({ today, pop, setPop, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
-    [today, pop, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit],
+    [today, pop, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setDrawer],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
