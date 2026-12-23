@@ -100,6 +100,9 @@ enum Lists {
         var showsOverdue = false
     }
 
+    /// A break day's list with nothing on it, as the Mac's (BreakDay.tsx): any day's, not only today's (23 Dec, the audit).
+    static func breakEmpty(_ v: Snapshot.Break) -> String { v.mode == "off" ? "Off: nothing to do." : "Nothing to do." }
+
     /// Add a to-do's text as it changes from `was` to `now`: what the field says then, and whether it's added. Return is
     /// one new line and nothing else; lines pasted become one, and wait to be looked at (23 Dec, the audit: "Buy milk" and
     /// "Call mom" were added as "Buy milkCall mom").

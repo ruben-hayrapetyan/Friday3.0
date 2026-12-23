@@ -198,3 +198,18 @@ def test_a_glances_tap_closes_what_covers_it() -> None:
     assert "place.follow(link" in source("Sources/Screens.swift")
     for name, card in (("Calendar", "block"), ("Calendar", "due"), ("Todo", "todo")):
         assert f".sheet(item: $place.{card})" in source(f"Sources/{name}.swift"), f"{card}: a card of the view's own"
+
+
+def test_the_screens_say_what_the_tested_rules_decide() -> None:
+    asked = {
+        "Sources/MealsSleep.swift": ("s.sleepTap(at: now)", "s.sleepQuiet(at: now)", "s.mealsToday(at: now)"),
+        "Sources/Screens.swift": ("s.inboxWords", "Phone.cloudWords(", "Phone.firstWords(", "s.isOld(at: now)"),
+        "Sources/Todo.swift": ("s.todoEmpty(view", "Lists.typed(was, now)"),
+        "Sources/OtherWaysView.swift": ("OtherWays.stale(ways.finding",),
+        "Sources/Sheets.swift": ("editing.flatMap(s.calendarWords)",),
+        "Sources/Calendar.swift": ("s.calendarWords(event)", "Day.pinnable(", "Day.saves("),
+        "Sources/Breaks.swift": ("Lists.breakEmpty(v)",),
+    }
+    for name, rules in asked.items():
+        for rule in rules:
+            assert rule in source(name), f"{name} no longer asks {rule}"

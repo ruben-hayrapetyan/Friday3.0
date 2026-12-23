@@ -139,12 +139,16 @@ struct EventSheet: View {
                 }
                 .environment(\.timeZone, zone)
                 Section {  // where it's saved, as Calendar's New Event asks (the Mac's "New events go to" unless you pick)
-                    NavigationLink {
-                        CalendarPicker(s: s, current: draft.calendar ?? s.newEventsTo ?? "") { draft.calendar = $0 }
-                    } label: {
-                        CalendarRow(s: s, current: draft.calendar ?? s.newEventsTo ?? "")
+                    if let words = editing.flatMap(s.calendarWords) {  // it can't be moved here: where it is, as its card says
+                        LabeledContent("Calendar", value: words)
+                    } else {
+                        NavigationLink {
+                            CalendarPicker(s: s, current: draft.calendar ?? s.newEventsTo ?? "") { draft.calendar = $0 }
+                        } label: {
+                            CalendarRow(s: s, current: draft.calendar ?? s.newEventsTo ?? "")
+                        }
+                        .accessibilityIdentifier("calendar.row")
                     }
-                    .accessibilityIdentifier("calendar.row")
                 }
                 if editing == nil {  // a new one's repeat; an event's own is changed on your Mac
                     Section {

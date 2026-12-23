@@ -3825,5 +3825,29 @@ await test("a glance's tap goes to what it says, or today (23 Dec, the audit)") 
     check(link("https://friday-scheduler.com") == nil, "not one of ours")
 }
 
+await test("an event whose calendar can't be changed here says which it is, in its card and as you edit (23 Dec, the audit)") {
+    // Edit offered the calendars, the pick did nothing, and one Friday doesn't write to said "Only Friday"
+    var s = snapshotOf(fixture)
+    s.calendarTargets = [Snapshot.Target(id: "w", name: "Work", via: "google", account: nil, color: nil)]
+    var e = s.plan.fixed.first { $0.title == "Chem lab" }!
+    e.calendar = nil
+    check(s.calendarWords(e) == nil, "only in Friday: to be picked")
+    e.calendar = "Work"
+    e.savesToCalendar = true
+    check(s.calendarWords(e) == nil, "one Friday writes to: to be picked")
+    e.calendarRepeat = true
+    check(s.calendarWords(e) == "Work · its repeat moves there", s.calendarWords(e) ?? "-")
+    e.calendarRepeat = nil
+    e.calendar = "Holidays"
+    check(s.calendarWords(e) == "Holidays", s.calendarWords(e) ?? "-")
+}
+
+await test("a break day's empty list says so for whichever day it is (23 Dec, the audit)") {
+    // opened from the band of a day next week: "Off: nothing planned today."
+    let v = { (mode: String) in Snapshot.Break(id: 1, name: "Fall break", mode: mode, dayN: 1, days: 2, workMin: 60, things: 0, ticked: 0) }
+    check(Lists.breakEmpty(v("off")) == "Off: nothing to do.", Lists.breakEmpty(v("off")))
+    check(Lists.breakEmpty(v("light")) == "Nothing to do.", Lists.breakEmpty(v("light")))
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -206,6 +206,14 @@ struct Snapshot: Decodable, Equatable {
         var color: String?
     }
 
+    /// An event's calendar as words, when it can't be changed here: a calendar's own repeat, or one on a calendar Friday
+    /// doesn't write to. Its card and Edit both say it (23 Dec, the audit: Edit offered the calendars, and the pick did
+    /// nothing).
+    func calendarWords(_ e: Event) -> String? {
+        guard !movable(e), let name = e.calendar else { return nil }
+        return name + (e.calendarRepeat == true ? " · its repeat moves there" : "")
+    }
+
     /// Whether an event's calendar can be changed here, and its target now: one only in Friday (nil), or on a
     /// calendar Friday writes to; not a calendar's own repeat, which moves in its calendar.
     func movable(_ e: Event) -> Bool {
@@ -494,7 +502,6 @@ struct Snapshot: Decodable, Equatable {
     /// never over them (11 Dec, the user: "the current timinig is overshadowwing all of that"). An event on two
     /// calendars is drawn once.
     func day(_ date: String, showing: Showing, now: String? = nil) -> [Block] {
-        let w = words
         let pastPlan = showing.pastPlan ?? showPastPlan ?? true
         let meals = eaten(now: now)
         let ate = Set(meals.map(\.itemId).filter { $0 > 0 })  // the routines a meal stands for: they give way

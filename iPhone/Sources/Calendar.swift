@@ -929,11 +929,11 @@ struct BlockDetail: View {
                 }
                 .presentationDetents([.medium, .large])
             }
-        } else if let name = event.calendar {
+        } else if let words = s.calendarWords(event) {
             HStack {
                 Text("Calendar")
                 Spacer()
-                Text(name + (event.calendarRepeat == true ? " · its repeat moves there" : "")).foregroundStyle(.secondary)
+                Text(words).foregroundStyle(.secondary)
             }
             .font(.subheadline)
         }
