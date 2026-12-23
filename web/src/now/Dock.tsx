@@ -22,7 +22,7 @@ import { useNavigate } from "react-router"
 import type { Block, Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
-import { useClock, useElapsed } from "@/hooks/useClock"
+import { sittingOf, useClock, useElapsed } from "@/hooks/useClock"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { spanOn } from "@/lib/ampm"
@@ -106,7 +106,7 @@ export function Dock() {
       }}
     >
       {pill ? (
-        <Pill now={now} cur={cur} timing={timing} elapsed={timer?.elapsed_s ?? 0} dot={cur ? color(cur.area, cur.preset) : "var(--color-neutral-500)"} today={today} marks={waiting} alongside={alongside.length} running={several ? running : null} onOpen={() => setOpened(true)} />
+        <Pill now={now} cur={cur} timing={timing} timer={timing ? timer : null} dot={cur ? color(cur.area, cur.preset) : "var(--color-neutral-500)"} today={today} marks={waiting} alongside={alongside.length} running={several ? running : null} onOpen={() => setOpened(true)} />
       ) : (
         <>
           {sideBySide
@@ -118,7 +118,7 @@ export function Dock() {
           {sideBySide ? (
             <SideBySide timers={timers} next={next} menu={menu} menuFor={menuFor} onMenu={toggleFor} onFold={fold} />
           ) : !nowRow({ onBreak, timing: !!timer, inEvent: !!cur?.fixed }) ? null : cur && timing && timer ? (
-            <Timing cur={cur} elapsed={timer.elapsed_s ?? 0} started={timer.started ?? null} next={next} thenSame={!!now.then_same} dot={color(cur.area, cur.preset)} menu={menu} onMenu={toggle} onFold={fold} />
+            <Timing key={sittingOf(timer)} cur={cur} timer={timer} next={next} thenSame={!!now.then_same} dot={color(cur.area, cur.preset)} menu={menu} onMenu={toggle} onFold={fold} />
           ) : cur?.fixed ? (
             <InEvent cur={cur} next={next} dot={color(cur.area, cur.preset)} onFold={fold} />
           ) : cur ? (
@@ -134,8 +134,8 @@ export function Dock() {
 }
 
 /** Minimal's pill: the dot, what's on (or free), and its main round actions; the rest is a tap away. */
-function Pill({ now, cur, timing, elapsed, dot, today, marks, alongside, running, onOpen }: { now: Schemas["NowOut"]; cur: Block | null | undefined; timing: boolean; elapsed: number; dot: string; today: string; marks: string[]; alongside: number; running: Running[] | null; onOpen: () => void }) {
-  const seconds = useElapsed(elapsed)
+function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, onOpen }: { now: Schemas["NowOut"]; cur: Block | null | undefined; timing: boolean; timer: Schemas["TimerOut"] | null; dot: string; today: string; marks: string[]; alongside: number; running: Running[] | null; onOpen: () => void }) {
+  const seconds = useElapsed(timer?.elapsed_s, sittingOf(timer))
   const nowMin = useClock()
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
@@ -361,8 +361,9 @@ const buttons = { display: "flex", gap: 6, flex: "none" } as const
 const titleStyle = { fontSize: 22, lineHeight: 1.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const
 
 /** The timer running on what you're doing: the seconds, the plan's room for it, then what's next. */
-function Timing({ cur, elapsed, started, next, thenSame, dot, menu, onMenu, onFold }: State & { elapsed: number; started: string | null; thenSame: boolean }) {
-  const seconds = useElapsed(elapsed)
+function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State & { timer: Schemas["TimerOut"]; thenSame: boolean }) {
+  const started = timer.started ?? null
+  const seconds = useElapsed(timer.elapsed_s ?? 0, sittingOf(timer))
   const nowMin = useClock()
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
@@ -719,7 +720,7 @@ function PillOfSeveral({ running, dot, marks, round, onOpen }: { running: Runnin
 
 /** One thing going on, in the pill of several: a pulse (or the meal's icon), its name, how long so far. */
 function Going({ r, dot }: { r: Running; dot: string }) {
-  const seconds = useElapsed(r.kind === "timer" ? r.elapsed_s : null)
+  const seconds = useElapsed(r.kind === "timer" ? r.elapsed_s : null, `${r.key}|${r.started}`)
   const nowMin = useClock()
   const soFar = r.kind === "timer" ? hms(seconds) : dur(Math.max(0, nowMin - (r.started ? toMin(r.started) : nowMin)))
   // Only names give way, a long one far before a short one ("Lunch" whole beside "Prep: PHYS 1112 Prel…"); the dot and
@@ -799,7 +800,7 @@ function SideBySide({ timers, next, menu, menuFor, onMenu, onFold }: { timers: S
     <div data-testid="timers" role="group" aria-label={`Timing ${timers.length === 3 ? "three" : "two"} things`}>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${timers.length}, minmax(0, 1fr))` }}>
         {timers.map((t, i) => (
-          <TimerCard key={t.item_id} timer={t} first={i === 0} few={timers.length} menu={menuFor === t.item_id ? menu : null} onMenu={(m) => onMenu(m, t.item_id as number)} onFold={onFold} />
+          <TimerCard key={sittingOf(t)} timer={t} first={i === 0} few={timers.length} menu={menuFor === t.item_id ? menu : null} onMenu={(m) => onMenu(m, t.item_id as number)} onFold={onFold} />
         ))}
       </div>
       <div style={{ padding: "7px 18px 9px", fontSize: 12, color: "var(--color-neutral-400)", borderTop: "1px solid color-mix(in srgb, var(--color-text) 6%, transparent)" }}>then {next}</div>
@@ -813,7 +814,7 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
   const id = timer.item_id as number
   const title = timer.title ?? ""
   const started = timer.started ?? null
-  const seconds = useElapsed(timer.elapsed_s ?? 0)
+  const seconds = useElapsed(timer.elapsed_s ?? 0, sittingOf(timer))
   const nowMin = useClock()
   const { color } = useLook()
   const task = useItem(id).data?.item
