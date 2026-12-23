@@ -2,6 +2,7 @@
 Bradley–Terry parts, plus query choice and the gate)."""
 
 import numpy as np
+import pytest
 
 from friday.learn.preferences import Comparison, accuracy, answer_scale, bt_fit, design, fit
 from friday.learn.proposals import TEMPLATES, cv_gain, propose
@@ -213,3 +214,15 @@ def test_a_week_without_comparisons_leaves_the_gate_tally_alone() -> None:
     model = StateModel(RULES)
     model.score(Week(np.zeros((0, D)), np.zeros(0), 2, 5, "tired", None), np.zeros(4), model.theta)
     assert model.ll_units == 0.0 and set(model.ll_taste.values()) == {0.0}
+
+
+def test_a_drag_counts_as_much_for_plain_taste_as_for_the_state() -> None:
+    """23 Dec, the audit: a drag (weight 3) was counted three times for the state's side and once for taste's, so with
+    drags the state could hardly ever be found better, however well it predicted."""
+    found, _ = comparisons(np.ones(D), 12, np.random.default_rng(4))
+    x, _ = design(found, RULES)
+    for weight in (1.0, 3.0):
+        model = StateModel(RULES)
+        model.score(Week(x, np.full(12, weight), 0, 0, None, None), np.zeros(4), model.theta)
+        # no state at all is plain taste, so the two are the same at the same temperature
+        assert model.ll_units == pytest.approx(model.ll_taste[model.scale]), weight
