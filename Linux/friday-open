@@ -39,7 +39,9 @@ serve() {  # Friday answering, started if it wasn't; else why not, on stderr
     # a new version that hangs is started again: its third start puts back the one before (start.sh)
     for how in start restart restart; do
       systemctl --user "$how" "$UNIT.service" 2>/dev/null
-      for _ in $(seq 1 "${FRIDAY_PATIENCE:-360}"); do answering && break 2; sleep 0.5; done
+      # by the clock: asking one that hangs takes seconds by itself, and the window waits ten minutes for all of this
+      until=$((SECONDS + ${FRIDAY_PATIENCE:-180}))
+      while :; do answering && break 2; [ $SECONDS -lt $until ] || break; sleep 0.5; done
       [ -f "$ROOT/trying" ] || break
     done
     if ! answering; then

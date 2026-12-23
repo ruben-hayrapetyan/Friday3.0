@@ -102,7 +102,8 @@ port() {  # yours: run.sh picks it as Friday starts (ask.py port)
 }
 answering() { [ -n "$("$PY" "$ROOT/current/ask.py" status "$(port)")" ]; }
 echo "==> Waiting for Friday to answer (the first start takes a minute)"
-for _ in $(seq 1 360); do answering && break; sleep 0.5; done
+until=$((SECONDS + 180))
+while ! answering && [ $SECONDS -lt $until ]; do sleep 0.5; done
 answering || die "Friday's service didn't answer on port $(port). What it said: journalctl --user -u $UNIT"
 if [ "$(cat "$ROOT/failed" 2>/dev/null)" = "$VERSION" ]; then
   die "$SHOWN didn't start on this computer, so the Friday you had is back. What it said: journalctl --user -u $UNIT"

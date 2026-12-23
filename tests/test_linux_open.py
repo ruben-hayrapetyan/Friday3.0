@@ -5,6 +5,7 @@ its sandbox, Linux/service.sh keeps the app menu's entry."""
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -146,6 +147,17 @@ def test_a_new_version_that_hangs_is_put_back_by_opening_friday(computer: Comput
     assert computer.open("--serve") == [start, again, again] and computer.last.returncode == 1
     trying.unlink()
     assert computer.open("--serve") == [start], "one that has answered before is left to get there"
+
+
+def test_friday_is_waited_for_by_the_clock(computer: Computer) -> None:
+    """23 Dec, the audit: counted in tries, a version that hangs once it's asked (two seconds a try) was waited for
+    five times as long, past the window's ten minutes, which ended this before the one before was put back."""
+    python = computer.root / "versions/9/friday/python/bin/python3.12"
+    computer.script(python, 'case "$2" in status) sleep 2 ;; taken) false ;; esac')
+    computer.script(computer.bin / "systemctl", "")
+    began = time.monotonic()
+    assert computer.open("--serve", FRIDAY_PATIENCE="4") and computer.last.returncode == 1
+    assert 4 <= time.monotonic() - began < 9.5  # asked first (2 s), then 4 s and the try under way
 
 
 def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:
