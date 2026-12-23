@@ -27,15 +27,19 @@ from friday.api.commands import (
 from friday.api.views import ReviewGap
 from friday.commands.fields import insert_item, item_out, new_item, require_item
 from friday.commands.items import done
+from friday.commands.owners import shown
 from friday.commands.refit import refit
 from friday.commands.registry import Ctx, command
 from friday.commands.timer import (
     MAX_AT_ONCE,
     all_running,
+    begun_seconds,
+    drop_assumed,
     running,
+    start_said,
     started_text,
+    stop_said,
     stop_timer,
-    tapped_minute,
     timer_out,
     write_progress,
 )
@@ -84,7 +88,9 @@ def progress(ctx: Ctx, inp: ProgressInput) -> ItemResult:
 @command("start")  # no replan: the timer is an overlay on the plan, and a replan on every Start split it into pieces
 def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     """Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2).
-    What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full."""
+    What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full. A tap
+    that came late (`at`) ends it at the tap too (23 Dec, the audit: switched on the phone while the Mac slept, the
+    first task got every hour until the Mac woke, on top of the second's); what was started after the tap goes on."""
     item = require_item(ctx, inp.id)
     if item.status != "todo" or item.when == "fixed":
         raise FieldError("id", f"T{inp.id} isn't something to work on now")
@@ -94,24 +100,29 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
         from friday.commands.eating import meal_start
 
         return TimerOut(item_id=None, started=None, message=meal_start(ctx, MealStartInput(kind=kind)).message)
+    begun = start_said(ctx, inp.at)
+
+    def after_the_tap(timer: dict[str, Any]) -> bool:
+        return begun is not None and begun_seconds(timer) > begun
+
     others = [t for t in all_running(ctx) if t["item_id"] != inp.id]
-    if inp.alongside and len(others) >= MAX_AT_ONCE:
+    beside = others if inp.alongside else [t for t in others if after_the_tap(t)]
+    if len(beside) >= MAX_AT_ONCE:
         raise FieldError("alongside", f"{MAX_AT_ONCE} things are being timed already; stop one first")
-    if running(ctx, inp.id) is not None:  # started again: its session so far is kept, and it's the timer now
-        stop_timer(ctx, item_id=inp.id)
-    if not inp.alongside:
-        for other in others:
-            stop_timer(ctx, item_id=other["item_id"])
+    mine = running(ctx, inp.id)
+    if mine is not None and after_the_tap(mine):  # one sitting, begun at the tap
+        ctx.db.delete("timer", {"user_id": ctx.user_id, "item_id": inp.id})
+    elif mine is not None:  # started again: its session so far is kept, and it's the timer now
+        stop_timer(ctx, begun, inp.id)
+    for other in others:
+        if other not in beside:
+            stop_timer(ctx, begun, other["item_id"])
     if item.certainty == "tentative":
         ctx.db.update("items", {"id": inp.id}, {"certainty": "planned", "updated_utc": ctx.now_text})
-    ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx, inp.at)})
+    ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx, begun)})
     if not inp.alongside:  # beside what you're on, it isn't a choice of one over another
         chose_over(ctx, item)
-    also = (
-        f", alongside {', '.join(require_item(ctx, o['item_id']).title for o in others)}"
-        if inp.alongside and others
-        else ""
-    )
+    also = f", alongside {', '.join(require_item(ctx, o['item_id']).title for o in beside)}" if beside else ""
     return timer_out(ctx, running(ctx, inp.id) or {}, f"Timing {item.title}{also}")
 
 
@@ -166,7 +177,15 @@ def stop(ctx: Ctx, inp: StopInput) -> TimerOut:
     """Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with
     `at`, as of when you really stopped."""
     timer = running(ctx, inp.id)
-    out = stop_timer(ctx, tapped_minute(ctx, inp.at), inp.id)  # a phone's tap, or a time you said (18 Dec)
+    if inp.done and inp.id is not None and timer is None:
+        # Done tapped on the phone once the timer had been stopped on the Mac: the id says what's done (23 Dec, the
+        # audit: it answered "isn't being timed", as if done, and the task was still open and planned again)
+        item = require_item(ctx, inp.id)
+        if item.status != "done":
+            done(ctx, DoneInput(id=inp.id))
+        said = f"Marked {shown(ctx, item)} done" if item.status != "done" else f"{shown(ctx, item)} is done already"
+        return TimerOut(item_id=inp.id, title=shown(ctx, item), started=None, message=said)
+    out = stop_timer(ctx, stop_said(ctx, inp.at, timer), inp.id)  # a phone's tap, or a time you said (18 Dec)
     if inp.done and timer is not None:
         done(ctx, DoneInput(id=timer["item_id"]))
         out.message += " and marked it done"
