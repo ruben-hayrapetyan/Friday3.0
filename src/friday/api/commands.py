@@ -54,7 +54,7 @@ class AddOutput(Model):
 
 class EditInput(ItemFields):
     id: int
-    from_date: str | None = None  # for a series occurrence: change the series from this date on
+    from_date: Day | None = None  # for a series occurrence: change the series from this date on
 
 
 class ItemRef(Model):
@@ -406,7 +406,7 @@ class UnshoveInput(Model):
 
 class SeriesAddInput(ItemFields):
     every: str
-    start_date: str | None = None  # local date; today when left out
+    start_date: Day | None = None  # local date; today when left out
     per_window: int = 1
     release_offset_min: int | None = None
     due_offset_min: int | None = None
@@ -426,7 +426,7 @@ class SeriesOut(Model):
 
 class SeriesEditInput(ItemFields):
     id: int
-    from_date: str | None = None
+    from_date: Day | None = None
     every: str | None = None
     per_window: int | None = None
 
@@ -449,7 +449,7 @@ class SeriesEndInput(Model):
     (`times`, counted from its first), at one of its times (`last_id`: "Make this the last one"), or never (none)."""
 
     id: int
-    last: str | None = None
+    last: Day | None = None
     times: int | None = Field(None, ge=1, le=1000)
     last_id: int | None = None
 

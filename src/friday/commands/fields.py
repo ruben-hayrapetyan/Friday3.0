@@ -1,7 +1,7 @@
 """API item fields ↔ stored items: local times to UTC, minutes to units, area names to ids, presets applied."""
 
 import math
-from collections.abc import Container
+from collections.abc import Container, Mapping
 from datetime import date, timedelta
 from typing import Any, Literal
 
@@ -416,6 +416,12 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         alert_min=item.alert_min,
         **event_facts(ctx, item),
     )
+
+
+def check_title(given: Mapping[str, Any]) -> None:
+    """Something new has a title: nothing said at all was a crash, not a word (audit, 8 Nov; a repeat's, 23 Dec)."""
+    if not str(given.get("title") or "").strip():
+        raise FieldError("title", "give it a title: what is it?")
 
 
 def check_parent(ctx: Ctx, item_id: int | None, parent_id: int | None) -> None:

@@ -24,6 +24,7 @@ from friday.commands.eventwrites import put_back, queue_event_write
 from friday.commands.fields import (
     all_day_is_free,
     check_parent,
+    check_title,
     given_fields,
     insert_item,
     item_out,
@@ -77,8 +78,7 @@ def add(ctx: Ctx, inp: AddInput) -> AddOutput:
     given = with_alert(all_day_is_free(given | given_fields(inp)))
     if given.get("duration_min", 0) is None:  # "Friday decides", over a length in the words too: as if you'd given none
         given.pop("duration_min")  # (22 Dec: it was made with no length at all, and never planned)
-    if not str(given.get("title") or "").strip():  # nothing said at all was a crash, not a word (audit, 8 Nov)
-        raise FieldError("title", "give it a title: what is it?")
+    check_title(given)
     # a step whose words name no kind is its project's kind of step, as a template's steps are: typed into a Project it
     # was guessed as a loose to-do, an Errand (29 Nov, the user: "why do projects fall under errands and not like
     # assignments"). A time or a kind its words name (an event, lunch, quiz prep) is kept.

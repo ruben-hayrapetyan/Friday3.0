@@ -27,6 +27,8 @@ from friday.commands.estimates import decided, whose_length
 from friday.commands.eventwrites import queue_event_write, writes_to
 from friday.commands.fields import (
     all_day_is_free,
+    check_parent,
+    check_title,
     given_fields,
     insert_item,
     item_out,
@@ -39,7 +41,7 @@ from friday.commands.registry import Ctx, command, query
 from friday.commands.timer import stop_timer
 from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
-from friday.core.items import FieldError, with_defaults
+from friday.core.items import FieldError, validate, with_defaults
 from friday.core.recurrence import (
     counted_on,
     describe,
@@ -54,7 +56,7 @@ from friday.core.series import Series, make_occurrence, materialize, occurrence_
 from friday.core.settings import minutes_of
 from friday.core.time import clock_time, format_local, local_midnight, parse_local, parse_utc, planning_date, to_local
 from friday.planner.hidden import hidden_series
-from friday.planner.store import area_names, event_links, kv_get
+from friday.planner.store import area_names, event_links, kv_get, load_item
 
 TIME_KEYS = ("start_utc", "end_utc", "release_utc", "due_utc")
 
@@ -75,6 +77,7 @@ def create_series(
 ) -> tuple[int, int]:
     """A series from item fields and a repeat (`every` shorthand or a parsed `rrule`); returns its id and count. A
     repeating event goes to `calendar` ("" keeps it only in Friday), else where new events go, as a one-off does."""
+    check_title(given)
     if not given.get("start"):
         given = {k: v for k, v in given.items() if k != "duration_min" or v is not None}
     values = to_item_values(ctx, given) | ({} if given.get("start") else whose_length(given))
@@ -144,6 +147,7 @@ def new_series(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> int:
             # "lunch every day 11:30am-2:30pm": the first day's window, kept for every day after
             offsets[key] = (to_local(parse_utc(values[field]), ctx.tz) - parse_local(dtstart)) // timedelta(minutes=1)
     template = template_of(ctx, values)
+    check_parent(ctx, None, template.get("parent_id"))
     series_id = ctx.db.insert(
         "series",
         {
@@ -389,7 +393,7 @@ def edit_series_from(
     at = parse_local(old["dtstart_local"]).time()
     values = to_item_values(ctx, given)
     template_times = {}
-    if every is not None and values.get("start_utc"):
+    if values.get("start_utc"):
         # a new pattern with its time (8 Nov: the editor sent the time as an edit first, which split the repeat once,
         # and the pattern split it again: every Wednesday twice): one split, at the new time and length
         moved = to_local(parse_utc(values["start_utc"]), clock_of(ctx, old, values["start_utc"], values.get("end_utc")))
@@ -398,6 +402,8 @@ def edit_series_from(
             template_times["length_min"] = parse_utc(values["end_utc"]) - parse_utc(values["start_utc"])
     if every is None:
         first = continued_from(old, day)
+        if values.get("start_utc"):
+            first = datetime.combine(first.date(), at)  # the same days, at the time you gave
     else:  # a new rule starts on its first day from then (a start on a day it leaves out would be kept as placed)
         begins = datetime.combine(day, at)
         first = next_occurrence(rule_from(ctx, every), begins, begins - timedelta(seconds=1)) or begins
@@ -425,9 +431,25 @@ def edit_series_from(
             "updated_utc": ctx.now_text,
         },
     )
+    check_changed(ctx, new_id, series_id)
     keep_calendar(ctx, new_id, calendar_of(ctx, series_id))  # the changed copy goes where the series went
     materialize_series(ctx, new_id)
     return new_id
+
+
+def check_changed(ctx: Ctx, series_id: int, was: int) -> None:
+    """A changed repeat is one `add` would make: its first time is checked as an item's (23 Dec: a change was written
+    unchecked, so it broke in the database, or left times that no page could change)."""
+    series = as_series(load_series(ctx, series_id))
+    if series.template.get("when") == "fixed" and series.template.get("length_min") is None:
+        raise FieldError("start", "say when it starts and ends")
+    first = parse_local(series.dtstart_local)
+    sample = with_defaults(make_occurrence(series, first, 0, occurrence_timing(series, first, ctx.tz)))
+    validate(sample)
+    parent = load_item(ctx.conn, sample.parent_id, ctx.user_id) if sample.parent_id is not None else None
+    if parent is not None and parent.series_id in (was, series_id):
+        raise FieldError("parent_id", f"{sample.title} can't be inside itself or what's inside it")
+    check_parent(ctx, None, sample.parent_id)
 
 
 def continued_from(old: dict[str, Any], day: date) -> datetime:
