@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { Block, Item, Schemas } from "@/api/client"
 import { type Drag, justDragged, minuteAt, selectionFrom, useDragging } from "@/components/calendar/useDrag"
 import { useToast } from "@/components/Toasts"
-import { useClock, useElapsed } from "@/hooks/useClock"
+import { nowMin, useClock, useElapsed } from "@/hooks/useClock"
 import { runCommand } from "@/hooks/useCommand"
 import { moveBlock, retimeEvent } from "@/hooks/useDrop"
 import { useGhosts, useItems, useNow, useStatus } from "@/hooks/queries"
@@ -43,6 +43,18 @@ interface Props {
   marginRight: number // room for the day view's aside or the to-do drawer
 }
 
+/** The block an open card is about, in a new plan: itself, or, moved by a replan, the same to-do's nearest to where it
+ * was, of those still ahead (23 Dec, the audit: the card kept the old time, and "Pin here" pinned the work back to it).
+ * Null when it has none to go to: done, over already, or on a day that isn't shown. */
+export function followed(was: Block, blocks: Block[], dates: string[], now: number): Block | null {
+  const itself = blocks.find((b) => b.key === was.key)
+  if (itself) return itself
+  if (was.state || !dates.includes(was.start.slice(0, 10))) return null
+  const far = (b: Block) => Math.abs(toMin(b.start) - toMin(was.start))
+  const ahead = blocks.filter((b) => b.item_id === was.item_id && !b.state && toMin(b.end) > now)
+  return ahead.sort((a, b) => far(a) - far(b))[0] ?? null
+}
+
 export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const { drag, begin } = useDragging()
   const { today, selected, select, drawer, event, setEvent, way } = useShell()
@@ -72,7 +84,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   // (12 Nov: "when i hit skip it, the sidebar shouldn't close")
   useEffect(() => {
     if (!selected?.key.startsWith("T")) return
-    const fresh = plan.blocks?.find((b) => b.key === selected.key)
+    const fresh = followed(selected, plan.blocks ?? [], dates, nowMin())
     if (fresh && fresh !== selected && JSON.stringify(fresh) !== JSON.stringify(selected)) select(fresh)
   }, [plan.blocks]) // eslint-disable-line react-hooks/exhaustive-deps
   const stays = (f: Item) => !!f.gives_way_to || lookOf(f.id) === "gone"
