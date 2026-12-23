@@ -85,6 +85,13 @@ def by_status(status: int, who: str, said: str) -> str:
     return f"{who} said no ({status}); {DETAILS}."
 
 
+def once(said: str) -> str:
+    """`plain`'s words for what Friday won't try again by itself (23 Dec, the audit: a syllabus it had given up on
+    said it would)."""
+    said = re.sub(r" Friday (?:waits and )?tries again by itself; (\w)", lambda m: f" {m[1].upper()}", said)
+    return re.sub(r" Friday (?:waits and )?tries again by itself\.?", "", said)
+
+
 def without_links(text: str) -> str:
     """An error's words with any address taken out: a feed's link holds its private token."""
     # any scheme (webcal:// too), and a bare path with a query ("url: /feed.ics?token=…")

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from friday.commands import ahead
+from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
 from friday.commands.mail import read_mail
@@ -20,7 +21,7 @@ from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
-from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, status_of
+from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, status_of
 from friday.core.settings import minutes_of, to_json
 from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.ingest import extract, ics, llm
@@ -51,9 +52,11 @@ def sync(
     feeds_from_config(conn, settings, user_id)
     # What you uploaded first: you're waiting on it (30 Oct: a syllabus uploaded in setup waited five minutes behind
     # a new user's first read of every calendar on the Mac).
-    made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     forced = kv_get(conn, "sync_now", None, user_id) is not None
     conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'sync_now'", [user_id])
+    if forced:  # you asked, so the AI's command is asked too, though it didn't answer minutes ago
+        AiCommand(conn, user_id).ask_now()
+    made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND enabled = 1 AND kind = 'ics'", [user_id]):
         last = parse_utc(source["last_sync_utc"]) if source["last_sync_utc"] else None
         if forced or last is None or now_utc - last >= settings["ingest"].poll_min:
@@ -410,7 +413,10 @@ def extract_pending(
         f"WHERE r.user_id = ? AND r.status = 'new' AND s.kind IN ({', '.join('?' for _ in kinds)}) ORDER BY r.id",
         [user_id, *kinds],
     )
-    if not pending:
+    command = AiCommand(conn, user_id)
+    if kinds == ("upload",):  # what the command failed on waits behind everything else (commands/ai_command.py)
+        pending = [r for r in pending if not command.failed_before(r["id"])]
+    if not pending or now_utc < command.next:
         return 0
     client = client or llm.client(settings["llm"])
     if client is None:
@@ -423,7 +429,7 @@ def extract_pending(
     today = planning_date(now_utc, tz, minutes_of(settings["time"].day_start))
     areas, presets = list(area_names(conn, user_id).values()), list(settings["presets"])
     made = 0
-    for r in pending:
+    for r in command.in_line(pending):
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
             break  # the rest wait for tomorrow; Settings and the inbox show the budget
@@ -440,7 +446,8 @@ def extract_pending(
                 settings["notes"],
             )
         except Exception as error:
-            if provider_down(error):  # every input would fail the same way; they wait, the source shows why
+            own = isinstance(error, llm.CommandFailed) and command.failed_on(r["id"], now_utc)
+            if provider_down(error) and not own:  # every input would fail the same way; they wait, the source shows why
                 why = kept(error, "The AI")
                 if status_of(error) in (401, 403):  # where the key came from is what to check
                     where = llm.key_source(settings["llm"].provider)[1]
@@ -448,9 +455,14 @@ def extract_pending(
                     why = f"The AI refused the key from {where} ({status_of(error)}). {fix}"
                 conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, r["source_id"]])
                 break
-            failed = kept(error, "The AI")
+            failed = once(kept(error, "The AI"))  # nothing tries it again by itself: "Read again" does
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
+            if own:
+                break  # the command isn't asked again for a while
             continue
+        command.answered()
+        # It reads again, so an old reason goes (a mailbox that can't be reached has failures, and keeps its own)
+        conn.execute("UPDATE sources SET last_error = NULL WHERE id = ? AND failures = 0", [r["source_id"]])
         record_spend(conn, user_id, today.isoformat(), tokens)
         batch = f"{r['title'] or 'document'} {uuid.uuid4().hex[:6]}" if syllabus else None
         made += suggest(conn, settings, now_utc, user_id, r["id"], proposals, bool(r["trusted"]), r["source"], batch)
@@ -484,6 +496,8 @@ def provider_down(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     unreachable = type(error).__name__ in ("APIConnectionError", "APITimeoutError")
     about_model = status in (400, 404) and "model" in str(error)  # a retired model, or a request it won't take
+    if isinstance(error, llm.CommandFailed):  # its limit reached, signed out, too slow (23 Dec, the audit)
+        return True
     return unreachable or about_model or status in (401, 403, 429) or (status or 0) >= 500
 
 

@@ -26,6 +26,7 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.api.views import DocumentOut, InboxOut, SetAsideOut, SourceOut, SuggestionOut
+from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import RESTORED, set_aside_waiting
 from friday.commands.fields import require_item
 from friday.commands.items import add, drop, edit, find_item, guessed_minutes
@@ -151,7 +152,7 @@ def document_add(ctx: Ctx, inp: DocumentInput) -> Changed:
     if before is not None:
         if before["status"] == "failed":
             ctx.db.update("raw_inputs", {"id": before["id"]}, {"status": "new", "error": None})
-            return Changed(message=f"Reading {inp.name} again; its suggestions come into the inbox within a minute")
+            return Changed(message=reading(ctx, f"{inp.name} again", "its suggestions come"))
         return Changed(message=f"You uploaded {inp.name} already: {became(ctx, before)}")
     ctx.db.insert(
         "raw_inputs",
@@ -165,13 +166,32 @@ def document_add(ctx: Ctx, inp: DocumentInput) -> Changed:
             "content": content,
         },
     )
-    return Changed(message=f"Reading {inp.name}; its suggestions come into the inbox within a minute")
+    return Changed(message=reading(ctx, inp.name, "its suggestions come"))
+
+
+def reading(ctx: Ctx, what: str, comes: str) -> str:
+    """What's said of a document that's to be read: within the minute, or, with no AI to read it, what it waits for
+    (23 Dec, the audit: it said within a minute, then "being read…" for ever)."""
+    AiCommand(ctx.conn, ctx.user_id).ask_now()
+    if llm.client(ctx.settings["llm"]) is None:
+        return f"Reading {what} once there's an AI. {llm.missing(ctx.settings['llm'])}"
+    return f"Reading {what}; {comes} into the inbox within a minute"
+
+
+def why_it_waits(ctx: Ctx, source_id: int) -> str | None:
+    """Why a document not read yet still isn't: today's limit, or what the last pass said (commands/fetching.py)."""
+    used, budget = spend(ctx.conn, ctx.user_id, ctx.today.isoformat()), ctx.settings["llm"]
+    if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
+        return "the AI has reached the day's limit (Settings → Integrations → AI), so Friday reads it tomorrow"
+    source = one(ctx.conn, "SELECT last_error FROM sources WHERE id = ?", [source_id])
+    return source["last_error"] if source else None
 
 
 def became(ctx: Ctx, raw: dict) -> str:
     """What an uploaded document came to, in a few words: still being read, or what it found and where that went."""
     if raw["status"] == "new":
-        return "it's still being read"
+        why = why_it_waits(ctx, raw["source_id"])
+        return f"it's waiting to be read: {why}" if why else "it's still being read"
     twins = dict(kv_get(ctx.conn, "set_aside_twins", {}, ctx.user_id) or {})
     found = rows(ctx.conn, "SELECT id, status, duplicate_of FROM suggestions WHERE raw_input_id = ?", [raw["id"]])
     if not found:
@@ -217,7 +237,11 @@ def documents(ctx: Ctx, inp: Empty) -> list[DocumentOut]:
                 kind="pdf" if media == "application/pdf" else "image" if media.startswith("image/") else "text",
                 received=ctx.local(r["received_utc"]) or "",
                 status=status,
-                error=r["error"] if status == "failed" else None,
+                error=r["error"]
+                if status == "failed"
+                else why_it_waits(ctx, r["source_id"])
+                if status == "reading"
+                else None,
                 found=r["found"],
                 waiting=r["waiting"],
                 accepted=r["accepted"],
@@ -243,7 +267,7 @@ def document_retry(ctx: Ctx, inp: ItemRef) -> Changed:
     if found["status"] != "failed":
         raise FieldError("id", f"{found['title']} isn't one that failed")
     ctx.db.update("raw_inputs", {"id": inp.id}, {"status": "new", "error": None})
-    return Changed(message=f"Reading {found['title']} again; what it finds comes into the inbox within a minute")
+    return Changed(message=reading(ctx, f"{found['title']} again", "what it finds comes"))
 
 
 @command("suggestion_accept", affects_plan=True)

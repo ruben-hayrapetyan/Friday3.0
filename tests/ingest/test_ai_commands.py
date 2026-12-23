@@ -213,3 +213,22 @@ class TestChoosing:
         monkeypatch.setattr(llm, "gemini_path", lambda: Path("/bin/agy"))
         assert all(llm.command_for(p) is None for p in ("grok", "muse", "compatible", "local"))
         assert llm.describe(settings("grok"))["command"] is None
+
+
+def test_what_you_told_friday_about_yourself_isnt_in_a_commands_arguments() -> None:
+    """23 Dec, the audit: while mail is read, every account on the computer can see a command's arguments (`ps`):
+    your notes go in on stdin, as the mail itself does."""
+    from datetime import date
+
+    from friday.ingest.extract import system
+
+    words = system(date(2026, 10, 19), "America/New_York", ["CS 1110"], ["Assignment"], ["I see Dr. Ames on Mondays"])
+    for make, name in ((llm.CliClient, "claude"), (llm.GeminiCliClient, "gemini"), (llm.CodexClient, "codex")):
+        seen: list[dict[str, Any]] = []
+        reply = {"result": "ok", "response": "ok"}
+        make(Path(f"/bin/{name}"), run=ran(reply, seen, last="ok")).messages.create(
+            model="", system=words, messages=PING
+        )
+        assert "Dr. Ames" not in " ".join(seen[0]["args"]), name
+        assert "Dr. Ames" in seen[0]["input"] and "Ping" in seen[0]["input"], name  # and still told
+        assert "Follow them whenever they apply" in seen[0]["input"], name
