@@ -23,6 +23,7 @@ import { Dropdown } from "@/components/fr/Dropdown"
 import { BulkBar, menuOpen, pickWith } from "./Bulk"
 import { ADD_BOX } from "./focusAdd"
 import { grouped, type SortBy } from "./groups"
+import { useNameClicks } from "./nameClicks"
 import { SortPicker } from "./SortPicker"
 import { ExpiresMark } from "./TodoPage"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
@@ -206,9 +207,6 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
 }
 
 const lengthOf = (item: Item) => item.remaining_min ?? item.duration_min ?? 60
-// A click on the name waits this long for a second one (a double-click renames) before opening the task; the row
-// lights at once, so the click shows. A click anywhere else on the row opens it right away.
-export const RENAME_WAIT_MS = 250
 
 function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boolean; together: Item[] | null; onClick: (e: React.MouseEvent | React.KeyboardEvent) => void }) {
   const { item, late, overdueBy: overdueText, picked, together, onClick } = props
@@ -221,30 +219,13 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
   const edit = useCommand("edit", { label: () => "Renamed" })
   const [naming, setNaming] = useState(false)
   const [title, setTitle] = useState(item.title)
-  const [pressed, setPressed] = useState(false)
-  const waiting = useRef<number | null>(null)
-  useEffect(() => () => void (waiting.current !== null && window.clearTimeout(waiting.current)), [])
+  const { pressed, name } = useNameClicks(onClick, () => (setTitle(item.title), setNaming(true)))
   const rename = () => {
     const named = title.trim()
     if (named && named !== item.title) edit({ id: item.id, title: named })
     setNaming(false)
   }
-  // The name: one click opens it once a double-click can't be coming; a double-click renames it in place.
-  const clickName = (e: React.MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return // picking several: the row's own click
-    e.stopPropagation()
-    if (e.detail > 1 || waiting.current !== null) return
-    setPressed(true)
-    waiting.current = window.setTimeout(() => ((waiting.current = null), setPressed(false), onClick(e)), RENAME_WAIT_MS)
-  }
-  const startNaming = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (waiting.current !== null) window.clearTimeout(waiting.current)
-    waiting.current = null
-    setPressed(false)
-    setTitle(item.title)
-    setNaming(true)
-  }
+
   const next = nextBlocks(blocks, useItems().data).get(item.id) // a project's: its steps' soonest
   const plannedWhen = usePlannedWhen()
   const project = useProjectOf(item) // a step says whose (13 Nov)
@@ -293,7 +274,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
             style={{ minWidth: 0, font: "inherit", color: "var(--color-text)", background: "transparent", border: 0, outline: 0, boxShadow: "inset 0 -1.5px 0 var(--color-accent)", padding: 0 }}
           />
         ) : (
-          <span onClick={clickName} onDoubleClick={startNaming} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: item.long_term ? "var(--fr-aged)" : undefined, fontWeight: overdueText ? 600 : undefined }}>
+          <span {...name} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: item.long_term ? "var(--fr-aged)" : undefined, fontWeight: overdueText ? 600 : undefined }}>
             {item.pointless_late && <ExpiresMark />} {item.title}
           </span>
         )}

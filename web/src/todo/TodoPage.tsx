@@ -28,6 +28,7 @@ import { useShell } from "@/shell/ShellContext"
 import { AddBox } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
 import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, oncePerSeries, OTHER, plural, progress, type SortBy, summary } from "./groups"
+import { useNameClicks } from "./nameClicks"
 import { useTodoView } from "./todoView"
 import { flashRow, listHolding } from "./found"
 import { DuePicker, LengthInput } from "./Pickers"
@@ -357,6 +358,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
   const edit = useCommand("edit", { label: () => "Saved" })
   const [editing, setEditing] = useState<"title" | "due" | "length" | null>(null)
   const [title, setTitle] = useState(item.title)
+  const { pressed, name } = useNameClicks(onSelect, () => (setTitle(item.title), setEditing("title")))
   const inline = (what: "due" | "length") => (e: React.MouseEvent) => (e.stopPropagation(), setEditing(editing === what ? null : what))
   const rename = () => {
     if (title.trim() && title.trim() !== item.title) edit({ id: item.id, title: title.trim() })
@@ -382,7 +384,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
         alignItems: "center",
         minHeight: 28,
         borderRadius: 4,
-        background: picked ? "color-mix(in srgb, var(--color-accent) 22%, transparent)" : selected ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : undefined,
+        background: picked ? "color-mix(in srgb, var(--color-accent) 22%, transparent)" : selected || pressed ? "color-mix(in srgb, var(--color-accent) 12%, transparent)" : undefined,
         boxShadow: picked ? "inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent)" : undefined,
         cursor: "pointer",
         opacity: isDone ? 0.55 : 1,
@@ -410,7 +412,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
           />
         ) : (
           <span
-            onDoubleClick={(e) => (e.stopPropagation(), setTitle(item.title), setEditing("title"))}
+            {...name}
             style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: isDone ? "line-through" : undefined, color: item.long_term ? "var(--fr-aged)" : undefined }}
           >
             {named(item.title, item.of)}
