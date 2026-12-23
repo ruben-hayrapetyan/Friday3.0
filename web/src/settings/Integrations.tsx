@@ -295,7 +295,7 @@ function MacCalendars() {
   const reading = mac.filter((c) => c.on)
   if (!onMac)
     return (
-      <Card icon="calendar-dots" title="Your calendars" note="The Mac app reads every calendar on your Mac, with nothing to connect. In a browser, paste a calendar’s private link under Course feeds.">
+      <Card icon="calendar-dots" title="Your calendars" note="The Mac app reads every calendar on your Mac, with nothing to connect. In a browser, paste a calendar’s private link under Calendar links.">
         <a className="fr-link" href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
           Find your Google calendar's private link (“Secret address in iCal format”)
         </a>
@@ -627,7 +627,7 @@ function Feeds() {
   const [pasting, setPasting] = useState<number | null>(null) // the broken link whose new one is asked for
   const remove = useCommand("source_remove", { label: () => "Removed" })
   return (
-    <Card icon="rss" title="Course feeds" note="Calendar links from Canvas or your school. New dates go to your Inbox.">
+    <Card icon="rss" title="Calendar links" note="From Canvas or your school. New dates go to your Inbox.">
       {sources.map((f) => (
         <div key={f.id} className="fr-row" style={{ display: "grid", gridTemplateColumns: "10px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: "10px 0" }}>
           <span style={{ width: 10, height: 10, borderRadius: 3, background: "var(--color-neutral-400)" }} />

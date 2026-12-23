@@ -231,6 +231,18 @@ describe("pressed twice, once", () => {
   })
 })
 
+describe("where to go, said as it's called", () => {
+  // 23 Dec, the audit: "the AI card below" in a popup with nothing below, and "Course feeds", which no box is called
+  it("a calendar's private link goes in Calendar links, and that box says so inside", async () => {
+    const mac = await openBox(/^Calendars on this Mac/, "Calendars on this Mac")
+    expect(within(mac.dialog).getByText(/paste a calendar’s private link under Calendar links/)).toBeTruthy()
+    mac.unmount()
+    const { dialog } = await openBox(/^Calendar links/, "Calendar links")
+    expect(within(dialog).queryByText("Course feeds")).toBeNull()
+    expect(within(dialog).getAllByText("Calendar links").length).toBe(2) // the popup's heading and its card
+  })
+})
+
 describe("a school's calendar link", () => {
   it("says no internet in words", async () => {
     await withSources([source({ id: 7, kind: "ics", name: "Moodle", service: "moodle", last_error: OFFLINE })])

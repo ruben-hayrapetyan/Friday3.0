@@ -68,13 +68,13 @@ def plain(error: BaseException, who: str = "It") -> str:
 def by_status(status: int, who: str, said: str) -> str:
     if status in (401, 403):
         if who == "The AI":
-            return f"The AI refused the key ({status}). Check or replace it in Settings → AI."
+            return f"The AI refused the key ({status}). Check or replace it in Settings → Integrations → AI."
         return f"{who} refused Friday's access ({status}). Connect it again in Settings → Integrations."
     if status == 400 and who == "The AI":
-        return "The AI model won't take Friday's request (400). Choose another model in Settings → AI."
+        return "The AI model won't take Friday's request (400). Choose another model in Settings → Integrations → AI."
     if status == 404:
         if who == "The AI" and "model" in said.lower():
-            return "That AI model isn't offered any more (404). Choose another in Settings → AI."
+            return "That AI model isn't offered any more (404). Choose another in Settings → Integrations → AI."
         gone = "it may have moved or been deleted. Check it in Settings → Integrations."
         return f"{who} isn't there any more (404): {gone}"
     if status == 429:
