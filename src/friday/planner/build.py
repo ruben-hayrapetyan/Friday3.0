@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from friday.core.guess import EXAM, same_course, subject_of, subjects
+from friday.core.guess import EXAM, course_code, same_course, subject_of, subjects
 from friday.core.items import Firmness, Item
 from friday.core.pace import DayScales, budget_factor
 from friday.core.settings import (
@@ -414,10 +414,10 @@ def long_after_short(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[D
 
 def parts_in_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dependency]:
     """Parts of one set done one after the other (personal's): tasks of the same kind due the same day
-    whose titles start with the same two words ("PS 7 odds" and "PS 7 evens", "Chem HW 5" and "Chem HW 6") each wait
+    whose titles name one set ("PS 7 odds" and "PS 7 evens", "Chem HW 5" and "Chem HW 6": `set_named`) each wait
     for the one before, by title, so a plan never alternates between them. Left alone when you tied any yourself."""
     tied = {d.item_id for d in inp.dependencies} | {d.depends_on_id for d in inp.dependencies}
-    groups: dict[tuple[str, str, date], list[Item]] = {}
+    groups: dict[tuple[tuple[str, str | None, str | None], str, date], list[Item]] = {}
     time = inp.settings["time"]
     for item in inp.items:
         engine_item = items.get(key_of(item.id or 0))
@@ -427,9 +427,8 @@ def parts_in_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dep
             continue  # a repeat's occurrences (meals) and work with no deadline aren't parts of a set
         if item.parent_id is not None:
             continue  # a project's steps go in the order they're listed (in_listed_order), never by title (17 Nov)
-        stem = " ".join(re.findall(r"[a-z0-9]+", item.title.lower())[:2])
         day = planning_date(engine_item.due_utc, time.timezone, minutes_of(time.day_start))  # your day, not UTC's
-        groups.setdefault((stem, item.preset, day), []).append(item)
+        groups.setdefault((set_named(item.title, engine_item.course), item.preset, day), []).append(item)
     out = []
     for members in groups.values():
         if len({m.title.strip().lower() for m in members}) < len(members):
@@ -439,6 +438,25 @@ def parts_in_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[Dep
             Dependency(after.id, before.id, why="part") for before, after in zip(ordered, ordered[1:], strict=False)
         ]  # type: ignore[arg-type]
     return out
+
+
+# First words two to-dos can share that say what the work is, not which course it's for ("Lab report for Bio")
+WORK_WORDS = frozenset(
+    "lab labs problem essay report paper hw homework assignment worksheet quiz exam test final midterm prelim project "
+    "discussion lecture recitation notes chapter section unit week module draft slides".split()
+)
+
+
+def set_named(title: str, course: str | None) -> tuple[str, str | None, str | None]:
+    """The set a title is a part of, for its course: its first two words when they hold a number ("PS 7 odds") or name
+    the course ("Psych essay draft"), else the whole title but for its numbers ("Chem HW 5"). Two words alone aren't a
+    set (23 Dec, the audit: "Study for Bio final" and "Study for Chem final" were, and with no room for all of one the
+    other got no time; "Email Prof Jones" waited for "Email Prof Smith")."""
+    words = re.findall(r"[a-z0-9]+", title.lower())
+    stem = " ".join(words[:2])
+    by_course = course is not None and course.lower() not in WORK_WORDS and course.lower() in stem.split()
+    named = by_course or bool(re.search(r"\d", stem))
+    return stem if named else re.sub(r"\d+", "#", " ".join(words)), course_code(title), course
 
 
 def held(grid: Any, lo: int, hi: int) -> list[int]:
