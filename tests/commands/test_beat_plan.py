@@ -170,6 +170,24 @@ class TestTheQuery:
         assert out["asking"] == ["You finish work Friday showed late by working later at night"]
         assert all(f["ways"] == ["nights"] and f["late_hours"] > 0 for f in out["finishes"])
 
+    @pytest.mark.parametrize("option", ["keep", "later"])
+    def test_an_answered_question_isnt_said_to_be_waiting(self, app: App, option: str) -> None:
+        """23 Dec, the audit: Insights kept saying a question was waiting in the Inbox after it was answered, for as
+        long as those finishes counted: what's asked is what the Inbox asks."""
+        three_late_nights(app)
+        answer(app, "learned:beat:nights", option)
+        out = app.do("beat_plan")
+        assert "learned:beat:nights" not in asked(app) and out["asking"] == []
+        assert sum(out["counts"].values()) == 3  # what was learned is still told (as daytime, once the night is later)
+
+    def test_asked_again_it_says_so_again(self, app: App) -> None:
+        three_late_nights(app)
+        answer(app, "learned:beat:nights", "keep")
+        for day in (22, 23):
+            worked_late(app, shown_late(app, day), day, until="04:30")
+        worked_late(app, shown_late(app, 26), 26, until="04:30")
+        assert app.do("beat_plan")["asking"] == [asked(app)["learned:beat:nights"]["title"]]
+
     def test_a_new_user_has_nothing_to_learn(self, app: App) -> None:
         out = app.do("beat_plan")
         assert (out["on_time"], out["late"], out["finishes"], out["said"], out["asking"]) == (0, 0, [], [], [])

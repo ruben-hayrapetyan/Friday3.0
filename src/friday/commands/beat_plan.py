@@ -14,7 +14,7 @@ from typing import Any
 
 from friday.api.types import Empty
 from friday.api.views import BeatFinish, BeatPlanOut
-from friday.commands.conflicts import Clash, Option
+from friday.commands.conflicts import Clash, Option, unanswered
 from friday.commands.decisions import spoken
 from friday.commands.registry import Ctx, query
 from friday.commands.settings import write_setting
@@ -148,7 +148,7 @@ def beat_plan(ctx: Ctx, inp: Empty) -> BeatPlanOut:
         finishes=finishes,
         counts=dict(found.counts),
         said=said(found, finished_late),
-        asking=[c.title for c in offers_from(ctx, found)],
+        asking=[c.title for c in unanswered(ctx, offers_from(ctx, found))],  # what the Inbox asks (23 Dec, the audit)
     )
 
 

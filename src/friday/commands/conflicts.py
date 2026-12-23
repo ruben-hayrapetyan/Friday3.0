@@ -68,12 +68,17 @@ class Clash:
 
 def clashes(ctx: Ctx) -> list[Clash]:
     """Every disagreement between what Friday learned and what you said, not yet answered as it stands."""
-    answered = kv_get(ctx.conn, ANSWERED, {}, ctx.user_id) or {}
     from friday.commands.beat_plan import offers  # noqa: PLC0415 (it builds on this module's Clash)
     from friday.commands.undated import offers as undated  # noqa: PLC0415 (the same)
 
     found = [*weights(ctx), *sleep_short(ctx), *wind_down(ctx), *meals(ctx), *offers(ctx), *undated(ctx)]
-    return one_each([c for c in found if answered.get(c.key) != c.about])
+    return one_each(unanswered(ctx, found))
+
+
+def unanswered(ctx: Ctx, found: list[Clash]) -> list[Clash]:
+    """Those you haven't answered as they stand; asked again once what they're about changes."""
+    answered = kv_get(ctx.conn, ANSWERED, {}, ctx.user_id) or {}
+    return [c for c in found if answered.get(c.key) != c.about]
 
 
 def one_each(found: list[Clash]) -> list[Clash]:
