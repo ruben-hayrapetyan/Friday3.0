@@ -23,6 +23,7 @@ from tests.commands.helpers import App, new_app
 
 FEED = "https://site.example/updates.json"
 IMAGE = b"Friday's disk image"
+RESTART = linux_app.restart
 
 
 def friday_tar(version: str, *, top: str | None = None, extra: dict[str, bytes] | None = None,
@@ -96,6 +97,9 @@ def root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("FRIDAY_APP_HOST", "linux")
     monkeypatch.setenv("FRIDAY_APP_PATH", str(folder))
     monkeypatch.setenv("FRIDAY_UPDATE_DIR", str(folder / "updates"))
+    # a downloaded version goes in by itself: only a test of that (`stops`) has the server ask to be started again
+    monkeypatch.setattr(linux_app, "restart", lambda: None)
+    monkeypatch.setattr(linux_app, "restarting", None, raising=False)
     return folder
 
 
@@ -129,6 +133,7 @@ def stops(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     signal it would send itself, which it mustn't: a Friday ended by a signal stays stopped (7 Dec)."""
     done: list[str] = []
     monkeypatch.setattr(linux_app, "stopping", lambda: done.append("shut down"))
+    monkeypatch.setattr(linux_app, "restart", RESTART)
     monkeypatch.setattr(linux_app, "restart_asked", False)
     monkeypatch.setattr(os, "kill", lambda pid, sig: done.append(f"signal {sig}"))
 
@@ -286,19 +291,51 @@ def test_a_mac_download_is_still_a_disk_image_by_its_own_name(tmp_path: Path) ->
 
 def test_right_away_it_waits_for_the_next_start_and_the_server_stops(app: App, site: Site, root: Path,
                                                                       stops: list) -> None:  # fmt: skip
+    """By itself, once it's downloaded, whether a page is open or not (23 Dec, the second audit: it waited for the page,
+    which hears nothing with its window closed or its tab gone; and logging out first dropped the download)."""
     launch(app)
     staged = downloaded(app)["staged"]
-    app.do("update_install")
     assert (root / "pending").read_text() == f"{Path(staged).resolve()}\n"
     assert stops == ["shut down"] and linux_app.restart_asked  # to end with RESTART: started again (server/main.py)
+
+
+def test_a_page_handing_it_over_too_doesnt_restart_friday_twice(app: App, site: Site, root: Path,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    waiting: list[tuple] = []
+
+    class Later(threading.Timer):
+        def start(self) -> None:
+            waiting.append((self.interval, self.function))
+
+        def is_alive(self) -> bool:
+            return True
+
+    monkeypatch.setattr(linux_app.threading, "Timer", Later)
+    launch(app)
+    downloaded(app)
+    ((seconds, function),) = waiting
+    assert seconds >= 2 and function is linux_app.restart, "the page asks each second: it shows that it's ready first"
+    assert app.do("update_install")["state"] == "ready"
+    assert len(waiting) == 1
+
+
+def test_one_changed_on_the_disk_since_it_was_unpacked_says_so(app: App, site: Site, root: Path, stops: list,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setattr(linux_app, "accepted", lambda staged: None)
+    launch(app)
+    shown = downloaded(app)
+    assert shown["state"] == "failed" and "isn't a whole Friday" in shown["message"] and shown["staged"] is None
+    assert stops == [] and not (root / "pending").exists()
 
 
 def test_when_you_next_quit_it_waits_and_nothing_stops(app: App, site: Site, root: Path, stops: list) -> None:
     app.do("settings_set", key="updates", value={"restart": "quit"})
     launch(app)
     downloaded(app)
-    app.do("update_install")
     assert (root / "pending").is_file() and stops == [] and not linux_app.restart_asked
+    app.do("settings_set", key="updates", value={"restart": "now"})
+    app.do("update_install")  # changed your mind before it did: the page hands it over again
+    assert stops == ["shut down"]
 
 
 def test_installing_asks_for_a_download_first(app: App, site: Site, root: Path, stops: list) -> None:

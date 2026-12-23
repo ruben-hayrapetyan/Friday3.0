@@ -34,7 +34,7 @@ from friday.core import linux_app
 from friday.core.db import connect, transaction
 from friday.core.items import FieldError
 from friday.core.time import to_zoned
-from friday.planner.store import kv_get, kv_set
+from friday.planner.store import kv_get, kv_set, load_settings
 from friday.sync import updates as net
 
 log = logging.getLogger("friday.updates")
@@ -360,7 +360,17 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
         run.staged = str(net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder))
     finally:  # one that couldn't be unpacked too: kept, a full disk had less room for the next try (23 Dec, an audit)
         image.unlink(missing_ok=True)
+    if name and not linux_app.install(run.staged, restarts_now(conn, user_id), stop=2.0):  # the page asks each second
+        run.staged = None
+        raise net.UpdateError(NOT_WHOLE)
     run.state, run.message = "ready", None
+
+
+NOT_WHOLE = "the downloaded version isn't a whole Friday: press Update to download it again"
+
+
+def restarts_now(conn: sqlite3.Connection, user_id: int) -> bool:
+    return load_settings(conn, user_id)["updates"].restart == "now"
 
 
 def look_now(ctx: Ctx) -> UpdateStatusOut:
@@ -473,16 +483,17 @@ def update_start(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
 @command("update_install", logged=False)
 def update_install(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     """Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts
-    on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in). The Mac app
-    does this itself (Updater.swift)."""
+    on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in). Friday does this
+    by itself once a version is downloaded; asked again, it follows what Settings says now. The Mac app puts its own
+    in (Updater.swift)."""
     run = run_for(ctx.conn)
     if not linux_app.is_linux_app():
         raise FieldError("updates", "the Mac app puts a new version in itself")
     if run.state != "ready" or not run.staged:
         raise FieldError("updates", "there's no downloaded version to put in: press Update first")
-    if not linux_app.install(run.staged, now=ctx.settings["updates"].restart == "now"):
+    if not linux_app.install(run.staged, restarts_now(ctx.conn, ctx.user_id)):
         run.state, run.staged = "failed", None
-        run.message = "The downloaded version isn't a whole Friday. Press Update to download it again."
+        run.message = f"{NOT_WHOLE[0].upper()}{NOT_WHOLE[1:]}."
     return status(ctx)
 
 

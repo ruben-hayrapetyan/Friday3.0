@@ -164,9 +164,8 @@ offer 9.0.1.0 9.0.0.0
 ask POST /api/c/update_check >/dev/null
 until_ 60 offered "['9.0.1.0']" || fail "9.0.1.0 wasn't offered: $(ask GET /api/q/update_status)"
 ask POST /api/c/update_start >/dev/null
-until_ 300 state ready || fail "9.0.1.0 didn't download: $(ask GET /api/q/update_status)"
-ask POST /api/c/update_install >/dev/null
-until_ 240 have 9.0.1.0 || fail "Friday didn't come back as 9.0.1.0"
+# from here it does the rest by itself: no page is open to hand it over (23 Dec, the second audit)
+until_ 540 have 9.0.1.0 || fail "9.0.1.0 didn't go in by itself: $(ask GET /api/q/update_status)"
 [ "$(readlink "$ROOT/current")" = versions/9.0.1.0 ] && [ "$(readlink "$ROOT/previous")" = versions/9.0.0.0 ] \
   || fail "current $(readlink "$ROOT/current"), previous $(readlink "$ROOT/previous")"
 until_ 30 test ! -e "$ROOT/trying" || fail "trying wasn't cleared"
@@ -178,9 +177,7 @@ offer 9.0.2.0 9.0.1.0 9.0.0.0
 ask POST /api/c/update_check >/dev/null
 until_ 60 offered "['9.0.2.0']" || fail "9.0.2.0 wasn't offered"
 ask POST /api/c/update_start >/dev/null
-until_ 300 state ready || fail "9.0.2.0 didn't download: $(ask GET /api/q/update_status)"
-ask POST /api/c/update_install >/dev/null
-until_ 240 test -e "$ROOT/failed" || fail "9.0.2.0 wasn't put back"
+until_ 540 test -e "$ROOT/failed" || fail "9.0.2.0 wasn't put back: $(ask GET /api/q/update_status)"
 until_ 240 have 9.0.1.0 || fail "Friday didn't come back as 9.0.1.0 after 9.0.2.0 didn't start"
 [ "$(cat "$ROOT/failed")" = 9.0.2.0 ] || fail "failed says $(cat "$ROOT/failed")"
 told() { ask GET /api/q/update_status | field "d['message']" | grep -qF "Friday 9.0.2 didn't start on this computer"; }
@@ -199,7 +196,6 @@ ask POST /api/c/update_check >/dev/null
 until_ 60 offered "['9.0.3.0']" || fail "9.0.3.0 wasn't offered"
 ask POST /api/c/update_start >/dev/null
 until_ 300 state ready || fail "9.0.3.0 didn't download"
-ask POST /api/c/update_install >/dev/null
 sleep 5
 have 9.0.1.0 || fail "Friday restarted though it was to wait"
 [ -f "$ROOT/pending" ] || fail "nothing waits for the next start"

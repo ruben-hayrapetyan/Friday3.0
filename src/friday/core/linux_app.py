@@ -27,6 +27,7 @@ VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.[01])?")  # 16 Dec: the whole number, i
 RESTART = 75  # how this server ends to be started again: the service's RestartForceExitStatus (Linux/service.sh)
 stopping: Callable[[], None] | None = None  # this server's own way to shut down (server/main.py Quick)
 restart_asked = False
+restarting: threading.Timer | None = None  # to a version just put in, once the page has seen it's ready
 # how the desktop's own calendars stand, as their reader last said (server/desktop_calendars.py), for the status
 desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None
 
@@ -154,8 +155,9 @@ def restart() -> None:
 
 def install(staged: str | Path, now: bool, stop: float = 1.0) -> bool:
     """The new version waits for the next start (start.sh puts it in); right away, this server stops after `stop`
-    seconds, once the page has its answer, and systemd starts it again (`restart`). False when `staged` isn't one to
-    put in."""
+    seconds, once the page has its answer, and systemd starts it again (`restart`); once, however often it's asked
+    (the server itself and each open page). False when `staged` isn't one to put in."""
+    global restarting
     folder = root()
     path = accepted(staged)
     if folder is None or path is None:
@@ -165,6 +167,7 @@ def install(staged: str | Path, now: bool, stop: float = 1.0) -> bool:
     note.replace(folder / "pending")
     forget_put_back()
     log.info("update %s waits for the next start%s", path.name, ", now" if now else "")
-    if now:
-        threading.Timer(stop, restart).start()
+    if now and not (restarting is not None and restarting.is_alive()):
+        restarting = threading.Timer(stop, restart)
+        restarting.start()
     return True

@@ -219,10 +219,8 @@ def main() -> None:
         until(60, lambda: [v["version"] for v in friday(friday_port, "/api/q/update_status")["versions"]] == ["9.0.1"],
               "9.0.1 wasn't offered")  # fmt: skip
         friday(friday_port, "/api/c/update_start", {})
-        until(300, lambda: friday(friday_port, "/api/q/update_status")["state"] == "ready", "9.0.1 didn't download")
-        friday(friday_port, "/api/c/update_install", {})
-        until(240, lambda: friday(friday_port, "/api/q/update_status").get("have") == "9.0.1",
-              "Friday didn't come back as 9.0.1")  # fmt: skip
+        until(540, lambda: friday(friday_port, "/api/q/update_status").get("have") == "9.0.1",
+              "9.0.1 didn't go in by itself")  # fmt: skip
         if (friday(friday_port, "/api/q/update_status").get("test_user") or {}).get("name") != "Ana":
             fail("Friday isn't Ana's after updating")
         ok("test users' 9.0.1 found with the key, downloaded from the hub and put in; still Ana's")
