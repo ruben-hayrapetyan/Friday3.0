@@ -288,10 +288,13 @@ def answer_sleep(ctx: Ctx, option: str, days: list[str], bedtime: str, name: str
         return f"Bed at {clock_time(bedtime)} on {days_spoken(tuple(days))}"
     rules = [r.model_dump() for r in ctx.settings["rules"]]
     rule = next(r for r in rules if r["name"] == name)
-    rule["params"] = {**rule["params"], "hours": lower}
-    rule["reason"] = f"At least {lower:g} h of sleep a night"
+    from friday.commands.rules import remade  # noqa: PLC0415
+
+    if not remade(ctx, rule, amount=lower):  # built in: its hours and its words
+        rule["params"] = {**rule["params"], "hours": lower}
+        rule["reason"] = f"At least {lower:g} h of sleep a night"
     write_setting(ctx, "rules", rules)
-    return f"At least {lower:g} h of sleep a night"
+    return str(rule["reason"])  # with the nights it's for, as the Rules page says it
 
 
 # "Wind down before bed" against when you wind down.
@@ -325,7 +328,7 @@ def wind_down(ctx: Ctx) -> list[Clash]:
             about=f"{start}-{expected}",
             options=(
                 Option("rule", f"Start winding down at {clock_time(expected)}", "Late work costs from then on.", True),
-                Option("keep", f"Keep {clock_time(start)}", "Late work costs from the earlier time, as now."),
+                Option("keep", f"Keep {clock_time(start)}", f"Late work costs from {clock_time(start)}, as now."),
             ),
             apply=lambda ctx_, option, expected=expected: answer_wind(ctx_, option, expected),
         )
@@ -460,9 +463,12 @@ def answer_meal(ctx: Ctx, option: str, name: str, kind: str = "") -> str:
     spec = next(r for r in ctx.settings["rules"] if r.name == name)
     left, words = without(spec, kind)
     if option == "leave" and left:
-        names = [w for m in left for w in ALIASES[m]]
-        found["scope"] = {**(found.get("scope") or {}), "title_regex": [rf"(?i)\b({'|'.join(names)})s?\b"]}
-        found["reason"] = words
+        from friday.commands.rules import remade  # noqa: PLC0415
+
+        if not remade(ctx, found, events=left):
+            names = [w for m in left for w in ALIASES[m]]
+            found["scope"] = {**(found.get("scope") or {}), "title_regex": [rf"(?i)\b({'|'.join(names)})s?\b"]}
+            found["reason"] = words
         write_setting(ctx, "rules", rules)
         return f"Left {kind} out: {words}"
     found["enabled"] = False

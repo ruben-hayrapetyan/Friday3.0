@@ -551,21 +551,31 @@ def renumber(rule: dict[str, Any], value: float) -> None:
     rule["params"] = rule["params"] | {param: number_param(value, unit)}
 
 
+def remade(ctx: Ctx, rule: dict[str, Any], strength: str | None = None, **changed: Any) -> bool:
+    """A rule of yours made again, where it stands, from the reading Friday kept of your words: at another strength, or
+    with a part of the reading changed (`amount`, `events`…), its words then what it says now. False when it has no
+    reading: built in, or learned. 23 Dec, the audit: the Inbox's "Lower the rule to 8 h" changed only the rule, so
+    the next strength you gave it made it 9 h again, from the reading as it was."""
+    mine = readings(ctx)
+    stored = mine.get(rule["name"])
+    if not stored:
+        return False
+    reading = replace(stored_reading(stored), **changed)
+    strength = strength or stored["strength"]
+    areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
+    rule.update(spec(reading, strength, rule["name"], areas, presets, ctx.settings["time"].day_start))  # type: ignore[arg-type]
+    kept = {"strength": strength} | ({"reading": reading.to_dict(), "text": sentence(reading)} if changed else {})
+    keep(ctx, {**mine, rule["name"]: {**stored, **kept}})
+    return True
+
+
+def stored_subject(ctx: Ctx, name: str) -> str | None:
+    """What a rule of yours is about, as Friday read it ("cs 2110"); None for one with no reading."""
+    return ((readings(ctx).get(name) or {}).get("reading") or {}).get("subject")
+
+
 def restrength(ctx: Ctx, rule: dict[str, Any], strength: str) -> None:
-    mine = readings(ctx).get(rule["name"])
-    if mine:
-        areas, presets = list(area_names(ctx.conn, ctx.user_id).values()), list(ctx.settings["presets"])
-        rule.update(
-            spec(
-                Reading(**{**mine["reading"], "days": tuple(mine["reading"]["days"] or ()) or None}),
-                strength,
-                rule["name"],
-                areas,
-                presets,
-                ctx.settings["time"].day_start,
-            )
-        )  # type: ignore[arg-type]
-        keep(ctx, {**readings(ctx), rule["name"]: {**mine, "strength": strength}})
+    if remade(ctx, rule, strength):
         return
     if rule["name"] in ALWAYS or strength == "Always":
         raise FieldError("strength", "this rule's strength can be Prefer or Strongly")
