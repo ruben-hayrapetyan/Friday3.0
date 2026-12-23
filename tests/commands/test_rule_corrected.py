@@ -274,6 +274,14 @@ def test_rules_saved_before_follow_your_classes_and_keep_to_their_day(app: App) 
     assert app.do("settings")["rules"] == now
 
 
+def test_the_built_in_daily_limit_typed_again_is_the_same_rule(app: App) -> None:
+    """Both leave meals alone now, so "at most 8 hours a day" is the rule Friday comes with, not a second one."""
+    with pytest.raises(FieldError, match="already has this rule: “At most 8 h of work a day”"):
+        app.do("rule_add", text="at most 8 hours a day")
+    app.do("rule_add", text="at most 7 hours a day")
+    assert [r["params"] for r in mine(app)] == [{"threshold": "7h"}]
+
+
 def test_a_rule_about_work_never_says_it_covers_nothing(app: App) -> None:
     app.do("rule_add", text="no work after 11pm")
     app.do("add", title="Dentist", start="2026-10-20T14:00", end="2026-10-20T15:00")
