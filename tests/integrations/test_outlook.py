@@ -50,7 +50,10 @@ def sign_in(app: App, graph: FakeGraph) -> tuple[bool, str]:
 def test_signing_in_keeps_the_mailbox_and_its_mail_goes_the_way_gmails_goes(app: App, graph: FakeGraph) -> None:
     ok, words = sign_in(app, graph)
     assert ok and "Friday reads maria@outlook.com's new mail" in words, words
-    assert app.do("mail_app_accounts") == [{"provider": "outlook", "name": "Outlook", "address": "maria@outlook.com"}]
+    (box,) = app.do("mail_app_accounts")  # with when it was last read and why it can't be now (23 Dec, the audit)
+    assert box == {"provider": "outlook", "name": "Outlook", "address": "maria@outlook.com"} | dict.fromkeys(
+        ("last_sync", "last_error")
+    )
     assert REFRESH in secrets_path().read_text() and REFRESH not in str(app.table("command_log"))
     assert app.do("settings")["gmail"]["enabled"] is True  # mail reading on, as for an app password
     read_all(app.conn, app.now_utc, client=FakeClient(NOTHING))

@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from friday.core.items import FieldError
+from friday.planner.store import load_settings
 from tests.commands.helpers import App, new_app
 
 
@@ -79,3 +80,34 @@ def test_a_night_that_is_not_its_own_times_is_refused_in_words(app: App) -> None
     with pytest.raises(FieldError, match="mon: give its times") as refused:
         app.do("settings_set", key="sleep", value={"mon": "bad"})
     assert refused.value.field == "value"
+
+
+def test_a_setting_from_another_version_is_passed_over_not_a_friday_that_wont_start(
+    app: App, caplog: pytest.LogCaptureFixture
+) -> None:
+    """23 Dec, the audit: going from a test version back to everyone's, a setting it didn't know stopped Friday while
+    starting, every time. The rest are read, and what's passed over stays in the data."""
+    put = "INSERT INTO settings (user_id, key, value, version, updated_utc) VALUES (1, ?, ?, 99, '2026-10-19T13:00Z')"
+    app.conn.execute(put, ["teleport", '{"to": "the moon"}'])
+    app.conn.execute("DELETE FROM settings WHERE key IN ('gmail', 'paces')")
+    app.conn.execute(put, ["gmail", '{"enabled": true, "colour": "blue"}'])
+    app.conn.execute(put, ["paces", '{"Easy": {"capacity": 0.6, "rest": 1.0, "spread": 1.0, "growth": 1.0, "odd": 3}}'])
+    now = load_settings(app.conn)
+    assert "teleport" not in now and now["gmail"].enabled is True and now["paces"]["Easy"].capacity == 0.6
+    assert app.do("settings")["time"]["timezone"]  # Friday goes on
+    assert "teleport" in caplog.text and "colour" in caplog.text
+    assert [s["value"] for s in app.table("settings") if s["key"] == "teleport"] == ['{"to": "the moon"}']
+
+
+def test_a_setting_you_change_is_still_checked(app: App) -> None:
+    with pytest.raises(Exception, match="no such settings key"):
+        app.do("settings_set", key="teleport", value=1)
+    with pytest.raises(Exception, match="colour"):
+        app.do("settings_set", key="gmail", value={"colour": "blue"})
+
+
+def test_deleting_a_pace_some_days_use_replans_them() -> None:
+    """23 Dec, the audit: Saturdays went back to the default pace in Settings and kept the old one's times."""
+    from friday.commands.all import REGISTRY
+
+    assert REGISTRY["pace_delete"].affects_plan is True

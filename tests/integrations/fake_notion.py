@@ -210,6 +210,7 @@ HARNESS = Harness(
     move=lambda fake, page_id, due: _set(fake, page_id, "Due", {"date": notion_date(due)}),
     rename=lambda fake, page_id, title: _set(fake, page_id, "Name", {"title": rich(title)}),
     finish=lambda fake, page_id: _set(fake, page_id, "Done", {"checkbox": True}),
+    open_again=lambda fake, page_id: _set(fake, page_id, "Done", {"checkbox": False}),
     is_done=lambda fake, page_id: fake.pages[page_id]["properties"]["Done"]["checkbox"],
     two_way=True,
     lengths=True,

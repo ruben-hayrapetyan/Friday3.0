@@ -125,3 +125,15 @@ def test_a_version_shown_never_has_its_line_number(app: App, site: Site, monkeyp
         monkeypatch.setenv("FRIDAY_APP_VERSION", number)
         updates.RUNS.clear()
         assert app.do("update_status")["have_shown"] == shown
+
+
+def test_leaving_with_settings_everyones_version_cant_open_offers_nothing_yet(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23 Dec, the audit: a shortcut changed in a test version, then everyone's 0.8.2.0 stopped while starting, for
+    good. It's offered once everyone's version is one that opens the data."""
+    monkeypatch.setenv("FRIDAY_APP_VERSION", "0.8.12.1")
+    app.do("settings_set", key="shortcuts", value={"keys": {"add": "q"}})
+    assert offered(launch(app)) == []
+    site.everyone.insert(0, version("0.8.3.0", "Three, for everyone."))
+    assert offered(launch(app)) == ["0.8.3.0"]

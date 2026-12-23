@@ -19,7 +19,7 @@ from email.policy import default
 from typing import Any
 
 from friday.core.paths import secrets_path
-from friday.sync.imap_mail import ImapRefused, ImapService
+from friday.sync.imap_mail import ImapRefused, ImapService, headers_of, reach
 
 DAYS = 7  # how far back a first read looks, when the query names no `newer_than:`
 
@@ -82,7 +82,7 @@ class AnyImapService(ImapService):
 
     def open(self) -> Any:
         if self.box is None:
-            box = self.connect(self.host)
+            box = reach(self.connect, self.host, self.provider.name)
             try:
                 box.login(self.address, self.password.strip())
             except imaplib.IMAP4.error as error:
@@ -109,9 +109,9 @@ class AnyImapService(ImapService):
             uid = re.search(rb"UID (\d+)", part[0])
             if not uid:
                 continue
-            header = email.message_from_bytes(part[1], policy=default)
-            own = message_key(header.get("Message-ID")) or f"uid-{uid.group(1).decode()}@{self.host}"
-            first = (str(header.get("References") or "").split() or [str(header.get("In-Reply-To") or "")])[0]
+            header = headers_of(email.message_from_bytes(part[1], policy=default))
+            own = message_key(header.get("message-id")) or f"uid-{uid.group(1).decode()}@{self.host}"
+            first = (header.get("references", "").split() or [header.get("in-reply-to", "")])[0]
             ids[uid.group(1)] = (own, message_key(first) or own)
             self.uids[own] = uid.group(1)
         return [ids[u] for u in uids if u in ids]

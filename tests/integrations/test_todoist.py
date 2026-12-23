@@ -121,3 +121,25 @@ def test_a_deadline_is_hard_and_a_due_date_alone_is_the_day_you_meant() -> None:
     a, b = remote(fake.tasks[meant]), remote(fake.tasks[due_by])
     assert (a.due, a.firm) == ("2026-11-20", False)
     assert (b.due, b.firm) == ("2026-11-30", True)  # the deadline, not the day it was planned for
+
+
+def test_a_task_given_to_someone_else_in_a_shared_project_isnt_yours() -> None:
+    """23 Dec, the audit: a roommate's tasks in a shared project came in as yours, and finishing one finished it for
+    them. One given to you, or to no one, is still yours."""
+    fake = FakeTodoist(TOKEN)
+    fake.add("No one's yet", "2026-11-20")
+    assert [r.title for r in connector(fake).read()] == ["No one's yet"]
+    assert "/api/v1/user" not in [r.url.path for r in fake.requests], "asked who you are with nothing to tell apart"
+    fake.tasks[fake.add("Yours", "2026-11-20")]["responsible_uid"] = fake.me
+    theirs = fake.add("Sam's", "2026-11-20")
+    fake.tasks[theirs]["responsible_uid"] = "99"
+    c = connector(fake)
+    assert {r.title for r in c.read()} == {"No one's yet", "Yours"}
+    assert c.unsaid({theirs, "gone"}) == {theirs}, "given to someone else, it was taken as done"
+
+
+def test_when_todoist_wont_say_who_you_are_every_task_comes_in_as_before() -> None:
+    fake = FakeTodoist(TOKEN)
+    fake.me = None
+    fake.tasks[fake.add("Sam's", "2026-11-20")]["responsible_uid"] = "99"
+    assert [r.title for r in connector(fake).read()] == ["Sam's"]

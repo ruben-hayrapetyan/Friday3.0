@@ -21,6 +21,7 @@ class FakeTodoist(FakeService):
         self.tasks: dict[str, dict[str, Any]] = {}
         self.page_size = page_size
         self.ids = itertools.count(6_000_000_001)
+        self.me: str | None = "56789012"  # GET /user; None: it won't say
 
     def add(self, title: str, due: str | None = None, minutes: int | None = None, **extra: Any) -> str:
         task_id = str(next(self.ids))
@@ -46,6 +47,8 @@ class FakeTodoist(FakeService):
         path, method = self.path(request), request.method
         if method == "GET" and path == "/projects":
             return httpx.Response(200, json={"results": [{"id": "p1", "name": "Inbox"}], "next_cursor": None})
+        if method == "GET" and path == "/user" and self.me:
+            return httpx.Response(200, json={"id": self.me, "full_name": "Maria Lopez"})
         if method == "GET" and path == "/tasks":
             limit = min(int(request.url.params.get("limit", 50)), 200, self.page_size)
             start = int(request.url.params.get("cursor") or 0)
@@ -78,8 +81,9 @@ class FakeTodoist(FakeService):
         return httpx.Response(404, json={"error": f"no {method} {path}"})
 
 
-def _move(fake: FakeTodoist, task_id: str, due: str) -> None:
-    fake.tasks[task_id]["due"] = {"date": due, "string": due, "lang": "en", "is_recurring": False, "timezone": None}
+def _move(fake: FakeTodoist, task_id: str, due: str | None) -> None:
+    said = {"date": due, "string": due, "lang": "en", "is_recurring": False, "timezone": None}
+    fake.tasks[task_id]["due"] = said if due else None
 
 
 HARNESS = Harness(
@@ -90,6 +94,7 @@ HARNESS = Harness(
     move=_move,
     rename=lambda fake, task_id, title: fake.tasks[task_id].update(content=title),
     finish=lambda fake, task_id: fake.tasks[task_id].update(checked=True),
+    open_again=lambda fake, task_id: fake.tasks[task_id].update(checked=False),
     is_done=lambda fake, task_id: fake.tasks[task_id]["checked"],
     two_way=True,
     lengths=True,

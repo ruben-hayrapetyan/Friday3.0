@@ -41,6 +41,12 @@ def access_token(folder: Path, account: str) -> str:
         raise ConnectorError(
             "down", "Friday couldn't reach Google. Check the internet connection, then try again."
         ) from None
+    except google.auth.exceptions.RefreshError as error:  # taken back in your Google account, or run out (23 Dec)
+        if getattr(error, "retryable", False):
+            raise ConnectorError("down", "Google is having trouble: Friday tries again") from None
+        raise ConnectorError(
+            "token", f"{account}'s Google sign-in ran out or was taken back: sign in again in the Google box"
+        ) from None
     if creds is None:
         raise ConnectorError("token", f"{account} isn't signed in to Google any more: sign in again in the Google box")
     if not creds.has_scopes([google_auth.TASKS_SCOPE]):

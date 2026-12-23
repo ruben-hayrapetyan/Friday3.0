@@ -67,9 +67,10 @@ HARNESS = Harness(
     token="gt-stand-in-access",  # a token given is used as it is; Friday's own use the Google sign-in's
     fake=FakeGoogleTasks,
     add=lambda fake, title, due=None, minutes=None: fake.add(title, due),
-    move=lambda fake, task, due: fake.tasks[task].update(due=f"{due[:10]}T00:00:00.000Z"),
+    move=lambda fake, task, due: fake.tasks[task].update(due=due and f"{due[:10]}T00:00:00.000Z"),
     rename=lambda fake, task, title: fake.tasks[task].update(title=title),
     finish=lambda fake, task: fake.tasks[task].update(status="completed"),
+    open_again=lambda fake, task: fake.tasks[task].update(status="needsAction"),
     is_done=lambda fake, task: fake.tasks[task]["status"] == "completed",
     two_way=True,
     lengths=False,

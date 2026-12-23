@@ -1318,6 +1318,8 @@ class MailAppAccount(Model):
     provider: str
     name: str  # "iCloud Mail"
     address: str
+    last_sync: str | None = None  # when Friday last read it, or tried to; local
+    last_error: str | None = None  # why it couldn't, in words
 
 
 # Apple Reminders, through the Mac app (C100; integrations/reminders.py)

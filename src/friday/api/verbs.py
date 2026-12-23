@@ -729,7 +729,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in; never their passwords or tokens.",
+        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and",
     ),
     "mail_app_forget": Verb(
         "POST", "/api/c/mail_app_forget", commands.MailAppForgetInput, True, False, "mail_app_forget"
@@ -955,7 +955,7 @@ VERBS = {
         "/api/c/pace_delete",
         commands.PaceDeleteInput,
         True,
-        False,
+        True,
         "Delete a saved pace (not the default, nor the one in use).",
     ),
     "pace_save": Verb(
@@ -1782,7 +1782,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered",
+        "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
     ),
     "vacation_add": Verb(
         "POST",

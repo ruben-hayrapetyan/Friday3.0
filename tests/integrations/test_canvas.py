@@ -5,6 +5,7 @@ undated items), with its course and points, pages followed by the Link header; d
 the API is connected, an assignment the feed brought stays the same to-do, now kept in step by the API, the feed
 stops bringing assignments without anything being dropped, and keeps bringing its events."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ from tests.integrations.fake_canvas import HARNESS, SITE, FakeCanvas
 
 
 def connector(fake: FakeCanvas) -> canvas.Canvas:
-    return canvas.Canvas(HARNESS.token, HARNESS.fields, fake.transport)
+    return canvas.Canvas(HARNESS.token, HARNESS.fields, fake.transport, now=datetime(2026, 10, 19, 13, tzinfo=UTC))
 
 
 @pytest.mark.parametrize(("given", "site"), [
@@ -182,3 +183,38 @@ def test_a_feeds_assignment_the_api_doesnt_bring_is_let_go_without_being_dropped
     assert [s for s in app.table("suggestions") if s["command"] == "drop"] == [], "it was taken as gone"
     events = [r for e, r in raws.items() if e.startswith("event-calendar-event-")]
     assert events and events[0]["status"] != "ignored", "the feed stopped bringing its events"
+
+
+def test_one_never_handed_in_stays_open_past_four_weeks_late(world: World) -> None:
+    """23 Dec, the audit: 28 days after its due it left the days Friday asks Canvas for, and was marked done, though it
+    was never submitted."""
+    key = world.fake.add("Problem set 5", "2026-10-22")
+    world.connect()
+    world.sync()
+    for day in ("2026-11-18", "2026-11-25", "2027-01-20"):
+        world.app.at(f"{day}T09:00")
+        world.sync()
+        assert [i["title"] for i in world.items()] == ["Problem set 5"], f"done by {day}, never handed in"
+    world.fake.items[key]["submissions"]["submitted"] = True
+    world.sync()
+    assert [i["title"] for i in world.items("done")] == ["Problem set 5"], "handed in late, still open"
+
+
+def test_a_canvas_feed_added_twice_doesnt_stop_canvas_being_read(world: World) -> None:
+    """23 Dec, the audit: removed and added again under another name, the feed had brought each assignment twice; both
+    were given the API's one place, and every read of Canvas failed (IntegrityError)."""
+    app = world.app
+    url = f"https://{SITE}/feeds/calendars/user_abc123.ics"
+    app.do("source_add", name="Canvas feed", url=url)
+    read_feeds(app.conn, app.now_utc, fetch=lambda url: FEED)
+    accept_all(app)
+    app.do("source_remove", id=next(s["id"] for s in app.table("sources") if s["kind"] == "ics"))
+    app.do("source_add", name="Canvas 2", url=url)
+    read_feeds(app.conn, app.now_utc, fetch=lambda url: FEED)
+    world.fake.add("Problem set 5", "2026-10-23T17:00", assignment=951001, kind="quiz")
+    world.connect()
+    world.sync()
+    world.sync()
+    assert world.errors == []
+    ps5 = [i for i in world.items() if "Problem set 5" in i["title"]]
+    assert [i["title"] for i in ps5] == ["Problem set 5"], ps5  # the one to-do, kept in step by the API

@@ -2852,7 +2852,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered */
+        /** Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its */
         post: operations["update_test_leave"];
         delete?: never;
         options?: never;
@@ -3635,7 +3635,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The mailboxes read by app password, and Outlook's by Microsoft's sign-in; never their passwords or tokens. */
+        /** The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and */
         get: operations["mail_app_accounts"];
         put?: never;
         post?: never;
@@ -8187,6 +8187,10 @@ export interface components {
             name: string;
             /** Address */
             address: string;
+            /** Last Sync */
+            last_sync?: string | null;
+            /** Last Error */
+            last_error?: string | null;
         };
         /** MailAppForgetInput */
         MailAppForgetInput: {

@@ -12081,7 +12081,7 @@
   },
   "/api/c/update_test_leave": {
    "post": {
-    "summary": "Stop being a test user: the code is forgotten, you keep the version you have, and from now on you're offered",
+    "summary": "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
     "operationId": "update_test_leave",
     "parameters": [
      {
@@ -13927,7 +13927,7 @@
   },
   "/api/q/mail_app_accounts": {
    "get": {
-    "summary": "The mailboxes read by app password, and Outlook's by Microsoft's sign-in; never their passwords or tokens.",
+    "summary": "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and",
     "operationId": "mail_app_accounts",
     "responses": {
      "200": {
@@ -26360,6 +26360,28 @@
      "address": {
       "type": "string",
       "title": "Address"
+     },
+     "last_sync": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Sync"
+     },
+     "last_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Error"
      }
     },
     "additionalProperties": false,
