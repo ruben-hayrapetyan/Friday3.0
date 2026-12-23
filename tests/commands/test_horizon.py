@@ -129,7 +129,8 @@ def test_a_goals_hours_count_once_in_the_load_ahead_among_the_planned_not_off_th
     app.do("replan")
     planned, forecast = app.do("load", weeks=2)
     assert not planned["forecast"] and forecast["forecast"]
-    assert planned["capacity"] == pytest.approx(70) and 0 < planned["hours"] <= 10
+    # counted once: about the goal's 10 h (its week was asked for only in part until 23 Dec, so it was always under)
+    assert planned["capacity"] == pytest.approx(70) and planned["hours"] == pytest.approx(10, abs=0.5)
     # past the horizon the forecast holds the goal's 10 h too, as the plan's blocks would
     assert forecast["capacity"] == pytest.approx(70) and forecast["hours"] == pytest.approx(10, abs=0.5)
 
