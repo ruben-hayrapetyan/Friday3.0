@@ -14,7 +14,7 @@ import { shortNight } from "@/insights/Sleep"
 import { useShell } from "@/shell/ShellContext"
 import { lastWeeks } from "./period"
 import { EditCard, minutesBetween, TimeField } from "./Times"
-import { NAP_HOURS, SLEEP_HOURS } from "@/lib/ampm"
+import { NAP_HOURS, SLEEP_HOURS, spanOn } from "@/lib/ampm"
 import { useBreaks } from "@/now/breaks"
 
 const TAPS = [
@@ -171,8 +171,9 @@ function NapCard({ nap, onClose }: { nap?: Schemas["NapOut"]; onClose: () => voi
   const [to, setTo] = useState(nap?.end?.slice(11, 16) ?? "15:30")
   const [busy, setBusy] = useState(false)
   const minutes = minutesBetween(from, to)
-  // A nap in the small hours (before your day starts) is the night of its day: the next date.
-  const at = (time: string) => `${time < dayStart ? addDays(day, 1) : day}T${time}`
+  // One begun in the small hours (before your day starts) is the night of its day, the next date; its end follows it
+  // (23 Dec, the audit: 3:45 to 4:15am was refused, an end before its start).
+  const span = () => spanOn(from < dayStart ? addDays(day, 1) : day, from, to)
   const run = async (act: () => Promise<unknown>) => {
     setBusy(true)
     const ok = await act()
@@ -181,7 +182,7 @@ function NapCard({ nap, onClose }: { nap?: Schemas["NapOut"]; onClose: () => voi
   }
   const save = () =>
     run(async () => {
-      if (!nap) return log({ start: at(from), end: at(to) })
+      if (!nap) return log(span())
       const start = from !== nap.start.slice(11, 16) ? nearestAt(nap.start, from) : undefined
       const end = to && to !== nap.end?.slice(11, 16) ? nearestAt(nap.end ?? nap.start, to) : undefined
       return start || end ? edit({ id: nap.id, start, end }) : true
