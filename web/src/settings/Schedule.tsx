@@ -52,21 +52,23 @@ export function Schedule() {
   const sittings = settings.sittings as { one_go: boolean; split_first: string[]; factor: number }
   const mon = sleep.mon
   const allNights = (change: Partial<Night>) => save({ key: "sleep", value: Object.fromEntries(DAYS.map((d) => [d, { ...sleep[d], ...change }])) })
-  const differs = (k: keyof Night) => DAYS.some((d) => sleep[d][k] !== mon[k])
+  // said before one choice here replaces what "By day" set
+  const DIFFER = " Some days differ; this sets them all."
+  const differs = (k: keyof Night) => (DAYS.some((d) => sleep[d][k] !== mon[k]) ? DIFFER : "")
   return (
     <>
       <SectionHead title="Schedule" note="The shape of a normal day. Friday plans inside these limits." />
-      <Field name="Day starts" note={`Nothing flexible is planned before this.${differs("wake") ? " Some days differ; this sets them all." : ""}`}>
+      <Field name="Day starts" note={`Nothing flexible is planned before this.${differs("wake")}`}>
         <span style={{ alignSelf: "flex-start" }}>
           <Menu label="Day starts" value={mon.wake} onPick={(t) => allNights({ wake: t })} options={timesWith(5, 11, mon.wake).map((t) => ({ value: t, label: clockTime(t) }))} />
         </span>
       </Field>
-      <Field name="Bedtime" note={`Friday stops planning here; only a deadline can push past it.${differs("bedtime") ? " Some days differ; this sets them all." : ""}`}>
+      <Field name="Bedtime" note={`Friday stops planning here; only a deadline can push past it.${differs("bedtime")}`}>
         <span style={{ alignSelf: "flex-start" }}>
           <Menu label="Bedtime" value={mon.bedtime} onPick={(t) => allNights({ bedtime: t })} options={timesWith(21, 26, mon.bedtime).map((t) => ({ value: t, label: clockTime(t) }))} />
         </span>
       </Field>
-      <Field name="Past bedtime, if a deadline needs it" note="The most Friday will plan past bedtime when there’s no other room, and only as a last resort.">
+      <Field name="Past bedtime, if a deadline needs it" note={`The most Friday will plan past bedtime when there’s no other room, and only as a last resort.${differs("margin_min")}`}>
         <Seg options={[30, 45, 60, 90].map((m) => ({ value: m, label: dur(m) }))} value={mon.margin_min} onPick={(m) => allNights({ margin_min: m })} size="big" />
       </Field>
       <Field name="Buffer between blocks" note="Breathing room so one thing running long doesn’t knock everything else.">
@@ -75,7 +77,7 @@ export function Schedule() {
           {Object.keys(buffers.by_area).length + Object.keys(buffers.by_preset).length ? "Some tags and kinds have their own →" : "Set one per tag or kind →"}
         </button>
       </Field>
-      <Field name="Daily limit" note="The most focused work Friday will plan in a day. Pace can raise or lower it for a while.">
+      <Field name="Daily limit" note={`The most focused work Friday will plan in a day. Pace can raise or lower it for a while.${DAYS.some((d) => caps[d] !== caps.mon) ? DIFFER : ""}`}>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <HeldRange min={4} max={12} step={0.5} value={caps.mon} onSave={(v) => save({ key: "daily_cap", value: Object.fromEntries(DAYS.map((d) => [d, v])) })} onHold={setHeld} aria-label="Daily limit" style={{ flex: 1, maxWidth: 320, accentColor: "var(--color-accent)" }} />
           <span className="fr-h tnum" style={{ fontSize: 20 }}>

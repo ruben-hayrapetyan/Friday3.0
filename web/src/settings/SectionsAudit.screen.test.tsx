@@ -117,6 +117,22 @@ describe("Schedule", () => {
     expect(dial.closest("label")!.textContent).toBe("capacity 0.7")
   })
 
+  it("says some days differ before the limit or the margin sets them all", async () => {
+    const { sleep, daily_cap } = await settings()
+    const note = /Some days differ; this sets them all\.$/
+    const { client } = await openFriday("/settings/schedule")
+    await waitFor(() => field("Daily limit"))
+    expect(within(field("Daily limit")).queryByText(note)).toBeNull()
+    expect(within(field("Past bedtime, if a deadline needs it")).queryByText(note)).toBeNull()
+    await friday.c("settings_set", { key: "daily_cap", value: { ...daily_cap, sat: 3 } })
+    await friday.c("settings_set", { key: "sleep", value: { ...sleep, fri: { ...sleep.fri, margin_min: sleep.mon.margin_min + 15 } } })
+    await client.invalidateQueries()
+    expect(await within(field("Daily limit")).findByText(note)).toBeTruthy()
+    expect(within(field("Past bedtime, if a deadline needs it")).getByText(note)).toBeTruthy()
+    await friday.c("settings_set", { key: "daily_cap", value: daily_cap })
+    await friday.c("settings_set", { key: "sleep", value: sleep })
+  })
+
   it("a buffer picked while its rule is off turns it on; off, it reads None; one set in Rules is among the choices", async () => {
     // "Buffer saved", and the plan had none: the rule stayed off
     const { rules } = await settings()
