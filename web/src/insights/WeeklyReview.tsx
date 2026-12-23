@@ -22,7 +22,7 @@ export function WeeklyReview() {
   const { today } = useShell()
   const week = useQuery({ queryKey: ["week_review", today], queryFn: () => query("week_review", { date: today }) }).data
   if (!week) return <div className="fr-panel" />
-  const full = { ...week, finished: week.finished ?? [], carried: week.carried ?? [], coming: week.coming ?? [], note: week.note ?? {} }
+  const full: Full = { ...week, finished: week.finished ?? [], carried: week.carried ?? [], coming: week.coming ?? [], note: week.note ?? {} }
   return <Week key={week.start} week={full} />
 }
 
@@ -130,6 +130,13 @@ function Week({ week }: { week: Full }) {
             {week.carried.length ? ` ${week.carried.length} carry over.` : " Nothing carries over."}
           </span>
         </div>
+        {/* 23 Dec, the audit: "Notes show up at the top of next week's review", and it was never shown again */}
+        {week.last_note?.notes && (
+          <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 6, padding: "16px 18px", borderRadius: "var(--radius-lg)", maxWidth: 640 }}>
+            <span style={{ fontWeight: 500 }}>Your note from last week</span>
+            <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty", whiteSpace: "pre-wrap" }}>{week.last_note.notes}</span>
+          </div>
+        )}
         {!finished && <Steps end={week.end} carried={week.carried.length} />}
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>

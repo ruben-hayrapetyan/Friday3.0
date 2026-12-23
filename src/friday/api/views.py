@@ -428,6 +428,7 @@ class WeekOut(Model):
     carried: list[WeekItem] = []  # planned this week, still open
     coming: list[WeekItem] = []  # due or fixed in the next seven days
     note: dict[str, str] = {}  # how the week felt and anything to remember (`week_note`)
+    last_note: dict[str, str] = {}  # the week before's, shown at the top of this one's (23 Dec)
 
 
 class Question(Model):
@@ -1249,6 +1250,8 @@ class PhoneSnapshot(Model):
 
     version: int  # this shape's: a phone that reads an older one asks to be updated rather than misread it
     made: str  # local: when the Mac made it
+    made_utc: str  # and in UTC ("2026-11-01T06:05Z"): which of two is newer when the clocks turn back (23 Dec)
+    taps: bool = True  # Add and Done take when they were tapped, and a change its zone (23 Dec): sent only when so
     alerts: bool = True  # this Mac keeps events' alerts (21 Dec): the phone shows an event's Alert row only then
     notifications: NotificationsOut | None = None  # what the phone tells you, as the Mac does (21 Dec)
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches

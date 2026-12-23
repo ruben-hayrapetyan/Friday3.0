@@ -18,7 +18,7 @@ from friday.core.items import FieldError, Item, apply_preset, validate, with_def
 from friday.core.presets import kind_called
 from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
-from friday.core.time import UNIT_MIN, format_utc, parse_utc
+from friday.core.time import UNIT_MIN, event_local, format_utc, parse_utc
 from friday.planner.cushion import cushion
 from friday.planner.hidden import moving_to, written_to
 from friday.planner.progress import remaining_minutes
@@ -326,7 +326,7 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     reason = left_out(item.title, calendar, item.free, ctx.settings["categories"], ctx.settings["busy"])
     # one you said you're not going to (30 Oct: "when i click an event (like salsa) it should give me the option to
     # skip"): on your calendar still, its time Friday's to plan; an all-day one never blocked time
-    start, end = ctx.local(item.start_utc), ctx.local(item.end_utc)
+    start, end = times_of(ctx, item)
     all_day = bool(start and end and start.endswith("T00:00") and end.endswith("T00:00"))
     if reason == "free":
         # Marked free in its calendar: worked through until you choose (16 Nov, a client's note: free events had none
@@ -377,8 +377,16 @@ def length_by(ctx: Ctx, item: Item) -> Literal["you", "friday"] | None:
     return "you" if item.duration_source == "you" else "friday"
 
 
+def times_of(ctx: Ctx, item: Item) -> tuple[str | None, str | None]:
+    """An event's start and end on your clock; neither for a to-do."""
+    if item.start_utc and item.end_utc:
+        return event_local(parse_utc(item.start_utc), parse_utc(item.end_utc), ctx.tz)
+    return ctx.local(item.start_utc), ctx.local(item.end_utc)
+
+
 def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
     area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
+    start, end = times_of(ctx, item)
     return ItemOut(
         id=item.id or 0,
         title=item.title,
@@ -388,8 +396,8 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         tags=item.tags,
         parent_id=item.parent_id,
         when=item.when,
-        start=ctx.local(item.start_utc),
-        end=ctx.local(item.end_utc),
+        start=start,
+        end=end,
         release=ctx.local(item.release_utc),
         due=ctx.local(item.due_utc),
         amount=item.amount,

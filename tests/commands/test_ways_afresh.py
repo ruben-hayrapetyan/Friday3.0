@@ -18,7 +18,7 @@ from friday.planner.assemble import AssembledPlan
 from friday.planner.learning import learnable
 from friday.planner.prepare import build_input
 from friday.planner.service import replan
-from friday.planner.snapshot import BlockRow, take_snapshot
+from friday.planner.snapshot import BlockRow, at_your_weights, take_snapshot
 from friday.planner.store import load_settings
 from friday.planner.views import current, other_way, signature
 from tests.commands.helpers import TZ, App, new_app
@@ -118,10 +118,11 @@ def test_a_way_is_measured_at_your_weights(app: App) -> None:
             BlockRow(b["item_id"], utc(b["start"]), utc(b["end"]), False) for b in way["blocks"] if b["item_id"]
         )
         state = current(dataclasses.replace(snapshot, plan_blocks=blocks, cold_once=True))
-        yours = evaluate(state.problem, state.plan).rule_totals
+        yours = at_your_weights(evaluate(state.problem, state.plan).rule_totals, names, 1, {})
+        theirs = at_your_weights(way["rule_totals"], names, 1, way["weights"])
         for rule in names:
-            assert way["rule_totals"].get(rule, 0) == pytest.approx(yours.get(rule, 0), rel=0.02, abs=20), (seed, rule)
-            checked += yours.get(rule, 0) > 0
+            assert theirs[rule] == pytest.approx(yours[rule], rel=0.02, abs=20), (seed, rule)
+            checked += yours[rule] > 0
     assert checked
 
 
@@ -131,15 +132,24 @@ def utc(local: str) -> int:
 
 def test_the_same_costs_at_other_weights_are_much_the_same(app: App) -> None:
     ctx = Ctx(app.conn, Writer(app.conn, 1), app.now_utc, "you", 1, load_settings(app.conn, 1))
-    yours = {"chunk_cost": 1600, "finish_early": 199, "late_night": 300, "late_night:past_bed": 100}
+    learned = {"late_night": 2.0}  # and your plan was made with what Friday has learned of you
+    yours = {"rule_totals": {"chunk_cost": 1600, "finish_early": 199, "late_night": 600}, "weighed": learned}
     factors = {"chunk_cost": 0.2, "finish_early": 1.774, "late_night": 1.5}
-    totals = {"chunk_cost": 320, "finish_early": 353, "late_night": 450, "late_night:past_bed": 150}
-    way = way_out(ctx, yours, factors, 4, AssembledPlan(1, 1, [], {}, {"rule_totals": totals}))
-    assert way.rule_totals == yours and way.summary == "Much the same, arranged differently"
-    later = totals | {"finish_early": 706}  # twice what yours costs
-    assert way_out(ctx, yours, factors, 4, AssembledPlan(1, 1, [], {}, {"rule_totals": later})).summary == (
-        "Arranged differently; but work finished closer to its due"
-    )
+    totals = {"chunk_cost": 320, "finish_early": 353, "late_night": 900}
+
+    def said(totals: dict[str, int]) -> str:
+        report = {"rule_totals": totals, "weighed": factors | {"late_night": 3.0}}
+        return way_out(ctx, yours, factors, 4, AssembledPlan(1, 1, [], {}, report)).summary
+
+    assert said(totals) == "Much the same, arranged differently"
+    assert said(totals | {"finish_early": 706}) == "Arranged differently; but work finished closer to its due"
+
+
+def test_a_way_says_what_its_weights_were_multiplied_by(app: App) -> None:
+    """The factors it was made with, over what's already learned: what reads its costs at your own weights."""
+    snapshot = dataclasses.replace(take_snapshot(app.conn, app.now_utc, 1), weighed={"chunk_cost": 2.0})
+    factors, plan = other_way(snapshot, 1)
+    assert plan.report["weighed"] == pytest.approx(factors | {"chunk_cost": 2 * factors["chunk_cost"]})
 
 
 def test_a_difference_too_small_to_be_more_than_rounding_isnt_said() -> None:

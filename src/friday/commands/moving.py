@@ -79,19 +79,14 @@ def event_calendar(ctx: Ctx, inp: EventCalendarInput) -> Changed:
     return Changed(message=f"Moved to {name}" if inp.calendar else "Kept only in Friday")
 
 
-# What's still to be written for an event, oldest first. (SQLite reads its words in any case.)
+# What's still to be written for an event, oldest first; one written. (SQLite reads its words in any case.)
 WAITING = "SELECT id, op, calendar_id FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
 
 
-def take_back(ctx: Ctx, write: dict) -> None:
-    """A write not sent yet that another takes the place of; Undo puts it back (23 Dec, the audit: taken out behind
-    Undo's back, a new event whose calendar was changed and changed back by Undo went to no calendar at all)."""
-    ctx.db.delete("event_writes", {"id": write["id"]})
-
-
-def queue(ctx: Ctx, item_id: int, op: str, calendar: str) -> None:
-    """A write for the write job: `op` the event to `calendar`."""
-    row = {"item_id": item_id, "op": op, "calendar_id": calendar, "queued_utc": ctx.now_text}  # pragma: no mutate
+def queue(ctx: Ctx, item_id: int, op: str, calendar: str, was: str) -> None:
+    """A write for the write job: `op` the event to `calendar`, from `was` (kept as its `rule`, so an undo knows where
+    to put it back once it's gone; "", only Friday)."""
+    row = {"item_id": item_id, "op": op, "calendar_id": calendar, "rule": was, "queued_utc": ctx.now_text}
     ctx.db.insert("event_writes", row)  # pragma: no mutate (SQLite's names in any case)
 
 
@@ -110,9 +105,9 @@ def move(ctx: Ctx, item: Item, calendar: str) -> bool:
     only = [i for i in kept_here or [] if i != item.id]
     if link is None:  # only in Friday, or still to be made somewhere: made where it's going now, if anywhere
         for w in waiting:
-            take_back(ctx, w)
+            ctx.db.delete("event_writes", {"id": w["id"]})
         if calendar:
-            queue(ctx, item.id, "save", calendar)
+            queue(ctx, item.id, "save", calendar, now or "")
         else:
             only.append(item.id)
     else:
@@ -121,9 +116,9 @@ def move(ctx: Ctx, item: Item, calendar: str) -> bool:
                                          "in Settings → Calendars to move its events")  # fmt: skip
         for w in waiting:
             if w["op"] == "move":
-                take_back(ctx, w)  # moved again: only the last
+                ctx.db.delete("event_writes", {"id": w["id"]})  # moved again: only the last
         if calendar != link.calendar_id:  # back where it is: it stays (no move of a calendar's event onto itself)
-            queue(ctx, item.id, "move", calendar)
+            queue(ctx, item.id, "move", calendar, now or "")
     kept = json.dumps(only)
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "friday_only_events"}, {"value": kept})  # pragma: no mutate
     return True

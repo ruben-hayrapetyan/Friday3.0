@@ -22,6 +22,7 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -205,13 +206,28 @@ def nightly(
     backups: Path,
     user_id: int,
 ) -> None:
+    """Each step is run whatever became of the one before (23 Dec, the audit: `materialize` failed every night on a
+    pause left behind, and no night was learned from, backed up or planned after it). The first failure is raised at
+    the end, so it's written down (`job_runs`, Settings → Diagnose)."""
+    failed: list[Exception] = []
+
+    def step(name: str, work: Callable[[], Any]) -> None:
+        try:
+            work()
+        except Exception as error:
+            log.exception("nightly, %s", name)
+            failed.append(error)
+
     for name in ("close_day", "materialize"):
-        run(conn, name, {}, now_utc=now_utc, actor="job", user_id=user_id, provisional=False)
-    learn_nightly(conn, now_utc, user_id)
+        step(name, partial(run, conn, name, {}, now_utc=now_utc, actor="job", user_id=user_id, provisional=False))
+    step("learning", lambda: learn_nightly(conn, now_utc, user_id))
     hub.publish("items.changed")
-    backup(conn, backups, settings["jobs"].backup_keep, to_local(now_utc, settings["time"].timezone).date())
+    today = to_local(now_utc, settings["time"].timezone).date()
+    step("backup", lambda: backup(conn, backups, settings["jobs"].backup_keep, today))
     if supervisor is not None:
         supervisor.request(0, warm=False, reason="nightly")
+    if failed:
+        raise failed[0]
 
 
 def follow_old_day_start(

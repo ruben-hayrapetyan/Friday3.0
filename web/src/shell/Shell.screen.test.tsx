@@ -231,6 +231,26 @@ describe("the keys that work on every page", () => {
     }
   })
 
+  it("puts a link's to-do Friday didn't take back in the add box, saying why (23 Dec)", async () => {
+    // 23 Dec, the audit: friday://add?text=due fri was refused, and neither the to-do nor a word of why was anywhere
+    const box = () => document.activeElement as HTMLInputElement
+    const notAdded = (argument: string, why: string) => act(() => void window.dispatchEvent(new CustomEvent("friday:host", { detail: { action: "newTodo", argument, why } })))
+    const { user } = await openFriday("/")
+    await notAdded("due fri", "“due fri” wasn't added. Give it a title")
+    await waitFor(() => expect(box().value).toBe("due fri"))
+    expect(box().placeholder).toMatch(/^Add a to-do$/)
+    expect(await screen.findByText("“due fri” wasn't added. Give it a title")).toBeTruthy()
+    await user.keyboard(" email Sam") // the cursor is after it, to go on
+    expect(box().value).toBe("due fri email Sam")
+    await notAdded("/task 2h", "“/task 2h” wasn't added. Give it a title") // another, while you type: yours stays
+    expect(await screen.findByText("“/task 2h” wasn't added. Give it a title")).toBeTruthy()
+    expect(box().value).toBe("due fri email Sam")
+    await reopen("/insights")
+    await notAdded("read ch. 4", "“read ch. 4” wasn't added. Friday didn't answer")
+    await waitFor(() => expect(route()).toBe("/todo"))
+    await waitFor(() => expect(box().value).toBe("read ch. 4"))
+  })
+
   it("T opens and closes the to-do list", async () => {
     const { user } = await openFriday("/")
     await user.keyboard("t")

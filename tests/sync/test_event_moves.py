@@ -392,25 +392,12 @@ def test_the_phone_is_sent_the_calendars_and_where_new_events_go(app: App) -> No
 
 
 # 23 Dec, the audit: a calendar changed before the event had been sent, then undone, left it on no calendar at all: the
-# write it was waiting on was taken out without Undo knowing. Undo puts back what was waiting.
+# write it was waiting on was taken out without Undo knowing. Undo puts back what was waiting
+# (and in test_undo_after_it_went.py).
 
 
 def waiting_writes(app: App) -> list[tuple[str, str]]:
     return [(w["op"], w["calendar_id"]) for w in app.table("event_writes") if w["done_utc"] is None]
-
-
-def test_a_new_events_calendar_changed_and_undone_it_still_goes_where_it_was_added(app: App) -> None:
-    google = calendars()
-    read(app, google, also=("Work",))
-    app.do("add", title="Chess club", when="fixed", start="2026-10-22T19:00", end="2026-10-22T20:00", calendar=CLASSES)
-    added = app.results[-1].command_id
-    chess = next(i["id"] for i in app.table("items") if i["title"] == "Chess club")
-    app.do("event_calendar", id=chess, calendar=WORK)
-    app.do("undo", command_id=app.results[-1].command_id)
-    assert waiting_writes(app) == [("save", CLASSES)]
-    write_events(app.conn, app.now_utc, google=google)
-    assert [e["summary"] for e in google.calendars_by_id[CLASSES]] == ["CS 1110 Lecture", "Chess club"]
-    assert google.calendars_by_id[WORK] == [] and added is not None
 
 
 def test_and_the_add_itself_can_still_be_undone(app: App) -> None:

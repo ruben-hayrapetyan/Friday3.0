@@ -349,7 +349,7 @@ def meals_follow_you(ctx: Ctx, old_zone: str, zone: str) -> None:
     ids = []
     for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? AND external_id IS NULL", [ctx.user_id]):
         template = json.loads(row["template"])
-        ended = ends_of(row)
+        ended = ends_of(ctx, row)
         named = any(kind in str(template.get("title", "")).lower() for kind in PLANNED)
         if template.get("preset") == "Routine" and named and (ended is None or ended >= ctx.today):
             ids.append(row["id"])

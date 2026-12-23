@@ -41,7 +41,8 @@ class ItemFields(Model):
     neglect_carry: float | None = None
     energy: Literal["deep", "light", "physical", "social"] | None = None
     location: str | None = None
-    alert_min: int | None = Field(None, ge=0)  # an event's alert, minutes before it starts; null, none (21 Dec)
+    # an event's alert, minutes before it starts; null, none (21 Dec); below 0, after a whole day's midnight (-540: 9am)
+    alert_min: int | None = Field(None, gt=-24 * 60)
     color: str | None = None
     certainty: Literal["planned", "tentative"] | None = None
     event_kind: str | None = None

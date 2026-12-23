@@ -11,6 +11,7 @@ import { useClock } from "@/hooks/useClock"
 import { when } from "@/lib/format"
 import { addDays, fromMin } from "@/lib/time"
 import { useDueReading } from "@/todo/Pickers"
+import { splitCount, timesSaid } from "./repeats"
 
 export type End = { last: string | null; times: number | null }
 
@@ -22,12 +23,18 @@ export function monthEnd(today: string): string {
 
 /** An end in words: "Never", "After 10 times", "Thu, Dec 10 · 3 more times" (`left`: its times still to come). */
 export function endSaid(end: End, today: string, left?: number | null): string {
-  if (end.times) return `After ${end.times} ${end.times === 1 ? "time" : "times"}`
+  if (end.times) return `After ${timesSaid(end.times)}`
   if (!end.last) return "Never"
   const day = when(end.last, today)
   if (left == null) return day
   if (left === 0) return `${day} · none left`
   return `${day} · ${left === 1 ? "this is the last" : `${left} more times`}`
+}
+
+/** A saved repeat's end, from its row in `series_list`. A calendar's own repeat of so many times says so (23 Dec, the
+ * audit: "Never"), until you give it a last day here: that one counts then, though its rule still has the number. */
+export function endOf(row: { ends?: string | null; external?: boolean; rule?: string }): End {
+  return { last: row.ends ?? null, times: row.external && row.ends ? null : splitCount(`rrule:${row.rule}`).count }
 }
 
 const COMMON_TIMES = [5, 10, 15, 20]

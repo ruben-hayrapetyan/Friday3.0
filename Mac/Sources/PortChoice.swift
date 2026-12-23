@@ -77,6 +77,33 @@ enum PortChoice {
         return joined.hasSuffix("\n") ? joined : joined + "\n"
     }
 
+    /// How a taken port turned out: Friday answers there after all; it's free (let go of, or the Friday stuck on it
+    /// stopped); or something else keeps it, named when the Mac lets it be seen.
+    enum Room: Equatable { case answers, free, taken(Holder?) }
+
+    /// The port taken by something that doesn't answer as Friday (19 Nov, a client's screenshot: "Another app is using
+    /// Friday's port"): asked a few seconds more first, as a busy Friday answers and one just quit lets go. Who holds it
+    /// is looked for after that; nobody seen is a system service or another account's program, which `lsof` lists for
+    /// neither you nor Friday, so it was taken for let go of and the same port tried for ever (23 Dec, the audit). Off
+    /// the main thread, `stop` waits seconds.
+    static func room(on port: Int, answers: () async -> Bool, pause: () async -> Void,
+                     isFree: @escaping (Int) -> Bool = TestUser.isFree, holders: (Int) -> [Holder] = listening,
+                     arguments: (Int32) -> String = arguments(of:),
+                     stop: (Int32, () -> Bool) -> Void = { stop($0, until: $1) }) async -> Room {
+        guard !isFree(port) else { return .free }
+        for _ in 0 ..< 3 {
+            if await answers() { return .answers }
+            await pause()
+            if isFree(port) { return .free }
+        }
+        let held = holders(port)
+        if let stuck = held.first(where: { isFriday(arguments: arguments($0.pid)) }) {
+            stop(stuck.pid) { isFree(port) }
+            if isFree(port) { return .free }
+        }
+        return .taken(held.first)
+    }
+
     // The Mac's own answers, kept apart from the decisions above so tests can give theirs.
 
     /// The processes listening on a port, as `lsof` sees them (yours alone, which is all Friday may stop).

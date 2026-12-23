@@ -225,6 +225,8 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
                    and s.get("plan", {}).get("sessions")
                    and any(t["name"] == "Home" for t in s.get("calendar_targets", []))
                    and (s.get("sleep") or {}).get("on"))(phone_shows(zone)))  # fmt: skip
+    length = lambda: next(i["duration_min"] for i in ask(friday_port, "items") if i["id"] == seminar)  # type: ignore[index]  # noqa: E731
+    long = length()
     screen_tests(app, world, "FridayPhoneDidTests", shots)
     # Seminar paper timed alongside from its card (three at once), then the first (noon's) paused from its row in the
     # sheet: Seminar paper is the Mac's timer and 1pm's goes on beside it; each once (the phone's last taps on their way
@@ -255,6 +257,9 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
         until(lambda: (lambda p: bool(p) and all(kind == "locked" for _, kind in p))(paper()))
     except AssertionError:
         raise AssertionError(f"Seminar paper's pinned blocks on the Mac: {paper()}") from None
+    # its edge dragged, the work is that much shorter on the Mac too (23 Dec, the audit: the length stayed, and the next
+    # plan put it back)
+    assert length() < long
     # moved on the Mac, once, from the phone's Calendar row (the plan made again after it)
     until(lambda: [f["calendar"] for f in ask_plan(friday_port)["fixed"] if f["title"] == "Study group"] == ["Home"])
     taken = {"9-did", "9-now", "9-card", "9-calendars", "9-moved", "10-meals-sleep", "11-not-going", "11-moved",

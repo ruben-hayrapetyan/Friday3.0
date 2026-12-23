@@ -257,7 +257,7 @@ VERBS = {
         commands.DoneInput,
         True,
         True,
-        "Complete an item, optionally with the time it really took.",
+        "Complete an item, optionally with the time it really took; with `at`, as of when it was tapped on the phone.",
     ),
     "drop": Verb(
         "POST",
@@ -682,6 +682,14 @@ VERBS = {
         False,
         False,
         'Whether the Mac app should keep the "Friday" calendar, and the plan\'s blocks for it.',
+    ),
+    "mac_plan_report": Verb(
+        "POST",
+        "/api/c/mac_plan_report",
+        commands.MacPlanReport,
+        True,
+        False,
+        'Why the Mac app can\'t keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch',
     ),
     "mac_sync": Verb(
         "POST",

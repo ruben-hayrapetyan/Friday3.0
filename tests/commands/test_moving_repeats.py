@@ -134,6 +134,20 @@ def test_a_late_event_shown_the_next_day_after_a_move_takes_the_change(app: App)
     assert set(fields_of(app, "Movie", "title").values()) == {"Movie night"}
 
 
+def test_one_moved_alone_and_shown_a_day_before_its_own_takes_the_change(app: App) -> None:
+    """A Tuesday 1am of Vienna's is Monday 7pm in New York, so the day you see it on is the repeat's day before."""
+    time = app.do("settings")["time"]
+    app.do("settings_set", key="time", value=time | {"timezone": "Europe/Vienna"})
+    app.do("add", title="Call", when="fixed", start="2026-11-10T01:00", end="2026-11-10T02:00", every="tue")
+    app.do("settings_set", key="time", value=time)
+    moved = next(i for i in app.table("items") if i["occurrence_date"] == "2026-11-17")
+    app.do("edit", id=moved["id"], start="2026-11-18T19:00", end="2026-11-18T20:00")
+    app.do("edit", id=moved["id"], title="Call home", from_date="2026-11-18")
+    names = fields_of(app, "Call", "title")
+    assert names["2026-11-10"] == "Call"
+    assert names["2026-11-17"] == "Call home" and names["2026-11-24"] == "Call home"
+
+
 def test_a_day_named_after_the_one_open_leaves_that_one(app: App) -> None:
     """ "From the 23rd, it's in Teagle Hall", said of this week's: the times before that day stay where they are."""
     app.do("add", title="Club", when="fixed", start="2026-11-10T10:00", end="2026-11-10T11:00", every="tue")

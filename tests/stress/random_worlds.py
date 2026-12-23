@@ -398,8 +398,8 @@ def fingerprint(world: World) -> dict[str, Any]:
             "late": sorted(f"{i['title']}|{i['hours']}" for i in world.do("status")["late_items"])}  # fmt: skip
 
 
-def play(seed: int, changes: int = 30) -> Outcome:
-    """One world, start to end; nothing raised: what went wrong is in the outcome."""
+def play(seed: int, changes: int = 30, engine: dict[str, Any] | None = None) -> Outcome:
+    """One world, start to end; nothing raised: what went wrong is in the outcome. `engine`: how long it searches."""
     rng = random.Random(seed)
     out = Outcome(seed)
     with isolated() as folder:
@@ -411,6 +411,8 @@ def play(seed: int, changes: int = 30) -> Outcome:
             load, sleeper = pick(rng, LOAD_ODDS), pick(rng, SLEEPERS)
             out.world = {"zone": tz, "load": load, "sleep": sleeper}
             world.do("settings_set", key="sleep", value=settings_of(rng, sleeper))
+            if engine:
+                world.do("settings_set", key="engine", value=engine)
             build(world, rng, monday, load)
             step = "the starting week"
             for n in range(changes + 1):

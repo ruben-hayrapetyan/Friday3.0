@@ -13,6 +13,10 @@ import pytest
 # performance cores, less one), whatever machine runs them: plans depend on the chain count, which follows the cores
 # (C90: on GitHub's 2-CPU machines 1 chain missed Priya's lunch). Servers the system tests start inherit it.
 os.environ["FRIDAY_CHAINS"] = "3"
+# The search for a week with too much in it stops after a set amount of work, not after some seconds, as in the screen
+# tests (13 Nov): on a busy computer it found less in its seconds, so a test failed now and then with nothing wrong
+# (23 Dec). A test about the seconds themselves takes this away.
+os.environ["FRIDAY_FIXED_EFFORT"] = "1"
 
 
 def no_google_page(*args: Any, **kwargs: Any) -> Any:

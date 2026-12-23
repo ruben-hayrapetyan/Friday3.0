@@ -37,6 +37,9 @@ class OccurrenceChange(Model):
 
 class AddInput(ItemFields):
     text: str | None = None  # a quick-add line; fields given alongside it win
+    # when you typed it on the phone (local, to the second): "tomorrow" is the day after then, however long the Mac
+    # slept (23 Dec, the audit)
+    at: str | None = None
     after: list[int] = []
     before: list[int] = []
     every: str | None = None  # repeat shorthand (DESIGN §6.3) or `rrule:…`
@@ -79,6 +82,7 @@ class EffectInput(Model):
 class DoneInput(Model):
     id: int
     actual_min: int | None = Field(None, ge=1)  # what it took (audit, 12 Nov: -30 was kept, and learned from)
+    at: str | None = None  # when you tapped Done on the phone (local, to the second): done then (23 Dec, the audit)
 
 
 class ItemResult(Model):
@@ -1111,7 +1115,9 @@ class MacEvent(Model):
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
     location: str = ""  # where it is, as Calendar has it
-    alert_min: int | None = Field(None, ge=0)  # its first alarm, minutes before it starts; none: no alarm (21 Dec)
+    # its first alarm, minutes before it starts; none: no alarm (21 Dec); a whole day's may be after its midnight
+    # (-540: 9am on the day)
+    alert_min: int | None = Field(None, gt=-24 * 60)
 
 
 class MacWrittenInput(Model):
@@ -1197,6 +1203,14 @@ class MacPlanOut(Model):
     name: str = "Friday"
     plan: int | None = None
     blocks: list[MacPlanBlock] = []
+    problem: str | None = None  # why the calendar isn't there, as the Mac app last said (23 Dec); none: nothing wrong
+
+
+class MacPlanReport(Model):
+    """From Friday's Mac app: why it can't keep the "Friday" calendar (macOS said no, no account takes one), in words;
+    none once it can."""
+
+    problem: str | None = Field(None, max_length=300)
 
 
 class SignInInput(Model):
@@ -1325,13 +1339,14 @@ class PhoneLinkReport(Model):
 
 class RemindersSyncInput(Model):
     """Your open to-dos in an app on this Mac (Apple Reminders, Things), from Friday's Mac app; or `denied` when macOS
-    didn't let it read them, `missing` when the app isn't on this Mac."""
+    didn't let it read them, `missing` when the app isn't on this Mac, `failed` when it didn't answer."""
 
     kind: MacKind = "reminders"
     reminders: list[MacReminder] = []
     lists: list[MacList | str] = []  # Reminders' lists with their ids; Things' (and an older Mac app's) by title
     denied: bool = False
     missing: bool = False
+    failed: bool = False
 
 
 class MacAppInput(Model):
