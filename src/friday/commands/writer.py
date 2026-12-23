@@ -137,9 +137,10 @@ class Writer:
         final: dict[str, dict[str, Any]] = {}  # a command may write one row twice; its last write is what to find
         for change in changes:
             final[json.dumps([change["table"], change["key"]], sort_keys=True)] = change
-        changes = [c for c in changes if not passing(c)]  # a replan may have taken them since: nothing to put back
-        for change in final.values():
-            if not passing(change):
+        taken = {key for key, change in final.items() if self.taken(change)}  # nothing to put back
+        changes = [c for c in changes if json.dumps([c["table"], c["key"]], sort_keys=True) not in taken]
+        for key, change in final.items():
+            if key not in taken:
                 self.check_unchanged(change, later_writer)
         # Taking back an item's adding would take the work timed on it since with it, which the database removes
         # along with the item and no undo gives back (audit, 8 Nov).
@@ -210,6 +211,15 @@ class Writer:
             if isinstance(change.get(side), dict)
         }
 
+    def taken(self, change: dict[str, Any]) -> bool:
+        """Whether a change is a note for one of Friday's jobs, taken since or as good as."""
+        if change["table"] != "kv":
+            return False
+        asked = change["key"].get("key") == READ_NOW
+        return change["key"].get("key") in PASSING or (
+            asked and self.fetch("kv", change["key"]) != (None if change["op"] == "delete" else change["after"])
+        )
+
     def check_unchanged(self, change: dict[str, Any], later: "LaterCommands") -> None:
         now = self.fetch(change["table"], change["key"])
         expected = None if change["op"] == "delete" else change["after"]
@@ -222,19 +232,18 @@ class Writer:
 # Notes a command leaves for the next replan, which takes them (`next_stability` after a rule or pace change,
 # `next_cold` after a picked way): gone by the time you undo, they're no reason to refuse it (26 Oct: undoing a rule
 # after the plan refreshed always failed, "kv next_stability changed since").
-# So is the ask for a reading of your calendars, which the next reading takes (23 Dec, the audit: a calendar switched
-# off couldn't be undone a minute later, "kv sync_now changed since").
-PASSING = {"next_stability", "next_cold", "sync_now"}
+PASSING = {"next_stability", "next_cold"}
+
+# The ask for a reading of your calendars, which the next reading takes: gone by then it's no reason to refuse either
+# (23 Dec, the audit: a calendar switched off couldn't be undone a minute later, "kv sync_now changed since"). Still
+# there, it's taken back with the rest.
+READ_NOW = "sync_now"
 
 
 # What Friday's jobs note on a row of yours by themselves: how sending a change to its calendar went, how reading a
 # calendar did. It's no change since, and stays as it is (23 Dec, the audit: with no internet, moving an event couldn't
 # be undone a minute later).
 NOTED = {"event_writes": ("tries", "error"), "sources": ("last_sync_utc", "last_error", "failures")}
-
-
-def passing(change: dict[str, Any]) -> bool:
-    return change["table"] == "kv" and change["key"].get("key") in PASSING
 
 
 class LaterCommands:
