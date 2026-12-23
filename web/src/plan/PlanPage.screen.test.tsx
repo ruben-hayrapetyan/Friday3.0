@@ -66,6 +66,9 @@ async function findBox(key: string) {
   return box(key) as HTMLElement
 }
 
+/** The boxes of what you're timing, each "● its title · how long", its title and its time each their own (23 Dec). */
+const timed = (title: string) => [...document.querySelectorAll("[data-timer-lane]")].filter((l) => l.textContent?.startsWith(`● ${title} · `))
+
 /** The grid, once the week's plan has come. */
 async function gridReady() {
   await waitFor(() => expect(document.querySelector('[data-tour="calendar"] [data-block-key]')).not.toBeNull(), { timeout: 15_000 })
@@ -837,7 +840,7 @@ describe("the grid", () => {
     await friday.c("start", { id: tasks[0].item_id })
     await openFriday("/")
     await gridReady()
-    expect(await screen.findByText(new RegExp(`^● ${tasks[0].title} · \\d`), {}, { timeout: 10_000 })).toBeTruthy()
+    await waitFor(() => expect(timed(tasks[0].title)).toHaveLength(1), { timeout: 10_000 })
     await friday.c("stop", {})
   })
 
@@ -849,11 +852,10 @@ describe("the grid", () => {
     const { user, client } = await openFriday("/")
     await gridReady()
     await user.keyboard("w")
-    const label = new RegExp(`^● ${tasks[0].title} · \\d`)
-    expect(await screen.findByText(label, {}, { timeout: 10_000 })).toBeTruthy()
+    await waitFor(() => expect(timed(tasks[0].title)).toHaveLength(1), { timeout: 10_000 })
     // as if begun 16 hours ago, at 10pm the day before: the server's clock can't be put back, so the page is told
     client.setQueryData<{ timer: { elapsed_s: number } }>(["status"], (s) => s && { ...s, timer: { ...s.timer, elapsed_s: 16 * 3600 } })
-    await waitFor(() => expect(screen.getAllByText(label)).toHaveLength(2))
+    await waitFor(() => expect(timed(tasks[0].title)).toHaveLength(2))
     await friday.c("stop", {})
   })
 

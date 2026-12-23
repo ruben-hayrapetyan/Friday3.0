@@ -133,6 +133,12 @@ export const finding = {
     controller?.abort()
     if (current) set(stopped(current))
   },
+  /** Forget what was found: it was other ways than a plan you no longer have (23 Dec, the audit: after a pick, Other
+   * ways offered the pick itself, and ways told apart from the plan before it, for ten minutes). */
+  clear() {
+    controller?.abort()
+    set(null)
+  },
   open: (on: boolean) => (windowOpen = on),
 }
 

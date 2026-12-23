@@ -103,6 +103,6 @@ describe("what you're timing, with what else you did meanwhile", () => {
 
   it("still counts its time", () => {
     open({ sessions: [], meals: [] })
-    expect(screen.getByText(/Laundry · 2:00:00/)).toBeTruthy()
+    expect(document.querySelector("[data-timer-lane]")?.textContent).toMatch(/Laundry · 2:00:00$/) // title and time each their own (23 Dec)
   })
 })
