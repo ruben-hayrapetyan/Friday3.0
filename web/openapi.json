@@ -26141,6 +26141,11 @@
       ],
       "title": "To"
      },
+     "moving": {
+      "type": "boolean",
+      "title": "Moving",
+      "default": false
+     },
      "event": {
       "type": "string",
       "title": "Event",
@@ -26267,6 +26272,17 @@
       "type": "boolean",
       "title": "Gone",
       "default": false
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
      },
      "event": {
       "anyOf": [

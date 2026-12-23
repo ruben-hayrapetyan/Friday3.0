@@ -8118,6 +8118,11 @@ export interface components {
             /** To */
             to?: string | null;
             /**
+             * Moving
+             * @default false
+             */
+            moving?: boolean;
+            /**
              * Event
              * @default
              */
@@ -8158,6 +8163,8 @@ export interface components {
              * @default false
              */
             gone?: boolean;
+            /** Notes */
+            notes?: string | null;
             event?: components["schemas"]["MacEvent"] | null;
         };
         /** MacWrittenResult */

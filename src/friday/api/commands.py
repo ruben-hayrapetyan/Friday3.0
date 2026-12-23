@@ -1157,6 +1157,7 @@ class MacWrittenInput(Model):
     ok: bool
     error: str | None = None  # why not, when it couldn't
     gone: bool = False  # the event wasn't on its calendar any more
+    notes: str | None = None  # its description there, when it was deleted to be made elsewhere (`moving`)
     event: MacEvent | None = None  # the event as it is after the change (its id moves with a one-off event's start)
 
 

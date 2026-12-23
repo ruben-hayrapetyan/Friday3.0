@@ -171,6 +171,16 @@ func calendarTests() {
         check(MacWriter.again(5, made: made, find: { _, _ in nil }) == nil, "gone since: made afresh")
     }
 
+    test("an event moved off the Mac brings its description along; one deleted says nothing of it (24 Dec)") {
+        let event = madeUp(store, "Dentist", Date(timeIntervalSince1970: 1_792_764_000), Date(timeIntervalSince1970: 1_792_767_600))
+        event.notes = "Join: https://meet.example/abc"
+        check(MacWriter.leaving(event, job: ["op": "delete", "moving": true])["notes"] as? String == "Join: https://meet.example/abc", "moved: sent back")
+        check(MacWriter.leaving(event, job: ["op": "delete", "moving": false]).isEmpty, "deleted: its words stay on the Mac")
+        check(MacWriter.leaving(event, job: ["op": "delete"]).isEmpty, "an older Friday, which doesn't ask")
+        event.notes = nil
+        check(MacWriter.leaving(event, job: ["op": "delete", "moving": true]).isEmpty, "none to send")
+    }
+
     test("the calendars allowed later, in System Settings, are read then (23 Dec)") {
         let step = CalendarAccess.step
         check(step(.fullAccess, false) == .go && step(.fullAccess, true) == .go, "allowed: read")

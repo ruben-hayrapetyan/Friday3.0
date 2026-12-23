@@ -256,8 +256,9 @@ enum MacWriter {
         do {
             if op == "delete" || op == "delete_from" {
                 // delete_from: a repeat deleted in Friday goes from this time on, every later one too
+                let along = leaving(event, job: job)
                 try store.remove(event, span: op == "delete_from" ? .futureEvents : .thisEvent, commit: true)
-                return ["id": id, "ok": true]
+                return along.merging(["id": id, "ok": true]) { $1 }
             }
             if op == "end_repeat" {
                 // a repeating event's stop date set in Friday (4 Dec): only its end changes, on the whole repeat (from
@@ -304,6 +305,13 @@ enum MacWriter {
             store.reset()  // the half-made change isn't left on the store's copy
             return ["id": id, "ok": false, "error": error.localizedDescription]
         }
+    }
+
+    /// What an event deleted here to be made elsewhere takes with it: its description, which Friday doesn't read from
+    /// the Mac (24 Dec: a meeting's link went with it). One you deleted says nothing of it.
+    static func leaving(_ event: EKEvent, job: [String: Any]) -> [String: Any] {
+        guard job["moving"] as? Bool == true, let notes = event.notes, !notes.isEmpty else { return [:] }
+        return ["notes": notes]
     }
 
     /// A job made once, asked for again (its answer lost on its way): answered with the event it made or moved, while
