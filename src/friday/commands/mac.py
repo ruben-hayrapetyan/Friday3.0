@@ -39,9 +39,10 @@ from friday.commands.eventwrites import (
     relocated,
     remember,
     renamed,
+    retimed,
     saved,
 )
-from friday.commands.lastread import FIELDS, last_read
+from friday.commands.lastread import FIELDS, input_times, last_read
 from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import nearest_pigment
 from friday.core.db import one, rows
@@ -126,16 +127,21 @@ def mac_calendars(ctx: Ctx, inp: Empty) -> list[GoogleCalendarOut]:
 
 @query("mac_writes")
 def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
-    """Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title
-    only if you renamed it here (never its notes, which Friday doesn't read from the Mac); or a delete."""
+    """Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,
+    title, place or alert (never its notes, which Friday doesn't read from the Mac); or a delete. What follows a move
+    waits for it: the Mac app looks for an event on the calendar a change names, and one already moved wasn't there, so
+    it was made again beside it (23 Dec, the audit)."""
     links = event_links(ctx.conn, ctx.user_id)
     mac = mac_calendar_ids(ctx.conn, ctx.user_id)
-    out = []
+    out: list[MacWriteOut] = []
+    moving: set[int] = set()
     for job in rows(
         ctx.conn,
         "SELECT * FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND tries < ? ORDER BY id",
         [ctx.user_id, MAX_TRIES],
     ):
+        if job["item_id"] in moving:
+            continue
         link = links.get(job["item_id"])
         item = load_item(ctx.conn, job["item_id"], ctx.user_id)
         if link is None and job["calendar_id"] in mac and job["op"] == "save":
@@ -151,6 +157,7 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
         }
         if job["op"] == "move":  # to another of the Mac's calendars; elsewhere: deleted here, made there (`moved`)
             to = job["calendar_id"] or ""
+            moving.add(job["item_id"])
             out.append(MacWriteOut(op="move", to=to, **where) if to in mac else MacWriteOut(op="delete", **where))
         elif job["op"] in ("delete", "delete_from"):
             out.append(MacWriteOut(op=job["op"], **where))
@@ -165,7 +172,8 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
             title = item.title if renamed(ctx.conn, item) else None
             place = (item.location or "") if relocated(ctx.conn, item) else None
             alerts = alarms(item) if realerted(ctx.conn, item) else None
-            start, end = body["start"][when], body["end"][when]
+            moved = retimed(ctx.conn, item, ctx.tz)
+            start, end = (body[side][when] if moved else None for side in ("start", "end"))
             out.append(MacWriteOut(op="save", title=title, start=start, end=end, all_day=day, location=place,
                                    alerts=alerts, **where))  # fmt: skip
     return out
@@ -315,11 +323,21 @@ def settle(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
             # nothing more of yours to send: an alert the calendar didn't take isn't promised here
             ctx.db.update("items", {"id": job["item_id"]}, {"alert_min": event.alert_min})
             sent["alert_min"] = event.alert_min
-        saved(ctx.conn, link.source_id, link.event_id, shaped, ctx.now_utc, job["item_id"], sent, times=saves)
+        times = saves and (waits is not None or as_here(ctx, job["item_id"], shaped))
+        saved(ctx.conn, link.source_id, link.event_id, shaped, ctx.now_utc, job["item_id"], sent, times)
     posted = kv_get(ctx.conn, "mac_events", {}, ctx.user_id)
     if link.calendar_id in posted:
         posted[link.calendar_id] = [shaped if e.get("id") == link.event_id else e for e in posted[link.calendar_id]]
         put(ctx, "mac_events", posted)
+
+
+def as_here(ctx: Ctx, item_id: int, shaped: dict[str, Any]) -> bool:
+    """Whether the event the Mac app saved has the times it has in Friday: sent, or the same. Others were changed on
+    the calendar by themselves, and are for the next reading to find."""
+    item = load_item(ctx.conn, item_id, ctx.user_id)
+    if item is None or not item.start_utc or not item.end_utc:
+        return True
+    return input_times(json.dumps(shaped), ctx.tz) == (parse_utc(item.start_utc), parse_utc(item.end_utc))
 
 
 def says_alert(event: MacEvent) -> bool:

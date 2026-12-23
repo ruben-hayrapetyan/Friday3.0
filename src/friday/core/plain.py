@@ -22,9 +22,16 @@ SIGN_IN_GONE = re.compile(r"RefreshError|invalid_grant|insufficient authenticati
 # The connectors (Slack, GitHub…) say it in their own words (30 Nov, a tester: three sources, one line each).
 OFFLINE = re.compile(
     r"NameResolutionError|nodename nor servname|name resolution|Name or service not known|getaddrinfo failed|"
-    r"Network is unreachable|No route to host|Errno (?:8|51|65|101)\b|couldn't reach .+: check the internet connection",
+    r"Network is unreachable|No route to host|Errno (?:8|51|65|101)\b|couldn't reach .+: check the internet connection|"
+    r"Unable to find the server",
     re.IGNORECASE,
 )
+
+# Nobody answered: the names libraries give that besides Python's own (httplib2's, Google's sign-in's, httpx's).
+NO_ANSWER = ("ServerNotFoundError", "TransportError", "ConnectError", "ReadError", "RemoteProtocolError",
+             "APIConnectionError", "IncompleteRead", "BadStatusLine")  # fmt: skip
+ON_THIS_COMPUTER = (FileNotFoundError, PermissionError, FileExistsError, IsADirectoryError, NotADirectoryError)
+TOO_FAST = re.compile(r"rate.?limit|quota|usage limits", re.IGNORECASE)  # Google says 403 for it as well as 429
 
 
 DETAILS = "the details are in Settings → Advanced → Diagnose"
@@ -42,8 +49,25 @@ def status_of(error: BaseException) -> int | None:
     return None
 
 
-def plain(error: BaseException, who: str = "It") -> str:
-    """`who` is what failed, as the sentence should start: "Google", "The AI", "The calendar link"."""
+def passing(error: BaseException) -> bool:
+    """Whether what failed may well work later just as it is: nobody answered (no internet, a timeout), the service was
+    down or asked to slow down, or it waits for you to sign in again. Anything else is an answer, and asking the same
+    again gets the same one (23 Dec, the audit: five minutes offline counted as five refusals, and changes to Google's
+    events were given up)."""
+    status, said = status_of(error), f"{type(error).__name__}: {error}"
+    if SIGN_IN_GONE.search(said):
+        return True
+    if status is not None:
+        return status in (401, 408, 429) or status >= 500 or (status == 403 and TOO_FAST.search(said) is not None)
+    if isinstance(error, OSError) and not isinstance(error, ON_THIS_COMPUTER):
+        return True
+    kind = type(error).__name__
+    return "Timeout" in kind or kind in NO_ANSWER or OFFLINE.search(said) is not None
+
+
+def plain(error: BaseException, who: str = "It", again: bool = True) -> str:
+    """`who` is what failed, as the sentence should start: "Google", "The AI", "The calendar link". Not tried again by
+    itself for long (`again`), it doesn't say so."""
     kind = type(error).__name__
     said = str(error)
     status = status_of(error)
@@ -62,10 +86,13 @@ def plain(error: BaseException, who: str = "It") -> str:
         return f"{who} answered with something Friday couldn't read. Friday tries again by itself; {DETAILS}."
     # What it said is kept, short and without links: a model's refusal ("tool_choice is not supported") is the reason.
     reason = f"{kind}: {without_links(said)[:160]}" if said else kind
-    return f"{who} failed in a way Friday didn't expect ({reason}). Friday tries again by itself; {DETAILS}."
+    after = f"Friday tries again by itself; {DETAILS}" if again else DETAILS[0].upper() + DETAILS[1:]
+    return f"{who} failed in a way Friday didn't expect ({reason}). {after}."
 
 
 def by_status(status: int, who: str, said: str) -> str:
+    if status == 429 or (status == 403 and who != "The AI" and TOO_FAST.search(said)):
+        return f"{who} asked Friday to slow down ({status}: too many requests). Friday waits and tries again by itself."
     if status in (401, 403):
         if who == "The AI":
             return f"The AI refused the key ({status}). Check or replace it in Settings → AI."
@@ -77,8 +104,6 @@ def by_status(status: int, who: str, said: str) -> str:
             return "That AI model isn't offered any more (404). Choose another in Settings → AI."
         gone = "it may have moved or been deleted. Check it in Settings → Integrations."
         return f"{who} isn't there any more (404): {gone}"
-    if status == 429:
-        return f"{who} asked Friday to slow down (429: too many requests). Friday waits and tries again by itself."
     if status >= 500:
         later = "Friday tries again by itself; nothing to do unless it lasts."
         return f"{who} had a problem on its side ({status}). {later}"
@@ -91,7 +116,7 @@ def without_links(text: str) -> str:
     return re.sub(r"\b[a-z][a-z0-9+.-]*://\S+|(?<=url: )/\S*\?\S+", "(link)", text, flags=re.IGNORECASE)
 
 
-def kept(error: BaseException, who: str = "It") -> str:
+def kept(error: BaseException, who: str = "It", again: bool = True) -> str:
     """What's kept as a source's error, shown in Settings and the banner: in words (`plain`), except an expired
     sign-in and no internet, kept as Google and the system said them, which "Connect again" and the offline line look
     for. The exception itself goes to the log, without its links."""
@@ -99,4 +124,4 @@ def kept(error: BaseException, who: str = "It") -> str:
     log.warning("%s: %s", who, without_links(raw)[:500])
     if SIGN_IN_GONE.search(raw) or OFFLINE.search(raw):
         return without_links(raw)[:300]
-    return plain(error, who)[:300]
+    return plain(error, who, again)[:300]

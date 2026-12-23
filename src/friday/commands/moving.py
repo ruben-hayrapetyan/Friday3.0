@@ -15,7 +15,7 @@ from friday.api.commands import Changed, EventCalendarInput
 from friday.api.types import Empty
 from friday.api.views import CalendarTarget
 from friday.commands.calendars import google_calendars
-from friday.commands.eventwrites import new_event_calendars, writes_to
+from friday.commands.eventwrites import MAX_TRIES, new_event_calendars, writes_to
 from friday.commands.fields import require_item
 from friday.commands.registry import Ctx, command
 from friday.commands.series import is_external, keep_calendar
@@ -80,7 +80,7 @@ def event_calendar(ctx: Ctx, inp: EventCalendarInput) -> Changed:
 
 
 # What's still to be written for an event, oldest first; one written. (SQLite reads its words in any case.)
-WAITING = "SELECT id, op, calendar_id FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
+WAITING = "SELECT id, op, calendar_id, tries FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
 DROP = "DELETE FROM event_writes WHERE id = ?"  # pragma: no mutate
 
 
@@ -93,13 +93,16 @@ def queue(ctx: Ctx, item_id: int, op: str, calendar: str) -> None:
 def move(ctx: Ctx, item: Item, calendar: str) -> bool:
     """One event to `calendar` ("" only Friday): whether anything changed. One on a calendar goes through the write
     queue; one only in Friday (or on its way to a calendar) is simply aimed elsewhere; one moved back where it is
-    before it went stays there."""
+    before it went stays there. A move the calendar refused didn't happen: it can be asked for again (23 Dec)."""
     assert item.id is not None
     link = event_links(ctx.conn, ctx.user_id).get(item.id)
     waiting = rows(ctx.conn, WAITING, [ctx.user_id, item.id])
-    pending = next((w for w in reversed(waiting) if w["op"] == "move" or (link is None and w["op"] == "save")), None)
-    now = pending["calendar_id"] if pending is not None else link.calendar_id if link is not None else ""
+    on_the_way = [w for w in waiting if w["tries"] < MAX_TRIES and (w["op"] == "move" or link is None)]
+    now = on_the_way[-1]["calendar_id"] if on_the_way else link.calendar_id if link is not None else ""
     if (now or "") == calendar:
+        for w in waiting:
+            if w["op"] == "move" and w not in on_the_way:
+                ctx.conn.execute(DROP, [w["id"]])  # you've left it where it is: nothing more to say of that
         return False
     kept_here = kv_get(ctx.conn, "friday_only_events", [], ctx.user_id)  # pragma: no mutate (a null reads as none)
     only = [i for i in kept_here or [] if i != item.id]

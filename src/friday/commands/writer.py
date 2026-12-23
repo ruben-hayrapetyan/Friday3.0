@@ -142,7 +142,8 @@ class Writer:
             if change["op"] == "insert":
                 self.delete(table, key)
             elif change["op"] == "update":
-                self.update(table, key, {k: v for k, v in change["before"].items() if k not in key})
+                noted = {k for k in NOTED.get(table, ()) if change["before"].get(k) == change["after"].get(k)}
+                self.update(table, key, {k: v for k, v in change["before"].items() if k not in key and k not in noted})
             else:
                 self.insert(table, {k: v for k, v in change["before"].items() if k != "user_id"})
 
@@ -196,6 +197,8 @@ class Writer:
     def check_unchanged(self, change: dict[str, Any], later: "LaterCommands") -> None:
         now = self.fetch(change["table"], change["key"])
         expected = None if change["op"] == "delete" else change["after"]
+        if now is not None and expected is not None:
+            now = now | {k: expected.get(k) for k in NOTED.get(change["table"], ())}
         if now != expected:
             raise StaleUndo(change["table"], change["key"], later.touching(change["table"], change["key"]))
 
@@ -203,7 +206,15 @@ class Writer:
 # Notes a command leaves for the next replan, which takes them (`next_stability` after a rule or pace change,
 # `next_cold` after a picked way): gone by the time you undo, they're no reason to refuse it (26 Oct: undoing a rule
 # after the plan refreshed always failed, "kv next_stability changed since").
-PASSING = {"next_stability", "next_cold"}
+# So is the ask for a reading of your calendars, which the next reading takes (23 Dec, the audit: a calendar switched
+# off couldn't be undone a minute later, "kv sync_now changed since").
+PASSING = {"next_stability", "next_cold", "sync_now"}
+
+
+# What Friday's jobs note on a row of yours by themselves: how sending a change to its calendar went, how reading a
+# calendar did. It's no change since, and stays as it is (23 Dec, the audit: with no internet, moving an event couldn't
+# be undone a minute later).
+NOTED = {"event_writes": ("tries", "error"), "sources": ("last_sync_utc", "last_error", "failures")}
 
 
 def passing(change: dict[str, Any]) -> bool:

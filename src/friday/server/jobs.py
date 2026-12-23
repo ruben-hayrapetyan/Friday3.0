@@ -27,7 +27,7 @@ from typing import Any
 
 from friday.commands import updates
 from friday.commands.eating import decide
-from friday.commands.eventwrites import failed_writes, write_events
+from friday.commands.eventwrites import write_events
 from friday.commands.fetching import failing_sources, gone_calendars, returned_calendars, sync
 from friday.commands.google import publish_plan
 from friday.commands.learned import learn_nightly
@@ -37,6 +37,7 @@ from friday.commands.refit import prepare_questions
 from friday.commands.registry import run
 from friday.commands.rules import find_clashes
 from friday.commands.series import DAY_START_MOVED
+from friday.commands.unsent import NEEDS_OK, failed_writes, waiting_writes
 from friday.core.db import connect, one
 from friday.core.paths import config_path
 from friday.core.settings import minutes_of
@@ -355,7 +356,7 @@ def send_event_writes(
     write_events(conn, now_utc, user_id, backups.parent, google)  # changes to an account short of the OK wait
     waiting = (
         conn.execute(
-            "SELECT 1 FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND tries = 0", [user_id]
+            "SELECT 1 FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND error = ?", [user_id, NEEDS_OK]
         ).fetchone()
         is not None
     )
@@ -371,7 +372,8 @@ def send_event_writes(
             "Settings → Integrations",
         )
         return
-    set_problem(conn, user_id, "event_writes", "; ".join(failed_writes(conn, user_id)) or None)
+    said = [*failed_writes(conn, user_id), *waiting_writes(conn, now_utc, user_id)]
+    set_problem(conn, user_id, "event_writes", " ".join(said) or None)
 
 
 def rate_events(

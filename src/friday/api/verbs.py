@@ -690,7 +690,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Changes to the Mac's events waiting for the Mac app, oldest first: an event's times, and its title",
+        "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
     ),
     "mac_written": Verb(
         "POST",
