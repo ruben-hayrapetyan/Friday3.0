@@ -45,12 +45,18 @@ export function useSteps(value: number | null, save: (to: number) => unknown, de
   saveRef.current = save
   const valueRef = useRef(value)
   valueRef.current = value
+  // Set and not sent yet, with what saved it when it was set (23 Dec, the audit: a box closed, or turned to another
+  // task, before the taps were saved dropped the number you had seen, or saved it to the other task)
+  const waiting = useRef<{ to: number; save: (to: number) => unknown } | null>(null)
+  useEffect(() => () => void waiting.current?.save(waiting.current.to), [])
   useEffect(() => {
     if (s.pending === null) return
-    const to = s.pending
     const timer = setTimeout(() => {
+      const w = waiting.current
+      if (!w) return
+      waiting.current = null
       dispatch({ kind: "send", server: valueRef.current })
-      const out = saveRef.current(to)
+      const out = w.save(w.to)
       if (out instanceof Promise) out.then((r) => r === undefined && dispatch({ kind: "drop" }), () => dispatch({ kind: "drop" }))
     }, delay)
     return () => clearTimeout(timer)
@@ -61,5 +67,5 @@ export function useSteps(value: number | null, save: (to: number) => unknown, de
     const timer = setTimeout(() => dispatch({ kind: "drop" }), GIVE_UP_MS)
     return () => clearTimeout(timer)
   }, [s.sent])
-  return { shown: shownOf(s, value), set: (to: number) => dispatch({ kind: "set", to }), changing: s.pending !== null || s.sent !== null }
+  return { shown: shownOf(s, value), set: (to: number) => ((waiting.current = { to, save: saveRef.current }), dispatch({ kind: "set", to })), changing: s.pending !== null || s.sent !== null }
 }
