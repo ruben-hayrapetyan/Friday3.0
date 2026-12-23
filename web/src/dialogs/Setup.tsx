@@ -487,9 +487,12 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   const brought = (docs?.length ?? 0) + sources.length + mac.filter((c) => c.on).length + accounts.length
   useEffect(() => {
     const download = local?.download
-    const progress = ai.provider === "local" && download && download.status === "downloading" ? (download.total ? download.completed / download.total : 0) : null
-    // while one downloads, the picture names that one, not the model Friday reads with until it's here
-    world?.setExtra({ ai: llmKnown ? { provider: ai.provider, name: ai.name, ready: ai.ready, model: progress !== null && download ? download.name : ai.model, progress } : null, reading, brought })
+    const coming = download?.status === "downloading" ? download : null
+    // while one downloads, the picture shows that one, not the model or the AI Friday reads with until it's here
+    const now = coming
+      ? { provider: "local", name: ai.name, ready: false, model: coming.name, progress: coming.total ? coming.completed / coming.total : 0 }
+      : { provider: ai.provider, name: ai.name, ready: ai.ready, model: ai.model, progress: null }
+    world?.setExtra({ ai: llmKnown ? now : null, reading, brought })
   }, [world, llmKnown, ai.provider, ai.name, ai.ready, ai.model, local, reading, brought])
   const client = useQueryClient()
   const settled = (a: Answers) => step.leave?.(a) ?? a

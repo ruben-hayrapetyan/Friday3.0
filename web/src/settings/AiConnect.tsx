@@ -441,8 +441,10 @@ function ModelPicker({ llm, free = false }: { llm: Llm; free?: boolean }) {
   )
 }
 
-/** The open models on this Mac and the download, read often while it's going. */
+/** The open models on this Mac and the download, read often while it's going, whether or not this page asked (`on`):
+ * a first model comes while Friday still reads with the AI you had. */
 export function useLocal(on: boolean) {
+  const going = (data: Schemas["LocalModelsOut"] | undefined) => data?.download?.status === "downloading"
   const [fast, setFast] = useState(false)
   const out = useQuery({
     queryKey: ["local_models"],
@@ -451,8 +453,8 @@ export function useLocal(on: boolean) {
       setFast(found.download?.status === "downloading" || !found.running)
       return found
     },
-    enabled: on,
-    refetchInterval: on ? (fast ? 1000 : 10_000) : false,
+    enabled: (q) => on || going(q.state.data),
+    refetchInterval: (q) => (on || going(q.state.data) ? (fast ? 1000 : 10_000) : false),
   })
   return out
 }
