@@ -29,7 +29,7 @@ from friday.core.calendars import (
 from friday.core.integrations import INTEGRATION_DEFAULTS, INTEGRATION_TYPES
 from friday.core.pace import DEFAULT_PACES, Dials
 from friday.core.presets import DEFAULT_PRESETS, Preset
-from friday.core.textnorm import TextRules
+from friday.core.textnorm import TextRules, same_rules
 from friday.core.time import WEEKDAYS, Clock, GridSpec
 
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -504,7 +504,9 @@ class TextSettings(Model):
     stopwords: tuple[str, ...] = ("a", "an", "the", "of", "for", "on", "to")
 
     def rules(self) -> TextRules:
-        return TextRules(self.abbreviations, frozenset(self.numbered_words), frozenset(self.stopwords))
+        return same_rules(
+            TextRules(dict(self.abbreviations), frozenset(self.numbered_words), frozenset(self.stopwords))
+        )
 
 
 class EstimateSettings(Model):

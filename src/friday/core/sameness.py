@@ -15,6 +15,7 @@ one, but a title with one may be the same as one without. Pure: words only, no d
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from friday.core.textnorm import TextRules, expand_abbreviations, normalize_numbers, plain_words
 
@@ -44,7 +45,10 @@ class Reading:
 QUOTED_LETTER = re.compile(r"""(?<![A-Za-z])['"‘’“”]([A-Za-z])['"‘’“”](?![A-Za-z])""")
 
 
+@lru_cache(maxsize=20_000)
 def read_title(title: str, rules: TextRules) -> Reading:
+    """What a title says, remembered: each new to-do is compared with every one you have (23 Dec: a list of 1,000
+    took 25 s to bring in, nearly all of it reading the same titles again)."""
     raw = normalize_numbers(expand_abbreviations(plain_words(title), rules.abbreviations), rules.numbered_words)
     quoted = {m.lower() for m in QUOTED_LETTER.findall(title)}
     stop = FILLER | rules.stopwords

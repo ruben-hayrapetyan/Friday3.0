@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from functools import cache
+from functools import cache, lru_cache
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -27,6 +27,7 @@ def zone(name: str) -> ZoneInfo:
     return ZoneInfo(name)
 
 
+@lru_cache(maxsize=65_536)  # the same few hundred moments are read over and over: at every command, for every item
 def parse_utc(text: str) -> int:
     moment = datetime.fromisoformat(text)
     if moment.tzinfo is None:
@@ -34,6 +35,7 @@ def parse_utc(text: str) -> int:
     return _naive(moment.astimezone(UTC).replace(tzinfo=None))
 
 
+@lru_cache(maxsize=65_536)
 def format_utc(minutes: int) -> str:
     return (EPOCH + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%MZ")
 

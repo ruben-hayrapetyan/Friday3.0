@@ -230,3 +230,25 @@ def test_another_room_is_another_thing() -> None:
 def test_what_a_title_says(title: str, numbers: set, courses: set, letters: set) -> None:
     read = read_title(title, RULES)
     assert (set(read.numbers), set(read.courses), set(read.letters)) == (numbers, courses, letters)
+
+
+def test_a_title_is_read_once_however_often_it_is_compared() -> None:
+    """23 Dec: a list of 1,000 to-dos took 25 s to bring in, as every title you have was read again for each new one.
+    The rules are made anew from your settings at each command, so the same rules must count as the same."""
+    titles = [f"Read once {n:03}" for n in range(300)]
+    before = read_title.cache_info().misses
+    for _ in range(5):
+        rules = DEFAULTS["text"].model_copy(deep=True).rules()
+        for title in titles:
+            read_title(title, rules)
+    assert read_title.cache_info().misses - before == len(titles)
+
+
+def test_a_title_is_read_anew_by_other_rules() -> None:
+    text = DEFAULTS["text"]
+    said = text.model_copy(update={"abbreviations": text.abbreviations | {"zq": "zebra quilt"}})
+    assert read_title("zq draft", RULES).words == ("zq", "draft")
+    assert read_title("zq draft", said.rules()).words == ("zebra", "quilt", "draft")
+    assert read_title("zq draft", RULES).words == ("zq", "draft")
+    quiet = text.model_copy(update={"stopwords": (*text.stopwords, "draft")})
+    assert read_title("zq draft", quiet.rules()).words == ("zq",)

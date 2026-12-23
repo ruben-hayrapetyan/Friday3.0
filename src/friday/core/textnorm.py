@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from rapidfuzz import fuzz
 
@@ -25,9 +26,15 @@ NOT_LETTER_OR_DIGIT = re.compile(r"[\W_]+")
 
 @dataclass(frozen=True)
 class TextRules:
-    abbreviations: dict[str, str] = field(default_factory=dict)
+    abbreviations: dict[str, str] = field(default_factory=dict, hash=False)  # still compared; a dict has no hash
     numbered_words: frozenset[str] = frozenset()
     stopwords: frozenset[str] = frozenset()
+
+
+@lru_cache(maxsize=8)
+def same_rules(rules: TextRules) -> TextRules:
+    """The same object for the same rules, so a title already read by them is found at once (sameness.read_title)."""
+    return rules
 
 
 def plain_words(text: str) -> list[str]:
