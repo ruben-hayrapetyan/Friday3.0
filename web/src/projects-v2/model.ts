@@ -105,7 +105,9 @@ export const share = (r: Pick<Row, "doneMin" | "totalMin">) => (r.totalMin ? Mat
 export function reached(r: Pick<Row, "doneMin" | "totalMin" | "steps" | "due">, today: string): number {
   const end = r.due ? at(r.due, today) : 0
   const on = (m: Step) => at(m.due ?? "", today) / end
-  const all = end > 0 ? milestones(r) : []
+  // only the diamonds within the weeks shown: one past them is drawn at their edge, where the bar of a project due past
+  // them ends too, so its step ticked early filled the whole bar (23 Dec, the audit)
+  const all = end > 0 ? milestones(r).filter((m) => at(m.due ?? "", today) < 100) : []
   const open = all.filter((m) => !m.done).map(on).filter((x) => x > 0) // one overdue sits at the bar's start: no cap
   const work = Math.min(share(r), ...open)
   return Math.min(1, Math.max(work, ...all.filter((m) => m.done).map(on)))
@@ -155,6 +157,7 @@ export function gridDays(today: string, weeks = 8): string[] {
 /** What a finished project took against its plan, in words: "20% longer", "15% quicker", "about as planned". */
 export function againstPlan(f: Pick<Finished, "estimate_min" | "actual_min">): { words: string; tone: "warn" | "good" | "quiet" } {
   if (!f.estimate_min) return { words: "", tone: "quiet" }
+  if (!f.actual_min) return { words: "no time recorded", tone: "quiet" } // 23 Dec, the audit: it was "100% quicker"
   const ratio = f.actual_min / f.estimate_min
   if (ratio > 1.15) return { words: `${Math.round((ratio - 1) * 100)}% longer`, tone: "warn" }
   if (ratio < 0.85) return { words: `${Math.round((1 - ratio) * 100)}% quicker`, tone: "good" }

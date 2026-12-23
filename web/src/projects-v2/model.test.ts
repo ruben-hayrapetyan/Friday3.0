@@ -129,6 +129,8 @@ describe("finished projects", () => {
     expect(againstPlan({ estimate_min: 100, actual_min: 70 })).toEqual({ words: "30% quicker", tone: "good" })
     expect(againstPlan({ estimate_min: 100, actual_min: 105 })).toEqual({ words: "about as planned", tone: "quiet" })
     expect(againstPlan({ estimate_min: 0, actual_min: 50 }).words).toBe("")
+    // 23 Dec, the audit: steps ticked off untimed read "0m of 4h planned", "100% quicker", with nothing measured
+    expect(againstPlan({ estimate_min: 240, actual_min: 0 })).toEqual({ words: "no time recorded", tone: "quiet" })
   })
 })
 
@@ -231,6 +233,14 @@ describe("a project's milestones and aim", () => {
     it("isn't held at the start by a step that's overdue and not done", () => {
       const overdue = { ...row, steps: [{ id: 9, title: "Late one", done: false, minutes: 60, due: "2026-11-10T17:00" }] }
       expect(reached(overdue, TODAY)).toBeCloseTo(400 / 480)
+    })
+    // 23 Dec, the audit: due in 14 weeks, a step due in 7 ticked early: both sit at the shelf's edge, so 1 of 20 hours
+    // done filled the whole bar
+    it("isn't filled to a done step past the six weeks shown, whose diamond is at their edge", () => {
+      const far = { doneMin: 60, totalMin: 1200, due: "2027-02-22T23:59", steps: [{ id: 1, title: "Outline", done: true, minutes: 60, due: "2027-01-04T23:59" }, { id: 2, title: "Draft", done: false, minutes: 900, due: "2027-02-07T23:59" }] }
+      expect(reached(far, TODAY)).toBeCloseTo(60 / 1200)
+      const near = { ...far, steps: [...far.steps, { id: 3, title: "Topic", done: true, minutes: 60, due: "2026-11-30T00:00" }] }
+      expect(reached(near, TODAY)).toBeCloseTo(at("2026-11-30T00:00", TODAY) / 100) // one shown still fills to its diamond
     })
     it("goes by the work alone for a project with no due", () => {
       expect(reached({ ...row, due: null }, TODAY)).toBeCloseTo(400 / 480)
