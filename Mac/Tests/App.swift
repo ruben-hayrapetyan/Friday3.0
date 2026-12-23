@@ -227,6 +227,14 @@ func windowTests() {
               "and it opens again as it did the first time")
     }
 
+    test("the menus bring Friday's window back, and name no AI you may not have (23 Dec)") {
+        let source = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        let menus = source.components(separatedBy: "struct FridayMenus").last?.components(separatedBy: "struct MacSettings").first ?? ""
+        check(!menus.isEmpty && !menus.contains("Page.shared.send"), "every page action goes through the window being shown")
+        check(source.contains("FridayMenus { app.show(then: $0) }"), "by the app's own show")
+        check(menus.contains(#""Ask the AI…""#) && !menus.contains("Claude…"), "the AI you chose, whichever")
+    }
+
     test("Open at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
         let denied = NSError(domain: "SMAppServiceErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Operation not permitted"])
         check(LoginItem.why(wanted: true, status: .enabled, error: nil) == nil, "on: nothing to say")

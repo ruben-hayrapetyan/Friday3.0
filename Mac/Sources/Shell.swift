@@ -113,7 +113,7 @@ struct FridayShell: App {
         }
         .defaultSize(width: 1440, height: 900)
         .commands {
-            FridayMenus()
+            FridayMenus { app.show(then: $0) }
             if TestUser.isTest { TestMenu() }
         }
 
@@ -123,53 +123,56 @@ struct FridayShell: App {
     }
 }
 
-/// The menu bar: every action the web app has a key for, as Mac menus with Mac shortcuts.
+/// The menu bar: every action the web app has a key for, as Mac menus with Mac shortcuts. Each brings Friday's window
+/// back first (23 Dec, the audit: with it closed they ran in a page nobody saw, as if the menus were dead).
 struct FridayMenus: Commands {
+    let ask: (HostAction) -> Void
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Event") { Page.shared.send(.newEvent) }.keyboardShortcut("n")
-            Button("New To-do") { Page.shared.send(.newTodo) }.keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("New Event") { ask(.newEvent) }.keyboardShortcut("n")
+            Button("New To-do") { ask(.newTodo) }.keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandGroup(after: .textEditing) {
-            Button("Search") { Page.shared.send(.search) }.keyboardShortcut("f")
+            Button("Search") { ask(.search) }.keyboardShortcut("f")
         }
         CommandGroup(before: .toolbar) {  // into the standard View menu, not a second one
-            Button("Day") { Page.shared.send(.view("day")) }.keyboardShortcut("1")
-            Button("Week") { Page.shared.send(.view("week")) }.keyboardShortcut("2")
-            Button("Month") { Page.shared.send(.view("month")) }.keyboardShortcut("3")
+            Button("Day") { ask(.view("day")) }.keyboardShortcut("1")
+            Button("Week") { ask(.view("week")) }.keyboardShortcut("2")
+            Button("Month") { ask(.view("month")) }.keyboardShortcut("3")
             Divider()
-            Button("Today") { Page.shared.send(.today) }.keyboardShortcut("t")
+            Button("Today") { ask(.today) }.keyboardShortcut("t")
             // no ⌘← / ⌘→: in a text field they go to the start and end of the line ([ and ] step the calendar)
-            Button("Previous") { Page.shared.send(.previous) }
-            Button("Next") { Page.shared.send(.next) }
+            Button("Previous") { ask(.previous) }
+            Button("Next") { ask(.next) }
             Divider()
-            Button("To-do Drawer") { Page.shared.send(.drawer) }.keyboardShortcut("t", modifiers: [.command, .control])
+            Button("To-do Drawer") { ask(.drawer) }.keyboardShortcut("t", modifiers: [.command, .control])
             Divider()
             Button("Reload") { Page.shared.reload() }.keyboardShortcut("r")
         }
         CommandMenu("Go") {
-            Button("Plan") { Page.shared.send(.go("/")) }.keyboardShortcut("1", modifiers: [.command, .option])
-            Button("To-do") { Page.shared.send(.go("/todo")) }.keyboardShortcut("2", modifiers: [.command, .option])
-            Button("Projects & Exams") { Page.shared.send(.go("/projects")) }.keyboardShortcut("3", modifiers: [.command, .option])
+            Button("Plan") { ask(.go("/")) }.keyboardShortcut("1", modifiers: [.command, .option])
+            Button("To-do") { ask(.go("/todo")) }.keyboardShortcut("2", modifiers: [.command, .option])
+            Button("Projects & Exams") { ask(.go("/projects")) }.keyboardShortcut("3", modifiers: [.command, .option])
             // No Review (29 Oct): how your day went is in the Inbox
-            Button("Inbox") { Page.shared.send(.go("/inbox")) }.keyboardShortcut("4", modifiers: [.command, .option])
-            Button("Insights") { Page.shared.send(.go("/insights")) }.keyboardShortcut("5", modifiers: [.command, .option])
-            Button("Rules") { Page.shared.send(.go("/rules")) }.keyboardShortcut("6", modifiers: [.command, .option])
-            Button("Friday Settings") { Page.shared.send(.go("/settings")) }.keyboardShortcut(",", modifiers: [.command, .option])
+            Button("Inbox") { ask(.go("/inbox")) }.keyboardShortcut("4", modifiers: [.command, .option])
+            Button("Insights") { ask(.go("/insights")) }.keyboardShortcut("5", modifiers: [.command, .option])
+            Button("Rules") { ask(.go("/rules")) }.keyboardShortcut("6", modifiers: [.command, .option])
+            Button("Friday Settings") { ask(.go("/settings")) }.keyboardShortcut(",", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .help) {
-            Button("Friday Tour") { Page.shared.send(.tour) }
-            Button("Set Up Friday…") { Page.shared.send(.setup) }
-            Button("Shortcuts") { Page.shared.send(.go("/settings/shortcuts")) }
+            Button("Friday Tour") { ask(.tour) }
+            Button("Set Up Friday…") { ask(.setup) }
+            Button("Shortcuts") { ask(.go("/settings/shortcuts")) }
         }
         CommandMenu("Plan") {
-            Button("Ask Claude…") { Page.shared.send(.askClaude) }.keyboardShortcut("j")
-            Button("Other Ways…") { Page.shared.send(.otherWays) }
-            Button("What Gives…") { Page.shared.send(.triage) }
+            Button("Ask the AI…") { ask(.askClaude) }.keyboardShortcut("j")
+            Button("Other Ways…") { ask(.otherWays) }
+            Button("What Gives…") { ask(.triage) }
             Divider()
-            Button("Shove…") { Page.shared.send(.shove) }
-            Button("Pace…") { Page.shared.send(.pace) }
-            Button("Morning Brief") { Page.shared.send(.brief) }
+            Button("Shove…") { ask(.shove) }
+            Button("Pace…") { ask(.pace) }
+            Button("Morning Brief") { ask(.brief) }
         }
     }
 }
