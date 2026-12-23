@@ -19,7 +19,7 @@ final class PhoneLinkService {
     private var link: PhoneLink?
     private var reporter: LinkReporter?
     private var timer: Timer?
-    private var going = false
+    private let rounds = Rounds()
     private var cloud: CloudStore?
     private var subscribed = false
 
@@ -74,16 +74,21 @@ final class PhoneLinkService {
         guard timer == nil, thisBuild != .silent else { return }
         reporter = LinkReporter(api: LocalFriday(base: Server.base))
         timer = Timer.scheduledTimer(withTimeInterval: PhoneLinkService.every, repeats: true) { _ in
-            Task { @MainActor in await PhoneLinkService.shared.round() }
+            Task { @MainActor in
+                guard !PhoneLinkService.shared.rounds.going else { return }  // a long round: this tick's is that one
+                await PhoneLinkService.shared.round()
+            }
         }
         await round()
     }
 
-    /// One round, never two at once: linked first if it isn't yet, then the round, then how it went.
-    func round() async {
-        guard let reporter, !going else { return }
-        going = true
-        defer { going = false }
+    /// A round, never two at once (Rounds): asked by iCloud's push while one runs, one more after it (23 Dec, the audit:
+    /// a Pause just after a Start waited for the next tick, and the Mac's Now bar timed on).
+    func round() async { await rounds.run { await self.go() } }
+
+    /// Linked first if it isn't yet, then the round, then how it went.
+    private func go() async {
+        guard let reporter else { return }
         if link == nil {
             if case .unlinked(let why) = thisBuild {
                 await reporter.say(.unlinked(why))
@@ -100,6 +105,7 @@ final class PhoneLinkService {
         }
         guard let link else { return }
         await link.round()
+        if !link.phoneHere { subscribed = false }  // the zone gone, its subscription with it
         if link.phoneHere, !subscribed, let cloud {  // a phone's here: iCloud's push when it changes something
             subscribed = (try? await cloud.subscribe()) != nil  // (subscribing makes the zone: only once it's there)
             if subscribed { NSApplication.shared.registerForRemoteNotifications() }

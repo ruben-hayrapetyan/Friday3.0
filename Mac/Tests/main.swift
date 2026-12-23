@@ -1332,9 +1332,12 @@ final class MemoryStore: RecordStore {
     var zone = true  // made by a phone: until it is, the Mac reads and saves nothing
     var reads = 0
     var refusing: Set<String> = []  // tokens refused, as iCloud refuses one from a zone made again
+    var dropped = false  // the zone's data deleted from iCloud: nothing there, and anything saved would make it again
     struct Refused: Error {}
+    struct Dropped: Error {}
 
-    func passing(_ error: Error) -> Bool { !(error is Refused) }
+    func passing(_ error: Error) -> Bool { !(error is Refused) && !(error is Dropped) }
+    func gone(_ error: Error) -> Bool { error is Dropped }
 
     func hasZone() async throws -> Bool {
         if failChanges { throw StandInStore.Refused(status: 503) }
@@ -1343,6 +1346,7 @@ final class MemoryStore: RecordStore {
 
     func save(_ record: LinkRecord) async throws {
         if failSaves { throw StandInStore.Refused(status: 503) }
+        if dropped { saved.append(record); throw Dropped() }
         change += 1
         records[record.name] = (record, change)
         deleted[record.name] = nil
@@ -1357,6 +1361,7 @@ final class MemoryStore: RecordStore {
 
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         if failChanges { throw StandInStore.Refused(status: 503) }
+        if dropped { throw Dropped() }
         reads += 1
         if let token, refusing.contains(token) { throw Refused() }
         let since = Int(token ?? "0") ?? 0
@@ -1365,9 +1370,10 @@ final class MemoryStore: RecordStore {
         return (changed, gone, String(change))
     }
 
-    /// As the phone saves a change it made.
-    func phoneSends(_ id: String, _ name: String, _ input: String = "{}") {
-        _ = waited { try? await self.save(LinkRecord(type: "Command", name: "command/\(id)", fields: ["name": name, "input": input])) }
+    /// As the phone saves a change it made; `at`: when iCloud got it, as it says for each record.
+    func phoneSends(_ id: String, _ name: String, _ input: String = "{}", at: Date? = nil) {
+        let made = LinkRecord(type: "Command", name: "command/\(id)", fields: ["name": name, "input": input], at: at)
+        _ = waited { try? await self.save(made) }
     }
 }
 
@@ -1375,6 +1381,7 @@ final class MemoryStore: RecordStore {
 final class FakeFriday: FridayAPI {
     var snapshot: [String: Any]? = ["version": 1, "generation": 7, "made": "2026-12-09T15:00", "badge": 2]
     var sent: [(command: String, input: [String: Any], once: String)] = []
+    var zones: [String?] = []  // the time zone each change's times are in, as sent with it
     var answers: [String: (status: Int, answer: Any?)] = [:]
     var silent = false
     var told: [(command: String, input: [String: Any])] = []
@@ -1383,9 +1390,13 @@ final class FakeFriday: FridayAPI {
     var asked: [(name: String, input: [String: Any])] = []
     var replies: [String: (status: Int, answer: Any?)] = [:]
 
+    var thinking = false  // a question takes until this is off, as the planner takes minutes
+
     func ask(_ name: String, _ input: [String: Any]) async -> (status: Int, answer: Any?)? {
         if silent { return nil }
         asked.append((name, input))
+        let began = Date()  // no longer than 2 seconds: a link that waits for it fails its test, and goes on
+        while thinking, Date().timeIntervalSince(began) < 2 { try? await Task.sleep(nanoseconds: 2_000_000) }
         return replies[name] ?? (200, ["asked": name])
     }
 
@@ -1395,8 +1406,9 @@ final class FakeFriday: FridayAPI {
         return true
     }
 
-    func send(_ command: String, _ input: [String: Any], once: String) async -> (status: Int, answer: Any?)? {
+    func send(_ command: String, _ input: [String: Any], once: String, zone: String?) async -> (status: Int, answer: Any?)? {
         if silent { return nil }
+        zones.append(zone)
         sent.append((command, input, once))
         return answers[command] ?? (200, ["command_id": sent.count, "result": ["message": "Done: \(command)"]])
     }
@@ -1451,7 +1463,7 @@ test("phone link: a question the phone asks is the server's to answer, its answe
     let (link, store, friday) = linked()
     friday.replies["why_not"] = (200, ["to_start": "2026-12-09T16:00", "to_end": "2026-12-09T17:00", "total": 12])
     store.phoneSends("w", "why_not", "{\"key\":\"T7@2026-12-09T15:00\"}")
-    waited { await link.round() }
+    waited { await link.round(); await link.answered() }  // beside the rounds since 23 Dec
     check(friday.asked.map(\.name) == ["why_not"] && friday.asked.first?.input["key"] as? String == "T7@2026-12-09T15:00",
           "asked as a question: \(friday.asked.map(\.name))")
     check(friday.sent.isEmpty, "never sent as a change")
@@ -1463,7 +1475,7 @@ test("phone link: a question the phone asks is the server's to answer, its answe
     check(Set(fields.keys) == ["ok", "message", "command"], "only the fields a Result has: \(fields.keys.sorted())")
     friday.replies["other_way"] = (422, ["detail": [["msg": "seed: too big"]]])
     store.phoneSends("o", "other_way", "{\"seed\":99}")
-    waited { await link.round() }
+    waited { await link.round(); await link.answered() }
     let refused = store.records["result/o"]?.record.fields ?? [:]
     check(refused["ok"] == "false" && refused["message"].flatMap(LinkZone.unpacked) == nil && !(refused["message"] ?? "").isEmpty,
           "refused, in words: \(refused)")
@@ -1775,6 +1787,174 @@ test("phone link: a snapshot packed and unpacked is the same, and smaller") {
     check(packed.flatMap(LinkZone.unpacked) == big, "the same back")
     check((packed?.count ?? .max) < big.count / 10, "and much smaller: \(packed?.count ?? 0) of \(big.count)")
     check(LinkZone.unpacked("not base64!") == nil, "not a packed one: nothing")
+}
+
+// MARK: - the audit of 23 Dec: the Mac's side of the link
+
+test("phone link: a change made on another Mac's plan is left for that Mac (23 Dec, the audit)") {
+    // whichever Mac read it first ran it, against its own numbers: Done on item 42 of one was done to 42 of the other
+    let store = MemoryStore(), laptop = FakeFriday(), desktop = FakeFriday()
+    let one = PhoneLink(store: store, api: laptop, mac: "mac-1"), two = PhoneLink(store: store, api: desktop, mac: "mac-2")
+    store.phoneSends("a-1@mac-1", "done", #"{"id": 42}"#)
+    store.phoneSends("a-2@mac-2", "drop", #"{"id": 7}"#)
+    store.phoneSends("a-q3@mac-1", "why_not", #"{"key": "x"}"#)
+    waited { await two.round(); await two.answered() }
+    check(desktop.sent.map(\.once) == ["a-2@mac-2"] && desktop.asked.isEmpty, "the desktop's own alone: \(desktop.sent.map(\.once))")
+    check(store.records["command/a-1@mac-1"] != nil && store.records["result/a-1@mac-1"] == nil, "the laptop's waits for it")
+    check(two.token != nil && two.report == .linked, "and holds nothing up")
+    waited { await one.round(); await one.answered() }
+    check(laptop.sent.map(\.once) == ["a-1@mac-1"] && laptop.asked.count == 1, "made by the laptop: \(laptop.sent.map(\.once))")
+    store.phoneSends("old-3", "add", #"{"text": "Milk"}"#)  // an older phone's names no Mac
+    waited { await one.round() }
+    check(laptop.sent.count == 2, "an older phone's: whichever reads it, as before")
+    check(LinkZone.mac(of: "a-1@mac-1") == "mac-1" && LinkZone.mac(of: "old-3") == nil, "the Mac in an id")
+}
+
+test("phone link: a change's times go to the server with the zone they're in (23 Dec, the audit)") {
+    // tapped at 8:10pm in New York, made in Vienna: read as 8:10pm there. The phone sends its zone in the input, where a
+    // new field needs no new schema in iCloud; the server's commands don't know it, so it goes beside them
+    let (link, store, friday) = linked()
+    store.phoneSends("a", "start", #"{"id": 4, "at": "2026-10-20T20:10:00", "zone": "America/New_York"}"#)
+    store.phoneSends("b", "done", #"{"id": 4}"#)
+    waited { await link.apply() }
+    check(friday.zones == ["America/New_York", nil], "the zone, and none from an older phone: \(friday.zones)")
+    check(friday.sent[0].input["zone"] == nil && friday.sent[0].input["at"] as? String == "2026-10-20T20:10:00", "not in the command")
+}
+
+test("phone link: a question the planner takes minutes over holds up no change, and no plan (23 Dec, the audit)") {
+    // Other ways asked on the phone, then Start: the Start waited behind it, up to three minutes, and past those the
+    // question was asked again each round, for good, and no change was ever made
+    let (link, store, friday) = linked()
+    friday.thinking = true
+    store.phoneSends("q1", "other_way", #"{"seed": 1}"#)
+    store.phoneSends("q2", "other_way", #"{"seed": 2}"#)
+    store.phoneSends("a", "start", #"{"id": 4}"#)
+    waited { await link.round() }
+    check(friday.sent.map(\.command) == ["start"] && store.records["snapshot/mac-1"] != nil, "the Start made, the plan saved")
+    check(store.records["result/q1"] == nil && link.report == .linked, "the question still being answered")
+    _ = waited { try? await store.delete("command/q2") }  // given up on the phone
+    store.phoneSends("b", "stop")
+    waited { await link.round() }
+    check(friday.sent.map(\.command) == ["start", "stop"], "and the next change")
+    friday.thinking = false
+    waited { await link.answered() }
+    check(store.records["result/q1"] != nil && store.records["command/q1"] == nil, "answered when it's found")
+    check(friday.asked.count == 1, "one asked twice or withdrawn isn't asked: \(friday.asked.count)")
+    // the server not answering: asked again next round
+    friday.silent = true
+    store.phoneSends("q3", "why_not", #"{"key": "x"}"#)
+    waited { await link.round(); await link.answered() }
+    check(store.records["command/q3"] != nil, "it waits")
+    friday.silent = false
+    waited { await link.round(); await link.answered() }
+    check(store.records["result/q3"] != nil, "then answered")
+}
+
+test("phone link: a question asked long before the Mac woke is for nobody now: taken out, not answered (23 Dec, the audit)") {
+    let (link, store, friday) = linked()
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    link.clock = { now }
+    store.phoneSends("old", "other_way", at: now - 3600)
+    store.phoneSends("new", "why_not", at: now - 30)
+    store.phoneSends("done", "done", #"{"id": 4}"#, at: now - 3600)
+    waited { await link.round(); await link.answered() }
+    check(friday.asked.map(\.name) == ["why_not"], "the one just asked: \(friday.asked.map(\.name))")
+    check(store.records["command/old"] == nil && store.records["result/old"] == nil, "the old one gone")
+    check(friday.sent.map(\.command) == ["done"], "a change is made however old")
+}
+
+test("phone link: the server slow to answer a question is said, once; one that isn't there is asked again (23 Dec, the audit)") {
+    // a question past three minutes counted as the server gone: asked again every round, the zone never read past it
+    let port = sparePort()
+    let friday = LocalFriday(base: URL(string: "http://127.0.0.1:\(port)/")!)
+    check(waited { await friday.ask("why_not", ["key": "x"]) } == nil, "nothing there: asked again next round")
+    let slow = holding(port, as: "fridayd", script: listenForever)
+    defer { slow.terminate(); slow.waitUntilExit() }
+    let was = LocalFriday.thinks
+    LocalFriday.thinks = 0.5
+    defer { LocalFriday.thinks = was }
+    let said = waited { await friday.ask("why_not", ["key": "x"]) }
+    check(said != nil && said?.status != 200, "too slow: an answer, refused: \(String(describing: said))")
+    check(PhoneLink.words(of: said?.answer, ok: false) == "Friday on your Mac took too long to work that out. Try again.",
+          PhoneLink.words(of: said?.answer, ok: false))
+}
+
+test("phone link: a timer running changes nothing the phone must be told each minute (23 Dec, the audit)") {
+    // the timer's minutes made every minute a new plan: 60 saves an hour in iCloud, each waking the phone
+    let (link, store, friday) = linked()
+    func timed(_ minute: Int) -> [String: Any] {
+        let timer = { (id: Int) -> [String: Any] in ["item_id": id, "title": "Essay", "started": "2026-12-09T15:00",
+                                                     "minutes": minute, "elapsed_s": minute * 60] }
+        return ["version": 1, "generation": 7, "made": "2026-12-09T15:0\(minute)", "made_utc": "2026-12-09T20:0\(minute)Z",
+                "badge": 2, "timer": timer(3), "alongside": [timer(4)],
+                "now": ["now": "2026-12-09T15:0\(minute)", "current": ["title": "Essay"], "next": NSNull(), "timer": timer(3),
+                        "free_min": 60 - minute] as [String: Any]]
+    }
+    friday.snapshot = timed(1)
+    check(waited { await link.publish() }, "the first")
+    friday.snapshot = timed(2)
+    check(!waited { await link.publish() } && store.saved.count == 1, "a minute on: nothing new")
+    for (what, change) in [("another current", { $0["now"] = ["current": ["title": "Lab"], "next": NSNull()] }),
+                           ("another started", { $0["timer"] = ["item_id": 3, "started": "2026-12-09T14:50", "minutes": 12] }),
+                           ("one timed no more", { $0["alongside"] = [[String: Any]]() }),
+                           ("the timer stopped", { $0["timer"] = NSNull() })] as [(String, (inout [String: Any]) -> Void)] {
+        change(&friday.snapshot!)
+        check(waited { await link.publish() }, "\(what): saved")
+    }
+    friday.snapshot = timed(3)
+    _ = waited { await link.publish() }
+    let body = store.saved.last?.fields["body"].flatMap(LinkZone.unpacked).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    check((body?["timer"] as? [String: Any])?["minutes"] as? Int == 3 && body?["made_utc"] != nil, "the phone still gets all of it")
+}
+
+test("phone link: answers no phone took are cleared after three days (23 Dec, the audit)") {
+    // a phone takes out only its own now, so a phone since gone would leave its own behind
+    let (link, store, friday) = linked()
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    link.clock = { now }
+    store.phoneSends("a", "add")
+    waited { await link.round(); await link.round() }
+    check(store.records["result/a"] != nil, "answered, not yet heard")
+    now += 2 * 86_400
+    waited { await link.round() }
+    check(store.records["result/a"] != nil, "a phone off for the weekend")
+    now += 86_400 + 60
+    store.phoneSends("b", "add")
+    waited { await link.round() }
+    check(store.records["result/a"] == nil && store.records["result/b"] != nil && friday.sent.count == 2, "three days on: cleared")
+    let old = LinkRecord(type: "Result", name: "result/old", fields: ["ok": "true"], at: now - 4 * 86_400)
+    _ = waited { try? await store.save(old) }
+    let restarted = PhoneLink(store: store, api: friday, mac: "mac-1")
+    restarted.clock = { now }
+    waited { await restarted.round() }
+    check(store.records["result/old"] == nil, "by when iCloud got it, after a restart too")
+}
+
+test("phone link: Friday's data deleted from iCloud: the Mac waits for the phone to make its zone again (23 Dec, the audit)") {
+    // both said iCloud couldn't be reached until Friday was started again
+    let (link, store, friday) = linked()
+    waited { await link.round() }
+    let saves = store.saved.count
+    store.dropped = true
+    store.zone = false
+    waited { await link.round() }
+    waited { await link.round() }
+    check(store.saved.count == saves, "nothing saved, which would make it here: \(store.saved.count - saves)")
+    check(!link.phoneHere && link.report == nil, "as before any phone")
+    store.dropped = false
+    store.zone = true
+    store.records = [:]
+    store.phoneSends("a", "add")
+    waited { await link.round() }
+    check(link.phoneHere && store.records["snapshot/mac-1"] != nil, "made again: the plan in it at once, though unchanged")
+    check(friday.sent.map(\.once) == ["a"] && link.report == .linked, "and changes made")
+    for code in [CKError.Code.zoneNotFound, .userDeletedZone] {
+        check(CloudStore.gone(CKError(code)), "\(code.rawValue): the zone is gone")
+    }
+    for code in [CKError.Code.changeTokenExpired, .networkFailure, .unknownItem, .notAuthenticated] {
+        check(!CloudStore.gone(CKError(code)), "\(code.rawValue): it isn't")
+    }
+    check(!CloudStore.gone(URLError(.timedOut)), "nor out of reach")
 }
 
 test("phone link: a new Mac set up from an old one has a name of its own in the zone (23 Dec, the audit)") {

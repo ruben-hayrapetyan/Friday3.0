@@ -16,6 +16,9 @@ struct LinkRecord: Equatable {
     var type: String
     var name: String
     var fields: [String: String]
+    var at: Date? = nil  // when iCloud got it, as it says for each record; none from the stand-in
+
+    static func == (a: LinkRecord, b: LinkRecord) -> Bool { a.type == b.type && a.name == b.name && a.fields == b.fields }
 }
 
 /// Where the records are kept: iCloud (step 3), the stand-in over HTTP, or memory in the tests.
@@ -33,12 +36,15 @@ protocol RecordStore: AnyObject {
     /// Whether what went wrong passes by itself (offline, signed out, iCloud busy or full): the next round asks the
     /// same again. Anything else may be the token itself, refused (`changes(after:)`).
     func passing(_ error: Error) -> Bool
+    /// Whether what went wrong is that the zone isn't there any more (Friday's data deleted in iCloud's settings).
+    func gone(_ error: Error) -> Bool
 }
 
 extension RecordStore {
     func words(for error: Error) -> String { "The link's records can't be reached right now." }
     func hasZone() async throws -> Bool { true }  // the stand-in's and memory's: always there
     func passing(_ error: Error) -> Bool { true }  // the stand-in's: a token it doesn't know reads from its start
+    func gone(_ error: Error) -> Bool { false }
 
     /// What changed after `token`, as `changes(since:)`; a token the zone refuses is dropped and the zone read from its
     /// start, as on a first launch. Kept, it was refused every round, and the iPhone said "Can't reach iCloud" for
@@ -48,7 +54,7 @@ extension RecordStore {
     func changes(after token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         do {
             return try await changes(since: token)
-        } catch where token != nil && !passing(error) {
+        } catch where token != nil && !passing(error) && !gone(error) {  // (a zone that's gone has no start)
             return try await changes(since: nil)
         }
     }
