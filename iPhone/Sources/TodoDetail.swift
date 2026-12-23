@@ -139,8 +139,8 @@ struct TodoDetail: View {
         let loose = todo.certainty == "tentative"
         if asking, let series = todo.seriesId {
             HStack {
-                Button("Just this one") { Task { await phone.drop(todo.id); dismiss() } }
-                Button("From this one on") { Task { await phone.seriesFrom(todo: todo, seriesId: series); dismiss() } }
+                Button("Just this one") { dismiss(); Task { await phone.drop(todo.id) } }
+                Button("From this one on") { dismiss(); Task { await phone.seriesFrom(todo: todo, seriesId: series) } }
             }
             .buttonStyle(.bordered).tapFeedback()
             .font(.footnote)
@@ -152,7 +152,7 @@ struct TodoDetail: View {
                 .buttonStyle(.bordered).tapFeedback()
                 Spacer()
                 Button("Delete", systemImage: "trash") {  // no red: kept for now and overdue
-                    if todo.seriesId != nil { asking = true } else { Task { await phone.drop(todo.id); dismiss() } }
+                    if todo.seriesId != nil { asking = true } else { dismiss(); Task { await phone.drop(todo.id) } }
                 }
             }
             .font(.footnote)

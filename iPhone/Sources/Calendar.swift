@@ -842,7 +842,7 @@ struct BlockDetail: View {
                             }
                         }
                     } else if kind == "counted" {
-                        Button("Didn't do it? Plan it again") { Task { await phone.settle(block, done: false); dismiss() } }
+                        Button("Didn't do it? Plan it again") { dismiss(); Task { await phone.settle(block, done: false) } }
                             .font(.footnote)
                     } else if flexible && !past {
                         // large and first: what you came to the block for. Three never share a row (11 Dec: "Along-
@@ -885,7 +885,7 @@ struct BlockDetail: View {
                     actions(kind: kind, flexible: flexible, past: past, todo: todo, event: event)
                     if let series = event?.seriesId {
                         Button("Make this the last one") {
-                            Task { await phone.seriesFrom(block, seriesId: series, endHere: true); dismiss() }
+                            dismiss(); Task { await phone.seriesFrom(block, seriesId: series, endHere: true) }
                         }
                         .font(.footnote)
                     }
@@ -980,17 +980,17 @@ struct BlockDetail: View {
                     if whereToo {
                         Text("Delete it from \(event?.calendar ?? "your calendar") too?").font(.footnote)
                         HStack {
-                            Button("Only in Friday") { Task { await phone.seriesFrom(block, seriesId: series); dismiss() } }
+                            Button("Only in Friday") { dismiss(); Task { await phone.seriesFrom(block, seriesId: series) } }
                             Button("On your calendar too") {
-                                Task { await phone.seriesFrom(block, seriesId: series, fromCalendar: true); dismiss() }
+                                dismiss(); Task { await phone.seriesFrom(block, seriesId: series, fromCalendar: true) }
                             }
                         }
                     } else {
                         HStack {
-                            Button("Just this one") { Task { await phone.skip(block); dismiss() } }
+                            Button("Just this one") { dismiss(); Task { await phone.skip(block) } }
                             Button("From this one on") {
                                 if event?.calendarRepeat == true && event?.savesToCalendar == true { whereToo = true } else {
-                                    Task { await phone.seriesFrom(block, seriesId: series); dismiss() }
+                                    dismiss(); Task { await phone.seriesFrom(block, seriesId: series) }
                                 }
                             }
                         }
@@ -998,12 +998,12 @@ struct BlockDetail: View {
                 } else {
                     HStack {
                         if todo?.seriesId != nil && !block.isFixed {
-                            Button("Skip this one", systemImage: "forward.end") { Task { await phone.skip(block); dismiss() } }
+                            Button("Skip this one", systemImage: "forward.end") { dismiss(); Task { await phone.skip(block) } }
                         }
                         Spacer()
                         if block.itemId < Snapshot.aheadIDs {  // past Friday's weeks: not Friday's to delete yet
                             Button("Delete", systemImage: "trash") {  // no red: kept for now and overdue
-                                if series != nil { asking = true } else { Task { await phone.drop(block.itemId); dismiss() } }
+                                if series != nil { asking = true } else { dismiss(); Task { await phone.drop(block.itemId) } }
                             }
                         }
                     }

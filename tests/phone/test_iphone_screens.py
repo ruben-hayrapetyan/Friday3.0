@@ -115,6 +115,13 @@ def test_pause_and_done_name_the_timer_you_see() -> None:
         assert re.search(r"phone\.stop\((?!done:)", source(name)) and "phone.stop(done:" not in source(name), name
 
 
+def test_a_sheet_closes_before_its_change_is_sent() -> None:
+    """Sending waits for iCloud: a deleted to-do's card said "It's no longer on your list." until it answered."""
+    for file in sorted((IPHONE / "Sources").glob("*.swift")):
+        late = re.search(r"await phone\.[^\n]*\)(; |\n\s*)dismiss\(\)", file.read_text())
+        assert late is None, f"{file.name}: {late.group(0) if late else ''}; dismiss() first"
+
+
 def test_a_timers_time_wheel_reads_the_plans_clock_and_has_no_range() -> None:
     """A range has a day, the wheel hasn't: a time before midnight sprang back to now."""
     fix = piece("Sources/NowSheet.swift", "struct TimeFix: View")

@@ -567,17 +567,17 @@ struct TimeFix: View {
             HStack(spacing: 10) {
                 if ask.kind == .start {
                     WideAction(label: "Save", icon: "checkmark", said: "Save: started then", filled: true) {
+                        dismiss()  // at once, then it's sent (23 Dec, the audit: it stayed up until iCloud had it)
                         await phone.startedAt(ask.timed.itemId, at: at)
-                        dismiss()
                     }
                 } else {
                     WideAction(label: "Stop then", icon: "pause.fill", said: "Stop then") {
-                        await phone.stop(ask.timed.itemId, done: false, at: at)
                         dismiss()
+                        await phone.stop(ask.timed.itemId, done: false, at: at)
                     }
                     WideAction(label: "Done then", icon: "checkmark", said: "Done then", filled: true) {
-                        await phone.stop(ask.timed.itemId, done: true, at: at)
                         dismiss()
+                        await phone.stop(ask.timed.itemId, done: true, at: at)
                     }
                 }
             }
