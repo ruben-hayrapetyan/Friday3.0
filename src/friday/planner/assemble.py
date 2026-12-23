@@ -2,7 +2,7 @@
 worker can hand it back across processes and the API process only has to save it."""
 
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -455,9 +455,15 @@ def missing_rule_types(snapshot: Snapshot) -> list[str]:
 
 def changes(snapshot: Snapshot, problem: Problem, blocks: list[PlannedBlock]) -> dict[str, Any]:
     """Added, moved and removed work against the previous plan's future blocks. Open items fill whatever is left,
-    so their moves aren't news and aren't listed."""
+    so their moves aren't news and aren't listed. The old plan's from where the new one begins, the next quarter hour:
+    a block under way isn't moved by having begun (23 Dec, the audit: "Essay: 9am → 10am" of the one you were in)."""
+    now = problem.grid.now
     is_open = {id_of(k) for k, item in problem.items.items() if item.amount == "open"}
-    before = per_item(b for b in snapshot.plan_blocks if b.end_utc > snapshot.now_utc and b.item_id not in is_open)
+    before = per_item(
+        replace(b, start_utc=max(b.start_utc, now))
+        for b in snapshot.plan_blocks
+        if b.end_utc > now and b.item_id not in is_open
+    )
     after = per_item(BlockRow(b.item_id, b.start_utc, b.end_utc) for b in blocks if b.item_id not in is_open)
     out: dict[str, Any] = {"added": [], "moved": [], "removed": []}
     for item_id in sorted(set(before) | set(after)):
