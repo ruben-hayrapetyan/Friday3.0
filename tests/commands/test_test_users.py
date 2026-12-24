@@ -8,7 +8,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from email.message import Message
 from pathlib import Path
 
@@ -40,6 +40,8 @@ class Site:
         self.keys: dict[str, str] = {}  # key → name
         self.joined: list[dict] = []  # each device that joined, as Friday described it
         self.had: list[str | None] = []  # the key each joining Friday said it had
+        self.refuses: set[str] = set()  # downloads it hasn't any more, whoever asks
+        self.after_refusing: Callable[[], None] = lambda: None
 
     def __call__(self, request: urllib.request.Request, timeout: int) -> io.BytesIO:
         sent = request.get_header("X-friday-test-user")
@@ -54,6 +56,10 @@ class Site:
         if self.down:
             raise OSError("no route to host")
         if request.full_url != FEED:
+            theirs = key in self.keys or (sent or "").replace("-", "") in self.codes
+            if request.full_url in self.refuses or ("/test/" in request.full_url and not theirs):
+                self.after_refusing()
+                raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), io.BytesIO(b""))
             return io.BytesIO(b"Friday 0.3.0's disk image")
         feed: dict = {"current": self.everyone[0]["version"], "versions": self.everyone}
         if key is not None:  # a wrong key gets exactly the public feed
@@ -382,6 +388,49 @@ def test_a_version_dropped_can_be_had_again(app: App, site: Site) -> None:
     app.do("update_start")
     again = finish(app)
     assert again["state"] == "ready" and Path(again["staged"]).is_dir()
+
+
+# Update pressed in the hour before Friday hears of it: the site refuses the download, and Friday said it hadn't
+# finished, to check the connection and press Update again, and went on offering it.
+
+
+@pytest.mark.parametrize("how", ["removed", "taken back"])
+def test_a_download_the_site_refuses_is_looked_into_at_once(app: App, site: Site, how: str) -> None:
+    launch(app)
+    join(app)
+    if how == "removed":
+        site.codes.clear()
+    else:  # in the hub: test users have none now, and Ana is one still
+        site.refuses = {site.test["url"]}
+        site.test = version("0.1.0", "The one you have.") | {"test": True}
+    app.do("update_start")
+    said = finish(app)
+    assert said["message"] == "Friday 0.3.0 isn't offered to you any more, so nothing was downloaded."
+    assert (said["state"], said["staged"]) == ("idle", None)
+    assert [v["version"] for v in said["versions"]] == ["0.2.0"]
+    assert said["test_user"]["known"] is (how == "taken back")
+
+
+def test_one_the_site_refuses_and_still_offers_is_a_download_that_didnt_finish(app: App, site: Site) -> None:
+    launch(app)
+    join(app)
+    site.refuses = {site.test["url"]}
+    app.do("update_start")
+    said = finish(app)
+    assert said["state"] == "failed" and "press Update again" in said["message"]
+    assert said["versions"][0]["version"] == "0.3.0"
+
+
+def test_a_refused_download_with_the_site_then_out_of_reach_says_only_that_it_didnt_finish(
+    app: App, site: Site
+) -> None:
+    launch(app)
+    join(app)
+    site.refuses = {site.test["url"]}
+    site.after_refusing = lambda: setattr(site, "down", True)
+    app.do("update_start")
+    said = finish(app)
+    assert said["state"] == "failed" and "press Update again" in said["message"]
 
 
 def test_a_site_out_of_reach_keeps_the_code_to_check_next_time(app: App, site: Site) -> None:
