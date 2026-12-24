@@ -2,7 +2,7 @@
 // Rules view). Both show a full preview's change list before saving.
 
 import { useState } from "react"
-import { command, type Schemas } from "@/api/client"
+import { command, errorWords, type Schemas } from "@/api/client"
 import { ChangeList } from "@/components/ChangeList"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -106,6 +106,8 @@ export function Advanced({ settings, today }: { settings: Settings; today: strin
         today={today}
         edited={unsaved(key)}
         onReset={() => setText(saved)}
+        // saved, it's as Friday keeps it, filled in, unless you've typed on since (24 Dec, the audit: it still read "(not saved)")
+        onSaved={() => setDrafts(({ [key]: draft, ...rest }) => (draft === undefined || draft === text ? rest : { ...rest, [key]: draft }))}
       />
     </div>
   )
@@ -117,14 +119,16 @@ interface PreviewProps {
   edited?: boolean // there's something to put back, though it can't be read; left out, when there's a value
   today: string
   onReset: () => void
+  onSaved?: () => void // what was sent is kept
 }
 
-function PreviewSave({ settingKey, value, today, edited = value !== null, onReset }: PreviewProps) {
+function PreviewSave({ settingKey, value, today, edited = value !== null, onReset, onSaved }: PreviewProps) {
   const owned = (useStatus().data?.config_keys ?? []).includes(settingKey)
   const [changes, setChanges] = useState<{ of: unknown; out: Schemas["ChangeOut"] | null } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ of: string; said: string } | null>(null)
   const save = useCommand("settings_set")
+  const of = `${settingKey} ${JSON.stringify(value)}` // the setting and the value an answer is about
   const preview = async () => {
     setBusy(true)
     setError(null)
@@ -132,7 +136,7 @@ function PreviewSave({ settingKey, value, today, edited = value !== null, onRese
       const out = await command("settings_set", { key: settingKey, value }, { preview: "full" })
       setChanges({ of: value, out: out.changes ?? null })
     } catch (e) {
-      setError((e as Error).message)
+      setError({ of, said: errorWords(e) })
     }
     setBusy(false)
   }
@@ -141,12 +145,13 @@ function PreviewSave({ settingKey, value, today, edited = value !== null, onRese
   return (
     <div className="space-y-2">
       {(shown || busy) && <ChangeList changes={shown} today={today} busy={busy} />}
-      {error && <p className="text-destructive">{error}</p>}
+      {/* of this setting and this value (24 Dec, the audit: it stayed under the next one, or the one put right) */}
+      {error?.of === of && <p className="text-destructive">{error.said}</p>}
       <div className="flex gap-2">
         <Button size="sm" variant="outline" disabled={value === null || busy} onClick={preview}>
           Preview
         </Button>
-        <Button size="sm" disabled={value === null || owned} onClick={() => save({ key: settingKey, value })}>
+        <Button size="sm" disabled={value === null || owned} onClick={async () => (await save({ key: settingKey, value })) && onSaved?.()}>
           {owned ? "Set in friday.toml" : "Save"}
         </Button>
         <Button size="sm" variant="ghost" disabled={!edited} onClick={onReset}>
