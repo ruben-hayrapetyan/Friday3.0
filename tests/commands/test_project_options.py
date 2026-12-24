@@ -235,3 +235,20 @@ def test_strongly_twice_is_strongly_and_prefer_takes_it_back(app: App) -> None:
     assert (weight(app, project), early(app, project)["strength"]) == (3 * first, "Strongly")
     app.do("rule_set", name=name, strength="Prefer")
     assert (weight(app, project), early(app, project)["strength"]) == (first, "Prefer")
+
+
+def test_a_new_name_leaves_the_plan_where_it_is(app: App) -> None:
+    """24 Dec, the audit: a project with an aim to finish early, renamed, had its rule reworded, and that told the next
+    replan to let go of today's plan as a changed rule does: work could move for a name."""
+    project, _ = essay(app)
+    app.do("project_set", id=project, early_days=2)
+    replan(app.conn, app.now_utc)
+    held = lambda: [k["value"] for k in app.table("kv") if k["key"] == "next_stability"]  # noqa: E731
+    assert held() == []
+    app.do("edit", id=project, title="History essay")
+    assert early(app, project)["sentence"] == "Finish History essay 2 days early"
+    assert held() == []
+    app.do("project_set", id=project, early_days=3)  # another aim does ask for another plan
+    assert held() == ["0.0"]
+    app.do("edit", id=project, title="Essay")  # and a name after it doesn't take that back
+    assert held() == ["0.0"]

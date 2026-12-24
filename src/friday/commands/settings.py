@@ -30,7 +30,9 @@ from friday.planner.snapshot import pace_periods
 from friday.planner.store import kv_get, settings_version
 
 
-def write_setting(ctx: Ctx, key: str, value: Any) -> Any:
+def write_setting(ctx: Ctx, key: str, value: Any, reshapes: bool = True) -> Any:
+    """Check a setting and save it. One that changes what a good plan is (RESHAPING) has the next replan let go of the
+    old plan, unless the change `reshapes` nothing (a rule reworded)."""
     try:
         parsed = validate_value(key, value)
     except ValueError as error:
@@ -53,7 +55,7 @@ def write_setting(ctx: Ctx, key: str, value: Any) -> Any:
         # as this change's own, so its Undo takes it back too
         ctx.db.insert("zones", {"from_utc": ctx.now_text, "tz": parsed.timezone})
         ctx.memo.pop("zones", None)
-    if key in RESHAPING:
+    if reshapes and key in RESHAPING:
         loosen_next_replan(ctx, 0.0)
     return parsed
 

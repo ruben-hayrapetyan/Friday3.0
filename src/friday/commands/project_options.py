@@ -96,7 +96,7 @@ def renamed(ctx: Ctx, project_id: int, title: str) -> None:
     for rule in mine:
         rule["reason"] = early_said(title, float(rule["params"].get("days", 0)))
     if mine:
-        write_setting(ctx, "rules", rules)
+        write_setting(ctx, "rules", rules, reshapes=False)  # its words only: the plan stays where it is (24 Dec)
 
 
 def rules_of(ctx: Ctx, project_id: int) -> list[dict]:
