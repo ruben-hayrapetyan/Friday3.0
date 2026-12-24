@@ -62,6 +62,26 @@ def price_function(p: Problem, rule: Rule, item: EngineItem) -> Callable[[int], 
             return min(rule.p.days, max(0.0, (end - (item.due_utc - rule.p.days * 1440)) / 1440))
 
         return early
+    if kind == "room_to_run_over":
+
+        def short(s: int) -> float:
+            if (
+                s == grid.S
+                or not item.spare
+                or item.firmness != "hard"
+                or item.due_utc is None
+                or item.due_utc > grid.horizon_end
+            ):
+                return 0.0
+            left = 0
+            for t in range(s + 1, grid.S):
+                asleep = any(n.bedtime_utc < grid.end[t] and grid.start[t] < n.core[1] for n in p.nights.values())
+                theirs = p.lock_owner.get(t, item.key) != item.key
+                if grid.end[t] <= item.due_utc and not asleep and not theirs and not p.taken(item, t):
+                    left += int(grid.units[t])
+            return max(0, item.spare - left) / item.spare
+
+        return short
     if kind == "unscheduled":
         return lambda s: rule.p.base * importance if s == grid.S else 0.0
     if kind == "late_tasks":

@@ -78,6 +78,7 @@ class EngineItem:
     max_chunk: int | None = None
     chunk_cost: float = 0.0
     size_hours: float = 0.0
+    spare: int = 0  # fixed: how much longer than `need` it may well take, units; 0 for a length that's known
     tentative: bool = False
     allowed: tuple[int, ...] = ()
     locked: frozenset[int] = frozenset()

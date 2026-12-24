@@ -46,6 +46,8 @@ EXTRA_RULES = [
     dict(type="cluster", name="cluster_projects", weight=3, scope=dict(preset="Project"), params=dict(per_day=2)),
     # a project's pace, held each day (the planner builds it for paced projects; single_rule paces the work)
     dict(type="pacing", name="pace_kept", weight=2, params=dict(behind=1.5, ahead=0.5)),
+    # room for work Friday isn't sure of (the planner builds it; single_rule makes the work unsure)
+    dict(type="room_to_run_over", name="room_kept", weight=2),
 ]  # fmt: skip
 MIXED = scales(Dials(capacity=0.8, rest=1.5, spread=2.0, growth=0.5))
 
@@ -135,6 +137,9 @@ def single_rule(rule_type: str, seed: int = 0) -> Problem:
         for item in p.items.values():
             if item.amount == "elastic":
                 item.travel_before = item.travel_after = 1
+    if rule_type == "room_to_run_over":  # every other fixed task may take half as long again
+        for n, item in enumerate(i for i in p.items.values() if i.amount == "fixed"):
+            item.spare = -(-item.need // 2) if n % 2 == 0 else 0
     if rule_type == "pin_hold":  # every third fixed task pinned to its first hour it may use
         for n, item in enumerate(i for i in p.items.values() if i.amount == "fixed"):
             if n % 3 == 0 and item.allowed:

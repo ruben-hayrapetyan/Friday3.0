@@ -3,6 +3,7 @@ avoidance when a free alternative exists, and the 15/30-minute zone boundary. Co
 100 to the point; a slot costs round(weight × price per hour × hours × 100)."""
 
 from datetime import date
+from typing import Any
 
 import pytest
 
@@ -287,6 +288,70 @@ def test_finish_early_across_the_zone_boundary() -> None:
     p = zone_problem([item("reading", 1, duration_units=2, due_utc=at(3, "04:30"))], extra=FINISH)
     assert cost(p, plan(item_1=(B,)), "fe") == 0  # ends exactly where the lead zone starts
     assert cost(p, plan(item_1=(B + 1,)), "fe") == round(30 / 1440 * 50)
+
+
+# room_to_run_over: work Friday isn't sure of, before a hard due (24 Dec, change 7: "Room before a deadline")
+
+
+ROOM = [dict(type="room_to_run_over", name="room", weight=2)]
+
+
+def unsure(spare_min: int = 60, **more: Any) -> Any:  # noqa: ANN401
+    """An hour's assignment due four hours on, its range an hour more."""
+    given = dict(duration_units=4, due_utc=MON10 + 240, duration_source="estimate", friday_estimate_units=4,
+                 estimate_detail={"range": [30, 60 + spare_min]}, min_chunk_units=1)  # fmt: skip
+    return item("assignment", 1, **(given | more))
+
+
+def test_room_is_free_where_a_slow_one_still_ends_on_time() -> None:
+    p = problem([unsure()], extra=ROOM, slots=16)
+    assert cost(p, plan(item_1=(8, 9, 10, 11)), "room") == 0  # an hour is left before 2pm
+
+
+def test_room_exact() -> None:
+    p = problem([unsure()], extra=ROOM, slots=16)
+    assert cost(p, plan(item_1=(12, 13, 14, 15)), "room") == sum(
+        round(200 * short / 4 * 0.25) for short in (1, 2, 3, 4)
+    )
+    assert cost(p, plan(item_1=()), "room") == 0  # not planned at all is lateness's to price
+
+
+def test_room_is_made_by_working_early() -> None:
+    p = problem([unsure()], ["late_work"], ROOM, slots=16)
+    assert_avoided(p, "room")
+
+
+def test_room_across_the_zone_boundary() -> None:
+    p = zone_problem([unsure(due_utc=at(1, "05:30"))], extra=ROOM)
+    assert cost(p, plan(item_1=(B - 2, B - 1, B)), "room") == 0  # ends 4:30: an hour left
+    assert cost(p, plan(item_1=(B + 1, B + 2)), "room") == round(200 * 2 / 4 * 0.5) + round(200 * 0.5)
+
+
+def test_time_an_event_or_a_locked_one_takes_is_no_room() -> None:
+    p = problem([unsure(), lecture(MON10 + 180, MON10 + 240)], extra=ROOM, slots=16)
+    assert cost(p, plan(item_1=(8, 9, 10, 11)), "room") > 0 and cost(p, plan(item_1=(4, 5, 6, 7)), "room") == 0
+
+
+@pytest.mark.parametrize(
+    "sure",
+    [
+        dict(firmness="soft"),
+        dict(duration_source="you"),  # you said how long
+        dict(estimate_detail={"method": "usual", "like": 0}),  # decided before it said a range
+        dict(estimate_detail=None),
+        dict(duration_units=8),  # changed since
+        dict(due_utc=at(6, "12:00")),  # days past what's planned
+    ],
+)
+def test_no_room_is_asked_for_what_is_sure_or_can_wait(sure: dict[str, Any]) -> None:
+    p = problem([unsure(**sure)], extra=ROOM, slots=16)
+    last = range(16 - p.items["item:1"].need, 16)
+    assert cost(p, plan(item_1=tuple(last)), "room") == 0
+
+
+def test_the_more_is_done_the_less_room() -> None:
+    p = problem([unsure(120)], extra=ROOM, slots=16, progress_units={1: 2})
+    assert (p.items["item:1"].need, p.items["item:1"].spare) == (2, 4)  # half done: half the doubt is left
 
 
 # after_event: pulls items to start right after matching fixed items

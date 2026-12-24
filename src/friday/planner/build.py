@@ -66,6 +66,10 @@ PIN_HOLD = {"type": "pin_hold", "name": "pin_hold", "weight": 1.0, "stage": "dea
 # where there's room and never makes work late or a night later (`pacing`, engine/rules/measures.py). Twice the
 # strength of a rule's default, as a Finish early set on a project is.
 PROJECT_PACE = {"type": "pacing", "name": "project_pace", "weight": 2.0, "stage": "preferences"}
+# Room before a hard deadline for work that may take longer than Friday's guess (24 Dec, change 7: `spare_of`), twice
+# the strength of finishing early's default. Not exam prep: its place is the last free time before the exam.
+ROOM = {"type": "room_to_run_over", "name": "room_to_run_over", "weight": 2.0, "stage": "preferences",
+        "scope": {"except_preset": ["Exam prep"]}}  # fmt: skip
 
 
 def steady(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -247,7 +251,15 @@ def build_problem(inp: BuildInput) -> Problem:
     rules = [rule.model_dump(exclude={"enabled"}) for rule in kept if rule.type in RULE_TYPES]
     rules = sleep_first(steady(rules))
     problem.rules = build_rules(
-        rules + [MEAL_WINDOW, PIN_HOLD, *travel_kept(rules), *project_pace(inp, items), *break_rules(inp)]
+        rules
+        + [
+            MEAL_WINDOW,
+            PIN_HOLD,
+            *room_kept(items),
+            *travel_kept(rules),
+            *project_pace(inp, items),
+            *break_rules(inp),
+        ]  # fmt: skip
     )
     for rule in problem.rules:
         rule.prepare(problem)
@@ -285,6 +297,20 @@ def break_rules(inp: BuildInput) -> list[dict[str, Any]]:
          "scope": {"area": list(tags)}, "reason": "a break pauses these", "params": {"dates": list(dates)}}
         for tags, dates in inp.paused_tags.items()
     ]  # fmt: skip
+
+
+def room_kept(items: Mapping[str, EngineItem]) -> list[dict[str, Any]]:
+    return [ROOM] if any(item.spare for item in items.values()) else []
+
+
+def spare_of(item: Item, progress: int) -> int:
+    """How much longer than what's planned a to-do may well take, in units: the rest of the range Friday gave with its
+    own length (estimate/lengths.py), less as more of it is done. 0 for a length of yours, or one that changed since."""
+    most = (item.estimate_detail or {}).get("range", [0, 0])[1]
+    length = item.duration_units
+    if item.duration_source in (None, "you") or not length or length != item.friday_estimate_units:
+        return 0
+    return math.ceil(max(0, most / UNIT_MIN - length) * max(0, length - progress) / length)
 
 
 def project_pace(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[dict[str, Any]]:
@@ -984,6 +1010,7 @@ def with_amount(engine_item: EngineItem, item: Item, inp: BuildInput) -> EngineI
         # The last bit of an item may be shorter than its minimum chunk; otherwise it fits nowhere before its due.
         engine_item.min_chunk = min(engine_item.min_chunk, engine_item.need)
         engine_item.size_hours = (item.duration_units or 0) * UNIT_MIN / 60
+        engine_item.spare = spare_of(item, progress)
     elif item.amount == "elastic":
         engine_item.min = max(0, (item.min_units or 0) - progress)
         engine_item.ideal = max(engine_item.min, (item.ideal_units or 0) - progress)

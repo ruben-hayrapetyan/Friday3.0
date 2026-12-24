@@ -400,6 +400,44 @@ def aim_of(rules: list[Rule], item: Any) -> int:
     return item.due_utc - math.ceil(days * MINUTES_PER_DAY)
 
 
+@rule_type("room_to_run_over")
+class RoomToRunOver(Rule):
+    """The less sure Friday is of a length, the earlier the work is planned to be done, so a slow one is still on time
+    (24 Dec, change 7: the user's choice "plan it early enough for a slow one"). Its most likely length is what's
+    planned; the rest of its range (`EngineItem.spare`) should still fit between its end and its hard due, in time it
+    could be worked: awake, no event, nothing locked there. Work that leaves less costs, up to the whole price with no
+    room at all. A preference, as finishing early is: it shapes a plan where there's room, and nothing is made late or
+    put past your bedtime for it."""
+
+    applies_to = {"fixed"}
+
+    def applies_also(self, item):
+        return item.spare > 0 and item.firmness == "hard" and item.due_utc is not None
+
+    def prepare(self, problem):
+        super().prepare(problem)
+        self.asleep = problem.slots_covered((n.bedtime_utc, n.core[1]) for n in problem.nights.values())
+        self.room: dict[str, list[int]] = {}  # by item: the units it could still be worked after each slot
+
+    def room_after(self, item) -> list[int]:
+        if item.key not in self.room:
+            grid, owner = self.problem.grid, self.problem.lock_owner
+            left, out = 0, [0] * grid.S
+            for s in reversed(range(grid.S)):
+                out[s] = left
+                mine = owner.get(s, item.key) == item.key and not self.problem.taken(item, s)
+                if mine and not self.asleep[s] and int(grid.end[s]) <= item.due_utc:
+                    left += int(grid.units[s])
+            self.room[item.key] = out
+        return self.room[item.key]
+
+    def price(self, item, s):
+        grid = self.problem.grid
+        if s == grid.S or item.due_utc > grid.horizon_end:  # not planned at all is lateness's; a later due has room
+            return 0.0
+        return max(0, item.spare - self.room_after(item)[s]) / item.spare
+
+
 @rule_type("close_to_due")
 class CloseToDue(Rule):
     """`Exam prep as close to the exam as possible`: an hour of it costs `per_day` for each day it ends before its due
