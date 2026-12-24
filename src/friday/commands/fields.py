@@ -23,7 +23,7 @@ from friday.core.time import UNIT_MIN, event_local, format_utc, parse_utc
 from friday.planner.cushion import cushion
 from friday.planner.hidden import moving_to, written_to
 from friday.planner.progress import remaining_minutes
-from friday.planner.snapshot import going_ids
+from friday.planner.snapshot import going_ids, with_steps
 from friday.planner.store import EventLink, area_names, event_links, kv_get, load_item
 
 UNIT_FIELDS = {
@@ -490,6 +490,14 @@ def require_item(ctx: Ctx, item_id: int) -> Item:
     if item is None:
         gone = "isn't there any more: it may have been deleted. Reload the page"
         raise FieldError("id", f"That item (T{item_id}) {gone}")
+    return item
+
+
+def planned_itself(ctx: Ctx, item: Item, name: str) -> Item:
+    """`item`, to be given a time: not a project with steps in it, which is planned by them (24 Dec: an hour locked for
+    one held nothing)."""
+    if item.id in with_steps(ctx.conn, ctx.user_id):
+        raise FieldError(name, f"{item.title} is planned by its steps: pick one of them instead")
     return item
 
 
