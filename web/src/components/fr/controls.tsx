@@ -177,9 +177,9 @@ export function Switch({ on, onToggle, label }: { on: boolean; onToggle: () => v
   )
 }
 
-export function Chip(props: { on?: boolean; swatch?: string; onClick: () => void; children: ReactNode; title?: string }) {
+export function Chip(props: { on?: boolean; swatch?: string; onClick: () => void; children: ReactNode; title?: string; disabled?: boolean }) {
   return (
-    <button className="fr-chip" aria-pressed={props.on ?? false} onClick={props.onClick} title={props.title}>
+    <button className="fr-chip" aria-pressed={props.on ?? false} onClick={props.onClick} title={props.title} disabled={props.disabled}>
       {props.swatch && <span className="fr-swatch" style={{ background: props.swatch }} />}
       {props.children}
     </button>

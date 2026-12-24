@@ -465,6 +465,11 @@ body {
 .fr-chip:hover {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
+.fr-chip:disabled {
+  background: transparent;
+  opacity: 0.45;
+  cursor: default;
+}
 .fr-chip[aria-pressed="true"] {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
   color: var(--color-accent-200);
