@@ -218,6 +218,23 @@ func menuBarTests() {
         check(MenuBarTimer.stopping(nil, done: false).isEmpty, "none known: the last started, as before")
     }
 
+    test("Open Friday in the menu bar brings the window back however it went (24 Dec)") {
+        // it looked for a window that could be the main one: a closed or minimized one can't, so none came
+        onMain {
+            let timer = MenuBarTimer()
+            var opened = 0
+            timer.openFriday = { opened += 1 }
+            timer.perform(NSSelectorFromString("open"))
+            check(opened == 1, "by the app's own way in")
+        }
+        let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        check(shell.contains("timer.openFriday = { [weak self] in self?.show(then: nil) }"), "which is Shell's `show`")
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: "Sources")) ?? [] where file.hasSuffix(".swift") {
+            let source = (try? String(contentsOfFile: "Sources/\(file)", encoding: .utf8)) ?? ""
+            check(!source.contains("canBecomeMain"), "\(file): Friday's window is found by its name")
+        }
+    }
+
     test("the menu bar says when more is timed beside it (23 Dec)") {
         let two = look(["timer": timer, "alongside": [["item_id": 8], ["item_id": 9]]], essay, nil)
         check(two == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120, more: 2)), "\(two)")

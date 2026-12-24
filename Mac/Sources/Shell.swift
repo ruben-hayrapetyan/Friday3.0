@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if TestUser.isTest { dockIcon.ribbon = "TEST" }
         dockIcon.start()
+        timer.openFriday = { [weak self] in self?.show(then: nil) }
         Task {
             if TestUser.current != nil, TestUser.fresh { await StartOver.forget() }  // before the new user's page loads
             await Server.shared.ensureRunning()
