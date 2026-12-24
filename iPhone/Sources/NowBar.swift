@@ -21,7 +21,7 @@ struct NowBar: View {
             } else if Day.breakRow(s, state, today: today), let day = s.breakDays?.first(where: { $0.date == today }) {
                 onBreak(day, today: today)  // a break day, nothing timed: its list, as the Mac's Now bar (17 Dec)
             } else {
-                one(state, now: now, today: today)
+                one(state, now: now, today: today, ran: timed.first?.ranMin)
             }
         }
     }
@@ -82,18 +82,18 @@ struct NowBar: View {
         .frame(maxHeight: .infinity)
     }
 
-    private func one(_ state: Day.Now, now: String, today: String) -> some View {
+    private func one(_ state: Day.Now, now: String, today: String, ran: Int?) -> some View {
         HStack(spacing: 12) {
             Button {
                 place.nowOpen = true
             } label: {
                 HStack(spacing: 12) {
-                    ring(state, now: now)
+                    ring(state, now: now, ran: ran)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title(state, today: today))
                             .font(.subheadline.weight(.semibold)).lineLimit(1)
                             .accessibilityIdentifier("now.title")
-                        Text(detail(state, now: now, today: today))
+                        Text(detail(state, now: now, today: today, ran: ran))
                             .font(Look.printed(.caption)).foregroundStyle(.secondary).lineLimit(1)
                             .accessibilityIdentifier("now.detail")
                     }
@@ -103,7 +103,7 @@ struct NowBar: View {
             }
             .buttonStyle(Pressable())
             .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
-            .accessibilityValue(detail(state, now: now, today: today))
+            .accessibilityValue(detail(state, now: now, today: today, ran: ran))
             .accessibilityHint("Opens it: the timer, and how much is done")
             controls(state)
         }
@@ -123,8 +123,8 @@ struct NowBar: View {
     }
 
     @ViewBuilder
-    private func ring(_ state: Day.Now, now: String) -> some View {
-        let line = Day.line(s, state, at: now)
+    private func ring(_ state: Day.Now, now: String, ran: Int?) -> some View {
+        let line = Day.line(s, state, at: now, ran: ran)
         let (paint, filled) = Self.ringStyle(state, line: line)
         ZStack {
             Circle().stroke(paint.opacity(0.22), lineWidth: 3.5)
@@ -165,10 +165,10 @@ struct NowBar: View {
         }
     }
 
-    private func detail(_ state: Day.Now, now: String, today: String) -> String {
+    private func detail(_ state: Day.Now, now: String, today: String, ran: Int?) -> String {
         switch state {
         case .timing(_, _, let since, _):
-            let minutes = since.flatMap { Words.minutes(from: $0, to: now) } ?? 0
+            let minutes = ran ?? since.flatMap { Words.minutes(from: $0, to: now) } ?? 0
             return "Timing · \(Words.dur(max(0, minutes)))"
         case .on(let block): return "Now · until \(s.words.when(block.end, today: today))"
         case .free(let next): return next.map { "Next: \($0.title)" } ?? "Nothing needs this time. It's yours."

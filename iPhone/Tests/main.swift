@@ -4471,6 +4471,20 @@ await test("busy time on a calendar you hid ends your free time, unnamed (24 Dec
     if case .free(let next) = Day.now(sooner, at: "2026-10-19T12:00") { check(next?.title == "Lunch", "something of yours before it: that") }
 }
 
+await test("the Now bar counts a timer from its second, as its sheet does (24 Dec, the audit)") {
+    let s = snapshotOf(changed { json in
+        var timer = json["timer"] as! [String: Any]
+        timer["began"] = "2026-10-19T13:39:40Z"; timer["started"] = "2026-10-19T09:39"
+        json["timer"] = timer
+    })
+    let moment = Words.date("2026-10-19T09:40", in: ny)!.addingTimeInterval(5), now = "2026-10-19T09:40"
+    let ran = s.timed(at: moment).first!.ranMin
+    check(ran == 0, "25 seconds in")
+    let line = Day.line(s, Day.now(s, at: now), at: now, ran: ran)
+    check(line.words == "0m of 2h done", line.words)
+    check(Day.line(s, Day.now(s, at: now), at: now).words == "1m of 2h done", "with nothing to count by, the minute")
+}
+
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
     // the event's card closed under its Edit, and took what was typed with it
     let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!

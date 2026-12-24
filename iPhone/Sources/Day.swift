@@ -394,11 +394,12 @@ enum Day {
     }
 
     /// What the ring fills with, as the Mac's Now bar's line: for work, how much of it is done, with what the timer has
-    /// run; in an event, how much of it has gone; free time, nothing (the Now bar and its sheet both draw it).
-    static func line(_ s: Snapshot, _ state: Now, at now: String) -> Line {
+    /// run; in an event, how much of it has gone; free time, nothing (the Now bar and its sheet both draw it). `ran`: the
+    /// timer's whole minutes, counted from its second (Timed.ranMin; 24 Dec, the audit: a minute ahead of the sheet's).
+    static func line(_ s: Snapshot, _ state: Now, at now: String, ran: Int? = nil) -> Line {
         switch state {
         case .timing(let itemId, _, let since, _):
-            return taskLine(s.todos.first { $0.id == itemId }, runningMin: since.flatMap { Words.minutes(from: $0, to: now) } ?? 0)
+            return taskLine(s.todos.first { $0.id == itemId }, runningMin: ran ?? since.flatMap { Words.minutes(from: $0, to: now) } ?? 0)
         case .on(let block):
             return block.isFixed ? eventLine(block, at: now) : taskLine(s.todos.first { $0.id == block.itemId })
         case .free:

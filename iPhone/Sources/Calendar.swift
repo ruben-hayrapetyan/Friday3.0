@@ -716,7 +716,9 @@ struct BlockTile: View {
     /// always: where the whole doesn't fit, its shorter form ("1:05:32" for "Timing · 1:05:32", the start for 1–4pm).
     private func second(_ size: Double) -> some View {
         Group {
-            if block.look == "running", let since = Words.date(block.start, in: s.timezone) {
+            // from its timer's second, as the Now sheet counts it (24 Dec, the audit: up to a minute more)
+            if block.look == "running",
+               let since = s.timed(at: Clock.now()).first(where: { $0.itemId == block.itemId })?.since ?? Words.date(block.start, in: s.timezone) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in  // by the app's clock (a test's is shifted)
                     let clock = Words.hms(Clock.now(context.date).timeIntervalSince(since))
                     fitted(["Timing · " + clock, clock])
