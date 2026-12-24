@@ -18,7 +18,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -41,7 +41,7 @@ from friday.commands.registry import REGISTRY, Ctx, Tried, as_tried, command, qu
 from friday.commands.series import is_external, rule_from
 from friday.commands.shove import listed, parse_range, spoken
 from friday.commands.writer import Writer
-from friday.core.dates import day_words
+from friday.core.dates import day_words, moment_words
 from friday.core.db import rows
 from friday.core.items import FieldError, Item
 from friday.core.recurrence import describe
@@ -255,12 +255,31 @@ def newly_short(earlier: Snapshot, now: Snapshot, titles: dict[int | None, Item]
     return out
 
 
+def this_week(ctx: Ctx, day: date) -> bool:
+    """A day its weekday names: today or one of the next six. Any other is said with its date (24 Dec, the audit: a
+    dentist weeks away was "Fri 2pm", and an event moved a week read as the time it already had)."""
+    return 0 <= (day - ctx.today).days < 7
+
+
 def when(ctx: Ctx, stored: str | None) -> str:
-    """ "Fri 7pm"."""
+    """ "Fri 7pm" this week, "Fri, Nov 20, 7pm" else."""
     if not stored:
         return ""
     local = to_local(parse_utc(stored), ctx.tz)
-    return f"{local:%a} {clock_time(f'{local:%H:%M}')}"
+    return f"{local:%a} {clock_time(local)}" if this_week(ctx, local.date()) else moment_words(local)
+
+
+def due_when(ctx: Ctx, stored: str) -> str:
+    """A due, as the pages say it (web/src/lib/format.ts `when`): one as your day turns is the end of the day before."""
+    local = to_local(parse_utc(stored), ctx.tz)
+    if local.hour * 60 + local.minute != ctx.day_start:
+        return when(ctx, stored)
+    return f"{on_day(ctx, local.date() - timedelta(days=1))}, end of day"
+
+
+def on_day(ctx: Ctx, day: date) -> str:
+    """ "Fri" this week, "Fri, Nov 20" else."""
+    return f"{day:%a}" if this_week(ctx, day) else day_words(day)
 
 
 def said(
@@ -280,7 +299,7 @@ def said(
         repeats = " (repeating)" if name == "series_add" or made.series_id else ""
         if made.when == "fixed":
             return f"Add {title}, {when(ctx, made.start_utc)}{repeats}"
-        due = f", due {when(ctx, made.due_utc)}" if made.due_utc else ""
+        due = f", due {due_when(ctx, made.due_utc)}" if made.due_utc else ""
         length = (made.duration_units or 0) * 15
         return f"Add {title}{f' ({hours(length)})' if length else ''}{due}{repeats}"
     if name == "edit":
@@ -342,7 +361,8 @@ def said_of_repeat(ctx: Ctx, name: str, payload: dict[str, Any], items: dict[int
         return f"{words} (it stays on your calendar)" if on_calendar else words
     to = repeating(ctx, payload.get("every"))
     start = payload.get("from_date")
-    return f"Change {title}{f' to{to}' if to else ''}{f', from {date.fromisoformat(start):%a} on' if start else ''}"
+    since = f", from {on_day(ctx, date.fromisoformat(start))} on" if start else ""
+    return f"Change {title}{f' to{to}' if to else ''}{since}"
 
 
 def repeating(ctx: Ctx, every: Any) -> str:
