@@ -62,8 +62,13 @@ def source_row(ctx: Ctx, source_id: int) -> dict[str, Any]:
 
 
 def feed_address(link: str) -> str:
-    """A calendar link as it's fetched: webcal:// (Canvas's and Outlook's own form) is the same address over https."""
-    return re.sub(r"^webcal://", "https://", link.strip(), flags=re.IGNORECASE)
+    """A calendar link as it's fetched: webcal:// (Canvas's and Outlook's own form) is the same address over https. One
+    copied without its beginning can't be read, and isn't known for the key it is where links are left out (the log,
+    Diagnose), so it's refused, in words without it (24 Dec, the audit)."""
+    address = re.sub(r"^webcals?://", "https://", link.strip(), flags=re.IGNORECASE)
+    if not re.match(r"https?://[^/\s]", address, re.IGNORECASE):
+        raise FieldError("url", "a calendar link starts with https:// or webcal://: copy the whole link")
+    return address
 
 
 @command("source_add")
