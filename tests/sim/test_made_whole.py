@@ -3,6 +3,8 @@ while three weeks were lived, `fridayd demo` left an empty student that every la
 the next week, the stand-in Google gave the same events a week later, and nearly all of them waited in the Inbox as
 moved."""
 
+import subprocess
+import sys
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -15,9 +17,10 @@ from friday.ingest import llm
 from friday.planner.store import kv_get, kv_set
 from friday.server import demo, jobs
 from friday.server import main as fridayd
-from friday.sim import history, profiles
+from friday.sim import history, profiles, whole
 from friday.sim.profiles import LIVED, PROFILES, build, build_one
 from friday.sim.students import STUDENTS
+from friday.sim.whole import made_whole
 from friday.sim.world import SLEEP
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -123,6 +126,43 @@ def test_a_profile_that_failed_isnt_taken_for_built(tmp_path: Path, monkeypatch:
     assert not (tmp_path / key / "friday.db").exists()
     monkeypatch.setattr(profiles, "kv_set", marked)
     assert build_one((tmp_path, key, 0)) == (key, "") and left_in(tmp_path / key) == ["friday.db"]
+
+
+# Two at once (24 Dec, the second audit: `fridayd demo` started again before the first was ready took its half-made
+# file away, and then put an empty one in its place, served from then on)
+
+
+def write(making: Path, who: str) -> None:
+    conn = connect(making)
+    kv_set(conn, "who", who)
+    conn.close()
+
+
+def test_two_made_at_once_leave_the_first_one_finished(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    place = tmp_path / "friday.db"
+    with made_whole(place) as first:
+        write(first, "first")
+        monkeypatch.setattr(whole.os, "getpid", lambda: 1)  # another run's: process 1 always runs
+        with made_whole(place) as second:
+            assert second != first and first.exists(), "each its own file; the other's is left alone"
+            write(second, "second")
+        serving = connect(place)
+        write(first, "first, to the end")
+    assert kv_get(serving, "who") == "second", "the one already served isn't replaced"
+    serving.close()
+    assert kv_get(connect(place), "who") == "second"
+    assert [name for name in left_in(tmp_path) if name.startswith("making")] == []
+
+
+def test_only_what_no_running_process_is_making_is_cleared(tmp_path: Path) -> None:
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    for name in (f"making-{gone.pid}-friday.db", f"making-{gone.pid}-friday.db-wal", "making-friday.db"):  # as before
+        (tmp_path / name).write_bytes(b"half a student")
+    (tmp_path / "making-1-friday.db").write_bytes(b"another run's")
+    with made_whole(tmp_path / "friday.db") as making:
+        write(making, "mine")
+    assert left_in(tmp_path) == ["friday.db", "making-1-friday.db"]
 
 
 # The week it was made for

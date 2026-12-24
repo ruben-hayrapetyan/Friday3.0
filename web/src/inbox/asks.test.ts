@@ -82,6 +82,14 @@ describe("meals' questions", () => {
     expect(dinner.yes?.label).toBe("Plan 1h")
   })
 
+  // 24 Dec, the audit: a lunch with no set time read "It's planned 4am–4am"
+  it("says any time of a meal planned with no set time", () => {
+    const anyTime = { ...meals, times: [{ kind: "lunch", usual_start: "12:15", start: "04:00", end: "04:00", new_start: "11:30", new_end: "13:30" }] } as unknown as Schemas["MealsOut"]
+    const lunch = mealAsks(anyTime, run).find((a) => a.key === "meal-time:lunch")
+    expect(lunch?.why).toBe("It's planned any time. Plan it 11:30am–1:30pm instead?")
+    expect(mealAsks(meals, run)[1].why).toBe("It's planned 6pm–7pm. Plan it 6:45pm–7:45pm instead?")
+  })
+
   it("leaves out a meal Friday decides itself", () => {
     expect(mealAsks({ ...meals, decided: ["lunch", "dinner"] } as Schemas["MealsOut"], run).map((a) => a.key)).toEqual(["meal-plan:breakfast"])
   })

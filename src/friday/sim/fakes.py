@@ -326,6 +326,9 @@ class Attachments:
 NOTHING = {"is_syllabus": False, "items": []}
 
 
+CANT_ANSWER = "The demo's stand-in AI can't answer questions. In your own Friday, the AI you choose would."
+
+
 @dataclass
 class ScriptedClient:
     """The AI from a script: reading mail or a document, the answer whose key appears in it (nothing otherwise);
@@ -352,6 +355,8 @@ class ScriptedClient:
             answer = {"items": [{"id": i, "kind": k_t[0], "title": k_t[1]} for i, k_t in picked if k_t]}
         elif "ok" in schema:  # Settings' "Test the AI"
             answer = {"ok": True}
+        elif "actions" in schema:  # Ask AI (24 Dec, the audit: with no answer, the page said to say it another way)
+            answer = {"reply": CANT_ANSWER, "actions": []}
         else:
             answer = {"title": request["messages"][0]["content"][0]["text"][:80]}
         return answered(answer)

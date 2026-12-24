@@ -68,6 +68,8 @@ REPEAT_WORDS = {
     "annually": "FREQ=YEARLY",
 }
 DINNER = re.compile(r"\b(dinner|supper)s?\b", re.IGNORECASE)
+BREAKFAST = re.compile(r"\bbreakfasts?\b", re.IGNORECASE)
+SIX_IN_THE_EVENING = re.compile(r"^([56]):([0-5]\d)(?:-\d{1,2}(?::\d{2})?)?$")  # 6:30, 5:45-7:00: no am or pm, no 06:30
 # 7, 7:30, 7:30-9:00: no am or pm, and no 07:30
 MORNING_OR_NOT = re.compile(r"^([1-9]|1[0-2])(:\d{2})?(-\d{1,2}(:\d{2})?)?$")
 # Meals are routines, and their time range is when they may happen, not a fixed sitting.
@@ -145,6 +147,7 @@ THINGS = frozenset(
     "poems books songs laps reps sets sips cups drafts sessions students friends guests classes copies pieces "
     "options ideas topics readings tasks things steps emails calls".split()
 )
+COUNTED_ALONE = COUNTED - {"lecture", "lectures"}  # "ch 8 jan 3"; "guest lecture 8 jan" is on the 8th
 DESCRIBED = frozenset("more new other extra short long small big full practice different".split())
 # What stands beside the 5th of a month, and not beside the 1st floor or the 3rd edition.
 BEFORE_A_DAY = frozenset("on due by from until till".split())
@@ -229,7 +232,8 @@ def range_said(words: list[str]) -> tuple[int, str]:
         return 2, words[1]
     if len(words) > 2 and words[1] in TO + THROUGH:
         said = f"{words[0]}-{words[2]}"
-        if (words[1] in TO and parse_time_range(said)) or (words[1] in THROUGH and days_between(said)):
+        counts = words[2].isdecimal() and words[3:4] and words[3] in THINGS  # "email 9am to 5 people"
+        if (words[1] in TO and parse_time_range(said) and not counts) or (words[1] in THROUGH and days_between(said)):
             return 3, said
     if len(words) > 1 and words[0].endswith("-") != words[1].startswith("-") and parse_time_range(words[0] + words[1]):
         return 2, words[0] + words[1]  # "3pm- 4pm"
@@ -493,8 +497,10 @@ class Parser:
 
     def is_count(self, i: int) -> bool:
         """Whether words[i] is two numbers of things ("2-3 pages", "3-4 more problems", "pages 10-20", "1/2 of it"),
-        not a day."""
+        not a day; or the one after what it counts, before a month ("ch 8 jan 3")."""
         word, before = self.words[i], self.words[i - 1].rstrip(".") if i else ""
+        if word.isdecimal() and before in COUNTED_ALONE:
+            return i + 1 < len(self.words) and self.words[i + 1] in MONTH_NAMES
         dashed = bool(DASHED.match(word))
         if dashed and before in COUNTED:
             return True
@@ -1007,6 +1013,8 @@ class Parser:
             self.fields["rrule"] = with_end(self.fields["rrule"], self.last_day)
         self.settle_lone_words()
         self.in_the_evening()
+        self.breakfast_in_the_morning()
+        self.midnight_ends_its_day()
         self.next_time_it_comes()
         self.result.spans.sort(key=lambda s: s.start)
         self.fields["title"] = " ".join(self.tokens[i].text for i in self.title_at)
@@ -1075,8 +1083,7 @@ class Parser:
         minute = start.hour * 60 + start.minute
         dinner = DINNER.search(" ".join(self.tokens[i].text for i in self.title_at)) and minute < 12 * 60
         if (dinner or self.event_word == "tonight") and self.is_evening(minute):
-            for side in ("start_local", "end_local"):
-                self.fields[side] = format_local(datetime.fromisoformat(self.fields[side]) + timedelta(hours=12))
+            self.later_by(timedelta(hours=12))
 
     def is_evening(self, minute: int) -> bool:
         """Whether this minute was typed with no am or pm, and is 12 hours later in the evening: 8:00 is 8pm, and 12:30
@@ -1085,6 +1092,30 @@ class Parser:
             return False
         typed = [(i, word.rpartition("@")[2]) for i, word in enumerate(self.words)]
         return any(MORNING_OR_NOT.match(w) and time_start(w) == minute and self.typed_bare(i, w) for i, w in typed)
+
+    def breakfast_in_the_morning(self) -> None:
+        """Breakfast at 6:30, with no am or pm, is the morning's, where 6:30 is else the evening's (24 Dec, the audit:
+        "breakfast tomorrow 6:30" was at 6:30pm)."""
+        start = self.fields.get("start_local")
+        if start is None or not BREAKFAST.search(" ".join(self.tokens[i].text for i in self.title_at)):
+            return
+        for i, word in enumerate(self.words):
+            typed = SIX_IN_THE_EVENING.match(word.rpartition("@")[2])
+            if typed and f"{int(typed[1]) + 12}:{typed[2]}" == start[11:] and i not in self.title_at:
+                self.later_by(-timedelta(hours=12))
+                return
+
+    def midnight_ends_its_day(self) -> None:
+        """An event at midnight starts as its day ends, at 12am, not a minute before (24 Dec, the audit: "party at
+        midnight" was 11:59pm to 12:59am); a due at midnight is still that day's last minute."""
+        if "rrule" in self.fields or self.fields.get("start_local", "")[11:] != "23:59":
+            return
+        if any(self.typed_bare(i, "midnight") and i not in self.title_at for i in range(len(self.words))):
+            self.later_by(timedelta(minutes=1))
+
+    def later_by(self, by: timedelta) -> None:
+        for side in ("start_local", "end_local"):
+            self.fields[side] = format_local(datetime.fromisoformat(self.fields[side]) + by)
 
     def next_time_it_comes(self) -> None:
         """A weekday whose time is over today is next week's ("call mom wed 2pm", said that Wednesday at 3), and a

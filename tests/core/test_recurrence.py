@@ -1,8 +1,8 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import pytest
 
-from friday.core.recurrence import describe, ending_before, next_occurrence, occurrences, read_repeat
+from friday.core.recurrence import describe, ending_before, last_day, next_occurrence, occurrences, read_repeat
 from friday.core.time import to_utc
 
 TODAY = date(2026, 10, 18)
@@ -114,3 +114,15 @@ def test_the_next_time_passes_over_the_ones_it_skips() -> None:
 def test_one_time_is_one_time() -> None:
     """23 Dec, the audit: "Every day, 1 times"."""
     assert describe("FREQ=DAILY;COUNT=1") == "Every day, 1 time" and describe("FREQ=DAILY;COUNT=2").endswith("2 times")
+
+
+@pytest.mark.parametrize("at", [time(23, 59), time(9), time(0)])
+def test_an_end_that_is_a_date_has_that_day_in_it(at: time) -> None:
+    """24 Dec, the audit: a feed's weekly deadline with UNTIL=20261204 said "until Dec 4" and had none on Dec 4: read
+    as that midnight, it was over before the time of day it's due. An all-day one gains no day by it."""
+    start = datetime.combine(date(2026, 11, 6), at)
+    for rule, days in (("FREQ=WEEKLY;UNTIL=20261204", 5), ("FREQ=DAILY;UNTIL=20261109", 4)):
+        found = occurrences(rule, start, start, datetime(2027, 1, 1))
+        assert len(found) == days and found[-1].date() == last_day(rule, start)
+        assert next_occurrence(rule, start, found[-1]) is None
+        assert found == occurrences(f"{rule}T235959", start, start, datetime(2027, 1, 1))  # as Friday writes it itself

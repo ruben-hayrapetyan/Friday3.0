@@ -1,8 +1,9 @@
 """Queries (DESIGN §9.3): now, fits, plan, items, item, parse, review, paces, status, settings, log_list, stats."""
 
 import json
+import math
 import os
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -39,7 +40,7 @@ from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
 from friday.commands.timer import timer_out as timing
 from friday.commands.vacations import paused_events
-from friday.core.calendars import calendar_counts
+from friday.core.calendars import calendar_counts, is_filtered
 from friday.core.db import rows
 from friday.core.guess import course_of, guess_preset
 from friday.core.pace import dials_on, pace_label
@@ -58,7 +59,7 @@ from friday.planner.even_cut import prep_said
 from friday.planner.ongoing import ongoing_options
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.service import ahead
-from friday.planner.snapshot import pace_periods, take_snapshot, with_steps
+from friday.planner.snapshot import BlockRow, pace_periods, take_snapshot, with_steps
 from friday.planner.store import area_names, current_plan, generation, kv_get, settings_version
 from friday.planner.timed import OWN, background_ids, sittings_between, timed_over
 from friday.planner.views import Current, fits_view, now_view
@@ -140,13 +141,14 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     begun = [b for b in snapshot.plan_blocks if b.start_utc < ctx.now_utc]
     going = [(b.item_id, b.start_utc, b.end_utc) for b in begun if b.end_utc > ctx.now_utc]
     coming = to_come(ctx, current_plan(ctx.conn, ctx.user_id), going)
-    planned = [
+    planned = joined(
         b
         for b in (snapshot.plan_blocks if coming is None else [*begun, *coming])
         if key_of(b.item_id) in state.problem.items and b.end_utc > ctx.now_utc and not away(b.start_utc)
-    ]
+    )
     covering = next((b for b in planned if b.start_utc <= ctx.now_utc), None)
-    # A hidden calendar's events are never named (planner/hidden.py); one it counts as busy still ends the free time.
+    # A hidden calendar's events are never named (planner/hidden.py), nor are those your filter hides; one counted as
+    # busy still ends the free time.
     events, walls = fixed_events(ctx)
     # One a break pauses isn't on that day, as the calendar draws it (23 Dec, the audit: the Now bar said a class was
     # "on now" on Fall break).
@@ -155,19 +157,27 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     # One that takes your time comes first, even begun later (16 Nov, a client's note: a free event begun earlier
     # showed over a busy one); one you're working through (marked free) shows only when nothing else is on, and
     # doesn't end your free time.
-    taking = [e for e in events if takes_time(ctx, e)]
-    happening = first_begun(taking, ctx.now_utc) or first_begun(events, ctx.now_utc)
+    under_way = [e for e in events if parse_utc(e["start_utc"]) <= ctx.now_utc]
+    taking = next((e for e in under_way if takes_time(ctx, e)), None)
+    happening = taking or next(iter(under_way), None)
     current = None
+    # the timed item's block now, or starting within the quarter hour the plan rounds to
+    own = next(
+        (b for b in planned if timer and b.item_id == timer["item_id"] and b.start_utc <= ctx.now_utc + 15), None
+    )
     if timer is not None:
-        current = timed_now(ctx, timer, planned, [*events, *walls])
+        current = timed_now(ctx, timer, own, [*events, *walls])
     elif covering is not None:
         current = block_out(ctx, covering.item_id, covering.start_utc, covering.end_utc)
     elif happening is not None:
         current = event_out(ctx, happening)
     # An event that doesn't take your time is shown, but it's your free time that goes on: what's next is what comes
     # after now, during it too (23 Dec, the audit: a career fair you worked through hid the essay planned inside it).
-    free = current is None or (timer is None and covering is None and happening not in taking)
-    after = ctx.now_utc if free or current is None else parse_utc(ctx.utc(current.end))
+    free = current is None or (timer is None and covering is None and taking is None)
+    # Timing what isn't planned now, when it would end is a reckoning, not the plan's: what's next is what's planned
+    # next (24 Dec, the audit: three hours of work begun an hour before Lab report said "then Reading 2pm").
+    unplanned = timer is not None and own is None
+    after = ctx.now_utc if free or unplanned or current is None else parse_utc(ctx.utc(current.end))
     block = min((b for b in planned if b.start_utc >= after), key=lambda b: b.start_utc, default=None)
     # Timing what Friday has planned next as well: "then" is the next other thing, and the bar says how long the work
     # has left in all, not this block (21 Nov, a user's notes: "0:09 left · then Preliminary Thesis 20:00" over "48m
@@ -176,7 +186,9 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     if then_same and current is not None:
         block = min((b for b in planned if b.start_utc >= after and b.item_id != current.item_id),
                     key=lambda b: b.start_utc, default=None)  # fmt: skip
-    event = next((e for e in taking if parse_utc(e["start_utc"]) >= after), None)
+    # an event is next from when it begins, during this one too (24 Dec, the audit: the 2pm advisor meeting inside a
+    # lecture to 3 was never said)
+    event = next((e for e in events if parse_utc(e["start_utc"]) > ctx.now_utc and takes_time(ctx, e)), None)
     coming = None  # the next thing, work or class: "free until 15:45" had walked past a 13:25 discussion
     if block is not None and (event is None or block.start_utc < parse_utc(event["start_utc"])):
         coming = (block.start_utc, block_out(ctx, block.item_id, block.start_utc, block.end_utc))
@@ -212,8 +224,17 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     )
 
 
-def first_begun(events: list[dict[str, Any]], now_utc: int) -> dict[str, Any] | None:
-    return next((e for e in events if parse_utc(e["start_utc"]) <= now_utc), None)
+def joined(blocks: Iterable[Any]) -> list[BlockRow]:
+    """A plan's blocks in order, one item's touching ones as one, as the calendar draws them (`coalesced`; 24 Dec, the
+    audit: essay from 9 to 11, begun and paused, was "Now until 9:30, then Essay 9:30")."""
+    out: list[BlockRow] = []
+    for b in sorted(blocks, key=lambda b: b.start_utc):
+        last = out[-1] if out else None
+        if last and (last.item_id, last.end_utc, last.tentative) == (b.item_id, b.start_utc, b.tentative):
+            out[-1] = BlockRow(b.item_id, last.start_utc, b.end_utc, b.tentative)
+        else:
+            out.append(BlockRow(b.item_id, b.start_utc, b.end_utc, b.tentative))
+    return out
 
 
 def takes_time(ctx: Ctx, event: dict[str, Any]) -> bool:
@@ -222,19 +243,24 @@ def takes_time(ctx: Ctx, event: dict[str, Any]) -> bool:
 
 
 def fixed_events(ctx: Ctx) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Today's classes and events still to end, that take your time; and apart, those of calendars you hid that you
-    count as busy: never named, but no free time runs over them."""
+    """Classes and events still to end, as far as the plan goes (24 Dec, the audit: read a day ahead, "Free until Mon
+    9am, then Essay" walked past Sunday's brunch); and apart, those of calendars you hid, or that your filter hides,
+    that you count as busy: never named, but no free time runs over them."""
+    until = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
     found = rows(
         ctx.conn,
         "SELECT * FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' AND blocks_time = 1 "
         "AND end_utc > ? AND start_utc < ? ORDER BY start_utc",
-        [ctx.user_id, format_utc(ctx.now_utc), format_utc(ctx.now_utc + 1440)],
+        [ctx.user_id, format_utc(ctx.now_utc), format_utc(until)],
     )
-    away = ctx.hidden
-    walls = [
-        r for r in found if away.calendar(r["id"]) and calendar_counts(away.calendar(r["id"]), ctx.settings["busy"])
-    ]
-    return [r for r in found if not away.calendar(r["id"])], walls
+    named, walls = [], []
+    for r in found:
+        hidden = ctx.hidden.calendar(r["id"])
+        if not hidden and not is_filtered(r["title"], ctx.settings["categories"]):
+            named.append(r)
+        elif calendar_counts(hidden, ctx.settings["busy"]) if hidden else takes_time(ctx, r):
+            walls.append(r)
+    return named, walls
 
 
 def event_out(ctx: Ctx, event: dict[str, Any]) -> BlockOut:
@@ -242,15 +268,13 @@ def event_out(ctx: Ctx, event: dict[str, Any]) -> BlockOut:
     return out.model_copy(update={"key": out.key.replace("T", "F", 1), "fixed": True})
 
 
-def timed_now(ctx: Ctx, timer: dict[str, Any], planned: list[Any], events: list[dict[str, Any]]) -> BlockOut:
-    """The timed item from the timer's start: until its own block ends when it has one now (or starting within the
-    quarter hour the plan rounds to), else until what's left of it runs out, stopped by the next class. What's left
-    counts this sitting (23 Dec, the audit: measured from now each time, an hour's work had an hour left 90 minutes
-    in); past its length it ends now, "past its time"."""
+def timed_now(ctx: Ctx, timer: dict[str, Any], own: BlockRow | None, events: list[dict[str, Any]]) -> BlockOut:
+    """The timed item from the timer's start: until its `own` block ends when it has one now, else until what's left of
+    it runs out, stopped by the next class. What's left counts this sitting (23 Dec, the audit: measured from now each
+    time, an hour's work had an hour left 90 minutes in); past its length it ends now, "past its time"."""
     started = parse_utc(timer["start_utc"])
-    mine = next((b for b in planned if b.item_id == timer["item_id"] and b.start_utc <= ctx.now_utc + 15), None)
-    if mine is not None:
-        end = mine.end_utc
+    if own is not None:
+        end = own.end_utc
     else:
         item = require_item(ctx, timer["item_id"])
         done = minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0)
@@ -438,7 +462,8 @@ def past_states(ctx: Ctx, blocks: list[BlockOut]) -> list[BlockOut]:
     """What became of each block that has ended: the item finished, or this block marked done (or, while unmarked
     blocks count as done, left unmarked) is done; a timer sitting of the item over it, timed; marked not done, or
     left unmarked while unmarked blocks are planned again, or mostly under other things you timed, missed; the item
-    deleted or skipped, gone."""
+    deleted or skipped, gone. Hours you logged over it make it done: a timed block isn't drawn, as its sitting is in
+    its place, and logged hours have none (24 Dec)."""
     blocks = split_at_now(ctx, blocks)
     past = [b for b in blocks if b.end <= (ctx.local(ctx.now_text) or "")]
     if not past:
@@ -455,6 +480,7 @@ def past_states(ctx: Ctx, blocks: list[BlockOut]) -> list[BlockOut]:
     )
     counts = ctx.settings["planner"].assume_unreviewed == "done"
     sittings = sittings_between(ctx.conn, ctx.user_id, lo, ctx.now_utc, ctx.now_utc)
+    on_timer = sittings_between(ctx.conn, ctx.user_id, lo, ctx.now_utc, ctx.now_utc, only_timed=True)
     background = background_ids(ctx.conn, ctx.user_id)
     states = {}
     for b in past:
@@ -467,9 +493,9 @@ def past_states(ctx: Ctx, blocks: list[BlockOut]) -> list[BlockOut]:
         timed = timed_over(b.item_id, start, end, sittings, background)
         if status.get(b.item_id) in ("dropped", "skipped"):
             states[b.key] = "gone"
-        elif timed == OWN:
+        elif timed_over(b.item_id, start, end, on_timer, background) == OWN:
             states[b.key] = "timed"  # finished or not, the sitting is what happened there
-        elif status.get(b.item_id) == "done":
+        elif status.get(b.item_id) == "done" or timed == OWN:
             states[b.key] = "done"
         elif reviewed := [r for r in over if r["source"] == "review"]:
             states[b.key] = "done" if reviewed[-1]["minutes"] > 0 else "missed"
@@ -642,7 +668,8 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     now_local = ctx.local(ctx.now_text) or ""
     over = [b for b in blocks if b.end <= now_local]
     ahead = [b for b in blocks if b.end > now_local]
-    blocks = [*past_states(ctx, over), *ahead]
+    # one sitting is one block here too, as on the calendar (24 Dec, the audit)
+    blocks = coalesced([*past_states(ctx, over), *ahead])
     progress = [
         {"source": r["source"], "minutes": r["minutes"], "start": ctx.local(r["start_utc"])}
         for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY id", [inp.id])
@@ -730,9 +757,13 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
     judged by its steps, as the planner plans them: the project itself never (it has no blocks of its own, so it read
     "not planned" though its steps were planned days before its due, 13 Nov), and a step with no due of its own is due
     when its project is. `no_room`: what the plan says it has no room for before its due, said whatever sessions it has
-    (23 Dec, the audit: with an hour of it this morning, the two hours that didn't fit were said nowhere)."""
+    (23 Dec, the audit: with an hour of it this morning, the two hours that didn't fit were said nowhere). One added
+    since the plan was begun has none yet because Friday hasn't looked: not said until it has (24 Dec, the audit: a
+    to-do just added read "Friday has no time for it" till the next plan)."""
     if saved is None:
         return []
+    behind = saved["generation"] < generation(ctx.conn, ctx.user_id)
+    begun = format_utc(parse_utc(saved["created_utc"]) - math.ceil(saved["solve_seconds"] / 60))
     horizon_end = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
     done = minutes_by_item(ctx.conn, ctx.user_id)
     projects = with_steps(ctx.conn, ctx.user_id)
@@ -740,7 +771,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
     out = []
     for r in rows(
         ctx.conn,
-        "SELECT i.id, i.title, COALESCE(i.due_utc, p.due_utc) AS due_utc, i.preset, i.series_id, "
+        "SELECT i.id, i.title, COALESCE(i.due_utc, p.due_utc) AS due_utc, i.preset, i.series_id, i.updated_utc, "
         "MAX(b.end_utc) AS last "
         "FROM items i LEFT JOIN items p ON p.id = i.parent_id "
         "LEFT JOIN blocks b ON b.item_id = i.id AND b.plan_id = ? "
@@ -758,7 +789,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
             hours = round((parse_utc(r["last"]) - due) / 60, 1)
             out.append(LateItem(item_id=r["id"], title=r["title"], due=ctx.local(r["due_utc"]), hours=hours))
         elif (
-            (r["last"] is None or r["id"] in no_room)
+            (r["id"] in no_room or (r["last"] is None and not (behind and r["updated_utc"] >= begun)))
             and due <= horizon_end
             and (remaining_minutes(require_item(ctx, r["id"]), done.get(r["id"], 0)) or 0) > 0
         ):
@@ -873,8 +904,15 @@ def log_list(ctx: Ctx, inp: LogListInput) -> list[LogEntry]:
         paths = ("input, '$.item_id'", "input, '$.depends_on_id'", "result, '$.item.id'")
         named = " OR ".join(f"json_extract({path}) = ?" for path in paths)
         its_id = f"(command IN ({', '.join('?' * len(NAMES_AN_ITEM))}) AND json_extract(input, '$.id') = ?)"
-        sql = f"{sql} AND ({its_id} OR {named})"
-        params = [*params, *sorted(NAMES_AN_ITEM), inp.item_id, *[inp.item_id] * len(paths)]
+        # Taken back, an item's number goes to the next one made: what came before is the one's that had it (24 Dec,
+        # the audit: Essay's History had "Call the dentist" added and edited in it)
+        had_it = (
+            "SELECT max(l.undone_by) FROM command_log l, json_each(l.undo) c WHERE l.user_id = ? "
+            "AND l.undone_by IS NOT NULL AND json_extract(c.value, '$.table') = 'items' "
+            "AND json_extract(c.value, '$.op') = 'insert' AND json_extract(c.value, '$.key.id') = ?"
+        )
+        sql = f"{sql} AND ({its_id} OR {named}) AND id > coalesce(({had_it}), 0)"
+        params = [*params, *sorted(NAMES_AN_ITEM), inp.item_id, *[inp.item_id] * len(paths), ctx.user_id, inp.item_id]
     found = rows(ctx.conn, sql + " ORDER BY id DESC LIMIT ?", [*params, inp.limit])
     return [
         LogEntry(

@@ -814,6 +814,45 @@ def test_open_ended_work_has_no_length_to_change(app: App) -> None:
     assert (after["amount"], after["duration_min"]) == (novel["amount"], novel["duration_min"])
 
 
+@pytest.mark.parametrize(("asked", "minutes"), [("14:50", 120), ("15:20", 120), ("14:01", 120)])
+def test_whats_left_of_a_block_under_way_moved_on_the_phone_keeps_its_length(
+    app: App, asked: str, minutes: int
+) -> None:
+    """24 Dec, the audit: "Move there" on the phone, for a two-hour block already begun, sent what's left of it (3:15 to
+    4:15pm) beside the whole block it was, and the to-do was cut to an hour as if its edge had been dragged: the other
+    hour was never planned. A move changes both its start and its end; only an edge dragged changes how long it is."""
+    busy = app.do("add", title="Office", start="2026-10-20T08:00", end="2026-10-20T14:00")
+    assert busy["item"]["id"]
+    call = app.do("add", title="Draft", duration_min=120)["item"]["id"]
+    app.do("pin", id=call, start="2026-10-20T14:00", end="2026-10-20T16:00", kind="preferred")
+    replan(app.conn, app.now_utc)
+    ((start, end),) = spans(app, call)
+    app.at(f"2026-10-20T{asked}")
+    found = app.do("why_not", key=f"T{call}@{start}")  # the Try elsewhere button's question
+    assert found["to_start"] and (found["to_start"], found["to_end"]) != (start, end)
+    as_phone(app).do("pin", id=call, start=found["to_start"], end=found["to_end"], kind="preferred",
+                     from_start=start, from_end=end)  # fmt: skip
+    app.actor = "you"
+    assert app.do("item", id=call)["item"]["duration_min"] == minutes
+    replan(app.conn, app.now_utc)
+    assert found["to_start"] in [s for s, _ in spans(app, call)]
+
+
+def test_either_edge_dragged_on_the_phone_changes_the_length_and_a_move_doesnt(app: App) -> None:
+    essay = item_id(app, "Essay")  # two hours
+    as_phone(app)
+
+    def length_after(start: str, end: str) -> int:
+        app.do("pin", id=essay, start=f"2026-10-20T{start}", end=f"2026-10-20T{end}",
+               from_start="2026-10-20T14:00", from_end="2026-10-20T16:00")  # fmt: skip
+        return app.do("item", id=essay)["item"]["duration_min"]
+
+    assert length_after("13:30", "16:00") == 150  # its top edge, half an hour up
+    assert length_after("14:00", "15:30") == 120  # its bottom edge, half an hour up
+    assert length_after("17:00", "18:00") == 120  # moved, an hour of it left
+    assert length_after("14:00", "16:00") == 120  # held where it is
+
+
 @pytest.mark.parametrize("held", ["a lock", "an event's time"])
 def test_a_lock_let_move_is_answered_at_once_not_when_friday_has_planned_again(app: App, held: str) -> None:
     """The Mac saves a snapshot in the round that made the phone's change, before it has planned again: "Keep Call where
@@ -827,6 +866,7 @@ def test_a_lock_let_move_is_answered_at_once_not_when_friday_has_planned_again(a
     pin = lock["pin_id"]
     if held == "an event's time":  # as the plan's report names one: the event's id, negative (planner/holds.py)
         pin = -next(r["id"] for r in app.table("items") if r["title"] == "Trip")
+        app.do("event_hold", id=-pin, task_id=call)  # one that holds nothing isn't asked about at all (24 Dec)
         app.conn.execute("UPDATE plans SET report = replace(report, ?, ?)",
                          [f'"pin_id": {lock["pin_id"]}', f'"pin_id": {pin}'])  # fmt: skip
     before = snap(app)

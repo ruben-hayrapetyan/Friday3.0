@@ -45,6 +45,12 @@ NUMBERED_DAY = re.compile(
     rf"(?:(?P<month>{A_MONTH}) (?:the )?(?P<day>\d{{1,2}})(?:st|nd|rd|th)?"
     rf"|(?:the )?(?P<nth>{NTH})(?: (?:of )?(?P<of>{A_MONTH})| of (?:the |this |next )?month)?)(?P<year> 20\d\d)?(?!\S)"
 )
+# "8 jan", "8 jan 2028" (24 Dec, the audit: "exam 8 jan 3pm" was today at 3pm); "ch 8 jan 3" is the 3rd
+DAY_THEN_MONTH = re.compile(
+    rf"(?P<nth>\d{{1,2}}) (?P<of>{A_MONTH})(?P<year> 20\d\d)?(?!\S)(?! (?:the )?\d{{1,2}}(?:st|nd|rd|th)?(?!\S))"
+)
+ALSO_WORDS = ("may", "march")  # "8 may come to dinner": a day only where something says so
+SAYS_A_DAY = frozenset("on due by from until till".split())
 
 # Days named somewhere in a sentence (names_the_day)
 _MONTH = rf"\b({'|'.join(sorted(MONTH_NAMES, key=len, reverse=True))})\b\.?"
@@ -55,6 +61,13 @@ CLOCK_TIMES = re.compile(
 ORDINAL = re.compile(r"(\d)(?:st|nd|rd|th)\b")
 YEAR_FIRST = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})(?=\b|t)")
 SLASHED = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
+# "Chapters 3/4", "problems 1/2, 3/4", "1/2 page": numbers of things, not days (24 Dec, the audit: "Chapters 3/4 due
+# Friday" was no word for that Friday)
+_PAIR = r"\d{1,2}/\d{1,2}\b"
+PAIRS_OF_THINGS = re.compile(
+    r"\b(?:chapters?|ch|sections?|sec|problems?|exercises?|pages?|pp|parts?|labs?|units?)\b\.?\s*"
+    rf"{_PAIR}(?:\s*(?:,|and|&)\s*{_PAIR})*|\b{_PAIR}\s+pages?\b"
+)
 MONTH_FIRST = re.compile(
     rf"{_MONTH}\s+(\d{{1,2}}\b(?:\s*(?:-|,|and|&|to|through)\s*\d{{1,2}}\b)*)(?:,?\s*(\d{{4}})\b)?"
 )
@@ -115,11 +128,19 @@ def parse_time(text: str) -> int | None:
 def parse_time_range(text: str) -> tuple[int, int] | None:
     """Start and end minutes in `3-4pm` (the start takes the end's am or pm), `7:30pm-9pm` or `10:10-11:25`. One that
     goes on after midnight ends past 1440: 10pm-1am, 22:00-06:00, 10-2am (23 Dec, the audit: "party 10pm-1am" was a
-    to-do due that night); only when that's plain, so 5pm-3pm isn't 22 hours."""
+    to-do due that night); only when that's plain, so 5pm-3pm isn't 22 hours. An end that's only an hour is the first
+    such one after the start, that same day: 9am-5, 10:30-12, noon-1 (24 Dec, the audit: "work fri 9am-5" was a to-do
+    due that day)."""
     match = TIME_RANGE.match(text)
     if not match:
         return None
     first, last = match.groups()
+    if last.isdecimal() and 1 <= int(last) <= 12 and not first.isdecimal():
+        start = 0 if first == "midnight" else parse_time(first)
+        if start is None:
+            return None
+        end = start + ((int(last) * 60 - start) % (12 * 60) or 12 * 60)
+        return (start, end) if end < 24 * 60 else None  # 10pm-1 doesn't say it goes on after midnight
     suffix = {"noon": "am", "midnight": "pm"}.get(last) or (last[-2:] if last.endswith(("am", "pm")) else "")
     said = first.endswith(("am", "pm")) or first in TIME_WORDS  # which half of the day the start is in
     if first.isdecimal() and ":" in last and not suffix:
@@ -159,7 +180,7 @@ def names_the_day(words: str, day: date) -> bool | None:
     said = ORDINAL.sub(r"\1", re.sub(r"[‐-―]", "-", words.lower()))
     said = CLOCK_TIMES.sub(" ", said)
     dates: set[tuple[int | None, int, int]] = {(int(y), int(m), int(d)) for y, m, d in YEAR_FIRST.findall(said)}
-    said = YEAR_FIRST.sub(" ", said)
+    said = PAIRS_OF_THINGS.sub(" ", YEAR_FIRST.sub(" ", said))
     for a, b, y in SLASHED.findall(said):
         year = int(y) + (2000 if len(y) == 2 else 0) if y else None
         dates |= {(year, int(a), int(b)), (year, int(b), int(a))}  # 10/2, or 2/10 where the day comes first
@@ -253,14 +274,15 @@ def read_numbered(words: list[str], i: int, today: date, weekday: int | None = N
     if weekday is not None and (dashed or ISO_DATE.match(words[i]) or SLASH_DATE.match(words[i])):
         day = parse_date_word(words[i], today)
         return (day if day and day.weekday() == weekday else None), 1
-    match = NUMBERED_DAY.match(" ".join(words[i : i + 6]))
+    ahead = " ".join(words[i : i + 6])
+    match = NUMBERED_DAY.match(ahead) or (day_first(words, i, weekday) and DAY_THEN_MONTH.match(ahead))
     if not match:
         return None
-    said, name = match[0], match["month"] or match["of"]
+    said, name = match[0], match.groupdict().get("month") or match["of"]
     year = int(match["year"] or 0) if name else 0
     if match["year"] and abs(year - today.year) > 10:  # "the 5th 2000 words"
         said, year = said.removesuffix(match["year"]), 0
-    used, number = said.count(" ") + 1, int(re.sub(r"\D", "", match["day"] or match["nth"]))
+    used, number = said.count(" ") + 1, int(re.sub(r"\D", "", match.groupdict().get("day") or match["nth"]))
     after = words[i + used : i + used + 2]
     if number > 31 and after and after[0] != "at" and time_start(after[0]) is None:
         return None  # "march 50 miles": a count
@@ -270,6 +292,20 @@ def read_numbered(words: list[str], i: int, today: date, weekday: int | None = N
     if said.endswith("next month"):
         today = next_numbered(today + timedelta(days=1), 1) or today
     return next_numbered(today, number, MONTH_NAMES[name] if name else None, weekday), used
+
+
+def day_first(words: list[str], i: int, weekday: int | None) -> bool:
+    """Whether a plain number before a month is its day: 1 to 31, and before "may" or "march" only beside what says a
+    day (its weekday, "on", a time) or at the end of the line."""
+    if not words[i].isdecimal() or not 1 <= int(words[i]) <= 31 or i + 1 >= len(words):
+        return False
+    if words[i + 1] not in ALSO_WORDS or weekday is not None or (i > 0 and words[i - 1] in SAYS_A_DAY):
+        return True
+    after = words[i + 2 : i + 4]
+    if after and re.fullmatch(r"20\d\d|at", after[0]):
+        after = after[1:]
+    timed = time_start(words[i - 1]) is not None if i else False
+    return timed or not after or time_start(after[0]) is not None or after[0][:1] in ("#", "+", "~", "!", "/", "@")
 
 
 def written_as_a_date(word: str) -> bool:

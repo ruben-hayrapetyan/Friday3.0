@@ -162,3 +162,41 @@ def test_a_time_changed_on_its_own_comes_back_on_start_as_it_was(app: App) -> No
     app.do("series_resume", id=series_id)
     back = next(i for i in occurrences(app, series_id) if i["id"] == first["id"])
     assert back["status"] == "todo" and back["location"] == "Teagle Hall"
+
+
+# 24 Dec, the audit: a repeat ended while it was off came back past its end when switched on, and one set to never end
+# while it was off came back though it was off. Both before its deletes had gone out to the calendar.
+
+
+def weekly_on_google(app: App) -> int:
+    google = with_google(app, ["Classes"])
+    series_id = gym(app)
+    write_events(app.conn, app.now_utc, google=google)
+    return series_id
+
+
+def open_days(app: App, series_id: int) -> list[str]:
+    return [i["occurrence_date"] for i in occurrences(app, series_id) if i["status"] == "todo"]
+
+
+def test_ended_while_off_it_starts_again_only_up_to_its_end(app: App) -> None:
+    series_id = weekly_on_google(app)
+    every = open_days(app, series_id)
+    app.do("series_stop", id=series_id)
+    app.do("series_end", id=series_id, last="2026-11-24")
+    assert open_days(app, series_id) == []
+    app.do("series_resume", id=series_id)
+    assert open_days(app, series_id) == ["2026-11-10", "2026-11-17", "2026-11-24"]
+    app.do("series_end", id=series_id)  # and the rest are still there to bring back
+    assert open_days(app, series_id) == every
+
+
+def test_never_ending_while_off_brings_nothing_back_until_it_starts(app: App) -> None:
+    series_id = weekly_on_google(app)
+    every = open_days(app, series_id)
+    app.do("series_end", id=series_id, last="2026-11-24")
+    app.do("series_stop", id=series_id)
+    app.do("series_end", id=series_id)
+    assert open_days(app, series_id) == [] and series_row(app, series_id)["active"] == 0
+    app.do("series_resume", id=series_id)
+    assert open_days(app, series_id) == every

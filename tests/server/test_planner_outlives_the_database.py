@@ -10,9 +10,10 @@ from typing import Any
 
 import pytest
 
+from friday.core import problems
 from friday.planner.service import plan_snapshot
 from friday.planner.snapshot import take_snapshot
-from friday.planner.store import current_plan
+from friday.planner.store import current_plan, kv_get
 from friday.server import worker
 from friday.server.worker import Job, Supervisor, Waiter
 from tests.commands.helpers import App, new_app
@@ -70,7 +71,7 @@ def test_the_thread_goes_on_when_even_saying_so_fails(made: Supervisor, monkeypa
     monkeypatch.setattr(worker, "set_problem", held)
     waiting = Waiter(10**6)
     made.waiters.append(waiting)
-    assert turns(made, held, lambda conn: None) == [1, 2]
+    assert turns(made, held, held, lambda conn: None) == [1, 2, 3]  # said from the second on (24 Dec)
     assert waiting.done.is_set() and waiting.plan_id is None  # whoever waits for a plan is answered, not left waiting
 
 
@@ -138,3 +139,42 @@ def test_a_plan_from_scratch_made_stale_is_followed_by_one_from_scratch(
     made.maybe_start(app.conn)
     assert made.pipe.said[-1][1] is then  # type: ignore[attr-defined]
     assert made.warm is True  # the next one is warm again
+
+
+# What the Plan page's red pill says of it (24 Dec, the second audit: "the planner failed; see the server log", for a
+# hold-up of a few seconds too, which the retry put right by itself)
+
+
+def pill(app: App) -> str | None:
+    return kv_get(app.conn, "server_problems", {}).get("worker")
+
+
+def test_a_passing_hold_up_isnt_said_and_one_that_lasts_is_in_words(app: App, made: Supervisor) -> None:
+    turns(made, held, lambda conn: None)
+    assert pill(app) is None and made.due is not None
+    made.stopping.clear()
+    turns(made, held, lambda conn: None)
+    assert pill(app) == "Friday couldn't make a new plan, so the last one stays. It tries again by itself."
+
+
+def test_a_plan_saved_since_makes_the_next_hold_up_a_first_one(app: App, made: Supervisor) -> None:
+    turns(made, held, lambda conn: None)
+    made.job = Job(take_snapshot(app.conn, app.now_utc, 1), True, "commands")
+    made.finished(app.conn, "plan", plan_snapshot(made.job.snapshot, True, never_cancelled()))
+    made.stopping.clear()
+    turns(made, held, lambda conn: None)
+    assert pill(app) is None
+
+
+def test_any_other_fault_is_said_at_once_with_its_details_in_diagnose(app: App, made: Supervisor) -> None:
+    def broken(conn: sqlite3.Connection) -> None:
+        raise RuntimeError("a bad snapshot")
+
+    turns(made, broken, lambda conn: None)
+    assert pill(app) == (
+        "Friday couldn't make a new plan, so the last one stays. It tries again with your next change; if this stays, "
+        "the details are in Settings → Advanced → Diagnose."
+    )
+    (kept,) = problems.kept(app.conn, 1)
+    assert (kept["where"], kept["what"]) == ("Planning", "Friday couldn't make a new plan")
+    assert "RuntimeError: a bad snapshot" in kept["detail"] and "in broken" in kept["detail"]

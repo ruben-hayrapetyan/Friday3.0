@@ -70,3 +70,62 @@ def test_a_start_gone_by_is_one_laundry_planned_again_not_two_hours_of_it(app: A
     shown = blocks(app, "Laundry")
     assert len(shown) == 1 and shown[0]["state"] is None and shown[0]["background"]
     assert shown[0]["start"] > first["start"]
+
+
+# 24 Dec, the audit: a project with a step that runs by itself. Started, the step leaves the plan on purpose, and its
+# project read "Not planned yet" ("Some steps don't fit before the due") until the laundry was ticked off; before that,
+# the project's planned finish was the week's last day, because the plan holds only the step's first quarter hour.
+
+
+def moving_house(app: App) -> tuple[int, int, int]:
+    project = app.do("add", title="Move house", preset="Project", due="2026-10-22T17:00")["item"]["id"]
+    laundry = app.do("add", title="Laundry", parent_id=project, duration_min=120, background=True)["item"]["id"]
+    pack = app.do("add", title="Pack", parent_id=project, duration_min=60)["item"]["id"]
+    app.do("step_any_time", id=pack, any_time=True)
+    replan(app.conn, app.now_utc)
+    return project, laundry, pack
+
+
+def the_project(app: App) -> dict:
+    replan(app.conn, app.now_utc)
+    return app.do("projects")[0]
+
+
+def test_a_project_is_finished_when_its_run_ends_not_on_the_weeks_last_day(app: App) -> None:
+    _, laundry, pack = moving_house(app)
+    ends = {b["item_id"]: b["end"] for b in app.do("plan")["blocks"]}
+    shown = the_project(app)
+    assert shown["status"] == "on_track"
+    assert shown["step_finish"] == {str(laundry): ends[laundry], str(pack): ends[pack]}
+    assert shown["planned_finish"] == max(ends.values())
+
+
+def test_starting_the_run_keeps_its_project_on_track(app: App) -> None:
+    _, laundry, pack = moving_house(app)
+    pack_ends = next(b["end"] for b in app.do("plan")["blocks"] if b["item_id"] == pack)
+    app.do("start", id=laundry)
+    for at in ("09:20", "10:40"):
+        shown = the_project(app.at(f"2026-10-19T{at}"))
+        assert shown["status"] == "on_track", at
+        assert shown["step_finish"][str(laundry)] == "2026-10-19T11:00"
+        assert shown["planned_finish"] == max("2026-10-19T11:00", pack_ends)
+    app.at("2026-10-19T11:30")  # its two hours are over, and it isn't ticked off yet
+    assert the_project(app)["status"] == "on_track"
+
+
+def test_a_run_stopped_early_leaves_its_project_on_track_too(app: App) -> None:
+    _, laundry, pack = moving_house(app)
+    app.do("start", id=laundry)
+    app.at("2026-10-19T09:20").do("stop")
+    shown = the_project(app)  # begun at 9 for two hours, it goes on by itself
+    assert (shown["status"], shown["planned_finish"]) == ("on_track", "2026-10-19T11:00")
+    app.do("done", id=pack)
+    shown = the_project(app)
+    assert (shown["status"], shown["planned_finish"]) == ("on_track", "2026-10-19T11:00")
+
+
+def test_a_run_not_started_that_has_no_place_is_still_not_planned(app: App) -> None:
+    project, laundry, _ = moving_house(app)
+    app.conn.execute("DELETE FROM blocks WHERE item_id = ?", [laundry])
+    app.conn.execute("UPDATE plans SET report = json_remove(report, ?)", [f"$.allocation_finish.{laundry}"])
+    assert app.do("projects")[0]["status"] == "unplanned"

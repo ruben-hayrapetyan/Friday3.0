@@ -223,3 +223,58 @@ def test_answers_about_locks_that_are_gone_arent_kept(app: App) -> None:
     app.do("unpin", id=next(p["item_id"] for p in app.table("pins") if p["id"] == pin))
     app.do("lock_keep", pin_ids=[])
     assert json.loads(next(k["value"] for k in app.table("kv") if k["key"] == "locks_kept")) == {}
+
+
+# 24 Dec, the audit: an event that holds a task's time is a lock too, and "Keep it" there was remembered by when the
+# hold starts, which is the current quarter hour once the event is under way: the question came back, with its badge,
+# every quarter of an hour. An event's hold is that event and that task.
+
+
+def held_late(app: App, title: str = "design doc") -> tuple[int, int]:
+    """An event from 10am to 1pm that is a task's time, which makes the essay late: the event and the task."""
+    app.do("add", text="essay due mon 14:00 ~2h one-sitting")
+    wall(app, "2026-10-19T14:00", "2026-10-19T23:30")
+    task = app.do("add", title=title, duration_min=180)["item"]["id"]
+    event = app.do("add", title="A4dd", when="fixed", start="2026-10-19T10:00", end="2026-10-19T13:00")["item"]["id"]
+    app.do("event_hold", id=event, task_id=task)
+    app.do("replan")
+    assert [d["pin_id"] for d in asked(app, "lock")] == [-event]
+    return event, task
+
+
+def test_an_events_hold_you_kept_isnt_asked_about_again_while_the_event_runs(app: App) -> None:
+    event, _ = held_late(app)
+    app.do("lock_keep", pin_ids=[-event])
+    for at in ("09:30", "10:01", "10:16", "10:31"):
+        app.at(f"2026-10-19T{at}").do("replan")
+        assert asked(app, "lock") == [], at
+    app.do("lock_keep", pin_ids=[])  # an answer goes with its hold, and this one is there still
+    assert len(kv_get(app.conn, "locks_kept", {})) == 1
+
+
+def test_the_same_event_held_for_other_work_is_asked_about_anew(app: App) -> None:
+    event, _ = held_late(app)
+    app.do("lock_keep", pin_ids=[-event])
+    other = app.do("add", title="slides", duration_min=180)["item"]["id"]
+    app.do("event_hold", id=event, task_id=other)
+    app.do("replan")
+    assert [d["title"] for d in asked(app, "lock")] == ["Keep slides where you locked it?"]
+
+
+@pytest.mark.parametrize("gone", ["let go", "deleted", "skipped", "held for other work", "task done"])
+def test_a_hold_thats_gone_isnt_asked_about_until_the_next_plan(app: App, gone: str) -> None:
+    """24 Dec, the audit: let go of, or its event deleted, the question and its badge stayed until Friday had planned
+    again; for a lock of yours that was put right the day before."""
+    event, task = held_late(app)
+    if gone == "let go":
+        app.do("event_hold", id=event, task_id=None)
+    elif gone == "deleted":
+        app.do("drop", id=event)
+    elif gone == "skipped":
+        app.do("event_choice", id=event, choice="skip")
+    elif gone == "held for other work":
+        other = app.do("add", title="slides", duration_min=180)["item"]["id"]
+        app.do("event_hold", id=event, task_id=other)
+    else:
+        app.do("done", id=task)
+    assert asked(app, "lock") == []

@@ -101,3 +101,13 @@ def test_a_typed_step_with_no_due_isnt_refused_for_a_hard_kind(app: App) -> None
     made = portfolio(app)
     step = app.do("add", text="Get all together", parent_id=made)["item"]
     assert step["firmness"] in ("none", "hard", "soft")
+
+
+@pytest.mark.parametrize(("typed", "kind"), [("/errand", "Errand"), ("/chore", "Chore"), ("/task", "Task")])
+def test_a_kind_you_typed_is_kept(app: App, typed: str, kind: str) -> None:
+    """24 Dec, the audit: "/errand" typed on a step was taken for the guess a loose to-do falls back to, and the step
+    was an Assignment of two hours, though /chore and /task were kept."""
+    made = portfolio(app)
+    step = app.do("add", text=f"Pick up poster {typed}", parent_id=made)["item"]
+    loose = app.do("add", text=f"Pick up poster {typed}")["item"]
+    assert (step["preset"], step["duration_min"]) == (kind, loose["duration_min"])

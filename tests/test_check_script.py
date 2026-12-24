@@ -6,7 +6,9 @@ fixed, there should be tests that should have caught those bugs").
 - The web tests' Friday has a made-up key for every app key Friday reads (integrations/keys.py): without one, a
   service's box read "not ready" on any checkout without the gitignored Mac/app_keys.json (a contributor's fork,
   GitHub's checks), and its tests failed there only. The keys are in web/scripts/sample-env.mjs since 6 Dec, which
-  the screen tests and the browser checks both start their Friday with."""
+  the screen tests and the browser checks both start their Friday with.
+- check.sh runs the iPhone app's own tests beside the Mac app's (24 Dec, the second audit: nothing ran them but by
+  hand, though TESTING.md counts them)."""
 
 import re
 import tomllib
@@ -36,3 +38,16 @@ def test_the_screen_tests_stand_in_every_app_key() -> None:
     assert "`FRIDAY_${k}`" in sample, "each made-up key is given to Friday as FRIDAY_<NAME>"
     for started in ("web/src/test/server.ts", "web/scripts/browser.mjs"):
         assert "sampleEnv()" in (ROOT / started).read_text(), f"{started} starts its Friday with sampleEnv()"
+
+
+def test_check_sh_runs_both_apps_own_tests_where_there_is_a_swift_compiler() -> None:
+    text = (ROOT / "scripts" / "check.sh").read_text()
+    [line] = [line for line in text.splitlines() if "xcrun" in line]
+    assert "command -v xcrun" in line and line.index("Mac/test.sh") < line.index("iPhone/test.sh")
+    for script in ("Mac/test.sh", "iPhone/test.sh"):
+        assert (ROOT / script).stat().st_mode & 0o111, f"{script} runs by its name"
+    for said in ("README.md", ".github/pull_request_template.md"):  # what each says check.sh runs
+        [line] = [
+            line for line in (ROOT / said).read_text().splitlines() if "scripts/check.sh" in line and "ruff" in line
+        ]
+        assert "iPhone" in line, f"{said}: {line}"
