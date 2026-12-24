@@ -16581,7 +16581,7 @@
      "at"
     ],
     "title": "ArchivedOut",
-    "description": "Work archived when its due passed, pointless after it (commands/pointless.py): in the Inbox for two weeks."
+    "description": "Work archived when its due passed, pointless after it, or an exam's prep when the exam began\n(commands/pointless.py): in the Inbox for two weeks."
    },
    "ArchivedRestoreResult": {
     "properties": {
@@ -27024,6 +27024,17 @@
      "new_min": {
       "type": "integer",
       "title": "New Min"
+     },
+     "days": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Days"
      }
     },
     "additionalProperties": false,
@@ -27590,6 +27601,17 @@
        }
       ],
       "title": "Usual Min"
+     },
+     "days": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Days"
      }
     },
     "additionalProperties": false,
@@ -27986,6 +28008,17 @@
      "new_end": {
       "type": "string",
       "title": "New End"
+     },
+     "days": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Days"
      }
     },
     "additionalProperties": false,
@@ -34835,6 +34868,28 @@
      "one": {
       "type": "string",
       "title": "One"
+     },
+     "whole": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Whole"
+     },
+     "whole_said": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Whole Said"
      }
     },
     "additionalProperties": false,
@@ -35006,6 +35061,14 @@
      "effect": {
       "type": "string",
       "title": "Effect"
+     },
+     "holds": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Holds",
+      "default": {}
      },
      "conflicts": {
       "items": {
