@@ -86,3 +86,48 @@ def test_the_reader_itself() -> None:
     assert read_date(["8", "may", "come"], 0, TODAY) is None
     assert read_date(["on", "8", "may", "come"], 1, TODAY) == (date(2027, 5, 8), 2)  # "on" says it's a day
     assert read_date(["8th", "jan"], 0, TODAY) == read_date(["jan", "8"], 0, TODAY) == (date(2027, 1, 8), 2)
+
+
+# "work tomorrow 9am-5" was a to-do due that day, "9am-5" in its title and nothing said.
+
+
+@pytest.mark.parametrize(
+    ("said", "start", "end"),
+    [
+        ("9am-5", "09:00", "17:00"),
+        ("9am to 5", "09:00", "17:00"),
+        ("from 9am to 5", "09:00", "17:00"),
+        ("between 9am and 5", "09:00", "17:00"),
+        ("10:30-12", "10:30", "12:00"),
+        ("9:30-11", "09:30", "11:00"),
+        ("noon-1", "12:00", "13:00"),
+        ("9am-12", "09:00", "12:00"),
+        ("4:30-6", "16:30", "18:00"),
+        ("11am-1", "11:00", "13:00"),
+        ("8pm-10", "20:00", "22:00"),
+    ],
+)
+def test_an_end_with_no_am_or_pm_is_the_next_such_hour(said: str, start: str, end: str) -> None:
+    assert event(f"work fri {said}") == ("work", f"2026-12-25T{start}", f"2026-12-25T{end}")
+    assert parse(format_line(fields(f"work fri {said}")), THURSDAY, presets=DEFAULT_PRESETS).fields["end_local"] == (
+        f"2026-12-25T{end}"
+    )
+
+
+@pytest.mark.parametrize("said", ["10pm-1", "8pm-12", "1:15-1"])
+def test_over_midnight_only_when_it_says_so(said: str) -> None:
+    """As 23 Dec's audit has it for the other ranges (test_a_time_range_always_runs_forward_under_a_day)."""
+    assert parse_time_range(said) is None and "start_local" not in fields(f"party fri {said}")
+    assert parse_time_range("10pm-1am") == (22 * 60, 25 * 60)
+
+
+@pytest.mark.parametrize("text", ["work 9-5", "work 9 to 5", "problems 10-20", "gym 9am-13", "email 9am to 5 people"])
+def test_two_bare_numbers_or_a_count_are_no_range(text: str) -> None:
+    said = fields(text)
+    assert said.get("end_local") is None or "T10:00" in said["end_local"]  # "gym 9am" with an hour assumed at most
+    assert not str(said.get("end_local")).endswith("T17:00")
+
+
+def test_the_range_reader_itself() -> None:
+    assert parse_time_range("9am-5") == (9 * 60, 17 * 60)
+    assert parse_time_range("9-5") is None and parse_time_range("9am-13") is None and parse_time_range("9am-0") is None

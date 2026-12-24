@@ -205,7 +205,8 @@ def range_said(words: list[str]) -> tuple[int, str]:
         return 2, words[1]
     if len(words) > 2 and words[1] in TO + THROUGH:
         said = f"{words[0]}-{words[2]}"
-        if (words[1] in TO and parse_time_range(said)) or (words[1] in THROUGH and days_between(said)):
+        counts = words[2].isdecimal() and words[3:4] and words[3] in THINGS  # "email 9am to 5 people"
+        if (words[1] in TO and parse_time_range(said) and not counts) or (words[1] in THROUGH and days_between(said)):
             return 3, said
     if len(words) > 1 and words[0].endswith("-") != words[1].startswith("-") and parse_time_range(words[0] + words[1]):
         return 2, words[0] + words[1]  # "3pm- 4pm"

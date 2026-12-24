@@ -121,11 +121,19 @@ def parse_time(text: str) -> int | None:
 def parse_time_range(text: str) -> tuple[int, int] | None:
     """Start and end minutes in `3-4pm` (the start takes the end's am or pm), `7:30pm-9pm` or `10:10-11:25`. One that
     goes on after midnight ends past 1440: 10pm-1am, 22:00-06:00, 10-2am (23 Dec, the audit: "party 10pm-1am" was a
-    to-do due that night); only when that's plain, so 5pm-3pm isn't 22 hours."""
+    to-do due that night); only when that's plain, so 5pm-3pm isn't 22 hours. An end that's only an hour is the first
+    such one after the start, that same day: 9am-5, 10:30-12, noon-1 (24 Dec, the audit: "work fri 9am-5" was a to-do
+    due that day)."""
     match = TIME_RANGE.match(text)
     if not match:
         return None
     first, last = match.groups()
+    if last.isdecimal() and 1 <= int(last) <= 12 and not first.isdecimal():
+        start = 0 if first == "midnight" else parse_time(first)
+        if start is None:
+            return None
+        end = start + ((int(last) * 60 - start) % (12 * 60) or 12 * 60)
+        return (start, end) if end < 24 * 60 else None  # 10pm-1 doesn't say it goes on after midnight
     suffix = {"noon": "am", "midnight": "pm"}.get(last) or (last[-2:] if last.endswith(("am", "pm")) else "")
     said = first.endswith(("am", "pm")) or first in TIME_WORDS  # which half of the day the start is in
     if first.isdecimal() and ":" in last and not suffix:
