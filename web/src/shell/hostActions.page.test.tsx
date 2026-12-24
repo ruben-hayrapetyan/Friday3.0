@@ -25,6 +25,49 @@ function open(answers: Record<string, unknown> = {}) {
 
 afterEach(() => (cleanup(), vi.restoreAllMocks()))
 
+describe("an invite's Join this Mac, pressed while Setup is open", () => {
+  it("joins, says so, and leaves you in Setup (it was dropped without a word)", async () => {
+    const { shell, at, invites } = open()
+    act(() => shell().setDialog("setup"))
+    await host("join", { argument: INVITE })
+    await waitFor(() => expect(invites()).toEqual([{ invite: INVITE }]))
+    expect(await screen.findByText(/test user/)).toBeTruthy()
+    expect([shell().dialog, at()]).toEqual(["setup", "/"])
+  })
+  it("refused, says why", async () => {
+    const { shell, at } = open({ update_test_invite: refused("That invite was used already") })
+    act(() => shell().setDialog("setup"))
+    await host("join", { argument: INVITE })
+    expect(await screen.findByText("That invite was used already")).toBeTruthy()
+    expect(screen.queryByText(/test user/)).toBeNull()
+    expect([shell().dialog, at()]).toEqual(["setup", "/"])
+  })
+  it("with Setup done, shows it where test users are, as before", async () => {
+    const { at, invites } = open()
+    await host("join", { argument: INVITE })
+    await waitFor(() => expect(invites()).toHaveLength(1))
+    expect(at()).toBe("/settings/updates")
+  })
+})
+
+describe("a link's to-do Friday refused, while Setup is open", () => {
+  it("says why, and opens nothing over Setup", async () => {
+    const { shell, at } = open()
+    act(() => shell().setDialog("setup"))
+    await host("newTodo", { argument: "due fri", why: "It has no title" })
+    expect(await screen.findByText("It has no title")).toBeTruthy()
+    expect([shell().dialog, shell().drawer, at()]).toEqual(["setup", false, "/"])
+  })
+  it("a menu's New to-do does nothing there, as nothing else does", async () => {
+    const { shell } = open()
+    act(() => shell().setDialog("setup"))
+    await host("newTodo")
+    await host("newEvent")
+    await host("search")
+    expect([shell().dialog, shell().drawer, shell().event]).toEqual(["setup", false, null])
+  })
+})
+
 describe("New event, asked from another page", () => {
   const typed = { ...draftAt("2026-12-25T14:00"), title: "Dentist" }
   it("brings back the one you were writing on Plan (it was thrown away, and nothing showed)", async () => {
@@ -60,5 +103,26 @@ describe("To-do Drawer in the Mac's View menu", () => {
     expect([at(), shell().drawer]).toEqual(["/", true])
     await host("drawer")
     expect(shell().drawer).toBe(false)
+  })
+})
+
+describe("what was asked before the page was there (the terms on screen, or its first answers to come)", () => {
+  it("is done once it is: the last thing asked, not every menu item pressed meanwhile", async () => {
+    await host("newEvent")
+    await host("search")
+    await host("tour")
+    await host("go", { argument: "/rules" })
+    const { shell, at } = open()
+    await waitFor(() => expect(at()).toBe("/rules"))
+    expect([shell().event, shell().dialog, shell().tour]).toEqual([null, null, false])
+  })
+  it("an invite and a refused to-do are never lost to a later one", async () => {
+    await host("join", { argument: INVITE })
+    await host("newTodo", { argument: "due fri", why: "It has no title" })
+    await host("search")
+    const { shell, invites } = open()
+    await waitFor(() => expect(invites()).toEqual([{ invite: INVITE }]))
+    expect(await screen.findByText("It has no title")).toBeTruthy()
+    expect(shell().dialog).toBe("search")
   })
 })

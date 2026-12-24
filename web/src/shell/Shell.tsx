@@ -219,8 +219,15 @@ export function useHostActions() {
   const toast = useToast()
   const location = useLocation()
   const toPlan = () => location.pathname !== "/" && navigate("/")
+  const join = (invite = "") => runUpdateAct(client, toast, "update_test_invite", { invite }) // a refused one says why
   useHost((request) => {
-    if (dialog === "setup" && request.action !== "setup") return // setup first: nothing takes its place (the audit, 31 Oct)
+    // Setup first: nothing takes its place (the audit, 31 Oct). What a link brought is still answered (24 Dec, the audit:
+    // an invite's Join was dropped without a word, and a to-do Friday refused never said why).
+    if (dialog === "setup" && request.action !== "setup") {
+      if (request.action === "newTodo" && request.why) toast({ message: request.why, tone: "error" })
+      if (request.action === "join") void join(request.argument).then((joined) => joined && toast({ message: "You’re a test user: Friday gets their versions from now on" }))
+      return
+    }
     const moved = placeAfter(request, place, today)
     if (moved) return (toPlan(), setPlace(moved))
     switch (request.action) {
@@ -258,9 +265,8 @@ export function useHostActions() {
       case "setup":
         return setDialog("setup")
       case "join":
-        // an invite opened from its link (H233): joined here, where a refused one says why; Settings → Updates shows it
-        navigate("/settings/updates")
-        return void runUpdateAct(client, toast, "update_test_invite", { invite: request.argument ?? "" })
+        navigate("/settings/updates") // an invite opened from its link (H233): joined here, and shown there
+        return void join(request.argument)
     }
   })
 }
