@@ -1802,7 +1802,7 @@ await test("phone: meals and sleep, tapped from their tab, show at once as the M
     var night = Phone.apply(.sleepMarked(kind: "done", at: "2026-10-19T22:00"), to: s, local: -1)
     check(night.sleep?.next == "bed" && night.sleep?.done == "2026-10-19T22:00", "done with work: bed next")
     night = Phone.apply(.sleepMarked(kind: "bed", at: "2026-10-19T23:30"), to: night, local: -1)
-    check(night.sleep?.next == "up", "in bed: up next")
+    check(night.sleep?.next == nil, "in bed: nothing, till the Mac asks in the morning (24 Dec: \"I'm up\" came at once)")
     night = Phone.apply(.sleepMarked(kind: "ready", at: "2026-10-20T08:30"), to: night, local: -1)
     check(night.sleep?.next == nil && night.sleep?.ready == "2026-10-20T08:30", "ready: nothing more to tap")
     let nap = Phone.apply(.napStarted(at: "2026-10-19T14:00"), to: s, local: -1)
@@ -4193,6 +4193,17 @@ await test("the card of what you were timing says so once it's paused, and nothi
     check(Day.cardWords("fixed", done: false) == "Fixed time", "an event's")
     b.look = nil
     check(Day.cardKind(of: b, timed: false) == "planned" && Day.cardKind(of: b, timed: true) == "planned", "a planned one: as before")
+}
+
+await test("just gone to bed, the card asks nothing, the Mac's plan new or not (24 Dec, the audit)") {
+    // the button under the finger became "I'm up": a second tap had you up seconds after going to bed
+    var s = snapshotOf(changed { $0["made"] = "2026-10-19T23:25"; $0["timer"] = NSNull() })
+    s.sleep = Snapshot.Sleep(on: true, next: "bed", up: "2026-10-19T07:30", done: "2026-10-19T23:00")
+    check(s.sleepTap(at: "2026-10-19T23:30") == "bed", "the Mac's plan, minutes old: going to bed")
+    let bed = Phone.apply(.sleepMarked(kind: "bed", at: "2026-10-19T23:30"), to: s, local: -1)
+    check(bed.sleepTap(at: "2026-10-19T23:30") == nil, "in bed: nothing to tap: \(bed.sleepTap(at: "2026-10-19T23:30") ?? "nil")")
+    check(bed.sleepQuiet(at: "2026-10-19T23:30").hasSuffix("Friday asks in the morning."), bed.sleepQuiet(at: "2026-10-19T23:30"))
+    check(bed.sleepTap(at: "2026-10-20T07:30") == "up", "in the morning: up")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
