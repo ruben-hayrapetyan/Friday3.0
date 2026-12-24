@@ -1,11 +1,13 @@
 """Chained rules (8 Nov: "i don't want to do work between 7:10 am and 7:20 am and i also don't want to work between
 7:30 am and 7:40 am", and only the first was read): a rule for each stretch of the day, previewed together and added in
-one command that one Undo takes back. Glass box on the grammar's split, black box through the commands."""
+one command that one Undo takes back; and two whens joined in one sentence. Glass box on the grammar's split, black box
+through the commands."""
 
 from pathlib import Path
 
 import pytest
 
+from friday.core.items import FieldError
 from friday.core.rule_text import read_all, sentence
 from tests.commands.helpers import App, new_app
 
@@ -53,6 +55,41 @@ def test_previewed_together_and_added_in_one_undo(app: App) -> None:
     assert mine == ["No work between 7:10am and 7:20am", "No work between 7:30am and 7:40am"]
     app.do("undo", command_id=added.command_id)
     assert len(app.do("rules")) == before
+
+
+# 24 Dec, the user's answer: "Keep evenings and weekends free" makes the two rules, rather than asking what is meant.
+BOTH = ["Keep every day 5pm–10pm free", "Keep weekends free"]
+
+
+def mine(app: App) -> list[str]:
+    return [r["sentence"] for r in app.do("rules") if r["name"].startswith("you:")]
+
+
+def test_evenings_and_weekends_are_two_rules_named_in_the_message_and_one_undo(app: App) -> None:
+    before = app.do("rules")
+    preview = app.do("rule_read", text="Keep evenings and weekends free")
+    assert [preview["sentence"], *(a["sentence"] for a in preview["also"])] == BOTH
+    added = app.full("rule_add", payload={"text": "Keep evenings and weekends free", "strength": "Always"})
+    assert added.result["message"] == f"Added 2 rules: {BOTH[0]}; {BOTH[1]}"
+    assert mine(app) == BOTH and {r["strength"] for r in app.do("rules") if r["sentence"] in BOTH} == {"Always"}
+    app.do("undo", command_id=added.command_id)
+    assert app.do("rules") == before
+
+
+def test_one_you_have_already_is_named_and_nothing_is_added_twice(app: App) -> None:
+    """As a sentence with several stretches is (30 Nov: "two of the same rule")."""
+    app.do("rule_add", text="keep weekends free")
+    with pytest.raises(FieldError, match=f"Friday already has this rule: “{BOTH[1]}”"):
+        app.do("rule_add", text="keep evenings and weekends free")
+    assert mine(app) == [BOTH[1]]
+
+
+def test_an_edit_is_one_of_them(app: App) -> None:
+    app.do("rule_add", text="keep evenings free")
+    name = next(r["name"] for r in app.do("rules") if r["name"].startswith("you:"))
+    with pytest.raises(FieldError, match="more than one rule"):
+        app.do("rule_edit", name=name, text="keep evenings and weekends free")
+    assert mine(app) == [BOTH[0]]
 
 
 def test_fields_you_set_yourself_make_it_one_rule(app: App) -> None:
