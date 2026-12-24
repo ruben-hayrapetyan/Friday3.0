@@ -137,7 +137,9 @@ def goes_on(line: str, stop: re.Match[str]) -> bool:
     """A stop that ends no sentence: "pp. 40", "approx. ten", "1–4; 6; 8"."""
     before = re.split(r"[^\w.]", line[max(0, stop.start() - 12) : stop.start()])[-1]
     after = line[stop.end() : stop.end() + 12].lstrip(' )”"(“')[:1]
-    return (stop[0] == "." and (before.lower() in SHORTENED or after.islower())) or (stop[0] == ";" and after.isdigit())
+    return (stop[0] == "." and (before.lower() in SHORTENED or after.islower())) or (
+        stop[0] == ";" and after.isdecimal()
+    )
 
 
 # ---- the mentions in a sentence ----
