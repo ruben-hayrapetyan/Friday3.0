@@ -331,6 +331,64 @@ class TestTicking:
         app.do("vacation_tick", date=FRI, item_id=big, ticked=True)
         assert next(i for i in app.table("items") if i["id"] == big)["status"] == "done"
 
+    # 24 Dec, the audit: the part ticked while its timer ran was counted in full and the timer went on, so an hour's
+    # work and a tick were three; Start, work and tick is how that list is used.
+
+    def big_on_wednesday(self, app: App) -> tuple[int, int]:
+        big = task(app, "DLI reading", 360, f"{FRI}T23:00", release=f"{WED}T04:00")
+        add_break(app)
+        app.at(f"{WED}T10:00")
+        return big, minutes_on(app, WED, big)
+
+    def counted(self, app: App, item: int) -> int:
+        return sum(p["minutes"] for p in app.table("progress") if p["item_id"] == item)
+
+    def test_ticking_a_part_being_timed_stops_its_timer_and_counts_the_part_once(self, app: App) -> None:
+        big, share = self.big_on_wednesday(app)
+        app.do("start", id=big)
+        app.at(f"{WED}T10:40").do("vacation_tick", date=WED, item_id=big, ticked=True)
+        assert app.table("timer") == [] and self.counted(app, big) == share > 40
+        (row,) = [t for t in app.do("vacation_day", date=WED)["items"] if t["item_id"] == big]
+        assert (row["ticked"], row["timed_min"]) == (True, 40)
+        app.do("vacation_tick", date=WED, item_id=big, ticked=False)
+        assert self.counted(app, big) == 40  # unticked: what you timed stays
+
+    def test_ticking_another_days_part_leaves_todays_timer_going(self, app: App) -> None:
+        big, _ = self.big_on_wednesday(app)
+        friday = minutes_on(app, FRI, big)
+        app.do("start", id=big)
+        app.at(f"{WED}T10:40").do("vacation_tick", date=FRI, item_id=big, ticked=True)
+        assert [t["item_id"] for t in app.table("timer")] == [big] and self.counted(app, big) == friday
+
+    def test_hours_logged_that_day_are_part_of_the_part(self, app: App) -> None:
+        big, share = self.big_on_wednesday(app)
+        app.at(f"{WED}T11:00").do("log", id=big, start=f"{WED}T10:00", end=f"{WED}T10:45")
+        app.do("vacation_tick", date=WED, item_id=big, ticked=True)
+        assert self.counted(app, big) == share > 45
+
+    def test_the_only_part_the_plan_holds_yet_doesnt_finish_a_longer_task(self, tmp_path: Path) -> None:
+        """24 Dec, the audit: "Big essay done" of a six-hour essay with two hours of it planned: the rest was past the
+        plan's two weeks, on a long break."""
+        app = new_app(tmp_path, now="2026-11-09T09:00", horizon_days=14)
+        app.do("vacation_add", name="Trip", start="2026-11-09", end="2026-11-24", mode="light", work_min=120)
+        big = task(app, "Big essay", 360, "2026-11-25T17:00")
+        days = [f"2026-11-{n:02d}" for n in range(9, 25) if minutes_on(app, f"2026-11-{n:02d}", big)]
+        planned = minutes_on(app, days[0], big)
+        assert len(days) == 1 and planned < 360, "the plan holds one part of it"
+        assert "part done" in app.do("vacation_tick", date=days[0], item_id=big, ticked=True)["message"]
+        assert next(i for i in app.table("items") if i["id"] == big)["status"] == "todo"
+        assert self.counted(app, big) == planned
+
+    def test_the_last_part_after_the_others_were_done_finishes_it(self, app: App) -> None:
+        big, share = self.big_on_wednesday(app)
+        app.do("log", id=big, start=f"{WED}T04:00", end=f"{WED}T08:00")
+        rest = 360 - 240
+        assert minutes_on(app, WED, big) + minutes_on(app, THU, big) + minutes_on(app, FRI, big) == rest
+        for day in (WED, THU, FRI):
+            if minutes_on(app, day, big):
+                said = app.do("vacation_tick", date=day, item_id=big, ticked=True)["message"]
+        assert said == "DLI reading done"
+
     def test_ticking_a_day_not_on_a_break_is_refused(self, app: App) -> None:
         rent = task(app, "Pay rent", 15, f"{WED}T23:00")
         add_break(app)
@@ -428,6 +486,16 @@ class TestChoices:
         assert {"name": "Friday", "repeats": 1} in found["calendars"]
         assert "Work" in found["tags"]
 
+    def test_a_repeat_that_ended_isnt_offered(self, app: App) -> None:
+        """24 Dec, the audit: a class over for weeks was offered, "until Oct 1", and counted in its calendar."""
+        weekly(app, "Seminar", "2026-10-05", "mon,wed")
+        series = app.table("series")[0]["id"]
+        app.do("series_end", id=series, last="2026-10-21")
+        assert [s["title"] for s in app.do("break_choices")["series"]] == ["Seminar"]  # its last times are ahead
+        app.at("2026-10-22T09:00")
+        found = app.do("break_choices")
+        assert found["series"] == [] and found["calendars"] == []
+
 
 class TestSuggested:
     """Breaks are suggested too (18 Nov: "breaks can both be added and suggested"): from an all-day event that says
@@ -467,6 +535,27 @@ class TestSuggested:
         (one,) = self.suggested(app)
         app.do("break_suggestion", key=one["key"], take=False)
         assert self.suggested(app.at("2026-10-28T09:00")) == [] == self.suggested(app.at("2026-10-29T09:00"))
+
+    @pytest.mark.parametrize("day", ["10-26", "10-27", "10-28", "10-29", "10-30"])
+    def test_nor_on_a_day_between_your_classes(self, app: App, day: str) -> None:
+        """24 Dec, the audit: with classes on Monday, Wednesday and Friday, quiet days declined on Sunday were asked
+        about again on Tuesday, as "Wednesday to Friday"."""
+        app.do("add", title="Lecture", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00",
+               every="rrule:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+               exceptions=[{"date": f"2026-10-{d}", "skip": True} for d in (26, 28, 30)])  # fmt: skip
+        (one,) = self.suggested(app)
+        assert (one["start"], one["end"]) == ("2026-10-26", "2026-10-30")
+        app.do("break_suggestion", key=one["key"], take=False)
+        assert self.suggested(app.at(f"2026-{day}T09:00")) == []
+
+    def test_a_trip_that_ends_with_quiet_days_you_declined_is_asked_about(self, app: App) -> None:
+        app.do("add", title="Lecture", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00",
+               every="rrule:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+               exceptions=[{"date": f"2026-10-{d}", "skip": True} for d in (26, 28, 30)])  # fmt: skip
+        (one,) = self.suggested(app)
+        app.do("break_suggestion", key=one["key"], take=False)
+        app.do("add", title="Trip", when="fixed", start="2026-10-29T00:00", end="2026-10-31T00:00")
+        assert [(d["name"], d["start"]) for d in self.suggested(app)] == [("Trip", "2026-10-29")]
 
     def test_more_days_than_you_declined_are_asked_about(self, app: App) -> None:
         app.do("add", title="Out of office", when="fixed", start=f"{WED}T00:00", end=f"{FRI}T00:00")

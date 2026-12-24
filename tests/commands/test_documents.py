@@ -168,3 +168,51 @@ def test_a_file_too_big_to_read_is_refused(app: App) -> None:
 def test_retrying_a_document_that_isnt_one_is_refused(app: App) -> None:
     with pytest.raises(FieldError, match="no uploaded document 42"):
         app.do("document_retry", id=42)
+
+
+def refused(app: App) -> None:
+    """Read with a key the AI refuses, as the sync job keeps it: it waits, and its source says why."""
+    app.conn.execute("UPDATE sources SET last_error = 'The AI refused the key (401). Check or replace it in Settings'")
+
+
+@pytest.mark.parametrize("change", ["key", "setting"])
+def test_with_a_new_key_a_document_isnt_said_to_wait_for_the_old_one(app: App, change: str) -> None:
+    """24 Dec, the audit: right after a refused key was replaced, a document, and the next one uploaded, still said the
+    AI had refused it, for up to a minute: long enough to replace a good key again."""
+    app.do("document_add", name="Math.txt", content="PS1 due Friday 5pm.")
+    refused(app)
+    assert "refused the key" in app.do("documents")[0]["error"]
+    app.do("source_add", name="Broken", url="https://example.com/feed.ics")
+    app.conn.execute("UPDATE sources SET last_error = 'No such page', failures = 2 WHERE name = 'Broken'")
+    app.do("source_add", name="Sorted by rules", url="https://example.com/b.ics")
+    app.conn.execute("UPDATE sources SET last_error = 'its own reason' WHERE name = 'Sorted by rules'")
+    if change == "key":
+        app.do("ai_key_set", provider="claude", key="sk-ant-new")
+    else:
+        app.do("settings_set", key="llm", value={"daily_calls": 60})
+    (doc,) = app.do("documents")
+    assert (doc["status"], doc["error"]) == ("reading", None)
+    assert app.do("document_add", name="Chem.txt", content="Lab due Friday.")["message"].startswith("Reading Chem.txt;")
+    kept = {s["name"]: s["last_error"] for s in app.table("sources")}
+    assert (kept["Broken"], kept["Sorted by rules"]) == ("No such page", "its own reason")
+
+
+def test_the_inbox_leaves_a_scan_where_it_is(app: App) -> None:
+    """24 Dec, the audit: a 10 MB scan with 40 dates waiting was read from the database once a date at every look at
+    the Inbox, over a second, and thrown away. A document's text, and a calendar's event, are still shown."""
+    app.do("document_add", name="Scan.pdf", media_type="application/pdf", content="JVBERi0=" * 1000)
+    app.do("document_add", name="Chem.txt", content="Lab 4 due Friday.")
+    for raw in app.table("raw_inputs"):
+        app.conn.execute(
+            "INSERT INTO suggestions (user_id, raw_input_id, command, input, created_utc) "
+            "VALUES (1, ?, 'add', ?, '2026-10-19T13:00Z')",
+            [raw["id"], json.dumps({"title": raw["title"], "due": "2026-10-23T17:00"})],
+        )
+    asked: list[str] = []
+    app.conn.set_trace_callback(asked.append)
+    found = {s["origin"]: s["source_text"] for s in app.do("inbox")["suggestions"]}
+    app.conn.set_trace_callback(None)
+    assert found == {"Scan.pdf": None, "Chem.txt": "Lab 4 due Friday."}
+    (query,) = [q for q in asked if "r.media_type" in q and "s.status = 'pending'" in q]
+    got = [r["content"] for r in app.conn.execute(query)]
+    assert sorted(len(c or "") for c in got) == [0, len("Lab 4 due Friday.")]

@@ -107,7 +107,7 @@ def brief(ctx: Ctx, inp: Empty) -> BriefOut:
     planned: dict[int, int] = defaultdict(int)
     left: dict[int, int] = defaultdict(int)  # of it, from now on
     for b in today.blocks:
-        if b.item_id not in todo:
+        if b.item_id not in todo or b.state in ("missed", "gone"):  # missed, it's planned again (24 Dec, the audit)
             continue
         start, end = parse_utc_local(ctx, b.start), parse_utc_local(ctx, b.end)
         if b.background:  # a task that runs by itself asks only its first quarter hour of you

@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Keep an AI service's key in secrets.toml beside friday.toml, readable by you alone (28 Oct: connect the AI in */
+        /** Keep an AI service's key in secrets.toml beside friday.toml, readable by you alone; an empty key forgets it. */
         post: operations["ai_key_set"];
         delete?: never;
         options?: never;
@@ -64,7 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived */
+        /** Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived again; planned as late work. */
         post: operations["archived_restore"];
         delete?: never;
         options?: never;
@@ -166,7 +166,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so */
+        /** Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so prep can come before them. */
         post: operations["batch_accept"];
         delete?: never;
         options?: never;
@@ -200,7 +200,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read a Google calendar (or, with `mac`, one of the Mac's) or stop, as one kind or per event, trusted or */
+        /** Read a Google calendar (or, with `mac`, one of the Mac's) or stop, as one kind or per event, trusted or through the inbox. */
         post: operations["calendar_set"];
         delete?: never;
         options?: never;
@@ -217,7 +217,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** One category folded into another (31 Oct: "remove campus events as a category ... classify all of them under */
+        /** One category folded into another: its words join the other's, the events Claude put in it move with them (a meal's is asked again), and it's gone. */
         post: operations["category_merge"];
         delete?: never;
         options?: never;
@@ -251,7 +251,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Write `assumed` progress for a past day's unreviewed blocks (§8). The nightly job runs this with no day: every */
+        /** Write `assumed` progress for a past day's unreviewed blocks (§8). */
         post: operations["close_day"];
         delete?: never;
         options?: never;
@@ -285,7 +285,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked */
+        /** Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes. */
         post: operations["conflict_resolve"];
         delete?: never;
         options?: never;
@@ -353,7 +353,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read a document again that couldn't be read (now that it can be: a PDF's text is read out for the claude */
+        /** Read a document again that couldn't be read (now that it can be: a PDF's text is read out for the claude command); it's read within a minute, into the inbox. */
         post: operations["document_retry"];
         delete?: never;
         options?: never;
@@ -387,7 +387,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Drop an item; a timer on it stops (its time kept), and any other goes on. */
+        /** Drop an item and what goes with it (a project's steps, an exam's prep). */
         post: operations["drop"];
         delete?: never;
         options?: never;
@@ -404,7 +404,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Keep one copy of each, with the time logged on the others moved onto it; the others leave your list. */
+        /** Keep one copy of each, with the others' time logged, timer and steps moved onto it; the others leave your list. */
         post: operations["duplicates_merge"];
         delete?: never;
         options?: never;
@@ -438,7 +438,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move an event to another calendar, or keep it only in Friday (`calendar` ""); a repeat of Friday's own from this */
+        /** Move an event to another calendar, or keep it only in Friday (`calendar` ""); a repeat of Friday's own from this time on. */
         post: operations["event_calendar"];
         delete?: never;
         options?: never;
@@ -455,7 +455,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The category you choose for an event, for every event with its title: it comes before your words, Claude's */
+        /** The category you choose for an event, for every event with its title: it comes before your words, Claude's and the clues', and the events most like it follow it (commands/categories.py). */
         post: operations["event_category"];
         delete?: never;
         options?: never;
@@ -472,7 +472,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** What you'll do in an event's time (12 Nov: "the work through it button should not be the same as the skip */
+        /** What you'll do in an event's time: go, and work keeps off it; work through it, there but working, so Friday plans work in its time and the event is drawn as it is; or skip it, not going, crossed out with its time free. */
         post: operations["event_choice"];
         delete?: never;
         options?: never;
@@ -506,7 +506,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** An event whose time is for a task: the planner puts the task there, from the start for as long as it has */
+        /** An event whose time is for a task: the planner puts the task there, from the start for as long as it has left, and keeps other work off all of it (planner/holds.py). */
         post: operations["event_hold"];
         delete?: never;
         options?: never;
@@ -523,7 +523,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Go to an optional event this time (gym on Thursday): work keeps off it as off any event. `going` false */
+        /** Go to an optional event this time (gym on Thursday): work keeps off it as off any event. */
         post: operations["event_keep"];
         delete?: never;
         options?: never;
@@ -557,7 +557,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Put the events made in Friday that are still to come and on no calendar yet on the one new events go to, so */
+        /** Put the events made in Friday that are still to come and on no calendar yet on the one new events go to, so your calendar has what Friday has: those made before a calendar was chosen for new events, and every time of a repeat made here. */
         post: operations["events_to_calendar"];
         delete?: never;
         options?: never;
@@ -574,7 +574,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** gmail_app_set */
+        /** Connect a Gmail mailbox with an app password, to read its mail for things to do. */
         post: operations["gmail_app_set"];
         delete?: never;
         options?: never;
@@ -608,7 +608,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Keep the OAuth client JSON you downloaded from Google Cloud (a Desktop app's) where `google.client_file` */
+        /** Keep the OAuth client JSON you downloaded from Google Cloud (a Desktop app's) where `google.client_file` points, for Connect and `fridayd google-login`. */
         post: operations["google_client_save"];
         delete?: never;
         options?: never;
@@ -625,7 +625,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Connect a Google account: opens Google's page in your browser to let Friday read its calendars, and its mail */
+        /** Connect a Google account: opens Google's page in your browser to let Friday read its calendars, and its mail when Gmail is on. */
         post: operations["google_connect"];
         delete?: never;
         options?: never;
@@ -642,7 +642,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel a sign-in waiting on Google's page, so you can start again (with another account, say). Google's page, */
+        /** Cancel a sign-in waiting on Google's page, so you can start again (with another account, say). */
         post: operations["google_connect_cancel"];
         delete?: never;
         options?: never;
@@ -659,7 +659,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Remove a Google account: its token is deleted and Friday stops reading its calendars and mail. What they */
+        /** Remove a Google account: its token is deleted and Friday stops reading its calendars and mail. */
         post: operations["google_remove"];
         delete?: never;
         options?: never;
@@ -676,7 +676,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read Google Tasks from a Google account that has allowed it (C110): an integration like the others, riding */
+        /** Read Google Tasks from a Google account that has allowed it (C110): an integration like the others, riding Friday's Google sign-in instead of a token. */
         post: operations["google_tasks_connect"];
         delete?: never;
         options?: never;
@@ -727,7 +727,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** integration_connect */
+        /** Connect Todoist, Notion or another service, to read its work into Friday. */
         post: operations["integration_connect"];
         delete?: never;
         options?: never;
@@ -744,7 +744,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** integration_disconnect */
+        /** Disconnect a service; its work stays in Friday, or goes with it. */
         post: operations["integration_disconnect"];
         delete?: never;
         options?: never;
@@ -761,7 +761,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read one of its lists, or not. Off, its to-dos are no longer kept in step: kept as they are, or dropped. */
+        /** Read one of its lists, or not. */
         post: operations["integration_list_set"];
         delete?: never;
         options?: never;
@@ -778,7 +778,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** integration_set */
+        /** Choose whether a connected service's work goes straight in or waits in the Inbox. */
         post: operations["integration_set"];
         delete?: never;
         options?: never;
@@ -795,7 +795,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The service's own sign-in page, for one connected by signing in (Microsoft, TickTick, Slack): open it, allow */
+        /** The service's own sign-in page, for one connected by signing in (Microsoft, TickTick, Slack): open it, allow Friday, and the page sends you back here (/oauth/callback), which connects it. */
         post: operations["integration_sign_in"];
         delete?: never;
         options?: never;
@@ -965,7 +965,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read with an open model on this Mac: at once if it's here, else once Ollama has downloaded it. The model you */
+        /** Read with an open model on this Mac: at once if it's here, else once Ollama has downloaded it. */
         post: operations["local_model_use"];
         delete?: never;
         options?: never;
@@ -999,7 +999,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record past work on an item, or something that happened (made a fixed item). It must have ended by now: work */
+        /** Record past work on an item, or something that happened (made a fixed item). */
         post: operations["log"];
         delete?: never;
         options?: never;
@@ -1016,7 +1016,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Why the Mac app can't keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch */
+        /** Why the Mac app can't keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch. */
         post: operations["mac_plan_report"];
         delete?: never;
         options?: never;
@@ -1041,6 +1041,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/mac_write_start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The Mac app is about to make a change it was given (`mac_writes`): from now on it counts as sent. */
+        post: operations["mac_write_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/mac_written": {
         parameters: {
             query?: never;
@@ -1050,7 +1067,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** What the Mac app made of a change: done, with the event as it now is; or why not, tried again */
+        /** What the Mac app made of a change: done, with the event as it now is; or why not, tried again up to five times (then the status line says so). */
         post: operations["mac_written"];
         delete?: never;
         options?: never;
@@ -1067,7 +1084,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** mail_app_forget */
+        /** Forget a mailbox connected here (any but Gmail), and stop reading it. */
         post: operations["mail_app_forget"];
         delete?: never;
         options?: never;
@@ -1084,7 +1101,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** mail_app_set */
+        /** Connect an iCloud, Yahoo, Fastmail or other mailbox with an app password, to read its mail for things to do. */
         post: operations["mail_app_set"];
         delete?: never;
         options?: never;
@@ -1101,7 +1118,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read a message with the AI after all (on the next sync): a skipped or failed one, or one read with nothing */
+        /** Read a message with the AI after all (on the next sync): a skipped or failed one, or one read with nothing found in it. */
         post: operations["mail_retry"];
         delete?: never;
         options?: never;
@@ -1118,7 +1135,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create every active series' missing occurrences (the nightly job runs this), first starting again the ongoing */
+        /** Create every active series' missing occurrences (the nightly job runs this), first starting again the ongoing projects whose pause has run out, and moving repeats left at a day start you changed before they followed it. */
         post: operations["materialize"];
         delete?: never;
         options?: never;
@@ -1203,7 +1220,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A meal you didn't mean to record; the routine it ticked off is open again, unless another of that meal that */
+        /** A meal you didn't mean to record; the routine it ticked off is open again, unless another of that meal that day still says you had it or skipped it. */
         post: operations["meal_remove"];
         delete?: never;
         options?: never;
@@ -1526,7 +1543,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked */
+        /** How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked through iCloud, not linked and why, or a round that didn't go through and why. */
         post: operations["phone_link_report"];
         delete?: never;
         options?: never;
@@ -1577,7 +1594,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Place an item at a time; `locked` holds it there, `preferred` asks for it. Replaces the pins it overlaps. */
+        /** Place an item at a time; `locked` holds it there, `preferred` asks for it. */
         post: operations["pin"];
         delete?: never;
         options?: never;
@@ -1628,7 +1645,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays */
+        /** Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays in your history, and Undo brings it back. */
         post: operations["project_delete"];
         delete?: never;
         options?: never;
@@ -1764,7 +1781,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make something you have repeat from its own date and time ("Salsa every Friday", for this Friday's Salsa); */
+        /** Make something you have repeat from its own date and time ("Salsa every Friday", for this Friday's Salsa); it stays the first time, with what you've done on it. */
         post: operations["repeat"];
         delete?: never;
         options?: never;
@@ -1832,7 +1849,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Note an error or something that looked wrong in the app: in the daemon's log, and kept (the last 50) for */
+        /** Note an error or something that looked wrong in the app: in the daemon's log, and kept (the last 50) for `diagnose` to list next to what the server did. */
         post: operations["report"];
         delete?: never;
         options?: never;
@@ -1849,7 +1866,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let locks that make work late move: a lock becomes a pin, so it still prefers its place, and an event's hold */
+        /** Let locks that make work late move: a lock becomes a pin, so it still prefers its place, and an event's hold lets work in (Hold it brings it back); Friday replans. */
         post: operations["resolve"];
         delete?: never;
         options?: never;
@@ -1934,7 +1951,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day */
+        /** Add a rule in your words; Friday plans with it from now. */
         post: operations["rule_add"];
         delete?: never;
         options?: never;
@@ -1951,7 +1968,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change a rule where it stands (14 Nov: deleting one and adding it again lost its place and its history): your */
+        /** Change a rule where it stands: your words and their reading, or a built-in rule's number, and its strength. */
         post: operations["rule_edit"];
         delete?: never;
         options?: never;
@@ -2036,7 +2053,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from */
+        /** Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from its first undone time on, every later year or week included. */
         post: operations["series_delete"];
         delete?: never;
         options?: never;
@@ -2053,7 +2070,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change a series from a date on (today when left out); an imported calendar repeat's tag and kind only. */
+        /** Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported calendar repeat's tag and kind only. */
         post: operations["series_edit"];
         delete?: never;
         options?: never;
@@ -2070,7 +2087,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** When a repeat stops (4 Dec, the user: "add functionality for making a repeat have a stop date"; for repeating */
+        /** When a repeat stops. */
         post: operations["series_end"];
         delete?: never;
         options?: never;
@@ -2087,7 +2104,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the */
+        /** Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the next sync, which reads them again). */
         post: operations["series_resume"];
         delete?: never;
         options?: never;
@@ -2155,7 +2172,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Settle one of the past blocks the plan still holds (today's, or a missed one from the day before) before the */
+        /** Settle one of the past blocks the plan still holds (today's, or a missed one from the day before) before the review ("did you finish it?"); the review keeps the answer. */
         post: operations["settle"];
         delete?: never;
         options?: never;
@@ -2206,7 +2223,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`. Nothing is made later without your say. */
+        /** Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`. */
         post: operations["shove"];
         delete?: never;
         options?: never;
@@ -2240,7 +2257,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change when a timed sitting began and ended (28 Oct: "what if i forgot to turn the timer off"): the time */
+        /** Change when a timed sitting began and ended: the time counted as done, and what Friday learns of how long that takes, are the corrected time. */
         post: operations["sitting_edit"];
         delete?: never;
         options?: never;
@@ -2393,7 +2410,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2). */
+        /** Start the timer on an item. */
         post: operations["start"];
         delete?: never;
         options?: never;
@@ -2410,7 +2427,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Say when you really started what's being timed, as "Forgot to stop?" says when you stopped (8 Dec, the user: */
+        /** Say when you really started what's being timed, as "Forgot to stop?" says when you stopped: earlier, when you began before pressing Start; later, when you pressed it before you began. */
         post: operations["started_at"];
         delete?: never;
         options?: never;
@@ -2427,7 +2444,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A project's step done any time, alongside the others, or after the step above it as steps are (17 Nov, your */
+        /** A project's step done any time, alongside the others, or after the step above it as steps are. */
         post: operations["step_any_time"];
         delete?: never;
         options?: never;
@@ -2444,7 +2461,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** What a project's step waits for: any of the steps above it, or none (28 Nov: one step waiting on several, */
+        /** What a project's step waits for: any of the steps above it, or none. */
         post: operations["step_waits"];
         delete?: never;
         options?: never;
@@ -2461,7 +2478,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with */
+        /** Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with `at`, as of when you really stopped. */
         post: operations["stop"];
         delete?: never;
         options?: never;
@@ -2495,7 +2512,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept a suggestion (with your edits): its item is added, or the item it duplicates or changes is edited, */
+        /** Accept a suggestion (with your edits): its item is added, or the item it duplicates or changes is edited, or, for an event that was cancelled, dropped. */
         post: operations["suggestion_accept"];
         delete?: never;
         options?: never;
@@ -2529,7 +2546,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask about a suggestion set aside as a duplicate after all ("Add anyway"): back in the inbox, never set aside */
+        /** Ask about a suggestion set aside as a duplicate after all ("Add anyway"): back in the inbox, never set aside again. */
         post: operations["suggestion_restore"];
         delete?: never;
         options?: never;
@@ -2580,7 +2597,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Save a project's children, in order, as a template; each step's share is its part of the hours. A step you */
+        /** Save a project's children, in order, as a template; each step's share is its part of the hours. */
         post: operations["template_save"];
         delete?: never;
         options?: never;
@@ -2614,7 +2631,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A tip was shown: counted, so it's shown at most three times, a week apart, and nothing else that day. Closed */
+        /** A tip was shown: counted, so it's shown at most three times, a week apart, and nothing else that day. */
         post: operations["tip_shown"];
         delete?: never;
         options?: never;
@@ -2665,7 +2682,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The tour was offered: it opens by itself once, after setup, and never again on its own (31 Oct: "make sure */
+        /** The tour was offered: it opens by itself once, after setup, and never again on its own; the ? opens it whenever you want it. */
         post: operations["tour_offered"];
         delete?: never;
         options?: never;
@@ -2699,7 +2716,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo a command. Undo is itself a command, so it can be undone. */
+        /** Undo a command. */
         post: operations["undo"];
         delete?: never;
         options?: never;
@@ -2750,7 +2767,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look for a newer Friday now (Settings → Updates). Returns at once; `update_status` says how it went. */
+        /** Look for a newer Friday now (Settings → Updates). */
         post: operations["update_check"];
         delete?: never;
         options?: never;
@@ -2784,7 +2801,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Download the newest version, check it and unpack it; the Mac app then swaps it in, right away or when you */
+        /** Download the newest version, check it and unpack it; the Mac app then swaps it in, right away or when you quit, as Settings says (H146). */
         post: operations["update_start"];
         delete?: never;
         options?: never;
@@ -2818,7 +2835,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join as a test user with an invite (H233), opened from its link (friday://join) or pasted in Settings → */
+        /** Join as a test user with an invite (H233), opened from its link (friday://join) or pasted in Settings → Updates: the site swaps it, once, for this device's own key, kept here and sent with each look from then on. */
         post: operations["update_test_invite"];
         delete?: never;
         options?: never;
@@ -2835,7 +2852,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Become a test user with the code you were given (H224): kept, and checked with the site now; from then on */
+        /** Become a test user with the code you were given (H224): kept, and checked with the site now; from then on Friday is offered the versions released to test users. */
         post: operations["update_test_join"];
         delete?: never;
         options?: never;
@@ -2852,7 +2869,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its */
+        /** Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. */
         post: operations["update_test_leave"];
         delete?: never;
         options?: never;
@@ -2886,7 +2903,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Delete a break: its days are planned as usual again. What you ticked stays done. */
+        /** Delete a break: its days are planned as usual again. */
         post: operations["vacation_delete"];
         delete?: never;
         options?: never;
@@ -2920,7 +2937,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Tick a thing off a break day's list, or untick it. Ticked, a thing whose work is all on that day is done; a */
+        /** Tick a thing off a break day's list, or untick it. */
         post: operations["vacation_tick"];
         delete?: never;
         options?: never;
@@ -3023,7 +3040,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The models a provider offers, to choose from: the service's own list once its key is in (names change too */
+        /** The models a provider offers, to choose from: the service's own list once its key is in (names change too often to guess), or what Ollama has on this Mac. */
         get: operations["ai_models"];
         put?: never;
         post?: never;
@@ -3176,7 +3193,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The last hours in order: each command, each plan with its reason, time and how today's work was cut into */
+        /** The last hours in order: each command, each plan with its reason, time and how today's work was cut into pieces, jobs that failed, and what the app reported. */
         get: operations["diagnose"];
         put?: never;
         post?: never;
@@ -3297,7 +3314,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Do I have time for this? A change tried on a copy of your plan, never kept. */
+        /** Do I have time for this? */
         post: operations["fit"];
         delete?: never;
         options?: never;
@@ -3346,7 +3363,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your Google calendars as of the last sync, alphabetized, with whether each is read and how, and the account */
+        /** Your Google calendars as of the last sync, alphabetized, with whether each is read and how, and the account it's read through. */
         get: operations["google_calendars"];
         put?: never;
         post?: never;
@@ -3363,7 +3380,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How connecting Google is going, and what Google lets Friday do: read calendars, read mail, change events, */
+        /** How connecting Google is going, and what Google lets Friday do: read calendars, read mail, change events, for each account. */
         get: operations["google_connect_status"];
         put?: never;
         post?: never;
@@ -3380,7 +3397,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pending suggestions, the newest reads first and each read's in date order, with where each came from; the */
+        /** Pending suggestions, the newest reads first and each read's in date order, with where each came from; the sources and today's AI spend. */
         get: operations["inbox"];
         put?: never;
         post?: never;
@@ -3414,7 +3431,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The service's to-do lists, asked of it now, each with whether it's read and what it brought in (Apple */
+        /** The service's to-do lists, asked of it now, each with whether it's read and what it brought in (Apple Reminders': as the Mac app last sent them). */
         get: operations["integration_lists"];
         put?: never;
         post?: never;
@@ -3516,7 +3533,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Ways to plan less in a week (or a day) that holds more than your usual, each tried on a copy of your plan, */
+        /** Ways to plan less in a week (or a day) that holds more than your usual, each tried on a copy of your plan, none making anything late: flexible work there, started after it. */
         get: operations["lighten"];
         put?: never;
         post?: never;
@@ -3550,7 +3567,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The open models Friday offers to run on this Mac, which are here (and which Friday downloaded), the download */
+        /** The open models Friday offers to run on this Mac, which are here (and which Friday downloaded), the download under way, and the one Friday reads with. */
         get: operations["local_models"];
         put?: never;
         post?: never;
@@ -3618,7 +3635,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times, */
+        /** Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times, title, place or alert (never its notes, which Friday doesn't read from the Mac); or a delete. */
         get: operations["mac_writes"];
         put?: never;
         post?: never;
@@ -3635,7 +3652,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and */
+        /** The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and why it can't be now; never their passwords or tokens. */
         get: operations["mail_app_accounts"];
         put?: never;
         post?: never;
@@ -3669,7 +3686,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer */
+        /** Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer now or the one you're eating; and from the last eight weeks, what Friday learned and the routines worth changing. */
         get: operations["meals"];
         put?: never;
         post?: never;
@@ -3686,7 +3703,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the */
+        /** What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the Inbox. */
         get: operations["notifications"];
         put?: never;
         post?: never;
@@ -3737,7 +3754,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One other way to plan what you have, made afresh with seed `seed` (none when it came out as your plan); the */
+        /** One other way to plan what you have, made afresh with seed `seed` (none when it came out as your plan); the app asks for them one at a time and keeps the first two unlike each other. */
         get: operations["other_way"];
         put?: never;
         post?: never;
@@ -3805,7 +3822,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open */
+        /** What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open to-dos, the Inbox with its count, and the timer. */
         get: operations["phone_snapshot"];
         put?: never;
         post?: never;
@@ -3822,7 +3839,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's */
+        /** Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's link through iCloud is going, as the Mac app last said; or, until a phone has linked, where to get the app (a test user's Friday on a Mac only, until it's offered to everyone). */
         get: operations["phone_status"];
         put?: never;
         post?: never;
@@ -3873,7 +3890,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What went wrong in the last days, newest first, in words with its detail (Settings → Advanced → Diagnose, which */
+        /** What went wrong in the last days, newest first, in words with its detail: what Friday couldn't read or plan, errors on your screen, and jobs that failed. */
         get: operations["problems"];
         put?: never;
         post?: never;
@@ -4009,7 +4026,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The clashes your answer decides, for the Inbox: found overnight (`find_clashes`), while the rule is still */
+        /** The clashes your answer decides, for the Inbox: found overnight (`find_clashes`), while the rule is still violated, both rules are still yours and on, and you haven't said which wins. */
         get: operations["rule_clashes"];
         put?: never;
         post?: never;
@@ -4145,7 +4162,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of */
+        /** The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of ones changed or switched off since. */
         get: operations["shortcuts_taken"];
         put?: never;
         post?: never;
@@ -4213,7 +4230,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** For a waiting suggestion of an event (at `start`–`end` when you've edited its time): what accepting it would */
+        /** For a waiting suggestion of an event (at `start`–`end` when you've edited its time): what accepting it would clash with, take the time of, and make later. */
         get: operations["suggestion_effect"];
         put?: never;
         post?: never;
@@ -4315,7 +4332,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Friday's version, whether a newer one is out with what each newer version changes, and how an update is */
+        /** Friday's version, whether a newer one is out with what each newer version changes, and how an update is going; what changed in the version you now have, until you've seen it. */
         get: operations["update_status"];
         put?: never;
         post?: never;
@@ -4332,7 +4349,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A break day's list: what to get done that day to stay on track, by name, in the order planned, with what you */
+        /** A break day's list: what to get done that day to stay on track, by name, in the order planned, with what you ticked off it. */
         get: operations["vacation_day"];
         put?: never;
         post?: never;
@@ -4366,7 +4383,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The week holding a date (this week when left out): planned against actual by area, deadlines hit and moves */
+        /** The week holding a date (this week when left out): planned against actual by area, deadlines hit and moves made. */
         get: operations["week_review"];
         put?: never;
         post?: never;
@@ -4400,7 +4417,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The plan without your changes, made as What if opens: the first change tried then plans once, not twice (20 */
+        /** The plan without your changes, made as What if opens: the first change tried then plans once, not twice. */
         get: operations["whatif_ready"];
         put?: never;
         post?: never;
@@ -8148,6 +8165,35 @@ export interface components {
             alerts?: number[] | null;
         };
         /**
+         * MacWriteStartInput
+         * @description A change to one of the Mac's events (`mac_writes`) the Mac app is about to make.
+         */
+        MacWriteStartInput: {
+            /** Id */
+            id: number;
+        };
+        /** MacWriteStartResult */
+        MacWriteStartResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
+        /**
          * MacWrittenInput
          * @description What the Mac app made of a change to one of the Mac's events (`mac_writes`).
          */
@@ -10196,10 +10242,7 @@ export interface components {
             proposal: {
                 [key: string]: string;
             } | null;
-            /** Wall */
-            wall: {
-                [key: string]: string;
-            } | null;
+            wall: components["schemas"]["WallAsk"] | null;
             /** Checkin */
             checkin: boolean;
         };
@@ -10224,6 +10267,8 @@ export interface components {
              * @default []
              */
             jobs?: components["schemas"]["ReminderJob"][];
+            /** Problem */
+            problem?: ("denied" | "missing" | "failed") | null;
         };
         /** ReminderWrittenInput */
         ReminderWrittenInput: {
@@ -14012,6 +14057,18 @@ export interface components {
              */
             why?: string;
         };
+        /**
+         * WallAsk
+         * @description A hard rule you worked past: keep it hard, or let it bend?
+         */
+        WallAsk: {
+            /** Rule */
+            rule: string;
+            /** Sentence */
+            sentence: string;
+            /** Last */
+            last: string;
+        };
         /** WeekItem */
         WeekItem: {
             /** Item Id */
@@ -14167,6 +14224,12 @@ export interface components {
              * @default []
              */
             changed?: number[];
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Every */
+            every?: string | null;
         };
         /** WhatIfDay */
         WhatIfDay: {
@@ -16592,6 +16655,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MacSyncResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mac_write_start: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MacWriteStartInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacWriteStartResult"];
                 };
             };
             /** @description Validation Error */

@@ -11,8 +11,10 @@ from pathlib import Path
 
 import pytest
 
+from friday.commands.beat_plan import nights_offer
 from friday.core.items import FieldError
 from friday.core.time import parse_local, to_utc
+from friday.learn.beat_plan import LaterNights, Summary
 from friday.planner.planned_late import planned_late
 from friday.planner.snapshot import take_snapshot
 from friday.planner.store import load_settings
@@ -89,6 +91,14 @@ class TestLaterNights:
         )
         assert [(o["id"], o["recommended"]) for o in found["options"]] == [("later", True), ("keep", False)]
         assert found["options"][0]["label"] == "Plan up to 2h 30m later on those nights"
+
+    def test_what_is_offered_is_what_your_nights_would_grow_by(self) -> None:
+        """24 Dec, the audit: how far past your nights you worked and how much later Friday would plan are two numbers
+        once a night is near its four-hour end."""
+        nights = LaterNights({"mon": 240}, extra_min=90, grows_min=30, cases=3)
+        asked = nights_offer(Summary([], nights, {}))
+        assert asked.options[0].label == "Plan up to 30 min later on those nights"
+        assert "working up to about 1h 30m past where Friday stops planning at night (Mondays)" in asked.detail
 
     def test_late_nights_before_a_move_are_still_late_nights_after_it(self, app: App) -> None:
         """19 Dec, the timezone audit: each sitting and its night were read in Friday's zone now; after New York ->

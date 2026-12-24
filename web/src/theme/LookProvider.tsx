@@ -5,14 +5,14 @@ import { useAreas, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { PIGMENTS, pigment } from "@/lib/pigments"
 import { applyLook, areaHex, DEFAULT_LOOK, isLight, keptHere, loadLook, type Look, saveLook, type SharedLook, sharedOf, wearing } from "./look"
-import { type Kind, type Skin, skin } from "./skin"
+import { type Kind, type Marks, type Skin, skin } from "./skin"
 
 interface LookContext {
   look: Look
   light: boolean
   setLook: (change: Partial<Look> | null) => void // null resets to the default
   color: (area: string | null | undefined, preset?: string | null) => string
-  skinOf: (kind: Kind, area: string | null | undefined, x?: { isCur?: boolean; sel?: boolean }, preset?: string | null) => Skin
+  skinOf: (kind: Kind, area: string | null | undefined, x?: Marks, preset?: string | null) => Skin
 }
 
 const Ctx = createContext<LookContext | null>(null)

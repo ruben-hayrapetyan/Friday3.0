@@ -44,6 +44,12 @@ describe("the section of one due at the end of a day", () => {
   })
 })
 
+// 24 Dec, the audit: a window that ends as your day starts is the day before's, in the sections as in its words
+it("puts what's due as tomorrow starts under Today", () => {
+  const out = sections([item(1, { due: "2026-10-20T04:00" }), item(2, { due: "2026-10-26T04:00" }), item(3, { due: "2026-10-26T04:01" })], [], "2026-10-19")
+  expect([out.Today, out["This week"], out.Later].map((s) => s.map((r) => r.item.id))).toEqual([[1], [2], [3]])
+})
+
 describe("repeating items", () => {
   it("show their next occurrence with a count of the rest", () => {
     const gym = [item(8, { series_id: 1, release: "2026-10-23T04:00" }), item(6, { series_id: 1, release: "2026-10-19T04:00" })]

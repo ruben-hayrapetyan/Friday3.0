@@ -5,17 +5,20 @@ lived before today (sim/history.py) and the plan judged as a student reads it (s
 import json
 import random
 from datetime import UTC, date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from friday.core.time import parse_local, to_utc
+from friday.ingest import llm
 from friday.sim.cornell import ZONE, Meeting, Routine, Student, Work, term
 from friday.sim.fakes import ScriptedClient, event, repeated, until_of
 from friday.sim.first_evening import add_routines, import_repeats
 from friday.sim.history import hand_in_or_drop, typed_early, work_the_plan
 from friday.sim.judge import judge
+from tests.commands.helpers import new_app
 
 MONDAY = date(2026, 10, 19)
 
@@ -233,3 +236,13 @@ def test_a_plan_is_judged_sitting_by_sitting_as_a_student_reads_it() -> None:
 def test_an_empty_plan_has_no_busiest_day_and_no_margin() -> None:
     summary = judge({"blocks": []}, [], datetime(2026, 10, 26)).summary()
     assert summary["busiest_day_h"] == 0.0 and summary["median_margin_h"] is None and summary["unplanned"] == []
+
+
+def test_the_stand_in_ai_says_it_cant_answer_questions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """24 Dec, the second audit: whatever you asked the demo's Ask AI, it had "no changes to suggest" and told you to
+    say it another way."""
+    app = new_app(tmp_path)
+    monkeypatch.setattr(llm, "client", lambda *_: ScriptedClient({}))
+    for purpose in ("anything", "rule"):
+        said = app.do("ask_claude", text="Move my 5pm tomorrow to Thursday", purpose=purpose)
+        assert said["actions"] == [] and said["reply"].startswith("The demo's stand-in AI can't answer questions.")

@@ -43,6 +43,69 @@ describe("the to-do list asked for with an event open", () => {
   })
 })
 
+// 24 Dec, the audit
+describe("what you were writing, set aside for the list", () => {
+  const typed = (title: string) => ({ ...draftAt("2026-11-12T14:00"), title })
+  const page = () => {
+    const { shell } = onePage("2026-11-12", null)
+    const list = (on: boolean) => act(() => shell().setDrawer(on))
+    const event = (draft: ReturnType<typeof saved> | null) => act(() => shell().setEvent(draft))
+    return { shell, list, event }
+  }
+  it("is still back when another event was only looked at meanwhile (it was gone without a word)", () => {
+    const { shell, list, event } = page()
+    const dentist = typed("Dentist")
+    event(dentist)
+    list(true)
+    event(saved())
+    list(true) // T again, for the list
+    list(false)
+    expect(shell().event).toEqual(dentist)
+  })
+  it("two of them are back in turn: the last one, then, that one closed, the one before", () => {
+    const { shell, list, event } = page()
+    const [dentist, haircut] = [typed("Dentist"), typed("Haircut")]
+    event(dentist)
+    list(true)
+    event(haircut)
+    list(true)
+    list(false)
+    expect(shell().event).toEqual(haircut)
+    act(() => shell().closeEvent(haircut.opened))
+    expect([shell().event, shell().drawer]).toEqual([dentist, false])
+    act(() => shell().closeEvent(dentist.opened))
+    expect(shell().event).toBeNull()
+  })
+  it("an event opened from the list and closed leaves the list there, and what's aside for when it closes", () => {
+    const { shell, list, event } = page()
+    const dentist = typed("Dentist")
+    event(dentist)
+    list(true)
+    const looked = saved()
+    event(looked)
+    act(() => shell().closeEvent(looked.opened))
+    expect([shell().event, shell().drawer]).toEqual([null, true])
+    list(false)
+    expect(shell().event).toEqual(dentist)
+  })
+  it("added meanwhile, isn't back as a draft to add again", () => {
+    const { shell, list, event } = page()
+    const dentist = typed("Dentist")
+    event(dentist)
+    list(true)
+    act(() => shell().closeEvent(dentist.opened)) // its answer is in: added
+    list(false)
+    expect(shell().event).toBeNull()
+  })
+  it("an event closed is that one alone, not another opened since", () => {
+    const { shell, event } = page()
+    const other = typed("Haircut")
+    event(other)
+    act(() => shell().closeEvent(typed("Dentist").opened))
+    expect(shell().event).toEqual(other)
+  })
+})
+
 describe("the calendar sent back to today", () => {
   it("takes the sidebar's list with it (it stayed on the day picked before)", () => {
     const { shell } = onePage("2026-11-12", null)

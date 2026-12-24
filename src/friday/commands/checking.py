@@ -3,20 +3,22 @@
 The same deadline on two of your calendars at once (the Mac's iCloud copy of a Google calendar, say) made two tasks
 from one event. `duplicates` finds open tasks with the same words, tags that don't differ and dues within a day (a
 repeat's occurrences aren't copies of each other); `duplicates_merge` keeps one of each and moves the others' time
-logged onto it; `not_duplicates` remembers that some aren't the same. `review_again` lists every open task Friday
-brought in from a calendar or mail for you to go over once more; `reviewed` ticks them off, keeping them or taking
-them off your list. Taking a task off never touches the calendar it came from.
+logged, timer, steps and ties onto it; `not_duplicates` remembers that some aren't the same. `review_again` lists
+every open task Friday brought in from a calendar or mail for you to go over once more; `reviewed` ticks them off,
+keeping them or taking them off your list. Taking a task off never touches the calendar it came from.
 """
 
 import json
 from collections import defaultdict
+from itertools import combinations
 from typing import Any
 
 from friday.api.commands import Changed, ItemIds, MergeInput, ReviewedInput
 from friday.api.types import Empty
 from friday.api.views import DuplicateGroup, DuplicatesOut, ToReviewOut
 from friday.commands.fields import item_out, require_item
-from friday.commands.items import set_status
+from friday.commands.items import set_status, stop_timer_on
+from friday.commands.project_steps import keep_rest, let_rest_go
 from friday.commands.registry import Ctx, command, query
 from friday.core.db import rows
 from friday.core.items import FieldError
@@ -48,16 +50,17 @@ def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
         if words:
             by_words[words].append(r)
     done = minutes_by_item(ctx.conn, ctx.user_id)
+    projects = with_steps(ctx)
     sources = made_from(ctx)
     read = reading(ctx)
     groups = []
     for words, named in by_words.items():
-        sets = alike(named)
+        sets = alike(named, apart)
         for copies in sets:
-            ids = tuple(sorted(r["id"] for r in copies))
-            if len(copies) < 2 or ids in apart:
+            ids = sorted(r["id"] for r in copies)
+            if len(copies) < 2:
                 continue
-            keep = max(copies, key=lambda r: (done.get(r["id"], 0), sources.get(r["id"]) in read, -r["id"]))["id"]
+            keep = max(ids, key=lambda i: (done.get(i, 0), i in projects, sources.get(i) in read, -i))
             items = [item_out(ctx, item_from_row(r), done.get(r["id"], 0)) for r in copies]
             # each set's own (23 Dec, the audit: "HW 5" twice for each of two courses had one key between them, so
             # "Keep one of each" kept one homework of the four)
@@ -67,11 +70,19 @@ def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
     return DuplicatesOut(groups=groups, sources={i.id: sources.get(i.id, "you") for g in groups for i in g.items})
 
 
-def kept_apart(ctx: Ctx) -> set[tuple[int, ...]]:
-    """The sets you said aren't the same. The key once held suggestions asked about anyway too, single ids, which
-    aren't sets."""
+def kept_apart(ctx: Ctx) -> set[frozenset[int]]:
+    """Every two you said aren't the same: they stay two whatever else is alike (24 Dec, the audit: kept as whole sets,
+    of three laundry loads one was done, and the other two were copies again). The key once held suggestions asked
+    about anyway too, single ids, which aren't sets."""
     found = kv_get(ctx.conn, "not_duplicates", [], ctx.user_id) or []
-    return {tuple(sorted(ids)) for ids in found if isinstance(ids, list)}
+    return {frozenset(two) for ids in found if isinstance(ids, list) for two in combinations(ids, 2)}
+
+
+def with_steps(ctx: Ctx) -> set[int]:
+    """The tasks made of steps: of two copies, the one you've worked out is the one to keep."""
+    found = rows(ctx.conn, "SELECT DISTINCT parent_id FROM items WHERE user_id = ? AND parent_id IS NOT NULL "
+                           "AND status != 'dropped'", [ctx.user_id])  # fmt: skip
+    return {r["parent_id"] for r in found}
 
 
 def same_one(a: dict[str, Any], b: dict[str, Any]) -> bool:
@@ -86,11 +97,16 @@ def same_one(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return True
 
 
-def alike(named: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    """Tasks of the same words, in sets that can each be one task (`same_one` between every two), oldest first."""
+def alike(named: list[dict[str, Any]], apart: set[frozenset[int]]) -> list[list[dict[str, Any]]]:
+    """Tasks of the same words, in sets that can each be one task (`same_one` between every two, and none you kept
+    apart), oldest first."""
     sets: list[list[dict[str, Any]]] = []
+
+    def one_task(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        return same_one(a, b) and frozenset((a["id"], b["id"])) not in apart
+
     for r in named:
-        home = next((group for group in sets if all(same_one(r, other) for other in group)), None)
+        home = next((group for group in sets if all(one_task(r, other) for other in group)), None)
         if home is None:
             sets.append([r])
         else:
@@ -100,8 +116,8 @@ def alike(named: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
 @command("duplicates_merge", affects_plan=True)
 def duplicates_merge(ctx: Ctx, inp: MergeInput) -> Changed:
-    """Keep one copy of each, with the time logged on the others moved onto it; the others leave your list.
-    A set you said aren't the same is left as it is."""
+    """Keep one copy of each, with the others' time logged, timer and steps moved onto it; the others leave your list.
+    Ones you said aren't the same are left as they are."""
     gone = 0
     apart = kept_apart(ctx)
     for group in inp.groups:
@@ -109,12 +125,16 @@ def duplicates_merge(ctx: Ctx, inp: MergeInput) -> Changed:
             raise FieldError("keep", f"T{group.keep} can't be both kept and removed")
         for item_id in (group.keep, *group.drop):  # one deleted since the page was read is said, not a crash
             require_item(ctx, item_id)
-        if tuple(sorted([group.keep, *group.drop])) in apart:
-            continue
+        taken = [group.keep]
         for item_id in group.drop:
+            if any(frozenset((item_id, other)) in apart for other in taken):
+                continue
+            taken.append(item_id)
             copies = rows(ctx.conn, "SELECT * FROM items WHERE id IN (?, ?)", [group.keep, item_id])
             if not all(same_one(copies[0], r) for r in copies):
                 raise FieldError("drop", f"T{item_id} isn't a copy of T{group.keep}: another tag, or due another day")
+            move_timer(ctx, item_id, group.keep)
+            move_steps(ctx, item_id, group.keep)
             for r in rows(ctx.conn, "SELECT id FROM progress WHERE item_id = ?", [item_id]):
                 ctx.db.update("progress", {"id": r["id"]}, {"item_id": group.keep})
             # Its ties move to the kept copy, unless the kept one has that tie already or it would tie it to itself.
@@ -132,7 +152,32 @@ def duplicates_merge(ctx: Ctx, inp: MergeInput) -> Changed:
                 ctx.db.delete("pins", {"id": r["id"]})
             set_status(ctx, item_id, "dropped")  # not `drop`: the calendar it came from keeps its event
             gone += 1
+        keep_rest(ctx, group.keep)
     return Changed(message=f"Removed {gone} cop{'y' if gone == 1 else 'ies'}; one of each kept")
+
+
+def move_timer(ctx: Ctx, item_id: int, keep: int) -> None:
+    """You're on the copy going: from now on you're on the one kept (24 Dec, the audit: the timer went on on the one
+    taken off your list, and the hour worked was never the kept one's). Both timed, this one's stops, its time kept."""
+    key = {"user_id": ctx.user_id, "item_id": item_id}
+    timer = ctx.db.fetch("timer", key)
+    if timer is None:
+        return
+    if ctx.db.fetch("timer", key | {"item_id": keep}) is not None:
+        stop_timer_on(ctx, item_id)
+        return
+    ctx.db.delete("timer", key)
+    ctx.db.insert("timer", {"item_id": keep, "start_utc": timer["start_utc"]})
+
+
+def move_steps(ctx: Ctx, item_id: int, keep: int) -> None:
+    """The steps of the copy going are the kept one's, the finished ones too (24 Dec, the audit: they stayed planned,
+    in a project no longer there, beside the whole of the one kept). Its "More on" step goes: the kept one has its
+    own (`keep_rest`)."""
+    let_rest_go(ctx, item_id)
+    for r in rows(ctx.conn, "SELECT id FROM items WHERE parent_id = ? AND status != 'dropped' AND id != ?",
+                  [item_id, keep]):  # fmt: skip
+        ctx.db.update("items", {"id": r["id"]}, {"parent_id": keep, "updated_utc": ctx.now_text})
 
 
 def tied(ctx: Ctx, item_id: int, depends_on_id: int) -> bool:
@@ -196,6 +241,7 @@ def reviewed(ctx: Ctx, inp: ReviewedInput) -> Changed:
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "to_review"}, {"value": json.dumps(left)})
     if not inp.keep:
         for item_id in inp.ids:
+            stop_timer_on(ctx, item_id)
             set_status(ctx, item_id, "dropped")
     n = len(inp.ids)
     return Changed(message=f"{'Kept' if inp.keep else 'Removed'} {n} task{'' if n == 1 else 's'}")

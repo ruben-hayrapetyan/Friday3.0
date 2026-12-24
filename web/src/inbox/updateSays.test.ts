@@ -12,6 +12,14 @@ describe("what Update it says it changes", () => {
     expect(said).not.toContain("PS11")
   })
 
+  // 24 Dec, the audit: "starts Wed, end of day", for Thursday at 4am
+  it("names a start as the day's start, and a due or an end then as the day before's end", () => {
+    const event = { title: "Flight", start: "2026-11-11T09:00", end: "2026-11-11T11:00" }
+    expect(updateSays({ start: "2026-11-12T04:00" }, event, today)).toContain("starts Thu 4am")
+    expect(updateSays({ end: "2026-11-12T04:00" }, event, today)).toContain("ends Wed, end of day")
+    expect(updateSays({ due: "2026-11-12T04:00" }, yours, today)).toContain("due Wed, end of day")
+  })
+
   it("names a new length", () => {
     expect(updateSays({ duration_min: 240 }, yours, today)).toContain("4h long")
   })

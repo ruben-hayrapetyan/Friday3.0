@@ -28,6 +28,12 @@ describe("when", () => {
   it("reads a repeat's window ending at the day start as the end of the day before", () => {
     expect(when("2026-10-27T04:00", "2026-10-20")).toBe("Mon, end of day")
   })
+
+  // 24 Dec, the audit: it was listed under Tuesday, a day more than there was
+  it("puts a due at the day start on the day before, and no other", () => {
+    expect([dueDay("2026-10-27T04:00"), dueDay("2026-10-27T03:59"), dueDay("2026-10-27T23:59"), dueDay("2026-10-27")]).toEqual(["2026-10-26", "2026-10-27", "2026-10-27", "2026-10-27"])
+    expect(dueDay("2026-11-01T04:00")).toBe("2026-10-31")
+  })
 })
 
 // 13 Dec, the user chose US dates ("Thursday, Nov 12"): the month before the day, a comma after the weekday, the
@@ -146,6 +152,14 @@ describe("a task said with whose it is", () => {
     for (const title of ["AI: outline", "Read about ai", "Slides (AI)", "AI", "pre-AI survey"]) expect(named(title, " AI ")).toBe(title)
     expect(named("Homework for C++ (draft)", "C++")).toBe("Homework for C++ (draft)") // not read as a pattern
     expect(named("Homework", "C++")).toBe("Homework: C++")
+  })
+  // 24 Dec, the audit: "Email Sam", a step of "AI", was shown without it
+  it("isn't said by letters inside another word", () => {
+    expect(named("Email Sam", "AI")).toBe("Email Sam: AI")
+    expect(named("Start sketch", "Art")).toBe("Start sketch: Art")
+    expect(named("Read C++ notes", "C++")).toBe("Read C++ notes")
+    expect(named("AI: email Sam", "ai")).toBe("AI: email Sam")
+    expect(named("Précis", "Pr")).toBe("Précis: Pr")
   })
 })
 

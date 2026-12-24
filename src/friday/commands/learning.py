@@ -17,9 +17,9 @@ from friday.api.commands import (
     VersionInput,
 )
 from friday.api.types import Empty
-from friday.api.views import LearningOut, OrderOut, Question, QuestionsOut
+from friday.api.views import LearningOut, OrderOut, Question, QuestionsOut, WallAsk
 from friday.commands.estimates import in_use, learns_lengths, timed_to_learn
-from friday.commands.refit import EMPTY_PROFILE, answered, profile
+from friday.commands.refit import EMPTY_PROFILE, answered, hard_rule, profile, worked_inside
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.core.db import one, rows
@@ -49,7 +49,8 @@ def questions(ctx: Ctx, inp: Empty) -> QuestionsOut:
     last = profile(ctx.conn, ctx.user_id) or {}
     pending = (last.get("proposals") or {}).get("pending")
     template = next((t for t in TEMPLATES if t.name == pending), None)
-    wall = (last.get("wall_decisions") or {}).get("pending")
+    wall = hard_rule(ctx, (last.get("wall_decisions") or {}).get("pending"))
+    worked = worked_inside(ctx, wall) if wall else None
     checked = one(
         ctx.conn, "SELECT 1 FROM checkins WHERE user_id = ? AND date = ?", [ctx.user_id, ctx.today.isoformat()]
     )
@@ -58,11 +59,12 @@ def questions(ctx: Ctx, inp: Empty) -> QuestionsOut:
         proposal={"name": template.name, "sentence": f"{template.sentence()} Add that as a rule?"}
         if template
         else None,
-        wall={
-            "rule": wall,
-            "sentence": f"You worked during '{wall}'. Keep it as a hard rule? (No makes it a strong preference.)",
-        }
-        if wall
+        wall=WallAsk(
+            rule=wall.name,
+            sentence=f"You worked during '{wall.name}'. Keep it as a hard rule? (No makes it a strong preference.)",
+            last=worked,
+        )
+        if wall and worked
         else None,
         checkin=ctx.settings["learn"].state_inference == "on" and checked is None,
     )
@@ -177,12 +179,11 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
         # Dec, the audit: the weights too, back from every old answer at the next one)
         since = {"user_id": ctx.user_id, "key": f"learned_{module}_since"}
         ctx.db.upsert("kv", since, {"value": json.dumps(ctx.now_text)})
-    # The weights in use, not the newest profile's: that may be a suggestion still waiting for your yes, or one you
-    # turned down, and starting another module over isn't approving it (audit, 12 Nov).
-    active = profile(ctx.conn, ctx.user_id, "active")
-    # None learned yet is the weights as you set them (23 Nov: saved as null, every plan then failed reading it)
-    kept = None if "weights" in reset else (active or {}).get("theta")
-    theta = kept or dict.fromkeys(learnable(ctx.settings), 1.0)
+    if "weights" not in reset and last["version"]:
+        clear_in_place(ctx, reset)
+        return Changed(message=f"Reset {inp.module}")
+    # The weights as you set them (23 Nov: saved as null, every plan then failed reading it)
+    theta = dict.fromkeys(learnable(ctx.settings), 1.0)
     ctx.db.insert(
         "learned_profile",
         {
@@ -193,18 +194,32 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
             "state": None if "state" in reset else json.dumps(last["state"]),
             "proposals": json.dumps(EMPTY_PROFILE["proposals"] if "proposals" in reset else last["proposals"]),
             "wall_decisions": json.dumps(last["wall_decisions"]),
-            "evidence": json.dumps(None if "weights" in reset else last["evidence"]),  # none read yet
+            "evidence": json.dumps(None),  # none read yet
             "status": "active",
         },
     )
     return Changed(message=f"Reset {inp.module}")
 
 
+def clear_in_place(ctx: Ctx, reset: set[str]) -> None:
+    """The state model or the proposals let go of where they are kept: on the newest profile, which later ones carry on
+    from, and on the one in use. The weights in use stay, and so does a suggestion still waiting for your yes (24 Dec,
+    the audit: a new profile was written for any reset, and the suggestion before it was never shown again)."""
+    empty: dict[str, str | None] = {}
+    if "state" in reset:
+        empty["state"] = None
+    if "proposals" in reset:
+        empty["proposals"] = json.dumps(EMPTY_PROFILE["proposals"])
+    kept = [profile(ctx.conn, ctx.user_id), profile(ctx.conn, ctx.user_id, "active")]
+    for version in {p["version"] for p in kept if p} if empty else ():
+        ctx.db.update("learned_profile", {"user_id": ctx.user_id, "version": version}, empty)
+
+
 @query("learning")
 def learning(ctx: Ctx, inp: Empty) -> LearningOut:
     """What Friday has learned: the multipliers in use, a suggestion waiting for you, the evidence and a digest."""
     active, last = profile(ctx.conn, ctx.user_id, "active"), profile(ctx.conn, ctx.user_id)
-    found, _ = answered(ctx.conn, ctx.user_id, ctx.settings["learn"].drag_weight)
+    found, *_ = answered(ctx.conn, ctx.user_id, ctx.settings["learn"].drag_weight)
     suggested = last if last and last["status"] == "suggested" else None
     changes = (suggested or {}).get("evidence", {}) or {}
     digest = [
@@ -274,6 +289,8 @@ def durations_view(ctx: Ctx) -> dict[str, Any] | None:
 
 
 def energy_view(ctx: Ctx) -> dict[str, Any] | None:
+    """The learned hours: whether they're used, the ones where work slips most, and whether you said no to them (or
+    switched their learning off), so they aren't asked about (24 Dec, the audit)."""
     kept = kv_get(ctx.conn, "learned_energy", None, ctx.user_id)
     if not kept:
         return None
@@ -283,14 +300,16 @@ def energy_view(ctx: Ctx) -> dict[str, Any] | None:
     worst = [
         {"day": DAYS[d], "time": f"{c // 2:02d}:{30 * (c % 2):02d}", "price": p} for p, d, c in sorted(cells)[::-1][:5]
     ]
-    return {"in_use": in_use(ctx.settings, kept, "energy"), "observations": kept["observations"], "worst": worst}
+    used = in_use(ctx.settings, kept, "energy")
+    off = ctx.settings["learn"].energy == "off" or kv_get(ctx.conn, "learned_energy_wanted", None, ctx.user_id) is False
+    return {"in_use": used, "observations": kept["observations"], "worst": worst, "declined": off and not used}
 
 
 def module_digest(ctx: Ctx) -> list[str]:
     """Plain lines for the weekly review about what the learned hours would change."""
     out = []
     energy = energy_view(ctx)
-    if energy and energy["worst"] and not energy["in_use"]:
+    if energy and energy["worst"] and not energy["in_use"] and not energy["declined"]:
         when = ", ".join(f"{w['day']} {w['time']}" for w in energy["worst"][:3])
         out.append(f"Planned work often slips around {when}. Plan less deep work there?")
     return out

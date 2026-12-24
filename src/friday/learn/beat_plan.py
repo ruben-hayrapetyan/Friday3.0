@@ -97,7 +97,8 @@ class LaterNights:
     """Offer: the margins those evenings would have (minutes past bedtime Friday may plan in)."""
 
     margins: Mapping[str, int]  # evening → new margin
-    extra_min: int
+    extra_min: int  # how far past the margins they have you worked
+    grows_min: int  # the most any of them grows: less than that for one near its four hours
     cases: int
 
 
@@ -179,4 +180,7 @@ def later_nights(hows: Sequence[How], margins: Mapping[str, int]) -> LaterNights
         for e in WEEKDAYS
         if e in evenings and margins.get(e, 0) < MARGIN_MAX
     }  # fmt: skip
-    return LaterNights(grown, extra, len(used)) if grown else None
+    if not grown:
+        return None
+    grows = max(new - margins.get(e, 0) for e, new in grown.items())
+    return LaterNights(grown, extra_min=extra, grows_min=grows, cases=len(used))

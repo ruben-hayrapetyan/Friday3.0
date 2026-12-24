@@ -1212,6 +1212,11 @@ await test("to-do: the Mac's sections by when, and a search by words in the titl
           && Day.section(of: t(1, nil), next: "2026-10-20T04:00", today: today) == "This week", "due at the end of today, of the week (24 Dec, the audit)")
     check(Day.section(of: t(1, "2026-10-20T06:00"), next: nil, today: today, words: Words(dayStart: "06:00")) == "Today", "by your own day start")
     check(Day.section(of: t(1, nil), next: nil, today: today) == "Someday", "no due, no block")
+    // 24 Dec, the audit: a window ending as your day starts is the day before's, as its words say ("Mon, end of day")
+    check(Day.section(of: t(1, "2026-10-20T04:00"), next: nil, today: today) == "Today", "due as tomorrow starts")
+    check(Day.section(of: t(1, "2026-10-26T04:00"), next: nil, today: today) == "This week", "the end of the sixth day on")
+    check(Day.section(of: t(1, "2026-10-20T06:00"), next: nil, today: today, words: Words(dayStart: "06:00")) == "Today", "your own day start")
+    check(Words().dueDay("2026-11-01T04:00") == "2026-10-31" && Words().dueDay("2026-11-01T03:59") == "2026-11-01", "that minute only")
     var open = t(1, nil)
     open.amount = "open"
     check(Day.section(of: open, next: nil, today: today) == "Ongoing", "ongoing")
@@ -1366,6 +1371,13 @@ await test("an event's alert (21 Dec): in the Mac's words, its choices, a new on
     draft.alert = 30
     draft.setAllDay(true)
     check(draft.alert == 30, "one you chose stays")
+    // 24 Dec, the audit: a calendar's own at 9am on the day, all day switched off, was one 9 hours after it starts
+    draft.alert = -540
+    draft.setAllDay(false)
+    check(draft.alert == 10, "on the day, made timed: 10 minutes before: \(String(describing: draft.alert))")
+    var morning = EventDraft(allDay: true, start: "2026-11-12T00:00", end: "2026-11-13T00:00", alert: -540)
+    morning.setAllDay(true)
+    check(morning.alert == -540, "still all day: its own")
 
     let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
     check(s.alerts == true, "this Mac keeps alerts")
@@ -3474,6 +3486,11 @@ await test("an all-day event opens its card, which says its days and follows it 
     check(words.cardTime(away) == "Monday, Oct 19 to Wednesday, Oct 21 · all day", "its last day is the one before its end: \(words.cardTime(away))")
     let lab = s.day("2026-10-19").first { $0.title == "Chem lab" }!
     check(words.cardTime(lab) == "Monday, Oct 19 · 1–3pm", "one at a time: as before: \(words.cardTime(lab))")
+    // 24 Dec, the audit: a trip from Friday 5pm to Sunday 2pm read "5–2pm", as if it ended the same day
+    let from = { (start: String, end: String) in words.cardTime(Snapshot.block(of: Snapshot.Event(id: 80, title: "Trip", start: start, end: end))!) }
+    check(from("2026-10-23T17:00", "2026-10-25T14:00") == "Friday, Oct 23 · 5pm–Sunday, Oct 25, 2pm", from("2026-10-23T17:00", "2026-10-25T14:00"))
+    check(from("2026-10-23T17:00", "2026-10-24T17:00") == "Friday, Oct 23 · 5pm–Saturday, Oct 24, 5pm", "a whole day long: \(from("2026-10-23T17:00", "2026-10-24T17:00"))")
+    check(from("2026-10-23T22:00", "2026-10-24T01:00") == "Friday, Oct 23 · 10pm–1am", "a night out, its two times: \(from("2026-10-23T22:00", "2026-10-24T01:00"))")
     // its card reads it as it is now: renamed, moved, given a time
     @MainActor func edit(_ title: String?, _ start: String?, _ end: String?) -> Snapshot.Block {
         Phone.apply(.eventEdited(eventId: 74, title: title, start: start, end: end, location: nil, notes: nil), to: s, local: -1).live(holiday)
@@ -3547,6 +3564,38 @@ await test("a break day's work is never named with a time as next (23 Dec, the a
     let eve = Glance.of(on(false), at: Words.date("2026-10-18T22:00", in: ny)!)
     check(eve.kind == .next && eve.title == "Chem lab", "the evening before, its first event: \(eve.title)")
     check(snapshotOf(fixture).nextAfter("2026-10-19T09:39", besides: [1])?.title == "Call the bank", "no break: its work, as before")
+}
+
+await test("the night before a break is drawn and said, the night after its last day isn't (24 Dec, the audit)") {
+    // bed at 2:30am: work planned at 12:15am on a break's first date was on no day, though Friday planned it there: the
+    // phone went by the date, Friday by the planning day, which runs to your day start
+    let on = { (away: [String], times: [(String, String)]) -> Snapshot in
+        snapshotOf(changed { json in
+            json["timer"] = NSNull()
+            json["days"] = ["2026-10-19", "2026-10-20", "2026-10-21"].map { date -> [String: Any] in
+                let v: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "off", "day_n": 1, "days": 1, "work_min": 0, "keep_sleep": false, "things": 0, "ticked": 0]
+                return ["date": date, "cap_hours": 10.0, "bedtime": "\(date)T22:00", "core": "\(date)T23:00", "wake": "\(Words.adding(1, to: date)!)T07:30",
+                        "vacation": away.contains(date) ? v : NSNull()]
+            }
+            var plan = json["plan"] as! [String: Any]
+            let one = (plan["blocks"] as! [[String: Any]])[0]
+            plan["blocks"] = times.map { start, end -> [String: Any] in
+                var b = one
+                (b["key"], b["start"], b["end"]) = ("T1@\(start)", start, end)
+                return b
+            }
+            plan["fixed"] = [[String: Any]]()
+            json["plan"] = plan
+        })
+    }
+    let night = [("2026-10-20T00:15", "2026-10-20T02:15"), ("2026-10-20T14:00", "2026-10-20T15:00")]
+    let eve = on(["2026-10-20"], night)
+    check(eve.day("2026-10-20").map(\.start) == ["2026-10-20T00:15"], "the eve's night is drawn, the break's afternoon isn't: \(eve.day("2026-10-20").map(\.start))")
+    check(eve.nextAfter("2026-10-19T23:00", besides: [])?.start == "2026-10-20T00:15", "and it's what's next: \(eve.nextAfter("2026-10-19T23:00", besides: [])?.start ?? "-")")
+    if case .on(let block) = Day.now(eve, at: "2026-10-20T00:30") { check(block.start == "2026-10-20T00:15", block.start) } else { check(false, "at 12:30am you're on it") }
+    let last = on(["2026-10-19"], night)
+    check(last.day("2026-10-20").map(\.start) == ["2026-10-20T14:00"], "the night after the break's last day is still the break's: \(last.day("2026-10-20").map(\.start))")
+    check(last.nextAfter("2026-10-19T23:00", besides: [])?.start == "2026-10-20T14:00", "nor said as next")
 }
 
 await test("a new event's day changed after its repeat: it repeats on the new day (23 Dec, the audit)") {
@@ -3792,6 +3841,18 @@ await test("an empty To-do says what the view leaves out (23 Dec, the audit)") {
     let mixed = words(list([late, far.merging(["id": 2]) { $1 }]), both)
     check(mixed == Lists.Empty(title: "Nothing due in the next week, and what's overdue is hidden", showsOverdue: true), "\(String(describing: mixed))")
     check(words(list([late]), when) == nil && words(list([late]), due) == nil, "shown: nothing to say")
+}
+
+await test("the Due view: one due as your day starts is under the day before, in its place (24 Dec, the audit)") {
+    let due = { (id: Int, at: String) -> [String: Any] in ["id": id, "title": "T\(id)", "preset": "Assignment", "due": at, "firmness": "hard"] }
+    let groups = { (todos: [[String: Any]], now: String) -> [String] in
+        snapshotOf(changed { $0["todos"] = todos; $0["next"] = [String: Any]() })
+            .todoGroups(ListView(group: "Due"), today: String(now.prefix(10)), now: now).map { "\($0.name): \($0.todos.map(\.id))" }
+    }
+    let nights = groups([due(1, "2026-10-21T03:00"), due(2, "2026-10-21T04:00"), due(3, "2026-10-21T09:00")], "2026-10-19T09:00")
+    check(nights == ["Tomorrow: [2]", "Wed 21: [1, 3]"], "\(nights)")
+    let after = groups([due(1, "2026-10-20T03:00"), due(2, "2026-10-20T04:00"), due(3, "2026-10-20T09:00")], "2026-10-20T01:00")
+    check(after == ["Today: [1, 2, 3]"], "past midnight, still today's: \(after)")
 }
 
 await test("why iCloud can't be reached is said with a plan on the phone too, and once (23 Dec, the audit)") {

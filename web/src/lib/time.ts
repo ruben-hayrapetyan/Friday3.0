@@ -29,6 +29,12 @@ export function addDays(date: string, days: number): string {
   return fromMin(toMin(date) + days * 1440).slice(0, 10)
 }
 
+/** The planning day a moment is in: the night's small hours are the day before's, until your day start, as the server
+ * counts it (commands/queries.py breaks_on). */
+export function planningDay(at: string): string {
+  return fromMin(toMin(at) - dayStartMin()).slice(0, 10)
+}
+
 /** The first day of the page of `days` centered on `date`: a week shows three days either side of it, three days the
  * day before and after, a day that day (4 Nov: "centered on the current day rather than showing a static week"; it
  * was Monday to Sunday, and three days in fixed threes, from 27 Oct). Pages step from their center. */

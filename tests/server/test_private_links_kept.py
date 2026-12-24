@@ -2,12 +2,14 @@
 address is its key, and Diagnose's "Copy for a bug report" and fridayd.log held it whole when it was short; a webhook's
 address too, each time it failed)."""
 
+import json
 import logging
 from pathlib import Path
 
 import httpx
 import pytest
 
+from friday.core.items import FieldError
 from friday.core.plain import without_links
 from friday.notify import webhooks
 from tests.commands.helpers import App, new_app
@@ -46,6 +48,34 @@ def test_the_log_names_it_without_its_address(app: App, caplog: pytest.LogCaptur
         app.do("settings_set", key="webhooks", value=[{"url": HOOK}])
     assert "source_add by you" in caplog.text and '"name": "Work"' in caplog.text
     assert "9f8e7d" not in caplog.text and "my-secret" not in caplog.text
+
+
+BARE = "canvas.example.edu/feeds/calendars/user_9f8e7d.ics"
+
+
+@pytest.mark.parametrize("link", [BARE, f"ftp://{BARE}", f"/{BARE}", f"http:{BARE}", ""])
+def test_a_link_copied_without_its_beginning_is_refused_and_kept_nowhere(
+    app: App, caplog: pytest.LogCaptureFixture, link: str
+) -> None:
+    """24 Dec, the audit: added from Terminal or by an assistant it was kept, could never be read, and stood whole in
+    the log and in Diagnose."""
+    app.do("source_add", kind="ics", name="Work", url=FEED)
+    work = app.table("sources")[0]["id"]
+    with caplog.at_level(logging.DEBUG, logger="friday"):
+        for command, given in (("source_add", {"kind": "ics", "name": "School"}), ("source_edit", {"id": work})):
+            with pytest.raises(FieldError, match="starts with https:// or webcal://") as said:
+                app.do(command, url=link, **given)
+            assert "9f8e7d" not in str(said.value)
+    assert "9f8e7d" not in caplog.text
+    assert not [h for h in app.do("diagnose", hours=24) if "user_" in h["summary"]]
+    assert [json.loads(s["config"])["url"] for s in app.table("sources")] == [FEED]
+
+
+@pytest.mark.parametrize("link", ["webcal://a.example/k.ics", "webcals://a.example/k.ics", "WEBCAL://a.example/k.ics",
+                                  " https://a.example/k.ics "])  # fmt: skip
+def test_a_calendars_own_kind_of_link_is_read_over_https(app: App, link: str) -> None:
+    app.do("source_add", kind="ics", name="School", url=link)
+    assert json.loads(app.table("sources")[0]["config"])["url"] == "https://a.example/k.ics"
 
 
 def test_a_webhook_that_fails_is_logged_by_its_host(

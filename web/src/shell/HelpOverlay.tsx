@@ -6,7 +6,8 @@
 // The words are kept here, by the control's data-tour name, so a page needs only its anchor; a control not on the page
 // isn't listed. A click outside the card, Esc or the ? again closes it; the tour is a click away.
 
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react"
+import { useLayoutEffect, useState, type CSSProperties } from "react"
+import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useKeymap } from "@/hooks/useKeys"
 import { said } from "@/lib/shortcuts"
 import { useShell } from "./ShellContext"
@@ -159,22 +160,22 @@ export function HelpOverlay() {
     window.addEventListener("resize", measure)
     return () => (window.clearInterval(again), window.removeEventListener("resize", measure))
   }, [])
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setHelp(false)
-    window.addEventListener("keydown", key)
-    return () => window.removeEventListener("keydown", key)
-  }, [setHelp])
+  // the keys are its own, as any dialog's (24 Dec, the audit: after a click on its text, Space started a timer under it)
+  const box = useDialogKeys(() => setHelp(false))
   const side = corner(marks, size.width, size.height)
   const lit = marks.filter((m) => !m.big)
   const point = (x: number, y: number) => setOn(lit.find((m) => inside(m.box, x, y))?.key ?? marks.find((m) => m.big && inside(m.box, x, y))?.key ?? null)
   return (
     <div
+      ref={box}
+      tabIndex={-1}
       className="fr-help"
       role="dialog"
+      aria-modal="true"
       aria-label="What's on this page"
       onClick={() => setHelp(false)}
       onMouseMove={(e) => point(e.clientX, e.clientY)}
-      style={{ position: "fixed", inset: 0, zIndex: 60, cursor: "pointer" }}
+      style={{ position: "fixed", inset: 0, zIndex: 60, cursor: "pointer", outline: "none" }}
     >
       <svg width={size.width} height={size.height} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
         <defs>

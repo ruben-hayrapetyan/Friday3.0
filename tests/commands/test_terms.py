@@ -61,6 +61,14 @@ def test_an_assistant_cant_accept_for_you(app: App) -> None:
     assert app.do("terms")["needed"] is True
 
 
+def test_undo_doesnt_take_an_acceptance_back(app: App) -> None:
+    """24 Dec, the second audit: ⌘Z right after Accept shut you out to the terms page again, and the record that you
+    agreed was gone."""
+    said = app.full("terms_accept", payload={"version": terms.current().version}, provisional=False)
+    assert said.command_id is None and app.do("terms")["needed"] is False
+    assert "terms_accept" not in [r["command"] for r in app.table("command_log")]
+
+
 # Glass box: what's kept, and how the document is read.
 
 

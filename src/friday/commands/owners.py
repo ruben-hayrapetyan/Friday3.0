@@ -23,9 +23,9 @@ def named(title: str, owner: str | None) -> str:
 
 
 def says(title: str, name: str) -> bool:
-    """Whether a title has a name in it as words of its own (24 Dec, the audit: "Email the TA" was never said to be the
-    project "AI"'s, as "Email" has "ai" in it). The web reads it the same way (web/src/lib/format.ts)."""
-    return bool(re.search(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", title, re.IGNORECASE))
+    """Whether a title has the name as words of its own, in any capitals (24 Dec, the audit: "Email Sam", a step of
+    "AI", was shown without it, "ai" being in "email"). The web's `named` (lib/format.ts) says the same."""
+    return re.search(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", title, re.IGNORECASE) is not None
 
 
 def owners(ctx: Ctx) -> dict[int, str]:

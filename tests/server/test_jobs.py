@@ -1,5 +1,6 @@
 """The job loop: when nightly and tick are due, and what they do (with a stand-in for the worker)."""
 
+import sqlite3
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,13 +50,13 @@ def test_nightly_closes_yesterday_backs_up_and_asks_for_a_cold_replan(app: App, 
     app.at("2026-10-20T04:00")
     worker = Worker()
     assert run_jobs(app, worker, tmp_path) == [
+        "config",  # first since 24 Dec: the rest go by what the file changed
         "zone",
         "nightly",
         "day_start_repeats",
         "tick",
         "questions",
         "clashes",
-        "config",
         "integrations",
         "sync",
         "publish",
@@ -97,12 +98,12 @@ def test_tick_replans_when_a_block_boundary_passed_and_not_for_a_timer(app: App,
     assert (
         run_jobs(app, worker, tmp_path)
         == [
+            "config",
             "zone",
             "day_start_repeats",
             "tick",
             "questions",
             "clashes",
-            "config",
             "integrations",
             "sync",
             "publish",
@@ -129,10 +130,42 @@ def test_backups_keep_the_newest(app: App, tmp_path: Path) -> None:
     assert sorted(p.name for p in (tmp_path / "backups").iterdir()) == ["friday-2026-10-19.db", "friday-2026-10-20.db"]
 
 
+class FullDisk:
+    """The live database, whose copy stops part of the way through."""
+
+    def backup(self, copy: Any) -> None:
+        copy.execute("CREATE TABLE half (a)")
+        copy.commit()
+        raise sqlite3.OperationalError("disk I/O error")
+
+
+def test_a_backup_that_fails_leaves_no_file_and_the_days_good_one(app: App, tmp_path: Path) -> None:
+    """24 Dec, the second audit: a full disk left an empty friday-DATE.db, which read as that day's backup, and
+    restored, as a new, empty Friday."""
+    folder = tmp_path / "backups"
+    good = backup(app.conn, folder, 2, date(2026, 10, 18)).read_bytes()
+    for day in (18, 19):  # a second one of the same day too
+        with pytest.raises(sqlite3.OperationalError):
+            backup(FullDisk(), folder, 2, date(2026, 10, day))  # type: ignore[arg-type]
+        assert [p.name for p in folder.iterdir()] == ["friday-2026-10-18.db"]
+    assert (folder / "friday-2026-10-18.db").read_bytes() == good
+
+
+def test_empty_backups_from_before_push_no_good_one_out(app: App, tmp_path: Path) -> None:
+    folder = tmp_path / "backups"
+    backup(app.conn, folder, 2, date(2026, 10, 14))
+    for day in (15, 16, 17):
+        (folder / f"friday-2026-10-{day}.db").touch()
+    (folder / "friday-2026-10-17.db.part").write_bytes(b"cut short")  # Friday quit in the middle of one
+    backup(app.conn, folder, 2, date(2026, 10, 18))
+    assert sorted(p.name for p in folder.iterdir()) == ["friday-2026-10-14.db", "friday-2026-10-18.db"]
+
+
 def test_jobs_wait_until_friday_is_set_up(tmp_path: Path) -> None:
     app = new_app(tmp_path)
     app.do("settings_set", key="sleep", value=None)
-    assert run_jobs(app, Worker(), tmp_path) == []
+    # but for the settings file, which may be what sets it up (24 Dec, tests/server/test_config_in_part.py)
+    assert run_jobs(app, Worker(), tmp_path) == ["config"]
 
 
 def test_the_daemon_log_file_takes_every_logger_under_friday(tmp_path: Path) -> None:

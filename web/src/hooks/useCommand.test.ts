@@ -272,6 +272,48 @@ describe("the calendar card's other changes, at once (18 Dec)", () => {
   })
 })
 
+describe("the Inbox's lists, when Friday refuses what was taken off them at once (24 Dec, the audit)", () => {
+  // OK on archived work, a learned change answered, a comparison or a rule clash answered: each left the Inbox at once,
+  // and, refused, was gone until something else had the page read the list again
+  const inbox = { archived: [{ id: 5, title: "Quiz prep", why: "due passed" }], suggestions: [] }
+  const learning = { suggested: { version: 7 } }
+  const questions = { comparisons: [{ id: 3 }] }
+  const clashes = [{ rule: "R1", other: "R2" }]
+  const taken = (client: QueryClient) => void client.setQueryData(["inbox"], { ...inbox, archived: [] })
+  it.each([
+    ["archived_ok", { id: 5 }, ["inbox"], inbox, taken],
+    ["archived_restore", { id: 5 }, ["inbox"], inbox, taken],
+    ["learn_reject", { version: 7 }, ["learning"], learning, undefined],
+    ["compare_answer", { id: 3, answer: "a" }, ["questions"], questions, undefined],
+    ["rule_win", { winner: "R1", loser: "R2" }, ["rule_clashes"], clashes, undefined],
+  ] as const)("%s: it's back at once", async (name, input, key, data, optimistic) => {
+    const { client, toasts, toast } = setup()
+    client.setQueryData(key, data)
+    answer(500, { message: "Friday is busy" })
+    await runCommand(client, toast, name, input as never, { optimistic })
+    expect(client.getQueryData(key)).toEqual(data)
+    expect(toasts.at(-1)?.tone).toBe("error")
+  })
+
+  it("a read of the Inbox under way can't bring back what you just dealt with", async () => {
+    const { client, toast } = setup()
+    let late = (_: unknown) => {}
+    client.setQueryData(["inbox"], inbox)
+    const unsubscribe = new QueryObserver(client, { queryKey: ["inbox"], queryFn: () => new Promise((done) => (late = done)) }).subscribe(() => {})
+    await vi.waitFor(() => expect(client.isFetching()).toBe(1))
+    let done = (_: Response) => {}
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((answer) => (done = answer))))
+    const running = runCommand(client, toast, "archived_ok", { id: 5 }, { optimistic: taken })
+    await vi.waitFor(() => expect(client.getQueryData<typeof inbox>(["inbox"])?.archived).toEqual([]))
+    late(inbox) // read before the OK was saved
+    await new Promise((r) => setTimeout(r, 20))
+    expect(client.getQueryData<typeof inbox>(["inbox"])?.archived).toEqual([])
+    done(new Response(JSON.stringify({ command_id: 9, result: {} }), { status: 200 }))
+    await running
+    unsubscribe()
+  })
+})
+
 describe("Settings lists changed, at once (18 Dec)", () => {
   // the audit for "every action instant": a tag added or renamed, a calendar switched, a pace saved or deleted, a rule
   // switched off, a kind added or deleted, each waited for the list to be read again
@@ -501,7 +543,7 @@ describe("Delete and Pin, from wherever they're sent, at once (18 Dec)", () => {
       items: client.getQueryData<Item[]>(["items"]),
       projects: client.getQueryData<(typeof project)[]>(["projects"]),
       status: client.getQueryData<typeof status>(["status"]),
-      now: client.getQueryData<{ current: unknown }>(["now"]),
+      now: client.getQueryData<{ current: { item_id: number } | null }>(["now"]),
       plan: pending.apply(plan as never) as unknown as typeof plan,
     }
   }
@@ -512,7 +554,8 @@ describe("Delete and Pin, from wherever they're sent, at once (18 Dec)", () => {
     expect(gone.items?.map((i) => i.id)).toEqual([1])
     expect(gone.projects?.[0].children.map((c) => c.id)).toEqual([3])
     expect(gone.plan.blocks.map((b) => b.item_id)).toEqual([5, 5])
-    expect([gone.status?.timer?.item_id, gone.status?.alongside, gone.now?.current]).toEqual([5, [], null])
+    // what still goes on is what's on now (24 Dec, the audit: the bar said "Free until 4pm" beside its timer)
+    expect([gone.status?.timer?.item_id, gone.status?.alongside, gone.now?.current?.item_id]).toEqual([5, [], 5])
     expect((await run("drop", { id: 7 })).plan.fixed).toEqual([])
   })
 
@@ -598,6 +641,14 @@ describe("a setting changed", () => {
     refuse(new Response(JSON.stringify({ message: "No such pace" }), { status: 422 }))
     await pace
     expect(client.getQueryData<typeof was>(["settings"])?.pace).toEqual(was.pace)
+  })
+
+  it("the week's first day changed alone keeps the timezone, as Friday does (24 Dec, the audit)", async () => {
+    const { client, toast } = setup()
+    client.setQueryData(["settings"], { time: { timezone: "America/New_York", day_start: "04:00", week_start: "mon" } })
+    answer(200, { command_id: 4, result: { message: "Saved time" } })
+    await runCommand(client, toast, "settings_set", { key: "time", value: { week_start: "sun" } })
+    expect(client.getQueryData(["settings"])).toEqual({ time: { timezone: "America/New_York", day_start: "04:00", week_start: "sun" } })
   })
 
   it("another AI is shown without the last one's address, as Friday keeps it (23 Dec, the audit)", async () => {

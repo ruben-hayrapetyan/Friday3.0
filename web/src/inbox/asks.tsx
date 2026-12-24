@@ -66,10 +66,8 @@ const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => query("rul
 const useClashes = () => useQuery({ queryKey: ["rule_clashes"], queryFn: () => query("rule_clashes") })
 const useLater = () => useQuery({ queryKey: ["asks_later"], queryFn: () => query("asks_later") })
 
-/** Whether everything the questions come from has been read once. */
-export function useAsksLoaded(): boolean {
-  return [useLearning(), useQuestions(), useRules(), useClashes(), useMeals(), useSleep(), useLater()].every((q) => q.isFetched)
-}
+/** Everything the questions come from. */
+export const useAsksReads = () => [useLearning(), useQuestions(), useRules(), useClashes(), useMeals(), useSleep(), useLater()]
 
 function useAllAsks(): Ask[] {
   const learning = useLearning().data
@@ -143,29 +141,31 @@ function useAllAsks(): Ask[] {
     })
   }
   if (questions?.wall) {
-    const w = questions.wall
+    const w = questions.wall as { rule: string; last: string } // when you last worked past it: Not now holds until you do again
     out.push({
-      key: `wall:${w.name}`,
-      evidence: w.name,
+      key: `wall:${w.rule}`,
+      evidence: w.last,
       icon: "wall",
       kicker: learnedKicker,
-      title: w.sentence ?? `Keep ${w.name} as a hard rule?`,
-      why: "It gave way to deadlines lately. Keep it hard, or let it bend?",
-      yes: { label: "Keep it hard", run: () => answer({ kind: "wall", name: w.name, yes: true }) },
-      no: { label: "Let it bend", run: () => answer({ kind: "wall", name: w.name, yes: false }) },
+      title: said(w.rule),
+      why: "You worked past it. Keep it hard, or let it bend?",
+      yes: { label: "Keep it hard", run: () => answer({ kind: "wall", name: w.rule, yes: true }) },
+      no: { label: "Let it bend", run: () => answer({ kind: "wall", name: w.rule, yes: false }) },
       learned: true,
     })
   }
-  const energy = learning?.energy as { in_use: boolean; observations: number; worst: { day: string; time: string }[] } | null | undefined
-  if (energy?.worst.length && !energy.in_use) {
+  const energy = learning?.energy as { in_use: boolean; declined?: boolean; worst: { day: string; time: string }[] } | null | undefined
+  if (energy?.worst.length && !energy.in_use && !energy.declined) {
+    const hours = energy.worst.slice(0, 3).map((w) => `${w.day} ${clockTime(w.time)}`)
     out.push({
       key: "energy",
-      evidence: String(energy.observations),
+      evidence: [...hours].sort().join(", "), // the hours it names (24 Dec, the audit: a day more watched asked again, every night)
       icon: "battery-low",
       kicker: learnedKicker,
       title: "Plan less deep work when it tends to slip",
-      why: `Planned work often slips around ${energy.worst.slice(0, 3).map((w) => `${w.day} ${clockTime(w.time)}`).join(", ")}.`,
+      why: `Planned work often slips around ${hours.join(", ")}.`,
       yes: { label: "Plan less then", run: () => use({ module: "energy", use: true }) },
+      no: { label: "No", run: () => use({ module: "energy", use: false }) },
       learned: true,
     })
   }
@@ -236,6 +236,12 @@ const lowerFirst = (said: string) => said.charAt(0).toLowerCase() + said.slice(1
 
 type MealRun = { length: (i: { kind: Meal }) => Ran; time: (i: { kind: Meal }) => Ran; plan: (i: { kind: Meal; plan: boolean }) => Ran }
 
+/** When a meal's routine is planned: "6pm–7pm", or "any time" for one with the whole day, which starts and ends at the
+ * same time (24 Dec, the audit: "It's planned 4am–4am"). */
+export function plannedAt(t: { start: string; end: string }): string {
+  return t.start === t.end ? "any time" : `${clockTime(t.start)}–${clockTime(t.end)}`
+}
+
 /** A meal's learned length, time, or whether to plan it, each a question; none for a meal Friday decides itself. */
 export function mealAsks(meals: Schemas["MealsOut"], run: MealRun): Ask[] {
   const decided = new Set(meals.decided ?? [])
@@ -249,7 +255,7 @@ export function mealAsks(meals: Schemas["MealsOut"], run: MealRun): Ask[] {
   }
   for (const t of meals.times ?? []) {
     if (decided.has(t.kind)) continue
-    out.push({ key: `meal-time:${t.kind}`, evidence: t.usual_start, icon: "fork-knife", kicker: "Your meals", title: `You usually have ${t.kind} around ${clockTime(t.usual_start)}`, why: `It's planned ${clockTime(t.start)}–${clockTime(t.end)}. Plan it ${clockTime(t.new_start)}–${clockTime(t.new_end)} instead?`, yes: { label: `Plan ${clockTime(t.new_start)}–${clockTime(t.new_end)}`, run: () => run.time({ kind: t.kind as Meal }) } })
+    out.push({ key: `meal-time:${t.kind}`, evidence: t.usual_start, icon: "fork-knife", kicker: "Your meals", title: `You usually have ${t.kind} around ${clockTime(t.usual_start)}`, why: `It's planned ${plannedAt(t)}. Plan it ${clockTime(t.new_start)}–${clockTime(t.new_end)} instead?`, yes: { label: `Plan ${clockTime(t.new_start)}–${clockTime(t.new_end)}`, run: () => run.time({ kind: t.kind as Meal }) } })
   }
   for (const p of meals.plans ?? []) {
     if (decided.has(p.kind)) continue

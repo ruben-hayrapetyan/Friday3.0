@@ -97,3 +97,14 @@ def test_deleting_a_prep_or_a_task_drops_only_it(app: App) -> None:
     ids = exam_with_prep(app)
     app.do("drop", id=ids["at"])
     assert item(app, ids["exam"])["status"] == "todo" and item(app, ids["early"])["status"] == "todo"
+
+
+def test_an_exam_deleted_while_you_time_its_prep_stops_the_timer(app: App) -> None:
+    """24 Dec, the audit: the prep was deleted with its exam, and went on being what you're doing now until you stopped
+    it by hand. Its time is kept, as when the prep itself is deleted; a timer on anything else goes on."""
+    ids = exam_with_prep(app)
+    app.do("start", id=ids["at"])
+    app.do("start", id=ids["other"], alongside=True)
+    app.at("2026-10-19T09:40").do("drop", id=ids["exam"])
+    assert [t["item_id"] for t in app.table("timer")] == [ids["other"]]
+    assert [(p["item_id"], p["minutes"]) for p in app.table("progress")] == [(ids["at"], 40)]

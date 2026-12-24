@@ -305,14 +305,15 @@ def suggest(
     last = today + timedelta(days=LOOK_AHEAD_DAYS)
     out: list[Suggested] = []
 
-    def keep(name: str, first: date, end: date, why: str) -> None:
+    def keep(name: str, first: date, end: date, why: str, quiet: bool = False) -> None:
         first = max(first, today)
         if end < first or any(first + timedelta(days=n) in taken for n in range((end - first).days + 1)):
             return
         key = f"break:{first.isoformat()}:{end.isoformat()}"
         # one you declined is asked about by its days still to come once it has begun: still the one you declined
-        # (23 Dec, the audit: it came back each morning)
-        begun = first == today and any(k <= key and k.endswith(f":{end.isoformat()}") for k in skip)
+        # (23 Dec, the audit: it came back each morning). Quiet days begin at your next class, so on a day between two
+        # of them what's left starts later than today (24 Dec, the audit).
+        begun = (quiet or first == today) and any(k <= key and k.endswith(f":{end.isoformat()}") for k in skip)
         if key not in skip and not begun and all(s.key != key for s in out):
             out.append(Suggested(key, name, first.isoformat(), end.isoformat(), why))
 
@@ -338,7 +339,7 @@ def suggest(
     for first, end, title, count in back_to_back(away):
         keep(title, first, end, f"Your calendar says “{title}”" + (f" on {count} days" if count > 1 else ""))
     for first, end in quiet_runs(repeats, today, last):
-        keep("Break", first, end, "Your repeating events stop on these days")
+        keep("Break", first, end, "Your repeating events stop on these days", quiet=True)
     return sorted(out, key=lambda s: s.start)
 
 

@@ -3,6 +3,7 @@
 import json
 import math
 from collections import defaultdict
+from collections.abc import Collection
 from datetime import date, timedelta
 from typing import Any
 
@@ -25,6 +26,7 @@ from friday.commands.items import add, add_dependency
 from friday.commands.project_steps import REST
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
+from friday.commands.timer import all_running
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.rows import item_from_row
@@ -49,20 +51,31 @@ def finishes(ctx: Ctx, remaining: dict[int, int]) -> dict[int, str]:
     allocator's day, which work with no room has none of, and which could be after the exam: an exam with most of its
     prep planned said "35h 4m of prep isn't planned yet" (8 Dec, a tester's notes: "If this isn't planned, idk what
     is"), and another that its prep ran past it. Due past the plan's days, its blocks are only those days' share, so
-    the allocator's last day it is, which is never after its due (allocator.wall_of)."""
+    the allocator's last day it is, which is never after its due (allocator.wall_of).
+
+    What runs by itself (laundry) is planned by its first quarter hour, the only one that's yours, and ends when its
+    run does (24 Dec, the audit: that quarter hour looked like part of it planned, and its project's planned finish was
+    the last day of the week); begun, it's in no plan, and ends as long after that, whether its timer goes on or not."""
     plan_id, report = saved_plan(ctx)
     hours = (report.get("even_cut") or {}).get("hours") or {}
     cut = {int(k): round(now * 60) for k, (_, now) in hours.items()}
     short = {int(k): round(h * 60) for k, h in (report.get("no_room_hours") or {}).items()}
     # a plan saved before it said how much has no room: its blocks are all it has room for
     before = set(report.get("no_room") or []) if "no_room_hours" not in report else set()
+    alone = runs_by_itself(ctx)
     out: dict[int, str] = {}
+    for item_id, began in begun(ctx, alone).items():
+        out[item_id] = ctx.local(format_utc(max(ctx.now_utc, began + alone[item_id]))) or ""
     for r in rows(
         ctx.conn,
-        "SELECT item_id, max(end_utc) AS last, sum((julianday(end_utc) - julianday(start_utc)) * 1440) AS minutes "
+        "SELECT item_id, max(start_utc) AS begins, max(end_utc) AS last, "
+        "sum((julianday(end_utc) - julianday(start_utc)) * 1440) AS minutes "
         "FROM blocks WHERE plan_id = ? GROUP BY item_id",
         [plan_id],
     ):
+        if r["item_id"] in alone:
+            out.setdefault(r["item_id"], ctx.local(format_utc(parse_utc(r["begins"]) + alone[r["item_id"]])) or "")
+            continue
         left = remaining.get(r["item_id"], 0)
         meant = min(left, cut.get(r["item_id"], left)) - short.get(r["item_id"], 0)
         if round(r["minutes"]) >= meant or r["item_id"] in before:
@@ -72,6 +85,29 @@ def finishes(ctx: Ctx, remaining: dict[int, int]) -> dict[int, str]:
         for item_id, day in report.get("allocation_finish", {}).items():
             out.setdefault(int(item_id), (first + timedelta(days=day)).isoformat())
     return out
+
+
+def begun(ctx: Ctx, items: Collection[int]) -> dict[int, int]:
+    """When each of these was first timed, if it was: the time recorded, and the timer running."""
+    marks = ",".join("?" * len(items))
+    timed = rows(ctx.conn, f"SELECT item_id, start_utc FROM progress WHERE item_id IN ({marks})", list(items))  # noqa: S608 (only ?s)
+    out: dict[int, int] = {}
+    for r in [*timed, *all_running(ctx)]:
+        if r["item_id"] in items and r["start_utc"]:
+            at = parse_utc(r["start_utc"])
+            out[r["item_id"]] = min(at, out.get(r["item_id"], at))
+    return out
+
+
+def runs_by_itself(ctx: Ctx) -> dict[int, int]:
+    """What runs by itself and isn't done, with how long it runs, in minutes."""
+    found = rows(
+        ctx.conn,
+        "SELECT id, duration_units FROM items WHERE user_id = ? AND background = 1 AND status = 'todo' "
+        "AND duration_units > 0",
+        [ctx.user_id],
+    )
+    return {r["id"]: r["duration_units"] * UNIT_MIN for r in found}
 
 
 @query("projects")
@@ -144,7 +180,10 @@ def project_out(
     # estimate, it left its project "Done" beside "1 of 2 steps done"). An event is, until it's over.
     todo = [c for c in leaves if c.status == "todo" and not (c.when == "fixed" and (c.end or "") <= now)]
     open_leaves = [c for c in todo if (c.remaining_min or 0) > 0]
-    planned = [finish[c.id] for c in open_leaves if c.id in finish]
+    # one that runs by itself and was begun goes on without you, in no plan: not waiting for a place (24 Dec, the audit:
+    # laundry started left its project "Not planned yet", "Some steps don't fit before the due", until it was done)
+    placed = [c for c in open_leaves if c.id in finish or not (c.background and c.done_min > 0)]
+    planned = [finish[c.id] for c in placed if c.id in finish]
     late = any(
         c.id in finish and (c.due or project.due) and finish[c.id] > (c.due or project.due or "") for c in open_leaves
     ) or any(c.id in (short or set()) for c in open_leaves)
@@ -152,7 +191,7 @@ def project_out(
     late = late or any((c.due or project.due or now) < now for c in used_up)
     if not todo:
         status = "done"
-    elif any(c.id not in finish and c.id not in (short or set()) for c in open_leaves):
+    elif any(c.id not in finish and c.id not in (short or set()) for c in placed):
         status = "unplanned"  # nothing of it planned, and not for want of room
     else:
         status = "late" if late else "on_track"
@@ -164,7 +203,7 @@ def project_out(
         # how long it took ... finished in 10 mins compared to a projected 30")
         done_min=sum(max(c.done_min, c.duration_min or 0) if c.status == "done" else c.done_min for c in leaves),
         remaining_min=sum(c.remaining_min or 0 for c in open_leaves),
-        planned_finish=max(planned) if planned and len(planned) == len(open_leaves) else None,
+        planned_finish=max(planned) if planned and len(planned) == len(placed) else None,
         status=status,  # type: ignore[arg-type]
         step_finish={str(c.id): finish[c.id] for c in open_leaves if c.id in finish and c.id != project.id},
         any_time=sorted(c.id for c in tree if c.id in any_time_steps(ctx)),

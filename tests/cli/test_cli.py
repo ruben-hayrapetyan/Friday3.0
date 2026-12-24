@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from friday.api.commands import AddInput, SettingsSetInput, UndoInput
+from friday.api.commands import AddInput, SettingsSetInput, StartInput, UndoInput
 from friday.cli import main, render
 from friday.cli.main import app, takes_json, value_of
 
@@ -38,6 +38,8 @@ def test_ids_lose_their_letter_and_mappings_are_json() -> None:
     assert value_of("after", AddInput.model_fields["after"], ["T4", "5"]) == ["4", "5"]
     assert value_of("value", SettingsSetInput.model_fields["value"], '{"debounce_s": 1}') == {"debounce_s": 1}
     assert value_of("title", AddInput.model_fields["title"], "T42") == "T42"  # only id fields
+    # 24 Dec, the audit: `friday start T5 --replaces T3` was refused, while --replaces 3 worked
+    assert value_of("replaces", StartInput.model_fields["replaces"], "T3") == "3"
     assert not takes_json(AddInput.model_fields["tags"].annotation)
 
 

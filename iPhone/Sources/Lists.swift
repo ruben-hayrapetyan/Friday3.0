@@ -268,7 +268,7 @@ extension Snapshot {
                 .sorted { ($0.due!, $0.id) < ($1.due!, $1.id) }
             let late = open.filter { overdue($0) && $0.stillMatters }
             if !late.isEmpty { out.append(("Overdue", late, true)) }
-            let end = Words.adding(7, to: today) ?? today
+            let end = Words.adding(7, to: today) ?? today, words = self.words
             // under the day its row says it's due; past midnight, one still due at the end of the night is today's
             let days = Dictionary(grouping: open.filter { !overdue($0) }) { max(words.dueDay($0.due!), today) }
             for (day, due) in days.sorted(by: { $0.key < $1.key }) where day < end { out.append((Lists.dueDay(day, today: today), due, false)) }
@@ -277,7 +277,7 @@ extension Snapshot {
                 switch view.group {
                 case "Tag": return t.area ?? Lists.noTag
                 case "Kind": return t.preset ?? Lists.other
-                default: return Day.section(of: t, next: next[t.id], today: today, words: words)
+                default: return Day.section(of: t, next: next[t.id], today: today, words: self.words)
                 }
             }
             let rank = { (name: String) -> Int in

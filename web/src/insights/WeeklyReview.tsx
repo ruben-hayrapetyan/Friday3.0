@@ -10,7 +10,7 @@ import { H, Icon, Seg } from "@/components/fr/controls"
 import { Unread } from "@/components/fr/Unread"
 import { useCommand } from "@/hooks/useCommand"
 import { usePaces } from "@/hooks/queries"
-import { monthDay, weekday, when } from "@/lib/format"
+import { monthDay, startWhen, weekday, when } from "@/lib/format"
 import { addDays } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
@@ -276,7 +276,7 @@ function Week({ week }: { week: Full }) {
                   {n.title}
                 </span>
                 <span className="tnum" style={{ fontSize: 12, color: n.note === "due" ? "var(--fr-due)" : "var(--color-neutral-400)" }}>
-                  {when(n.when, today)}
+                  {(n.note === "fixed" ? startWhen : when)(n.when, today)}
                 </span>
               </div>
             ))}

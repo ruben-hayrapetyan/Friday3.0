@@ -23,6 +23,7 @@ export const BEHIND_THE_SCENES: Record<string, string> = {
   google_tasks_connect: "Google Tasks by Google sign-in (C110), for an assistant or the CLI: the box connects through your own script (C130)",
   mac_sync: "the Mac app sends its calendars",
   mac_writes: "the Mac app asks what to change",
+  mac_write_start: "the Mac app says which change it's about to make (24 Dec)",
   mac_written: "the Mac app says what it changed",
   reminders_sync: "the Mac app sends your reminders (C100)",
   reminder_writes: "the Mac app asks whether to read Reminders and what to change there (C100)",

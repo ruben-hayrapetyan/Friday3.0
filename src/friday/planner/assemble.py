@@ -26,7 +26,7 @@ from friday.engine.problem import FixedOcc, Plan, Problem
 from friday.engine.rules import RULE_TYPES, Rule, Scope
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
 from friday.planner import graph
-from friday.planner.build import PLANNER_RULES, WAITS_ADDED, id_of, key_of
+from friday.planner.build import PLANNER_RULES, WAITS_ADDED, id_of, key_of, readable
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.solve import Solved
 from friday.planner.spacing import Closer, LastDone, closer, closer_words
@@ -178,7 +178,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "notices": notices(problem, result.demoted_locks, held_by(snapshot))
         + clashes(problem, snapshot.settings["time"].timezone)
         + given_way(problem, blocks, snapshot.settings["time"].timezone, snapshot.now_utc)
-        + missing_rule_types(snapshot)
+        + rules_off(snapshot)
         + loop_notices(problem, held.loops)
         + lock_waits(problem, result.plan, held_by(snapshot))
         + project_locks(snapshot)
@@ -467,11 +467,17 @@ def loop_notices(problem: Problem, loops: list[list[str]]) -> list[str]:
     return out
 
 
-def missing_rule_types(snapshot: Snapshot) -> list[str]:
+def rules_off(snapshot: Snapshot) -> list[str]:
+    """Rules of yours the plan is made without: of a kind that isn't loaded, or that this version can't read."""
+    rules = snapshot.settings["rules"]
     return [
         f"Rule {r.name} is off: no rule type {r.type!r} is loaded"
-        for r in snapshot.settings["rules"]
+        for r in rules
         if r.type not in RULE_TYPES and r.type not in PLANNER_RULES
+    ] + [
+        f"Rule {r.reason or r.name} is off: this version of Friday can't read it"
+        for r in rules
+        if r.enabled and not readable(r)
     ]
 
 

@@ -181,6 +181,27 @@ func calendarTests() {
         check(MacWriter.leaving(event, job: ["op": "delete", "moving": true]).isEmpty, "none to send")
     }
 
+    test("an event moved off the Mac whose answer was lost still brings its description (24 Dec)") {
+        // gone from the calendar by the next look, it was answered "gone already", its description with it
+        let name = "friday-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let event = madeUp(store, "Dentist", Date(timeIntervalSince1970: 1_792_764_000), Date(timeIntervalSince1970: 1_792_767_600))
+        event.notes = "Join: https://meet.example/abc"
+        let job: [String: Any] = ["id": 9, "op": "delete", "moving": true, "calendar": "no-such-calendar", "event": "ABC@1792764000"]
+        _ = MacWriter.leaving(event, job: job, made: Made(defaults: defaults))  // taken off, and the answer never arrived
+        let again = MacWriter.apply(job, in: EKEventStore(), made: Made(defaults: defaults))
+        check(again["ok"] as? Bool == true && again["notes"] as? String == "Join: https://meet.example/abc", "asked again: \(again)")
+        let another = MacWriter.apply(job.merging(["id": 10]) { $1 }, in: EKEventStore(), made: Made(defaults: defaults))
+        check(another["ok"] as? Bool == true && another["notes"] == nil, "only that one's: \(another)")
+        Made(defaults: defaults).forget(9)
+        let known = MacWriter.apply(job, in: EKEventStore(), made: Made(defaults: defaults))
+        check(known["ok"] as? Bool == true && known["notes"] == nil, "Friday has it: forgotten")
+        _ = MacWriter.leaving(event, job: job.merging(["moving": false]) { $1 }, made: Made(defaults: defaults))
+        check(defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("fridayLeft") }.allSatisfy { (defaults.dictionary(forKey: $0) ?? [:]).isEmpty },
+              "one you deleted is written down nowhere")
+    }
+
     test("the calendars allowed later, in System Settings, are read then (23 Dec)") {
         let step = CalendarAccess.step
         check(step(.fullAccess, false) == .go && step(.fullAccess, true) == .go, "allowed: read")
@@ -239,7 +260,7 @@ func calendarTests() {
         check(ids { _ in false }.isEmpty, "calendars kept back by macOS: all wait")
         check(MacWriter.ready([["id": 7, "op": "save"]], has: { _ in false }).count == 1, "one that names none is answered, as before")
         let source = (try? String(contentsOfFile: "Sources/CalendarBridge.swift", encoding: .utf8)) ?? ""
-        check(source.contains("for job in MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil })"), "asked of the Mac")
+        check(source.contains("let ready = MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil })"), "asked of the Mac")
     }
 
     test("a reading and Friday's changes take turns (23 Dec)") {

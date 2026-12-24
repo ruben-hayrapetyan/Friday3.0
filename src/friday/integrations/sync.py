@@ -411,11 +411,11 @@ def done_there(
         if said and said["op"] == "reopen" and (said["done_utc"] is None or after(said)):
             continue
         items = made_items(conn, int(r["id"]))
-        changed += withdraw(conn, r["id"], DONE_THERE if items else None)
-        for item in items:
+        for item in items:  # done here first: quit, or failed, in between, it's found done there again next time
             run(conn, "done", {"id": item["id"]}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             changed += 1
+        changed += withdraw(conn, r["id"], DONE_THERE if items else None)
     return changed
 
 
@@ -431,11 +431,11 @@ def opened_again(
     ):  # fmt: skip
         if r["external_id"] not in open_now:
             continue
-        conn.execute("UPDATE raw_inputs SET error = NULL WHERE id = ?", [r["id"]])
         for item in made_items(conn, int(r["id"]), status="done"):
             run(conn, "reopen", {"id": item["id"]}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             opened += 1
+        conn.execute("UPDATE raw_inputs SET error = NULL WHERE id = ?", [r["id"]])
     return opened
 
 
@@ -488,13 +488,13 @@ def let_go(conn: sqlite3.Connection, source: dict[str, Any], held: set[str], now
     ):
         if r["external_id"] not in held:
             continue
-        withdrawn += withdraw(conn, r["id"])
-        for item in brought(conn, int(r["id"])):  # only what it brought in: never a to-do of yours it matched
+        items = brought(conn, int(r["id"]))  # only what it brought in: never a to-do of yours it matched
+        hold(conn, int(source["id"]), set(items), set())  # first, so one taken out is always one to put back
+        for item in items:
             run(conn, "drop", {"id": item}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             gone.add(item)
-    if gone:
-        hold(conn, int(source["id"]), gone, set())
+        withdrawn += withdraw(conn, r["id"])
     return withdrawn + len(gone)
 
 

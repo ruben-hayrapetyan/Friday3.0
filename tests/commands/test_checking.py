@@ -192,3 +192,73 @@ def test_what_isnt_a_copy_of_the_kept_one_is_never_taken_off(app: App) -> None:
     with pytest.raises(FieldError, match="isn't a copy of"):
         app.do("duplicates_merge", groups=[{"keep": chem[0], "drop": chem[1:]}, {"keep": chem[0], "drop": math}])
     assert {app.do("item", id=i)["item"]["status"] for i in (*chem, *math)} == {"todo"}
+
+
+def test_two_kept_apart_stay_two_when_the_others_like_them_change(app: App) -> None:
+    """24 Dec, the audit: "They're different" held for exactly that set. One of three done, the other two were copies
+    again; a third one added, all three were one task, and "Keep one of each" took off one you'd said to keep."""
+    loads = [add(app, "Laundry load") for _ in range(3)]
+    app.do("not_duplicates", ids=loads)
+    app.do("done", id=loads[2])
+    assert app.do("duplicates")["groups"] == []
+    said = app.do("duplicates_merge", groups=[{"keep": loads[0], "drop": [loads[1]]}])  # as an older page asks
+    assert said["message"] == "Removed 0 copies; one of each kept"
+    fourth = add(app, "Laundry load")
+    (group,) = app.do("duplicates")["groups"]
+    assert [i["id"] for i in group["items"]] == [loads[0], fourth]  # a new question, against one of them
+    app.do("duplicates_merge", groups=[{"keep": fourth, "drop": loads[:2]}])  # both of them, from an older page
+    assert [app.do("item", id=i)["item"]["status"] for i in (*loads[:2], fourth)] == ["dropped", "todo", "todo"]
+
+
+def test_a_copy_youre_timing_leaves_the_timer_on_the_kept_one(app: App) -> None:
+    """24 Dec, the audit: the timer went on on a task off your list, and its hour was never the kept one's."""
+    first, second = add(app, "HW 5"), add(app, "HW 5")
+    app.do("start", id=second)
+    app.now_utc += 60
+    merged = app.full("duplicates_merge", payload={"groups": [{"keep": first, "drop": [second]}]}, provisional=False)
+    app.now_utc += 30
+    app.do("stop")
+    assert [app.do("item", id=i)["item"]["done_min"] for i in (first, second)] == [90, 0]
+    assert app.table("timer") == [] and merged.result["message"] == "Removed 1 copy; one of each kept"
+
+
+def test_undone_the_timer_is_on_the_copy_again(app: App) -> None:
+    first, second = add(app, "HW 5"), add(app, "HW 5")
+    app.do("start", id=second)
+    merged = app.full("duplicates_merge", payload={"groups": [{"keep": first, "drop": [second]}]}, provisional=False)
+    app.do("undo", command_id=merged.command_id)
+    assert [t["item_id"] for t in app.table("timer")] == [second]
+
+
+def test_both_timed_the_copys_time_is_kept(app: App) -> None:
+    first, second = add(app, "HW 5"), add(app, "HW 5")
+    app.do("start", id=first)
+    app.do("start", id=second, alongside=True)
+    app.now_utc += 60
+    app.do("duplicates_merge", groups=[{"keep": first, "drop": [second]}])
+    assert [t["item_id"] for t in app.table("timer")] == [first]
+    assert app.do("item", id=first)["item"]["done_min"] == 60
+
+
+def test_taken_off_when_gone_over_again_its_timer_stops(app: App) -> None:
+    task = add(app, "HW 5")
+    app.do("start", id=task)
+    app.now_utc += 45
+    app.do("reviewed", ids=[task], keep=False)
+    assert app.table("timer") == [] and app.do("item", id=task)["item"]["done_min"] == 45
+
+
+def test_the_steps_of_a_copy_go_to_the_kept_one(app: App) -> None:
+    """24 Dec, the audit: they stayed planned, in a project no longer there, beside the whole of the one kept."""
+    paper = {"title": "History paper", "preset": "Assignment", "due": "2026-10-23T23:59", "duration_min": 240}
+    first, second = (app.do("add", **paper)["item"]["id"] for _ in range(2))
+    outline, draft = (app.do("add", title=t, parent_id=second, duration_min=60)["item"]["id"]
+                      for t in ("Outline", "Draft"))  # fmt: skip
+    app.do("done", id=outline)
+    (group,) = app.do("duplicates")["groups"]
+    assert group["keep"] == second  # the one you've worked out
+    app.do("duplicates_merge", groups=[{"keep": first, "drop": [second]}])  # you chose the other all the same
+    steps = {i["title"]: i for i in app.table("items") if i["parent_id"] == first and i["status"] != "dropped"}
+    assert set(steps) == {"Outline", "Draft", "More on History paper"} and steps["Draft"]["id"] == draft
+    assert steps["Outline"]["status"] == "done" and steps["More on History paper"]["duration_units"] * 15 == 120
+    assert not [i for i in app.table("items") if i["parent_id"] == second and i["status"] != "dropped"]

@@ -46,7 +46,8 @@ export function when(local: string, today: string): string {
 /** The day something due then is due on: its date, or the day before when it's due as your day starts, which is how a
  * repeat with no due of its own is kept ("problem set every friday" ends as Saturday starts). Every list by day and
  * every "due inside" goes by this, so none has it on the day after the one its row says (24 Dec, the audit: "due Fri,
- * end of day" under "Sat 24", and on the Friday itself under Tomorrow). The phone's Words.dueDay. */
+ * end of day" under "Sat 24", and on the Friday itself under Tomorrow). The phone's Words.dueDay; the server marks its
+ * own (calendar.py due_shown). */
 export function dueDay(due: string): string {
   return atDayStart(due) ? addDays(due.slice(0, 10), -1) : due.slice(0, 10)
 }
@@ -186,8 +187,8 @@ export function named(title: string, of?: string | null): string {
   return !name || says(title, name) ? title : `${title}: ${name}`
 }
 
-/** Whether a title has a name in it as words of its own (24 Dec, the audit: "Email the TA" was never said to be the
- * project "AI"'s, as "Email" has "ai" in it). The server reads it the same way (commands/owners.py). */
+/** Whether a title has the name as words of its own, in any capitals (24 Dec, the audit: "Email Sam", a step of "AI",
+ * was shown without it, "ai" being in "email"). The server's commands/owners.py `says`. */
 function says(title: string, name: string): boolean {
   const literal = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")
   return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "iu").test(title)

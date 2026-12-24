@@ -42,12 +42,17 @@ export function Fields(props: { reading: Reading; overrides: Record<string, unkn
     )
   return (
     <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "56px minmax(0,1fr)", gap: "8px 12px", alignItems: "center", paddingTop: 8 }}>
-      <span className="fr-kicker">What</span>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <input className="input" value={typedIn.subject?.as ?? reading.subject} onChange={(e) => onType("subject", e.target.value, e.target.value.trim().toLowerCase() || null)} aria-label="What" style={{ width: 180, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
-        {pin("subject")}
-        {typedIn.subject?.fits === false && <span className="fr-kicker" style={{ color: "var(--fr-warn)" }}>say what the rule is about</span>}
-      </div>
+      {/* time kept free is free of all work, whatever is typed here (24 Dec, the audit: its words stayed the same) */}
+      {reading.kind !== "free" && (
+        <>
+          <span className="fr-kicker">What</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <input className="input" value={typedIn.subject?.as ?? reading.subject} onChange={(e) => onType("subject", e.target.value, e.target.value.trim().toLowerCase() || null)} aria-label="What" style={{ width: 180, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
+            {pin("subject")}
+            {typedIn.subject?.fits === false && <span className="fr-kicker" style={{ color: "var(--fr-warn)" }}>say what the rule is about</span>}
+          </div>
+        </>
+      )}
       {rels.length > 0 && (
         <>
           <span className="fr-kicker">When</span>

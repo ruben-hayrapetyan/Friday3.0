@@ -490,6 +490,37 @@ def test_one_of_two_copies_switched_off_its_events_stay(side: Side, old_read_fir
     assert titles(side) == []
 
 
+def repeats_on(side: Side) -> list[tuple[str, bool]]:
+    return [(s["title"], s["active"]) for s in side.app.do("series_list")]
+
+
+@ORDERS
+def test_a_repeat_on_both_goes_on_when_one_is_switched_off(side: Side, old_read_first: bool) -> None:
+    """24 Dec, the audit: Settings → Repeating listed it as switched off, while its new weeks kept coming in. It's
+    listed once, whichever calendar it's read from."""
+    off, kept = ends(side, old_read_first)
+    twins(side)
+    side.read()
+    assert repeats_on(side) == [("Recital", True)]
+    switch(side, off, on=False)
+    assert repeats_on(side) == [("Recital", True)]
+    side.read()
+    switch(side, kept, on=False)  # neither read: paused, as any calendar's
+    assert repeats_on(side) == [("Recital", False)] and titles(side) == []
+    for cal in (off, kept):
+        switch(side, cal, on=True)
+        side.read()
+        assert repeats_on(side) == [("Recital", True)] and titles(side) == ALL
+
+
+def test_a_repeat_only_on_the_one_switched_off_is_paused(side: Side) -> None:
+    twins(side)
+    side.on(side.second)[:] = [e for e in side.on(side.second) if "Recital" not in str(e)]
+    side.read()
+    switch(side, side.first, on=False)
+    assert repeats_on(side) == [("Recital", False)] and titles(side) == ["Dentist"]
+
+
 def test_switched_off_first_and_the_other_on_after_they_come_back(side: Side) -> None:
     """The ordinary move from the Mac's calendars to a Google sign-in."""
     twins(side)

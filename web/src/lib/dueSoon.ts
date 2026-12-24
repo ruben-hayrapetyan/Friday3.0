@@ -32,12 +32,13 @@ export function dueSoon(items: Item[], now: number, late: Late[] = []): DueSoon 
   const row = (item: Item): DueRow => ({ item, late: lateOf.get(item.id) })
   const open = items.filter((i) => i.status === "todo" && i.due && isDeadline(i)).sort(byDue)
   const overdue = open.filter((i) => toMin(i.due!) < now && stillMatters(i)).map(row)
-  // under the day its row says it's due; past midnight, one still due at the end of the night is today's
   const days = new Map<string, DueRow[]>()
-  for (const item of open.filter((i) => toMin(i.due!) >= now)) {
-    const day = dueDay(item.due!) < today ? today : dueDay(item.due!)
-    if (day < end) days.set(day, [...(days.get(day) ?? []), row(item)])
+  for (const item of open.filter((i) => toMin(i.due!) >= now && dueDay(i.due!) < end)) {
+    const its = dueDay(item.due!)
+    const day = its < today ? today : its // after midnight, what's due by your day start is still today's
+    days.set(day, [...(days.get(day) ?? []), row(item)])
   }
+  // by day, as one due at 3am comes before one due at your day start, which is the day before's
   return { overdue, days: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, rows]) => ({ day, rows })) }
 }
 

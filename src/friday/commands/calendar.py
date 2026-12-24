@@ -12,7 +12,7 @@ from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.pace import dials_on, pace_label
 from friday.core.settings import bedtime_minutes, minutes_of
-from friday.core.time import format_local, format_utc, local_midnight, to_local, to_utc
+from friday.core.time import format_local, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.planner.build import cap_hours_on, sleep_on
 from friday.planner.snapshot import day_overrides, pace_periods
 
@@ -74,17 +74,29 @@ def at(day: date, minutes: int) -> str:
 
 
 def dues(ctx: Ctx, first: date, last: date, hard_only: bool = False, windows: bool = True) -> list[DueMarker]:
-    """Due markers; `windows=False` leaves out where a soft repeat's window ends (laundry's week isn't a deadline)."""
-    lo, hi = (format_utc(to_utc(local_midnight(d), ctx.tz)) for d in (first, last))
+    """Due markers, `first` to the day before `last`; `windows=False` leaves out where a soft repeat's window ends
+    (laundry's week isn't a deadline)."""
+    lo = to_utc(local_midnight(first), ctx.tz)
+    hi = to_utc(local_midnight(last) + timedelta(minutes=ctx.day_start), ctx.tz)  # the end of the last day too
     found = rows(
         ctx.conn,
-        "SELECT id, title, due_utc FROM items WHERE user_id = ? AND status = 'todo' AND due_utc >= ? AND due_utc < ? "
+        "SELECT id, title, due_utc FROM items WHERE user_id = ? AND status = 'todo' AND due_utc BETWEEN ? AND ? "
         + ("AND firmness = 'hard' " if hard_only else "")
         + ("" if windows else "AND (series_id IS NULL OR firmness = 'hard') ")
         + "ORDER BY due_utc",
-        [ctx.user_id, lo, hi],
+        [ctx.user_id, format_utc(lo), format_utc(hi)],
     )
-    return [DueMarker(item_id=r["id"], title=r["title"], due=ctx.local(r["due_utc"]) or "") for r in found]
+    marked = [DueMarker(item_id=r["id"], title=r["title"], due=due_shown(ctx, r["due_utc"])) for r in found]
+    return [m for m in marked if first.isoformat() <= m.due[:10] < last.isoformat()]
+
+
+def due_shown(ctx: Ctx, due_utc: str) -> str:
+    """Where a due is marked: one as a planning day starts, where a repeat's window ends, at the end of the day before,
+    as every row and card says it (lib/format.ts `when`; 24 Dec, the audit: a problem set due "Mon, end of day" stood
+    on Tuesday at 4am, a day more than there was)."""
+    local = to_local(parse_utc(due_utc), ctx.tz)
+    ends_the_day = local == local_midnight(local.date()) + timedelta(minutes=ctx.day_start)
+    return format_local(local_midnight(local.date()) - timedelta(minutes=1) if ends_the_day else local)
 
 
 @query("areas")

@@ -135,7 +135,7 @@ export function Dock() {
 
 /** Minimal's pill: the dot, what's on (or free), and its main round actions; the rest is a tap away. */
 function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, onOpen }: { now: Schemas["NowOut"]; cur: Block | null | undefined; timing: boolean; timer: Schemas["TimerOut"] | null; dot: string; today: string; marks: string[]; alongside: number; running: Running[] | null; onOpen: () => void }) {
-  const seconds = useElapsed(timer?.elapsed_s, sittingOf(timer))
+  const seconds = useElapsed(timer)
   const nowMin = useClock()
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
@@ -354,6 +354,10 @@ interface State {
 
 const row = { display: "flex", alignItems: "center", gap: 14, padding: "10px 14px 12px 18px" } as const
 const column = { display: "flex", flexDirection: "column", minWidth: 0, flex: 1 } as const
+// in a phone's width what's on has a line of its own, the clock and the buttons under it (24 Dec, the audit: its name had
+// 19px beside them)
+const tightRow = { ...row, flexWrap: "wrap", justifyContent: "space-between", rowGap: 8 } as const
+const tightColumn = { ...column, flex: "1 1 100%" } as const
 const kicker = { display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)", whiteSpace: "nowrap", overflow: "hidden" } as const
 const dim = { overflow: "hidden", textOverflow: "ellipsis", color: "var(--color-neutral-500)", flexShrink: 1000 } as const
 // the kicker's time: "· then …" gives way first; in a phone's width the time itself ends in … rather than being cut
@@ -366,8 +370,9 @@ const titleStyle = { fontSize: 22, lineHeight: 1.05, whiteSpace: "nowrap", overf
  * timer, as every one here does: the one started last may be another by now (23 Dec, the audit: switched on the phone
  * a moment before, Done stopped what had just begun and marked that done). */
 function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State & { timer: Schemas["TimerOut"]; thenSame: boolean }) {
+  const { tight } = useShell().layout
   const started = timer.started ?? null
-  const seconds = useElapsed(timer.elapsed_s ?? 0, sittingOf(timer))
+  const seconds = useElapsed(timer)
   const nowMin = useClock()
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
@@ -383,8 +388,8 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
   return (
     <>
       <Bar line={taskLine(task, Math.floor(seconds / 60))} live />
-      <div style={row}>
-        <div {...foldable(onFold)} style={{ ...column, ...foldable(onFold).style }}>
+      <div style={tight ? tightRow : row}>
+        <div {...foldable(onFold)} style={{ ...(tight ? tightColumn : column), ...foldable(onFold).style }}>
           <div style={kicker}>
             <Pulse color={dot} />
             <span className="tnum" style={kickerTime}>
@@ -438,6 +443,10 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
   )
 }
 
+/** Enter in the row's time saves it; on a button it's that button's (24 Dec, the audit: Enter on Cancel stopped the
+ * timer). */
+const typedEnter = (e: KeyboardEvent): boolean => e.key === "Enter" && !(e.target instanceof HTMLButtonElement)
+
 /** A timer left running (28 Oct: "what if i forgot to turn the timer off"): stop it as of when you really stopped, so
  * only that counts as done and as how long it took. Its own row under the timer, opened at the time it is now (9 Nov:
  * an empty box's arrows counted from 9am, so a timer started at 5:34pm was "stopped" at 8:50am), every control the same
@@ -452,7 +461,7 @@ function ForgotToStop({ id, started, now, onClose }: { id: number; started: stri
   }
   const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
   return (
-    <div role="group" aria-label="When you stopped" onKeyDown={(e) => e.key === "Enter" && end(false)} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "0 14px 12px 18px", fontSize: 12, color: "var(--color-neutral-400)" }}>
+    <div role="group" aria-label="When you stopped" onKeyDown={(e) => typedEnter(e) && end(false)} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "0 14px 12px 18px", fontSize: 12, color: "var(--color-neutral-400)" }}>
       <span style={{ flex: "none" }}>You stopped at</span>
       <TimeInput value={at} onChange={setAt} label="Stopped at" expect={{ after: started.slice(11, 16), near: stoppedGuess(now, toMin(started)) }} style={{ fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", width: 92 }} />
       <button className="btn btn-primary fr-press" disabled={!at} onClick={() => end(false)} style={control}>
@@ -479,7 +488,7 @@ function StartedAt({ id, started, onClose }: { id: number; started: string; onCl
     optimistic: (client, input) => {
       const from = input.at as string
       const elapsed = Math.max(0, (nowMin() - toMin(from)) * 60 + new Date().getSeconds())
-      const fix = (t: Schemas["TimerOut"]) => ({ ...t, started: from, elapsed_s: elapsed, minutes: Math.floor(elapsed / 60) })
+      const fix = (t: Schemas["TimerOut"]) => ({ ...t, started: from, elapsed_s: elapsed, at: Date.now(), minutes: Math.floor(elapsed / 60) })
       const main = (s?: Schemas["StatusOut"]) => s?.timer?.item_id === id // or one beside it
       client.setQueryData<Schemas["StatusOut"]>(["status"], (s) => (!s ? s : main(s) ? (s.timer ? { ...s, timer: fix(s.timer) } : s) : { ...s, alongside: (s.alongside ?? []).map((t) => (t.item_id === id ? fix(t) : t)) }))
       if (main(client.getQueryData<Schemas["StatusOut"]>(["status"])))
@@ -493,7 +502,7 @@ function StartedAt({ id, started, onClose }: { id: number; started: string; onCl
   }
   const control = { fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", flex: "none" } as const
   return (
-    <div role="group" aria-label="When you started" onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" && onClose())} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "0 14px 12px 18px", fontSize: 12, color: "var(--color-neutral-300)" }}>
+    <div role="group" aria-label="When you started" onKeyDown={(e) => (typedEnter(e) ? save() : e.key === "Escape" && onClose())} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "0 14px 12px 18px", fontSize: 12, color: "var(--color-neutral-300)" }}>
       <span style={{ flex: "none" }}>You started at</span>
       <TimeInput value={at} onChange={setAt} label="Started at" expect={{ near: started.slice(11, 16) }} style={{ fontSize: 12, height: 28, minHeight: 0, padding: "0 10px", width: 96 }} />
       <button className="btn btn-primary fr-press" disabled={!at} onClick={save} style={control}>
@@ -528,6 +537,7 @@ export function stoppedGuess(now: number, started: number): string {
 
 /** In a planned block, not timing it yet. */
 function On({ cur, next, dot, menu, onMenu, onFold }: State) {
+  const { tight } = useShell().layout
   const nowMin = useClock()
   const start = useCommand("start", { label: (o) => o.result.message ?? "Timing" })
   const done = useCommand("done", { label: () => `${cur.title}: done` })
@@ -536,8 +546,8 @@ function On({ cur, next, dot, menu, onMenu, onFold }: State) {
   return (
     <>
       <Bar line={taskLine(task)} />
-      <div style={row}>
-        <div {...foldable(onFold)} style={{ ...column, ...foldable(onFold).style }}>
+      <div style={tight ? tightRow : row}>
+        <div {...foldable(onFold)} style={{ ...(tight ? tightColumn : column), ...foldable(onFold).style }}>
           <div style={kicker}>
             <span style={{ flex: "none", width: 6, height: 6, borderRadius: "50%", background: dot }} />
             <span className="tnum" style={kickerTime}>
@@ -567,12 +577,13 @@ function On({ cur, next, dot, menu, onMenu, onFold }: State) {
 
 /** In a class or other fixed event: where you are, until when, and what's after. */
 function InEvent({ cur, next, dot, onFold }: { cur: Block; next: string; dot: string; onFold?: () => void }) {
+  const { tight } = useShell().layout
   const nowMin = useClock()
   return (
     <>
       <Bar line={eventLine(cur, nowMin)} muted />
-      <div style={row}>
-        <div {...foldable(onFold)} style={{ ...column, ...foldable(onFold).style }}>
+      <div style={tight ? tightRow : row}>
+        <div {...foldable(onFold)} style={{ ...(tight ? tightColumn : column), ...foldable(onFold).style }}>
           <div style={kicker}>
             <span style={{ flex: "none", width: 6, height: 6, borderRadius: "50%", background: dot }} />
             <span className="tnum" style={kickerTime}>Now, until {clock(cur.end)}</span>
@@ -730,7 +741,7 @@ function PillOfSeveral({ running, dot, marks, round, onOpen }: { running: Runnin
 
 /** One thing going on, in the pill of several: a pulse (or the meal's icon), its name, how long so far. */
 function Going({ r, dot }: { r: Running; dot: string }) {
-  const seconds = useElapsed(r.kind === "timer" ? r.elapsed_s : null, `${r.key}|${r.started}`)
+  const seconds = useElapsed(r.kind === "timer" ? r : null)
   const nowMin = useClock()
   const soFar = r.kind === "timer" ? hms(seconds) : dur(Math.max(0, nowMin - (r.started ? toMin(r.started) : nowMin)))
   // Only names give way, a long one far before a short one ("Lunch" whole beside "Prep: PHYS 1112 Prel…"); the dot and
@@ -804,11 +815,13 @@ export function timersInOrder(status: Schemas["StatusOut"] | undefined): Schemas
 }
 
 /** Two or three things timed at once, as equals (16 Dec): each the whole card a single timer has, side by side in the
- * order they were started; what's next said once, under them all. */
+ * order they were started; what's next said once, under them all. In a phone's width one under the other (24 Dec, the
+ * audit: each one's links ran over the next and off the bar). */
 function SideBySide({ timers, next, menu, menuFor, onMenu, onFold }: { timers: Schemas["TimerOut"][]; next: string; menu: Menu; menuFor: number | null; onMenu: (m: Exclude<Menu, null>, id: number) => void; onFold?: () => void }) {
+  const { tight } = useShell().layout
   return (
     <div data-testid="timers" role="group" aria-label={`Timing ${timers.length === 3 ? "three" : "two"} things`}>
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${timers.length}, minmax(0, 1fr))` }}>
+      <div style={{ display: "grid", gridTemplateColumns: tight ? "minmax(0, 1fr)" : `repeat(${timers.length}, minmax(0, 1fr))` }}>
         {timers.map((t, i) => (
           <TimerCard key={sittingOf(t)} timer={t} first={i === 0} few={timers.length} menu={menuFor === t.item_id ? menu : null} onMenu={(m) => onMenu(m, t.item_id as number)} onFold={onFold} />
         ))}
@@ -824,9 +837,10 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
   const id = timer.item_id as number
   const title = timer.title ?? ""
   const started = timer.started ?? null
-  const seconds = useElapsed(timer.elapsed_s ?? 0, sittingOf(timer))
+  const seconds = useElapsed(timer)
   const nowMin = useClock()
   const { color } = useLook()
+  const { tight } = useShell().layout
   const task = useItem(id).data?.item
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
@@ -836,7 +850,7 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
   const [began, setBegan] = useState(false)
   const fixStart = () => (setForgot(false), setBegan(true))
   return (
-    <div data-testid="timer" data-timer={id} style={{ minWidth: 0, display: "flex", flexDirection: "column", borderLeft: first ? undefined : "1px solid color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
+    <div data-testid="timer" data-timer={id} style={{ minWidth: 0, display: "flex", flexDirection: "column", [tight ? "borderTop" : "borderLeft"]: first ? undefined : "1px solid color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
       <Bar line={taskLine(task, Math.floor(seconds / 60))} live />
       <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 14px 10px 18px", minWidth: 0 }}>
         <div {...foldable(onFold)} style={{ ...kicker, ...foldable(onFold).style }}>
@@ -871,7 +885,7 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
           <IconButton icon="swap" label="Do something else" on={menu === "swap"} onClick={() => onMenu("swap")} />
           <IconButton icon="dots-three" label={`More: ${title}`} on={menu === "more"} onClick={() => onMenu("more")} />
           {started && !forgot && !began && (
-            <span style={{ marginLeft: "auto", display: "flex", gap: 12, flex: "none" }}>
+            <span style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", gap: "4px 12px", justifyContent: "flex-end" }}>
               <button className="fr-link" onClick={fixStart} style={{ fontSize: 12 }}>
                 Wrong start time?
               </button>
