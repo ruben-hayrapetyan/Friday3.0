@@ -8,7 +8,7 @@ has no kind for; a reading here must say what was meant (every labeled corpus in
 
 import re
 
-from friday.core.rule_text import DAYS, PACE_WORDS, SOME_OF_IT, Reading, days_of, titles_in
+from friday.core.rule_text import DAYS, PACE_WORDS, SOME_OF_IT, SURE, Reading, days_of, first_after, titles_in
 
 MEALS = r"\b(?:breakfast|brunch|lunch|dinner|supper|meals?|meal times?|eating|eat|food)\b"
 MEAL_NAMES = ("breakfast", "lunch", "dinner")
@@ -407,8 +407,8 @@ def read_window(t: str) -> Reading | None:
     times = re.findall(TIME, rule) + [m[1] for m in re.finditer(rf"\b{TIME_CUE} ({BARE})\b(?!\s*(?:am|pm))", rule)]
     if span:
         a, b = [g for g in span.groups() if g][:2]
-        until = clock_of(b, "before")
         at = clock_of(a, None)
+        until = end_of(at, a, b)
         if at and until and not re.search(r"am|pm|noon|midnight", a) and re.search(r"pm", b) and at < "12:00":
             at = f"{int(at[:2]) + 12:02d}{at[2:]}" if int(at[:2]) + 12 < int(until[:2]) else at
         rel = "not_between" if negated else "between"
@@ -439,6 +439,12 @@ def read_window(t: str) -> Reading | None:
     if subject is None or re.search(r"\b(?:meetings?|calls?|classes|lectures?|appointments?)\b", subject):
         return None
     return Reading("window", subject, rel=reading.rel, at=reading.at, until=reading.until, days=reading.days)
+
+
+def end_of(at: str | None, start: str, end: str) -> str | None:
+    """When a span ends: the first time its bare hour comes round after a start said in full ("10pm to 6" is 6am; 24
+    Dec, the audit), else the evening's."""
+    return (at and re.search(SURE, start) and first_after(at, end)) or clock_of(end, "before")
 
 
 def direction(rule: str, negated: bool) -> str | None:
@@ -603,8 +609,8 @@ def read_free(t: str) -> Reading | None:
     if re.search(r"\bfor (?:the|my) [a-z]+\b", rest) and not recurring:
         return None  # "block out 4-6 on friday for the dentist": once, an event
     if span:
-        until = clock_of(span[2], "before")
         at = clock_of(span[1], None)
+        until = end_of(at, span[1], span[2])
         if at and until and at < "12:00" and int(at[:2]) + 12 < int(until[:2] or 0) + 12 and "pm" in span[2]:
             at = f"{int(at[:2]) + 12:02d}{at[2:]}" if int(at[:2]) + 12 <= int(until[:2]) else at
         window = (at, until) if at and until else None

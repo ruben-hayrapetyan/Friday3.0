@@ -427,6 +427,68 @@ def test_weekend_words_name_both_days() -> None:
 # 24 Dec, the second audit: each of these was read as another rule, often the opposite of what it says.
 
 
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("only work after 12", "No work before 12pm"),
+        ("work after 12 on weekends", "No work before 12pm on weekends"),
+        ("lunch after 12", "Lunch after 12pm"),
+        ("gym after 12", "Gym after 12pm"),
+        ("homework after 12:30", "Homework after 12:30pm"),
+        ("lunch by 12:30", "Lunch before 12:30pm"),
+        # midnight, as before
+        ("no work after 12", "No work after midnight"),
+        ("no gym after 12", "Gym before midnight"),
+        ("homework by 12", "Homework before midnight"),
+        ("work until 12", "No work after midnight"),
+    ],
+)
+def test_after_twelve_is_noon_unless_nothing_goes_after_it(text: str, want: str) -> None:
+    """ "Only work after 12" kept work out from 4am to midnight: nearly every hour of the day."""
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("no work from 9 until 11", "No work between 9am and 11am"),
+        ("no work from 8 till 10", "No work between 8am and 10am"),
+        ("nothing from 7 until 9", "No work between 7am and 9am"),
+        ("don't schedule work from 9 until 10 on mondays", "No work between 9am and 10am on Mon"),
+        ("no work 9 until 11", "No work between 9am and 11am"),
+        ("no work from 9 to 11", "No work between 9am and 11am"),
+        ("no work from 9pm until 11pm", "No work between 9pm and 11pm"),
+        ("no work until 10", "No work before 10am"),
+    ],
+)
+def test_from_one_hour_until_another_is_the_time_between(text: str, want: str) -> None:
+    """ "From 9 until 11" kept out 9am to 11pm: 14 hours for two."""
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("no work from 10pm to 6", "No work between 10pm and 6am"),
+        ("no work 10pm-6", "No work between 10pm and 6am"),
+        ("no work between midnight and 6", "No work between 12am and 6am"),
+        ("no work from 11pm to 8", "No work between 11pm and 8am"),
+        ("work from 8pm to 12", "Work between 8pm and 12am"),
+        ("homework from 7pm to 12", "Homework between 7pm and 12am"),
+        ("work from 9pm to 1", "Work between 9pm and 1am"),
+        ("keep 10pm to 6 free", "Keep every day 10pm–6am free"),
+        # as before
+        ("no work from 6pm to 10", "No work between 6pm and 10pm"),
+        ("no work from noon to 1", "No work between 12pm and 1pm"),
+        ("work from 9am to 5", "Work between 9am and 5pm"),
+        ("work from 9am to 12", "Work between 9am and 12pm"),
+    ],
+)
+def test_a_range_ends_the_first_time_its_hour_comes_round(text: str, want: str) -> None:
+    """ "From 10pm to 6" ran on to 6pm: 20 of the day's 24 hours."""
+    assert said(text) == want
+
+
 def test_the_night_before_quizzes_finds_a_quiz() -> None:
     """The one of "quizzes" was worked out as "quizze", which no event is called."""
     assert with_singulars(["quizzes"]) == ["quizzes", "quiz"]
@@ -434,3 +496,37 @@ def test_the_night_before_quizzes_finds_a_quiz() -> None:
     reading, strength = read("no work after 10pm the night before quizzes")
     assert reading is not None
     assert "quiz" in spec(reading, strength, "x", [], KINDS)["params"]["titles"]
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("no dinner until 7", "Dinner after 7pm"),
+        ("dinner between 7 and 9", "Dinner between 7pm and 9pm"),
+        ("dinner 7-9", "Dinner between 7pm and 9pm"),
+        ("dinner after 7", "Dinner after 7pm"),
+        ("breakfast between 7 and 9", "Breakfast between 7am and 9am"),
+        ("no breakfast until 9", "Breakfast after 9am"),
+    ],
+)
+def test_dinner_is_in_the_evening(text: str, want: str) -> None:
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "don't let me stay up working until 1",
+        "don't keep me up until 1",
+        "i don't want to be up working until 1",
+        "i don't want to work until 2am",
+        "i hate working until midnight",
+    ],
+)
+def test_not_working_that_late_is_not_starting_then(text: str) -> None:
+    """ "Don't let me stay up working until 1" was no work before 1pm."""
+    assert read(text)[0] is None
+
+
+def test_not_working_until_a_morning_hour_is_starting_then() -> None:
+    assert said("i don't want to work until 10") == "No work before 10am"

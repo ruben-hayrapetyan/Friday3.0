@@ -204,17 +204,19 @@ def until_hour(said: str) -> str:
     return f"{said}pm" if re.fullmatch(r"[1-6](?::\d\d)?", said) else before_hour(said)
 
 
-def bare_hour(word: str, said: str) -> str:
+def bare_hour(word: str, said: str, noon: bool = False) -> str:
     """An hour said bare after a word, as students mean it (audit, 8 Nov: "no work before 6" read as 6pm, and "no
     work after 12" as noon): before 6 is the morning, and after, by or until 12 is midnight. Other hours read as they
-    did ("chem lab reports only before 5" is 5pm; "breakfast after 9" 9am)."""
+    did ("chem lab reports only before 5" is 5pm; "breakfast after 9" 9am). `noon`: the sentence's 12 is the day's
+    middle ("only work after 12", "lunch by 12:30"; 24 Dec, the audit: each was midnight, so nearly every hour of the
+    day was kept free of work)."""
     said = said.strip()
     m = re.fullmatch(r"(\d{1,2})(:\d\d)?", said)
     if not m:
         return said
     if word == "before" and int(m[1]) == 6:
         return f"{said}am"
-    if word != "before" and int(m[1]) == 12:
+    if word != "before" and int(m[1]) == 12 and not noon:
         return f"{said}am"
     return said
 
@@ -614,6 +616,18 @@ NOTHING_UNTIL = (
     rf"\b((?:no|never|nothing|not|don't)\b(?:(?!\b{WHEN_WORD}\b)[a-z0-9' ])*?) (?:until|till)"
     r" (\d{1,2}(?::\d\d)?)(?!\s*(?:am|pm|\d|:))\b"
 )
+# "From 9 until 11" is from one to the other, not nothing until 11 (24 Dec, the audit: 9am to 11pm was kept out).
+FROM_UNTIL = rf"(?<!after )(?<!past )(?<!before )(?<!by )(?<![\d:]){TIME} (?:until|till) (?={TIME})"
+# Not up or at work as late as that: the opposite of nothing until then (24 Dec, the audit: "don't let me stay up
+# working until 1" was no work before 1pm). Which hour work should stop at, it doesn't say.
+UP_THAT_LATE = (
+    r"\b(?:no|not|never|don't|hate|avoid)\b.*\b(?:(?:stay(?:ing)?|be|being|keep(?:ing)? me) up"
+    r"|up (?:working|studying))\b.*\b(?:until|till)\b"
+    r"|\bhate (?:to )?(?:work|working|study|studying)\b.*\b(?:until|till)\b"
+    r"|\b(?:don't|do not|never) (?:want|like) (?:to )?(?:work|working|study|studying)\b.*\b(?:until|till)"
+    r" (?:midnight|12|(?:12|[1-5])(?::\d\d)? ?am)\b"
+)
+AT_DINNER = r"\b(?:dinner|supper|tonight)\b"
 ITEMISH = (
     r"^ ?(?:add |schedule |put |i have |my |a |an )?[a-z0-9 ]*?\b(?:office hours?|practice|rehearsal|shift|volunteer"
     r"|meeting|lesson|lecture|seminar|recitation|appointment|lunch break|game|match|service|church|mass|club"
@@ -696,14 +710,21 @@ def spoken(t: str) -> str | None:
     typed = t
     if re.search(ITEMISH, typed) and re.search(ITEM_WHEN, typed) and not re.search(RULE_WORDS, typed):
         return None  # an event to add, with its times: Claude adds it
-    if re.search(UNREAD_QUALIFIER, typed) or re.search(LIMIT_PER_DAY, typed):
+    if re.search(UNREAD_QUALIFIER, typed) or re.search(LIMIT_PER_DAY, typed) or re.search(UP_THAT_LATE, typed):
         return None
-    t = night_before_said(t)
+    t = re.sub(FROM_UNTIL, r"\1 to ", night_before_said(t))
     for pattern, put in WIDER:
         t = " " + " ".join(re.sub(pattern, put, t).split()) + " "
     for pattern, put in (*EARLY_SAID, *SAID_AS, *LATE_SAID):
         t = re.sub(pattern, put, t)
     # "no work until 10" is no work before 10, the morning's; "work until 10" ends at 10pm (23 Dec, the audit)
+    if re.search(AT_DINNER, t):  # "no dinner until 7", "dinner 7-9": in the evening (24 Dec, the audit: 7am)
+        t = re.sub(r"\b(until|till) ([5-9]|1[01])(:\d\d)?(?!\s*(?:am|pm|\d|:))\b", r"\1 \2\3pm", t)
+        t = re.sub(
+            r"(?<![\d:])([5-9]|1[01])(:\d\d)? ?(-|–|to|and) ?([5-9]|1[01])(:\d\d)?(?!\s*(?:am|pm|\d|:))\b",
+            r"\1\2pm \3 \4\5pm",
+            t,
+        )
     t = re.sub(NOTHING_UNTIL, lambda m: f"{m[1]} before {until_hour(m[2])}", t)
     if not re.search(r"\b(?:breakfast|brunch|lunch|morning)s?\b", t):  # "after 9" in the evening, unless it's lunch
         t = re.sub(EVENING_HOUR, lambda m: f"{m[1]} {m[2]}{m[3] or ''}pm", t)
@@ -1839,9 +1860,26 @@ def start_clock(start: str, end: str) -> str | None:
     return clock(f"{start.strip()}{same}")
 
 
-def span_end(start: str | None, end: str | None, said: str) -> str | None:
+def first_after(start: str, said: str) -> str | None:
+    """The first time after `start` that a clock shows the bare hour said: "10pm to 6" ends at 6am, "8pm to 12" at
+    midnight (24 Dec, the audit: 6pm the next day, and noon). None when the hour isn't bare."""
+    bare = re.fullmatch(r"\s*([1-9]|1[0-2])(?::(\d\d))?\s*", said)
+    if not bare:
+        return None
+    begins, ends = minutes_in(start), int(bare[1]) % 12 * 60 + int(bare[2] or 0)
+    while ends <= begins:
+        ends += 12 * 60
+    return f"{ends // 60 % 24:02d}:{ends % 60:02d}"
+
+
+SURE = r"am|pm|noon|midnight"  # an hour whose half of the day was said
+
+
+def span_end(start: str | None, end: str | None, said: str, start_said: str = "") -> str | None:
     """A span's end as people say it: `from 6 to 9` with no am or pm ends at 9pm, after it began; noon and midnight
     are what they say (`9pm to midnight` ends at midnight, not noon)."""
+    if start and re.search(SURE, start_said) and (first := first_after(start, said)):
+        return first
     if (
         start
         and end
@@ -1875,7 +1913,7 @@ def read_free(t: str, negated: bool) -> Reading | None:
     if not days and (after := re.search(rf"\b(?:free|clear|open|{LIGHTER}) {DAY_WORDS}(?= |$|,)", t)):
         days = after[1]
     begins = (start_clock(start, end) if end else clock(start)) if start else None
-    ends = span_end(begins, clock(end), end) if end else None
+    ends = span_end(begins, clock(end), end, start) if end else None
     span = PARTS.get((part or "").rstrip("s"), (begins, ends))
     share = None if how in ("free", "clear", "open") else LIGHTER_SHARE
     return Reading(
@@ -1912,7 +1950,7 @@ def free_span(t: str) -> Reading | None:
         if start and part and part[1] != "morning" and not re.search(r"am|pm", m[1] + m[2]) and start < "12:00":
             start = f"{int(start[:2]) + 12:02d}{start[2:]}"  # "7 to 9 in the evening"
             end = clock(re.sub(r"^(\d{1,2})", lambda h: str(int(h[1]) + 12 if int(h[1]) < 12 else h[1]), m[2]))
-        end = end or span_end(start, clock(m[2]), m[2])
+        end = end or span_end(start, clock(m[2]), m[2], m[1])
         return Reading("free", "work", rel="between", at=start, until=end, days=days) if start and end else None
     if part:
         start, end = PARTS[part[1]]
@@ -1941,14 +1979,15 @@ def read_window(t: str, negated: bool) -> Reading | None:
         return Reading("window", subject_of(m[1]), rel=between, at=start, until=end, days=days)
     if m := re.search(rf"^ ?([a-z0-9 ]*?) ?(?:between|from) {TIME} (?:and|to|until|-) {TIME}{NOT_AN_AMOUNT} ", t):
         start = start_clock(m[2], m[3])
-        end = span_end(start, clock(m[3]), m[3])
+        end = span_end(start, clock(m[3]), m[3], m[2])
         return (
             Reading("window", subject_of(m[1]), rel=between, at=start, until=end, days=days) if start and end else None
         )
     if m := re.search(rf"^ ?([a-z0-9 ]*?) ?(before|after|by|until|past) {TIME} ", t):
         if re.match(r"^ ?only\b", t) and subject_of(m[1]) in ("light work", "deep work"):
             return None  # "only easy stuff after 10pm": nothing else then, which no rule says (Claude)
-        at = clock(bare_hour(m[2], m[3]))
+        noon = (m[2] in ("after", "past") and not negated) or re.search(r"\b(?:breakfast|brunch|lunch)\b", t)
+        at = clock(bare_hour(m[2], m[3], noon=bool(noon)))
         rel = "before" if m[2] in ("before", "by", "until") else "after"
         if negated:
             rel = "after" if rel == "before" else "before"
