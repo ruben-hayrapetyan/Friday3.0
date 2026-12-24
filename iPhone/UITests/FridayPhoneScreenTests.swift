@@ -307,6 +307,20 @@ final class FridayPhoneScreenTests: XCTestCase {
         shot("now-bar")
     }
 
+    func testTheListOfDaysReadsAtTheLargestTextSize() {
+        // 24 Dec, the audit: "11:30am–12:4…" in a column that kept its width as the text grew
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssert(app.buttons["View"].waitForExistence(timeout: 30))
+        app.buttons["View"].tap()
+        app.buttons["List"].tap()
+        let time = app.staticTexts["4:40–5:10pm"], title = app.staticTexts["Advising appointment"]
+        XCTAssert(time.waitForExistence(timeout: 5) && title.exists)
+        XCTAssert(time.frame.maxY <= title.frame.minY + 1, "the time over the title, with the row's width")
+        shot("list-large")
+    }
+
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
         // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
         let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")

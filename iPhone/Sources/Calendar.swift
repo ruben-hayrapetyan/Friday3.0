@@ -1098,8 +1098,13 @@ struct Agenda: View {
     let now: String
     let showing: Showing
     @Binding var opened: Snapshot.Block?
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 112  // the time's column, as wide as its text grows
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
+        // at the largest sizes the time is over the title: beside it, neither has room (24 Dec, the audit: "11:30am–12:4…")
+        let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                           : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         List {
             ForEach((0..<7).compactMap { Words.adding($0, to: today) }, id: \.self) { day in
                 Section {
@@ -1110,12 +1115,14 @@ struct Agenda: View {
                         Button { opened = block } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 RoundedRectangle(cornerRadius: 2).fill(Paint.of(block, in: s)).frame(width: 4, height: 16)
-                                Text(s.words.listTime(block))
-                                    .font(Look.printed(.footnote)).foregroundStyle(.secondary)
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                                    .frame(width: 112, alignment: .leading)
-                                Text(block.title).foregroundStyle(block.held == "off" ? Color.secondary : Color.primary)
-                                    .strikethrough(block.held == "off").lineLimit(2)  // not going: struck, as the Mac's
+                                row {
+                                    Text(s.words.listTime(block))
+                                        .font(Look.printed(.footnote)).foregroundStyle(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.6)
+                                        .frame(width: size.isAccessibilitySize ? nil : timeWidth, alignment: .leading)
+                                    Text(block.title).foregroundStyle(block.held == "off" ? Color.secondary : Color.primary)
+                                        .strikethrough(block.held == "off").lineLimit(2)  // not going: struck, as the Mac's
+                                }
                                 Spacer(minLength: 0)
                             }
                             .opacity(block.end <= now ? 0.5 : 1)
