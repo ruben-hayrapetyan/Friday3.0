@@ -8,7 +8,18 @@ has no kind for; a reading here must say what was meant (every labeled corpus in
 
 import re
 
-from friday.core.rule_text import DAYS, PACE_WORDS, SOME_OF_IT, SURE, Reading, days_of, first_after, titles_in
+from friday.core.rule_text import (
+    DAYS,
+    FREE_FOR_WORK,
+    MY_TIME,
+    PACE_WORDS,
+    SOME_OF_IT,
+    SURE,
+    Reading,
+    days_of,
+    first_after,
+    titles_in,
+)
 
 MEALS = r"\b(?:breakfast|brunch|lunch|dinner|supper|meals?|meal times?|eating|eat|food)\b"
 MEAL_NAMES = ("breakfast", "lunch", "dinner")
@@ -319,7 +330,7 @@ def days_said(t: str) -> tuple[tuple[str, ...] | None, str]:
     for m in re.finditer(EXCEPT, t):
         excepted |= set(days_of(next(g for g in m.groups() if g)) or ())
     t = re.sub(EXCEPT, " ", t)
-    named = [m[0] for m in re.finditer(DAYS_SAID, t)]
+    named = [m[0] for m in re.finditer(rf"\b{DAYS_SAID}\b", t)]  # "friends" and "month" name none (24 Dec, the audit)
     days = set(days_of(" ".join(named)) or ()) if named else set(DAYS) if excepted else set()
     t = re.sub(rf"\b(?:on |every |each )?(?:the )?{DAYS_SAID}\b", " ", t)
     found = tuple(d for d in DAYS if d in days - excepted)
@@ -369,6 +380,15 @@ def subject_left(words: str) -> str | None:
     return None if re.search(JUNK_SUBJECT, subject) else subject
 
 
+# Off work from then ("fridays off after 3pm") or time of your own ("me time after 9pm"): no work then (24 Dec, the
+# audit: each became the only time for work). "Cut off", "clock off", "I get off at 5" say when something ends.
+ENDS_OFF = r"\b(?:cut|shut|clock|log|sign|switch|turn|knock|head|get|got)(?:s|ting|ing|ging|ching)?[ -]off\b"
+
+
+def time_off(rule: str) -> bool:
+    return re.search(rf"\boff\b|{MY_TIME}", re.sub(ENDS_OFF, " ", rule)) is not None
+
+
 def read_window(t: str) -> Reading | None:
     """When a kind of work goes, by the clock or part of the day, said any way: "nite cutoff is 10, dont scheduel
     past it", "M–F: studying ends at 9:45pm", "earliest I'm willing to crack a book is 8", "problem sets: afternoons
@@ -397,7 +417,7 @@ def read_window(t: str) -> Reading | None:
     topic = " ".join(x for x in topics if not re.search(rf"{TIME}|\d", x))
     rule = re.sub(r"(?<!\d):(?!\d)", " ", rule)
     plain = " ".join(p for p in pieces if not re.search(NARRATION, p))
-    negated = bool(re.search(NO, f"{rule} {plain}")) and not re.search(r"\bnot outside\b", rule)
+    negated = bool(re.search(NO, f"{rule} {plain}")) and not re.search(r"\bnot outside\b", rule) or time_off(rule)
     span = re.search(
         rf"(?:between |from )?({TIME}|{BARE})\s*(?:-|to|until|till|thru|through|and)\s*({TIME}|{BARE})"
         rf"|start(?:s|ing)? (?:at )?({TIME}|{BARE})\b.*\bend(?:s|ing)? (?:at )?({TIME}|{BARE})"
@@ -463,7 +483,7 @@ def direction(rule: str, negated: bool) -> str | None:
 
 DAYS_OFF = (
     r"\b(?:no|never|not|don't|avoid|off|no[- ]go|no[- ]school|(?:school|work|study|homework)[- ]free|day of rest"
-    r"|rest days?|(?:are|is) (?:mine|for me|for family|family days?)|family day|no school)\b"
+    r"|rest days?|(?:are|is) (?:mine|for me|for family|family days?)|family day|no school|me time)\b"
 )
 DAYS_ON = (
     r"\b(?:only|go(?:es)? on|gets? done on|happens? on|nowhere else|fine for (?:work|school|studying)|study days"
@@ -584,6 +604,12 @@ def read_early(t: str) -> Reading | None:
 
 
 FREE_SAID = r"\b(?:free|open|clear|empty|wide open|block(?:ed)? (?:out|off))\b"
+# One Friday, some Fridays or part of one: not every Friday, all of it (24 Dec, the audit: "keep next friday free" and
+# "keep half of saturday free" each cleared the whole day, every week).
+NOT_ALL_OF_THEM = (
+    r"\b(?:next|this|last|other|alternate|first|second|third|month|monthly|half|part|most|some|either|one)\b"
+    r"|\ba (?:weekend|week) ?day\b"
+)
 LIGHTER_SAID = r"\b(?:lighter|less packed|less busy|stacked|ease off|go easier|easier on me)\b"
 
 
@@ -597,7 +623,7 @@ def read_free(t: str) -> Reading | None:
         t,
     ):
         return None
-    if re.search(SOME_OF_IT, t):
+    if re.search(SOME_OF_IT, t) or re.search(NOT_ALL_OF_THEM, t) or re.search(FREE_FOR_WORK, t):
         return None
     t = re.sub(r"\bevnings?\b", "evenings", t)
     for pattern, put in CLOCK_SAID:
@@ -608,6 +634,8 @@ def read_free(t: str) -> Reading | None:
     span = re.search(rf"({TIME}|{BARE})\s*(?:-|to|until)\s*({TIME}|{BARE})", rest)
     if re.search(r"\bfor (?:the|my) [a-z]+\b", rest) and not recurring:
         return None  # "block out 4-6 on friday for the dentist": once, an event
+    if not span and re.search(MEALS, t):
+        return None  # "keep friday lunch free": lunch's time, not the day's
     if span:
         at = clock_of(span[1], None)
         until = end_of(at, span[1], span[2])

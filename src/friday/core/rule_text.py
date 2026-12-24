@@ -92,15 +92,23 @@ DAY_WORDS = (
 )
 DAY_PART = r"(?:mornings?|afternoons?|evenings?|nights?)"
 # Who and what time is kept free for: people, rest and fun, none of it work.
+PEOPLE_OR_REST = (
+    r"(?:me|myself|us|church|mosque|temple|synagogue|famil(?:y|ies)|friends?|kids?|children|son|daughter|baby|wife"
+    r"|husband|partner|spouse|girlfriend|boyfriend|roommates?|parents?|mom|mum|dad|rest(?:ing)?|relax(?:ing|ation)?"
+    r"|chill(?:ing)?|unwinding|recharging|recovery|sleep(?:ing)?|(?:me|down|free|personal|family|quality|alone|quiet)"
+    r"[ -]?time)"
+)
 TIME_OFF = (
-    r"(?:the |my |our |a |some )?(?:me|myself|us|church|mosque|temple|synagogue|job|work ?out|famil(?:y|ies)|friends?"
-    r"|kids?|children|son|daughter|baby|wife|husband|partner|spouse|girlfriend|boyfriend|roommates?|parents?|mom|mum"
-    r"|dad|dogs?|cats?|pets?|rest(?:ing)?|relax(?:ing|ation)?|chill(?:ing)?|unwinding|recharging|recovery"
-    r"|sleep(?:ing)?|naps?|fun|hobb(?:y|ies)|gaming|games|tv|movies?|netflix|sports?|music|date nights?|dates?"
+    rf"(?:the |my |our |a |some )?(?:{PEOPLE_OR_REST}|job|work ?out"
+    r"|dogs?|cats?|pets?|naps?|fun|hobb(?:y|ies)|gaming|games|tv|movies?|netflix|sports?|music|date nights?|dates?"
     r"|gym|exercise|workouts?|yoga|running|climbing|soccer|basketball|volleyball|tennis|dance|dancing|choir|band"
     r"|rehearsals?|practice|trivia|clubs?|volunteering|cooking"
-    r"|socializing|hanging out|nothing|(?:me|down|free|personal|family|quality|alone|quiet)[ -]?time"
-    r"|personal (?:stuff|things|life))(?: time)?(?: (?:and|or|&) (?:my |the )?[a-z]+)?"
+    r"|socializing|hanging out|nothing|personal (?:stuff|things|life))(?: time)?(?: (?:and|or|&) (?:my |the )?[a-z]+)?"
+)
+# A whole day for these is a day without work ("keep sundays for family"); one for the gym or a hobby may be a task's
+# ("keep saturdays for gym").
+FOR_PEOPLE_OR_REST = (
+    rf"for (?:the |my |our )?{PEOPLE_OR_REST}(?: time)?(?: (?:and|or|&) (?:the |my |our )?{PEOPLE_OR_REST}(?: time)?)?"
 )
 # And the work it can be kept for. What's neither ("keep evenings for spanish") isn't read: it could be either.
 WORK_NAMED = (
@@ -1907,7 +1915,7 @@ def read_free(t: str, negated: bool) -> Reading | None:
     elif m := re.search(rf"\b({LIGHTER}) {DAY_WORDS} ?(mornings?|afternoons?|evenings?|nights?)\b", t):
         how, days, part, start, end = m[1], m[2], m[3], None, None
     else:
-        return free_span(t)
+        return free_span(t, negated)
     if not days and (on := re.search(rf" on {DAY_WORDS} ", t)):  # "keep my evenings lighter on weekdays"
         days = on[1]
     if not days and (after := re.search(rf"\b(?:free|clear|open|{LIGHTER}) {DAY_WORDS}(?= |$|,)", t)):
@@ -1923,6 +1931,12 @@ def read_free(t: str, negated: bool) -> Reading | None:
 
 
 FREE_SAID = r"\b(?:free|open|clear|empty|unbooked|blocked off)\b"
+MY_TIME = r"\b(?:me|my)[ -]time\b|\btime (?:for|to) (?:me|myself)\b"  # yours, so free of work
+# "I'm free to work from 7": free for work. "7 to 9pm free to call mom" is free of it.
+FREE_FOR_WORK = (
+    r"\bfeel free\b|\bif (?:i'?m|it'?s) free\b|(?:'m|\bam|\bbe) free to\b"
+    r"|\bfree to (?:work|study|do|focus|write|read|finish|start)\b"
+)
 # Some time kept free, wherever it falls ("an hour every evening", "one evening a week"): no such rule. It kept all of
 # every evening free (23 Dec, the audit).
 SOME_OF_IT = (
@@ -1932,20 +1946,25 @@ SOME_OF_IT = (
 )
 
 
-def free_span(t: str) -> Reading | None:
+def free_span(t: str, negated: bool = False) -> Reading | None:
     """A stretch of time said free however it's put ("6 to 7pm free every weekday", "free time from 8 to 10pm",
     "nothing between 3 and 4pm on wednesdays, keep it open"): kept free, never the only time work may go (8 Nov: the
     window reader made each the only hours for work)."""
-    if not re.search(FREE_SAID, t) or re.search(r"\b(?:feel free|free to|if (?:i'?m|it'?s) free)\b", t):
+    said = FREE_SAID if negated else f"{FREE_SAID}|{MY_TIME}"
+    span = rf"(?:between |from )?{TIME} ?(?:to|until|and|-|–) ?{TIME}"
+    if not re.search(said, t) or re.search(FREE_FOR_WORK, t):
         return None
+    if re.search(r"\bfree to\b", t) and not re.search(rf"{span}\b.*\bfree to\b", t):
+        return None  # a part of the day free to do something: rule_more reads those
     if (
         re.search(rf"\b(?:at least|minimum|min)\b|\d+ (?:free )?(?:h|hrs?|hours?)\b|{SOME_OF_IT}", t)
         or len(set(re.findall(r"\b(morning|afternoon|evening|night)s?\b", t))) > 1
     ):
         return None  # "at least 2 free hours every evening" (no such rule); "friday nights and saturday mornings" (two)
-    days = days_of(" ".join(m[0] for m in re.finditer(DAY_WORDS, t))) if re.search(DAY_WORDS, t) else None
+    named = re.finditer(rf"\b{DAY_WORDS}\b", t)  # whole words: "friends" isn't Friday (24 Dec, the audit)
+    days = days_of(" ".join(m[0] for m in named))
     part = re.search(r"\b(morning|afternoon|evening|night)s?\b", t)
-    if m := re.search(rf"(?:between |from )?{TIME} ?(?:to|until|and|-|–) ?{TIME}", t):
+    if m := re.search(span, t):
         start, end = start_clock(m[1], m[2]), None
         if start and part and part[1] != "morning" and not re.search(r"am|pm", m[1] + m[2]) and start < "12:00":
             start = f"{int(start[:2]) + 12:02d}{start[2:]}"  # "7 to 9 in the evening"
@@ -1967,6 +1986,8 @@ EVENTS_BY_KIND = r"^(?:meetings?|calls?|zoom calls?|appointments?|appts?|classes
 def read_window(t: str, negated: bool) -> Reading | None:
     if re.search(r"\b(?:night|day|evening) before\b|\beve of\b", t):
         return None  # "no tasks after 10 the night before an exam": that night only (read_night_before or Claude)
+    if re.search(MY_TIME, t):
+        return None  # "me time after 9pm": free of work, not the time for it (24 Dec, the audit)
     on = re.search(rf" on {DAY_WORDS}(?= |,)", t)
     days = days_of(on[1]) if on else None
     if on:
@@ -3153,6 +3174,7 @@ WIDER = (
         r"^ ?([a-z0-9 ]+?) (?:is|are) (?:an? |my )?(morning|afternoon|evening|night) (?:thing|activity|task)s?\b",
         r" \1 in the \2",
     ),
+    (rf"^ ?(?:the |my )?({DAY_PART}) (?:is|are) {FOR_PEOPLE_OR_REST} ?$", r" keep \1 free "),
     (
         r"^ ?(?:the )?(mornings?|afternoons?|evenings?|nights?) (?:is|are) (?:for )?(?:my )?([a-z0-9 ]+?)(?: time)? ?$",
         r" \2 in the \1 ",
@@ -3167,6 +3189,8 @@ WIDER = (
     ),
     (rf"\b{DAY_WORDS} (?:are|is|=) no ([a-z]+)\b", r"no \2 on \1"),
     (rf"^ ?only do ([a-z0-9 ]+?) (?:on )?{DAY_WORDS} ?$", r" \1 only on \2 "),  # not "only light work on weekends"
+    # 24 Dec, the audit: a rule about tasks called "Family", and the day stayed open to work
+    (rf"^ ?(?:keep|save|reserve) (?:the |my )?{DAY_WORDS}(?: free| open)? {FOR_PEOPLE_OR_REST} ?$", r" no work on \1 "),
     (rf"^ ?(?:keep|save|reserve) (?:the |my )?{DAY_WORDS} for ([a-z0-9 ]+?) ?$", r" \2 only on \1 "),
     (r"\b(?:don't|do not|never) make me (?:work|study|do (?:any )?work)\b", "no work"),
     (rf"\bi work on [^,]+?,? (?:but )?never (?:on )?{DAY_WORDS}", r"no work on \1"),

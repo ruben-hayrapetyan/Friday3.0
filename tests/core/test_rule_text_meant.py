@@ -430,6 +430,65 @@ def test_weekend_words_name_both_days() -> None:
 @pytest.mark.parametrize(
     ("text", "want"),
     [
+        ("i want fridays off after 3pm", "No work after 3pm on Fri"),
+        ("i want to be off after 6pm", "No work after 6pm"),
+        ("off work after 6pm", "No work after 6pm"),
+        ("evenings off after 7pm", "No work after 7pm"),
+        ("i want me time after 9pm", "No work after 9pm"),
+        ("my time after 9pm", "No work after 9pm"),
+        ("time for myself after 9pm", "No work after 9pm"),
+        ("9 to 10pm is me time", "Keep every day 9pm–10pm free"),
+        ("i want 7 to 9pm free to call mom", "Keep every day 7pm–9pm free"),
+        # said right before, and still
+        ("i'm off after 6pm", "No work after 6pm"),
+        ("take fridays off after 3pm", "No work after 3pm on Fri"),
+        # "cut off", "clock off" name the end of the work, not time off from it
+        ("work cut off is 10pm", "No work after 10pm"),
+    ],
+)
+def test_time_off_after_an_hour_is_never_the_only_time_for_work(text: str, want: str) -> None:
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "keep next friday free",
+        "keep next weekend free",
+        "keep last friday free",
+        "keep every other friday free",
+        "keep alternate fridays free",
+        "keep the first friday of the month free",
+        "keep half of saturday free",
+        "keep part of sunday free",
+        "keep most of saturday free",
+        "keep some of sunday free",
+        "keep either saturday or sunday free",
+        "keep friday lunch free",
+        "keep a weekend day free",
+    ],
+)
+def test_some_of_the_fridays_or_part_of_one_is_not_every_friday(text: str) -> None:
+    """Each cleared the whole day, every week, for good; "the month" was read as Monday."""
+    assert read(text)[0] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("keep fridays free", "Keep Fri free"),
+        ("keep weekends free", "Keep weekends free"),
+        ("keep friday afternoons free", "Keep Fri 12pm–5pm free"),
+        ("keep every friday free", "Keep Fri free"),
+    ],
+)
+def test_a_day_kept_free_every_week_still_reads(text: str, want: str) -> None:
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
         ("only work after 12", "No work before 12pm"),
         ("work after 12 on weekends", "No work before 12pm on weekends"),
         ("lunch after 12", "Lunch after 12pm"),
@@ -489,6 +548,20 @@ def test_a_range_ends_the_first_time_its_hour_comes_round(text: str, want: str) 
     assert said(text) == want
 
 
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("i want my evenings free to see friends", "Keep every day 5pm–10pm free"),
+        ("free time in the evenings with friends", "Keep every day 5pm–10pm free"),
+        ("i want free time from 6 to 8pm for friends", "Keep every day 6pm–8pm free"),
+        ("i want my mornings free for sunrise walks", "Keep every day 8am–12pm free"),
+        ("keep friday evenings free for friends", "Keep Fri 5pm–10pm free"),
+    ],
+)
+def test_friends_are_not_friday(text: str, want: str) -> None:
+    assert said(text) == want
+
+
 def test_the_night_before_quizzes_finds_a_quiz() -> None:
     """The one of "quizzes" was worked out as "quizze", which no event is called."""
     assert with_singulars(["quizzes"]) == ["quizzes", "quiz"]
@@ -496,6 +569,26 @@ def test_the_night_before_quizzes_finds_a_quiz() -> None:
     reading, strength = read("no work after 10pm the night before quizzes")
     assert reading is not None
     assert "quiz" in spec(reading, strength, "x", [], KINDS)["params"]["titles"]
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("keep weekends for family", "No work on weekends"),
+        ("keep sundays for church", "No work on Sun"),
+        ("save sundays for family", "No work on Sun"),
+        ("reserve saturdays for friends", "No work on Sat"),
+        ("keep sundays for rest", "No work on Sun"),
+        ("evenings are for family", "Keep every day 5pm–10pm free"),
+        ("my evenings are for my family", "Keep every day 5pm–10pm free"),
+        # a kind of work, or what may be a task of yours, keeps to its days as before
+        ("keep weekends for essays", "Essays only on weekends"),
+        ("keep saturdays for gym", "Gym only on Sat"),
+    ],
+)
+def test_a_day_for_your_family_is_a_day_without_work(text: str, want: str) -> None:
+    """Read as a rule about tasks called "Family"."""
+    assert said(text) == want
 
 
 @pytest.mark.parametrize(
