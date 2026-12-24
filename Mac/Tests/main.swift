@@ -1340,6 +1340,9 @@ final class MemoryStore: RecordStore {
     var dropped = false  // the zone's data deleted from iCloud: nothing there, and anything saved would make it again
     struct Refused: Error {}
     struct Dropped: Error {}
+    // one at a time, as iCloud answers: the link saves and deletes from several tasks at once (24 Dec: the tests crashed
+    // now and then, two of them inside `records` together)
+    private let one = NSLock()
 
     func passing(_ error: Error) -> Bool { !(error is Refused) && !(error is Dropped) }
     func gone(_ error: Error) -> Bool { error is Dropped }
@@ -1351,28 +1354,34 @@ final class MemoryStore: RecordStore {
 
     func save(_ record: LinkRecord) async throws {
         if failSaves { throw StandInStore.Refused(status: 503) }
-        if dropped { saved.append(record); throw Dropped() }
-        change += 1
-        records[record.name] = (record, change)
-        deleted[record.name] = nil
-        saved.append(record)
+        try one.withLock {
+            if dropped { saved.append(record); throw Dropped() }
+            change += 1
+            records[record.name] = (record, change)
+            deleted[record.name] = nil
+            saved.append(record)
+        }
     }
 
     func delete(_ name: String) async throws {
-        guard records.removeValue(forKey: name) != nil else { return }
-        change += 1
-        deleted[name] = change
+        one.withLock {
+            guard records.removeValue(forKey: name) != nil else { return }
+            change += 1
+            deleted[name] = change
+        }
     }
 
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         if failChanges { throw StandInStore.Refused(status: 503) }
         if dropped { throw Dropped() }
-        reads += 1
-        if let token, refusing.contains(token) { throw Refused() }
-        let since = Int(token ?? "0") ?? 0
-        let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
-        let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
-        return (changed, gone, String(change))
+        return try one.withLock {
+            reads += 1
+            if let token, refusing.contains(token) { throw Refused() }
+            let since = Int(token ?? "0") ?? 0
+            let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
+            let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
+            return (changed, gone, String(change))
+        }
     }
 
     /// As the phone saves a change it made; `at`: when iCloud got it, as it says for each record.
