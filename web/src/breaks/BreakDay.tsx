@@ -83,7 +83,7 @@ export function BreakDayList({ date, onClose }: { date: string; onClose?: () => 
           </span>
         )}
       </div>
-      <div style={{ overflowY: "auto", minHeight: 0, flex: 1, display: "flex", flexDirection: "column", gap: 2, paddingBottom: 24 }}>
+      <div className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, flex: 1, display: "flex", flexDirection: "column", gap: 2, paddingBottom: 24 }}>
         {v && items.length > 0 && (
           <span className="fr-kicker" style={{ display: "flex", justifyContent: "space-between", margin: "6px 4px 4px" }}>
             <span>To stay on track</span>

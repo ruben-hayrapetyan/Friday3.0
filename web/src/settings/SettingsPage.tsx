@@ -96,7 +96,7 @@ export function SettingsPage() {
         </button>
       </div>
       <div className="fr-panel" style={{ display: "grid", ...(tight ? { gridTemplateRows: "auto minmax(0,1fr)" } : { gridTemplateColumns: "208px minmax(0,1fr)", gridTemplateRows: "minmax(0,1fr)" }), overflow: "hidden" }}>
-        <nav
+        <nav className="fr-scroll-column"
           ref={nav}
           data-tour="settings-nav"
           style={
@@ -209,7 +209,7 @@ function SetupAnswers({ onAll }: { onAll: () => void }) {
       {open && (
         <>
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 20 }} />
-          <div ref={menu} role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 21, display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 90px)", overflowY: "auto", minWidth: 240, padding: 6, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "var(--shadow-lg, 0 8px 24px rgb(0 0 0 / 18%))" }}>
+          <div className="fr-scroll-column" ref={menu} role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 21, display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 90px)", overflowY: "auto", minWidth: 240, padding: 6, borderRadius: "var(--radius-md)", background: "var(--color-surface)", boxShadow: "var(--shadow-lg, 0 8px 24px rgb(0 0 0 / 18%))" }}>
             {ANSWERS.map(([step, label]) => (
               <button key={step} role="menuitem" className="fr-plain fr-hover" onClick={() => (setOpen(false), openSetup(step))} style={{ textAlign: "left", padding: "7px 10px", borderRadius: "var(--radius-sm)" }}>
                 {label}
