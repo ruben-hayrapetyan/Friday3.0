@@ -286,7 +286,7 @@ enum MacWriter {
         // a move already made, its answer lost: gone from where it was, it isn't to be made a second time
         if op == "move", let answer = again(id, made: made, find: { find($0, calendar: $1, in: store) }) { return answer }
         guard let event = find(occurrence, calendar: calendar, in: store) else {
-            if op == "delete" || op == "delete_from" { return ["id": id, "ok": true] }  // gone already
+            if op == "delete" || op == "delete_from" { return made.left(id).merging(["id": id, "ok": true]) { $1 } }  // gone already
             if op == "move" { return ["id": id, "ok": true] }  // nothing to move: Friday makes it where it's going
             // Friday makes it again, for a change (31 Oct: one Saturday's Salsa had gone from Google)
             return ["id": id, "ok": false, "gone": true, "error": "The event isn't on that calendar any more"]
@@ -294,7 +294,7 @@ enum MacWriter {
         do {
             if op == "delete" || op == "delete_from" {
                 // delete_from: a repeat deleted in Friday goes from this time on, every later one too
-                let along = leaving(event, job: job)
+                let along = leaving(event, job: job, made: made)
                 try store.remove(event, span: op == "delete_from" ? .futureEvents : .thisEvent, commit: true)
                 return along.merging(["id": id, "ok": true]) { $1 }
             }
@@ -346,9 +346,11 @@ enum MacWriter {
     }
 
     /// What an event deleted here to be made elsewhere takes with it: its description, which Friday doesn't read from
-    /// the Mac (24 Dec: a meeting's link went with it). One you deleted says nothing of it.
-    static func leaving(_ event: EKEvent, job: [String: Any]) -> [String: Any] {
+    /// the Mac (24 Dec: a meeting's link went with it). Written down first, for when the answer is lost and the event
+    /// gone (24 Dec, the audit). One you deleted says nothing of it.
+    static func leaving(_ event: EKEvent, job: [String: Any], made: Made = .shared) -> [String: Any] {
         guard job["moving"] as? Bool == true, let notes = event.notes, !notes.isEmpty else { return [:] }
+        if let id = job["id"] as? Int { made.leave(id, notes: notes) }
         return ["notes": notes]
     }
 
@@ -530,13 +532,14 @@ enum MacWriter {
     }
 }
 
-/// The events made or moved for Friday, by the job that asked for each, until Friday has the answer: the Mac app asks
-/// for waiting changes every twenty seconds, and one asked for again mustn't make its event twice. Forgotten then: a new
-/// Friday counts its jobs from 1 again, and its first new event was taken for one made long ago (23 Dec, the audit).
+/// The events made or moved for Friday, and the descriptions of those taken off a calendar to live elsewhere, by the job
+/// that asked for each, until Friday has the answer: the Mac app asks for waiting changes every twenty seconds, and one
+/// asked for again mustn't make its event twice, or lose what the event said. Forgotten then: a new Friday counts its
+/// jobs from 1 again, and its first new event was taken for one made long ago (23 Dec, the audit).
 final class Made: @unchecked Sendable {
     static let shared = Made(defaults: .standard)
     private let defaults: UserDefaults
-    private let key = "fridayMadeUnanswered"
+    private let key = "fridayMadeUnanswered", leftKey = "fridayLeftUnanswered"
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -547,7 +550,16 @@ final class Made: @unchecked Sendable {
         defaults.set(kept.merging([String(job): [occurrence, calendar]]) { $1 }, forKey: key)
     }
 
+    func leave(_ job: Int, notes: String) {
+        defaults.set(descriptions.merging([String(job): notes]) { $1 }, forKey: leftKey)
+    }
+
+    func left(_ job: Int) -> [String: Any] {
+        descriptions[String(job)].map { ["notes": $0] } ?? [:]
+    }
+
     func forget(_ job: Int) {
+        if descriptions[String(job)] != nil { defaults.set(descriptions.filter { $0.key != String(job) }, forKey: leftKey) }
         guard kept[String(job)] != nil else { return }
         defaults.set(kept.filter { $0.key != String(job) }, forKey: key)
     }
@@ -558,6 +570,7 @@ final class Made: @unchecked Sendable {
     }
 
     private var kept: [String: [String]] { defaults.dictionary(forKey: key) as? [String: [String]] ?? [:] }
+    private var descriptions: [String: String] { defaults.dictionary(forKey: leftKey) as? [String: String] ?? [:] }
 }
 
 /// What `mac_sync` takes (api/commands.py MacSyncInput), from EventKit's objects.
