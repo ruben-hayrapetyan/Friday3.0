@@ -35,7 +35,7 @@ export default [
         const its = calendars.filter((c) => (c.account ?? "") === a.email)
         const on = its.filter((c) => c.on)
         const line = on.length <= 3 ? "Reads " : `Reads ${on.length} of its ${its.length} calendars.`
-        expect((await text("main")).includes(line), `"${line}" isn't said for ${a.email}`)
+        await has(line) // once its calendars have come: the address is there before them (25 Dec)
       }
       expect(!(await text("main")).includes("Add another Google account"), "the demo offers to connect another account")
       await open("/settings/calendars")
