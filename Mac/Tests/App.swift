@@ -505,4 +505,48 @@ func saveTests() {
         check(answer.contains("try Downloads.folder(for: chosen)") && answer.contains("self.say(error.localizedDescription)"), answer)
     }
 
+    test("an update from another disk, cut short, leaves the old Friday as it was (24 Dec)") {
+        // moved in from another disk it's copied, and the disk filled: half a Friday stayed, the old one inside it
+        for reopen in [true, false] {
+            let files = FileManager.default, root = scratch()
+            let app = root.appendingPathComponent("Applications/Friday.app"), staged = root.appendingPathComponent("updates/0.2.0/Friday.app")
+            let bin = root.appendingPathComponent("bin"), opened = root.appendingPathComponent("opened")
+            for (place, version) in [(app, "old"), (staged, "new")] {
+                try? files.createDirectory(at: place.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+                try? version.write(to: place.appendingPathComponent("Contents/version"), atomically: true, encoding: .utf8)
+                try? "more".write(to: place.appendingPathComponent("Contents/more"), atomically: true, encoding: .utf8)
+            }
+            try? files.createDirectory(at: bin, withIntermediateDirectories: true)
+            // `mv` stood in for, as between two disks once one is full: what it's moving out of updates stops half-way
+            for (name, script) in [("mv", """
+                #!/bin/sh
+                case "$1" in
+                  */updates/*) mkdir -p "$2/Contents" && cp "$1/Contents/version" "$2/Contents/"; echo "No space left on device" >&2; exit 1;;
+                  *) exec /bin/mv "$@";;
+                esac
+                """), ("open", "#!/bin/sh\necho \"$1\" > '\(opened.path)'\n")] {
+                let file = bin.appendingPathComponent(name)
+                try? script.write(to: file, atomically: true, encoding: .utf8)
+                chmod(file.path, 0o755)
+            }
+            let gone = Process()
+            gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+            try? gone.run()
+            gone.waitUntilExit()
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: reopen)
+            process.environment = ["PATH": "\(bin.path):/usr/bin:/bin"]
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            process.waitUntilExit()
+            let now = try? String(contentsOf: app.appendingPathComponent("Contents/version"), encoding: .utf8)
+            check(now == "old" && files.fileExists(atPath: app.appendingPathComponent("Contents/more").path), "the old one, whole: \(now ?? "none")")
+            let beside = (try? files.contentsOfDirectory(atPath: app.deletingLastPathComponent().path)) ?? []
+            check(beside == ["Friday.app"], "nothing half-made beside it: \(beside)")
+            check((try? files.contentsOfDirectory(atPath: app.path)) == ["Contents"], "nor inside it")
+            check(files.fileExists(atPath: opened.path) == reopen, "opened again if it was to be")
+            check(process.terminationStatus == 1, "it says it failed")
+        }
+    }
 }

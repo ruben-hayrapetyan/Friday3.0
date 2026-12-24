@@ -73,14 +73,19 @@ final class Updater: NSObject, WKScriptMessageHandler {
         ["-c", swapScript, "friday-swap", String(pid), app.path, staged.path, reopen ? "1" : "0"]
     }
 
-    /// Waits for Friday to quit, moves the old app aside, the new one in, and drops the old; reopens if asked, the old
-    /// one too when it couldn't be moved (audit, 12 Nov: Friday had quit and never came back).
+    /// Waits for Friday to quit, brings the new app beside the old one, then moves the old aside, the new in, and drops
+    /// the old; reopens if asked, the old one too when it couldn't be moved (audit, 12 Nov: Friday had quit and never
+    /// came back). Beside it first, since from another disk that's a copy, which a full disk cuts short: made in the old
+    /// one's place, half a Friday stayed there with the old one inside it (24 Dec, the audit). The rest are renames.
     nonisolated static let swapScript = """
     pid="$1" app="$2" staged="$3" reopen="$4"
     while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
-    aside="$app.replaced-$$"
-    if ! mv "$app" "$aside"; then [ "$reopen" = 1 ] && open "$app"; exit 1; fi
-    if mv "$staged" "$app"; then rm -r "$aside"; else mv "$aside" "$app"; fi
-    if [ "$reopen" = 1 ]; then open "$app"; fi
+    finish() { if [ "$reopen" = 1 ]; then open "$app"; fi; exit "$1"; }
+    new="$app.new-$$" aside="$app.replaced-$$"
+    if ! mv "$staged" "$new"; then rm -rf "$new"; finish 1; fi
+    if ! mv "$app" "$aside"; then mv "$new" "$staged"; finish 1; fi
+    if ! mv "$new" "$app"; then mv "$aside" "$app"; rm -rf "$new"; finish 1; fi
+    rm -r "$aside"
+    finish 0
     """
 }
