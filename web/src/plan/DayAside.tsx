@@ -4,6 +4,7 @@
 import { useNavigate } from "react-router"
 import type { Block, Item, Schemas } from "@/api/client"
 import { useCalendar } from "@/hooks/queries"
+import { useClock } from "@/hooks/useClock"
 import { clock, dayLabel, dur, when } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
@@ -32,6 +33,7 @@ const became = (b: Block) => (b.state === "missed" ? "Missed" : b.state === "don
 
 export function DayAside({ date, calendar, plan }: { date: string; calendar: Schemas["CalendarOut"]; plan: Schemas["PlanOut"] }) {
   const { today, select } = useShell()
+  const now = useClock() // not the calendar's, read when something last changed (24 Dec, the audit: what ended stayed lit)
   const { color } = useLook()
   const navigate = useNavigate()
   const day = calendar.days.find((d) => d.date === date)
@@ -109,7 +111,7 @@ export function DayAside({ date, calendar, plan }: { date: string; calendar: Sch
           In order
         </span>
         {rows.map((r) => {
-          const past = toMin(r.end) <= toMin(calendar.now)
+          const past = toMin(r.end) <= now
           return (
             <button
               key={r.key}
