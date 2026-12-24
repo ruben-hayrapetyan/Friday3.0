@@ -37,7 +37,7 @@ def test_1_on_from_the_start_with_nothing_timed_yet(friday: Friday) -> None:
     out = friday.q("learning")
     assert (out["durations"], out["durations_wanted"], out["energy"]) == (None, True, None)
     made = reading(friday, 1)
-    assert (made["duration_min"], made["length_by"], made["estimate"]["method"]) == (60, "friday", "usual")
+    assert (made["duration_min"], made["length_by"], made["estimate"]["method"]) == (60, "friday", "size")  # a chapter
     friday.c("drop", id=made["id"])
 
 

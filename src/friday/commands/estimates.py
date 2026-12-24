@@ -17,6 +17,7 @@ from friday.core.textnorm import norm, type_text
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
 from friday.core.vacations import break_dates
 from friday.estimate.durations import LEARNED_SOURCES, Guess, guess_length
+from friday.estimate.size import size_of
 from friday.planner.store import area_names, kv_get
 
 ENERGY_DAYS = 56
@@ -24,15 +25,18 @@ ENERGY_DAYS = 56
 LENGTHS = ("duration_units", "duration_source", "friday_estimate_units", "your_estimate_units", "estimate_detail")
 
 
-def friday_guess(ctx: Ctx, title: str, area: str | None, preset: str | None) -> Guess | None:
-    """How long Friday says it takes: from what you timed, or the kind's usual length with nothing to go on or with
-    "Adjust new estimates" switched off. None for a kind with no usual length and nothing like it timed."""
-    kind = ctx.settings["presets"].get(preset or "")
-    usual = kind.duration_units * UNIT_MIN if kind is not None and kind.duration_units else None
+def friday_guess(ctx: Ctx, title: str, area: str | None, preset: str | None, notes: str = "") -> Guess | None:
+    """How long Friday says it takes: from the size its title or notes say, or the kind's usual length, moved by what
+    you timed (not with "Adjust new estimates" switched off). None for a kind with no usual length, no size and
+    nothing like it timed."""
+    usual = {
+        name: kind.duration_units * UNIT_MIN for name, kind in ctx.settings["presets"].items() if kind.duration_units
+    }
     past: list[dict[str, Any]] = []
     if learns_lengths(ctx.conn, ctx.settings, ctx.user_id):
         past = timed_to_learn(ctx.conn, ctx.settings, ctx.now_utc, ctx.user_id)[0][::-1]
-    return guess_length(read_as(ctx, title, area), area, preset, usual, past, ctx.settings["estimate"])
+    size = size_of(title, notes)
+    return guess_length(read_as(ctx, title, area), area, preset, usual, past, ctx.settings["estimate"], size)
 
 
 def read_as(ctx: Ctx, title: str, area: str | None) -> str:
@@ -54,7 +58,7 @@ def item_guess(ctx: Ctx, item: Item) -> Guess | None:
     if item.when == "fixed" or item.amount != "fixed":
         return None
     area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
-    return friday_guess(ctx, item.title, area, item.preset)
+    return friday_guess(ctx, item.title, area, item.preset, item.notes or "")
 
 
 def fitted_chunk(ctx: Ctx, before: Item, after: Item) -> int:
@@ -110,14 +114,16 @@ def timed_to_learn(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: 
     """The timed finished work lengths are learned from, oldest first, and how much timed work is set aside: done on a
     break (any pace counts since 23 Nov: "Count every day"). Insights counts these too (22 Nov: a tester with 14 timed
     was told Friday needed a few more, the count reading every timed thing and the learner only these). Not what you
-    answered "None of it" to: no minutes say nothing of how long it takes (22 Dec)."""
+    answered "None of it" to: no minutes say nothing of how long it takes (22 Dec). Each with its to-do's title and
+    notes, which say how much of it there was (24 Dec)."""
     tz, day_start = settings["time"].timezone, settings["time"].grid_spec().day_start
     since = format_utc(learning_starts(conn, settings, now_utc, user_id, "durations"))  # Start over (30 Nov)
     timed = rows(
         conn,
-        f"SELECT * FROM completions WHERE user_id = ? AND completed_utc >= ? AND actual_minutes > 0 "
-        f"AND actual_source IN ({', '.join('?' * len(LEARNED_SOURCES))}) "
-        f"ORDER BY completed_utc, id",
+        f"SELECT c.*, i.title, i.notes FROM completions c LEFT JOIN items i ON i.id = c.item_id "
+        f"WHERE c.user_id = ? AND c.completed_utc >= ? AND c.actual_minutes > 0 "
+        f"AND c.actual_source IN ({', '.join('?' * len(LEARNED_SOURCES))}) "
+        f"ORDER BY c.completed_utc, c.id",
         [user_id, since, *LEARNED_SOURCES],
     )
     if tz is None:

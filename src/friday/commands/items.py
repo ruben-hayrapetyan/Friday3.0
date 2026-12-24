@@ -76,6 +76,7 @@ from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, format_utc, to_local
 from friday.estimate.durations import bias_ratio, history
+from friday.estimate.size import size_of
 from friday.planner.progress import actual_minutes, minutes_by_item, progress_rows
 from friday.planner.store import area_names, kv_get
 
@@ -281,7 +282,7 @@ def estimated_length(ctx: Ctx, values: dict[str, Any], given: dict[str, Any], wa
         return {}
     settings = ctx.settings["estimate"]
     area = area_names(ctx.conn, ctx.user_id).get(values.get("area_id")) if values.get("area_id") else None
-    guess = friday_guess(ctx, values.get("title", ""), area, values.get("preset"))
+    guess = friday_guess(ctx, values.get("title", ""), area, values.get("preset"), values.get("notes") or "")
     if "duration_min" in given:
         out = {"friday_estimate_units": guess.minutes // UNIT_MIN, "estimate_detail": guess.detail} if guess else {}
         out |= {"duration_source": "you", "your_estimate_units": values["duration_units"]}
@@ -299,7 +300,8 @@ def estimated_length(ctx: Ctx, values: dict[str, Any], given: dict[str, Any], wa
 
 def friday_decides(ctx: Ctx, item: Item, changed: Item, given: dict[str, Any]) -> Item:
     """The length of an edited to-do, when it's Friday's to decide: you said so (a length of null), or it was already
-    Friday's guess and what it's read from changed: its words (not its number), its tag or its kind."""
+    Friday's guess and what it's read from changed: its words (not its number), its size (24 Dec: "problems 1-16", in
+    its title or its notes), its tag or its kind."""
     if given.get("duration_min") is not None or changed.when == "fixed" or changed.amount != "fixed":
         return changed  # yours, or it has no one length now (a Side project is open-ended)
     if "duration_min" not in given:
@@ -308,7 +310,8 @@ def friday_decides(ctx: Ctx, item: Item, changed: Item, given: dict[str, Any]) -
         areas = area_names(ctx.conn, ctx.user_id)
 
         def read(i: Item) -> tuple[Any, ...]:
-            return i.preset, i.area_id, read_as(ctx, i.title, areas.get(i.area_id) if i.area_id else None)
+            words = read_as(ctx, i.title, areas.get(i.area_id) if i.area_id else None)
+            return i.preset, i.area_id, words, size_of(i.title, i.notes or "")
 
         if read(changed) == read(item):
             return changed
@@ -323,7 +326,7 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
     anything (no new tag): the Inbox shows it ("1h 30m, Friday's guess") so it isn't accepted unseen."""
     if fields.get("duration_min") or fields.get("start") or fields.get("when") == "fixed":
         return None
-    given = with_guesses(ctx, {k: fields[k] for k in ("title", "preset", "area", "due") if fields.get(k)})
+    given = with_guesses(ctx, {k: fields[k] for k in ("title", "preset", "area", "due", "notes") if fields.get(k)})
     presets = ctx.settings["presets"]
     title = str(given.get("title") or "")
     tags = area_names(ctx.conn, ctx.user_id).values()
@@ -337,7 +340,7 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
         return None
     wanted = "".join(plain_words(str(given.get("area") or "")))
     area = next((n for n in area_names(ctx.conn, ctx.user_id).values() if "".join(plain_words(n)) == wanted), None)
-    guess = friday_guess(ctx, str(given.get("title") or ""), area, preset)
+    guess = friday_guess(ctx, str(given.get("title") or ""), area, preset, str(given.get("notes") or ""))
     return guess.minutes if guess else None
 
 

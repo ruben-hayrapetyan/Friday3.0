@@ -8,6 +8,7 @@ process, worked out in closed form (Rasmussen and Williams, Gaussian Processes f
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import product
 
 import numpy as np
@@ -46,38 +47,42 @@ Shared = Callable[[Work, Work], float]
 
 def predict(work: Work, past: Sequence[tuple[Work, float]], shared: Shared) -> Range:
     """How long `work` takes, in minutes, from what you timed (`past`, each with its minutes, the latest last)."""
-    past = past[-LATEST:]
-    everything = [w for w, _ in past] + [work]
-    alike = np.array([[likeness(a, b, shared) for b in everything] for a in everything])
-    n = len(past)
-    off = np.array([math.log(minutes / w.start) for w, minutes in past])
-    spread, chance = learned(alike[:n, :n], off)
-    known = spread**2 * alike[:n, :n] + chance**2 * np.eye(n)
-    near = spread**2 * alike[:n, n]
-    weights = np.linalg.solve(known, near)
-    unsure = max(spread**2 * alike[n, n] - float(near @ weights), 0.0) + chance**2
+    timed = tuple(past[-LATEST:])
+    spread, chance, off, back = learned(timed, shared)
+    near = spread**2 * np.array([likeness(w, work, shared) for w, _ in timed])
+    weights = back @ near
+    unsure = max(spread**2 * likeness(work, work, shared, same=True) - float(near @ weights), 0.0) + chance**2
     middle, each_way = math.log(work.start) + float(off @ weights), TWO_IN_THREE * math.sqrt(unsure)
     return Range(*(math.exp(middle + x) for x in (0.0, -each_way, each_way)))
 
 
-def likeness(a: Work, b: Work, shared: Shared) -> float:
+def likeness(a: Work, b: Work, shared: Shared, same: bool = False) -> float:
     """How much two works' lengths go together, beyond where each starts from."""
     own = (FROM_SIZE if a.sized else 1) * (FROM_SIZE if b.sized else 1)
-    return own * (YOU**2 + KIND**2 * (a.kind == b.kind) + WORDS**2 * (1.0 if a is b else shared(a, b) ** 2))
+    return own * (YOU**2 + KIND**2 * (a.kind == b.kind) + WORDS**2 * (1.0 if same else shared(a, b) ** 2))
 
 
-def learned(alike: np.ndarray, off: np.ndarray) -> tuple[float, float]:
-    """The spread and chance that make what you timed likeliest, those near what's usual first."""
+@lru_cache(maxsize=8)
+def learned(timed: tuple[tuple[Work, float], ...], shared: Shared) -> tuple[float, float, np.ndarray, np.ndarray]:
+    """The spread and chance that make what you timed likeliest, those near what's usual first; how far each was from
+    its start; and what turns a new one's likeness to each into its weights. Kept, as every to-do's guess asks."""
+    n = len(timed)
+    alike = np.zeros((n, n))
+    for i, (a, _) in enumerate(timed):
+        for j, (b, _) in enumerate(timed[: i + 1]):
+            alike[i, j] = alike[j, i] = likeness(a, b, shared, same=i == j)
+    off = np.array([math.log(minutes / w.start) for w, minutes in timed])
     best = (-math.inf, 1.0, CHANCE)
     for spread, times in product(SPREADS, CHANCES):
         chance = CHANCE * times
         likely = -(math.log(spread) ** 2 + math.log(times) ** 2) / (2 * LIKELY**2)
-        if len(off):
-            low = np.linalg.cholesky(spread**2 * alike + chance**2 * np.eye(len(off)))
+        if n:
+            low = np.linalg.cholesky(spread**2 * alike + chance**2 * np.eye(n))
             white = np.linalg.solve(low, off)
             likely -= float(white @ white) / 2 + float(np.log(np.diag(low)).sum())
         best = max(best, (likely, spread, chance))
-    return best[1], best[2]
+    _, spread, chance = best
+    return spread, chance, off, np.linalg.inv(spread**2 * alike + chance**2 * np.eye(n))
 
 
 def still_to_do(guess: Range, worked: float, share: float | None) -> Range:

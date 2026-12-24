@@ -36,6 +36,9 @@ def item(app: App, id: int) -> dict[str, Any]:
     return app.do("item", id=id)["item"]
 
 
+SETS = 195  # what one takes after `problem_sets`: most of the way from an Assignment's usual 2h to their 200 minutes
+
+
 def problem_sets(app: App, *minutes: int) -> None:
     for n, m in enumerate(minutes or (180, 200, 220)):
         finish(app, f"Chem problem set {n + 1}", m)
@@ -48,7 +51,7 @@ def test_left_alone_or_pressed_its_the_same_length(app: App) -> None:
     problem_sets(app)
     untouched = app.do("add", title="Chem problem set 8", preset="Assignment")["item"]
     pressed = app.do("add", title="Chem problem set 9", preset="Assignment", duration_min=None)["item"]
-    assert pressed["duration_min"] == untouched["duration_min"] == 210
+    assert pressed["duration_min"] == untouched["duration_min"] == SETS
     assert pressed["length_by"] == untouched["length_by"] == "friday"
 
 
@@ -56,7 +59,8 @@ def test_pressed_with_nothing_timed_it_has_its_kinds_length_and_is_planned(app: 
     """It was made with no length at all, and never planned."""
     made = app.do("add", title="Chem problem set 1", preset="Assignment", duration_min=None)["item"]
     assert (made["duration_min"], made["remaining_min"], made["length_by"]) == (120, 120, "friday")
-    assert made["estimate"] == {"method": "usual", "like": 0}
+    low, high = made["estimate"].pop("range")
+    assert made["estimate"] == {"method": "usual", "like": 0} and low < 120 < high
 
 
 def test_pressed_after_typing_a_length_friday_decides(app: App) -> None:
@@ -86,7 +90,7 @@ def test_pressed_on_a_length_of_yours_it_becomes_fridays(app: App) -> None:
     mine = app.do("add", title="Chem problem set 8", preset="Assignment", duration_min=60)["item"]
     assert mine["length_by"] == "you"
     now = app.do("edit", id=mine["id"], duration_min=None)["item"]
-    assert (now["duration_min"], now["remaining_min"], now["length_by"]) == (210, 210, "friday")
+    assert (now["duration_min"], now["remaining_min"], now["length_by"]) == (SETS, SETS, "friday")
     assert now["estimate"]["like"] == 3 and now["estimate"]["range_min"] == [180, 220]
     stored = next(r for r in app.table("items") if r["id"] == mine["id"])
     assert (stored["duration_source"], stored["your_estimate_units"]) == ("estimate", None)
@@ -184,7 +188,7 @@ def test_a_repeat_left_to_friday_is_what_you_timed(app: App, how: str) -> None:
         app.do("add", text="chem problem set every week /assignment")
     else:
         app.do(how, title="Chem problem set", preset="Assignment", every="week")
-    assert len(times(app)) > 1 and lengths(app) == {(210, "friday")}
+    assert len(times(app)) > 1 and lengths(app) == {(SETS, "friday")}
     assert times(app)[0]["estimate"]["like"] == 3, "and says what it's from"
 
 
@@ -196,7 +200,7 @@ def test_its_later_times_follow_what_youve_timed_since(app: App) -> None:
     app.now_utc += 14 * 1440
     app.do("materialize")
     new = [t for t in times(app, series_id=made["series_id"]) if t["id"] not in before]
-    assert new and {(t["duration_min"], t["length_by"]) for t in new} == {(210, "friday")}
+    assert new and {(t["duration_min"], t["length_by"]) for t in new} == {(SETS, "friday")}
 
 
 def test_its_later_times_keep_a_length_of_yours(app: App) -> None:
@@ -224,10 +228,10 @@ def test_every_time_of_a_repeat_given_a_length_is_yours_and_given_back_is_friday
     change(75)
     assert lengths(app) == {(75, "you")}
     change(None)
-    assert lengths(app) == {(210, "friday")}
+    assert lengths(app) == {(SETS, "friday")}
     app.now_utc += 14 * 1440
     app.do("materialize")
-    assert lengths(app) == {(210, "friday")}, "and so are those made later"
+    assert lengths(app) == {(SETS, "friday")}, "and so are those made later"
 
 
 def test_a_repeat_from_before_says_whose_its_length_is(app: App) -> None:
@@ -257,9 +261,9 @@ def test_another_title_kind_or_tag_is_decided_again(app: App) -> None:
     for n in range(3):
         finish(app, f"Chapter {n}", 30, "Reading")
     made = app.do("add", title="Email the dean", preset="Assignment")["item"]
-    assert made["duration_min"] == 210  # nothing like it: what an Assignment takes
+    assert 120 < made["duration_min"] < SETS  # nothing like it: some of the way to what your Assignments take
     now = app.do("edit", id=made["id"], title="Chapter 9", preset="Reading")["item"]
-    assert (now["duration_min"], now["length_by"]) == (30, "friday")
+    assert now["duration_min"] <= 45 and now["length_by"] == "friday"  # toward the half hour yours take
 
 
 def test_a_new_number_or_a_note_changes_nothing(app: App) -> None:
@@ -272,6 +276,25 @@ def test_a_new_number_or_a_note_changes_nothing(app: App) -> None:
     )  # it says more now
     for change in ({"title": "chem Problem Set 11"}, {"notes": "ask in section"}, {"due": "2026-10-20T17:00"}):
         assert app.do("edit", id=made["id"], **change)["item"]["duration_min"] == made["duration_min"]
+
+
+@pytest.mark.parametrize("said", [{"title": "Chem problem set 8, problems 1-20"}, {"notes": "Do problems 1-20."}])
+def test_a_size_said_later_is_read(app: App, said: dict[str, str]) -> None:
+    """24 Dec, change 7: "problems 1-20", in its title or its notes, is five hours of them; the note's gone, so is
+    that."""
+    made = app.do("add", title="Chem problem set 8", preset="Assignment")["item"]
+    now = app.do("edit", id=made["id"], **said)["item"]
+    assert (made["duration_min"], now["duration_min"], now["length_by"]) == (120, 300, "friday")
+    assert now["estimate"]["size"] == {"problems": 20}
+    back = app.do("edit", id=made["id"], title="Chem problem set 8", notes="")["item"]
+    assert back["duration_min"] == 120
+
+
+def test_the_size_of_what_you_finished_counts_too(app: App) -> None:
+    for n in range(1, 5):
+        finish(app, f"Chem problem set {n}, problems 1-5", 75)
+    short, long = (app.do("add", title=f"Chem problem set 8, problems 1-{n}")["item"]["duration_min"] for n in (5, 20))
+    assert short <= 90 and long >= 240
 
 
 def test_a_length_of_yours_stays_whatever_else_changes(app: App) -> None:
@@ -299,7 +322,7 @@ def test_switched_off_its_the_kinds_length(app: App) -> None:
     made = app.do("add", title="Chem problem set 8", preset="Assignment")["item"]
     assert (made["duration_min"], made["estimate"]["method"]) == (120, "usual")
     app.do("learn_module", module="durations", use=True)
-    assert app.do("add", title="Chem problem set 9", preset="Assignment")["item"]["duration_min"] == 210
+    assert app.do("add", title="Chem problem set 9", preset="Assignment")["item"]["duration_min"] == SETS
 
 
 def test_start_over_forgets_what_you_timed_before(app: App) -> None:
@@ -325,7 +348,7 @@ def test_the_inboxs_guess_is_the_one_you_get(app: App) -> None:
     problem_sets(app)
     ctx = Ctx(app.conn, Writer(app.conn, 1), app.now_utc, "you", 1, load_settings(app.conn))
     shown = guessed_minutes(ctx, {"title": "Chem problem set 8", "preset": "Assignment"})
-    assert shown == app.do("add", title="Chem problem set 9", preset="Assignment")["item"]["duration_min"] == 210
+    assert shown == app.do("add", title="Chem problem set 9", preset="Assignment")["item"]["duration_min"] == SETS
 
 
 def test_a_length_of_nothing_is_still_refused(app: App) -> None:

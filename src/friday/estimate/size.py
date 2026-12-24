@@ -4,6 +4,7 @@ would need. Only where to start from: what you've timed moves it (lengths.py).""
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 NUMBER = r"\d{1,5}(?:\.\d{1,3})?[a-z]?"
 SPAN = rf"{NUMBER}(?:\s*(?:-|–|—|to|through|thru)\s*{NUMBER})?"
@@ -29,6 +30,7 @@ class Size:
     minutes: float
 
 
+@lru_cache(maxsize=4096)
 def size_of(title: str, notes: str = "") -> Size | None:
     """What a to-do's title, else its notes, says it holds; None when neither counts anything."""
     for text in (title, notes[:4000]):
