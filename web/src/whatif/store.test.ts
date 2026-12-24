@@ -261,6 +261,37 @@ describe("the calendar beside the trial", () => {
     expect(view.tried?.pending).toBe(false)
   })
 
+  // 24 Dec, the audit: "dentist nov 20 2pm", tried in words on Oct 19, was on no day: only an event given as fields was
+  // drawn past the three weeks planned. The answer now has every time the changes made or moved, however far off.
+  it("one tried in words, or a repeat's later times, are drawn wherever the answer has them, once", () => {
+    const changes: Change[] = [
+      { command: "add", input: { text: "dentist nov 20 2pm" } as never },
+      { command: "add", input: { title: "Yoga", when: "fixed", start: "2026-11-18T18:00", end: "2026-11-18T19:00", every: "wed" } as never },
+    ]
+    const far = [event(700, "Dentist", "2026-11-20T14:00", "2026-11-20T15:00"), event(701, "Yoga", "2026-11-18T18:00", "2026-11-18T19:00"), event(702, "Yoga", "2026-11-25T18:00", "2026-11-25T19:00")]
+    const view = trialView(plan([lecture(3, "2027-01-18")]), answer([[700], [701, 702]], { fixed: far }), changes, 2, { range: RANGE })
+    expect(view.fixed.map((f) => f.id)).toEqual([700, 701, 702, 3])
+    expect(within(view, "2026-11-16T00:00", "2026-11-23T00:00").fixed.map((f) => f.id)).toEqual([700, 701])
+    expect(view.tried?.made).toEqual(new Set([700, 701, 702]))
+  })
+
+  it("a repeat changed from a day on isn't also drawn as it was, past the days planned", () => {
+    const old = ["2026-11-17", "2026-11-19", "2026-11-24"].map((d, n) => event(20 + n, "Gym", `${d}T17:00`, `${d}T18:00`))
+    const now = [event(800, "Gym", "2026-11-16T17:00", "2026-11-16T18:00"), event(801, "Gym", "2026-11-18T17:00", "2026-11-18T18:00")]
+    const changes: Change[] = [{ command: "series_edit", input: { id: 4, every: "mon,wed", from_date: "2026-10-21" } as never }]
+    const view = trialView(plan([...old, lecture(3, "2027-01-18")]), answer([[800, 801]], { fixed: now }, [[20, 21, 22]]), changes, 1, { range: RANGE })
+    expect(view.fixed.map((f) => f.id)).toEqual([800, 801, 3])
+    // each time moved to 6pm: once, where it is now
+    const later = trialView(plan(old), answer([[]], { fixed: old.map((f) => ({ ...f, start: f.start?.replace("17:", "18:") as string, end: f.end?.replace("18:", "19:") as string })) }, [[20, 21, 22]]), [{ command: "edit", input: { id: 20, start: "2026-10-20T18:00", end: "2026-10-20T19:00", from_date: "2026-10-20" } as never }], 1, { range: RANGE })
+    expect(later.fixed.map((f) => [f.id, f.start?.slice(11)])).toEqual([[20, "18:00"], [21, "18:00"], [22, "18:00"]])
+  })
+
+  it("one deleted far off stays, faded, as one nearer does", () => {
+    const view = trialView(plan([lecture(3, "2027-01-18")]), answer([[]], {}, [[3]]), [{ command: "drop", input: { id: 3 } as never }], 1, { range: RANGE })
+    expect(view.fixed.map((f) => f.id)).toEqual([3])
+    expect(view.tried?.gone.has(3)).toBe(true)
+  })
+
   it("one moved from further off into those days is where the answer has it, once", () => {
     const changes: Change[] = [{ command: "edit", input: { id: 3, start: "2026-10-21T09:00", end: "2026-10-21T10:00" } as never }]
     const view = trialView(plan([lecture(3, "2027-01-18")]), answer([[]], { fixed: [lecture(3, "2026-10-21")] }), changes, 1, { range: RANGE })

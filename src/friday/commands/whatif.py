@@ -237,9 +237,28 @@ def trial_plan(
         write_plan(conn, after, plan, "what if", current_plan(conn, ctx.user_id))
         settings = load_settings(conn, ctx.user_id)
         trial = Ctx(conn, Writer(conn, ctx.user_id), ctx.now_utc, "you", ctx.user_id, settings)
-        return calendar(trial, RangeInput(start=inp.start, end=inp.end, with_hidden=inp.with_hidden)), done
+        shown = calendar(trial, RangeInput(start=inp.start, end=inp.end, with_hidden=inp.with_hidden))
+        return with_far_off(trial, shown, {i for t in done for i in (*t.created, *t.changed)}, inp.with_hidden), done
 
     return tried_many(ctx.conn, changes, look, now_utc=ctx.now_utc, user_id=ctx.user_id, resolve=resolver)[0]
+
+
+def with_far_off(trial: Ctx, shown: PlanOut, touched: set[int], with_hidden: bool) -> PlanOut:
+    """The calendar with every event the changes made or moved (`touched`), however far from the days asked for: the
+    page has the rest of those days as they are (24 Dec, the audit: a dentist tried for next month was on no day, and
+    a weekly event tried stopped after three weeks)."""
+    from friday.commands.queries import events_drawn
+
+    here = {f.id for f in shown.fixed}
+    found = rows(
+        trial.conn,
+        "SELECT * FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
+        "AND id IN (SELECT value FROM json_each(?)) ORDER BY start_utc",
+        [trial.user_id, json.dumps(sorted(touched - here))],
+    )
+    far, paused = events_drawn(trial, found, shown.blocks, with_hidden)
+    fixed = sorted([*shown.fixed, *far], key=lambda f: f.start or "")
+    return shown.model_copy(update={"fixed": fixed, "paused": [*shown.paused, *paused]})
 
 
 def newly_short(earlier: Snapshot, now: Snapshot, titles: dict[int | None, Item]) -> list[str]:

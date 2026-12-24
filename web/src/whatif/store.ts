@@ -297,11 +297,13 @@ const firsts = (blocks: Block[]) => {
 }
 
 /** The trial's part of the calendar: planned from yesterday three weeks on. Outside it, your real days stay as they
- * are (23 Dec, the audit: January was drawn empty). */
-function joined(real: Plan, trial: Plan, range: Range | undefined): Plan {
+ * are (23 Dec, the audit: January was drawn empty), but for the events the changes made or moved, which the answer has
+ * however far off they are (24 Dec, the audit: "dentist nov 20 2pm" was on no day; a repeat moved from Tuesdays went
+ * back to them after three weeks). */
+function joined(real: Plan, trial: Plan, range: Range | undefined, touched: number[]): Plan {
   if (!range) return trial
   const outside = (x: { start?: string | null; end?: string | null }) => !inside(x, range)
-  const has = new Set(trial.fixed.map((f) => f.id))
+  const has = new Set([...trial.fixed.map((f) => f.id), ...touched])
   const days = Object.entries(real.day_hours).filter(([d]) => d < range.start.slice(0, 10) || d >= range.end.slice(0, 10))
   return {
     ...trial,
@@ -321,7 +323,7 @@ const inside = (x: { start?: string | null; end?: string | null }, r: Range) => 
  * whatever week is on screen (23 Dec, the audit: next week's page said every daily task had moved). */
 export function trialView(real: Plan, answer: Schemas["WhatIfOut"] | undefined, changes: Change[], answered: number, { range, was }: { range?: Range; was?: Plan | null } = {}): TrialPlan {
   const done = answer && answered > 0 ? answer : undefined
-  const base: Plan = done ? joined(real, done.plan, range) : real
+  const base: Plan = done ? joined(real, done.plan, range, done.changes.flatMap((c) => c.changed ?? [])) : real
   const made = new Set<number>()
   const changed = new Set<number>()
   const goneBy = new Map<number, number>()
